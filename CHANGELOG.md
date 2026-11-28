@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.241.1](https://github.com/dan-petty/devops-cli/compare/v0.241.0...v0.241.1) (2026-11-28)
+
+
+### Performance Improvements
+
+* **docs:** match the inventory globs with one pattern for each class ([#7644](https://github.com/dan-petty/devops-cli/issues/7644)) ([3d172ae](https://github.com/dan-petty/devops-cli/commit/3d172ae47707a2de7551c97d732cde5ac95c729c))
+
 ## [0.241.0](https://github.com/dan-petty/devops-cli/compare/v0.240.1...v0.241.0) (2026-11-28)
 
 
