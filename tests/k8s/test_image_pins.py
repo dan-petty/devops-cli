@@ -945,7 +945,66 @@ def test_a_dry_run_lists_the_fetch_of_another_repository_and_runs_none(
         [command[-3:] for command in fetches],
         [c.argv for c in process_fake.calls if c.argv[:1] == ("git",) and "fetch" in c.argv],
         "devops" in {app for apps in pins.pinned.values() for app in apps},
-    ) == ([("--end-of-options", _PRODUCT, "main")], [], False)
+        pins.fetches,
+    ) == (
+        [("--end-of-options", _PRODUCT, "main")],
+        [],
+        False,
+        tuple(c for c in pins.planned if c[0] == "git"),
+    )
+
+
+def test_dry_run_command_prints_planned_fetch_before_resolve_line(
+    tmp_path: Path,
+    web: WebFake,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """`devops k8s image-pins --dry-run` prints each planned fetch of another repository before the
+    dry-run info line, runs no fetch, and does not reprint chart commands from `planned` (#7372)."""
+    root = _tree(tmp_path, _CLOUDFLARED)
+    (root / "k8s" / "argocd" / "apps" / "devops.yaml").write_text(
+        _FOREIGN_PATH_APPLICATION, encoding="utf-8"
+    )
+    _chart_answers(process_fake)
+
+    try:
+        result = cli("k8s", "image-pins", "--k8s-dir", str(root / "k8s"), "--dry-run")
+    finally:
+        set_dry_run(False)
+
+    joined = " ".join(result.output.split())
+    fetch_calls = [call.argv for call in process_fake.calls if "fetch" in call.argv]
+    assert (
+        result.exit_code,
+        web.sent,
+        fetch_calls,
+        "Would run command:" in joined
+        and "git" in joined
+        and "fetch" in joined
+        and _PRODUCT in joined,
+        joined.index(_PRODUCT)
+        < joined.index("HEAD https://<registry>/v2/<repository>/manifests/<reference>"),
+        "Would run command: helm template" in joined,
+    ) == (0, [], [], True, True, False)
+
+
+def test_dry_run_command_prints_no_fetch_for_origin_only_tree(
+    tmp_path: Path,
+    web: WebFake,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """When every source belongs to the origin, the dry run prints no fetch line (#7372)."""
+    root = _tree(tmp_path, _CLOUDFLARED)
+    _chart_answers(process_fake)
+
+    try:
+        result = cli("k8s", "image-pins", "--k8s-dir", str(root / "k8s"), "--dry-run")
+    finally:
+        set_dry_run(False)
+
+    assert (result.exit_code, "fetch" in result.output) == (0, False)
 
 
 def test_a_kustomization_folder_renders_in_place_of_the_applications(

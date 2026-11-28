@@ -92,7 +92,8 @@ class ImagePins:
     `pinned` maps each image to resolve to the Applications that name it. `managed` holds the
     repositories that an `ImageUpdater` object names. `local` holds the images of a registry that
     only the cluster or this host reaches, and `latest` the images on the `latest` tag, each with
-    its Applications. `planned` holds the render commands of a dry run, which renders nothing.
+    its Applications. `planned` holds the render commands of a dry run, which renders nothing, and
+    `fetches` holds the git fetch commands of another repository planned in a dry run.
     """
 
     pinned: dict[str, tuple[str, ...]]
@@ -100,6 +101,7 @@ class ImagePins:
     local: dict[str, tuple[str, ...]]
     latest: dict[str, tuple[str, ...]]
     planned: tuple[tuple[str, ...], ...] = ()
+    fetches: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -362,7 +364,7 @@ def collect_image_pins(
             )
     _require_images(renders, str(env.root))
     pins = _sorted_pins(renders, managed)
-    return replace(pins, planned=(*trees.planned, *pins.planned))
+    return replace(pins, planned=(*trees.planned, *pins.planned), fetches=trees.planned)
 
 
 def collect_kustomization_pins(path: Path, *, managed: Iterable[str] = ()) -> ImagePins:
