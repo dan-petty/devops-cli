@@ -327,10 +327,21 @@ def test_explicit_classes_compiles_one_pattern_and_matches_once_per_class(
             match_calls += 1
             return self._compiled.match(string)
 
-    def spy_translate(pattern: str, **kwargs: object) -> str:
+    def spy_translate(
+        pattern: str,
+        *,
+        recursive: bool = False,
+        include_hidden: bool = False,
+        seps: tuple[str, str] | str | None = None,
+    ) -> str:
         nonlocal translate_calls
         translate_calls += 1
-        return real_translate(pattern, **kwargs)  # type: ignore[arg-type]
+        return real_translate(
+            pattern,
+            recursive=recursive,
+            include_hidden=include_hidden,
+            seps=seps,
+        )
 
     def spy_compile(pattern: str, flags: int = 0) -> object:
         nonlocal compile_calls
