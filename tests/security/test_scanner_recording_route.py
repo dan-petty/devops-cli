@@ -129,7 +129,7 @@ def test_scanner_recorder_writes_three_fixture_files_with_stub_semgrep(tmp_path:
 def test_recorded_fixtures_sanitize_host_paths_and_hold_pluto_tree() -> None:
     """Committed `recorded_runs.json` uses `{tree}/` and `trees/pluto/k8s/deploy.yaml` exists."""
     clean_text = (FIXTURES / "scanner_runs" / "recorded_runs.json").read_text(encoding="utf-8")
-    assert "/tmp/scanner-recording" not in clean_text
+    assert "scanner-recording" not in clean_text
     clean = json.loads(clean_text)
     bandit_out = json.loads(clean["bandit"]["stdout"])
     metric_keys = [k for k in bandit_out["metrics"] if k != "_totals"]

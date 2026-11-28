@@ -30,7 +30,7 @@ def test_record_docker_engine_runs() -> None:
 
 
 @pytest.mark.record
-@pytest.mark.live("valkey-server")
+@pytest.mark.live()
 def test_record_valkey_runs() -> None:
     """Record Valkey contract exchanges inside pytest isolation."""
     from tests.support.valkey_recording import RECORD, record_scenarios
