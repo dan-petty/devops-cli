@@ -30,9 +30,7 @@ from devops_cli.k8s.cluster_job import (
     stage_job_name,
 )
 from devops_cli.roadmap.fix_checks_row import (
-    FixConflictDue,
     FixDue,
-    fix_conflict_unit,
     fix_unit,
 )
 from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES, WORKERS_VARIABLE, RunnerSize
@@ -1119,16 +1117,17 @@ def check_a_fix_checks_job_over_the_deadline_cap_is_refused() -> None:
 
 # ── The fix-conflict Job (#5028) ──────────────────────────────────────────────
 
-FIX_CONFLICT_DUE = FixConflictDue(pull=8, base="main", head="b" * 40, item=6)
-
 
 def _fix_conflict_job(
     *, confirm: bool = True, suspend: bool = False, attempt: int = 1
 ) -> dict[str, Any]:
     """The Job that the launcher seam makes from CronJob devops-cli-runner for fix-conflict."""
+    from devops_cli.roadmap.fix_checks_row import FixConflictDue, fix_conflict_unit
+
+    due = FixConflictDue(pull=8, base="main", head="b" * 40, item=6)
     unit = fix_conflict_unit(
         STAGE_REPO.display,
-        FIX_CONFLICT_DUE,
+        due,
         attempt=attempt,
         confirm=confirm,
         suspend=suspend,
