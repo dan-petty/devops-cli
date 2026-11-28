@@ -185,6 +185,18 @@ def test_a_long_grace_period_extends_the_bound(lab: Lab, person_caller: None) ->
     assert _drains(lab)[-1][-1] == "--timeout=960s"
 
 
+def test_node_drain_reaches_drain_when_only_longhorn_instance_manager_blocks_dry_run(
+    lab: Lab, person_caller: None
+) -> None:
+    lab.cluster.drain_check_stderr["node-3"] = (
+        'error when evicting pods/"instance-manager-789" -n "longhorn-system": '
+        "global timeout reached: 30s\n"
+    )
+    result = lab.node("drain", NODE_3)
+    assert result.exit_code == 0, result.output
+    assert "drain node-3" in lab.steps
+
+
 def test_force_goes_to_the_drain_only_when_a_person_gives_it(lab: Lab, person_caller: None) -> None:
     first = lab.node("drain", NODE_3)
     lab.cluster.nodes["node-3"].cordoned = False

@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,8 +77,32 @@ _PRESSURE: Final[tuple[str, ...]] = ("MemoryPressure", "DiskPressure", "PIDPress
 _DRAIN_OPTIONS: Final[tuple[str, ...]] = ("--ignore-daemonsets", "--delete-emptydir-data")
 _SERVER_DRY_RUN: Final[str] = "--dry-run=server"
 _FORCE: Final[str] = "--force"
+_EVICTION_ERROR_RE: Final[re.Pattern[str]] = re.compile(
+    r'error when evicting pods/"([^"]+)" -n "([^"]+)"'
+)
+_LONGHORN_NAMESPACE: Final[str] = "longhorn-system"
+_INSTANCE_MANAGER_PREFIX: Final[str] = "instance-manager-"
 # A wait ends when its read finds no problem this many times in a row, one poll interval apart.
 _CLEAR_READS: Final[int] = 2
+
+
+def _non_longhorn_eviction_detail(output: str) -> str | None:
+    """Return None when every blocked pod is a Longhorn instance-manager in `longhorn-system`,
+    or the failure detail line otherwise (#7376)."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    evictions = [
+        (line, match.group(2), match.group(1))
+        for line in lines
+        if (match := _EVICTION_ERROR_RE.search(line)) is not None
+    ]
+    if not evictions:
+        return lines[-1] if lines else ""
+    blocked = [
+        line
+        for line, namespace, pod in evictions
+        if not (namespace == _LONGHORN_NAMESPACE and pod.startswith(_INSTANCE_MANAGER_PREFIX))
+    ]
+    return blocked[-1] if blocked else None
 
 
 def kubectl_argv(context: str, *args: str) -> list[str]:
@@ -420,10 +445,23 @@ class Cluster:
 
     def drain_check(self, node: str, *, force: bool = False) -> str | None:
         """The problem that would stop the drain of `node`, from a server dry run that changes
-        nothing; none when the drain would finish."""
+        nothing; none when the drain would finish or fails only on Longhorn instance-manager
+        PDBs (#7376)."""
         timeout = DEFAULT_INFRA_DRAIN_CHECK_TIMEOUT_SECONDS
         args = drain_args(node, timeout, server_dry_run=True, force=force)
-        return self._kubectl(args, timeout + DEFAULT_INFRA_DRAIN_MARGIN_SECONDS).problem
+        result = run_subprocess(
+            kubectl_argv(self.context, *args),
+            quiet=True,
+            timeout=timeout + DEFAULT_INFRA_DRAIN_MARGIN_SECONDS,
+        )
+        if result.returncode == 0:
+            return None
+        detail = _non_longhorn_eviction_detail(result.stderr or result.stdout)
+        if detail is None:
+            return None
+        return MESSAGES.infra.apply_kubectl_failed.format(
+            command=" ".join(args), code=result.returncode, detail=detail
+        )
 
     def pods(self, node: str) -> list[dict[str, Any]]:
         """The pods of `node`; none when the read fails, and the drain says why."""
