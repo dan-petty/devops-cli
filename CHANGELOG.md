@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.240.0](https://github.com/dan-petty/devops-cli/compare/v0.239.0...v0.240.0) (2026-11-28)
+
+
+### Features
+
+* **gh:** delegate gh issue view, list, status and create to gh ([#7626](https://github.com/dan-petty/devops-cli/issues/7626)) ([91b805b](https://github.com/dan-petty/devops-cli/commit/91b805bed13d78d9ab3a8ad18cceae7390bf7289)), closes [#4848](https://github.com/dan-petty/devops-cli/issues/4848)
+* **monitoring:** apply Grafana design colors and unit rules ([#7623](https://github.com/dan-petty/devops-cli/issues/7623)) ([aa539b0](https://github.com/dan-petty/devops-cli/commit/aa539b0964355ad4158d67758c8df9d8031e26fb))
+
+
+### Bug Fixes
+
+* **docs:** ignore placeholder arguments in README command examples ([#7625](https://github.com/dan-petty/devops-cli/issues/7625)) ([6c14c10](https://github.com/dan-petty/devops-cli/commit/6c14c10cf03a6c0efb9330a0b0027f38f57396e2))
+* **roadmap:** plan-check --repo reads target repo and title check ([#7627](https://github.com/dan-petty/devops-cli/issues/7627)) ([7df067e](https://github.com/dan-petty/devops-cli/commit/7df067e5234d5e22bb63e84a06c1110b71dc4b98))
+* **security:** judge KSV-0001 in kubernetes_adversary.yaml ([#7624](https://github.com/dan-petty/devops-cli/issues/7624)) ([b898729](https://github.com/dan-petty/devops-cli/commit/b8987295a195353ba0cba417cb501b4e5086567d))
+
 ## [0.239.0](https://github.com/dan-petty/devops-cli/compare/v0.238.0...v0.239.0) (2026-11-28)
 
 
