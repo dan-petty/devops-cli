@@ -615,6 +615,24 @@ devops k8s crawl4ai-check [OPTIONS]
 
 ---
 
+## `devops k8s mcp-server-check`
+
+**Verify `mcp-server` planning tools return cluster data and hold read-only RBAC.**
+
+```bash
+devops k8s mcp-server-check [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
+| `--local-port` | `integer` | `18001` | Local port of the kubectl port-forward to Service mcp-server. Use a port that no program holds. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops k8s searxng-check`
 
 **Check the points of the SearXNG service that a bump of the image digest can change. It sends

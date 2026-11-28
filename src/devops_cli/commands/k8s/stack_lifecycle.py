@@ -335,6 +335,8 @@ PRODUCT_MANIFESTS_BY_STACK: dict[str, list[Path]] = {
         Path("crawl4ai", "networkpolicy-client.yaml"),
         Path("crawl4ai", "networkpolicy.yaml"),
         Path("crawl4ai", "service.yaml"),
+        Path("mcp-server", "serviceaccount.yaml"),
+        Path("mcp-server", "clusterrole.yaml"),
         Path("mcp-server", "deployment.yaml"),
         Path("mcp-server", "networkpolicy-client.yaml"),
         Path("mcp-server", "networkpolicy.yaml"),

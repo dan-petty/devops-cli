@@ -41,8 +41,8 @@ spec:
               - matchExpressions:
                   - key: node-role.kubernetes.io/control-plane
                     operator: DoesNotExist
-      serviceAccountName: devops-cli
-      automountServiceAccountToken: false
+      serviceAccountName: mcp-server
+      automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -85,6 +85,21 @@ spec:
                 secretKeyRef:
                   name: mcp-server
                   key: DEVOPS_CLI_MCP_TOKEN
+            # Argo CD and Grafana URLs reach the pod from ConfigMap devops-cli-config via
+            # DEVOPS_CLI_CONFIG; their bearer tokens come from Secret mcp-server written by
+            # `devops k8s push-secrets` (#7348).
+            - name: DEVOPS_CLI_ARGOCD_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-server
+                  key: DEVOPS_CLI_ARGOCD_TOKEN
+                  optional: true
+            - name: DEVOPS_CLI_GRAFANA_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-server
+                  key: DEVOPS_CLI_GRAFANA_TOKEN
+                  optional: true
             - name: DEVOPS_CLI_CONFIG
               value: /config/devops-cli.yaml
             - name: DEVOPS_CLI_DATA_DIR

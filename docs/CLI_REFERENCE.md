@@ -142,6 +142,7 @@ throwaway pod that carries the label of the service, so the NetworkPolicy applie
 Run it at each bump of the image digest. The token never appears in the output. Exits 1 when
 a target is served, a request without the token is not refused, or the pod opens a
 connection. |
+|  | `devops k8s mcp-server-check [OPTIONS]` | Verify `mcp-server` planning tools return cluster data and hold read-only RBAC. |
 |  | `devops k8s searxng-check [OPTIONS]` | Check the points of the SearXNG service that a bump of the image digest can change. It sends
 six search requests with format=json through a local port-forward: one for each category of
 the provider, a query that starts with ! and names an engine that is off, a query that starts

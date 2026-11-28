@@ -329,9 +329,10 @@ WORKFLOW_LABEL = "workflows.argoproj.io/workflow"
 
 
 def check_only_the_service_pod_and_the_workflow_pods_may_reach_the_api_server() -> None:
-    """The Service pod makes the Jobs, and the executor of each Workflow pod writes the task
-    results (#7364). No other policy has an egress rule on TCP 6443."""
+    """The Service pod makes the Jobs, Workflow pods write task results (#7364), and mcp-server
+    reads nodes and pods read-only (#7348). No other policy has an egress rule on TCP 6443."""
     policy = _object("NetworkPolicy", "roadmap-service-egress")
+    mcp_egress = _object("NetworkPolicy", "mcp-server-egress")
     workflow = _object("NetworkPolicy", "argo-workflow-egress")
     perimeter = _object("NetworkPolicy", "devops-default-perimeter-egress")
     others = sorted(
@@ -344,6 +345,9 @@ def check_only_the_service_pod_and_the_workflow_pods_may_reach_the_api_server() 
         policy["spec"]["podSelector"],
         policy["spec"]["policyTypes"],
         policy["spec"]["egress"],
+        mcp_egress["spec"]["podSelector"],
+        mcp_egress["spec"]["policyTypes"],
+        API_SERVER_RULE in mcp_egress["spec"]["egress"],
         workflow["spec"]["podSelector"],
         workflow["spec"]["policyTypes"],
         workflow["spec"]["egress"],
@@ -360,11 +364,51 @@ def check_only_the_service_pod_and_the_workflow_pods_may_reach_the_api_server() 
                 "ports": [{"protocol": "TCP", "port": 6379}],
             },
         ],
+        {"matchLabels": {"app.kubernetes.io/name": "mcp-server"}},
+        ["Egress"],
+        True,
         {"matchExpressions": [{"key": WORKFLOW_LABEL, "operator": "Exists"}]},
         ["Egress"],
         [API_SERVER_RULE],
         [],
-        ["argo-workflow-egress", "roadmap-service-egress"],
+        ["argo-workflow-egress", "mcp-server-egress", "roadmap-service-egress"],
+    )
+
+
+def check_mcp_server_runs_with_read_only_cluster_role_and_token_settings() -> None:
+    """Deployment mcp-server mounts its dedicated SA token, binds a read-only ClusterRole, and
+    reads Argo CD / Grafana tokens from Secret mcp-server without an ExternalSecret (#7348)."""
+    account = _object("ServiceAccount", "mcp-server")
+    role = _object("ClusterRole", "mcp-server")
+    binding = _object("ClusterRoleBinding", "mcp-server")
+    deploy = _object("Deployment", "mcp-server")
+    pod = deploy["spec"]["template"]["spec"]
+    container = pod["containers"][0]
+    env = {entry["name"]: entry for entry in container["env"]}
+    external_secrets = [d for d in _rendered() if d.get("kind") == "ExternalSecret"]
+
+    assert (
+        account["metadata"]["namespace"],
+        account["automountServiceAccountToken"],
+        pod["serviceAccountName"],
+        pod["automountServiceAccountToken"],
+        role["rules"],
+        binding["roleRef"],
+        binding["subjects"],
+        env["DEVOPS_CLI_ARGOCD_TOKEN"]["valueFrom"]["secretKeyRef"]["name"],
+        env["DEVOPS_CLI_GRAFANA_TOKEN"]["valueFrom"]["secretKeyRef"]["name"],
+        external_secrets,
+    ) == (
+        "devops",
+        True,
+        "mcp-server",
+        True,
+        [{"apiGroups": [""], "resources": ["nodes", "pods"], "verbs": ["get", "list", "watch"]}],
+        {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "mcp-server"},
+        [{"kind": "ServiceAccount", "name": "mcp-server", "namespace": "devops"}],
+        "mcp-server",
+        "mcp-server",
+        [],
     )
 
 

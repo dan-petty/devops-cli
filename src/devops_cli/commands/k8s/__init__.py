@@ -26,6 +26,7 @@ from devops_cli.commands.k8s.diagnostics import (
 from devops_cli.commands.k8s.gpu_matrix import gpu_matrix_cmd
 from devops_cli.commands.k8s.image_pins import k8s_image_pins
 from devops_cli.commands.k8s.mattermost_bootstrap import bootstrap_mattermost
+from devops_cli.commands.k8s.mcp_server_check import k8s_mcp_server_check
 from devops_cli.commands.k8s.networking import (
     configure_urls,
     port_forward,
@@ -90,6 +91,7 @@ app.command("check-deprecated")(k8s_check_deprecated)
 app.command("image-pins")(k8s_image_pins)
 app.command("catalog", help=HELP.k8s.catalog)(k8s_catalog)
 app.command("crawl4ai-check")(k8s_crawl4ai_check)
+app.command("mcp-server-check")(k8s_mcp_server_check)
 app.command("searxng-check")(k8s_searxng_check)
 app.command("probe")(k8s_probe)
 app.command("create-tls-secret")(create_tls_secret)
