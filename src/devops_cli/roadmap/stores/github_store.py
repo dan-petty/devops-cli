@@ -71,7 +71,9 @@ from devops_cli.exceptions.git import (
     GitHubFileNotFoundError,
     GitHubNotAnIssueError,
     GitHubOperationError,
+    GitHubRateLimitError,
     GitHubScopeError,
+    GitHubUnauthenticatedError,
     GitHubUnreadError,
 )
 from devops_cli.exceptions.roadmap import (
@@ -1338,12 +1340,41 @@ class GitHubRoadmapStore(RoadmapStore):
         """Every issue and pull request, open and closed, the highest number first (#4692)."""
         return self._every_issue()
 
+    def _reconcile_timed_out_create(
+        self, title: str, labels: Sequence[str]
+    ) -> _IssuePayload | None:
+        """Read one page of newest issues after exit 124 and match open issue by title and source label."""
+        source_labels = frozenset(label for label in labels if label.startswith("source/"))
+        try:
+            page = self._listing_session().paginate(newest_issues_path(self._repo))
+            for found in islice(page, _NEWEST_ISSUES_PAGE):
+                issue = self._validate_entry(found, _ISSUE, "issues")
+                if (
+                    issue.pull_request is None
+                    and issue.state == GitHubState.OPEN
+                    and issue.title == title
+                    and source_labels <= set(issue.label_names)
+                ):
+                    return issue
+        except GitHubRateLimitError, GitHubUnauthenticatedError:
+            raise
+        except GitHubOperationError:
+            return None
+        return None
+
     def create_issue(self, title: str, body: str, *, labels: Sequence[str] = ()) -> IssueRecord:
         """Open an issue with `title`, `body` and `labels`, returning it."""
-        written = self._write(
-            create_issue_args(self._repo, title, body, labels), f"open the issue {title!r}"
-        )
-        return self._kept(self._validate(written, _ISSUE, "issue after it was opened"))
+        args = create_issue_args(self._repo, title, body, labels)
+        action = f"open the issue {title!r}"
+        proc = self._run(args)
+        if proc.returncode == 0:
+            written = proc.stdout or ""
+            return self._kept(self._validate(written, _ISSUE, "issue after it was opened"))
+        if proc.returncode == 124:
+            found = self._reconcile_timed_out_create(title, labels)
+            if found is not None:
+                return self._kept(found)
+        raise self._failure(proc, args, action, "roadmap.write")
 
     def blocked_by(self, number: int) -> list[int]:
         """The numbers of the issues of this repository that block issue `number`, from its
