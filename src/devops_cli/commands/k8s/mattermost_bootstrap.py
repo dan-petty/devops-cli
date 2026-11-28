@@ -65,6 +65,20 @@ def _find_admin_user_id(user_list_output: str, preferred_user: str | None = None
     return candidates[0][0] if candidates else "admin"
 
 
+def _first_running_pod(items: list[Any]) -> str:
+    """Return the name of the first Running pod in a `kubectl get pods -o json` items list."""
+    for item in items:
+        if (
+            isinstance(item, dict)
+            and isinstance(item.get("status"), dict)
+            and item["status"].get("phase") == "Running"
+            and isinstance(item.get("metadata"), dict)
+            and item["metadata"].get("name")
+        ):
+            return str(item["metadata"]["name"])
+    return ""
+
+
 def _resolve_mattermost_pod(effective_context: str | None) -> str:
     print_info(
         f"Checking Mattermost deployment in namespace 'mattermost' (context: {effective_context or 'default'})..."
@@ -78,13 +92,16 @@ def _resolve_mattermost_pod(effective_context: str | None) -> str:
             "mattermost",
             "-l",
             selector,
+            "--field-selector=status.phase=Running",
             "-o",
-            "jsonpath={.items[0].metadata.name}",
+            "json",
         ]
         if effective_context:
             pod_cmd.extend(["--context", effective_context])
         res_pod = runtime._run_cmd(pod_cmd, check=False, capture=True)
-        pod_name = (res_pod.stdout or "").strip()
+        payload = _extract_json_payload(res_pod.stdout or "")
+        items = payload.get("items") if isinstance(payload, dict) else None
+        pod_name = _first_running_pod(items) if isinstance(items, list) else ""
         if pod_name:
             return pod_name
 
