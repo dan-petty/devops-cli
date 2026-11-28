@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import tempfile
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -27,7 +27,7 @@ from devops_cli.k8s.app_sources import (
 )
 from devops_cli.k8s.argocd_gate import discover_argocd_applications
 from devops_cli.k8s.environment import EnvironmentTree
-from devops_cli.k8s.image_pins import application_renders
+from devops_cli.k8s.image_pins import application_chart_commands, application_renders
 from devops_cli.prometheus.slo_rules import SLO_WINDOW_DAYS, SloSpec, load_slo_specs
 
 CATALOG_TOML_NAME: Final[str] = "catalog.toml"
@@ -78,6 +78,7 @@ class CatalogChartPull:
     chart: str
     repo_url: str
     version: str
+    argv: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -300,22 +301,41 @@ class _AppObjects:
     ui_bindings: tuple[_UiBinding, ...]
 
 
-def collect_catalog_charts(env: EnvironmentTree) -> tuple[CatalogChartPull, ...]:
-    """List every Helm chart pulled by Argo CD Applications using local YAML reads only."""
-    env.require_applications()
-    documents = sorted(discover_argocd_applications(env.application_dirs).items())
-    charts = [
-        CatalogChartPull(
-            application=app_name,
-            chart=str(source.get("chart") or ""),
-            repo_url=str(source.get("repoURL") or ""),
-            version=str(source.get("targetRevision") or ""),
-        )
-        for app_name, doc in documents
+def _uses_ref_value_file(documents: Sequence[tuple[str, dict[str, Any]]]) -> bool:
+    return any(
+        str(value_file).startswith("$")
+        for _, doc in documents
         for source in application_sources(doc)
         if "chart" in source
-    ]
-    return tuple(charts)
+        for value_file in ((source.get("helm") or {}).get("valueFiles") or ())
+    )
+
+
+def collect_catalog_charts(env: EnvironmentTree) -> tuple[CatalogChartPull, ...]:
+    """List every Helm chart pulled by Argo CD Applications with exact run arguments."""
+    env.require_applications()
+    documents = sorted(discover_argocd_applications(env.application_dirs).items())
+    origin = (
+        normalize_git_url(repository_origin(env.repo)) if _uses_ref_value_file(documents) else ""
+    )
+    with tempfile.TemporaryDirectory(prefix="catalog-plan-") as tmp:
+        trees = SourceTrees(env.repo, origin, Path(tmp) / "sources", dry_run=True)
+        pulls: list[CatalogChartPull] = []
+        for app_name, doc in documents:
+            chart_sources = [source for source in application_sources(doc) if "chart" in source]
+            for source, argv in zip(
+                chart_sources, application_chart_commands(trees, app_name, doc), strict=True
+            ):
+                pulls.append(
+                    CatalogChartPull(
+                        application=app_name,
+                        chart=str(source.get("chart") or ""),
+                        repo_url=str(source.get("repoURL") or ""),
+                        version=str(source.get("targetRevision") or ""),
+                        argv=tuple(argv),
+                    )
+                )
+    return tuple(pulls)
 
 
 def load_catalog_entries(path: Path) -> tuple[CatalogServiceEntry, ...]:

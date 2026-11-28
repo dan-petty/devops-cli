@@ -559,3 +559,85 @@ def test_catalog_reads_a_chart_render_that_holds_a_plain_equals(
         ("devops", "worker"),
         ("metrics-store", "metrics-store"),
     ]
+
+
+def test_catalog_dry_run_prints_exact_render_command_for_http_and_oci_charts(
+    tmp_path: Path, process_fake: ProcessFake, cli: Callable[..., Any]
+) -> None:
+    """`devops k8s catalog --dry-run` names the same `helm template` argv that
+    `application_renders` yields, for both HTTP chart repositories (releaseName, namespace,
+    --skip-tests, --values) and OCI registries (oci:// without --repo), with zero subprocess
+    calls (#7371)."""
+    from devops_cli.k8s.app_sources import SourceTrees
+    from devops_cli.k8s.image_pins import application_renders
+
+    k8s_dir = tmp_path / "k8s"
+    apps = k8s_dir / "argocd" / "apps"
+    apps.mkdir(parents=True)
+    http_app = {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "metadata": {"name": "demo-app", "namespace": "argocd"},
+        "spec": {
+            "project": "default",
+            "sources": [
+                {
+                    "repoURL": "https://example.com/charts",
+                    "chart": "app",
+                    "targetRevision": "1.2.3",
+                    "helm": {"releaseName": "demo-release", "valueFiles": ["values.yaml"]},
+                }
+            ],
+            "destination": {"namespace": "demo"},
+        },
+    }
+    oci_app = {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "metadata": {"name": "oci-app", "namespace": "argocd"},
+        "spec": {
+            "project": "default",
+            "source": {
+                "repoURL": "ghcr.io/example/charts",
+                "chart": "app",
+                "targetRevision": "2.0.0",
+            },
+            "destination": {"namespace": "oci-ns"},
+        },
+    }
+    (apps / "demo-app.yaml").write_text(yaml.safe_dump(http_app, sort_keys=False), encoding="utf-8")
+    (apps / "oci-app.yaml").write_text(yaml.safe_dump(oci_app, sort_keys=False), encoding="utf-8")
+
+    process_fake.calls.clear()
+    try:
+        result = cli("k8s", "catalog", "--dry-run", "--k8s-dir", str(k8s_dir))
+    finally:
+        set_dry_run(False)
+
+    calls_during_cli = list(process_fake.calls)
+    expected_http = (
+        f"helm template demo-release app --repo https://example.com/charts --version 1.2.3 "
+        f"--namespace demo --skip-tests --values {tmp_path / 'values.yaml'}"
+    )
+    expected_oci = (
+        "helm template oci-app oci://ghcr.io/example/charts/app --version 2.0.0 "
+        "--namespace oci-ns --skip-tests"
+    )
+    trees = SourceTrees(tmp_path, _ORIGIN, tmp_path / "sources", dry_run=True)
+    set_dry_run(True)
+    try:
+        rendered_http = next(application_renders(trees, "demo-app", http_app, tmp_path / "r1"))[1]
+        rendered_oci = next(application_renders(trees, "oci-app", oci_app, tmp_path / "r2"))[1]
+    finally:
+        set_dry_run(False)
+
+    joined = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        calls_during_cli,
+        expected_http in joined,
+        expected_oci in joined,
+        "--repo ghcr.io/example/charts" in joined,
+        rendered_http == expected_http.split(),
+        rendered_oci == expected_oci.split(),
+    ) == (0, [], True, True, False, True, True)

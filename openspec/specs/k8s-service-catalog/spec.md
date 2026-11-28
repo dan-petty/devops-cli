@@ -91,11 +91,11 @@ The catalog command SHALL exit 1 when `--check` finds a difference, and exit 0 w
 - **THEN** the first run exits 1 and the second run exits 0
 
 ### Requirement: Dry run
-The catalog command SHALL make zero requests and run no `helm` with `--dry-run`.
+The catalog command SHALL make zero requests and run no `helm` with `--dry-run`, and SHALL print for each chart source the `helm template` command built by the shared command builder that `application_renders` uses (including `releaseName`, OCI `oci://<repoURL>/<chart>` without `--repo`, `--namespace`, `--skip-tests`, and `--values`).
 
 #### Scenario: Dry run
 - **WHEN** the test runs `devops k8s catalog --dry-run --k8s-dir <fixture>` with a fake client and a fake subprocess
-- **THEN** no request and no subprocess call is recorded, and the command lists each chart that a run pulls
+- **THEN** no request and no subprocess call is recorded, and the command lists each chart with the exact `helm template` command that `application_renders` yields
 
 ### Requirement: Sloth SLO join
 The catalog command SHALL join each Sloth spec under `devops/monitoring/slos/` by its `service` field to the catalog entry with the same `name`.

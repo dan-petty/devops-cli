@@ -35,16 +35,7 @@ def _render_dry_run(k8s_dir: Path | None) -> None:
         PlannedRequest(
             method="helm",
             target=f"{chart.repo_url} {chart.chart}:{chart.version}",
-            argv=(
-                "helm",
-                "template",
-                chart.application,
-                chart.chart,
-                "--repo",
-                chart.repo_url,
-                "--version",
-                chart.version,
-            ),
+            argv=chart.argv,
         )
         for chart in charts
     ]
