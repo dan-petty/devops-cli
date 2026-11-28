@@ -193,6 +193,22 @@ def _extract_yaml_symbols(doc: object) -> list[str]:
     return symbols
 
 
+def _uncovered_line_spans(total_lines: int, covered_lines: set[int]) -> list[tuple[int, int]]:
+    """Return contiguous 1-indexed `(start, end)` line spans not in `covered_lines`."""
+    spans: list[tuple[int, int]] = []
+    span_start: int | None = None
+    for line_no in range(1, total_lines + 1):
+        if line_no not in covered_lines:
+            if span_start is None:
+                span_start = line_no
+        elif span_start is not None:
+            spans.append((span_start, line_no - 1))
+            span_start = None
+    if span_start is not None:
+        spans.append((span_start, total_lines))
+    return spans
+
+
 class SemanticChunker:
     """Chunks source code and documentation files into semantic search units."""
 
@@ -341,7 +357,9 @@ class SemanticChunker:
         self, node: ast.AST, lines: list[str], file_path: str, project_name: str
     ) -> tuple[CodeChunk, range] | None:
         """Extract a single function or class AST node into a CodeChunk."""
-        start_line = getattr(node, "lineno", 1)
+        node_start = getattr(node, "lineno", 1)
+        decorators = getattr(node, "decorator_list", ())
+        start_line = min([node_start, *(getattr(dec, "lineno", node_start) for dec in decorators)])
         end_line = getattr(node, "end_lineno", start_line)
         chunk_content = "\n".join(lines[start_line - 1 : end_line])
 
@@ -405,26 +423,41 @@ class SemanticChunker:
                 chunks.append(chunk)
                 covered_lines.update(line_range)
 
-        uncovered = [i + 1 for i in range(len(lines)) if (i + 1) not in covered_lines]
-        if uncovered and uncovered[0] == 1 and len(uncovered) > 3:
-            first_covered = min(covered_lines) if covered_lines else len(lines) + 1
-            preamble_end = min(first_covered - 1, 60)
-            if preamble_end >= 1:
-                preamble_lines = lines[0:preamble_end]
-                preamble_content = "\n".join(preamble_lines).strip()
-                if preamble_content:
-                    preamble_chunk = self._make_code_chunk(
-                        file_path,
-                        1,
-                        preamble_end,
-                        preamble_content,
-                        language="python",
-                        category="code",
-                        project_name=project_name,
-                        symbols=[CONST_CHUNK_MODULE_PREAMBLE_SYMBOL],
-                    )
-                    chunks.insert(0, preamble_chunk)
+        first_covered = min(covered_lines) if covered_lines else len(lines) + 1
+        preamble_end = min(first_covered - 1, 60)
+        if preamble_end >= 1:
+            preamble_lines = lines[0:preamble_end]
+            preamble_content = "\n".join(preamble_lines).strip()
+            if preamble_content:
+                preamble_chunk = self._make_code_chunk(
+                    file_path,
+                    1,
+                    preamble_end,
+                    preamble_content,
+                    language="python",
+                    category="code",
+                    project_name=project_name,
+                    symbols=[CONST_CHUNK_MODULE_PREAMBLE_SYMBOL],
+                )
+                chunks.append(preamble_chunk)
+                covered_lines.update(range(1, preamble_end + 1))
 
+        for span_start, span_end in _uncovered_line_spans(len(lines), covered_lines):
+            span_content = "\n".join(lines[span_start - 1 : span_end])
+            if not span_content.strip():
+                continue
+            chunks.extend(
+                self._chunk_line_window(
+                    span_content,
+                    file_path,
+                    language="python",
+                    category="code",
+                    project_name=project_name,
+                    start_line=span_start,
+                )
+            )
+
+        chunks.sort(key=lambda c: (c.start_line, c.end_line))
         return chunks
 
     def _chunk_tree_sitter_symbols(
@@ -628,9 +661,13 @@ class SemanticChunker:
         language: str,
         category: str,
         project_name: str,
+        *,
+        part: int = 0,
     ) -> CodeChunk:
         """Create a CodeChunk from a line-window or sub-window slice."""
-        c_id = self._generate_id(file_path, start_line, end_line, project_name=project_name)
+        c_id = self._generate_id(
+            file_path, start_line, end_line, project_name=project_name, part=part
+        )
         meta = (
             extract_doc_metadata(content, file_path=file_path)
             if category == "docs"
@@ -677,6 +714,115 @@ class SemanticChunker:
             for s, e, cnt in sub_windows
         ]
 
+    def _emit_window_slice(
+        self,
+        chunks: list[CodeChunk],
+        lines: list[str],
+        start_idx: int,
+        trim_end_idx: int,
+        base_line: int,
+        window_tokens: int,
+        file_path: str,
+        language: str,
+        category: str,
+        project_name: str,
+    ) -> None:
+        """Append one window chunk, or split a single over-limit line inside `window_tokens`."""
+        chunk_lines = lines[start_idx:trim_end_idx]
+        chunk_content = "\n".join(chunk_lines).strip()
+        if not chunk_content:
+            return
+        if count_chunk_tokens(chunk_content, model=self.embedding_model) > window_tokens:
+            seen_ranges: dict[tuple[int, int], int] = {}
+            for sub_start, sub_end, sub_content in _split_window_by_token_limit(
+                chunk_lines, base_line + start_idx, window_tokens, model=self.embedding_model
+            ):
+                part = seen_ranges.get((sub_start, sub_end), 0)
+                seen_ranges[(sub_start, sub_end)] = part + 1
+                sub_chunk = self._create_window_chunk(
+                    file_path,
+                    sub_start,
+                    sub_end,
+                    sub_content,
+                    language,
+                    category,
+                    project_name,
+                    part=part,
+                )
+                chunks.append(sub_chunk)
+            return
+        chunks.append(
+            self._create_window_chunk(
+                file_path,
+                base_line + start_idx,
+                base_line + trim_end_idx - 1,
+                chunk_content,
+                language,
+                category,
+                project_name,
+            )
+        )
+
+    def _window_end_for_tokens(
+        self, lines: list[str], line_tokens: list[int], start: int, window_tokens: int
+    ) -> int:
+        """Find the largest end index in `[start + 1, len(lines)]` within `window_tokens`."""
+        total_lines = len(lines)
+        end = start
+        est_tokens = 0
+        while end < total_lines:
+            added = line_tokens[end] + (1 if end > start else 0)
+            if end > start and est_tokens + added > window_tokens:
+                break
+            est_tokens += added
+            end += 1
+
+        while (
+            end < total_lines
+            and count_chunk_tokens(
+                "\n".join(lines[start : end + 1]).strip(), model=self.embedding_model
+            )
+            <= window_tokens
+        ):
+            end += 1
+        while (
+            end > start + 1
+            and count_chunk_tokens("\n".join(lines[start:end]).strip(), model=self.embedding_model)
+            > window_tokens
+        ):
+            end -= 1
+        return end
+
+    def _next_overlap_start(
+        self,
+        lines: list[str],
+        line_tokens: list[int],
+        start: int,
+        trim_end: int,
+        end: int,
+        overlap_tokens: int,
+    ) -> int:
+        """Return the next window start keeping up to `overlap_tokens` from `trim_end`."""
+        if overlap_tokens == 0:
+            return end
+        next_start = end
+        overlap_est = 0
+        cand = trim_end - 1
+        while cand > start:
+            step_cost = line_tokens[cand] + (1 if cand < trim_end - 1 else 0)
+            if overlap_est + step_cost > overlap_tokens:
+                break
+            cand_text = "\n".join(lines[cand:trim_end]).strip()
+            if (
+                cand_text
+                and count_chunk_tokens(cand_text, model=self.embedding_model) > overlap_tokens
+            ):
+                break
+            overlap_est += step_cost
+            next_start = cand
+            cand -= 1
+        return next_start if next_start > start else end
+
     def _chunk_line_window(
         self,
         content: str,
@@ -684,44 +830,69 @@ class SemanticChunker:
         language: str = "text",
         category: str = "code",
         project_name: str = "default",
+        *,
+        start_line: int = 1,
     ) -> list[CodeChunk]:
-        """Sliding line-window chunker with overlap."""
-        chunks: list[CodeChunk] = []
+        """Sliding token-bounded line-window chunker with token overlap."""
         lines = content.splitlines()
         if not lines:
             return []
 
-        step = max(1, self.chunk_size - self.chunk_overlap)
-        total_lines = len(lines)
+        window_tokens = max(1, min(self.chunk_size, self.max_tokens, CONST_RAG_MAX_CHUNK_TOKENS))
+        overlap_tokens = max(0, min(self.chunk_overlap, window_tokens - 1))
 
-        for start in range(0, total_lines, step):
-            end = min(total_lines, start + self.chunk_size)
-            chunk_lines = lines[start:end]
-            chunk_content = "\n".join(chunk_lines).strip()
-            if not chunk_content:
-                continue
-
-            if count_chunk_tokens(chunk_content, model=self.embedding_model) > self.max_tokens:
-                for sub_start, sub_end, sub_content in _split_window_by_token_limit(
-                    chunk_lines, start + 1, self.max_tokens, model=self.embedding_model
-                ):
-                    chunks.append(
-                        self._create_window_chunk(
-                            file_path,
-                            sub_start,
-                            sub_end,
-                            sub_content,
-                            language,
-                            category,
-                            project_name,
-                        )
-                    )
-            else:
-                chunks.append(
-                    self._create_window_chunk(
-                        file_path, start + 1, end, chunk_content, language, category, project_name
-                    )
+        non_empty = [idx for idx, line in enumerate(lines) if line.strip()]
+        if not non_empty:
+            return []
+        first_non_empty, last_non_empty = non_empty[0], non_empty[-1]
+        whole = "\n".join(lines[first_non_empty : last_non_empty + 1]).strip()
+        if count_chunk_tokens(whole, model=self.embedding_model) <= window_tokens:
+            return [
+                self._create_window_chunk(
+                    file_path,
+                    start_line + first_non_empty,
+                    start_line + last_non_empty,
+                    whole,
+                    language,
+                    category,
+                    project_name,
                 )
+            ]
+
+        line_tokens = [count_chunk_tokens(line, model=self.embedding_model) for line in lines]
+        total_lines = len(lines)
+        chunks: list[CodeChunk] = []
+        start = first_non_empty
+
+        while start < total_lines:
+            while start < total_lines and not lines[start].strip():
+                start += 1
+            if start >= total_lines:
+                break
+
+            end = self._window_end_for_tokens(lines, line_tokens, start, window_tokens)
+            trim_end = end
+            while trim_end > start + 1 and not lines[trim_end - 1].strip():
+                trim_end -= 1
+
+            self._emit_window_slice(
+                chunks,
+                lines,
+                start,
+                trim_end,
+                start_line,
+                window_tokens,
+                file_path,
+                language,
+                category,
+                project_name,
+            )
+
+            if end >= total_lines:
+                break
+            start = self._next_overlap_start(
+                lines, line_tokens, start, trim_end, end, overlap_tokens
+            )
 
         return chunks
 
@@ -731,9 +902,13 @@ class SemanticChunker:
         start_line: int,
         end_line: int,
         project_name: str = "default",
+        *,
+        part: int = 0,
     ) -> str:
         """Generate a deterministic UUID-5 ID based on project, relative path, and line range."""
         raw = f"{project_name}:{file_path}:{start_line}:{end_line}"
+        if part > 0:
+            raw = f"{raw}:part:{part}"
         return str(uuid.uuid5(uuid.NAMESPACE_DNS, raw))
 
     @staticmethod
