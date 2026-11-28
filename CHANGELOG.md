@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.240.1](https://github.com/dan-petty/devops-cli/compare/v0.240.0...v0.240.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **docs:** fix stale statements found by the content census ([#7632](https://github.com/dan-petty/devops-cli/issues/7632)) ([7eed4ac](https://github.com/dan-petty/devops-cli/commit/7eed4ac4835aaae0cfc823592ee3ea4746c11f12))
+* **infra:** render infra.repos in ConfigMap and drift exit ([#7631](https://github.com/dan-petty/devops-cli/issues/7631)) ([24d2193](https://github.com/dan-petty/devops-cli/commit/24d219399c6db517b25a5f1a8a171e2cee3f01ee))
+* **k8s:** delete late-bound move volume by claim UID ([#7633](https://github.com/dan-petty/devops-cli/issues/7633)) ([abeebd8](https://github.com/dan-petty/devops-cli/commit/abeebd8348914d93ce2b3f3b22f921cb4fbd57b8))
+* **roadmap:** brain sync rewrites stale near lists of unchanged neighbours ([#7629](https://github.com/dan-petty/devops-cli/issues/7629)) ([ac36afe](https://github.com/dan-petty/devops-cli/commit/ac36afee6fbedbe0d93b633e9aea9ed3af32a91f))
+
+
+### Performance Improvements
+
+* **tests:** keep 4 heaviest invariant files under 15 s ([#7630](https://github.com/dan-petty/devops-cli/issues/7630)) ([724426f](https://github.com/dan-petty/devops-cli/commit/724426f22a2f480b56353d02c485ef5cac902cb9)), closes [#4890](https://github.com/dan-petty/devops-cli/issues/4890)
+
 ## [0.240.0](https://github.com/dan-petty/devops-cli/compare/v0.239.0...v0.240.0) (2026-11-28)
 
 
