@@ -20,7 +20,14 @@ from devops_cli.k8s.image_pins import (
     resolve_image_pins,
 )
 from devops_cli.lang import HELP, MESSAGES
-from devops_cli.output import TableColumn, TablePayload, print, print_info, print_success
+from devops_cli.output import (
+    TableColumn,
+    TablePayload,
+    print,
+    print_dry_run_command,
+    print_info,
+    print_success,
+)
 
 
 def _result_text(resolution: PinResolution) -> str:
@@ -100,6 +107,8 @@ def k8s_image_pins(
     if pins.local:
         print_info(MESSAGES.k8s.image_pins_local.format(images=", ".join(pins.local)))
     if dry_run:
+        for command in pins.fetches:
+            print_dry_run_command(list(command))
         print_info(MESSAGES.k8s.image_pins_dry_run)
         return
     failures = [r for r in resolutions if not r.resolved]

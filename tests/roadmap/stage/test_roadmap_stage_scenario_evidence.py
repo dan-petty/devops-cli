@@ -328,3 +328,64 @@ def test_a_changed_document_keeps_the_rule_of_a_file_that_a_test_names() -> None
 
     assert len(problems) == 1
     assert "validator command" not in problems[0]
+
+
+def _shell_problems(*scenarios: StageScenario) -> list[str]:
+    """Run `check_proposal` on `zsh/aliases.zsh` with one or more scenarios."""
+    path = "zsh/aliases.zsh"
+    tree = StagedTree([path])
+    proposal = make_stage_proposal(specs=[_spec_with(list(scenarios))], groups=[_other_group(path)])
+    return check_proposal(
+        proposal, ["comment-thread"], tree, base_scenarios={"comment-thread": ()}, registry=()
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "zsh -i -c 'alias ll'",
+        "bash -lc 'alias ll'",
+        "sh -c 'alias ll'",
+        "git grep -n alias aliases.zsh",
+    ],
+)
+def test_a_shell_command_or_git_grep_proves_a_changed_shell_file(command: str) -> None:
+    scenario = StageScenario(
+        name="Live shell alias check",
+        when="`zsh/aliases.zsh` is sourced",
+        then=f"`{command}` exits 0",
+    )
+    assert _shell_problems(scenario) == []
+
+
+@pytest.mark.parametrize("word", ["zsh", "bash", "sh"])
+def test_a_lone_shell_word_proves_nothing(word: str) -> None:
+    scenario = StageScenario(
+        name="Bare shell word",
+        when="`zsh/aliases.zsh` is sourced",
+        then=f"`{word}` exits 0",
+    )
+    (problem,) = _shell_problems(scenario)
+    assert (
+        "Bare shell word" in problem,
+        "`zsh/aliases.zsh`" in problem,
+        "validator command" in problem,
+    ) == (
+        True,
+        True,
+        True,
+    )
+
+
+def test_two_scenarios_with_live_shell_checks_pass() -> None:
+    first = StageScenario(
+        name="Zsh alias check",
+        when="`zsh/aliases.zsh` is sourced in zsh",
+        then="`zsh -i -c 'alias ll'` prints the alias",
+    )
+    second = StageScenario(
+        name="Bash alias check",
+        when="`zsh/aliases.zsh` is sourced in bash",
+        then="`bash -lc 'alias ll'` prints the alias",
+    )
+    assert _shell_problems(first, second) == []

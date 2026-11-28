@@ -44,6 +44,8 @@ from devops_cli.config.constants import (
     CONST_PYPROJECT_FILENAME,
     CONST_SOURCE_ROOT_DIR,
     CONST_TESTS_ROOT_DIR,
+    CONST_TOOL_PRLIMIT_BINARY,
+    CONST_TOOL_SANDBOX_CHECK_TIMEOUT_SECONDS,
 )
 from devops_cli.config.defaults import (
     DEFAULT_BANDIT_SEVERITY,
@@ -615,28 +617,28 @@ async def _execute_check_async(
             requests=_planned_requests(check_spec),
         )
 
-    if check_spec.host_refusal is not None:
-        refusal = await asyncio.to_thread(check_spec.host_refusal)
-        if refusal is not None:
-            print_muted(
-                _check_row_line(
-                    "–", check_spec.name, MESSAGES.ci.row_skipped.format(cause=refusal)
-                ),
-                safe=True,
-            )
-            return CheckResult(
-                name=check_spec.name,
-                display_title=check_spec.display_title,
-                passed=True,
-                duration_seconds=0.0,
-                skipped=refusal,
-            )
-
     start_time = clock.monotonic()
     root = _get_project_root()
 
     with trace_span(check_spec.span_name):
         try:
+            if check_spec.host_refusal is not None:
+                refusal = await asyncio.to_thread(check_spec.host_refusal)
+                if refusal is not None:
+                    print_muted(
+                        _check_row_line(
+                            "–", check_spec.name, MESSAGES.ci.row_skipped.format(cause=refusal)
+                        ),
+                        safe=True,
+                    )
+                    return CheckResult(
+                        name=check_spec.name,
+                        display_title=check_spec.display_title,
+                        passed=True,
+                        duration_seconds=0.0,
+                        skipped=refusal,
+                    )
+
             proc = await _run_check_commands(check_spec, root, timeout, capture_output)
             passed = proc.returncode == 0
             dur = clock.monotonic() - start_time
@@ -853,11 +855,26 @@ _BWRAP_TEST_TIMEOUT_SECONDS: Final[int] = 60
 
 
 def _sandbox_host_refusal() -> str | None:
-    """Why this host cannot make the sandbox of a review, from the check of the sandbox executor:
-    bubblewrap and prlimit are installed, and bubblewrap can make a sandbox. None when it can."""
-    from devops_cli.security.tool_executor import SandboxToolExecutor
+    """Why this host cannot make a bubblewrap sandbox: bubblewrap and prlimit are installed and a
+    fixed probe (`bwrap --unshare-all --ro-bind / / -- true`) exits 0. Raises
+    `subprocess.TimeoutExpired` when the probe times out (#5119)."""
+    bwrap = shutil.which("bwrap")
+    if bwrap is None:
+        return "bubblewrap (bwrap) is not installed"
+    if shutil.which(CONST_TOOL_PRLIMIT_BINARY) is None:
+        return f"{CONST_TOOL_PRLIMIT_BINARY} (util-linux) is not installed"
 
-    return SandboxToolExecutor().host_refusal()
+    done = run_subprocess(
+        [bwrap, "--unshare-all", "--ro-bind", "/", "/", "--", "true"],
+        quiet=True,
+        check=False,
+        input="",
+        timeout=CONST_TOOL_SANDBOX_CHECK_TIMEOUT_SECONDS,
+    )
+    if done.returncode == 0:
+        return None
+    detail = next(iter(done.stderr.strip().splitlines()), f"exit code {done.returncode}")
+    return f"bubblewrap cannot make a sandbox on this host: {detail}"
 
 
 def _domain_host_refusal() -> str | None:
@@ -958,6 +975,7 @@ def get_check_specs() -> list[CheckSpec]:
             name="docs",
             display_title=MESSAGES.ci.docs_validation,
             cmd=["uv", "run", "devops", "docs", "check"],
+            also_cmds=[_python_check_cmd("rumdl_links")],
             span_name="ci.step.docs",
             metric_step="docs",
             fix_cmd=["uv", "run", "devops", "docs", "generate"],

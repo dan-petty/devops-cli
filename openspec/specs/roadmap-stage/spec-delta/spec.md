@@ -336,8 +336,16 @@ The stage prompt SHALL tell the planner that each scenario of an added or modifi
 - **THEN** `check_proposal` returns one problem that names the manifest
 
 #### Scenario: A validator command or a live check
-- **WHEN** the scenario names `uv run devops ci --check --only k8s`, `uv run devops k8s validate k8s/devops`, `uv run devops k8s searxng-check` or `kubectl get cronjob runner`
+- **WHEN** the scenario names `uv run devops ci --check --only k8s`, `uv run devops k8s validate k8s/devops`, `uv run devops k8s searxng-check`, `kubectl get cronjob runner`, `zsh -i -c 'alias ll'`, `bash -lc 'alias ll'`, or `sh -c 'alias ll'`
 - **THEN** `check_proposal` returns no problem for the scenario
+
+#### Scenario: A bare shell word
+- **WHEN** a group changes `zsh/aliases.zsh` and the scenario names only the single-word span `zsh`, `bash`, or `sh`
+- **THEN** `check_proposal` returns one problem that names the scenario and `zsh/aliases.zsh`
+
+#### Scenario: Two live shell checks
+- **WHEN** one plan has two scenarios naming `zsh -i -c 'alias ll'` and `bash -lc 'alias ll'` for a changed `zsh/aliases.zsh`
+- **THEN** `check_proposal` returns no problem for either scenario
 
 #### Scenario: A command that runs tests
 - **WHEN** the only command of the scenario is `uv run devops ci test tests/test_sample.py` or `uv run pytest tests/test_sample.py`

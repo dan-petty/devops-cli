@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -154,12 +155,15 @@ class KubeconformScanner(BaseSecurityScanner):
         target_path: Path,
         k8s_version: str = DEFAULT_KUBECONFORM_VERSION,
         strict: bool = True,
+        schema_locations: Sequence[str] = (),
         **kwargs: Any,
     ) -> list[str]:
         """The kubeconform command that validates the manifests of the target, each by its path."""
         cmd = [self.binary_name, "-output", "json", "-kubernetes-version", k8s_version]
         if strict:
             cmd.append("-strict")
+        for location in schema_locations:
+            cmd.extend(["-schema-location", location])
         cmd.extend(str(path) for path in kubernetes_manifests(Path(target_path)))
         return cmd
 
@@ -174,10 +178,17 @@ def run_kubeconform_validation(
     k8s_version: str = DEFAULT_KUBECONFORM_VERSION,
     strict: bool = True,
     timeout: float = DEFAULT_SECURITY_SCANNER_TIMEOUT_SECONDS,
+    schema_locations: Sequence[str] = (),
 ) -> ScanOutcome:
     """Validate Kubernetes manifests against target version schema using Kubeconform."""
     scanner = KubeconformScanner()
-    return scanner.scan(manifest_path, timeout=timeout, k8s_version=k8s_version, strict=strict)
+    return scanner.scan(
+        manifest_path,
+        timeout=timeout,
+        k8s_version=k8s_version,
+        strict=strict,
+        schema_locations=schema_locations,
+    )
 
 
 __all__ = [

@@ -47,7 +47,7 @@ A round that refines an unchanged item after a stage return SHALL record its bod
 - **THEN** the next round refines the item and clears `refine.returned_body_hash`
 
 ### Requirement: A wait on a person ends when a cause that its text names ends
-Without `--item`, `devops roadmap refine` SHALL look again at an unchanged item that waits on a person when an issue that the wait text names closed, or a file that it names and the tree of the round holds changed on the default branch, at or after the start of the wait. The wait text SHALL be the Open questions, Suspected block and Watched files of the refine section and the replies that the rounds read. An issue that closed before, an issue of another repository and the item SHALL end no wait.
+Without `--item`, `devops roadmap refine` SHALL re-evaluate an unchanged person-waiting item when an own-repository issue or tracked file named in the wait text closes or changes at or after the wait start. Prior closures, cross-repository links or qualified `owner/name#<n>` references, bare `#<n>` matching a cross-repo link number, and the item itself SHALL end no wait; own-repository `owner/name#<n>` SHALL count.
 
 #### Scenario: A named issue closes after the comment
 - **WHEN** an item waits on a person, an open question of its refine section asks about #12, and #12 closes after refine's last comment
@@ -64,6 +64,14 @@ Without `--item`, `devops roadmap refine` SHALL look again at an unchanged item 
 #### Scenario: A reply names the issue
 - **WHEN** the refine section names no issue, a reply that the round read names #12, and #12 closes after refine's last comment
 - **THEN** the next round refines the item again
+
+#### Scenario: Pull request of another project
+- **WHEN** a wait text contains `an ansible-lint release with the fix of PR #5240` and `https://github.com/ansible/ansible-lint/pull/5240`
+- **THEN** the wait-reference reader omits `#5240`
+
+#### Scenario: Qualified reference of another or the own repository
+- **WHEN** a wait text for `dan-petty/homelab` contains `blocked by ansible/ansible-lint#5240` or `needs dan-petty/homelab#61`
+- **THEN** the wait-reference reader drops `ansible/ansible-lint#5240` and retains `#61`
 
 ### Requirement: An open dependency outside a cycle blocks the item
 `devops roadmap refine` SHALL give an item the next step `blocked` when its validated proposal has no open question, fits one pull request and names a dependency that gives an open blocker (the rule of `roadmap-dependency-cycle`), and no dependency leads back to the item. It SHALL record the open blockers and SHALL NOT set the Status to Ready. A Ready item SHALL go back to New. A closed dependency and the parent tracker SHALL NOT hold the item back.

@@ -545,3 +545,43 @@ def test_wait_cnpg_healthy_error_branches(cluster: FakeCluster, clock: ClockFake
 
     cluster.down = 1
     assert target_cluster.cnpg_clusters() == []
+
+
+def test_drain_check_ignores_only_longhorn_instance_manager_and_stops_for_any_other_pod(
+    cluster: FakeCluster,
+) -> None:
+    """Longhorn instance-manager PDB blocks are ignored alone, but any other blocked pod or
+    non-eviction error still stops drain_check (#7376)."""
+    nodes = Cluster(KUBE_CONTEXT, load_settings())
+    longhorn_only = (
+        'error when evicting pods/"instance-manager-abc123" -n "longhorn-system" '
+        "(will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.\n"
+        'error: unable to drain node "node-1" due to error: error when evicting '
+        'pods/"instance-manager-abc123" -n "longhorn-system": global timeout reached: 30s, '
+        "continuing command...\n"
+        "There are pending nodes to be drained:\n node-1\n"
+        'error when evicting pods/"instance-manager-abc123" -n "longhorn-system": '
+        "global timeout reached: 30s\n"
+    )
+    cluster.drain_check_stderr["node-1"] = longhorn_only
+    assert nodes.drain_check("node-1") is None
+
+    cluster.drain_check_stderr["node-1"] = (
+        'error when evicting pods/"instance-manager-abc123" -n "longhorn-system": '
+        "global timeout reached: 30s\n"
+        'error when evicting pods/"db-1" -n "db": global timeout reached: 30s\n'
+    )
+    problem = nodes.drain_check("node-1")
+    assert "db-1" in (problem or "")
+
+    del cluster.drain_check_stderr["node-1"]
+    cluster.cnpg_clusters = {"llm-db": FakeCNPGCluster("llm-db", "llm", "node-1", instances=1)}
+    cnpg_problem = nodes.drain_check("node-1")
+    assert "llm-db-1" in (cnpg_problem or "")
+
+    cluster.cnpg_clusters = {}
+    cluster.drain_check_stderr["node-1"] = (
+        'Error from server (NotFound): nodes "node-1" not found\n'
+    )
+    other_error = nodes.drain_check("node-1")
+    assert "NotFound" in (other_error or "")

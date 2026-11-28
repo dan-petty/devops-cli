@@ -8,6 +8,8 @@ from devops_cli.docs.generator import (
     DocGenerator,
     MCPToolDoc,
     ParamDoc,
+    generated_from,
+    sync_marker_block,
 )
 
 __all__ = [
@@ -16,4 +18,6 @@ __all__ = [
     "DocGenerator",
     "MCPToolDoc",
     "ParamDoc",
+    "generated_from",
+    "sync_marker_block",
 ]

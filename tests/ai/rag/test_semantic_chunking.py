@@ -202,3 +202,104 @@ spec:
     assert "nested-pod-name" not in doc2_symbols
     assert any("Service" in s or "my-svc" in s for s in doc1_symbols)
     assert any("Deployment" in s or "my-deploy" in s for s in doc2_symbols)
+
+
+def test_chunk_python_300_constants_after_imports(tmp_path: Path) -> None:
+    """Module-level constants following imports are all placed into chunks (#4967)."""
+    from devops_cli.ai.rag.chunker import count_chunk_tokens
+    from devops_cli.config.constants import CONST_RAG_MAX_CHUNK_TOKENS
+
+    lines = [
+        "from __future__ import annotations",
+        "from typing import Final",
+        "",
+        *(f'CONST_{i:03d}: Final[str] = "payload_value_{i:03d}"' for i in range(300)),
+        "",
+    ]
+    mod_file = tmp_path / "many_constants.py"
+    mod_file.write_text("\n".join(lines), encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(mod_file, relative_to=tmp_path)
+    all_text = "\n".join(c.content for c in chunks)
+
+    assert len(chunks) >= 2
+    assert all(count_chunk_tokens(c.content) <= CONST_RAG_MAX_CHUNK_TOKENS for c in chunks)
+    missing = [f"CONST_{i:03d}" for i in range(300) if f"CONST_{i:03d}" not in all_text]
+    assert missing == []
+
+
+def test_python_source_line_coverage_meets_thresholds() -> None:
+    """Python chunking covers at least 0.98 of src/ lines overall and 0.95 of constants & defaults."""
+    from tests.support.paths import REPO_ROOT
+
+    chunker = SemanticChunker()
+    total_non_empty = 0
+    total_covered = 0
+    target_ratios: dict[str, float] = {}
+
+    for py_path in sorted((REPO_ROOT / "src").rglob("*.py")):
+        lines = py_path.read_text(encoding="utf-8").splitlines()
+        non_empty = {idx for idx, line in enumerate(lines, 1) if line.strip()}
+        if not non_empty:
+            continue
+        chunks = chunker.chunk_file(py_path, relative_to=REPO_ROOT)
+        covered = {n for chunk in chunks for n in range(chunk.start_line, chunk.end_line + 1)}
+        hit = covered & non_empty
+        total_non_empty += len(non_empty)
+        total_covered += len(hit)
+        rel = py_path.relative_to(REPO_ROOT).as_posix()
+        if rel in ("src/devops_cli/config/constants.py", "src/devops_cli/config/defaults.py"):
+            target_ratios[rel] = len(hit) / len(non_empty)
+
+    assert total_covered / total_non_empty >= 0.98
+    assert target_ratios["src/devops_cli/config/constants.py"] >= 0.95
+    assert target_ratios["src/devops_cli/config/defaults.py"] >= 0.95
+
+
+def test_line_window_uses_token_unit_and_settings_describe_tokens(tmp_path: Path) -> None:
+    """Line-window chunk_size/overlap use tokens (`count_chunk_tokens`), and settings document it."""
+    from devops_cli.ai.rag.chunker import count_chunk_tokens
+    from devops_cli.config.settings import AIRAGConfig
+
+    desc = AIRAGConfig.model_fields["chunk_size"].description or ""
+    overlap_desc = AIRAGConfig.model_fields["chunk_overlap"].description or ""
+    assert "token" in desc.lower()
+    assert "token" in overlap_desc.lower()
+
+    text_file = tmp_path / "notes.txt"
+    text_file.write_text(
+        "\n".join(
+            f"entry_{i:03d} alpha beta gamma delta epsilon zeta eta theta" for i in range(150)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    chunks = SemanticChunker(chunk_size=512, chunk_overlap=64).chunk_file(
+        text_file, relative_to=tmp_path
+    )
+
+    assert len(chunks) >= 2
+    assert all(count_chunk_tokens(c.content) <= 512 for c in chunks)
+    assert chunks[1].start_line <= chunks[0].end_line
+
+
+def test_line_window_clamps_to_max_chunk_tokens(tmp_path: Path) -> None:
+    """Line-window clamps chunk_size above CONST_RAG_MAX_CHUNK_TOKENS cleanly with overlap (#4967)."""
+    from devops_cli.ai.rag.chunker import count_chunk_tokens
+    from devops_cli.config.constants import CONST_RAG_MAX_CHUNK_TOKENS
+
+    text_file = tmp_path / "large.txt"
+    row_words = " ".join(f"tokenword_{j:02d}" for j in range(25))
+    text_file.write_text(
+        "\n".join(f"row_{i:03d} {row_words}" for i in range(200)) + "\n",
+        encoding="utf-8",
+    )
+
+    chunks = SemanticChunker(chunk_size=16_000, chunk_overlap=1_600).chunk_file(
+        text_file, relative_to=tmp_path
+    )
+
+    assert len(chunks) >= 2
+    assert all(count_chunk_tokens(c.content) <= CONST_RAG_MAX_CHUNK_TOKENS for c in chunks)
+    assert chunks[1].start_line <= chunks[0].end_line

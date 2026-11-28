@@ -1009,7 +1009,7 @@ def test_the_repository_file_wins_a_live_parameter_of_the_required_checks_rule(
     assert onboard_github.writes() == ["PUT /repos/example-org/app/rulesets/7"]
     parameters = _live_rule(onboard_github, "required_status_checks")["parameters"]
     assert parameters["strict_required_status_checks_policy"] is False
-    assert "strict_required_status_checks_policy" not in render_report(report), (
+    assert "strict_required_status_checks_policy" not in "\n".join(_row(report, 10).warnings), (
         "the row writes the value of the file, so no warning line may say that it keeps the live one"
     )
 
@@ -1138,3 +1138,81 @@ def test_a_repository_file_that_cannot_be_read_makes_row_10_not_readable(
     row = _row(report, 10)
     assert (row.state, row.reason) == (RowState.NOT_READABLE, reason), render_report(report)
     assert onboard_github.writes() == []
+
+
+def test_row_10_names_each_added_rule_type_and_omits_matching_required_checks(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """When baseline adds `code_scanning` and `code_quality` while required checks match live,
+    both plan and apply name both rule types and omit `required checks` (#7445)."""
+    _onboarded(onboard_github, config)
+    ruleset = copy.deepcopy(RULESET)
+    ruleset["rules"].extend(
+        [
+            {
+                "type": "code_scanning",
+                "parameters": {
+                    "code_scanning_tools": [
+                        {"tool": "CodeQL", "security_alerts_threshold": "high_or_higher"}
+                    ]
+                },
+            },
+            {"type": "code_quality"},
+        ]
+    )
+    serve_template(onboard_github.processes, extra={"rulesets": [ruleset]})
+
+    planned = _run(onboard_github, only=frozenset({10}))
+    plan_row = _row(planned, 10)
+
+    assert plan_row.state is RowState.PENDING
+    assert any("code_scanning" in line for line in plan_row.changes), plan_row.changes
+    assert any("code_quality" in line for line in plan_row.changes), plan_row.changes
+    assert not any("required checks" in line for line in plan_row.changes), plan_row.changes
+    assert onboard_github.writes() == []
+
+    applied = _run(onboard_github, confirm=True, only=frozenset({10}))
+    apply_row = _row(applied, 10)
+
+    assert (apply_row.state, apply_row.changes) == (RowState.APPLIED, plan_row.changes)
+    assert onboard_github.writes() == ["PUT /repos/example-org/app/rulesets/7"]
+
+
+def test_row_10_names_other_differing_keys_and_changed_required_checks(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """When a non-rule key (`enforcement`), a modified rule parameter, and required checks differ,
+    row 10 names each without omitting the changed checks (#7445)."""
+    _onboarded(onboard_github, config)
+    onboard_github.state.rulesets[0]["rules"].append(
+        {
+            "type": "code_scanning",
+            "parameters": {
+                "code_scanning_tools": [
+                    {"tool": "CodeQL", "security_alerts_threshold": "high_or_higher"}
+                ]
+            },
+        }
+    )
+    _declare_checks(onboard_github, ["K8s", "Lint"])
+    ruleset = copy.deepcopy(RULESET)
+    ruleset["enforcement"] = "evaluate"
+    ruleset["rules"].append(
+        {
+            "type": "code_scanning",
+            "parameters": {
+                "code_scanning_tools": [{"tool": "CodeQL", "security_alerts_threshold": "all"}]
+            },
+        }
+    )
+    serve_template(onboard_github.processes, extra={"rulesets": [ruleset]})
+
+    report = _run(onboard_github, only=frozenset({10}))
+    row = _row(report, 10)
+
+    assert row.state is RowState.PENDING
+    assert any("enforcement: evaluate" in line for line in row.changes), row.changes
+    assert any("rules.code_scanning" in line for line in row.changes), row.changes
+    assert any(f"required checks K8s, Lint, {CHECK_NAME}" in line for line in row.changes), (
+        row.changes
+    )

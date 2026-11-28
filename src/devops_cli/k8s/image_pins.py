@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import ipaddress
 import tempfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -92,7 +92,8 @@ class ImagePins:
     `pinned` maps each image to resolve to the Applications that name it. `managed` holds the
     repositories that an `ImageUpdater` object names. `local` holds the images of a registry that
     only the cluster or this host reaches, and `latest` the images on the `latest` tag, each with
-    its Applications. `planned` holds the render commands of a dry run, which renders nothing.
+    its Applications. `planned` holds the render commands of a dry run, which renders nothing, and
+    `fetches` holds the git fetch commands of another repository planned in a dry run.
     """
 
     pinned: dict[str, tuple[str, ...]]
@@ -100,6 +101,7 @@ class ImagePins:
     local: dict[str, tuple[str, ...]]
     latest: dict[str, tuple[str, ...]]
     planned: tuple[tuple[str, ...], ...] = ()
+    fetches: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -299,15 +301,32 @@ def _render_chart(command: list[str], workdir: Path) -> str:
     return build_manifest_path(workdir)
 
 
+def _application_context(
+    doc: Mapping[str, Any],
+) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+    spec = doc.get("spec") or {}
+    namespace = str((spec.get("destination") or {}).get("namespace") or "default")
+    sources = application_sources(doc)
+    return namespace, sources, ref_sources(sources)
+
+
+def application_chart_commands(
+    trees: SourceTrees, name: str, doc: Mapping[str, Any]
+) -> Iterator[list[str]]:
+    """Each `helm template` command of the chart sources of an Application, built once for both
+    the dry-run plan and the render (#7371)."""
+    namespace, sources, refs = _application_context(doc)
+    for source in sources:
+        if "chart" in source:
+            yield _chart_command(trees, name, source, namespace, refs)
+
+
 def application_renders(
     trees: SourceTrees, name: str, doc: dict[str, Any], workdir: Path
 ) -> Iterator[tuple[str, list[str] | None]]:
     """Each rendered source of an Application, with the chart command that rendered it. A dry run
     renders no path source of another repository, because it fetches nothing."""
-    spec = doc.get("spec") or {}
-    namespace = str((spec.get("destination") or {}).get("namespace") or "default")
-    sources = application_sources(doc)
-    refs = ref_sources(sources)
+    namespace, sources, refs = _application_context(doc)
     for index, source in enumerate(sources):
         if "chart" in source:
             command = _chart_command(trees, name, source, namespace, refs)
@@ -362,7 +381,7 @@ def collect_image_pins(
             )
     _require_images(renders, str(env.root))
     pins = _sorted_pins(renders, managed)
-    return replace(pins, planned=(*trees.planned, *pins.planned))
+    return replace(pins, planned=(*trees.planned, *pins.planned), fetches=trees.planned)
 
 
 def collect_kustomization_pins(path: Path, *, managed: Iterable[str] = ()) -> ImagePins:

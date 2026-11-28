@@ -43,15 +43,23 @@ The `startup-imports` row SHALL run `devops config get ai.provider` in a fresh i
 - **THEN** the row names the probe and its value as a problem
 
 ### Requirement: The bwrap row runs the sandbox contract suites where the host can make a sandbox
-The table of `devops ci` SHALL hold a row `bwrap` that runs `pytest -m bwrap -n 0` with a bound for each test over the two contract suites of the sandbox, after the host check of the sandbox executor. On a host that fails the check, the row SHALL start no test, SHALL pass, and SHALL show `skipped: <cause>`, also in a cached verdict.
+The `bwrap` row of `devops ci` SHALL run the bounded `pytest -m bwrap -n 0` contract suites after verifying `bwrap`, `prlimit`, and a fixed `bwrap` host probe without calling `HostSandbox.build_bwrap_args`. If a binary is missing or the probe exits nonzero, it SHALL skip cleanly (also in cache). If the probe times out, the row MUST fail with `timed_out=True` and `skipped=None`.
 
 #### Scenario: A host that can make the sandbox
-- **WHEN** `devops ci --only bwrap` runs and bubblewrap makes a sandbox on the host
+- **WHEN** `devops ci --only bwrap` runs and the fixed probe `bwrap --unshare-all --ro-bind / / -- true` exits 0
 - **THEN** the row starts `uv run pytest -m bwrap -n 0 --timeout=60` with `tests/sandbox/test_host_sandbox.py` and `tests/ai/test_tool_executor_contract.py`
 
+#### Scenario: A broken product sandbox command does not cause a skip
+- **WHEN** `HostSandbox.build_bwrap_args` would produce failing arguments, the fixed probe exits 0, and the suite fails
+- **THEN** the host check returns `None`, the row runs the suite without skipping, and the row fails
+
 #### Scenario: A host that cannot make the sandbox
-- **WHEN** `devops ci --only bwrap` runs and bubblewrap exits 1 with `bwrap: setting up uid map: Permission denied`
+- **WHEN** `devops ci --only bwrap` runs and the fixed probe exits 1 with `bwrap: setting up uid map: Permission denied`
 - **THEN** the row starts no test, the gate exits 0, and the output shows `[bwrap] skipped: bubblewrap cannot make a sandbox on this host: bwrap: setting up uid map: Permission denied`
+
+#### Scenario: A fixed-probe timeout fails the row
+- **WHEN** the fixed host probe raises `subprocess.TimeoutExpired`
+- **THEN** `_execute_check_async` returns a `CheckResult` with `passed=False`, `skipped=None`, and `timed_out=True`, and the `bwrap` row exits 1 without showing `skipped`
 
 #### Scenario: A cached verdict keeps the skip
 - **WHEN** a full gate passed with the row skipped, and the gate runs again on the same tree
@@ -360,3 +368,25 @@ The gate MUST print no over-budget finding when every check takes 300 s or less.
 #### Scenario: A run at the budget is quiet
 - **WHEN** every check takes 300 s or less
 - **THEN** the output holds no over-budget finding
+
+### Requirement: The k8s row validates rendered product manifests with kubeconform
+The `k8s` row of `devops ci` SHALL pass the `kubectl kustomize k8s/devops` render output (and SHALL NOT pass a `kustomization.yaml` file) to the kubeconform runner with `-strict`, `-schema-location default`, and a commit-pinned `datreeio/CRDs-catalog` schema location using a 40-character commit SHA (and not `main`).
+
+#### Scenario: Schema error in a rendered manifest fails the k8s row
+- **WHEN** a rendered fixture manifest has a schema error reported by kubeconform
+- **THEN** the `k8s` row check reports a failure naming the manifest error and exits non-zero
+
+#### Scenario: Missing kubeconform on PATH fails the k8s row
+- **WHEN** `kubeconform` is absent from `PATH`
+- **THEN** the `k8s` row check fails and states that `kubeconform` is required
+
+#### Scenario: Uncatalogued custom resource fails unless listed with a reason in k8s/kubeconform-skip.yaml
+- **WHEN** a rendered fixture contains a custom resource kind missing from default schemas and the pinned CRD catalog
+- **THEN** the `k8s` row check fails unless `k8s/kubeconform-skip.yaml` lists that kind with a non-empty reason, in which case the check prints the reason and passes
+
+### Requirement: Static Analysis installs kubeconform and skips duplicate Security Scan execution
+The `static` (`Static Analysis`) job in `.github/workflows/ci.yml` SHALL include `kubeconform` in its `./.github/actions/devtools-commands` step (without calling `devops install-tools`), and the `Security Scan` step SHALL pass `--skip bandit,trivy,kubelinter,kubeconform`.
+
+#### Scenario: Static Analysis workflow configuration validates rendered manifests once
+- **WHEN** a check inspects `.github/workflows/ci.yml`
+- **THEN** `devtools-commands` in job `static` includes `kubeconform`, no step calls `devops install-tools`, and `Security Scan` skips `kubeconform`

@@ -99,6 +99,11 @@
       "groupName": "ruff"
     },
     {
+      "description": "The rumdl dev dependency and the rumdl-pre-commit hook.",
+      "matchPackageNames": ["rumdl", "rvben/rumdl-pre-commit"],
+      "groupName": "rumdl"
+    },
+    {
       "description": "The actionlint image of the ci.yml step. The runner image and the devcontainer get actionlint from the devtools image.",
       "matchPackageNames": ["kjanat/actionlint", "docker.io/kjanat/actionlint"],
       "groupName": "actionlint"

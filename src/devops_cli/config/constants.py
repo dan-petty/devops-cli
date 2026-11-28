@@ -2721,6 +2721,7 @@ CONST_GATE_ROW_SCRIPT: Final[str] = (
 CONST_GATE_MODULE_ROWS: Final[dict[str, str]] = {
     "ruff_config": "lint",
     "construct_gate": "constructs",
+    "rumdl_links": "docs",
     "k8s": "k8s",
     "tree": "test-tree",
     "startup_imports": "startup-imports",
