@@ -534,6 +534,27 @@ serverFiles:
             annotations:
               summary: "The drift check of the repository settings sent no result in 2 days"
               description: "CronJob repos-drift sent a result in the last 7 days but none in the last 2 days. An error before the reports, such as a refused App token, sends no result. Read the status and the log of its last Job with `kubectl -n devops get jobs -l app.kubernetes.io/name=repos-drift` (k8s/README.md, Alerting)."
+      # Decision-point outcomes and fallback share (#4868). Fires when the share of decisions
+      # using the fallback resolver exceeds 20% for 1 hour across a registered decision point.
+      - name: roadmap-service-outcomes
+        rules:
+          - alert: RoadmapServiceDecisionFallbackHigh
+            expr: >-
+              (
+                (
+                  sum by (point) (increase(devops_cli_decision_point_total{job=~"roadmap-service|roadmap-.+", resolver="fallback"}[1h]))
+                  /
+                  sum by (point) (increase(devops_cli_decision_point_total{job=~"roadmap-service|roadmap-.+"}[1h]))
+                ) > 0.20
+              )
+              and on (point)
+              sum by (point) (increase(devops_cli_decision_point_total{job=~"roadmap-service|roadmap-.+"}[1h])) > 0
+            for: 1h
+            labels:
+              severity: warning
+            annotations:
+              summary: "Decision point {{ $labels.point }} fell back in {{ $value | humanizePercentage }} of calls over 1h"
+              description: "More than 20% of decisions for point {{ $labels.point }} used the fallback resolver for 1 hour. Read decision records in Loki and check ai.decision_model and the cuts file of the point (docs/CLUSTER.md, Roadmap service)."
       # The four SLO groups of #4709: the render of the Sloth specs of
       # k8s/devops/monitoring/slos/, which hold the objective and the 28-day window of each SLO and
       # the four burn-rate rows of docs/guidelines/sre.md. A person changes a spec and renders the

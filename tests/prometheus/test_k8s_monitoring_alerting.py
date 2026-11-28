@@ -52,6 +52,7 @@ from devops_cli.telemetry.instruments import (
     AI_REQUESTS_TOTAL,
     AI_SPEND_USD_TOTAL,
     CRAWL4AI_FETCHES_TOTAL,
+    DECISION_POINT_TOTAL,
     GITHUB_REQUESTS_TOTAL,
     GITHUB_THROTTLE_WAIT,
     RAG_INGEST_LAST_SUCCESS_TIMESTAMP,
@@ -92,6 +93,9 @@ ROADMAP_SERVICE_ITEMS_RULE_TESTS = (
 ROADMAP_SERVICE_TOOLS_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "roadmap_service_tools_tests.yaml"
 )
+ROADMAP_SERVICE_OUTCOMES_RULE_TESTS = (
+    FIXTURES / "prometheus_rules" / "roadmap_service_outcomes_tests.yaml"
+)
 CRAWL4AI_RULE_TESTS = FIXTURES / "prometheus_rules" / "crawl4ai_tests.yaml"
 RESEARCH_RULE_TESTS = FIXTURES / "prometheus_rules" / "research_tests.yaml"
 REPOS_DRIFT_RULE_TESTS = FIXTURES / "prometheus_rules" / "repos_drift_tests.yaml"
@@ -123,6 +127,8 @@ ROADMAP_SERVICE_ACTIVITY_GROUP = "roadmap-service-activity"
 ROADMAP_SERVICE_ITEMS_GROUP = "roadmap-service-items"
 # The tools of the stage planner that no run called (#3240).
 ROADMAP_SERVICE_TOOLS_GROUP = "roadmap-service-tools"
+# Outcome and decision-point fallback rules (#4868).
+ROADMAP_SERVICE_OUTCOMES_GROUP = "roadmap-service-outcomes"
 # Each group of the roadmap Service, with a file of promtool unit tests of its rules. A group
 # whose cases need two evaluation intervals has one file for each interval.
 ROADMAP_SERVICE_GROUP_TESTS = (
@@ -133,6 +139,7 @@ ROADMAP_SERVICE_GROUP_TESTS = (
     (ROADMAP_SERVICE_ACTIVITY_GROUP, ROADMAP_SERVICE_ACTIVITY_HOURLY_RULE_TESTS),
     (ROADMAP_SERVICE_ITEMS_GROUP, ROADMAP_SERVICE_ITEMS_RULE_TESTS),
     (ROADMAP_SERVICE_TOOLS_GROUP, ROADMAP_SERVICE_TOOLS_RULE_TESTS),
+    (ROADMAP_SERVICE_OUTCOMES_GROUP, ROADMAP_SERVICE_OUTCOMES_RULE_TESTS),
 )
 # The page fetches of the Crawl4AI service and its Deployment (#3893).
 CRAWL4AI_GROUP = "crawl4ai"
@@ -331,6 +338,7 @@ SERVED_SERIES = frozenset(
         # The calls of the stage planner's tools, and its plan runs (#3240).
         ROADMAP_TOOL_CALLS_PER_RUN.name,
         ROADMAP_TOOL_CALLS_TOTAL.name,
+        DECISION_POINT_TOTAL.name,
         # Freshness of the in-cluster RAG ingest runs (#1653).
         RAG_INGEST_LAST_SUCCESS_TIMESTAMP.name,
         # The recorded row work series of the roadmap Service (#4562): the failed jobs of the

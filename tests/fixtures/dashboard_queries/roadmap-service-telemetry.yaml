@@ -209,3 +209,77 @@ tests:
         exp_samples:
           - labels: '{class="timeout", repo="dan-petty/devops-cli"}'
             value: 3
+
+  - name: outcome, token-per-PR, decision, and extension queries evaluate cleanly (#4868)
+    shape: sparse_counter
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_roadmap_stage_total{job="roadmap-service", repo="dan-petty/devops-cli", result="staged", reason="none"}'
+        values: "0+1x96"
+      - series: 'devops_cli_ai_tokens_total{job="roadmap-stage", operation="chat", type="prompt", provider="anthropic", model="claude", server="gateway", backend="anthropic", row="stage", local="false"}'
+        values: "0+2000000x96"
+      - series: 'devops_cli_service_implement_tokens_total{job="roadmap-service", repo="dan-petty/devops-cli", item_class="feat"}'
+        values: "0+100000x8"
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", result="ready"}'
+        values: "0+2x8"
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="stage.verify_screen", resolver="fallback", band="none", mode="shadow"}'
+        values: "0+1x8"
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="stage.verify_screen", resolver="rule", band="continue", mode="shadow"}'
+        values: "0+3x8"
+      - series: 'devops_cli_roadmap_implement_extension_total{job="roadmap-service", decision="extended"}'
+        values: "0+1x8"
+      - series: 'devops_cli_roadmap_implement_extension_total{job="roadmap-service", decision="halted"}'
+        values: "0+0x8"
+    promql_expr_test:
+      - panel: "Outcomes: plan PRs per day by repository"
+        ref_id: A
+        variables: { job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[1d]))'
+        eval_time: 24h
+        exp_samples:
+          - labels: '{repo="dan-petty/devops-cli"}'
+            value: 96
+      - panel: "Outcomes: tokens per plan PR"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum(increase(devops_cli_ai_tokens_total{row="stage",server!="cache",type!="reasoning"}[$__range])) / sum(increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__range]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: "{}"
+            value: 2000000
+      - panel: "Outcomes: tokens per ready implement PR"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__range]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{repo="dan-petty/devops-cli"}'
+            value: 50000
+      - panel: "Decisions: decisions per hour by point, resolver and band"
+        ref_id: A
+        variables: { __interval: 15m, job: roadmap-service }
+        expr: 'sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 3600'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{band="none", point="stage.verify_screen", resolver="fallback"}'
+            value: 4
+          - labels: '{band="continue", point="stage.verify_screen", resolver="rule"}'
+            value: 12
+      - panel: "Decisions: fallback share by point"
+        ref_id: A
+        variables: { __interval: 15m, job: roadmap-service }
+        expr: '(sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{point="stage.verify_screen"}'
+            value: 0.25
+      - panel: "Outcomes: implement extension decisions in the range"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-service }
+        expr: 'sum by (decision) (increase(devops_cli_roadmap_implement_extension_total{job=~"$job"}[$__range]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{decision="extended"}'
+            value: 8
+          - labels: '{decision="halted"}'
+            value: 0

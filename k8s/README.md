@@ -213,6 +213,7 @@ The product rules, the groups that select a `devops_cli_*` series, are in `devop
 | `LlmGatewayLatencyPage6h` | The 6-hour and the 30-minute error ratios of the LLM gateway latency SLO are above 5.6 times its error budget, and the 6-hour window holds 20 requests or more. Do this: as for `LlmGatewayLatencyPage1h`, then name the slow backend in a comment on the open issue of its cause | — | critical |
 | `LlmGatewayLatencyTicket1d` | The 1-day and the 2-hour error ratios of the LLM gateway latency SLO are above 2.8 times its error budget, and the 1-day window holds 20 requests or more. Do this: open an issue for the slow backend with `devops roadmap intake`, and read the trend on the LLM stack dashboard | — | warning |
 | `LlmGatewayLatencyTicket3d` | The 3-day and the 6-hour error ratios of the LLM gateway latency SLO are above 0.93 times its error budget, and the 3-day window holds 20 requests or more. Do this: open an issue for the slow backend, or change the objective or the backend of the SLO in its Sloth spec | — | warning |
+| `RoadmapServiceDecisionFallbackHigh` | More than 20% of decisions for a registered decision point used the fallback resolver over 1 hour (#4868). Do this: read the decision records in Loki and inspect `ai.decision_model` and the cuts file of the point | 1h | warning |
 
 ## Cluster Secrets
 
