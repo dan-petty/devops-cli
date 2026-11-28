@@ -1,0 +1,48 @@
+## ADDED Requirements
+
+### Requirement: Dedicated service account
+The `mcp-server` Deployment SHALL use a dedicated ServiceAccount in namespace `devops` with `automountServiceAccountToken: true`.
+
+#### Scenario: Manifest check
+- **WHEN** `uv run devops ci --check --only k8s` runs on the Deployment and ServiceAccount manifests.
+- **THEN** The check exits 0.
+
+### Requirement: Read-only cluster role
+The ClusterRole of the `mcp-server` ServiceAccount SHALL grant only `get`, `list` and `watch` on `nodes` and `pods`.
+
+#### Scenario: Manifest check
+- **WHEN** `uv run devops ci --check --only k8s` runs on the ClusterRole and ClusterRoleBinding manifests.
+- **THEN** The check exits 0.
+
+### Requirement: API server egress
+The NetworkPolicy of `mcp-server` SHALL allow TCP 6443 egress to the Kubernetes API server.
+
+#### Scenario: Manifest check
+- **WHEN** `uv run devops ci --check --only k8s` runs on the `mcp-server` NetworkPolicy manifest.
+- **THEN** The check exits 0.
+
+### Requirement: Argo CD and Grafana settings
+The `mcp-server` Deployment SHALL read Argo CD and Grafana URL settings from the stack ConfigMap and bearer tokens from the Secret that `devops k8s push-secrets` writes, without an ExternalSecret.
+
+#### Scenario: Manifest check
+- **WHEN** `uv run devops ci --check --only k8s` runs on the Deployment manifest and secret generator table.
+- **THEN** The check exits 0.
+
+### Requirement: Cluster tool probe
+The command `devops k8s mcp-server-check` SHALL call `k8s_status`, `k8s_pods`, `argo_cd_apps_list` and `grafana_dashboards_list`, exit non-zero when one returns a settings error, and exit 0 when all four return data and the service account cannot delete pods.
+
+#### Scenario: Settings error
+- **WHEN** `grafana_dashboards_list` returns a settings error and the other three tools return data.
+- **THEN** The check exits non-zero and prints the tool name and the error text.
+
+#### Scenario: All tools return data
+- **WHEN** All four tools return data and deleting pods is denied.
+- **THEN** The check exits 0 and prints one line for each tool.
+
+#### Scenario: Delete allowed
+- **WHEN** An authorization client reports `delete` on `pods` is allowed for the `mcp-server` ServiceAccount in namespace `devops`.
+- **THEN** The check exits non-zero and prints `delete` and `pods`.
+
+#### Scenario: Forbidden read
+- **WHEN** A tool returns `Forbidden: cannot list resource "nodes"`.
+- **THEN** The check exits non-zero and prints `list` and `nodes`.

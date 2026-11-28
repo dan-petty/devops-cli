@@ -656,6 +656,8 @@ def test_stack_devops_reads_the_app_key_gateway_key_and_webhook_secrets_and_runs
             "searxng_secret_key",
             "searxng_metrics_password",
             "mcp_token",
+            "argocd_token",
+            "grafana_token",
             "infra_ssh_private_key",
             "renovate_github_app_private_key",
             "qdrant_api_key",

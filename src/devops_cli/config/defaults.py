@@ -710,6 +710,11 @@ DEFAULT_CRAWL4AI_CHECK_TIMEOUT_SECONDS: float = 30.0
 # person may forward for `search.searxng_url`, so the check never meets a forward of a person.
 DEFAULT_SEARXNG_CHECK_LOCAL_PORT: int = 8081
 
+# ── MCP Server Check Defaults (`devops k8s mcp-server-check`, #7348) ───────────
+# Local port of the `kubectl port-forward` to Service `mcp-server`.
+DEFAULT_MCP_SERVER_CHECK_LOCAL_PORT: int = 18001
+DEFAULT_MCP_SERVER_CHECK_TIMEOUT_SECONDS: float = 30.0
+
 # ── Service Probe Defaults (throwaway pod and port-forward of `devops_cli.k8s.service_probe`) ──
 # Seconds that a forward has to answer its health route before the check stops.
 DEFAULT_SERVICE_FORWARD_WAIT_SECONDS: float = 30.0

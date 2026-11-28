@@ -655,6 +655,16 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 _MCP_TOKEN,
                 generator=SecretGenerator("urlsafe", 32),
             ),
+            SecretEntry(
+                "DEVOPS_CLI_ARGOCD_TOKEN",
+                KeyringSource.for_credential("argocd.token"),
+                required=False,
+            ),
+            SecretEntry(
+                "DEVOPS_CLI_GRAFANA_TOKEN",
+                KeyringSource.for_credential("grafana.token"),
+                required=False,
+            ),
         ),
         restarts=(Workload("deployment", "mcp-server"),),
         labels={"app.kubernetes.io/name": "mcp-server"},

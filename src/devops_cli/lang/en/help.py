@@ -509,6 +509,7 @@ class K8sCommandHelp:
     )
     crawl4ai_check_local_port: str = "Local port of the kubectl port-forward to Service crawl4ai. Use a port that no program holds."
     searxng_check_local_port: str = "Local port of the kubectl port-forward to Service searxng. Use a port that no program holds."
+    mcp_server_check_local_port: str = "Local port of the kubectl port-forward to Service mcp-server. Use a port that no program holds."
     image_pins_managed: str = (
         "A repository whose tag the deploy sets, as Image Updater does, such as "
         "ghcr.io/example/service. The check does not refuse or resolve its images. Repeat the "

@@ -171,6 +171,12 @@ data:
     # http://127.0.0.1:8080 after `kubectl port-forward -n devops svc/searxng 8080:8080`.
     search:
       searxng_url: http://searxng.devops.svc.cluster.local:8080
+    # Argo CD and Grafana cluster service URLs read by Deployment mcp-server (#7348). Their bearer
+    # tokens come from Secret devops/mcp-server (`devops k8s push-secrets`), never this ConfigMap.
+    argocd:
+      url: http://argocd-server.argocd.svc.cluster.local:80
+    grafana:
+      url: http://grafana.monitoring.svc.cluster.local:80
     telemetry:
       enabled: true
       endpoint: http://otel-collector-opentelemetry-collector.otel.svc.cluster.local:4318

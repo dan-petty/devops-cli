@@ -516,6 +516,24 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             None,
             ("deployment/mcp-server",),
         ),
+        (
+            "devops/mcp-server",
+            "DEVOPS_CLI_ARGOCD_TOKEN",
+            "devops",
+            False,
+            None,
+            None,
+            ("deployment/mcp-server",),
+        ),
+        (
+            "devops/mcp-server",
+            "DEVOPS_CLI_GRAFANA_TOKEN",
+            "devops",
+            False,
+            None,
+            None,
+            ("deployment/mcp-server",),
+        ),
         ("devops/infra-ssh-key", "id_ed25519", "devops", False, None, None, ()),
         ("devops/renovate", "DEVOPS_CLI_RENOVATE_GITHUB_APP_ID", "devops", False, None, None, ()),
         (
@@ -920,7 +938,7 @@ def test_the_mcp_token_is_one_managed_credential_for_three_keys() -> None:
 
     server = next(s for s in CLUSTER_SECRETS if s.ref == "devops/mcp-server")
     devops = next(s for s in CLUSTER_SECRETS if s.ref == "devops/devops-cli")
-    (token,) = server.entries
+    token = next(e for e in server.entries if e.key == "DEVOPS_CLI_MCP_TOKEN")
     clients = {
         e.key: e
         for e in devops.entries
