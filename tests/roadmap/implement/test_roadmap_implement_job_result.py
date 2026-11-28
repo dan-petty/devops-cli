@@ -98,6 +98,8 @@ def test_a_job_that_the_kernel_killed_logs_a_stopped_attempt_with_its_class_and_
             "repair_rounds": "0",
             "tokens": "0",
             "seconds": "1200",
+            "pipeline": "1",
+            "unit": "-",
         }
     ]
 
@@ -142,6 +144,8 @@ def test_a_job_whose_runner_ended_at_the_draft_logs_a_success(
             "tokens": "1000",
             "seconds": "1200",
             "pull": "42",
+            "pipeline": "1",
+            "unit": "-",
         }
     ]
 
