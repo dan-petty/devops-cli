@@ -8,11 +8,11 @@
 
 ### D1. The roots, the module and the state
 
-- **Module:** dan-petty/infra `tf/modules/github-repository` (dan-petty/infra#240). The public root calls it by a local path. The private root pins a release tag with `?ref=vX.Y.Z`, and Renovate updates the pin.
-- **Public root:** dan-petty/infra `tf/github/dan-petty`, with the 9 public repositories of the account (dan-petty/infra#241). infra is public, and GitHub gives required reviewers to an environment of a public repository on each plan ("Deployments and environments": "If you are on a GitHub Free, GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories"). ADR 0032 section 8 kept the roots out of infra because they name private repositories. This root names none, so ADR 0041 amends that section.
-- **Private root:** dan-petty/homelab `tf/github/dan-petty-private`, with homelab and the site repository (dan-petty/homelab#643). A public root would show their names in its code, its logs and its plan comments. The private-data guard of infra also refuses the real domain (`scripts/private-data-scan.sh`, rule `private-domain` from `PRIVATE_DOMAINS`), and the site repository has that name.
-- **State:** the `kubernetes` backend of OpenTofu in namespace `tofu-state`, with `secret_suffix = "github-dan-petty"` and `"github-dan-petty-private"`. The backend keeps each state in Secret `tfstate-default-<suffix>` and locks with a Lease. The planned values of devops-cli are 7,844 bytes (2,130 gzip), so each state stays far below the 1 MiB limit of a Secret.
-- **Pins:** `required_version` and the provider version are exact, and `.terraform.lock.hcl` is in git, as in `tf/examples/` of infra.
+- **Shared module**: dan-petty/infra `tf/modules/github-repository` (dan-petty/infra#240). The public root calls it by a local path. The private root pins a release tag with `?ref=vX.Y.Z`, and Renovate updates the pin.
+- **Public root**: dan-petty/infra `tf/github/dan-petty`, with the 9 public repositories of the account (dan-petty/infra#241). infra is public, and GitHub gives required reviewers to an environment of a public repository on each plan ("Deployments and environments": "If you are on a GitHub Free, GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories"). ADR 0032 section 8 kept the roots out of infra because they name private repositories. This root names none, so ADR 0041 amends that section.
+- **Private root**: dan-petty/homelab `tf/github/dan-petty-private`, with homelab and the site repository (dan-petty/homelab#643). A public root would show their names in its code, its logs and its plan comments. The private-data guard of infra also refuses the real domain (`scripts/private-data-scan.sh`, rule `private-domain` from `PRIVATE_DOMAINS`), and the site repository has that name.
+- **OpenTofu state**: the `kubernetes` backend of OpenTofu in namespace `tofu-state`, with `secret_suffix = "github-dan-petty"` and `"github-dan-petty-private"`. The backend keeps each state in Secret `tfstate-default-<suffix>` and locks with a Lease. The planned values of devops-cli are 7,844 bytes (2,130 gzip), so each state stays far below the 1 MiB limit of a Secret.
+- **Version pins**: `required_version` and the provider version are exact, and `.terraform.lock.hcl` is in git, as in `tf/examples/` of infra.
 
 One root for each account and visibility gives one plan and one state for each, and keeps each private name in a private repository.
 
@@ -66,7 +66,7 @@ devops-cli:
 
 - The root holds one `import` block with `for_each` for each resource of D3. The blocks stay in the code (ADR 0026, decision 1). An import block for a resource that the state holds does nothing, and after a state loss the plan imports again.
 - The first entry of each live repository copies its live values. A change toward the baseline is a later pull request with its own plan.
-- Evidence: the scratch root with the live values of devops-cli printed `Plan: 7 to import, 0 to add, 0 to change, 0 to destroy`. With one required check removed from the input, it printed an update of `github_repository_ruleset.main[0]` that removes that `required_check` (the case of #7489).
+- **Import evidence**: the scratch root with the live values of devops-cli printed `Plan: 7 to import, 0 to add, 0 to change, 0 to destroy`. With one required check removed from the input, it printed an update of `github_repository_ruleset.main[0]` that removes that `required_check` (the case of #7489).
 - `tofu test` with `mock_provider` passes on the module. On a root with import blocks, OpenTofu v1.13.10 crashed (exit 11). So the offline test runs on the module, and the root gets `tofu validate`, `tflint` and the plan of the owner.
 
 ### D5. The `main` ruleset and ruleset `quality`
@@ -151,6 +151,12 @@ Deleted code, estimated from the function ranges at 70dc18c65:
 - #5325 returns to its stack form: the Pages site, `github-pages` and the collaborators of devops-cli go into the root, and dan-petty/infra#175 and #188 move there.
 - #5329 (remove `devops gh branch-protection`) and #5311 (the plan of the settings as code) stay open.
 - dan-petty/homelab#359 now checks only the private root, and dan-petty/homelab#360 (the root of retric-ai) follows the same split by visibility.
+
+## Security
+
+- **Trust boundary**: CronJob `repos-drift` (`k8s/devops/cronjob-repos-drift.yaml`) runs `devops repos onboard --all --plan` with the installation token minted from `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` in Secret `devops-cli`, sending only `GET` requests for rows 0, 3, 4 and 6 to 11 with `automountServiceAccountToken: false` and Pod Security `restricted`. No writer App key or `tofu apply` exists in `k8s/` or outside environment `github-settings` of `dan-petty/infra` (D6, D7).
+- **Person confirmation**: the owner approves every `tofu apply` in environment `github-settings` of `dan-petty/infra` and reviews the RBAC of the runner ServiceAccount in namespace `tofu-state` (D7).
+- **Failing checks**: `uv run devops ci --check --only k8s` fails if `repos-drift` weakens pod security or mounts a ServiceAccount token, and the route-ownership test in `tests/github/onboard/test_onboard_routes.py` fails if `ROUTES` holds any OpenTofu write route.
 
 ## Rejected alternatives
 

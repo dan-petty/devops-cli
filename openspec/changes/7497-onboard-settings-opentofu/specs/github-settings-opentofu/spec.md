@@ -42,14 +42,14 @@ A pull request that changes a root SHALL get `tofu plan -refresh=false -lock=fal
 
 #### Scenario: A change of one entry
 - **WHEN** a pull request of dan-petty/infra changes one value of an entry of `repositories.yaml`
-- **THEN** the pull request gets a comment that shows the update of that one attribute, and no change of the merge settings of another repository
+- **THEN** the pull request gets a comment from `tofu plan -refresh=false -lock=false` that shows the update of that one attribute, and no change of the merge settings of another repository
 
 ### Requirement: CI applies after the owner approves
 A push to `main` of dan-petty/infra, and a `workflow_dispatch` from dan-petty/homelab, SHALL start one job in environment `github-settings` of infra, whose required reviewer is the owner and whose branch policy is `main`. Only that environment SHALL hold the key of the writer App. No other job SHALL run `tofu apply`. `devops gh api` SHALL refuse an agent's review of a pending deployment (#7534), and `devops tf apply` SHALL refuse an agent.
 
 #### Scenario: The apply waits for the owner
 - **WHEN** a pull request that changes `repositories.yaml` merges into `main` of infra
-- **THEN** the run shows the job as waiting for review in `github-settings`, and the job starts only after the owner approves it
+- **THEN** the run shows the job as waiting for review in `github-settings`, and the job runs `tofu apply` only after the owner approves it
 
 #### Scenario: No other job applies
 - **WHEN** the operator runs `! git grep -n -E "(tofu|devops tf) apply" -- .github k8s` in dan-petty/homelab and in devops-cli
@@ -81,14 +81,14 @@ Each root SHALL hold one `import` block with `for_each` for each resource of the
 A change of the required checks of a repository in `repositories.yaml` SHALL show in the plan as an update of its `github_repository_ruleset`, also when the change removes a check.
 
 #### Scenario: One required check less
-- **WHEN** one entry of `required_checks` of a repository is removed from `repositories.yaml`, and the pull request gets its plan
+- **WHEN** one entry of `required_checks` of a repository is removed from `repositories.yaml`, and `tofu plan -refresh=false -lock=false` runs on the pull request
 - **THEN** the plan updates `github_repository_ruleset.main` of that repository in place, and the change removes the `required_check` of that name
 
 ### Requirement: An unknown key of the facts fails the plan
 Each root SHALL fail the plan when an entry of `repositories.yaml` holds a key that the module does not declare, because the object conversion of OpenTofu drops an unknown key with no error.
 
 #### Scenario: A misspelled key
-- **WHEN** an entry of `repositories.yaml` holds `vissibility`, and the pull request gets its plan
+- **WHEN** an entry of `repositories.yaml` holds `vissibility`, and `tofu plan -refresh=false -lock=false` runs on the pull request
 - **THEN** the plan fails with an error that names the repository and the key
 
 ### Requirement: The state holds no secret value
