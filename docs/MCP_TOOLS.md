@@ -1843,6 +1843,7 @@ included, numbered for `devops review verify --candidate`.
 | `candidates` | `boolean` | No | `False` | List candidates.json: every finding the review raised, reported or not. |
 | `severities` | `array[string]` | No | - | Show only findings of this severity: CRITICAL, HIGH, MEDIUM, LOW or INFO (repeatable). |
 | `details` | `boolean` | No | `False` | Display full finding descriptions and fix recommendations. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `review_path`
 

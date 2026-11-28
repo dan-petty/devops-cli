@@ -6149,3 +6149,4 @@ CONST_CI_CHECK_ROW_NAMES: Final[tuple[str, ...]] = (
 CONST_STORE_MULTIPART_BYTES: Final[int] = 64 * 1024 * 1024  # 64 MiB
 CONST_STORE_MAX_PRESIGN_SECONDS: Final[int] = 7 * 24 * 60 * 60  # 7 days (SigV4 maximum)
 CONST_STORE_PENDING_RELPATH: Final[str] = "store/pending.jsonl"
+CONST_STORE_SESSION_UPLOAD_ATTEMPTS: Final[int] = 3

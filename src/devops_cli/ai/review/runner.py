@@ -1063,8 +1063,43 @@ def _reports(stage_flags: ReviewStageFlags | None) -> bool:
     return stage_flags is None or stage_flags.reporting
 
 
+def _publish_runner_session_to_store(
+    published_dir: Path,
+    *,
+    session_id: str,
+    target_dir: Path,
+    repo: str | None,
+) -> None:
+    """Upload a published runner review session to the `cache` store bucket (#4768)."""
+    from devops_cli.config.settings import load_settings
+    from devops_cli.core.repo import get_repo_origin_name
+    from devops_cli.exceptions import ConfigurationError
+    from devops_cli.github.repo_ref import RepoRef
+    from devops_cli.store.sessions import publish_review_session
+
+    settings = load_settings()
+    if not settings.store.s3_endpoint:
+        return
+    repo_name = repo or get_repo_origin_name(find_repo_root(target_dir))
+    if not repo_name:
+        raise ConfigurationError(
+            "Cannot determine GitHub owner/repo from checkout origin for runner session upload.",
+            key="git.origin",
+        )
+    publish_review_session(
+        published_dir,
+        repo=RepoRef(repo_name),
+        session_id=session_id,
+        settings=settings,
+    )
+
+
 def _close_session(
-    orchestrator: ReviewPipelineOrchestrator, stage_flags: ReviewStageFlags | None
+    orchestrator: ReviewPipelineOrchestrator,
+    stage_flags: ReviewStageFlags | None,
+    *,
+    in_runner: bool = False,
+    repo: str | None = None,
 ) -> None:
     """Publish the session a review wrote, or discard it when the review did not report.
 
@@ -1073,6 +1108,13 @@ def _close_session(
     """
     if _reports(stage_flags):
         published = orchestrator.session.publish()
+        if in_runner:
+            _publish_runner_session_to_store(
+                published,
+                session_id=orchestrator.session_id,
+                target_dir=orchestrator.target_dir,
+                repo=repo,
+            )
         if orchestrator.subject.get("type") == "path":
             _name_intake_hand_off(published)
         return
@@ -1170,6 +1212,9 @@ def _run_profiled_session(
     target_ref: str,
     stage_flags: ReviewStageFlags | None,
     base_revision: BaseRevision | None = None,
+    *,
+    in_runner: bool = False,
+    repo: str | None = None,
 ) -> list[ReviewResult | str] | None:
     """Run the orchestrated review under a profiler; None when there are no files to review."""
     with profiling() as profiler:
@@ -1194,7 +1239,7 @@ def _run_profiled_session(
             profile = write_review_profile(
                 profiler, orchestrator, target_ref, len(all_files), kept=_reports(stage_flags)
             )
-            _close_session(orchestrator, stage_flags)
+            _close_session(orchestrator, stage_flags, in_runner=in_runner, repo=repo)
             record_review_metrics(results, profile.total_wall_seconds, target_type)
         return results
 
@@ -1304,6 +1349,9 @@ def _report_review(
 def _review_routed_files_only(
     orchestrator: ReviewPipelineOrchestrator,
     stage_flags: ReviewStageFlags | None,
+    *,
+    in_runner: bool = False,
+    repo: str | None = None,
 ) -> list[ReviewResult | str]:
     """A review whose every file is a routed file: only the secret scan reads them, the report
     says what it found, and no model is called (#948)."""
@@ -1317,7 +1365,7 @@ def _review_routed_files_only(
     payloads = orchestrator.scan_routed_files(stage_flags=stage_flags)
     results = _report_review(orchestrator, payloads, stage_flags)
     if not is_dry_run():
-        _close_session(orchestrator, stage_flags)
+        _close_session(orchestrator, stage_flags, in_runner=in_runner, repo=repo)
     return results
 
 
@@ -1402,6 +1450,7 @@ def execute_review_workflow(
     session_id: str | None = None,
     partial_context: bool = False,
     in_runner: bool = False,
+    repo: str | None = None,
 ) -> list[ReviewResult | str]:
     """Common review execution workflow for path, branch, and PR reviews.
 
@@ -1459,6 +1508,7 @@ def execute_review_workflow(
             session_id=session_id,
             partial_context=partial_context,
             in_runner=in_runner,
+            repo=repo,
         )
     finally:
         if isinstance(executor, SandboxToolExecutor):
@@ -1483,6 +1533,7 @@ def _run_review_with_executor(
     session_id: str | None,
     partial_context: bool,
     in_runner: bool,
+    repo: str | None = None,
 ) -> list[ReviewResult | str]:
     """Build the orchestrator of the review with `executor` and run the review of `all_files`."""
     from devops_cli.ai.review.history import review_subject
@@ -1510,7 +1561,9 @@ def _run_review_with_executor(
         tool_executor=executor,
     )
     if not all_files:
-        routed_results = _review_routed_files_only(orchestrator, stage_flags)
+        routed_results = _review_routed_files_only(
+            orchestrator, stage_flags, in_runner=in_runner, repo=repo
+        )
         if in_runner:
             _raise_for_missing_scanners(orchestrator)
         return routed_results
@@ -1534,6 +1587,8 @@ def _run_review_with_executor(
             target_ref,
             stage_flags,
             base_revision,
+            in_runner=in_runner,
+            repo=repo,
         )
         if in_runner:
             _raise_for_missing_scanners(orchestrator)

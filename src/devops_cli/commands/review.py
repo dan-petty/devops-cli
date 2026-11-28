@@ -56,6 +56,7 @@ from devops_cli.review.review_plans import (
     plan_review_branch,
     plan_review_corpus_generate,
     plan_review_corpus_score,
+    plan_review_findings,
     plan_review_path,
     plan_review_pr,
     plan_review_samples_fetch,
@@ -161,7 +162,12 @@ from devops_cli.output import (
     print_table,
     print_warning,
 )
-from devops_cli.review.session import ReviewSessionStore, load_session_payload, new_session_name
+from devops_cli.review.session import (
+    ReviewSessionStore,
+    load_session_payload,
+    load_session_payload_text,
+    new_session_name,
+)
 
 app = new_typer(help=HELP.review.app, no_args_is_help=True)
 
@@ -762,6 +768,7 @@ def _run_pr_review_workflow(
             session_id=session_id,
             partial_context=True,
             in_runner=in_runner,
+            repo=repo_arg or local_repo,
         )
 
     with review_worktrees_context(
@@ -786,6 +793,7 @@ def _run_pr_review_workflow(
             session_id=session_id,
             partial_context=rw.partial_context,
             in_runner=in_runner,
+            repo=repo_arg or local_repo,
         )
 
 
@@ -1074,8 +1082,78 @@ def _print_finding_details(numbered: Sequence[tuple[int, SavedFinding]], noun: s
         )
 
 
+def _resolve_findings_repo_and_prefix(
+    target_session: str | None,
+) -> tuple[Any | None, str]:
+    """Resolve the checkout's `RepoRef` (if any) and store session prefix for findings reads."""
+    from devops_cli.core.repo import get_repo_origin_name
+    from devops_cli.github.repo_ref import RepoRef, is_name_segment
+    from devops_cli.store.kinds import resolve_session_target
+    from devops_cli.store.sessions import session_store_prefix
+
+    checkout_root = find_repo_root(Path.cwd())
+    origin_name = get_repo_origin_name(checkout_root)
+    repo_ref: RepoRef | None = None
+    if origin_name:
+        try:
+            repo_ref = RepoRef(origin_name)
+        except ValidationError:
+            repo_ref = None
+    base_prefix = resolve_session_target().prefix
+    if repo_ref is not None and target_session and is_name_segment(target_session):
+        store_prefix = session_store_prefix(repo_ref, target_session, prefix=base_prefix)
+    else:
+        owner_repo = repo_ref.key if repo_ref is not None else "<owner>/<repo>"
+        store_prefix = f"{base_prefix}{owner_repo}/{target_session or '<session-id>'}/"
+    return repo_ref, store_prefix
+
+
+def _load_findings_payload(
+    *,
+    target_session: str | None,
+    file_name: str,
+    dry_run_requested: bool,
+) -> tuple[str, ReviewSessionPayload] | None:
+    """Load findings from a local session first, then from the `cache` store prefix."""
+    session_dir = _find_session_dir(target_session)
+    if session_dir is not None:
+        source = session_dir / file_name
+        if not source.exists():
+            print_warning(f"No {file_name} in session {session_dir.name}", prefix=False)
+            return None
+        return session_dir.name, load_session_payload(source)
+
+    repo_ref, store_prefix = _resolve_findings_repo_and_prefix(target_session)
+    if dry_run_requested:
+        render_request_plan(
+            "Plan for review findings",
+            plan_review_findings(target_session, file_name=file_name, repo=repo_ref),
+        )
+        return None
+
+    from devops_cli.github.repo_ref import is_name_segment
+    from devops_cli.store.sessions import read_review_session_file
+
+    if repo_ref is not None and target_session and is_name_segment(target_session):
+        stored = read_review_session_file(file_name, repo=repo_ref, session_id=target_session)
+        if stored is not None:
+            return target_session, load_session_payload_text(
+                stored.decode("utf-8"), source_name=f"{store_prefix}{file_name}"
+            )
+
+    reviews_dir = ReviewSessionStore.root()
+    print_warning(
+        MESSAGES.review.no_review_sessions_found.format(
+            reviews_dir=reviews_dir,
+            store_prefix=store_prefix,
+        ),
+        prefix=False,
+    )
+    return None
+
+
 @app.command("findings")
-@dry_run_class("no-external-request")
+@dry_run_class("request-plan")
 def list_findings(
     session: Annotated[
         str | None,
@@ -1106,6 +1184,10 @@ def list_findings(
         bool,
         typer.Option("--details", "-d", help=HELP.review.details),
     ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
 ) -> None:
     """Inspect structured findings for a review session.
 
@@ -1116,28 +1198,21 @@ def list_findings(
     """
 
     target_session = session or session_opt
-    session_dir = _find_session_dir(target_session)
-    if not session_dir:
-        # A review's data directory may not be the repository's `.data` (#972), so say where.
-        reviews_dir = ReviewSessionStore.root()
-        print_warning(
-            MESSAGES.review.no_review_sessions_found.format(reviews_dir=reviews_dir), prefix=False
-        )
-        raise typer.Exit(0)
-
     file_name = CONST_REVIEW_CANDIDATES_FILENAME if candidates else CONST_REVIEW_FINDINGS_FILENAME
-    source = session_dir / file_name
-    if not source.exists():
-        print_warning(f"No {file_name} in session {session_dir.name}", prefix=False)
-        raise typer.Exit(0)
-
-    payload = load_session_payload(source)
+    loaded = _load_findings_payload(
+        target_session=target_session,
+        file_name=file_name,
+        dry_run_requested=dry_run or is_dry_run(),
+    )
+    if loaded is None:
+        return
+    session_title, payload = loaded
     target_status = _listed_status(status_filter, unverified, invalidated, verified, mitigated)
     # Each keeps its place in the file whatever the filter, the number `verify` takes.
     numbered = _listed_findings(payload.findings, target_status, severities or [])
     noun = "Candidate" if candidates else "Finding"
     print_table(
-        title=f"{noun}s: {session_dir.name}",
+        title=f"{noun}s: {session_title}",
         columns=[
             ("#", "right"),
             ("Persona", "cyan"),

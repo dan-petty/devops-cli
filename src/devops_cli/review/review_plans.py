@@ -264,3 +264,34 @@ def plan_review_templates_check(
             condition="if recorded to run store",
         )
     ]
+
+
+def plan_review_findings(
+    session_id: str | None = None,
+    *,
+    file_name: str = "findings.json",
+    repo: Any = None,
+) -> list[PlannedRequest]:
+    """Plan store read requests for `devops review findings` when no local session exists."""
+    from devops_cli.store.kinds import resolve_session_target
+    from devops_cli.store.sessions import session_store_prefix
+
+    settings = load_settings()
+    endpoint = (
+        str(settings.store.s3_endpoint).rstrip("/")
+        if settings.store.s3_endpoint
+        else "<store.s3_endpoint>"
+    )
+    target = resolve_session_target()
+    if repo is not None and session_id:
+        prefix = session_store_prefix(repo, session_id, prefix=target.prefix)
+    else:
+        owner_repo = repo.key if repo is not None else "<owner>/<repo>"
+        prefix = f"{target.prefix}{owner_repo}/{session_id or '<session-id>'}/"
+    return [
+        PlannedRequest(
+            method="S3 GET",
+            target=f"{endpoint}/{target.bucket}/{prefix}{file_name}",
+            condition="if no local session folder exists",
+        )
+    ]

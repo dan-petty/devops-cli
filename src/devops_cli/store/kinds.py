@@ -43,6 +43,21 @@ CONTENT_KINDS: Final[dict[str, ContentKindSpec]] = {
     ),
 }
 
+CACHE_BUCKET: Final[str] = "cache"
+SESSION_STORE_PREFIX: Final[str] = "sessions/"
+SESSION_STORE_TARGET: Final[ContentKindSpec] = ContentKindSpec(
+    name="cache",
+    bucket=CACHE_BUCKET,
+    prefix=SESSION_STORE_PREFIX,
+    visibility="private",
+    immutable=False,
+)
+
+
+def resolve_session_target() -> ContentKindSpec:
+    """Return the private `cache` target for runner review session storage (#4768)."""
+    return SESSION_STORE_TARGET
+
 
 def resolve_content_kind(kind: str) -> ContentKindSpec:
     """Look up a content kind specification or raise `ValidationError`."""
