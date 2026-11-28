@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.239.0](https://github.com/dan-petty/devops-cli/compare/v0.238.0...v0.239.0) (2026-11-28)
+
+
+### Features
+
+* **design:** add shared report stylesheet and HTML layout ([#7619](https://github.com/dan-petty/devops-cli/issues/7619)) ([18c9d62](https://github.com/dan-petty/devops-cli/commit/18c9d62018124e37236103af682152c83b124be1))
+* **monitoring:** add dashboard query and burn-rate rules ([#7604](https://github.com/dan-petty/devops-cli/issues/7604)) ([0103d67](https://github.com/dan-petty/devops-cli/commit/0103d675ea7234b4f98d60ade7049212b8ca618a))
+
+
+### Bug Fixes
+
+* **roadmap:** reconcile timed-out intake create and external placement ([#7617](https://github.com/dan-petty/devops-cli/issues/7617)) ([1d95c28](https://github.com/dan-petty/devops-cli/commit/1d95c28e1abdad01e7a5fc98693b3f2ffa41c6d2)), closes [#4873](https://github.com/dan-petty/devops-cli/issues/4873)
+* **security:** judge KSV-0013 in cronjob-repos-drift.yaml ([#7620](https://github.com/dan-petty/devops-cli/issues/7620)) ([503d1a6](https://github.com/dan-petty/devops-cli/commit/503d1a6884251278b5388094c949cbd7c3e037f8))
+
 ## [0.238.0](https://github.com/dan-petty/devops-cli/compare/v0.237.0...v0.238.0) (2026-11-28)
 
 
