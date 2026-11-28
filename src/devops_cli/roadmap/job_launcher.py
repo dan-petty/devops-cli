@@ -37,6 +37,7 @@ from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     COMPONENT_LABEL,
     FIX_CHECKS_COMPONENT,
+    FIX_CONFLICT_COMPONENT,
     MANAGED_BY_LABEL,
     MANAGED_BY_LABEL_VALUE,
     MODEL_COMPONENTS,
@@ -146,18 +147,24 @@ def created_at(job: ClusterJob) -> int:
 
 
 def waits(job: ClusterJob) -> bool:
-    """Whether `job` is a fix-checks Job that waits suspended for a model place."""
+    """Whether `job` is a fix Job that waits suspended for a model place."""
     return (
         job.suspended
         and job.state is JobState.RUNNING
-        and job.labels.get(COMPONENT_LABEL) == FIX_CHECKS_COMPONENT
+        and job.labels.get(COMPONENT_LABEL) in {FIX_CHECKS_COMPONENT, FIX_CONFLICT_COMPONENT}
     )
 
 
 def stale(job: ClusterJob, now: datetime) -> bool:
-    """Whether the waiting fix Job `job` has waited longer than
-    `roadmap.fix_checks.max_wait_minutes` at `now`. A Job with no time of creation is stale."""
-    limit = timedelta(minutes=load_settings().roadmap.fix_checks.max_wait_minutes)
+    """Whether the waiting fix Job `job` has waited longer than its row's `max_wait_minutes`
+    at `now`. A Job with no time of creation is stale."""
+    roadmap = load_settings().roadmap
+    minutes = (
+        roadmap.fix_conflict.max_wait_minutes
+        if job.labels.get(COMPONENT_LABEL) == FIX_CONFLICT_COMPONENT
+        else roadmap.fix_checks.max_wait_minutes
+    )
+    limit = timedelta(minutes=minutes)
     return waits(job) and now - datetime.fromtimestamp(created_at(job), UTC) > limit
 
 
@@ -189,6 +196,7 @@ def model_slots(jobs: ClusterJobs, *, now: datetime | None = None) -> ModelSlots
         if job.labels.get(COMPONENT_LABEL) in MODEL_COMPONENTS and job.state is JobState.RUNNING
     ]
     served = _service_repos()
+    active_wait = roadmap.fix_checks.mode != "off" or roadmap.fix_conflict.mode != "off"
     waiting = (
         oldest_first(
             job
@@ -196,8 +204,13 @@ def model_slots(jobs: ClusterJobs, *, now: datetime | None = None) -> ModelSlots
             if waits(job)
             and (job.labels.get(OWNER_LABEL), job.labels.get(REPO_LABEL)) in served
             and not stale(job, moment)
+            and (
+                roadmap.fix_conflict.mode != "off"
+                if job.labels.get(COMPONENT_LABEL) == FIX_CONFLICT_COMPONENT
+                else roadmap.fix_checks.mode != "off"
+            )
         )
-        if roadmap.fix_checks.mode != "off"
+        if active_wait
         else ()
     )
     running = sum(1 for job in live if not job.suspended)

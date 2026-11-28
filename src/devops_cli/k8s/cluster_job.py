@@ -80,8 +80,11 @@ PLANNER_NAME_LABEL_VALUE = "devops-cli-planner-run"
 RUNNER_COMPONENT = f"roadmap-{ServiceRow.IMPLEMENT}"
 STAGE_COMPONENT = f"roadmap-{ServiceRow.STAGE}"
 FIX_CHECKS_COMPONENT = f"roadmap-{ServiceRow.FIX_CHECKS}"
-# The components of the Jobs that run a model: they share the limit `roadmap.model_jobs` (#5027).
-MODEL_COMPONENTS = frozenset({RUNNER_COMPONENT, STAGE_COMPONENT, FIX_CHECKS_COMPONENT})
+FIX_CONFLICT_COMPONENT = f"roadmap-{ServiceRow.FIX_CONFLICT}"
+# The components of the Jobs that run a model: they share the limit `roadmap.model_jobs` (#5027, #5028).
+MODEL_COMPONENTS = frozenset(
+    {RUNNER_COMPONENT, STAGE_COMPONENT, FIX_CHECKS_COMPONENT, FIX_CONFLICT_COMPONENT}
+)
 
 
 class TemplateName(StrEnum):

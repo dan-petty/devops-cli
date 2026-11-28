@@ -79,9 +79,12 @@ from devops_cli.roadmap.failure import (
 )
 from devops_cli.roadmap.fix_checks_row import (
     FixChecksRound,
+    FixConflictDue,
     FixDue,
+    conflict_unit_ended,
     round_failed,
     run_fix_checks_round,
+    run_fix_conflict_round,
 )
 from devops_cli.roadmap.implement.implement_pull import Answer
 from devops_cli.roadmap.jev_completeness import (
@@ -119,6 +122,7 @@ from devops_cli.roadmap.steps.watch import (
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
     FixChecksResult,
+    FixConflictRecordKey,
     GitHubState,
     ImplementRecordKey,
     ImplementResult,
@@ -239,6 +243,7 @@ class WatchRoundResult:
     failed_heads: tuple[int, ...] = ()
     requests_sent: int = 0
     fix_checks: FixChecksRound = field(default_factory=FixChecksRound)
+    fix_conflict: FixChecksRound = field(default_factory=FixChecksRound)
 
 
 def _latest_contexts(contexts_nodes: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -390,6 +395,7 @@ class _WatchContext:
     commented_conflicts: list[int]
     failed_heads: list[int]
     fix_due: list[FixDue] = field(default_factory=list[FixDue])
+    conflict_due: list[FixConflictDue] = field(default_factory=list[FixConflictDue])
     total_conflicted: int = 0
     watched_count: int = 0
 
@@ -447,7 +453,15 @@ def _evaluate_pull(
     is_bot = is_plan or (author.endswith("[bot]") if author else False)
     delivery = is_draft and _delivery_draft(item, pr_number, labels)
     stopped = _stopped_delivery(item, pr_number)
+    claimed = has_owner_label(labels) or has_owner_label(item.labels)
     settings = load_settings().roadmap
+    conflict_ended = conflict_unit_ended(
+        item.job_record,
+        pr_number,
+        base_ref,
+        head_sha,
+        settings.implement.continuations_per_item,
+    )
 
     state = WatchState(
         pull=pr_number,
@@ -471,6 +485,9 @@ def _evaluate_pull(
         if delivery
         else frozenset(),
         stopped=stopped,
+        claimed=claimed,
+        conflict_repairs=settings.fix_conflict.mode == "on",
+        conflict_ended=conflict_ended,
     )
 
     v = verdict(state)
@@ -478,6 +495,9 @@ def _evaluate_pull(
     if DueStep.FIX_CHECKS in steps and (check := fix_checks_check(state)) is not None:
         units = item.job_record.get(FixChecksRecordKey.UNITS)
         ctx.fix_due.append(FixDue(pr_number, head_sha, check, item.number, units))
+    if DueStep.FIX_CONFLICT in steps:
+        units = item.job_record.get(FixConflictRecordKey.UNITS)
+        ctx.conflict_due.append(FixConflictDue(pr_number, base_ref, head_sha, item.number, units))
     if DueStep.STOP in steps and v is not None:
         _stop_unowned_draft(ctx, item, state, v)
 
@@ -1033,10 +1053,16 @@ def watch_round(
     except (KubernetesError, ConfigurationError) as error:
         fixes = round_failed(repo, error)
 
+    try:
+        conflicts = run_fix_conflict_round(repo, ctx.conflict_due, now=current_time, store=store)
+    except (KubernetesError, ConfigurationError) as error:
+        conflicts = round_failed(repo, error, metric=None, label="fix-conflict")
+
     return WatchRoundResult(
         watched=ctx.watched_count,
         marked_ready=tuple(ctx.marked_ready),
         commented_conflicts=tuple(ctx.commented_conflicts),
         failed_heads=tuple(ctx.failed_heads),
         fix_checks=fixes,
+        fix_conflict=conflicts,
     )

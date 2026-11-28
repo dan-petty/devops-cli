@@ -527,17 +527,19 @@ class OwnerQuestionRecordKey(StrEnum):
 
 
 class FixConflictRecordKey(StrEnum):
-    """What the step `fix-conflict` records in an Item's job record (#5019):
+    """What the step `fix-conflict` records in an Item's job record (#5019, #5028):
     `fix_conflict.key` is `<base>:<head>`,
     `fix_conflict.rounds` counts the rounds on that pull request,
     `fix_conflict.files` holds the conflicted files,
-    `fix_conflict.result` its result.
+    `fix_conflict.result` its result,
+    `fix_conflict.units` its waiting/ended Job unit records.
     """
 
     KEY = "fix_conflict.key"
     ROUNDS = "fix_conflict.rounds"
     FILES = "fix_conflict.files"
     RESULT = "fix_conflict.result"
+    UNITS = "fix_conflict.units"
 
 
 class ClaimRecordKey(StrEnum):

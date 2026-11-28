@@ -61,27 +61,46 @@ def test_due_steps_ready(is_bot: bool, is_plan: bool, expected_steps: tuple[DueS
 
 
 @pytest.mark.parametrize(
-    ("is_bot", "delivery", "expected_steps"),
+    ("is_bot", "delivery", "conflict_repairs", "conflict_ended", "labels", "expected_steps"),
     [
-        (True, True, (DueStep.STOP,)),
-        (True, False, ()),
-        (False, False, (DueStep.COMMENT_CONFLICT,)),
+        (True, True, False, False, (), (DueStep.STOP,)),
+        (True, True, True, False, (), (DueStep.FIX_CONFLICT,)),
+        (True, True, True, True, (), (DueStep.STOP,)),
+        (True, False, False, False, (), (DueStep.FIX_CONFLICT,)),
+        (True, False, False, False, ("owner/person",), ()),
+        (False, False, False, False, (), (DueStep.COMMENT_CONFLICT,)),
     ],
-    ids=["delivery-draft", "bot", "person"],
+    ids=[
+        "delivery-draft-mode-not-on",
+        "delivery-draft-mode-on",
+        "delivery-draft-ended",
+        "bot",
+        "claimed-bot",
+        "person",
+    ],
 )
 def test_due_steps_conflict(
-    is_bot: bool, delivery: bool, expected_steps: tuple[DueStep, ...]
+    is_bot: bool,
+    delivery: bool,
+    conflict_repairs: bool,
+    conflict_ended: bool,
+    labels: tuple[str, ...],
+    expected_steps: tuple[DueStep, ...],
 ) -> None:
-    """A CONFLICT verdict gives one comment per head for person PRs, the stop of the item for a
-    delivery draft, which no actor repairs (#6559), and nothing for another bot PR."""
+    """A CONFLICT verdict gives one comment per head for person PRs, nothing for a claimed bot PR,
+    `fix_conflict` for an unclaimed bot PR (or a delivery draft in mode `on` whose unit has not
+    ended), and `stop` for a delivery draft that no repair owner takes (#5028, #6559)."""
     state = WatchState(
         pull=102,
         head_sha="b" * 40,
+        checks=_passing_checks(),
         mergeable=False,
         mergeable_state="dirty",
-        checks=_passing_checks(),
         is_bot=is_bot,
         delivery=delivery,
+        conflict_repairs=conflict_repairs,
+        conflict_ended=conflict_ended,
+        labels=labels,
     )
     assert verdict(state) == WatchVerdict(
         verdict=PRVerdict.CONFLICT,

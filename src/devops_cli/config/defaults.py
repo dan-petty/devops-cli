@@ -1272,11 +1272,14 @@ DEFAULT_ROADMAP_BRAIN_DIGEST: BrainDigestMode = "on"
 # no branch waits, so it runs often. It starts in `plan`, as each new row does.
 DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES: int = 7
 DEFAULT_ROADMAP_OPEN_MODE: RowMode = "plan"
-# The cadence, modes and caps of the step fix-conflict (#5019).
+# The cadence, modes and caps of the step fix-conflict (#5019, #5028).
 DEFAULT_ROADMAP_FIX_CONFLICT_INTERVAL_MINUTES: int = 37
 DEFAULT_ROADMAP_FIX_CONFLICT_TIER1_MODE: RowMode = "on"
 DEFAULT_ROADMAP_FIX_CONFLICT_SOFT_CAP: int = 2
 DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP: int = 4
+DEFAULT_ROADMAP_FIX_CONFLICT_MODE: RowMode = "plan"
+DEFAULT_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET: int = 2_000_000
+DEFAULT_ROADMAP_FIX_CONFLICT_MAX_WAIT_MINUTES: int = 360
 # The most new tokens of the model fix of one run of the step fix-checks (#5971), by the owner
 # direction of 2026-11-16 that gives each job a generous token limit.
 DEFAULT_ROADMAP_FIX_CHECKS_TOKEN_BUDGET: int = 16_000_000

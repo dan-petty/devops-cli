@@ -442,6 +442,9 @@ spec:
             oldObject.metadata.labels["app.kubernetes.io/component"] == "roadmap-stage") ||
           (oldObject.metadata.name.startsWith("devops-cli-fix-checks-") &&
             oldObject.metadata.labels["app.kubernetes.io/component"] == "roadmap-fix-checks" &&
+            has(oldObject.spec.suspend) && oldObject.spec.suspend == true) ||
+          (oldObject.metadata.name.startsWith("devops-cli-fix-conflict-") &&
+            oldObject.metadata.labels["app.kubernetes.io/component"] == "roadmap-fix-conflict" &&
             has(oldObject.spec.suspend) && oldObject.spec.suspend == true)
         )
       message: The roadmap Service may delete a stage Job and a waiting fix-checks Job, and no other Job.

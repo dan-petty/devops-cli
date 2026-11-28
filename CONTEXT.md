@@ -167,7 +167,7 @@ One part of a roadmap job that runs the same way each time, such as `push`, `ope
 _Avoid_: step alone (a step is the work of one task group), action, task
 
 **Step job**:
-A unit of work whose pod runs one roadmap step alone for one pull request: `fix-checks` or `fix-conflict` (ADR 0021 section 8). The sweep creates it from the due mark that `watch` sets. A short roadmap step, such as `watch` or `ready`, is no step job: it runs in the sweep, because a pod for each tick costs more than the work. `push` and `open` run inside the unit of their producer.
+A unit of work whose pod runs one roadmap step alone for one pull request: `fix-checks` or `fix-conflict` (ADR 0021 section 8). The watch row creates each unit directly from its due predicate (`due_steps` / `due_jobs`), with no due mark (#5027, #5028, #5482 Phase 3). A short roadmap step, such as `watch` or `ready`, is no step job: it runs in the sweep, because a pod for each tick costs more than the work. `push` and `open` run inside the unit of their producer.
 _Avoid_: fix job, step pod
 
 **Branch run**:

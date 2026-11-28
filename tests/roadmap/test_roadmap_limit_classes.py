@@ -938,6 +938,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "new (#6018); the wait of a suspended fix-checks Job, above the 4 hours of the deadline cap",
     ),
+    "DEFAULT_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET": (
+        "setting",
+        "new (#5028); maximum new tokens per fix-conflict Job, owner decision O5 (2M)",
+    ),
+    "DEFAULT_ROADMAP_FIX_CONFLICT_MAX_WAIT_MINUTES": (
+        "setting",
+        "new (#5028); the wait of a suspended fix-conflict Job, above the 4 hours of the deadline cap",
+    ),
     "DEFAULT_ROADMAP_STAGE_JOBS": (
         "setting",
         "new (#4559); one stage Job at a time keeps one model call in flight and one request budget",
