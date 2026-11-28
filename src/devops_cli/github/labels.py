@@ -96,7 +96,7 @@ def load_label_file(path: Path = Path(".github/labels.yml")) -> tuple[list[Label
 
     if not isinstance(raw, list):
         raise GitHubOperationError(
-            f"Expected list or mapping of label specifications in {path}, got {type(raw).__name__}",
+            f"Expected list of label specifications in {path}, got {type(raw).__name__}",
             operation="load_label_specs",
             details={"path": str(path)},
         )

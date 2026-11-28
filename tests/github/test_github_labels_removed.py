@@ -134,7 +134,7 @@ def test_validate_removed_labels_refuses_desired_and_issue_form_conflicts() -> N
 
 
 def test_dry_run_lists_removed_labels_and_sends_zero_requests(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refuse_requests: list[str]
+    tmp_path: Path, refuse_requests: list[str]
 ) -> None:
     """`devops gh label sync --dry-run` prints all removed labels and makes zero requests."""
     labels_file = tmp_path / "labels.yml"
@@ -146,14 +146,13 @@ def test_dry_run_lists_removed_labels_and_sends_zero_requests(
         encoding="utf-8",
     )
     runner = CliRunner()
-    monkeypatch.setattr(
-        "devops_cli.core.repo.get_repo_origin_name", lambda *args, **kwargs: "dan-petty/devops-cli"
-    )
     result = runner.invoke(
         app,
         [
             "label",
             "sync",
+            "--repo",
+            "dan-petty/devops-cli",
             "--file",
             str(labels_file),
             "--dry-run",
