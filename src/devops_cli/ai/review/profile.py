@@ -3,9 +3,8 @@
 A review is a pipeline of stages (payloads, persona review, verification, reranking, report).
 Without a breakdown, a change to gateway weights or models could only be judged by total wall
 time, which also moves with the number of candidate findings a run happens to produce. A profile
-records each stage, every LLM call made during it and digests of the review prompts and of the
-target's conventions the session ran with, and is written next to the session's findings as
-`profile.json`.
+records each stage, every LLM call made during it and a digest of the review prompts the session
+ran with, and is written next to the session's findings as `profile.json`.
 
 Calls are observed through the spend ledger, the one place every LLM call passes through with its
 tokens and the backend the gateway routed it to. The current stage travels in a context variable,
@@ -123,9 +122,6 @@ class ReviewProfile(BaseModel):
     # Selected persona lens and the rule id that picked it (`none` and empty when unselected).
     lens: str = "none"
     lens_rule: str = ""
-    # The target's conventions (`AGENTS.md` or a peer file) its prompts carried, which
-    # the prompt digest does not cover; empty when they carried none.
-    conventions_digest: str = ""
     # The digest of the version and the binary digest of each tool that ran: the installed tools
     # whose versions the analysis reads (#4388). Empty when no tool ran.
     tool_versions_digest: str = ""
@@ -217,7 +213,6 @@ class ReviewProfiler:
         self._static_analyzers: dict[str, str] = {}
         self._static_analyzer_reasons: dict[str, str] = {}
         self._static_analyzer_seconds: dict[str, float] = {}
-        self._conventions = ""
         self._coverage: dict[str, dict[str, str]] = {}
         self._tool_runs: list[ToolRun] = []
         self._partial_context: bool = False
@@ -318,10 +313,6 @@ class ReviewProfiler:
             total = self._static_analyzer_seconds.get(name, 0.0) + seconds
             self._static_analyzer_seconds[name] = total
 
-    def set_conventions(self, conventions: str) -> None:
-        """Record the target conventions the review's prompts carry, as they were rendered."""
-        self._conventions = conventions
-
     def set_coverage(self, coverage: dict[str, dict[str, str]]) -> None:
         """Record the coverage matrix per (tool, file)."""
         with self._lock:
@@ -345,7 +336,7 @@ class ReviewProfiler:
 
     def build(self, *, session_id: str, target: str, files: int = 0) -> ReviewProfile:
         """Assemble the profile of everything recorded so far."""
-        from devops_cli.ai.run_store import digest, review_setup
+        from devops_cli.ai.run_store import review_setup
 
         setup = review_setup()
         with self._lock:
@@ -370,7 +361,6 @@ class ReviewProfiler:
             prompt_digest=self._prompt_digest,
             lens=self._lens,
             lens_rule=self._lens_rule,
-            conventions_digest=digest(self._conventions) if self._conventions else "",
             tool_versions_digest=tool_versions_digest(tool_runs),
             osv_snapshot_digest=osv_digest,
             semgrep_registry_digest=semgrep_registry_digest,

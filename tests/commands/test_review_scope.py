@@ -75,27 +75,28 @@ def _read_in(api: GitHubApiFake, repo: str) -> list[tuple[str, str]]:
     ]
 
 
-def test_a_pr_checkout_carries_no_review_guards_file_from_the_base(
+def test_a_pr_checkout_carries_no_review_guards_or_conventions_from_the_base(
     tmp_path: Path, github_api: GitHubApiFake, pin_github_session: str
 ) -> None:
-    """Verify a pull request checkout takes `AGENTS.md` from the base and no `.devops/review.md` (#1916)."""
+    """Verify a pull request checkout copies neither `AGENTS.md` nor `.devops/review.md` from base."""
     route_file(github_api, "base/app", "AGENTS.md", _MERGE_BASE, "# Conventions\n")
     route_file(github_api, "base/app", ".devops/review.md", _MERGE_BASE, "# Review rules\n")
 
     _materialize_pr_head(get_github_session().client, "base/app", _pull(), tmp_path, _compared())
 
+    requested = _read_in(github_api, "base/app")
     assert (
-        (tmp_path / "AGENTS.md").read_text(encoding="utf-8"),
+        (tmp_path / "AGENTS.md").exists(),
         (tmp_path / ".devops/review.md").exists(),
-        (".devops/review.md", _MERGE_BASE) in _read_in(github_api, "base/app"),
-    ) == ("# Conventions\n", False, False)
+        ("AGENTS.md", _MERGE_BASE) in requested,
+        (".devops/review.md", _MERGE_BASE) in requested,
+    ) == (False, False, False, False)
 
 
-def test_a_pr_review_reads_the_pr_heads_files_and_conventions(
+def test_a_pr_review_writes_only_the_pr_heads_changed_files(
     tmp_path: Path, github_api: GitHubApiFake, pin_github_session: str
 ) -> None:
-    """Verify changed files are written from head repo, and conventions are safely loaded from
-    the base at the merge base (#658, #5346)."""
+    """Verify changed files are written from head repo and no base conventions are copied."""
     route_file(github_api, "fork/app", "src/app.py", "abc123", "print('head version')\n")
     route_file(github_api, "base/app", "AGENTS.md", _MERGE_BASE, "# Conventions\n")
     files = [
@@ -114,18 +115,20 @@ def test_a_pr_review_reads_the_pr_heads_files_and_conventions(
     assert (
         written,
         (tmp_path / "src/app.py").read_text(encoding="utf-8"),
-        (tmp_path / "AGENTS.md").read_text(encoding="utf-8"),
+        (tmp_path / "AGENTS.md").exists(),
         (tmp_path / "old.py").exists(),
         (tmp_path.parent / "escape.py").exists(),
         _read_in(github_api, "fork/app"),
+        _read_in(github_api, "base/app"),
         {request.headers["authorization"] for request in github_api.sent},
     ) == (
-        2,
+        1,
         "print('head version')\n",
-        "# Conventions\n",
+        False,
         False,
         False,
         [("src/app.py", "abc123")],
+        [],
         {f"token {pin_github_session}"},
     )
 
@@ -244,12 +247,11 @@ def test_a_pr_review_reads_the_changes_at_the_merge_base_of_its_base_branch(
         diff="diff --git a/mod.py b/mod.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n",
     )
     route_file(github_api, "fork/app", "mod.py", "abc123", "x = 2\n")
-    for ref, mod, conventions in (
-        (_MERGE_BASE, "x = 1\n", "# Conventions at the merge base\n"),
-        ("stale456", "x = 0\n", "# Conventions at the stale base\n"),
+    for ref, mod in (
+        (_MERGE_BASE, "x = 1\n"),
+        ("stale456", "x = 0\n"),
     ):
         route_file(github_api, "base/app", "mod.py", ref, mod)
-        route_file(github_api, "base/app", "AGENTS.md", ref, conventions)
 
     pages, _title, _pull, _repo, base_revision = _prepare_pr_content(
         7, "base/app", head_dir=tmp_path
@@ -261,7 +263,7 @@ def test_a_pr_review_reads_the_changes_at_the_merge_base_of_its_base_branch(
         base_revision.changes,
         base_revision.read("mod.py"),
         base_revision.revision,
-        (tmp_path / "AGENTS.md").read_text(encoding="utf-8"),
+        (tmp_path / "AGENTS.md").exists(),
         (tmp_path / "main_only.py").exists(),
         [request for request in github_api.requested if "/contents/" not in request],
         {ref for _path, ref in _read_in(github_api, "base/app")},
@@ -270,7 +272,7 @@ def test_a_pr_review_reads_the_changes_at_the_merge_base_of_its_base_branch(
         (ChangedFile(change_type="modified", path="mod.py"),),
         "x = 1\n",
         _MERGE_BASE,
-        "# Conventions at the merge base\n",
+        False,
         False,
         [
             "GET https://api.github.com/repos/base/app/pulls/7",

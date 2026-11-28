@@ -130,12 +130,12 @@ def test_format_pr_review_comment_no_static_scanners_empty() -> None:
 # =============================================================================
 
 
-def test_pr_review_conventions_loaded_from_base_ref(
+def test_pr_review_checkout_copies_no_conventions_from_base(
     tmp_path: Path, github_api: GitHubApiFake
 ) -> None:
-    """Base branch conventions, at the merge base of the base branch and the head, take
-    precedence over PR head convention files."""
+    """Pull request checkout copies only head changed files and no base conventions."""
     route_file(github_api, "org/repo", "AGENTS.md", "merge123", "BASE CONVENTIONS")
+    route_file(github_api, "fork/repo", "src/foo.py", "head123", "print('head')\n")
     pull = PullRequest(
         title="Change the conventions",
         head=CommitRef(sha="head123", ref="feature", repository="fork/repo"),
@@ -143,11 +143,7 @@ def test_pr_review_conventions_loaded_from_base_ref(
     )
     compared = CompareFiles(
         files=[
-            PullRequestFile(filename=name, status=status, additions=1, changes=1)
-            for name, status in (
-                ("AGENTS.md", "modified"),
-                ("src/foo.py", "modified"),
-            )
+            PullRequestFile(filename="src/foo.py", status="modified", additions=1, changes=1),
         ],
         truncated=False,
         merge_base="merge123",
@@ -158,7 +154,10 @@ def test_pr_review_conventions_loaded_from_base_ref(
 
     _materialize_pr_head(get_github_session().client, "org/repo", pull, dest_dir, compared)
 
-    assert (dest_dir / "AGENTS.md").read_text(encoding="utf-8") == "BASE CONVENTIONS"
+    assert (
+        (dest_dir / "src/foo.py").read_text(encoding="utf-8"),
+        (dest_dir / "AGENTS.md").exists(),
+    ) == ("print('head')\n", False)
 
 
 # =============================================================================

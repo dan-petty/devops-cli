@@ -337,14 +337,6 @@ def post_pr_review_comment(
         print_success(MESSAGES.review.review_unchanged_pr.format(number=number, head=head_sha))
 
 
-def _nearest_conventions(start: Path, revision: str | None = None) -> str:
-    """Return the nearest project conventions file, from the start directory up to its repo root,
-    as it was at `revision` when one is given."""
-    from devops_cli.ai.review.review_environment import nearest_conventions
-
-    return nearest_conventions(start, revision)
-
-
 def _git_repo_root(path: Path) -> Path | None:
     root = find_repo_root(path)
     return root if (root / ".git").exists() else None
@@ -579,7 +571,7 @@ def detect_base_branch(repo_path: Path, preferred_base: str = CONST_GIT_MAIN_BRA
 
     The base is never the checked-out branch for want of another. A single-branch clone or a
     CI checkout of a feature has no local `main`, and taking the feature as its own base
-    reviewed only its last commit, under conventions its earlier commits set (#946). With no
+    reviewed only its last commit (#946). With no
     base found, `preferred_base` is returned and the diff against it fails.
     """
     res = run_subprocess(
@@ -1036,30 +1028,13 @@ def _pr_base_revision(gh: GitHubClient, base_repo: str, compared: CompareFiles) 
 def _materialize_pr_head(
     gh: GitHubClient, repo: str, pull: PullRequest, dest: Path, compared: CompareFiles
 ) -> int:
-    """Write PR head's version of the changed files of `compared`, and the base conventions at
-    its merge base, under `dest`."""
-    from devops_cli.ai.review.review_environment import _TARGET_CONVENTIONS_CANDIDATES
-
+    """Write PR head's version of the changed files of `compared` under `dest`."""
     head_repo = pull.head.repository or repo
-    base_repo = pull.base.repository or repo
     changed = [f.filename for f in compared.files if f.status != "removed"]
-    convention_files = set(_TARGET_CONVENTIONS_CANDIDATES)
     root = dest.resolve()
     written = 0
 
-    for rel in convention_files:
-        target = (root / rel).resolve()
-        if not target.is_relative_to(root):
-            continue
-        text = gh.get_file_at(base_repo, rel, compared.merge_base)
-        if text is not None:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding="utf-8")
-            written += 1
-
     for rel in changed:
-        if rel in convention_files:
-            continue
         target = (root / rel).resolve()
         if not target.is_relative_to(root):
             continue
@@ -1435,8 +1410,7 @@ def execute_review_workflow(
     """Common review execution workflow for path, branch, and PR reviews.
 
     `base_revision` is where a branch or PR diff starts; pre-analysis records each changed
-    Python file's symbol delta from it. A path review has none. When it is a local revision,
-    the target's conventions are read there rather than from disk. `full_output` prints the
+    Python file's symbol delta from it. A path review has none. `full_output` prints the
     whole report to the terminal rather than the findings that matter and a summary of the rest.
 
     The files kept off the pages still reach the secret scan: a path review names them in

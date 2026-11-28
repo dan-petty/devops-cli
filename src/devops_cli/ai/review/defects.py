@@ -13,11 +13,8 @@ Identical reviews find different defects, so one run of a prompt says little. An
 run with the same prompts, scored together: how many runs found each injection, and the mean of
 each figure beside its range across the runs.
 
-A corpus directory holds the mutated files under `files/`, the manifest of injections beside it
-(outside the reviewed tree, so the reviewer cannot read the answers) and a copy of the source
-project's conventions where it has them, so the review sees the same conventions as a review of
-the source. The manifest marks the corpus root, where the conventions
-lookup stops: a corpus inside another repository is not reviewed under that repository's.
+A corpus directory holds the mutated files under `files/` and the manifest of injections beside it
+(outside the reviewed tree, so the reviewer cannot read the answers).
 """
 
 from __future__ import annotations
@@ -45,7 +42,6 @@ from devops_cli.exceptions.validation import ValidationError
 
 CORPUS_MANIFEST = "manifest.json"
 CORPUS_FILES_DIR = "files"
-CORPUS_CONVENTIONS_FILE = "AGENTS.md"
 SYNTHETIC_CAVEAT = (
     "Synthetic recall measures regression against defects this generator knows how to inject, "
     "not review capability: a reviewer tuned against the corpus gets good at these defects."
@@ -1297,7 +1293,6 @@ def generate_corpus(
     *,
     sources: Sequence[str],
     seed: int,
-    conventions: str = "",
     templates: Sequence[DefectTemplate] = TEMPLATES,
 ) -> DefectCorpus:
     """Write a corpus of the source files that take an injection, one defect in each.
@@ -1311,8 +1306,6 @@ def generate_corpus(
         for path, rel in files
         if (injection := _inject(path, rel, files_dir, seed, templates)) is not None
     ]
-    if conventions:
-        (corpus_dir / CORPUS_CONVENTIONS_FILE).write_text(conventions, "utf-8")
     corpus = DefectCorpus(
         sources=list(sources),
         seed=seed,
@@ -1655,7 +1648,6 @@ def score_corpus_runs(
 
 
 __all__ = [
-    "CORPUS_CONVENTIONS_FILE",
     "CORPUS_FILES_DIR",
     "CORPUS_MANIFEST",
     "RUN_FIGURE_DECIMALS",

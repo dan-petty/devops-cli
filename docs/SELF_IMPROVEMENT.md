@@ -732,24 +732,9 @@ Otherwise its run has no `results`, which SARIF reads as null: the tool did not 
 The module docstring of `src/devops_cli/security/tool_executor.py` tells why the record fills no
 other SARIF 2.1.0 name.
 
-### Project Review Conventions
+### Project Review Rules
 
-The target's review conventions (`.devops/review.toml`, `AGENTS.md`) define project-specific
-suppressions, severity caps, and house rules. Examples include an internal
-connector allowed to reach private networks, output a CLI is meant to print, a type checker the
-project enforces, the inputs the project trusts, or house rules for its documentation.
-
-A change is reviewed under the conventions it started from, so it cannot loosen its own review
-(#946). `devops review branch` reads conventions with git at the merge base of the branch and its
-base (at `HEAD` for uncommitted changes), not from the working tree, and `devops review pr` reads
-them at the merge base of the pull request's head commit and the tip of its base branch, the base of
-the diff that the squash merge applies (#5346). A base with no local branch, as in a CI checkout of
-a feature, is `origin/<base>`, and the checked-out branch is never its own base: with no base at all
-the diff fails. The lookup also stops at a defect corpus's root, which its manifest marks, read at
-the same revision. It reads only regular files: a conventions file that is a link is skipped, on
-disk and at a revision, so a reviewed tree cannot bring a file from outside it into the prompts.
-Each review's `profile.json` records `conventions_digest`, a digest of the conventions its prompts
-carried, empty when they carried none.
+`.devops/review.toml` defines project-specific suppressions, path classes, and severity caps. Examples include an internal connector allowed to reach private networks or a path class that caps findings in tests and documentation.
 
 ### Synthetic Defect Corpora
 
@@ -793,10 +778,7 @@ stays balanced and well formed. A Go error check is removed only when `err` is r
 or the file would not compile.
 
 The mutated files sit under `files/`, and the manifest sits beside that directory rather than in it,
-so the reviewer cannot read the answers. The corpus carries copies of the first source's
-conventions files where it has them, and the manifest marks the corpus root, where the conventions
-lookup stops: a corpus written under `.data/reviews/corpora/` is not reviewed under the
-conventions of the checkout around it. After `devops review path <corpus>/files`, run
+so the reviewer cannot read the answers. After `devops review path <corpus>/files`, run
 `devops review corpus score <corpus>`. It reports:
 
 - how many injections some candidate matched (`candidates.json`);
@@ -839,9 +821,8 @@ The score gives:
   `[min, max]` across the runs as `spread`. One run measures no spread, so its `spread` is null.
 
 Each review's `profile.json` records `prompt_digest`, a digest of every `.md` file under the
-package's `ai/tasks/` and `ai/personas/` when the review started. Prompts load only from the package, so each arm runs from
-its own checkout, and the digest says which prompts a session ran. It does not cover the target's
-conventions, which `conventions_digest` records beside it. Sessions with different digests, or
+package's `ai/tasks/` when the review started. Prompts load only from the package, so each arm runs from
+its own checkout, and the digest says which prompts a session ran. Sessions with different digests, or
 whose profile records `code_changed_during_run: true`, are refused rather than scored as one arm.
 The run record's setup names the prompt digest, k, each
 task's model, temperature and `top_p`, and the gateway pool of each group the review used. When a group
@@ -880,21 +861,15 @@ models; the gate never runs it.
    is the model-side control.
 2. **Corpus.** From A, run `devops review corpus generate src/devops_cli/security
    src/devops_cli/ai/review src/devops_cli/commands/k8s src/devops_cli/server k8s docs/commands
-   tests --seed 413`. Both arms review this one corpus. It copies A's `.devops/review.md`, and a
-   review of `<corpus>/files` reads only that copy. A's file has neither the threat model nor the
-   devops-cli exemptions that B moved out of its prompts and into its own `.devops/review.md`, so
-   B reviewed under A's file would run with those exemptions nowhere.
-3. **A/A first.** Run arm A twice, each run a review of the corpus from A with A's
-   `.devops/review.md` in `<corpus>/.devops/review.md` (`devops review path <corpus>/files`), and
+   tests --seed 413`. Both arms review this one corpus.
+3. **A/A first.** Run arm A twice (`devops review path <corpus>/files`), and
    compare their scores with `devops ai runs compare`. Their difference is the noise floor a B
    result is read against. Every review in this protocol runs the default DevSecOps persona, not
    `--all`: the baseline session ran only that persona, and this change left the other four
    personas' own prompts as they were, so their findings would blur the counts in step 8.
 4. **Interleave.** Run three reviews per arm, alternating A and B, so whatever changes between
-   runs, such as the response cache warming, does not favour one arm. Before each review, copy that arm's
-   `.devops/review.md` over `<corpus>/.devops/review.md`, so each arm runs as it ships; each
-   session's `profile.json` then records its arm's `conventions_digest` (#946) beside its
-   `prompt_digest`. Score each arm with explicit sessions:
+   runs, such as the response cache warming, does not favour one arm. Each
+   session's `profile.json` records its `prompt_digest`. Score each arm with explicit sessions:
    `devops review corpus score <corpus> --session <id> --session <id> --session <id> --json`.
    `--runs 3` takes the latest sessions and refuses mixed prompt digests, so it cannot pick an
    interleaved arm.

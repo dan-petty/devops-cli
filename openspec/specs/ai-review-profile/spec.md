@@ -31,3 +31,10 @@ The review profile SHALL hold `tool_versions_digest`, the digest of the tool, th
 
 - **WHEN** a review profile builds with a selected `devsecops` lens choice vs no lens choice
 - **THEN** the serialized `profile.json` holds `lens="devsecops"` with `lens_rule` in the first case, and `lens="none"`, `lens_rule=""` in the second, alongside `prompt_digest`
+
+### Requirement: Profile holds no conventions digest
+The review profile SHALL NOT define `conventions_digest`, and `ReviewProfiler` SHALL NOT define `set_conventions`.
+
+#### Scenario: Profile fields and an old profile file
+- **WHEN** a test builds a profile with `ReviewProfiler` and loads a saved `profile.json` that still holds `conventions_digest`
+- **THEN** the profile has no `conventions_digest` attribute, `ReviewProfiler` has no `set_conventions` attribute, and the saved file loads without error

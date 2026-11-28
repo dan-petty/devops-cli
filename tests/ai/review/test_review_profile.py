@@ -17,7 +17,6 @@ from devops_cli.ai import personas
 from devops_cli.ai.personas import review_prompt_digest
 from devops_cli.ai.review import profile as profile_module
 from devops_cli.ai.review import runner
-from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
 from devops_cli.ai.review.profile import (
     BenchmarkSummary,
     ReviewProfile,
@@ -352,44 +351,25 @@ def test_written_profiles_reach_the_collecting_benchmark(tmp_path: Path) -> None
     ) == ([("20260924-120000", "playbooks", 15)], True)
 
 
-def test_the_profile_records_a_digest_of_the_conventions_the_review_used(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_the_profile_has_no_conventions_digest_and_loads_old_files(
+    tmp_path: Path,
 ) -> None:
-    """Verify profile.json says which conventions the prompts carried (#946).
+    """Verify ReviewProfile and ReviewProfiler drop conventions_digest while loading old files."""
+    profile = ReviewProfiler().build(session_id="20260924-120000", target="t")
+    session_dir = tmp_path / "session"
+    session_dir.mkdir()
+    old_payload = profile.model_dump(mode="json")
+    old_payload["conventions_digest"] = "legacy-digest"
+    (session_dir / "profile.json").write_text(json.dumps(old_payload), encoding="utf-8")
 
-    The prompt digest covers the prompts devops-cli ships, so arms of a benchmark reviewed
-    under different conventions looked alike. A review whose target has no conventions records
-    an empty digest, as one that never read them does, not the digest of an empty text.
-    """
-    from devops_cli.ai.review.review_environment import nearest_conventions
-    from devops_cli.ai.run_store import digest
+    loaded = ReviewProfile.load(session_dir)
 
-    monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path / ".data"))
-    recorded: list[tuple[str | None, str]] = []
-    for name, rules in (("a", "Rule a.\n"), ("b", "Rule b.\n"), ("none", "")):
-        project = tmp_path / name
-        (project / ".git").mkdir(parents=True)
-        if rules:
-            (project / "AGENTS.md").write_text(rules, encoding="utf-8")
-        orchestrator = ReviewPipelineOrchestrator(
-            session_id=name, llm_client=MagicMock(), target_dir=project
-        )
-        with profiling() as profiler:
-            conventions = nearest_conventions(project)
-            if conventions:
-                profiler.set_conventions(conventions)
-            write_review_profile(profiler, orchestrator, str(project), 1)
-        saved = ReviewProfile.load(orchestrator.session.publish())
-        recorded.append((saved.conventions_digest if saved else None, conventions))
-    digests = [kept for kept, _ in recorded]
-    used = [conventions for _, conventions in recorded]
-
-    assert (
-        digests,
-        used[2],
-        digests[0] != digests[1],
-        ReviewProfiler().build(session_id="s", target="t").conventions_digest,
-    ) == ([digest(used[0]), digest(used[1]), ""], "", True, "")
+    assert loaded is not None
+    assert "conventions_digest" not in ReviewProfile.model_fields
+    assert not hasattr(profile, "conventions_digest")
+    assert not hasattr(ReviewProfiler, "set_conventions")
+    assert not hasattr(loaded, "conventions_digest")
+    assert loaded.session_id == "20260924-120000"
 
 
 def test_benchmark_summary_is_saved_under_the_reviews_directory(tmp_path: Path) -> None:
