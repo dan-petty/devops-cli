@@ -13,6 +13,7 @@
   intake        example/app    41  25  0.61  [0.46, 0.74]  60       60     <60–70  -           0.00   0/0       0/5
   fix_plan      -              0   0   -     -             too few  -      -       -           -      0/0       0/0
   fix_checks    -              0   0   -     -             too few  -      -       -           -      0/0       0/0
+  fix_conflict  -              0   0   -     -             too few  -      -       -           -      0/0       0/0
   retitle       -              0   0   -     -             too few  -      -       -           -      0/0       0/0
   review        -              0   0   -     -             too few  -      -       -           -      0/0       0/0
   

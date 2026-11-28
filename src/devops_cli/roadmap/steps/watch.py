@@ -21,6 +21,7 @@ from devops_cli.github.merge_readiness import merge_conflict
 from devops_cli.github.pr_threads import ReviewThread
 from devops_cli.github.session import get_github_session
 from devops_cli.output import print_warning
+from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.failure import (
     FailureClass,
     FailureEvidence,
@@ -64,6 +65,7 @@ class DueStep(StrEnum):
     COMMENT_CONFLICT = "comment_conflict"
     STOP = "stop"
     FIX_CHECKS = "fix_checks"
+    FIX_CONFLICT = "fix_conflict"
     STATUS_SYNC = "status_sync"
     CLEANUP = "cleanup"
 
@@ -123,6 +125,9 @@ class WatchState:
     repairs: bool = False
     ended_checks: frozenset[str] = frozenset()
     stopped: bool = False
+    claimed: bool = False
+    conflict_repairs: bool = False
+    conflict_ended: bool = False
 
     @property
     def bot(self) -> bool:
@@ -328,6 +333,19 @@ def _failed_steps(state: WatchState) -> tuple[DueStep, ...]:
     return (DueStep.FIX_CHECKS,) if fix_checks_check(state) is not None else ()
 
 
+def _conflict_steps(state: WatchState) -> tuple[DueStep, ...]:
+    """The due step of a pull request with a `CONFLICT` verdict (#5028, #6559)."""
+    if not state.bot:
+        return (DueStep.COMMENT_CONFLICT,)
+    if state.stopped or state.claimed or bool(claim_labels(state.labels)):
+        return ()
+    if state.delivery:
+        if state.conflict_repairs and not state.conflict_ended:
+            return (DueStep.FIX_CONFLICT,)
+        return (DueStep.STOP,)
+    return () if state.conflict_ended else (DueStep.FIX_CONFLICT,)
+
+
 def due_steps(state: WatchState) -> tuple[DueStep, ...]:
     """One pure function gives the due steps for a pull request (ADR 0021, section 8; #5024).
 
@@ -336,8 +354,9 @@ def due_steps(state: WatchState) -> tuple[DueStep, ...]:
     - Skip-ci: no verdict (returns ())
     - READY: `ready` step for bot PRs, unless a verdict label other than `verdict/mergeable`
       holds it (#6024); nothing for person PRs
-    - CONFLICT: `comment_conflict` for person PRs; `stop` for a delivery draft (#6559); nothing
-      for another bot PR
+    - CONFLICT: `comment_conflict` for person PRs; `()` for claimed or stopped bot PRs;
+      `fix_conflict` for unclaimed bot PRs (and delivery drafts when `conflict_repairs` holds
+      and `conflict_ended` is false), else `stop` for delivery drafts (#5028, #6559)
     - FAILED: for a delivery draft, `fix_checks` when a unit owns the check (`repair_owner`),
       else `stop` (#6559); nothing for the pull request of a stopped item (#6559); for another
       bot PR, `fix_checks` when `fix_checks_check` names a check (#5027); nothing for person PRs
@@ -357,9 +376,7 @@ def due_steps(state: WatchState) -> tuple[DueStep, ...]:
         return (DueStep.READY,) if is_bot and not ready_held(state.labels) else ()
 
     if v.verdict is PRVerdict.CONFLICT:
-        if not is_bot:
-            return (DueStep.COMMENT_CONFLICT,)
-        return (DueStep.STOP,) if state.delivery else ()
+        return _conflict_steps(state)
 
     if v.verdict is PRVerdict.FAILED:
         return _failed_steps(state) if is_bot else ()

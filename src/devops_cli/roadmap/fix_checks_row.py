@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -83,6 +83,7 @@ from devops_cli.k8s.cluster_job import (
     ATTEMPT_ANNOTATION,
     COMPONENT_LABEL,
     FIX_CHECKS_COMPONENT,
+    FIX_CONFLICT_COMPONENT,
     ITEM_LABEL,
     OUTCOME_ANNOTATION,
     OWNER_LABEL,
@@ -104,7 +105,11 @@ from devops_cli.roadmap.job_launcher import (
     waits,
 )
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
-from devops_cli.roadmap.stores.store import FixChecksRecordKey
+from devops_cli.roadmap.stores.store import (
+    FixChecksRecordKey,
+    FixConflictRecordKey,
+    JobRecord,
+)
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 
 if TYPE_CHECKING:
@@ -128,11 +133,16 @@ _RESULT_CONTAINERS: Final[tuple[str, ...]] = (
     CONST_RUNNER_PHASE_PUBLISH,
     CONST_RUNNER_PHASE_PREPARE,
 )
-# The `job` value of the result line of the step (`FixChecksReport.to_json`).
+# The `job` value of the result line of each step (`FixChecksReport.to_json`, `FixConflictReport`).
 _STEP_JOB: Final[str] = "fix_checks"
+_CONFLICT_STEP_JOB: Final[str] = "fix_conflict"
+_SMALL = RUNNER_SIZES[0]
 _LARGE = RUNNER_SIZES[-1]
 # The units that the record of one item keeps, the last written first to go after the others.
 _MAX_UNITS: Final[int] = 8
+# Fix-conflict results that end resolution of a conflicting head without retry (#5028).
+_CONFLICT_ENDED_RESULTS: Final[frozenset[str]] = frozenset({"refused", "stopped", "failed"})
+_CONFLICT_RESOLVED_RESULTS: Final[frozenset[str]] = frozenset({"resolved", "no_conflict"})
 
 
 @dataclass(frozen=True)
@@ -151,6 +161,23 @@ class FixDue:
     def key(self) -> str:
         """The input key of the unit name: `<pr>:<head>:<check>`."""
         return f"{self.pull}:{self.head}:{self.check}"
+
+
+@dataclass(frozen=True)
+class FixConflictDue:
+    """A fix-conflict unit found due by the watch row: pull request, base branch, head SHA,
+    item number, and the existing `fix_conflict.units` JSON text (#5028)."""
+
+    pull: int
+    base: str
+    head: str
+    item: int
+    units: str | None = field(default=None, compare=False)
+
+    @property
+    def key(self) -> str:
+        """The input key of the unit name: `<pr>:<base>:<head>`."""
+        return f"{self.pull}:{self.base}:{self.head}"
 
 
 class UnitRecord(BaseModel):
@@ -179,20 +206,24 @@ def unit_records(text: str | None) -> dict[str, UnitRecord]:
         return {}
 
 
-def _same_pull_other_head(key: str, other: str) -> bool:
-    pull, head = key.split(":", 2)[:2]
-    other_pull, other_head = (other.split(":", 2) + ["", ""])[:2]
-    return other_pull == pull and other_head != head
+def _same_pull_other_head(key: str, other: str, head_index: int = 1) -> bool:
+    parts = key.split(":", 2)
+    other_parts = other.split(":", 2) + ["", "", ""]
+    pull = parts[0]
+    head = parts[head_index] if len(parts) > head_index else ""
+    return other_parts[0] == pull and other_parts[head_index] != head
 
 
-def with_unit(units: Mapping[str, UnitRecord], key: str, record: UnitRecord) -> str:
-    """The text of `fix_checks.units` with `record` for the unit `key`. A unit of the same pull
-    request on another head goes: the row judges only the current head. At most `_MAX_UNITS`
+def with_unit(
+    units: Mapping[str, UnitRecord], key: str, record: UnitRecord, *, head_index: int = 1
+) -> str:
+    """The text of a row's units record with `record` for the unit `key`. A unit of the same
+    pull request on another head goes: the row judges only the current head. At most `_MAX_UNITS`
     units stay, the last written last."""
     kept = {
         other: held
         for other, held in units.items()
-        if other != key and not _same_pull_other_head(key, other)
+        if other != key and not _same_pull_other_head(key, other, head_index)
     }
     kept[key] = record
     newest = dict(list(kept.items())[-_MAX_UNITS:])
@@ -262,7 +293,23 @@ def fix_args(repo: str, due: FixDue, *, confirm: bool) -> tuple[str, ...]:
     return (*args, "--confirm") if confirm else args
 
 
-def _attempt_key(due: FixDue, attempt: int) -> str:
+def fix_conflict_args(repo: str, due: FixConflictDue, *, confirm: bool) -> tuple[str, ...]:
+    """The args of the fix-conflict Job of `due` with `--confirm` only in mode `on` (#5028)."""
+    args = (
+        "roadmap",
+        "step",
+        "fix-conflict",
+        "--repo",
+        repo,
+        "--pull",
+        str(due.pull),
+        "--head",
+        due.head,
+    )
+    return (*args, "--confirm") if confirm else args
+
+
+def _attempt_key(due: FixDue | FixConflictDue, attempt: int) -> str:
     return due.key if attempt == 1 else f"{due.key}#{attempt}"
 
 
@@ -288,9 +335,45 @@ def fix_unit(
     )
 
 
-def result_of(log: str) -> str | None:
-    """The `result` of the last result line of the step in `log`, or None when the log holds
-    none."""
+def fix_conflict_unit(
+    repo: str, due: FixConflictDue, *, attempt: int, confirm: bool, suspend: bool, now: datetime
+) -> RunnerUnit:
+    """The runner unit of attempt `attempt` of a fix-conflict unit (`RUNNER_SIZES[0]`, #5028)."""
+    ref = RepoRef(repo)
+    return RunnerUnit(
+        row=ServiceRow.FIX_CONFLICT,
+        repo=ref,
+        item=due.item,
+        args=fix_conflict_args(repo, due, confirm=confirm),
+        size=_SMALL,
+        name=ref.unit_name(ServiceRow.FIX_CONFLICT, _attempt_key(due, attempt), due.item),
+        deadline=fix_checks_deadline(load_settings().roadmap.implement),
+        annotations={
+            UNIT_KEY_ANNOTATION: due.key,
+            ATTEMPT_ANNOTATION: str(attempt),
+            CREATED_AT_ANNOTATION: str(int(now.timestamp())),
+        },
+        suspend=suspend,
+    )
+
+
+def conflict_unit_ended(record: JobRecord, pull: int, base: str, head: str, extra: int) -> bool:
+    """Whether the fix-conflict unit for `<pull>:<base>:<head>` ended without resolving (#5028)."""
+    if (
+        record.get(FixConflictRecordKey.KEY) == f"{base}:{head}"
+        and record.get(FixConflictRecordKey.RESULT) in _CONFLICT_ENDED_RESULTS
+    ):
+        return True
+    unit = unit_records(record.get(FixConflictRecordKey.UNITS)).get(f"{pull}:{base}:{head}")
+    if unit is None:
+        return False
+    if unit.outcome == OUTCOME_NONE:
+        return unit.attempt > extra
+    return unit.outcome not in _CONFLICT_RESOLVED_RESULTS
+
+
+def result_of(log: str, step_job: str = _STEP_JOB) -> str | None:
+    """The `result` of the last result line of `step_job` in `log`, or None."""
     for line in reversed(log.splitlines()):
         text = line.strip()
         if not text.startswith("{"):
@@ -299,15 +382,16 @@ def result_of(log: str) -> str | None:
             data: Any = json.loads(text)
         except json.JSONDecodeError:
             continue
-        if isinstance(data, dict) and data.get("job") == _STEP_JOB and data.get("result"):
+        if isinstance(data, dict) and data.get("job") == step_job and data.get("result"):
             return str(data["result"])
     return None
 
 
-def _count(repo: str, result: str) -> None:
-    GLOBAL_METRICS.increment_counter(
-        CONST_SERVICE_METRIC_FIX_CHECKS_JOBS, labels={"repo": repo, "result": result}
-    )
+def _count(
+    repo: str, result: str, metric: str | None = CONST_SERVICE_METRIC_FIX_CHECKS_JOBS
+) -> None:
+    if metric is not None:
+        GLOBAL_METRICS.increment_counter(metric, labels={"repo": repo, "result": result})
 
 
 def _attempt(job: ClusterJob) -> int:
@@ -340,21 +424,35 @@ def _log_tail(api: ClusterJobs, name: str, container: str) -> str:
         return ""
 
 
-def _result_line(api: ClusterJobs, name: str) -> str | None:
+@dataclass(frozen=True)
+class _FixSpec:
+    component: str
+    step_job: str
+    job_kind: RoadmapJob
+    record_key: FixChecksRecordKey | FixConflictRecordKey
+    unit_builder: Callable[..., RunnerUnit]
+    head_index: int
+    label: str
+    wait_setting: str
+    max_wait_minutes: int
+    metric: str | None = None
+
+
+def _result_line(api: ClusterJobs, name: str, step_job: str = _STEP_JOB) -> str | None:
     """The result of the result line of Job `name`. On the phases (#3700), `publish` prints it,
     and `prepare` prints it when it ended the round itself. A pod with one container holds both."""
     for container in _RESULT_CONTAINERS:
-        found = result_of(_log_tail(api, name, container))
+        found = result_of(_log_tail(api, name, container), step_job=step_job)
         if found is not None:
             return found
     return None
 
 
-def _outcome(api: ClusterJobs, job: ClusterJob) -> str:
+def _outcome(api: ClusterJobs, job: ClusterJob, step_job: str = _STEP_JOB) -> str:
     """The outcome of the ended Job `job`: the result of its result line, else `deadline` when its
     deadline ended it, else `error` for a command that exited 1, else `none`. A read of the pod
     that the API refuses gives no exit."""
-    found = _result_line(api, job.name)
+    found = _result_line(api, job.name, step_job=step_job)
     if found is not None:
         return found
     if job.reason == _DEADLINE_REASON:
@@ -366,7 +464,14 @@ def _outcome(api: ClusterJobs, job: ClusterJob) -> str:
     return OUTCOME_ERROR if exit_status == _ERROR_EXIT else OUTCOME_NONE
 
 
-def _record_unit(store: RoadmapStore, job: ClusterJob, outcome: str) -> None:
+def _record_unit(
+    store: RoadmapStore,
+    job: ClusterJob,
+    outcome: str,
+    *,
+    record_key: FixChecksRecordKey | FixConflictRecordKey = FixChecksRecordKey.UNITS,
+    head_index: int = 1,
+) -> None:
     """Write the attempt, the outcome and the next allowed time of the unit of `job` in the record
     of its item, as the item holds it now. A Job with no unit key or no item writes nothing."""
     key = job.annotations.get(UNIT_KEY_ANNOTATION, "")
@@ -382,38 +487,47 @@ def _record_unit(store: RoadmapStore, job: ClusterJob, outcome: str) -> None:
         outcome=outcome,
         retry_at=_retry_at(job.ended, attempt) if outcome == OUTCOME_NONE else 0,
     )
-    units = unit_records(item.job_record.get(FixChecksRecordKey.UNITS))
-    store.set_marks(item, {FixChecksRecordKey.UNITS: with_unit(units, key, record)})
+    units = unit_records(item.job_record.get(record_key))
+    store.set_marks(item, {record_key: with_unit(units, key, record, head_index=head_index)})
 
 
 def _report(
-    api: ClusterJobs, repo: str, held: Sequence[ClusterJob], store: RoadmapStore | None
+    api: ClusterJobs,
+    repo: str,
+    held: Sequence[ClusterJob],
+    store: RoadmapStore | None,
+    spec: _FixSpec | None = None,
 ) -> dict[str, str]:
     """Report each ended fix Job that has no outcome yet, as the module says, and write its unit
     record in `store` when one is given. The record goes first: a write that fails leaves the Job
     with no annotation, so the next round reports it again. The outcome of each, by the name of
     its Job."""
+    step_job = spec.step_job if spec is not None else _STEP_JOB
+    record_key = spec.record_key if spec is not None else FixChecksRecordKey.UNITS
+    head_index = spec.head_index if spec is not None else 1
+    job_kind = spec.job_kind if spec is not None else RoadmapJob.FIX_CHECKS
+    metric = spec.metric if spec is not None else CONST_SERVICE_METRIC_FIX_CHECKS_JOBS
     reported: dict[str, str] = {}
     for job in held:
         if job.state is JobState.RUNNING or OUTCOME_ANNOTATION in job.annotations:
             continue
-        outcome = _outcome(api, job)
+        outcome = _outcome(api, job, step_job=step_job)
         if store is not None:
-            _record_unit(store, job, outcome)
+            _record_unit(store, job, outcome, record_key=record_key, head_index=head_index)
         api.patch_job(job.name, annotations={OUTCOME_ANNOTATION: outcome})
         item = job.labels.get(ITEM_LABEL, "")
         seconds = (
             round((job.ended - job.started).total_seconds()) if job.ended and job.started else 0
         )
         log_job_result(
-            RoadmapJob.FIX_CHECKS,
+            job_kind,
             repo,
             int(item) if item.isdecimal() else None,
             outcome,
             counts={"attempt": _attempt(job), "seconds": seconds},
             names={"end": job.reason or job.state.value},
         )
-        _count(repo, outcome)
+        _count(repo, outcome, metric=metric)
         reported[job.name] = outcome
     return reported
 
@@ -464,12 +578,23 @@ def _of_repo(job: ClusterJob, ref: RepoRef) -> bool:
 
 
 def _expire(
-    api: ClusterJobs, repo: str, jobs: Iterable[ClusterJob], now: datetime
+    api: ClusterJobs,
+    repo: str,
+    jobs: Iterable[ClusterJob],
+    now: datetime,
+    spec: _FixSpec | None = None,
 ) -> tuple[str, ...]:
-    """Delete each fix Job of `jobs` that has waited longer than
-    `roadmap.fix_checks.max_wait_minutes`, of any repository, with a log line. A delete that the
-    API refuses leaves the Job, which holds no place, for the next round."""
-    limit = load_settings().roadmap.fix_checks.max_wait_minutes
+    """Delete each fix Job of `jobs` that has waited longer than its row's `max_wait_minutes`,
+    of any repository, with a log line. A delete that the API refuses leaves the Job, which holds
+    no place, for the next round."""
+    label = spec.label if spec is not None else "fix-checks"
+    wait_setting = spec.wait_setting if spec is not None else "roadmap.fix_checks.max_wait_minutes"
+    limit = (
+        spec.max_wait_minutes
+        if spec is not None
+        else load_settings().roadmap.fix_checks.max_wait_minutes
+    )
+    metric = spec.metric if spec is not None else CONST_SERVICE_METRIC_FIX_CHECKS_JOBS
     deleted: list[str] = []
     for job in jobs:
         if not stale(job, now):
@@ -478,31 +603,32 @@ def _expire(
         try:
             api.delete_job(job.name)
         except ClusterJobError as error:
-            logger.warning("Could not delete the waiting fix-checks Job %s: %s", job.name, error)
+            logger.warning("Could not delete the waiting %s Job %s: %s", label, job.name, error)
             continue
         logger.warning(
-            "Deleted the fix-checks Job %s: it waited %d min for a model place, above "
-            "roadmap.fix_checks.max_wait_minutes (%d)",
+            "Deleted the %s Job %s: it waited %d min for a model place, above %s (%d)",
+            label,
             job.name,
             waited,
+            wait_setting,
             limit,
         )
-        _count(repo, "expired")
+        _count(repo, "expired", metric=metric)
         deleted.append(job.name)
     return tuple(deleted)
 
 
 def _starts(
-    due: Sequence[FixDue],
+    due: Sequence[FixDue] | Sequence[FixConflictDue],
     held: Sequence[ClusterJob],
     reported: Mapping[str, str],
     now: datetime,
     extra: int,
-) -> list[tuple[FixDue, int]]:
+) -> list[tuple[Any, int]]:
     """The units of `due` to start, with their attempt: at most one for each pull request, and
     none for a pull request whose fix Job runs or waits."""
     live = {_pull_of(job) for job in held if job.state is JobState.RUNNING}
-    starts: list[tuple[FixDue, int]] = []
+    starts: list[tuple[Any, int]] = []
     for unit_due in due:
         if unit_due.pull in live:
             continue
@@ -517,6 +643,52 @@ def _starts(
             starts.append((unit_due, attempt))
             live.add(unit_due.pull)
     return starts
+
+
+def _run_fix_round(
+    repo: str,
+    due: Sequence[FixDue] | Sequence[FixConflictDue],
+    *,
+    mode: str,
+    spec: _FixSpec,
+    now: datetime,
+    jobs: ClusterJobs | None = None,
+    store: RoadmapStore | None = None,
+) -> FixChecksRound:
+    """Execute one watch-row round of fix units described by `spec`."""
+    if mode == "off":
+        return FixChecksRound()
+    settings = load_settings().roadmap
+    api = jobs or ClusterJobs()
+    ref = RepoRef(repo)
+    listed = api.list_jobs({COMPONENT_LABEL: spec.component})
+    expired = _expire(api, repo, listed, now, spec)
+    held = [job for job in listed if _of_repo(job, ref) and job.name not in expired]
+    reported = _report(api, repo, held, store if mode == "on" else None, spec)
+    starts = _starts(due, held, reported, now, settings.implement.continuations_per_item)
+    waiting = oldest_first(job for job in held if waits(job) and not stale(job, now))
+    if not starts and not waiting:
+        return _logged(spec.label, repo, mode, FixChecksRound(expired=expired, reported=reported))
+    queue = _Queue(api, repo, model_slots(api, now=now), metric=spec.metric)
+    resumed = queue.resume(waiting)
+    for unit_due, attempt in starts:
+        unit = spec.unit_builder(
+            repo, unit_due, attempt=attempt, confirm=mode == "on", suspend=queue.full, now=now
+        )
+        queue.start(unit)
+    return _logged(
+        spec.label,
+        repo,
+        mode,
+        FixChecksRound(
+            created=tuple(queue.created),
+            queued=tuple(queue.queued),
+            existed=tuple(queue.existed),
+            resumed=resumed,
+            expired=expired,
+            reported=reported,
+        ),
+    )
 
 
 def run_fix_checks_round(
@@ -535,46 +707,62 @@ def run_fix_checks_round(
     missing, and ConfigurationError when the limits of a fix Job do not nest.
     """
     settings = load_settings().roadmap
-    mode = settings.fix_checks.mode
-    if mode == "off":
-        return FixChecksRound()
-    api = jobs or ClusterJobs()
-    ref = RepoRef(repo)
-    listed = api.list_jobs({COMPONENT_LABEL: FIX_CHECKS_COMPONENT})
-    expired = _expire(api, repo, listed, now)
-    held = [job for job in listed if _of_repo(job, ref) and job.name not in expired]
-    reported = _report(api, repo, held, store if mode == "on" else None)
-    starts = _starts(due, held, reported, now, settings.implement.continuations_per_item)
-    waiting = oldest_first(job for job in held if waits(job) and not stale(job, now))
-    if not starts and not waiting:
-        return _logged(repo, mode, FixChecksRound(expired=expired, reported=reported))
-    queue = _Queue(api, repo, model_slots(api, now=now))
-    resumed = queue.resume(waiting)
-    for unit_due, attempt in starts:
-        unit = fix_unit(
-            repo, unit_due, attempt=attempt, confirm=mode == "on", suspend=queue.full, now=now
-        )
-        queue.start(unit)
-    return _logged(
-        repo,
-        mode,
-        FixChecksRound(
-            created=tuple(queue.created),
-            queued=tuple(queue.queued),
-            existed=tuple(queue.existed),
-            resumed=resumed,
-            expired=expired,
-            reported=reported,
-        ),
+    spec = _FixSpec(
+        component=FIX_CHECKS_COMPONENT,
+        step_job=_STEP_JOB,
+        job_kind=RoadmapJob.FIX_CHECKS,
+        record_key=FixChecksRecordKey.UNITS,
+        unit_builder=fix_unit,
+        head_index=1,
+        label="fix-checks",
+        wait_setting="roadmap.fix_checks.max_wait_minutes",
+        max_wait_minutes=settings.fix_checks.max_wait_minutes,
+        metric=CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
+    )
+    return _run_fix_round(
+        repo, due, mode=settings.fix_checks.mode, spec=spec, now=now, jobs=jobs, store=store
     )
 
 
-def round_failed(repo: str, error: Exception) -> FixChecksRound:
-    """Log and count the error that stopped the fix-checks round of `repo`: the Kubernetes API
+def run_fix_conflict_round(
+    repo: str,
+    due: Sequence[FixConflictDue],
+    *,
+    now: datetime,
+    jobs: ClusterJobs | None = None,
+    store: RoadmapStore | None = None,
+) -> FixChecksRound:
+    """One round of the fix-conflict units of `repo`, launched through `job_launcher` (#5028)."""
+    settings = load_settings().roadmap
+    spec = _FixSpec(
+        component=FIX_CONFLICT_COMPONENT,
+        step_job=_CONFLICT_STEP_JOB,
+        job_kind=RoadmapJob.FIX_CONFLICT,
+        record_key=FixConflictRecordKey.UNITS,
+        unit_builder=fix_conflict_unit,
+        head_index=2,
+        label="fix-conflict",
+        wait_setting="roadmap.fix_conflict.max_wait_minutes",
+        max_wait_minutes=settings.fix_conflict.max_wait_minutes,
+        metric=None,
+    )
+    return _run_fix_round(
+        repo, due, mode=settings.fix_conflict.mode, spec=spec, now=now, jobs=jobs, store=store
+    )
+
+
+def round_failed(
+    repo: str,
+    error: Exception,
+    *,
+    metric: str | None = CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
+    label: str = "fix-checks",
+) -> FixChecksRound:
+    """Log and count the error that stopped a fix round of `repo`: the Kubernetes API
     refused a call, the CronJob is missing, or the limits of a fix Job do not nest. The watch row
-    goes on with an empty round (#6018)."""
-    logger.warning("The fix-checks round of %s stopped: %s", repo, error)
-    _count(repo, ROUND_ERROR)
+    goes on with an empty round (#6018, #5028)."""
+    logger.warning("The %s round of %s stopped: %s", label, repo, error)
+    _count(repo, ROUND_ERROR, metric=metric)
     return FixChecksRound()
 
 
@@ -583,10 +771,18 @@ class _Queue:
     resumes the waiting fix Jobs of the repository, oldest first, and then starts each new Job,
     suspended while no place is free or a fix Job of the repository still waits."""
 
-    def __init__(self, api: ClusterJobs, repo: str, slots: ModelSlots) -> None:
+    def __init__(
+        self,
+        api: ClusterJobs,
+        repo: str,
+        slots: ModelSlots,
+        *,
+        metric: str | None = CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
+    ) -> None:
         self.api = api
         self.repo = repo
         self.free = slots.for_fix
+        self.metric = metric
         self.waiting = 0
         self.created: list[str] = []
         self.queued: list[str] = []
@@ -607,7 +803,7 @@ class _Queue:
                 self.waiting += 1
                 continue
             self.api.patch_job(job.name, suspend=False)
-            _count(self.repo, "resumed")
+            _count(self.repo, "resumed", metric=self.metric)
             resumed.append(job.name)
             self.free -= 1
         return tuple(resumed)
@@ -618,25 +814,26 @@ class _Queue:
         try:
             name = launch(self.api, unit, cronjob=self._cronjob)
         except ClusterJobExistsError:
-            _count(self.repo, "existed")
+            _count(self.repo, "existed", metric=self.metric)
             self.existed.append(unit.name)
             return
         if unit.suspend:
-            _count(self.repo, "queued")
+            _count(self.repo, "queued", metric=self.metric)
             self.queued.append(name)
             self.waiting += 1
             return
-        _count(self.repo, "created")
+        _count(self.repo, "created", metric=self.metric)
         self.created.append(name)
         self.free -= 1
 
 
-def _logged(repo: str, mode: str, result: FixChecksRound) -> FixChecksRound:
+def _logged(label: str, repo: str, mode: str, result: FixChecksRound) -> FixChecksRound:
     """Log what the round did, and give `result`."""
     reported = result.reported
     logger.info(
-        "The fix-checks units of %s (mode %s): created %s, queued %s, existed %s, resumed %s, "
+        "The %s units of %s (mode %s): created %s, queued %s, existed %s, resumed %s, "
         "expired %s, reported %s",
+        label,
         repo,
         mode,
         ",".join(result.created) or "none",
@@ -655,14 +852,19 @@ __all__ = [
     "OUTCOME_NONE",
     "ROUND_ERROR",
     "FixChecksRound",
+    "FixConflictDue",
     "FixDue",
     "UnitRecord",
+    "conflict_unit_ended",
     "fix_args",
     "fix_checks_deadline",
+    "fix_conflict_args",
+    "fix_conflict_unit",
     "fix_unit",
     "result_of",
     "round_failed",
     "run_fix_checks_round",
+    "run_fix_conflict_round",
     "unit_records",
     "with_unit",
 ]

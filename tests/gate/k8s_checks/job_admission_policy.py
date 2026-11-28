@@ -29,7 +29,10 @@ from devops_cli.k8s.cluster_job import (
     stage_job_labels,
     stage_job_name,
 )
-from devops_cli.roadmap.fix_checks_row import FixDue, fix_unit
+from devops_cli.roadmap.fix_checks_row import (
+    FixDue,
+    fix_unit,
+)
 from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES, WORKERS_VARIABLE, RunnerSize
 from devops_cli.roadmap.job_launcher import RunnerUnit, runner_job
 from tests.gate.k8s_render import applied_documents
@@ -1110,6 +1113,52 @@ def check_a_fix_checks_job_over_the_deadline_cap_is_refused() -> None:
 
     assert len(refused) == 1
     assert "deadline" in refused[0]
+
+
+# ── The fix-conflict Job (#5028) ──────────────────────────────────────────────
+
+
+def _fix_conflict_job(
+    *, confirm: bool = True, suspend: bool = False, attempt: int = 1
+) -> dict[str, Any]:
+    """The Job that the launcher seam makes from CronJob devops-cli-runner for fix-conflict."""
+    from devops_cli.roadmap.fix_checks_row import FixConflictDue, fix_conflict_unit
+
+    due = FixConflictDue(pull=8, base="main", head="b" * 40, item=6)
+    unit = fix_conflict_unit(
+        STAGE_REPO.display,
+        due,
+        attempt=attempt,
+        confirm=confirm,
+        suspend=suspend,
+        now=STAGE_DEADLINE,
+    )
+    return runner_job(_object("CronJob", "devops-cli-runner"), unit)
+
+
+def check_the_fix_conflict_job_of_the_launcher_passes_in_each_mode_and_suspended() -> None:
+    jobs = [
+        _fix_conflict_job(confirm=confirm, suspend=suspend, attempt=attempt)
+        for confirm in (True, False)
+        for suspend in (True, False)
+        for attempt in (1, 2)
+    ]
+
+    assert [_refusals(job) for job in jobs] == [[]] * len(jobs)
+
+
+def check_the_fix_conflict_job_carries_its_component_and_can_be_deleted_when_suspended() -> None:
+    job = _fix_conflict_job()
+    suspended_job = _fix_conflict_job(suspend=True)
+    labels = job["metadata"]["labels"]
+
+    assert (
+        labels["app.kubernetes.io/component"],
+        job["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/component"],
+        "implement-repo" in labels,
+        _delete_refusals(suspended_job),
+        len(_delete_refusals(job)),
+    ) == ("roadmap-fix-conflict", "roadmap-fix-conflict", False, [], 1)
 
 
 PLANNER_TEMPLATE = JobTemplate(cronjob="devops-cli-planner-run", container="runner")

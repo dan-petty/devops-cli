@@ -75,6 +75,7 @@ class RoadmapJob(StrEnum):
     INTAKE = "intake"
     FIX_PLAN = "fix_plan"
     FIX_CHECKS = "fix_checks"
+    FIX_CONFLICT = "fix_conflict"
     RETITLE = "retitle"
     REVIEW = "review"
 
@@ -107,6 +108,7 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
         RoadmapJob.INTAKE: frozenset({"placed", "duplicate"}),
         RoadmapJob.FIX_PLAN: frozenset({"revised", "cleared"}),
         RoadmapJob.FIX_CHECKS: frozenset({"repaired", "rebased", "ready"}),
+        RoadmapJob.FIX_CONFLICT: frozenset({"resolved", "no_conflict"}),
         RoadmapJob.RETITLE: frozenset({"retitled", "kept"}),
         RoadmapJob.REVIEW: frozenset({"judged"}),
     }
@@ -148,6 +150,7 @@ FIRST_PASS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyTyp
         RoadmapJob.INTAKE: (CountLimit("fallbacks", 0),),
         RoadmapJob.RETITLE: (CountLimit("model_calls", 1),),
         RoadmapJob.FIX_CHECKS: (CountLimit("attempt", 1),),
+        RoadmapJob.FIX_CONFLICT: (CountLimit("attempt", 1),),
     }
 )
 

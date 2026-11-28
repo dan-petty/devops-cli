@@ -134,8 +134,11 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_FIX_CHECKS_TOKEN_BUDGET,
     DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP,
     DEFAULT_ROADMAP_FIX_CONFLICT_INTERVAL_MINUTES,
+    DEFAULT_ROADMAP_FIX_CONFLICT_MAX_WAIT_MINUTES,
+    DEFAULT_ROADMAP_FIX_CONFLICT_MODE,
     DEFAULT_ROADMAP_FIX_CONFLICT_SOFT_CAP,
     DEFAULT_ROADMAP_FIX_CONFLICT_TIER1_MODE,
+    DEFAULT_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET,
     DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS,
     DEFAULT_ROADMAP_FIX_PLAN_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_FIX_PLAN_MODE,
@@ -2110,12 +2113,16 @@ class RoadmapOpenConfig(RowCadenceConfig):
 
 
 class RoadmapFixConflictConfig(RowCadenceConfig):
-    """The cadence and modes of the fix_conflict step (#5019)."""
+    """The cadence, modes, and limits of the fix_conflict step and row (#5019, #5028)."""
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     interval_minutes: Annotated[int, Variable()] = _interval_minutes(
         DEFAULT_ROADMAP_FIX_CONFLICT_INTERVAL_MINUTES
+    )
+    mode: Annotated[RowMode, Variable()] = Field(
+        default=DEFAULT_ROADMAP_FIX_CONFLICT_MODE,
+        description="What the watch row does for a bot pull request with a conflict (#5028): 'off', 'plan', or 'on'.",
     )
     tier1_mode: Annotated[RowMode, Variable()] = Field(
         default=DEFAULT_ROADMAP_FIX_CONFLICT_TIER1_MODE,
@@ -2129,6 +2136,16 @@ class RoadmapFixConflictConfig(RowCadenceConfig):
     hard_cap_rounds: Annotated[int, Variable()] = Field(
         default=DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP,
         description="Hard cap of fix rounds for each pull request.",
+        ge=1,
+    )
+    token_budget: Annotated[int, Variable()] = Field(
+        default=DEFAULT_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET,
+        description="Maximum new tokens per fix-conflict Job (#5028).",
+        ge=1,
+    )
+    max_wait_minutes: Annotated[int, Variable()] = Field(
+        default=DEFAULT_ROADMAP_FIX_CONFLICT_MAX_WAIT_MINUTES,
+        description="Maximum minutes a waiting fix-conflict Job holds a model slot before deletion (#5028).",
         ge=1,
     )
 
