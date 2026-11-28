@@ -273,3 +273,36 @@ def test_a_missing_kubeconform_is_unavailable_and_runs_no_fallback(
     outcome = run_kubeconform_validation(tmp_path)
 
     assert outcome == ScanOutcome("unavailable", [], "Binary 'kubeconform' not found on PATH")
+
+
+def test_kubeconform_passes_extra_schema_locations(
+    scanner_fake: ScannerFake, tmp_path: Path, git: Callable[..., None]
+) -> None:
+    """Extra `schema_locations` are passed as `-schema-location <value>` after `-strict` (#5084)."""
+    manifests = _manifests(tmp_path, git)
+    scanner_fake.script("kubeconform", ToolAnswer(stdout='{\n  "resources": []\n}\n'))
+    catalog = (
+        "https://raw.githubusercontent.com/datreeio/CRDs-catalog/"
+        "b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/"
+        "{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+    )
+
+    outcome = run_kubeconform_validation(
+        manifests,
+        schema_locations=("default", catalog),
+    )
+
+    assert outcome == ScanOutcome("ran", [])
+    assert scanner_fake.runs[0].argv == [
+        "kubeconform",
+        "-output",
+        "json",
+        "-kubernetes-version",
+        "master",
+        "-strict",
+        "-schema-location",
+        "default",
+        "-schema-location",
+        catalog,
+        str(manifests / "app.yaml"),
+    ]

@@ -243,3 +243,10 @@ The AI review pipeline and security pipeline SHALL NOT define `ANALYZER_BUILTIN_
 #### Scenario: Status constants and missing analyzer prediction
 - **WHEN** `static_analyzer_states` runs for an analyzer whose binary is missing and no outcome is observed
 - **THEN** the predicted state is `not installed`, and neither `CONST_SCAN_STATUS_PRECEDENCE` nor `_RAN_STATUSES` contains `"built-in patterns"`
+
+### Requirement: kubeconform accepts extra schema locations
+The kubeconform runner in `src/devops_cli/security/kubeconform.py` (`KubeconformScanner.build_command` and `run_kubeconform_validation`) SHALL accept extra `schema_locations` values and append `-schema-location <value>` arguments for each entry.
+
+#### Scenario: The runner passes the default and a pinned catalog
+- **WHEN** the runner is called with `schema_locations=("default", "https://raw.githubusercontent.com/datreeio/CRDs-catalog/<40-char-sha>/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json")`
+- **THEN** the constructed kubeconform command contains `-strict`, `-schema-location default`, and `-schema-location` with the pinned catalog URL
