@@ -45,8 +45,11 @@ on 2026-10-25, with the command that writes its report on stdout (#1434). They a
 for the scanned tree, `{workdir}` for the directory the scanner ran in and `{rule_pack}` for
 devops-cli's Semgrep rule pack. The contract suite, `tests/test_scanner_contract.py`, starts each
 adapter that way over the fake and checks that it still makes the recorded command and reads the
-run as it read the real one. When either changes, record the run again: start the adapter as the
-contract suite does, with the installed tool of the devtools image on PATH, and keep the command,
+run as it read the real one. When either changes, record the run again inside pytest:
+
+    uv run pytest -m record tests/security/test_scanner_record.py -k scanner
+
+with the installed tool of the devtools image on PATH, and keep the command,
 exit code, stdout and stderr it ran with.
 
 A run that finds something is in `tests/fixtures/scanner_runs/runs_with_findings.json`, recorded

@@ -20,7 +20,7 @@ The engine can hold other work, so the recording changes and keeps only what the
 Record again when the docker SDK pin in `uv.lock` changes, or a scenario changes, on a host with a
 local Docker-compatible engine and the `alpine:3` image:
 
-    uv run python -c "from tests.support.docker_engine_recording import record_scenarios; record_scenarios()"
+    uv run pytest -m record tests/security/test_scanner_record.py -k docker
 
 It takes the engine's socket from `DOCKER_HOST` when that names a `unix://` socket, else
 `/var/run/docker.sock`. `tests/docker/test_engine_contract.py` fails until the record is of the

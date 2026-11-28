@@ -34,7 +34,7 @@ when the namespace enforces one:
 
 Then record:
 
-    uv run python -c "from tests.support.valkey_recording import record_scenarios; record_scenarios(6390)"
+    uv run pytest -m record tests/security/test_scanner_record.py -k valkey
 
 Then stop the server. For the Pod, stop the port-forward and delete the Pod:
 

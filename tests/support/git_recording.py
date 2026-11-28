@@ -10,7 +10,7 @@ The `devops ci` row `git` runs `main(["--check"])` on the stock runner. It recor
 scenario again and fails when a committed transcript differs, or when a transcript has no scenario.
 Record again after a change to a scenario, or to a command that the code starts, with:
 
-    uv run python -c "import sys; from tests.support.git_recording import main; sys.exit(main([]))"
+    uv run pytest -m record tests/security/test_scanner_record.py -k git
 
 `tests/test_git_contract.py` replays the committed transcripts and starts no program.
 """
@@ -254,8 +254,7 @@ def main(argv: Sequence[str]) -> int:
             print(f"The committed git transcripts differ from {version}:")
             print("\n".join(report))
             print(
-                "Record them again: uv run python -c "
-                '"import sys; from tests.support.git_recording import main; sys.exit(main([]))"'
+                "Record them again: uv run pytest -m record tests/security/test_scanner_record.py -k git"
             )
             return 1
         print(f"The {len(recorded)} git transcripts match {version}.")
