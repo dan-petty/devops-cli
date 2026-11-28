@@ -31,4 +31,5 @@ configMapGenerator:
       - devops-ai-rag.json
       - devops-cli.json
       - project-metrics.json
+      - roadmap-pipeline.json
       - roadmap-service-telemetry.json

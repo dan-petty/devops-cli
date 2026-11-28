@@ -139,6 +139,7 @@ _PURE_DEVOPS_CLI_DASHBOARDS: frozenset[str] = frozenset(
         "devops-ai-rag.json",
         "devops-cli.json",
         "project-metrics.json",
+        "roadmap-pipeline.json",
         "roadmap-service-telemetry.json",
     }
 )
