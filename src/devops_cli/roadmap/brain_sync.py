@@ -49,7 +49,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_entries import BrainEntry, entry_of
-from devops_cli.roadmap.brain_index import BrainIndex, Related, Watermark, Written
+from devops_cli.roadmap.brain_index import BrainIndex, HeldItem, Related, Watermark, Written
 from devops_cli.roadmap.job_result import RoadmapJob
 from devops_cli.roadmap.stores.store import as_utc
 from devops_cli.telemetry.instruments import (
@@ -141,6 +141,10 @@ class _Checks:
             reference_items={url: tuple(sorted(self._by_reference[url])) for url in entry.refs},
         )
 
+    def tool_members(self, tool_id: str) -> list[BrainEntry]:
+        """The snapshot entries whose check names `tool_id`."""
+        return self._by_tool.get(tool_id, [])
+
 
 @dataclass
 class _Run:
@@ -171,6 +175,100 @@ def _copy_one(
         count_write(_STORE, BrainWrite.SHARED)
 
 
+def _changed_batch(
+    changed: Sequence[IssueRecord], checks: _Checks, limit: int
+) -> tuple[list[IssueRecord], set[int]]:
+    """Prefix of `changed` holding at most `limit` issues that have check entries (#7506)."""
+    batch: list[IssueRecord] = []
+    entry_numbers: set[int] = set()
+    for issue in changed:
+        if len(entry_numbers) >= limit:
+            break
+        if issue.number in checks.entries:
+            entry_numbers.add(issue.number)
+        batch.append(issue)
+    return batch, entry_numbers
+
+
+def _repair_tool_neighbours(
+    index: BrainIndex,
+    checks: _Checks,
+    tool_id: str,
+    *,
+    skip_numbers: set[int],
+    written_neighbours: set[int],
+    repaired_tools: set[str],
+    run: _Run,
+) -> None:
+    """Rewrite stored entries of `tool_id` whose near list is stale (#7506)."""
+    if not tool_id or tool_id in repaired_tools:
+        return
+    candidates = [
+        member
+        for member in checks.tool_members(tool_id)
+        if member.number not in skip_numbers and member.number not in written_neighbours
+    ]
+    if candidates:
+        stored: dict[int, HeldItem] | None = index.items([member.number for member in candidates])
+        if stored is None:
+            run.failed = True
+            return
+        for member in candidates:
+            held = stored.get(member.number)
+            related = checks.related(member)
+            if held is None or held.near == related.near:
+                continue
+            _copy_one(index, member, related, run, False)
+            if run.failed:
+                return
+            written_neighbours.add(member.number)
+    repaired_tools.add(tool_id)
+
+
+def _copy_unit(
+    index: BrainIndex,
+    checks: _Checks,
+    entry: BrainEntry,
+    *,
+    first: bool,
+    skip_numbers: set[int],
+    written_neighbours: set[int],
+    repaired_tools: set[str],
+    run: _Run,
+) -> None:
+    """Copy `entry` and rewrite stale neighbour entries of its old and new tools (#7506)."""
+    stored_self = index.items([entry.number])
+    if stored_self is None:
+        run.failed = True
+        return
+    held_self = stored_self.get(entry.number)
+    previous_tool = held_self.tool_id if held_self is not None else ""
+    if previous_tool and previous_tool != entry.tool_id:
+        _repair_tool_neighbours(
+            index,
+            checks,
+            previous_tool,
+            skip_numbers=skip_numbers,
+            written_neighbours=written_neighbours,
+            repaired_tools=repaired_tools,
+            run=run,
+        )
+        if run.failed:
+            return
+    _copy_one(index, entry, checks.related(entry), run, first)
+    if run.failed:
+        return
+    _repair_tool_neighbours(
+        index,
+        checks,
+        entry.tool_id,
+        skip_numbers=skip_numbers,
+        written_neighbours=written_neighbours,
+        repaired_tools=repaired_tools,
+        run=run,
+    )
+
+
 def _copy_changed(
     index: BrainIndex,
     checks: _Checks,
@@ -179,15 +277,25 @@ def _copy_changed(
     limit: int,
     checked: Collection[int],
 ) -> _Run:
-    """Copy the entry of each issue of `changed` in order, at most `limit` of them, and stop at
-    the first write that the store does not answer."""
+    """Copy the entry of each issue of `changed` in order, at most `limit` of them, along with
+    stale neighbour entries of affected tools, stopping at the first store failure."""
     run = _Run()
-    for issue in changed:
-        if run.copied + run.kept >= limit:
-            break
+    batch, entry_numbers = _changed_batch(changed, checks, limit)
+    written_neighbours: set[int] = set()
+    repaired_tools: set[str] = set()
+    for issue in batch:
         entry = checks.entries.get(issue.number)
         if entry is not None:
-            _copy_one(index, entry, checks.related(entry), run, issue.number in checked)
+            _copy_unit(
+                index,
+                checks,
+                entry,
+                first=issue.number in checked,
+                skip_numbers=entry_numbers,
+                written_neighbours=written_neighbours,
+                repaired_tools=repaired_tools,
+                run=run,
+            )
         if run.failed:
             break
         run.place = _place(issue)
