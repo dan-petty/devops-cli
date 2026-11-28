@@ -27,7 +27,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | [`devops review`](commands/review.md) | AI-powered code review and security audits. |
 | [`devops mcp`](commands/mcp.md) | FastMCP server and Model Context Protocol integrations. The tool ai_fetch_page reads a web page through the Crawl4AI service. On a workstation, run `kubectl port-forward -n devops svc/crawl4ai 11235:11235` and set crawl4ai.url to http://127.0.0.1:11235. The token comes from the credential store, never from a tool parameter. |
 | [`devops docs`](commands/docs.md) | Generate and validate CLI and architecture documentation. |
-| [`devops roadmap`](commands/roadmap.md) | Read and write the roadmap on GitHub, its source of truth: issues, their labels and milestones. |
+| [`devops roadmap`](commands/roadmap.md) | Run the plan and implement pipeline and manage roadmap items on GitHub: issues, labels and milestones. |
 | [`devops pr`](commands/pr.md) | GitHub Pull Request workflows and reviews. |
 | [`devops gh`](commands/gh.md) | GitHub Views, Projects, Issues, Pages, Milestones, and Labels automation. |
 | [`devops tf`](commands/tf.md) | OpenTofu and Terraform Infrastructure-as-Code operations. |

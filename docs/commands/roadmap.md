@@ -1,6 +1,6 @@
 # `devops roadmap`
 
-Read and write the roadmap on GitHub, its source of truth: issues, their labels and milestones.
+Run the plan and implement pipeline and manage roadmap items on GitHub: issues, labels and milestones.
 
 ## Commands
 
