@@ -5951,6 +5951,69 @@
       "type": "object"
     }
   },
+  "telemetry_usage_errors": {
+    "description": "Rank CLI usage errors and assign fix proposal classes.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "caller": {
+          "default": "all",
+          "description": "Filter records by caller: agent, person, ci, mcp, or all.",
+          "enum": [
+            "all",
+            "agent",
+            "person",
+            "ci",
+            "mcp"
+          ],
+          "type": "string"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Output findings or metrics as JSON.",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 30,
+          "description": "Maximum number of ranked groups to print.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "since": {
+          "default": "7d",
+          "description": "Start of window as a duration (e.g. '7d', '24h') or ISO-8601 UTC timestamp.",
+          "type": "string"
+        },
+        "source": {
+          "default": "ledger",
+          "description": "Read records from the local JSONL ledger or Loki.",
+          "enum": [
+            "ledger",
+            "loki"
+          ],
+          "type": "string"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "End of window as an ISO-8601 UTC timestamp (default: now)."
+        }
+      },
+      "type": "object"
+    }
+  },
   "tf_apply": {
     "description": "Create or update OpenTofu infrastructure.",
     "input_schema": {

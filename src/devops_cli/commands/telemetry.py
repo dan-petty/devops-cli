@@ -45,11 +45,18 @@ from devops_cli.telemetry.telemetry_plans import (
     plan_telemetry_semconv_refresh,
     plan_telemetry_status,
     plan_telemetry_test,
+    plan_telemetry_usage_errors,
 )
 from devops_cli.telemetry.tracer import (
     OTelTelemetryClient,
     get_tracer,
     trace_span,
+)
+from devops_cli.telemetry.usage_error_report import (
+    DEFAULT_USAGE_ERRORS_LIMIT,
+    DEFAULT_USAGE_ERRORS_SINCE,
+    CallerFilter,
+    UsageSource,
 )
 from devops_cli.telemetry.waterfall import (
     flatten_waterfall_tree as _flatten_tree_for_display,
@@ -510,4 +517,104 @@ def telemetry_semconv_refresh_cmd(
             spans=len(snapshot["spans"]),
             **snapshot["source"],
         )
+    )
+
+
+# =============================================================================
+# Command: devops telemetry usage-errors
+# =============================================================================
+
+
+@app.command("usage-errors", help=HELP.telemetry.usage_errors)
+@dry_run_class("request-plan")
+def telemetry_usage_errors_cmd(
+    since: Annotated[
+        str,
+        typer.Option("--since", help=HELP.telemetry.usage_errors_since),
+    ] = DEFAULT_USAGE_ERRORS_SINCE,
+    until: Annotated[
+        str | None,
+        typer.Option("--until", help=HELP.telemetry.usage_errors_until),
+    ] = None,
+    caller: Annotated[
+        CallerFilter,
+        typer.Option("--caller", help=HELP.telemetry.usage_errors_caller),
+    ] = CallerFilter.ALL,
+    source: Annotated[
+        UsageSource,
+        typer.Option("--source", help=HELP.telemetry.usage_errors_source),
+    ] = UsageSource.LEDGER,
+    limit: Annotated[
+        int,
+        typer.Option("--limit", min=0, help=HELP.telemetry.usage_errors_limit),
+    ] = DEFAULT_USAGE_ERRORS_LIMIT,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+    output_format: Annotated[
+        str,
+        typer.Option("--format", "-f", help=HELP.options.format_type),
+    ] = DEFAULT_TABLE_FORMAT,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help=HELP.options.json_output),
+    ] = False,
+) -> None:
+    """Rank recorded CLI usage errors over a window and assign proposal classes."""
+    from devops_cli.telemetry.usage_error_report import (
+        DEFAULT_USAGE_ERRORS_LOKI_LIMIT,
+        build_usage_error_report,
+        parse_usage_window,
+        row_to_table_cells,
+    )
+
+    if dry_run or is_dry_run():
+        _, _, loki_since = parse_usage_window(since, until)
+        render_request_plan(
+            "devops telemetry usage-errors",
+            plan_telemetry_usage_errors(
+                source=source.value,
+                since=loki_since,
+                limit=max(limit, DEFAULT_USAGE_ERRORS_LOKI_LIMIT),
+            ),
+        )
+        return
+
+    resolved = resolve_format(output_format, json_output=json_output)
+    report = build_usage_error_report(
+        since=since,
+        until=until,
+        caller=caller,
+        source=source,
+        limit=limit,
+        loki_limit=max(limit, DEFAULT_USAGE_ERRORS_LOKI_LIMIT),
+    )
+
+    if resolved != CONST_OUTPUT_FORMAT_TABLE:
+        emit_serialized([row.model_dump(mode="json") for row in report.rows], resolved)
+        return
+
+    if not report.rows:
+        print_info(MESSAGES.telemetry.usage_errors_empty, prefix=False)
+        return
+
+    print_table(
+        title=MESSAGES.telemetry.usage_errors_title.format(
+            source=report.source.value,
+            total=report.total_records,
+            groups=report.total_groups,
+        ),
+        columns=[
+            ("Group", "cyan"),
+            ("Count", "magenta"),
+            ("Days", "white"),
+            ("Callers", "blue"),
+            ("First", "white"),
+            ("Last", "white"),
+            ("Suggestion", "yellow"),
+            ("Class", "green"),
+            ("Proposal", "bold"),
+        ],
+        rows=[row_to_table_cells(row) for row in report.rows],
     )

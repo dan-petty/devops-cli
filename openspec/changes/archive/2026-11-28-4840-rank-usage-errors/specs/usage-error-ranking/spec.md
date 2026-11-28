@@ -1,0 +1,29 @@
+## ADDED Requirements
+
+### Requirement: Usage-error report command surface
+The `devops telemetry usage-errors` command SHALL accept `--since` (default `7d`), `--until` (default now), `--caller` (`agent`, `person`, `ci`, `mcp`, `all`; default `all`), `--source` (`ledger`, `loki`; default `ledger`), `--limit` (default `30`), `--dry-run`, and `--format` / `--json`.
+
+#### Scenario: Default options on a ledger
+- **WHEN** the operator runs `devops telemetry usage-errors` with no options against a user data root
+- **THEN** the command reads records from the last 7 days across all callers and emits up to 30 groups ranked by count descending
+
+### Requirement: Usage-error grouping, fields, and empty output
+The command SHALL group records by `(kind, command_path, name)`, sort groups by descending count, and output `count`, `distinct_days`, `callers`, `first_date`, `last_date`, `suggestion`, `proposal_class`, and `is_proposal` for every row. When no records match or the ledger is empty or missing, table mode SHALL print one line and exit 0.
+
+#### Scenario: Missing ledger
+- **WHEN** the ledger file does not exist in the user data root
+- **THEN** the command prints one informational line and exits with code 0
+
+### Requirement: Deterministic proposal classification and thresholds
+Each group SHALL receive one class in priority order `resolved`, `hinted`, `alias_candidate`, `flag_candidate`, `feature_candidate`, `help_candidate`. `is_proposal` SHALL be `true` only when the group meets both `telemetry.usage_errors_min_count` (default `5`) and `telemetry.usage_errors_min_days` (default `3`), while groups below the threshold remain in the output.
+
+#### Scenario: Below threshold remains visible
+- **WHEN** a group has 4 errors across 4 days or 5 errors across 2 days under default thresholds
+- **THEN** `is_proposal` is `false` and the group stays in the ranked output
+
+### Requirement: Rotated ledger streaming, Loki source, dry run, and registration
+The ledger reader SHALL stream `usage-errors.jsonl` and its rotated backups in bounded memory and complete a 4 MiB ledger within 2 seconds. `--source loki` SHALL fetch `cli_usage_error` records with one `execute_loki_query` call and filter/aggregate locally; `--source loki --dry-run` SHALL print the single query plan and send 0 HTTP requests. The command SHALL declare `@dry_run_class("request-plan")`, join `CONST_MCP_EXPOSURE_TABLE` as read-only JSON, and make zero AI model calls.
+
+#### Scenario: Loki dry run sends zero requests
+- **WHEN** `devops telemetry usage-errors --source loki --dry-run` runs
+- **THEN** the command renders one LogQL query plan and makes zero Loki requests
