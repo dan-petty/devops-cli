@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, TypeVar, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from pydantic_ai import RunContext as NativeRunContext
 
 DepsT = TypeVar("DepsT")
@@ -23,12 +23,6 @@ class AgentUsage(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     total_tokens: int = 0
-
-
-class AgentRetries(BaseModel):
-    """Configures the retry limit for function tools."""
-
-    tools: int = 1
 
 
 class RunContext[DepsT](NativeRunContext[DepsT]):
@@ -84,10 +78,3 @@ class RunContext[DepsT](NativeRunContext[DepsT]):
             for k, v in update.items():
                 setattr(copied, k, v)
         return copied
-
-
-class AgentStepNode(BaseModel):
-    """Represents a discrete step or node in the agent execution graph."""
-
-    kind: str  # "user_prompt", "model_request", "tool_call", "tool_result", "end"
-    payload: dict[str, Any] = Field(default_factory=dict)

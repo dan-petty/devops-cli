@@ -27,7 +27,7 @@ from devops_cli.ai.client.base import BaseLLMProviderMixin
 from devops_cli.ai.client.streaming import (
     StreamFrame,
     _ollama_stream_frame,
-    _read_event_stream,
+    _read_ndjson_stream,
 )
 from devops_cli.ai.vector_similarity import (
     cosine_similarity,
@@ -293,12 +293,14 @@ def test_llm_client_streaming_and_error_branches(
 
     # 3. Stream max bytes exceeded
     with (
-        streamed(web, [b"data: huge line of stream tokens\n\n"] * 100) as response,
+        streamed(
+            web, [b'{"message": {"content": "huge line of stream tokens"}}\n'] * 100, NDJSON
+        ) as response,
         pytest.raises(AIClientError, match="exceeded maximum stream size"),
     ):
         list(
-            _read_event_stream(
-                response, lambda ev: StreamFrame(chunk=ev.data), "TestProvider", max_stream_bytes=50
+            _read_ndjson_stream(
+                response, lambda line: StreamFrame(chunk=line), "TestProvider", max_stream_bytes=50
             )
         )
 

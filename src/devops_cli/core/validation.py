@@ -422,31 +422,6 @@ def _validate_dns_name_syntax(
         raise error_cls(msg) from exc
 
 
-def _parse_and_validate_scheme(
-    url: str,
-    purpose: str,
-    schemes: tuple[str, ...] | set[str],
-    error_cls: type[Exception],
-) -> tuple[str, str]:
-    """Parse URL and validate its scheme and host presence."""
-    clean_url = str(url).strip()
-    try:
-        parsed = httpx2.URL(clean_url)
-    except Exception as exc:
-        raise error_cls(f"Invalid {purpose} URL: {exc}") from exc
-
-    if parsed.scheme not in schemes:
-        schemes_str = " or ".join(sorted(schemes))
-        raise error_cls(f"Invalid {purpose} URL scheme '{parsed.scheme}': must be {schemes_str}")
-    host = parsed.host
-    if not host:
-        msg = f"Invalid {purpose} URL: missing valid hostname"
-        if issubclass(error_cls, InvalidURLError):
-            raise error_cls(clean_url, reason="missing valid hostname")
-        raise error_cls(msg)
-    return clean_url, host
-
-
 def _fail_cli(message: str) -> None:
     from devops_cli.output import print_error
 

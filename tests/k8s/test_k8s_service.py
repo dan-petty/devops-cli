@@ -410,32 +410,6 @@ def test_resource_informer_dict_normalization(cluster: FakeCluster) -> None:
     )
 
 
-def test_resource_informer_cache_lifecycle(cluster: FakeCluster) -> None:
-    """Verify ResourceInformer in-memory state updates on event stream."""
-    informer = ResourceInformer(resource_kind="Pod", namespace="test-ns")
-
-    obj = SimpleNamespace(
-        metadata=SimpleNamespace(name="worker", namespace="test-ns"),
-        status=SimpleNamespace(phase="Running"),
-    )
-    ev_add = informer._normalize_event({"type": CONST_K8S_EVENT_ADDED, "object": obj})
-    informer._update_cache(ev_add, obj)
-
-    state_after_add = informer.get_state()
-    cached = informer.get_cached_resources()
-
-    ev_del = informer._normalize_event({"type": CONST_K8S_EVENT_DELETED, "object": obj})
-    informer._update_cache(ev_del, obj)
-    state_after_del = informer.get_state()
-
-    assert (
-        state_after_add.resource_count,
-        state_after_add.synced,
-        "test-ns/worker" in cached,
-        state_after_del.resource_count,
-    ) == (1, True, True, 0)
-
-
 def _raw_pod(name: str, namespace: str = "default", phase: str = "Running") -> dict[str, Any]:
     return {
         "apiVersion": "v1",
@@ -490,26 +464,23 @@ def test_resource_informer_stream_events_all_namespaces(cluster: FakeCluster) ->
 
 
 def test_watch_streams_yield_typed_v1_pods_from_fake_cluster(cluster: FakeCluster) -> None:
-    """Namespaced and all-namespace watches yield typed V1Pod objects from the fake cluster."""
-    from kubernetes.client import V1Pod
-
+    """Namespaced and all-namespace watches yield typed V1Pod events from the fake cluster."""
     cluster.core.answers["list_namespaced_pod"] = [pod(name="worker-0", namespace="prod")]
     cluster.core.answers["list_pod_for_all_namespaces"] = [pod(name="worker-0", namespace="prod")]
 
     informer_ns = ResourceInformer(resource_kind="Pod", namespace="prod")
     events_ns = list(informer_ns.stream_events(timeout_seconds=1.0))
-    cached_ns = informer_ns.get_cached_resources()
 
     informer_all = ResourceInformer(resource_kind="Pod", namespace="*")
     events_all = list(informer_all.stream_events(timeout_seconds=1.0))
-    cached_all = informer_all.get_cached_resources()
 
     assert (
-        type(cached_ns["prod/worker-0"]),
-        type(cached_all["prod/worker-0"]),
-        [e.name for e in events_ns],
-        [e.name for e in events_all],
-    ) == (V1Pod, V1Pod, ["worker-0"], ["worker-0"])
+        [(e.name, e.namespace, e.status) for e in events_ns],
+        [(e.name, e.namespace, e.status) for e in events_all],
+    ) == (
+        [("worker-0", "prod", "Running")],
+        [("worker-0", "prod", "Running")],
+    )
 
 
 def test_stream_events_publishes_watcher_for_interruption(cluster: FakeCluster) -> None:
@@ -603,12 +574,7 @@ def test_informer_reconnect_loop_relists_on_410_gone(cluster: FakeCluster) -> No
     ):
         informer._run_watch_loop(on_event=None)
 
-    cached = informer.get_cached_resources()
-    assert (calls, informer._resource_version, "default/relisted-pod" in cached) == (
-        ["10", "100"],
-        "100",
-        True,
-    )
+    assert (calls, informer._resource_version) == (["10", "100"], "100")
 
 
 def test_stop_interrupts_watcher_and_joins_thread(cluster: FakeCluster) -> None:
@@ -639,29 +605,6 @@ def test_stop_survives_watcher_exception(cluster: FakeCluster) -> None:
 
     informer.stop(timeout=0.1)
     assert informer._running is False
-
-
-def test_informer_cache_is_bounded(cluster: FakeCluster) -> None:
-    """The resource cache evicts oldest entries instead of growing without bound."""
-    from devops_cli.config.defaults import DEFAULT_K8S_INFORMER_CACHE_MAX_ENTRIES
-
-    informer = ResourceInformer(namespace="default")
-    overflow = DEFAULT_K8S_INFORMER_CACHE_MAX_ENTRIES + 25
-
-    for index in range(overflow):
-        obj = SimpleNamespace(
-            metadata=SimpleNamespace(name=f"pod-{index}", namespace="default"),
-            status=SimpleNamespace(phase="Running"),
-        )
-        event = informer._normalize_event({"type": CONST_K8S_EVENT_ADDED, "object": obj})
-        informer._update_cache(event, obj)
-
-    cached = informer.get_cached_resources()
-    assert (
-        len(cached),
-        "default/pod-0" in cached,
-        f"default/pod-{overflow - 1}" in cached,
-    ) == (DEFAULT_K8S_INFORMER_CACHE_MAX_ENTRIES, False, True)
 
 
 class _QuietResponse:

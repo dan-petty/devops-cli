@@ -27,13 +27,6 @@ When a person records an UNVERIFIED or INVALIDATED verdict on a CONFIRMED findin
 - **WHEN** A person records an UNVERIFIED verdict on a CONFIRMED finding
 - **THEN** The finding lifecycle state moves to OPEN and confirmed_by is cleared to None
 
-### Requirement: Lifecycle state transitions allow CONFIRMED to OPEN
-The finding lifecycle state transition table SHALL allow transition from CONFIRMED to OPEN when a human verdict changes.
-
-#### Scenario: Transition check allows CONFIRMED to OPEN
-- **WHEN** can_transition is evaluated from FindingState.CONFIRMED to FindingState.OPEN
-- **THEN** It returns True
-
 ### Requirement: Findings command displays finding state
 `devops review findings --details` SHALL display the finding lifecycle state in finding detail panels.
 

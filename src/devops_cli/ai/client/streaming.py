@@ -311,19 +311,6 @@ def _read_frames[FrameT](
     stream_finish_reason.set(reason)
 
 
-def _event_frames(
-    response: httpx2.Response, max_event_bytes: int
-) -> Iterator[tuple[httpx2.ServerSentEvent, int]]:
-    """Each server-sent event with the size of its data.
-
-    httpx2's EventSource splits lines on CR and LF alone, decodes a code point split across
-    chunks, and refuses an event over `max_event_bytes` and a body that is not
-    `text/event-stream`.
-    """
-    for event in httpx2.EventSource(response, max_event_size=max_event_bytes):
-        yield event, len(event.data.encode("utf-8"))
-
-
 def _check_line_size(line_bytes: int, provider_name: str, max_line_bytes: int) -> None:
     if line_bytes > max_line_bytes:
         raise AIClientError(
@@ -378,21 +365,6 @@ def _read_failures(provider_name: str) -> Iterator[None]:
             f"{provider_name} streaming connection terminated unexpectedly: {str(exc)[:256]}",
             timed_out=isinstance(exc, httpx2.TimeoutException),
         ) from exc
-
-
-def _read_event_stream(
-    response: httpx2.Response,
-    parse_event: Callable[[httpx2.ServerSentEvent], StreamFrame],
-    provider_name: str,
-    *,
-    max_event_bytes: int = DEFAULT_AI_STREAM_MAX_EVENT_BYTES,
-    max_stream_bytes: int = MAX_STREAM_BYTES,
-) -> Generator[str]:
-    """Yield the text of a server-sent event stream as it arrives, until its final event."""
-    with _read_failures(provider_name):
-        yield from _read_frames(
-            _event_frames(response, max_event_bytes), parse_event, provider_name, max_stream_bytes
-        )
 
 
 def _read_ndjson_stream(

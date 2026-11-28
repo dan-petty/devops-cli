@@ -94,7 +94,7 @@ flowchart TD
    - Before writing ad-hoc subprocess calls, path containment checks, binary verification, or secret sanitization, always leverage the shared helper ecosystem:
      - `devops_cli.core.binaries.check_binary` / `require_binary` for external tool checks.
      - `devops_cli.core.paths.safe_resolve_subpath` for filesystem containment and traversal prevention.
-     - `devops_cli.core.process.run_json_subprocess` and `devops_cli.core.serialization.extract_json_block` for robust JSON subprocess handling.
+     - `devops_cli.core.process.run_subprocess` and `devops_cli.core.serialization.extract_json_block` for robust JSON subprocess handling.
      - `devops_cli.security.sanitizer.mask_secrets` for credential masking.
      - `devops_cli.dry_run.decorator.dry_run_command` for state-mutating command dry-runs.
      - `devops_cli.security.base.BaseSecurityScanner` for security linters.
