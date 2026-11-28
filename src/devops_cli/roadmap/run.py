@@ -1473,17 +1473,53 @@ def scoped_update_wakes_lanes(delivery: WebhookDelivery, outcome: JobOutcome | N
     )
 
 
-def lanes_to_wake(
-    job: str, lanes: Iterable[str], groups: Mapping[str, Sequence[str]] | None = None
+# Due stamps written by scoped or in-round jobs and consumed by downstream rows (#4412, #5555).
+_DUE_STAMP_TARGETS: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        "intake": frozenset({"refine"}),
+        "watch": frozenset({"stage"}),
+        "refine": frozenset({"stage"}),
+    }
+)
+
+
+def routed_lanes(
+    key: tuple[str, str, str],
+    lanes: Iterable[str],
+    groups: Mapping[str, Sequence[str]] | None = None,
 ) -> tuple[str, ...]:
-    """The lanes of `lanes` that the wake after a scoped update of `job` reaches (#4412, #5553):
-    each lane but the lane that ran the update, so that `intake` does not run a whole round for
-    the same delivery. When `groups`, the setting `service.lanes`, puts other rows into the lane
-    of `job`, such as `refine`, the wake reaches that lane too, because the wake is for those
-    rows."""
-    own = lane_of_row(job, groups)
-    shared = len(service_lanes(groups).get(own, ())) > 1
-    return tuple(lane for lane in lanes if lane != own or shared)
+    """The lanes of `lanes` whose rows declare `key` in their `batch_keys` (#5555)."""
+    table_of = service_lanes(groups)
+    return tuple(
+        lane for lane in lanes if any(key in row.batch_keys for row in table_of.get(lane, ()))
+    )
+
+
+def lanes_to_wake(
+    job: str,
+    lanes: Iterable[str],
+    groups: Mapping[str, Sequence[str]] | None = None,
+    *,
+    key: tuple[str, str, str] | None = None,
+) -> tuple[str, ...]:
+    """The lanes of `lanes` that the wake after a scoped update of `job` reaches (#4412, #5553,
+    #5555): when `key` is given, only lanes holding a row other than `job` whose `batch_keys`
+    declare `key` or whose due stamp targets `job`; otherwise every lane holding a row other than
+    `job`."""
+    table_of = service_lanes(groups)
+    if key is None:
+        return tuple(
+            lane for lane in lanes if any(row.name != job for row in table_of.get(lane, ()))
+        )
+    stamped = _DUE_STAMP_TARGETS.get(job, frozenset())
+    return tuple(
+        lane
+        for lane in lanes
+        if any(
+            row.name != job and (key in row.batch_keys or row.name in stamped)
+            for row in table_of.get(lane, ())
+        )
+    )
 
 
 def run_scoped_update(
@@ -2152,6 +2188,7 @@ def _execute_due_rows(
     lane: str | None,
     comment_stamps: Mapping[str, datetime],
     cadences: _Cadences,
+    subjects: Sequence[int] = (),
 ) -> tuple[str, ...]:
     """Execute all due jobs in order with failure tracking, the clone rows in `clone_dirname`.
     Each runner also gets the repository's data directory and the round's time. With the
@@ -2172,8 +2209,11 @@ def _execute_due_rows(
     error_entries: list[tuple[list[str], Exception]] = []
     stop: ServiceStoppingError | None = None
     inputs = _row_inputs(rows, changes, active_batch, current_time, comment_stamps)
+    ordered_rows = (
+        tuple(sorted(rows, key=lambda r: not _batch_matches(active_batch, r))) if subjects else rows
+    )
 
-    for row in rows:
+    for row in ordered_rows:
         is_due = initially_due[row.name] or (
             row.cross_job_predicate is not None and row.cross_job_predicate(outcomes)
         )
@@ -2205,6 +2245,7 @@ def _execute_due_rows(
                         repo=repo,
                         repo_dir=schedule_path.parent,
                         now=current_time,
+                        subjects=tuple(subjects),
                     )
             outcomes[row.name] = outcome or JobOutcome()
             _stamp_stage_due(schedule_path, outcomes[row.name], current_time)
@@ -2305,6 +2346,7 @@ def run_due_jobs(
         return ()
 
     poll = batch.first_at if isinstance(batch, TriggerBatch) else current_time
+    subjects = tuple(sorted(batch.subjects)) if isinstance(batch, TriggerBatch) else ()
     changes = _fetch_filtered_changes(
         rows, schedule, store, current_time, repo=repo, poll=poll, cache=polls
     )
@@ -2336,6 +2378,7 @@ def run_due_jobs(
         lane,
         comment_stamps,
         cadences,
+        subjects=subjects,
     )
 
 
@@ -2483,6 +2526,7 @@ __all__ = [
     "model_clone",
     "parse_due_tuple",
     "retire_lane_state",
+    "routed_lanes",
     "run_due_jobs",
     "run_scoped_update",
     "scoped_update_of",

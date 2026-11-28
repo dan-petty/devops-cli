@@ -258,6 +258,6 @@ def test_a_signed_pull_request_delivery_runs_the_scoped_update(
     )
     assert (lanes.scoped, lanes.triggers) == (
         [(REPO, STATUS_LANE)],
-        [(REPO, "check_suite", "requested", 42)],
+        [],
     )
     assert (bool(_requests_for(github_api, 42)), _requests_for(github_api, 43)) == (True, [])

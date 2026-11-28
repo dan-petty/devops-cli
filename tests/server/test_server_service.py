@@ -153,7 +153,7 @@ def test_hmac_sha256_verifier_checks_the_header_digest_against_each_subjects_sec
 
 def test_webhook_delivery_and_batch_coalescing() -> None:
     """Test that incoming deliveries queue and coalesce into a TriggerBatch while job is active."""
-    settings = _make_settings(repos=["example-org/repo1"])
+    settings = _make_settings(repos=["example-org/repo1"], lanes={LANE: ["intake", "stage"]})
     secrets = {"example-org/repo1": "secret-1"}
     job_started = threading.Event()
     job_unblock = threading.Event()
@@ -433,7 +433,10 @@ def test_webhook_payload_size_and_bad_request() -> None:
 
 def test_multi_concurrency_coalescing_and_multi_repo() -> None:
     """Test 10 concurrent triggers coalesce into one run and multi-repos execute concurrently."""
-    settings = _make_settings(repos=["example-org/repo1", "example-org/repo2"])
+    settings = _make_settings(
+        repos=["example-org/repo1", "example-org/repo2"],
+        lanes={LANE: ["intake", "stage"]},
+    )
     secrets = {"example-org/repo1": "secret-1", "example-org/repo2": "secret-2"}
 
     repo1_blocked = threading.Event()
@@ -461,7 +464,7 @@ def test_multi_concurrency_coalescing_and_multi_repo() -> None:
                 if repo1_concurrency > max_repo1_concurrency:
                     max_repo1_concurrency = repo1_concurrency
             batches_by_repo[batch.repo].append(batch)
-            if ("webhook", "issues", "initial") in batch.counts:
+            if ("webhook", "issues", "opened") in batch.counts:
                 repo1_blocked.set()
                 repo1_released.append(repo1_release.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS))
             elif sum(batch.counts.values()) == 10:
@@ -479,7 +482,7 @@ def test_multi_concurrency_coalescing_and_multi_repo() -> None:
     with TestClient(app) as client:
         # Trigger Repo 1 initial job
         p1 = json.dumps(
-            {"repository": {"full_name": "example-org/repo1"}, "action": "initial"}
+            {"repository": {"full_name": "example-org/repo1"}, "action": "opened"}
         ).encode("utf-8")
         h1 = {
             "Content-Type": "application/json",
@@ -492,7 +495,7 @@ def test_multi_concurrency_coalescing_and_multi_repo() -> None:
 
         # While Repo 1 is blocked, trigger Repo 2 (proves no cross-blocking)
         p2 = json.dumps(
-            {"repository": {"full_name": "example-org/repo2"}, "action": "r2-action"}
+            {"repository": {"full_name": "example-org/repo2"}, "action": "labeled"}
         ).encode("utf-8")
         h2 = {
             "Content-Type": "application/json",
@@ -512,7 +515,7 @@ def test_multi_concurrency_coalescing_and_multi_repo() -> None:
         # While Repo 1 is still blocked, send 10 concurrent triggers to Repo 1
         for i in range(10):
             p_bulk = json.dumps(
-                {"repository": {"full_name": "example-org/repo1"}, "action": f"act-{i}"}
+                {"repository": {"full_name": "example-org/repo1"}, "action": "labeled"}
             ).encode("utf-8")
             h_bulk = {
                 "Content-Type": "application/json",
@@ -581,7 +584,7 @@ def test_polling_tick_advances_with_injected_fixtures() -> None:
 
 def test_job_error_handling_and_metrics() -> None:
     """Test that job exceptions record jobs_total error metric and allow subsequent runs."""
-    settings = _make_settings(repos=["example-org/repo1"])
+    settings = _make_settings(repos=["example-org/repo1"], lanes={LANE: ["stage"]})
     secrets = {"example-org/repo1": "secret-1"}
     should_fail = True
 
@@ -602,7 +605,7 @@ def test_job_error_handling_and_metrics() -> None:
 
     with TestClient(app) as client:
         payload = json.dumps(
-            {"repository": {"full_name": "example-org/repo1"}, "action": "test"}
+            {"repository": {"full_name": "example-org/repo1"}, "action": "labeled"}
         ).encode("utf-8")
         headers = {
             "Content-Type": "application/json",
@@ -1756,16 +1759,17 @@ def _post(client: TestClient, event: str, action: str, delivery: str) -> int:
 
 
 def test_a_webhook_runs_the_status_lane_while_the_model_lanes_round_is_blocked() -> None:
-    """The model lane's start-up round blocks on a slow model. A reopened issue's webhook still
-    runs a status-lane round at once, and the triggers that arrive meanwhile wait as one
-    model-lane batch, which runs once the model answers. Each lane runs one round at a time, and
-    each trigger counts once for the repository, whatever the lanes."""
-    lanes = _Lanes()
+    """The model lane's start-up round blocks on a slow model. A routed webhook still runs a
+    status-lane round at once, and the triggers that arrive meanwhile wait as one model-lane batch,
+    which runs once the model answers. Each lane runs one round at a time, and each trigger counts
+    once for the repository, whatever the lanes."""
+    status_lane = "stage"
+    lanes = _Lanes((status_lane, MODEL_LANE))
     app = _lanes_app(lanes)
-    deliveries = [("issues", "reopened"), ("issues", "opened"), ("issues", "opened")]
+    deliveries = [("issues", "labeled"), ("issues", "unlabeled"), ("issues", "unlabeled")]
     with TestClient(app) as client:
         workers = app.state.service_manager.workers
-        status, model = workers[(REPO_A, STATUS_LANE)], workers[(REPO_A, MODEL_LANE)]
+        status, model = workers[(REPO_A, status_lane)], workers[(REPO_A, MODEL_LANE)]
         assert lanes.model_started.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
         statuses = [
             _post(client, event, action, f"lane-{n}")
@@ -1777,7 +1781,7 @@ def test_a_webhook_runs_the_status_lane_while_the_model_lanes_round_is_blocked()
         )
         lanes.model_answers.set()
         model_done = model.wait_active(THREAD_HANDOFF_BOUND_SECONDS)
-    reopened = ("webhook", "issues", "reopened")
+    labeled = ("webhook", "issues", "labeled")
     triggers = {
         source: GLOBAL_METRICS.get_counter_value(
             CONST_SERVICE_METRIC_TRIGGERS, labels={"repo": REPO_A, "source": source}
@@ -1790,8 +1794,8 @@ def test_a_webhook_runs_the_status_lane_while_the_model_lanes_round_is_blocked()
         model_blocked,
         lanes.model_released,
         model_done,
-        any(reopened in batch.counts for batch in lanes.batches[STATUS_LANE]),
-        sum(sum(batch.counts.values()) for batch in lanes.batches[STATUS_LANE]),
+        any(labeled in batch.counts for batch in lanes.batches[status_lane]),
+        sum(sum(batch.counts.values()) for batch in lanes.batches[status_lane]),
         [batch.counts for batch in lanes.batches[MODEL_LANE]],
         lanes.most_at_once,
         triggers,
@@ -1805,9 +1809,9 @@ def test_a_webhook_runs_the_status_lane_while_the_model_lanes_round_is_blocked()
         4,
         [
             {("poll", "", ""): 1},
-            {reopened: 1, ("webhook", "issues", "opened"): 2},
+            {labeled: 1, ("webhook", "issues", "unlabeled"): 2},
         ],
-        {STATUS_LANE: 1, MODEL_LANE: 1},
+        {status_lane: 1, MODEL_LANE: 1},
         {"poll": 1.0, "webhook": 3.0},
     )
 
@@ -1816,12 +1820,13 @@ def test_metrics_show_a_stalled_model_lane_by_its_queue_depth() -> None:
     """While the model lane's round is blocked with a trigger waiting behind it, /metrics shows
     the model lane's queue depth at 1 and the status lane's at 0, and each lane's rounds under
     its own label."""
-    lanes = _Lanes()
+    status_lane = "stage"
+    lanes = _Lanes((status_lane, MODEL_LANE))
     app = _lanes_app(lanes)
     with TestClient(app) as client:
-        status = app.state.service_manager.workers[(REPO_A, STATUS_LANE)]
+        status = app.state.service_manager.workers[(REPO_A, status_lane)]
         assert lanes.model_started.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
-        _post(client, "issues", "reopened", "stalled-1")
+        _post(client, "issues", "labeled", "stalled-1")
         assert status.wait_active(THREAD_HANDOFF_BOUND_SECONDS)
         exported = client.get("/metrics").text.splitlines()
         lanes.model_answers.set()
@@ -1832,9 +1837,9 @@ def test_metrics_show_a_stalled_model_lane_by_its_queue_depth() -> None:
 
     assert (
         f'{CONST_SERVICE_METRIC_QUEUE_DEPTH}{{lane="{MODEL_LANE}",{repo}}} 1.0' in exported,
-        f'{CONST_SERVICE_METRIC_QUEUE_DEPTH}{{lane="{STATUS_LANE}",{repo}}} 0.0' in exported,
-        exported_as(CONST_SERVICE_METRIC_JOBS, f'lane="{STATUS_LANE}",{repo},result="success"'),
-        exported_as(CONST_SERVICE_METRIC_JOB_SECONDS, f'lane="{STATUS_LANE}",{repo}'),
+        f'{CONST_SERVICE_METRIC_QUEUE_DEPTH}{{lane="{status_lane}",{repo}}} 0.0' in exported,
+        exported_as(CONST_SERVICE_METRIC_JOBS, f'lane="{status_lane}",{repo},result="success"'),
+        exported_as(CONST_SERVICE_METRIC_JOB_SECONDS, f'lane="{status_lane}",{repo}'),
         exported_as(CONST_SERVICE_METRIC_JOB_START_TIMESTAMP, f'lane="{MODEL_LANE}",{repo}'),
         exported_as(CONST_SERVICE_METRIC_JOBS, f'lane="{MODEL_LANE}",{repo},result="success"'),
         lanes.model_released,
@@ -2019,11 +2024,10 @@ def test_an_event_no_consumer_subscribes_to_gets_no_subscriber_and_starts_no_rou
 def test_the_roadmap_consumer_takes_the_events_its_jobs_read_into_all_three_lanes(
     event: str, action: str
 ) -> None:
-    """Each event a roadmap job's batch keys name, the issues events alone, reaches the status
-    lane, the triage lane and the model lane as a ("webhook", <event>, <action>) trigger, whatever
-    its action (#1534). A close of an issue has no scoped update: its trigger makes the row
-    `implement` due, whose round removes the labels of the closed issue (#4660)."""
-    lanes = _unblocked_lanes()
+    """Each non-scoped webhook event reaches only the lanes whose rows declare its batch key:
+    `labeled` wakes `stage` and `refine`, while `closed` wakes `stage` alone, and `metrics` and
+    `intake` stay idle (#1534, #4660, #5555)."""
+    lanes = _unblocked_lanes((STATUS_LANE, "stage", TRIAGE_LANE, MODEL_LANE))
     app = _lanes_app(lanes)
     with TestClient(app) as client:
         payload = _event_payload(action, issue={"number": 42})
@@ -2034,13 +2038,18 @@ def test_the_roadmap_consumer_takes_the_events_its_jobs_read_into_all_three_lane
         202,
         {"status": "accepted"},
         True,
-        {STATUS_LANE: [key], TRIAGE_LANE: [key], MODEL_LANE: [key]},
+        {
+            STATUS_LANE: [],
+            "stage": [key],
+            TRIAGE_LANE: [],
+            MODEL_LANE: [key] * (action == "labeled"),
+        },
     )
 
 
 def test_a_webhook_trigger_names_the_issue_of_its_delivery_as_its_subject() -> None:
-    """Test first for #5553: a delivery about issue 42 reaches each lane as a trigger whose
-    subject is 42, so a later router can send it to the lanes of that issue (#5555)."""
+    """Test first for #5553: a delivery about issue 42 reaches its routed lanes as a trigger
+    whose subject is 42, leaving unrelated lanes idle (#5555)."""
     lanes = _unblocked_lanes()
     app = _lanes_app(lanes)
     with TestClient(app) as client:
@@ -2050,7 +2059,7 @@ def test_a_webhook_trigger_names_the_issue_of_its_delivery_as_its_subject() -> N
     assert (response.status_code, settled, _subjects(lanes)) == (
         202,
         True,
-        {STATUS_LANE: {42}, TRIAGE_LANE: {42}, MODEL_LANE: {42}},
+        {STATUS_LANE: set(), TRIAGE_LANE: set(), MODEL_LANE: {42}},
     )
 
 
@@ -2087,7 +2096,7 @@ def test_a_subscribed_issues_delivery_runs_its_scoped_update_and_queues_no_full_
         {"status": "accepted"},
         True,
         {
-            STATUS_LANE: [("webhook", "issues", action)] * (action == "edited"),
+            STATUS_LANE: [],
             TRIAGE_LANE: [],
             MODEL_LANE: [("webhook", "issues", action)] * (action == "edited"),
         },
@@ -2165,11 +2174,11 @@ def test_a_critical_placement_wakes_each_other_lane_and_not_the_lane_of_intake(
         202,
         True,
         {
-            STATUS_LANE: [("webhook", "issues", action)],
+            STATUS_LANE: [],
             TRIAGE_LANE: [],
             MODEL_LANE: [("webhook", "issues", action)],
         },
-        {STATUS_LANE: {42}, TRIAGE_LANE: set(), MODEL_LANE: {42}},
+        {STATUS_LANE: set(), TRIAGE_LANE: set(), MODEL_LANE: {42}},
     )
 
 
@@ -2199,33 +2208,47 @@ def test_a_wake_reaches_the_rows_that_share_the_lane_of_the_scoped_update(
     assert (response.status_code, settled, _webhook_keys(lanes), _subjects(lanes)) == (
         202,
         True,
-        {STATUS_LANE: [key], "model": [key]},
-        {STATUS_LANE: {42}, "model": {42}},
+        {STATUS_LANE: [], "model": [key]},
+        {STATUS_LANE: set(), "model": {42}},
     )
 
 
 @pytest.mark.parametrize(
-    "payload",
+    ("payload", "expected"),
     [
-        _event_payload("labeled", issue={"number": 42}),
-        _event_payload("opened"),
+        (
+            _event_payload("labeled", issue={"number": 42}),
+            {
+                STATUS_LANE: [],
+                TRIAGE_LANE: [],
+                MODEL_LANE: [("webhook", "issues", "labeled")],
+            },
+        ),
+        (
+            _event_payload("opened"),
+            {
+                STATUS_LANE: [],
+                TRIAGE_LANE: [("webhook", "issues", "opened")],
+                MODEL_LANE: [],
+            },
+        ),
     ],
 )
-def test_an_unscopeable_delivery_keeps_the_whole_round_hint(payload: dict[str, Any]) -> None:
-    """An issues event without an issue number, or with an action not in SCOPED_UPDATES, keeps the
-    whole-round hint to all lanes (#1534)."""
+def test_an_unscopeable_delivery_keeps_the_whole_round_hint(
+    payload: dict[str, Any], expected: dict[str, list[tuple[str, str, str]]]
+) -> None:
+    """An issues event without an issue number, or with an action not in SCOPED_UPDATES, routes
+    only to the lanes whose rows declare its batch key (#1534, #5555)."""
     lanes = _unblocked_lanes()
     app = _lanes_app(lanes)
     with TestClient(app) as client:
-        action = payload.get("action") or ""
         response = _github_post(client, "issues", payload, "unscoped-1")
         settled = _lanes_settled(app)
-    key = ("webhook", "issues", action)
     assert (response.status_code, response.json(), settled, _webhook_keys(lanes)) == (
         202,
         {"status": "accepted"},
         True,
-        {STATUS_LANE: [key], TRIAGE_LANE: [key], MODEL_LANE: [key]},
+        expected,
     )
 
 
@@ -2280,6 +2303,79 @@ def test_the_app_bots_own_event_reaches_neither_lane() -> None:
         {"status": "ignored_own_write"},
         True,
         {STATUS_LANE: [], TRIAGE_LANE: [], MODEL_LANE: []},
+    )
+
+
+def test_ready_label_delivery_routes_only_to_batch_key_lanes() -> None:
+    """A signed `issues.labeled` delivery with `status/ready` enqueues only the lanes whose
+    `batch_keys` declare `issues.labeled`, leaving unrelated lanes idle (#5555)."""
+    lanes = _unblocked_lanes((STATUS_LANE, "implement", "stage", TRIAGE_LANE, MODEL_LANE))
+    app = _lanes_app(lanes)
+    with TestClient(app) as client:
+        payload = _event_payload(
+            "labeled",
+            issue={"number": 42},
+            label={"name": "status/ready"},
+        )
+        response = _github_post(client, "issues", payload, "ready-labeled-1")
+        settled = _lanes_settled(app)
+    key = ("webhook", "issues", "labeled")
+    assert (response.status_code, settled, _webhook_keys(lanes), _subjects(lanes)) == (
+        202,
+        True,
+        {
+            STATUS_LANE: [],
+            "implement": [key],
+            "stage": [key],
+            TRIAGE_LANE: [],
+            MODEL_LANE: [key],
+        },
+        {
+            STATUS_LANE: set(),
+            "implement": {42},
+            "stage": {42},
+            TRIAGE_LANE: set(),
+            MODEL_LANE: {42},
+        },
+    )
+
+
+def test_non_scoped_issue_closed_never_enqueues_with_lane_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-scoped `issues.closed` delivery enqueues every routed trigger with an explicit `lane`
+    and never passes `lane=None` (#5555)."""
+    lanes = _unblocked_lanes((STATUS_LANE, "implement", "stage", TRIAGE_LANE, MODEL_LANE))
+    app = _lanes_app(lanes)
+    seen_lanes: list[str | None] = []
+    real_enqueue = ServiceManager.enqueue_trigger
+
+    def spy_enqueue(
+        self: ServiceManager,
+        repo: str,
+        source: str,
+        event: str,
+        action: str,
+        *,
+        lane: str | None = None,
+        subject: int | None = None,
+    ) -> bool:
+        if source == "webhook":
+            seen_lanes.append(lane)
+        return real_enqueue(self, repo, source, event, action, lane=lane, subject=subject)
+
+    monkeypatch.setattr(ServiceManager, "enqueue_trigger", spy_enqueue)
+    with TestClient(app) as client:
+        response = _github_post(
+            client, "issues", _event_payload("closed", issue={"number": 42}), "closed-route-1"
+        )
+        settled = _lanes_settled(app)
+
+    assert (response.status_code, settled, seen_lanes, None in seen_lanes) == (
+        202,
+        True,
+        ["implement", "stage"],
+        False,
     )
 
 
@@ -2629,8 +2725,8 @@ def _refusing_consumer(name: str, refusal: str, delivered: list[str]) -> Webhook
 def test_the_app_bots_event_is_refused_by_the_roadmap_consumer_alone() -> None:
     """The roadmap consumer refuses the App bot's own writes, and the refusal is its own:
     a consumer subscribed beside it still receives the event, while neither lane runs a round for
-    it. Another sender's event reaches the recorder and both lanes."""
-    lanes = _unblocked_lanes()
+    it. Another sender's event reaches the recorder and each routed lane."""
+    lanes = _unblocked_lanes(("stage", "implement", MODEL_LANE))
     received: list[tuple[str, str, str]] = []
     manager = ServiceManager(
         config=_make_settings(repos=[REPO_A]).service,
@@ -2651,7 +2747,7 @@ def test_the_app_bots_event_is_refused_by_the_roadmap_consumer_alone() -> None:
     try:
         with TestClient(app) as client:
             answers = [
-                _github_post(client, "issues", _event_payload("opened"), "shared-1"),
+                _github_post(client, "issues", _event_payload("labeled"), "shared-1"),
                 _github_post(
                     client,
                     "issues",
@@ -2664,7 +2760,7 @@ def test_the_app_bots_event_is_refused_by_the_roadmap_consumer_alone() -> None:
         )
     finally:
         asyncio.run(manager.drain_and_stop())
-    key = ("webhook", "issues", "opened")
+    key = ("webhook", "issues", "labeled")
     assert (
         [(answer.status_code, answer.json()) for answer in answers],
         received,
@@ -2672,9 +2768,9 @@ def test_the_app_bots_event_is_refused_by_the_roadmap_consumer_alone() -> None:
         _webhook_keys(lanes),
     ) == (
         [(202, {"status": "accepted"})] * 2,
-        [(REPO_A, "issues", "opened"), (REPO_A, "issues", "closed")],
+        [(REPO_A, "issues", "labeled"), (REPO_A, "issues", "closed")],
         True,
-        {STATUS_LANE: [key], TRIAGE_LANE: [key], MODEL_LANE: [key]},
+        {"stage": [key], "implement": [key], MODEL_LANE: [key]},
     )
 
 

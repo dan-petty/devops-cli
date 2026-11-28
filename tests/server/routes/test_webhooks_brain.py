@@ -49,7 +49,7 @@ SECRET = "secret-1"
 @dataclass
 class _ServiceConfig:
     lanes: Mapping[str, tuple[str, ...]] = field(
-        default_factory=lambda: {"status": ("triage",), "model": ("refine",)}
+        default_factory=lambda: {"model": ("stage", "implement", "refine")}
     )
 
 
@@ -62,6 +62,7 @@ class _Service:
     secrets: Mapping[str, str] = field(default_factory=lambda: {REPO: SECRET})
     managed_repos: tuple[str, ...] = (REPO,)
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
+    jobs: tuple[str, ...] = ("model",)
     delivery_cache: DeliveryLRUCache = field(default_factory=DeliveryLRUCache)
     command_token: str | None = None
     triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)

@@ -518,9 +518,11 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
         from devops_cli.roadmap.run import (
             lane_of_row,
             lanes_to_wake,
+            routed_lanes,
             run_scoped_update,
             scoped_update_of,
             scoped_update_wakes_lanes,
+            service_lanes,
         )
         from devops_cli.roadmap.stores.listing_snapshot import intake_listing
         from devops_cli.roadmap.stores.store import get_roadmap_store
@@ -528,10 +530,14 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
         _keep_delivery_issue(repo, event, action, payload)
         delivery, subject = _build_delivery_and_subject(repo, event, action, payload)
         scoped = scoped_update_of(delivery)
+        key = (CONST_SERVICE_SOURCE_WEBHOOK, event, action)
+        groups = service_manager.config.lanes
+        configured = getattr(service_manager, "jobs", None)
+        lanes_pool = tuple(configured) if configured is not None else tuple(service_lanes(groups))
         # A delivery that names no issue number and no pull request number stays a whole-round
         # hint, unless it carries a release, which its scoped update reads (#4416).
         if scoped is not None and (subject is not None or delivery.release is not None):
-            lane = lane_of_row(scoped.job, service_manager.config.lanes)
+            lane = lane_of_row(scoped.job, groups)
 
             def run_scoped() -> None:
                 # The scoped intake reads every issue through the snapshot that the intake
@@ -541,8 +547,7 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
                 data_dir = state_dir.parent if state_dir else None
                 outcome = run_scoped_update(delivery, store, data_dir=data_dir, lane=lane)
                 if scoped_update_wakes_lanes(delivery, outcome):
-                    groups = service_manager.config.lanes
-                    for woken in lanes_to_wake(scoped.job, service_manager.jobs, groups):
+                    for woken in lanes_to_wake(scoped.job, lanes_pool, groups, key=key):
                         service_manager.enqueue_trigger(
                             repo,
                             CONST_SERVICE_SOURCE_WEBHOOK,
@@ -555,9 +560,15 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
             if service_manager.enqueue_scoped(repo, lane, run_scoped):
                 return
 
-        service_manager.enqueue_trigger(
-            repo, CONST_SERVICE_SOURCE_WEBHOOK, event, action, subject=subject
+        targets = (
+            lanes_pool
+            if (payload is not None and payload.says_issue_left)
+            else routed_lanes(key, lanes_pool, groups)
         )
+        for woken in targets:
+            service_manager.enqueue_trigger(
+                repo, CONST_SERVICE_SOURCE_WEBHOOK, event, action, lane=woken, subject=subject
+            )
 
     def refuse_comment(payload: GitHubWebhookPayload) -> str | None:
         """The status of a delivery that the roadmap consumer ignores, before any GitHub request:
