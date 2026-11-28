@@ -163,3 +163,49 @@ tests:
         exp_samples:
           - labels: '{verdict="use"}'
             value: 24
+
+  - name: the Service records implement jobs, repair rounds, tokens, and consecutive failures (#3655)
+    shape: sparse_counter
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_service_implement_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", item_class="feat", result="succeeded"}'
+        values: "0+1x8"
+      - series: 'devops_cli_service_implement_repair_rounds_total{job="roadmap-service", repo="dan-petty/devops-cli", item_class="feat"}'
+        values: "0+2x8"
+      - series: 'devops_cli_service_implement_tokens_total{job="roadmap-service", repo="dan-petty/devops-cli", item_class="feat"}'
+        values: "0+1000x8"
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-service", repo="dan-petty/devops-cli", class="timeout"}'
+        values: "3x9"
+    promql_expr_test:
+      - panel: "Implement: runner jobs per hour by class and result"
+        ref_id: A
+        variables: { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{item_class="feat", result="succeeded"}'
+            value: 4
+      - panel: "Implement: repair rounds in the range"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~"$job",repo=~"$repo"}[$__range]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{item_class="feat"}'
+            value: 16
+      - panel: "Implement: tokens spent in the range"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{item_class="feat"}'
+            value: 8000
+      - panel: "Implement: consecutive failures by class"
+        ref_id: A
+        variables: { job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'max by (repo, class) (last_over_time(devops_cli_service_implement_consecutive_failures{job=~"$job",repo=~"$repo"}[1h]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{class="timeout", repo="dan-petty/devops-cli"}'
+            value: 3

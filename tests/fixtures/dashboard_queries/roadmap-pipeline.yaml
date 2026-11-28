@@ -1,0 +1,67 @@
+# Cases of the panels of k8s/devops/dashboards/roadmap-pipeline.json, evaluated with promtool (#3655).
+tests:
+  - name: staged plans and open item phase age reach Prometheus once per hour
+    shape: sparse_counter
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_stage_total{job="roadmap-service", repo="dan-petty/devops-cli", result="staged", reason="none"}'
+        values: "0+0.125x48"
+      - series: 'devops_cli_roadmap_item_age_seconds{job="roadmap-service", repo="dan-petty/devops-cli", phase="refine"}'
+        values: "3600x49"
+    promql_expr_test:
+      - panel: "Plans per Day"
+        ref_id: A
+        variables: { job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[1d]))'
+        eval_time: 48h
+        exp_samples:
+          - labels: '{repo="dan-petty/devops-cli"}'
+            value: 3
+      - panel: "Time in a Phase"
+        ref_id: A
+        variables: { job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'max by (repo, phase) (last_over_time(devops_cli_roadmap_item_age_seconds{job=~"$job",repo=~"$repo"}[1h]))'
+        eval_time: 24h
+        exp_samples:
+          - labels: '{phase="refine", repo="dan-petty/devops-cli"}'
+            value: 3600
+
+  - name: implement counters match a sample item job record
+    shape: sparse_counter
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_service_implement_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", item_class="feat", result="succeeded"}'
+        values: "0+0x7 1"
+      - series: 'devops_cli_service_implement_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", item_class="fix", result="failed"}'
+        values: "0+0x7 1"
+      - series: 'devops_cli_service_implement_repair_rounds_total{job="roadmap-service", repo="dan-petty/devops-cli", item_class="feat"}'
+        values: "0+0x7 2"
+      - series: 'devops_cli_service_implement_tokens_total{job="roadmap-service", repo="dan-petty/devops-cli", item_class="feat"}'
+        values: "0+0x7 50000"
+    promql_expr_test:
+      - panel: "Implement Success by Class"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: '(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range])) or sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range])) * 0) / clamp_min(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range])), 1)'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{item_class="feat"}'
+            value: 1
+          - labels: '{item_class="fix"}'
+            value: 0
+      - panel: "Repair Rounds by Class"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~"$job",repo=~"$repo"}[$__range]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{item_class="feat"}'
+            value: 2
+      - panel: "Tokens per Delivered Item"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range])) / sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{item_class="feat"}'
+            value: 50000

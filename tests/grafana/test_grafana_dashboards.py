@@ -18,6 +18,8 @@ from devops_cli.grafana import (
     lint_dashboard_files,
     linter,
     load_dashboard,
+    validate_declared_metrics,
+    validate_roadmap_pipeline_dashboard,
 )
 from devops_cli.grafana.schema import Dashboard, Datasource, GridPos, Panel, Target
 from tests.support.paths import REPO_ROOT
@@ -85,6 +87,10 @@ def test_repository_dashboards_lint_clean(dashboard_file: Path) -> None:
     """
     report = lint_dashboard_file(dashboard_file)
     assert report.errors == [], f"{dashboard_file.name}: {[i.message for i in report.errors]}"
+    parsed = load_dashboard(json.loads(dashboard_file.read_text(encoding="utf-8")))
+    assert validate_declared_metrics(parsed) == []
+    if dashboard_file.name == "roadmap-pipeline.json":
+        assert validate_roadmap_pipeline_dashboard(parsed) == []
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -486,16 +492,8 @@ def test_cli_dashboard_service_row_reads_each_series_of_the_service() -> None:
     """Each metric name that the Service declares has a query in the row, so a new series of the
     Service that the row does not chart fails here (#2479). The metrics of #3069 are charted by
     #3655."""
-    deferred_metrics = {
-        constants.CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-        constants.CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
-        constants.CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
-        constants.CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
-    }
     declared = {
-        value
-        for name, value in vars(constants).items()
-        if name.startswith("CONST_SERVICE_METRIC_") and value not in deferred_metrics
+        value for name, value in vars(constants).items() if name.startswith("CONST_SERVICE_METRIC_")
     }
     queried = {
         name
@@ -505,3 +503,96 @@ def test_cli_dashboard_service_row_reads_each_series_of_the_service() -> None:
     }
 
     assert queried == declared
+
+
+def _valid_pipeline_panels() -> list[Panel]:
+    """Minimal valid panels satisfying every pipeline dashboard contract."""
+    return [
+        _panel(
+            "Plans per Day",
+            GridPos(h=8, w=12, x=0, y=0),
+            expr='sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[1d]))',
+            panel_id=1,
+        ),
+        _panel(
+            "Time in a Phase",
+            GridPos(h=8, w=12, x=12, y=0),
+            expr='max by (repo, phase) (last_over_time(devops_cli_roadmap_item_age_seconds{job=~"$job",repo=~"$repo"}[1h]))',
+            panel_id=2,
+        ),
+        _panel(
+            "Implement Success by Class",
+            GridPos(h=8, w=8, x=0, y=8),
+            expr='(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range])) or sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range])) * 0) / clamp_min(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range])), 1)',
+            panel_id=3,
+        ),
+        _panel(
+            "Repair Rounds by Class",
+            GridPos(h=8, w=8, x=8, y=8),
+            expr='sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~"$job",repo=~"$repo"}[$__range]))',
+            panel_id=4,
+        ),
+        _panel(
+            "Tokens per Delivered Item",
+            GridPos(h=8, w=8, x=16, y=8),
+            expr='sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range])) / sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range]))',
+            panel_id=5,
+        ),
+    ]
+
+
+def test_undeclared_metric_query_fails_and_names_the_query() -> None:
+    """A query naming a devops_cli_* metric absent from INSTRUMENTS and CONST_SERVICE_METRIC_* fails."""
+    expr = 'sum(increase(devops_cli_undeclared_metric_total{job=~"$job"}[$__range]))'
+    errors = validate_declared_metrics(
+        Dashboard(
+            uid="u", title="T", panels=[_panel("Bad", GridPos(h=8, w=12, x=0, y=0), expr=expr)]
+        )
+    )
+    assert errors == [
+        f"Bad: query {expr!r} reads undeclared metric 'devops_cli_undeclared_metric_total'"
+    ]
+
+
+def test_pipeline_dashboard_missing_panel_fails_and_names_panel() -> None:
+    """Omitting one required pipeline panel reports an error naming the missing panel."""
+    panels = _valid_pipeline_panels()[:-1]
+    errors = validate_roadmap_pipeline_dashboard(
+        Dashboard(uid="devops-roadmap-pipeline", title="Roadmap Pipeline", panels=panels)
+    )
+    assert errors == [
+        "Missing required panel 'Tokens per Delivered Item' reading devops_cli_service_implement_tokens_total"
+    ]
+
+
+def test_pipeline_dashboard_missing_job_or_repo_variable_fails() -> None:
+    """A panel missing $job, or grouping by repo without $repo, reports the panel and variable."""
+    panels = _valid_pipeline_panels()
+    panels[0] = _panel(
+        "Plans per Day",
+        GridPos(h=8, w=12, x=0, y=0),
+        expr='sum by (repo) (increase(devops_cli_roadmap_stage_total{result="staged"}[1d]))',
+        panel_id=1,
+    )
+    errors = validate_roadmap_pipeline_dashboard(
+        Dashboard(uid="devops-roadmap-pipeline", title="Roadmap Pipeline", panels=panels)
+    )
+    assert errors == [
+        "Plans per Day: missing job variable filter in query",
+        "Plans per Day: missing repo variable filter in query",
+    ]
+
+
+def test_pipeline_dashboard_bare_gauge_selector_fails_and_names_panel_and_query() -> None:
+    """A snapshot gauge panel must use last_over_time over at least 1h."""
+    panels = _valid_pipeline_panels()
+    bare_expr = (
+        'max by (repo, phase) (devops_cli_roadmap_item_age_seconds{job=~"$job",repo=~"$repo"})'
+    )
+    panels[1] = _panel("Time in a Phase", GridPos(h=8, w=12, x=12, y=0), expr=bare_expr, panel_id=2)
+    errors = validate_roadmap_pipeline_dashboard(
+        Dashboard(uid="devops-roadmap-pipeline", title="Roadmap Pipeline", panels=panels)
+    )
+    assert errors == [
+        f"Time in a Phase: snapshot gauge must use last_over_time over at least 1h in query {bare_expr!r}"
+    ]

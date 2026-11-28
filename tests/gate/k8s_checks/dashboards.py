@@ -9,7 +9,14 @@ panel value.
 
 from __future__ import annotations
 
-from devops_cli.grafana import lint_dashboard_files
+import json
+
+from devops_cli.grafana import (
+    lint_dashboard_files,
+    load_dashboard,
+    validate_declared_metrics,
+    validate_roadmap_pipeline_dashboard,
+)
 from tests.gate.k8s_render import applied_documents
 from tests.support.paths import REPO_ROOT
 
@@ -34,5 +41,20 @@ def check_no_two_product_dashboards_share_a_uid_or_fail_the_linter() -> None:
     errors = [
         f"{report.source_file}: {issue.message}" for report in reports for issue in report.errors
     ]
+
+    assert errors == []
+
+
+def check_product_dashboards_declare_metrics_and_pipeline_rules() -> None:
+    """Every product dashboard names only declared metrics and satisfies pipeline rules."""
+    errors: list[str] = []
+    for path in sorted(DASHBOARDS_DIR.glob("*.json")):
+        dashboard = load_dashboard(json.loads(path.read_text(encoding="utf-8")))
+        found = (
+            validate_roadmap_pipeline_dashboard(dashboard)
+            if path.name == "roadmap-pipeline.json"
+            else validate_declared_metrics(dashboard)
+        )
+        errors.extend(f"{path.name}: {issue}" for issue in found)
 
     assert errors == []

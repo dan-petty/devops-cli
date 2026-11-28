@@ -1045,12 +1045,199 @@
       ]
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Rate of reported implement runner jobs per hour by item_class and result.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "drawStyle": "line"
+          },
+          "min": 0,
+          "unit": "/h"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 57
+      },
+      "id": 69,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "title": "Implement: runner jobs per hour by class and result",
+      "type": "timeseries",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600",
+          "legendFormat": "{{item_class}} {{result}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Implement repair rounds recorded in the range by item_class.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 57
+      },
+      "id": 70,
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "title": "Implement: repair rounds in the range",
+      "type": "bargauge",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~\"$job\",repo=~\"$repo\"}[$__range]))",
+          "legendFormat": "{{item_class}}",
+          "refId": "A",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Implement runner tokens spent in the range by item_class.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 57
+      },
+      "id": 71,
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "title": "Implement: tokens spent in the range",
+      "type": "bargauge",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__range]))",
+          "legendFormat": "{{item_class}}",
+          "refId": "A",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Consecutive implement failures in a row by repository and failure class.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 57
+      },
+      "id": 72,
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "title": "Implement: consecutive failures by class",
+      "type": "bargauge",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (repo, class) (last_over_time(devops_cli_service_implement_consecutive_failures{job=~\"$job\",repo=~\"$repo\"}[1h]))",
+          "legendFormat": "{{repo}} {{class}}",
+          "refId": "A",
+          "instant": true
+        }
+      ]
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 57
+        "y": 65
       },
       "id": 49,
       "title": "Alternatives Check",
@@ -1075,7 +1262,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 58
+        "y": 66
       },
       "id": 50,
       "options": {
@@ -1122,7 +1309,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 58
+        "y": 66
       },
       "id": 51,
       "options": {
@@ -1169,7 +1356,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 58
+        "y": 66
       },
       "id": 52,
       "options": {
@@ -1216,7 +1403,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 58
+        "y": 66
       },
       "id": 62,
       "options": {
@@ -1250,7 +1437,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 66
+        "y": 74
       },
       "id": 55,
       "title": "Roadmap Job Success",
@@ -1290,7 +1477,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 67
+        "y": 75
       },
       "id": 56,
       "options": {
@@ -1366,7 +1553,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 67
+        "y": 75
       },
       "id": 57,
       "options": {
@@ -1432,7 +1619,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 67
+        "y": 75
       },
       "id": 58,
       "options": {
@@ -1503,7 +1690,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 75
+        "y": 83
       },
       "id": 59,
       "interval": "1d",

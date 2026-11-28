@@ -1,0 +1,187 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "icon": "dashboard",
+      "includeVars": true,
+      "keepTime": true,
+      "title": "Roadmap Service",
+      "type": "link",
+      "url": "/d/devops-roadmap-service-telemetry"
+    },
+    {
+      "icon": "dashboard",
+      "includeVars": true,
+      "keepTime": true,
+      "title": "CLI Commands",
+      "type": "link",
+      "url": "/d/devops-cli-telemetry"
+    }
+  ],
+  "liveNow": false,
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "id": 1,
+      "title": "Roadmap Pipeline",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Staged plans per day by repository from devops_cli_roadmap_stage_total.",
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "min": 0, "unit": "short" } },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 1 },
+      "id": 2,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[1d]))",
+          "legendFormat": "{{repo}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Plans per Day",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Oldest open item age in each phase by repository from devops_cli_roadmap_item_age_seconds.",
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "min": 0, "unit": "s" } },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 1 },
+      "id": 3,
+      "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "max by (repo, phase) (last_over_time(devops_cli_roadmap_item_age_seconds{job=~\"$job\",repo=~\"$repo\"}[1h]))",
+          "instant": true,
+          "legendFormat": "{{repo}} {{phase}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Time in a Phase",
+      "type": "bargauge"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Share of reported implement runner jobs that succeeded, grouped by item_class.",
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "max": 1, "min": 0, "unit": "percentunit" } },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 9 },
+      "id": 4,
+      "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"succeeded\"}[$__range])) or sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__range])) * 0) / clamp_min(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__range])), 1)",
+          "instant": true,
+          "legendFormat": "{{item_class}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Implement Success by Class",
+      "type": "bargauge"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Total repair rounds recorded across implement runner jobs by item_class.",
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "min": 0, "unit": "short" } },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 9 },
+      "id": 5,
+      "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~\"$job\",repo=~\"$repo\"}[$__range]))",
+          "instant": true,
+          "legendFormat": "{{item_class}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Repair Rounds by Class",
+      "type": "bargauge"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Tokens spent per delivered (succeeded) implement item, grouped by item_class.",
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "min": 0, "unit": "short" } },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 9 },
+      "id": 6,
+      "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__range])) / sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"succeeded\"}[$__range]))",
+          "instant": true,
+          "legendFormat": "{{item_class}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Tokens per Delivered Item",
+      "type": "bargauge"
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 38,
+  "style": "dark",
+  "tags": ["devops-cli", "roadmap", "pipeline", "prometheus"],
+  "templating": {
+    "list": [
+      {
+        "allValue": ".*",
+        "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "definition": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, job)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Job",
+        "multi": true,
+        "name": "job",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, job)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "definition": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, repo)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Repository",
+        "multi": true,
+        "name": "repo",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, repo)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": { "from": "now-7d", "to": "now" },
+  "timepicker": { "refresh_intervals": ["1m", "5m", "15m", "1h"] },
+  "timezone": "browser",
+  "title": "Roadmap Pipeline",
+  "uid": "devops-roadmap-pipeline",
+  "version": 1
+}
