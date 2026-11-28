@@ -137,3 +137,49 @@ def test_each_lane_spec_holds_its_table_and_clone_directory(
         [f"lanes/{lane}" for lane in lanes],
         list(specs),
     )
+
+
+def test_routed_lanes_selects_only_lanes_whose_batch_keys_declare_the_key() -> None:
+    """`routed_lanes` returns only lanes whose rows declare the given `(source, event, action)`
+    key in `batch_keys`, and returns empty for unrouted events (#5555)."""
+    from devops_cli.roadmap.run import routed_lanes
+
+    groups = {"model": ["intake", "refine"]}
+    grouped = list(service_lanes(groups))
+
+    assert (
+        routed_lanes(("webhook", "issues", "opened"), ROW_NAMES),
+        routed_lanes(("webhook", "issues", "labeled"), ROW_NAMES),
+        routed_lanes(("webhook", "issues", "closed"), ROW_NAMES),
+        routed_lanes(("webhook", "pull_request", "closed"), ROW_NAMES),
+        routed_lanes(("webhook", "issues", "assigned"), ROW_NAMES),
+        routed_lanes(("webhook", "issues", "labeled"), grouped, groups),
+    ) == (
+        ("intake",),
+        ("implement", "stage", "refine"),
+        ("implement", "stage"),
+        ("implement", "stage"),
+        (),
+        ("implement", "stage", "model"),
+    )
+
+
+def test_lanes_to_wake_filters_by_batch_keys_and_due_stamp() -> None:
+    """When `key` is given, `lanes_to_wake` returns only lanes whose rows (other than `job`)
+    declare `key` or receive a due stamp from `job` (#5555)."""
+    assert (
+        lanes_to_wake("intake", ROW_NAMES, key=("webhook", "issues", "opened")),
+        lanes_to_wake("intake", ROW_NAMES, key=("webhook", "issues", "edited")),
+        lanes_to_wake("stage", ROW_NAMES, key=("webhook", "issues", "labeled")),
+        lanes_to_wake(
+            "intake",
+            ["metrics", "model"],
+            {"model": ["intake", "refine"]},
+            key=("webhook", "issues", "opened"),
+        ),
+    ) == (
+        ("refine",),
+        ("retitle", "refine"),
+        ("implement", "refine"),
+        ("model",),
+    )

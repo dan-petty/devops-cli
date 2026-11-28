@@ -489,6 +489,27 @@ def _own_write_refusal(bot: str | None, payload: GitHubWebhookPayload) -> str | 
     return CONST_SERVICE_STATUS_OWN_WRITE
 
 
+def _fallback_lanes(
+    key: tuple[str, str, str],
+    lanes_pool: tuple[str, ...],
+    groups: Any,
+    table_of: Any,
+    payload: GitHubWebhookPayload | None,
+    scoped: Any,
+) -> tuple[str, ...]:
+    """Lanes to wake when a delivery did not run a scoped update (#5555)."""
+    from devops_cli.roadmap.run import lane_of_row, routed_lanes
+
+    if payload is not None and payload.says_issue_left:
+        return lanes_pool
+    unmapped = tuple(lane for lane in lanes_pool if lane not in table_of)
+    targets = routed_lanes(key, lanes_pool, groups) + unmapped
+    if not targets and scoped is not None:
+        scoped_lane = lane_of_row(scoped.job, groups)
+        return (scoped_lane,) if scoped_lane in lanes_pool else ()
+    return targets
+
+
 def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
     """The roadmap jobs' consumer: each event their batch keys name runs a round in every lane of
     its repository, except the writes of the GitHub App's own bot. A subscribed event that can be
@@ -521,6 +542,7 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
             run_scoped_update,
             scoped_update_of,
             scoped_update_wakes_lanes,
+            service_lanes,
         )
         from devops_cli.roadmap.stores.listing_snapshot import intake_listing
         from devops_cli.roadmap.stores.store import get_roadmap_store
@@ -528,10 +550,15 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
         _keep_delivery_issue(repo, event, action, payload)
         delivery, subject = _build_delivery_and_subject(repo, event, action, payload)
         scoped = scoped_update_of(delivery)
+        key = (CONST_SERVICE_SOURCE_WEBHOOK, event, action)
+        groups = service_manager.config.lanes
+        table_of = service_lanes(groups)
+        configured = getattr(service_manager, "jobs", None)
+        lanes_pool = tuple(configured) if configured is not None else tuple(table_of)
         # A delivery that names no issue number and no pull request number stays a whole-round
         # hint, unless it carries a release, which its scoped update reads (#4416).
         if scoped is not None and (subject is not None or delivery.release is not None):
-            lane = lane_of_row(scoped.job, service_manager.config.lanes)
+            lane = lane_of_row(scoped.job, groups)
 
             def run_scoped() -> None:
                 # The scoped intake reads every issue through the snapshot that the intake
@@ -541,8 +568,7 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
                 data_dir = state_dir.parent if state_dir else None
                 outcome = run_scoped_update(delivery, store, data_dir=data_dir, lane=lane)
                 if scoped_update_wakes_lanes(delivery, outcome):
-                    groups = service_manager.config.lanes
-                    for woken in lanes_to_wake(scoped.job, service_manager.jobs, groups):
+                    for woken in lanes_to_wake(scoped.job, lanes_pool, groups, key=key):
                         service_manager.enqueue_trigger(
                             repo,
                             CONST_SERVICE_SOURCE_WEBHOOK,
@@ -555,9 +581,10 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
             if service_manager.enqueue_scoped(repo, lane, run_scoped):
                 return
 
-        service_manager.enqueue_trigger(
-            repo, CONST_SERVICE_SOURCE_WEBHOOK, event, action, subject=subject
-        )
+        for woken in _fallback_lanes(key, lanes_pool, groups, table_of, payload, scoped):
+            service_manager.enqueue_trigger(
+                repo, CONST_SERVICE_SOURCE_WEBHOOK, event, action, lane=woken, subject=subject
+            )
 
     def refuse_comment(payload: GitHubWebhookPayload) -> str | None:
         """The status of a delivery that the roadmap consumer ignores, before any GitHub request:

@@ -3,7 +3,9 @@ update (#4412, #4414)."""
 
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -11,8 +13,11 @@ from devops_cli.roadmap.run import (
     DEFAULT_DUE_TABLE,
     JobOutcome,
     build_stub_table,
+    run_due_jobs,
     scoped_update_wakes_lanes,
 )
+from devops_cli.server.service import TriggerBatch
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (
     NOW,
@@ -125,3 +130,44 @@ def test_a_critical_placement_stamps_refine_due_and_the_model_lane_round_runs_re
         batch={("webhook", "issues", "assigned"): 1},
     )
     assert (set(result), set(ran)) == ({"refine"}, {"refine"})
+
+
+def test_run_due_jobs_processes_trigger_batch_subjects_before_poll_rows(
+    roadmap_store: InMemoryRoadmapStore, tmp_path: Path, clock: ClockFake
+) -> None:
+    """When a `TriggerBatch` carries subjects, `run_due_jobs` runs the triggered row with those
+    subjects before normal poll-interval rows ahead of the next poll interval (#5555)."""
+    stamp_successes(tmp_path, stage=NOW)
+    seen: list[tuple[str, tuple[int, ...]]] = []
+
+    def record_stage(**kwargs: Any) -> JobOutcome:
+        seen.append(("stage", tuple(kwargs.get("subjects", ()))))
+        return JobOutcome()
+
+    def record_metrics(**kwargs: Any) -> JobOutcome:
+        seen.append(("metrics", tuple(kwargs.get("subjects", ()))))
+        return JobOutcome()
+
+    start = clock.monotonic()
+    clock.shift(timedelta(seconds=5))
+    batch = TriggerBatch(
+        repo="example/roadmap",
+        counts={("webhook", "issues", "labeled"): 1},
+        first_at=NOW,
+        last_at=NOW,
+        subjects=frozenset({42}),
+    )
+    table = build_stub_table({"metrics": record_metrics, "stage": record_stage})
+    run_due_jobs(
+        "example/roadmap",
+        roadmap_store,
+        batch=batch,
+        table=tuple(row for row in table if row.name in {"metrics", "stage"}),
+        data_dir=tmp_path,
+        now=NOW,
+    )
+
+    assert (seen, clock.monotonic() - start < 300.0) == (
+        [("stage", (42,)), ("metrics", (42,))],
+        True,
+    )
