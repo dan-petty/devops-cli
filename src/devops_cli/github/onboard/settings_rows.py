@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final
@@ -777,6 +777,116 @@ def _with_required_checks(
     return result, tuple(sorted(set(dropped)))
 
 
+def _rule_index(ruleset: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """Rules of `ruleset` keyed by their `type`."""
+    if not ruleset:
+        return {}
+    return {
+        str(rule["type"]): dict(rule)
+        for rule in ruleset.get("rules") or ()
+        if isinstance(rule, Mapping) and rule.get("type")
+    }
+
+
+def _check_contexts(rule: Mapping[str, Any] | None) -> list[str]:
+    """Ordered check names from a `required_status_checks` rule."""
+    if not rule:
+        return []
+    entries = (rule.get("parameters") or {}).get("required_status_checks") or ()
+    return [
+        str(entry["context"])
+        for entry in entries
+        if isinstance(entry, Mapping) and "context" in entry
+    ]
+
+
+def _rule_without_checks(rule: Mapping[str, Any]) -> dict[str, Any]:
+    """Copy of `rule` without `parameters.required_status_checks` entries for non-check diffing."""
+    copied = copy.deepcopy(dict(rule))
+    params = copied.get("parameters")
+    if isinstance(params, dict) and "required_status_checks" in params:
+        copied["parameters"] = {k: v for k, v in params.items() if k != "required_status_checks"}
+    return copied
+
+
+def _required_check_lines(
+    name: str,
+    d_rule: Mapping[str, Any],
+    l_rule: Mapping[str, Any] | None,
+    dropped: Sequence[str],
+) -> list[str]:
+    """Change lines for `required_status_checks`, reporting check names only when checks change."""
+    lines: list[str] = []
+    d_checks = _check_contexts(d_rule)
+    l_checks = _check_contexts(l_rule)
+    if l_rule is None or set(d_checks) != set(l_checks) or dropped:
+        required = ", ".join(d_checks) or "none yet"
+        line = f"ruleset {name}: required checks {required}"
+        if dropped:
+            line = f"{line}; dropped {', '.join(dropped)}"
+        lines.append(line)
+    if l_rule is not None:
+        other_diff = differences(_rule_without_checks(d_rule), _rule_without_checks(l_rule))
+        if other_diff:
+            lines.extend(
+                f"ruleset {name}: {line}"
+                for line in change_lines(other_diff, prefix=f"rules.{_REQUIRED_CHECKS_RULE}.")
+            )
+    return lines
+
+
+def _single_rule_lines(
+    name: str, rtype: str, d_rule: Mapping[str, Any], l_rule: Mapping[str, Any] | None
+) -> list[str]:
+    """Change lines for an added or modified non-check rule of `rtype`."""
+    if l_rule is None:
+        params = d_rule.get("parameters")
+        payload: Mapping[str, Any] = {"parameters": params} if params else {"type": rtype}
+        return [
+            f"ruleset {name}: {line}" for line in change_lines(payload, prefix=f"rules.{rtype}.")
+        ]
+    r_diff = differences(d_rule, l_rule)
+    if not r_diff:
+        return []
+    return [f"ruleset {name}: {line}" for line in change_lines(r_diff, prefix=f"rules.{rtype}.")]
+
+
+def _rule_change_lines(
+    name: str,
+    desired: Mapping[str, Any],
+    live: Mapping[str, Any] | None,
+    dropped: Sequence[str],
+) -> list[str]:
+    """Per-rule change lines comparing `desired` rules against `live` rules (#7445)."""
+    desired_rules = _rule_index(desired)
+    live_rules = _rule_index(live)
+    lines: list[str] = []
+    for rtype, d_rule in desired_rules.items():
+        l_rule = live_rules.get(rtype)
+        if rtype == _REQUIRED_CHECKS_RULE:
+            lines.extend(_required_check_lines(name, d_rule, l_rule, dropped))
+        else:
+            lines.extend(_single_rule_lines(name, rtype, d_rule, l_rule))
+    return lines
+
+
+def _ruleset_change_lines(
+    desired: Mapping[str, Any],
+    live: Mapping[str, Any] | None,
+    diff: Mapping[str, Any] | None,
+    dropped: Sequence[str],
+) -> list[str]:
+    """Change lines for a ruleset diff: per-key lines and differing required checks (#7445)."""
+    name = str(desired.get("name"))
+    if live is None or diff is None:
+        return _rule_change_lines(name, desired, live, dropped)
+    other = {k: v for k, v in diff.items() if k != "rules"}
+    lines = [f"ruleset {name}: {line}" for line in change_lines(other)]
+    if "rules" in diff or dropped:
+        lines.extend(_rule_change_lines(name, desired, live, dropped))
+    return lines or [f"ruleset {name}: {line}" for line in change_lines(diff)]
+
+
 def ruleset_row(
     session: GitHubSession, writer: RouteWriter, ctx: RowContext, baseline: Baseline
 ) -> Row:
@@ -812,12 +922,7 @@ def ruleset_row(
             merged, own_ruleset, kept_live, ctx.successful_checks, ctx.skipped_checks
         )
         warnings.extend(f"ruleset {ruleset.get('name')}: {line}" for line in kept)
-        checks = [
-            entry["context"]
-            for rule in desired.get("rules") or []
-            if rule.get("type") == _REQUIRED_CHECKS_RULE
-            for entry in rule["parameters"]["required_status_checks"]
-        ]
+        diff: dict[str, Any] | None = None
         if match is None or live is None:
             writer.rest("ruleset-create", f"/repos/{ctx.repo}/rulesets", desired)
         else:
@@ -826,11 +931,7 @@ def ruleset_row(
             if diff is None:
                 continue
             writer.rest("ruleset-update", f"/repos/{ctx.repo}/rulesets/{match['id']}", desired)
-        required = ", ".join(checks) or "none yet"
-        line = f"ruleset {ruleset.get('name')}: required checks {required}"
-        if dropped:
-            line = f"{line}; dropped {', '.join(dropped)}"
-        changes.append(line)
+        changes.extend(_ruleset_change_lines(desired, live, diff, dropped))
     reason, steps = _unknown(
         unread, PersonStep(_BYPASS_ACTORS_STEP.format(repo=ctx.repo), DOC_GET_RULESET)
     )

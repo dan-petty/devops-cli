@@ -41,6 +41,7 @@ from devops_cli.k8s.secret_push import (
     PushMode,
     PushOptions,
     PushResult,
+    _store_hint,
     dry_run_push,
     execute_push,
     plan_push,
@@ -239,7 +240,7 @@ def test_with_no_infra_ssh_key_the_push_skips_it_and_names_the_command(
     output = " ".join(result.output.split())
     assert (
         result.exit_code,
-        "devops config set infra.ssh_private_key" in output,
+        "devops config set infra.ssh_private_key --from-file <key-file>" in output,
         ("devops", "infra-ssh-key") in cluster.secrets,
     ) == (0, True, False), result.output
 
@@ -256,7 +257,7 @@ def test_with_no_notifier_value_the_push_writes_nothing_and_names_the_commands(
         result.exit_code,
         "devops config set argocd.github_app_id" in output,
         "devops config set argocd.github_app_installation_id" in output,
-        "devops config set argocd.github_app_private_key" in output,
+        "devops config set argocd.github_app_private_key --from-file <key-file>" in output,
         cluster.applies(),
     ) == (1, True, True, True, []), result.output
 
@@ -1019,3 +1020,53 @@ def test_push_secrets_with_fixture_environment_tree(
     assert result.exit_code == 0
     for ref in expected_refs:
         assert ref in result.output
+
+
+def test_store_hint_names_from_file_only_for_multiline_keyring_sources() -> None:
+    """Multi-line keyring sources name --from-file <key-file>; single-line sources stay unchanged (#7435)."""
+    multi = KeyringSource("infra_ssh_private_key", "infra.ssh_private_key", multi_line=True)
+    single = KeyringSource("example_token", "example.token")
+    assert (_store_hint(multi), _store_hint(single)) == (
+        "; store it with `devops config set infra.ssh_private_key --from-file <key-file>`",
+        "; store it with `devops config set example.token`",
+    )
+
+
+def test_cluster_secret_table_marks_private_key_sources_multiline() -> None:
+    """Private-key KeyringSource rows are flagged multi-line across CLUSTER_SECRETS and cluster-secrets.toml (#7435)."""
+    from devops_cli.k8s.cluster_secrets import load_cluster_secrets
+    from tests.support.paths import REPO_ROOT
+
+    rows = (
+        *load_cluster_secrets(REPO_ROOT / "tests" / "fixtures" / "cluster-secrets.toml"),
+        *CLUSTER_SECRETS,
+    )
+    by_option = {
+        entry.source.option: entry.source.multi_line
+        for row in rows
+        for entry in row.entries
+        if isinstance(entry.source, KeyringSource) and entry.source.option is not None
+    }
+    expected_multiline = (
+        "service.github_app.private_key",
+        "renovate.github_app_private_key",
+        "argocd.github_app_private_key",
+        "infra.ssh_private_key",
+    )
+    assert {opt: by_option[opt] for opt in expected_multiline} == dict.fromkeys(
+        expected_multiline, True
+    )
+    assert by_option["firecrawl.api_key"] is False
+
+
+def test_missing_private_key_plan_problem_names_from_file(
+    cluster: FakeCluster, stub_keyring: FakeKeyring
+) -> None:
+    """When infra.ssh_private_key is absent everywhere, the plan message names --from-file <key-file> (#7435)."""
+    (row,) = [s for s in CLUSTER_SECRETS if s.ref == INFRA_SSH_KEY]
+    entry = plan_push([row], PushOptions(context="test-ctx")).secrets[0].entries[0]
+    assert entry.problem == (
+        "devops/infra-ssh-key id_ed25519: keyring infra_ssh_private_key is empty and "
+        "devops/infra-ssh-key id_ed25519 holds no value; store it with "
+        "`devops config set infra.ssh_private_key --from-file <key-file>`"
+    )

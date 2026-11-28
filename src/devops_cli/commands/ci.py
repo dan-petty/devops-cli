@@ -958,6 +958,7 @@ def get_check_specs() -> list[CheckSpec]:
             name="docs",
             display_title=MESSAGES.ci.docs_validation,
             cmd=["uv", "run", "devops", "docs", "check"],
+            also_cmds=[_python_check_cmd("rumdl_links")],
             span_name="ci.step.docs",
             metric_step="docs",
             fix_cmd=["uv", "run", "devops", "docs", "generate"],

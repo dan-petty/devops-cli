@@ -193,7 +193,7 @@ In bash, `${=F}`, `${(f)...}` and `print -r --` fail. The forms `printf '%s'`, `
   uv run devops docs generate
   ```
   On a rebase conflict in a generated document, run `git checkout --ours -- <file>` (in a rebase, "ours" is `main`) and continue with `git rebase --continue`. Then run `uv run devops docs generate` once on the final tree and commit.
-  `vale` checks the hand-written prose against the four ASD-STE100 rules of AGENTS.md rule 9 at the suggestion level. The devtools image installs it; run `vale docs/TESTING.md`. Every Markdown file belongs to exactly one class of the documentation inventory (`CONST_DOCS_INVENTORY` in `src/devops_cli/config/constants.py`), so a pull request that adds a document lists it there. `devops docs check` resolves the `devops` command lines of every hand-written and prompt document against the live command tree, so a command named in prose is a command that exists.
+  `vale` checks the hand-written prose against the four ASD-STE100 rules of AGENTS.md rule 9 at the suggestion level. The devtools image installs it; run `vale docs/TESTING.md`. Every Markdown file belongs to exactly one class of the documentation inventory (`CONST_DOCS_INVENTORY` in `src/devops_cli/config/constants.py`), so a pull request that adds a document lists it there. `devops docs check` resolves the `devops` command lines of every hand-written and prompt document against the live command tree, so a command named in prose is a command that exists. `rumdl check` (configured in `.rumdl.toml` for `MD051` and `MD057`) runs via the `rumdl-check` pre-commit hook on staged Markdown files and in the `docs` row of `devops ci` (`tests/gate/rumdl_links.py`) over all hand-written, prompt, generated, and tool-generated documents (#4899).
 
 ---
 

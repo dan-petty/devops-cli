@@ -984,7 +984,7 @@ def test_the_infra_ssh_key_is_one_typed_managed_credential_that_restarts_nothing
         [
             (
                 "id_ed25519",
-                KeyringSource(INFRA_SSH_KEYRING, "infra.ssh_private_key"),
+                KeyringSource(INFRA_SSH_KEYRING, "infra.ssh_private_key", multi_line=True),
                 False,
                 None,
                 None,
@@ -1062,7 +1062,7 @@ def test_the_notifier_values_are_two_settings_and_a_managed_credential() -> None
             ),
             (
                 "github-privateKey",
-                KeyringSource(NOTIFIER_KEYRING, "argocd.github_app_private_key"),
+                KeyringSource(NOTIFIER_KEYRING, "argocd.github_app_private_key", multi_line=True),
                 True,
                 None,
             ),
