@@ -45,7 +45,11 @@ WORKFLOW_FAMILIES = (
 
 def _file_labels() -> list[dict[str, str]]:
     """The labels that the text of the repository's `.github/labels.yml` holds, as written."""
-    return yaml.safe_load((REPO_ROOT / CONST_ROADMAP_LABELS_PATH).read_text("utf-8"))
+    raw = yaml.safe_load((REPO_ROOT / CONST_ROADMAP_LABELS_PATH).read_text("utf-8"))
+    if isinstance(raw, dict):
+        labels: list[dict[str, str]] = raw.get("labels", [])
+        return labels
+    return raw
 
 
 def test_the_package_declares_every_label_the_roadmap_code_writes() -> None:

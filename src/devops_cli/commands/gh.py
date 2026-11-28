@@ -52,7 +52,6 @@ from devops_cli.github.issues import (
 )
 from devops_cli.github.labels import (
     audit_repository_labels,
-    load_label_specs,
     sync_repository_labels,
 )
 from devops_cli.github.metrics import (
@@ -272,25 +271,39 @@ def sync_labels(
     ] = False,
 ) -> None:
     """Synchronize repository labels with the workflow labels and the declarative YAML schema."""
+    from devops_cli.exceptions.validation import ValidationError
+    from devops_cli.github.labels import (
+        load_issue_form_labels,
+        load_label_file,
+        validate_removed_labels,
+    )
     from devops_cli.roadmap.workflow_labels import with_workflow_labels
 
     target_repo = _resolve_repo(repo)
     try:
-        desired = with_workflow_labels(load_label_specs(file))
-    except Exception as exc:
+        raw_specs, removed = load_label_file(file)
+        desired = with_workflow_labels(raw_specs)
+        issue_form_labels = load_issue_form_labels(file.parent / "ISSUE_TEMPLATE")
+        validate_removed_labels(removed, desired, issue_form_labels)
+    except (ValidationError, Exception) as exc:
         print_error(f"Failed to load labels schema: {exc}")
         raise typer.Exit(1) from exc
 
     if dry_run or is_dry_run():
         from devops_cli.github.labels import sync_labels_requests
 
-        planned = sync_labels_requests(target_repo, desired)
+        planned = sync_labels_requests(target_repo, desired, removed=removed)
         render_request_plan(f"Plan for synchronizing labels in {target_repo}", planned)
         return
 
     try:
         result = sync_repository_labels(
-            GhCliClient(target_repo), target_repo, desired, dry_run=dry_run
+            GhCliClient(target_repo),
+            target_repo,
+            desired,
+            dry_run=dry_run,
+            removed=removed,
+            issue_form_labels=issue_form_labels,
         )
     except GitHubOperationError as exc:
         print_error(f"Label sync failed for {target_repo}: {exc}", safe=True)
@@ -299,7 +312,8 @@ def sync_labels(
     print_success(
         f"{mode_text}Label sync complete for {target_repo}: "
         f"{result.created_count} to create, {result.updated_count} to update, "
-        f"{result.unchanged_count} unchanged."
+        f"{result.deleted_count} deleted, {result.unchanged_count} unchanged "
+        f"(before: {result.before_count}, after: {result.after_count})."
     )
 
 
