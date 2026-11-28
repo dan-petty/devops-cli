@@ -9,14 +9,16 @@ a failed preflight stops the run before its first write.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.github.onboard.baseline import (
+    RELEASE_PLEASE_CONFIG,
     Baseline,
     BaselineUnreadableError,
     check_answer_flags,
+    derive_answers,
     read_answers,
     render_answers,
     render_baseline,
@@ -31,7 +33,13 @@ from devops_cli.github.onboard.model import (
     RowState,
 )
 from devops_cli.github.onboard.openspec_row import openspec_row
-from devops_cli.github.onboard.routes import READS, ROUTES, RouteWriteError, RouteWriter
+from devops_cli.github.onboard.routes import (
+    READS,
+    ROUTES,
+    TEMPLATE_BRANCH,
+    RouteWriteError,
+    RouteWriter,
+)
 from devops_cli.github.onboard.service_rows import (
     app_row,
     cluster_row,
@@ -54,7 +62,7 @@ from devops_cli.github.onboard.settings_rows import (
     security_row,
     token_scopes,
 )
-from devops_cli.github.onboard.template_pr import ready_row, template_row
+from devops_cli.github.onboard.template_pr import open_pull, ready_row, template_row
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
@@ -142,6 +150,29 @@ class _Run:
             )
         return self.put(number, lambda: step(baseline))
 
+    def _derive_repo_answers(self) -> dict[str, Any]:
+        """Read `release-please-config.json` and `scope/*` labels for an absent answers file."""
+        options, ctx = self.ctx.options, self.ctx
+        if open_pull(self.session, ctx.repo, options.repo.owner) is not None:
+            pr_answers = read_answers(self.session, ctx.repo, TEMPLATE_BRANCH)
+            if pr_answers is not None:
+                return pr_answers
+        config_text = (
+            self.session.client.get_file_at(ctx.repo, RELEASE_PLEASE_CONFIG, ctx.default_branch)
+            if options.release_type is None
+            else None
+        )
+        labels = (
+            tuple(
+                str(item["name"])
+                for item in self.session.paginate(f"/repos/{ctx.repo}/labels")
+                if isinstance(item, dict) and item.get("name")
+            )
+            if not options.scopes
+            else ()
+        )
+        return derive_answers(config_text, labels)
+
     def read_baseline(self, template: str) -> None:
         """Read the answers file, check the flags, resolve the ref and render the template."""
         options, ctx = self.ctx.options, self.ctx
@@ -153,7 +184,8 @@ class _Run:
         check_answer_flags(answers, options)
         try:
             ref = resolve_ref(self.session, template, options, answers)
-            given = render_answers(answers, options, plan_limited=ctx.plan_limited)
+            derived = self._derive_repo_answers() if answers is None else None
+            given = render_answers(answers, options, plan_limited=ctx.plan_limited, derived=derived)
             self.baseline = render_baseline(self.session, template, options.repo.name, ref, given)
         except BaselineUnreadableError as exc:
             self.baseline_error = exc.message
