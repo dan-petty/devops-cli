@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -14,7 +16,9 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stage.stage_change import render_change
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json, pull_request_payload
-from tests.support.roadmap_stage import VALID_REPORT, StageRepo
+from tests.support.fakes.process import ProcessCall, ProcessFake
+from tests.support.implement_step import git_for_real
+from tests.support.roadmap_stage import VALID_REPORT, StageRepo, run_git
 
 REPO = "example/roadmap"
 PULL = 7
@@ -221,3 +225,125 @@ def test_a_plan_that_the_model_refuses_exits_one_with_a_read_problem_and_no_trac
     (problem,) = json.loads(result.output)
     assert (problem["path"], problem["rule"]) == ("tasks.md", "read")
     assert "Traceback" not in result.output
+
+
+def _make_remote_repo(tmp_path: Path) -> tuple[Path, str, str]:
+    origin = tmp_path / "dan-petty" / "homelab.git"
+    origin.parent.mkdir(parents=True)
+    run_git(tmp_path, "init", "--bare", "-q", "-b", "main", str(origin))
+    clone = tmp_path / "homelab-clone"
+    run_git(tmp_path, "clone", "-q", str(origin), str(clone))
+    run_git(clone, "config", "user.email", "ci@example.com")
+    run_git(clone, "config", "user.name", "CI")
+    run_git(clone, "config", "commit.gpgsign", "false")
+    for rel, content in (
+        ("CONTEXT.md", "# Context\n"),
+        ("openspec/config.yaml", "schema: spec-driven\n"),
+        ("openspec/specs/infra-sync/spec.md", "### Requirement: Sync\nThe job SHALL sync.\n"),
+        ("src/devops_cli/sample.py", "def keep(comments):\n    return comments[:-1]\n"),
+    ):
+        (clone / rel).parent.mkdir(parents=True, exist_ok=True)
+        (clone / rel).write_text(content, encoding="utf-8")
+    run_git(clone, "add", "-A")
+    run_git(clone, "commit", "-q", "-m", "base")
+    run_git(clone, "push", "-q", "origin", "main")
+
+    files = render_change(CHANGE, make_stage_proposal(), {"infra-sync"}, created=CREATED)
+    run_git(clone, "switch", "-q", "-c", "plan")
+    for path, text in files.items():
+        (clone / path).parent.mkdir(parents=True, exist_ok=True)
+        (clone / path).write_text(text, encoding="utf-8")
+    run_git(clone, "add", "-A")
+    run_git(clone, "commit", "-q", "-m", "plan")
+    head_sha = run_git(clone, "rev-parse", "HEAD")
+    run_git(clone, "push", "-q", "origin", f"HEAD:refs/pull/{PULL}/head")
+
+    run_git(clone, "switch", "-q", "main")
+    (clone / "README.md").write_text("newer main\n", encoding="utf-8")
+    run_git(clone, "add", "-A")
+    run_git(clone, "commit", "-q", "-m", "advance main")
+    run_git(clone, "push", "-q", "origin", "main")
+    base_sha = run_git(clone, "rev-parse", "HEAD")
+    return origin, base_sha, head_sha
+
+
+@pytest.mark.usefixtures("openspec_fake")
+def test_plan_check_cross_repo_fetches_named_repo_and_accepts_prefixed_title_check(
+    stage_repo: StageRepo,
+    github_api,
+    openspec_fake,
+    process_fake: ProcessFake,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Running `plan-check --repo <other>` from another checkout fetches that repo and accepts
+    `PR title / Semantic PR title` (#7522)."""
+    target_repo = "dan-petty/homelab"
+    other_origin, base_sha, head_sha = _make_remote_repo(tmp_path)
+    fetches: list[str] = []
+
+    def _handle_git(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        argv = call.argv
+        if "fetch" in argv and len(argv) >= 2:
+            fetches.append(argv[-2])
+            if argv[-2] == f"https://github.com/{target_repo}.git":
+                rewritten = (*argv[:-2], str(other_origin), argv[-1])
+                return git_for_real(ProcessCall(argv=rewritten, cwd=call.cwd))
+        return git_for_real(call)
+
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer("git", lambda _: ProcessAnswer(side_effect=_handle_git))
+    process_fake.answer("openspec", lambda _: ProcessAnswer(side_effect=git_for_real))
+    github_api.route(
+        "GET",
+        f"/repos/{target_repo}/pulls/{PULL}",
+        github_json(pull_request_payload(title=TITLE, head_sha=head_sha, base_sha=base_sha)),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{target_repo}/issues/{PULL}",
+        github_json(
+            {
+                "number": PULL,
+                "title": TITLE,
+                "state": "open",
+                "body": BODY,
+                "comments": 0,
+                "labels": [],
+                "pull_request": {"merged_at": None},
+            }
+        ),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{target_repo}/issues/{ISSUE}",
+        github_json({"number": ISSUE, "title": "An issue", "state": "open", "body": ""}),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{target_repo}/commits/{head_sha}/check-runs?per_page=100",
+        github_json(
+            {
+                "check_runs": [
+                    {
+                        "name": "PR title / Semantic PR title",
+                        "status": "completed",
+                        "conclusion": "success",
+                    }
+                ]
+            }
+        ),
+    )
+    openspec_fake.script(("validate", CHANGE, "--strict", "--json"), 0, VALID_REPORT)
+    monkeypatch.chdir(stage_repo.clone)
+
+    result = runner.invoke(
+        app, ["plan-check", str(PULL), "--repo", target_repo], catch_exceptions=False
+    )
+
+    assert (result.exit_code, result.output) == (0, "")
+    assert fetches == [
+        f"https://github.com/{target_repo}.git",
+        f"https://github.com/{target_repo}.git",
+    ]

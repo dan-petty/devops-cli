@@ -29,7 +29,9 @@ from devops_cli.roadmap.stage.stage_change import (
 )
 from devops_cli.roadmap.stores.store import encode_job_record, with_record
 from tests.support.builders import make_stage_proposal
-from tests.support.roadmap_stage import VALID_REPORT, StageRepo, heavy_group
+from tests.support.fakes.process import ProcessCall, ProcessFake
+from tests.support.implement_step import git_for_real
+from tests.support.roadmap_stage import VALID_REPORT, StageRepo, heavy_group, run_git
 
 ISSUE = 1
 PULL = 7
@@ -875,3 +877,144 @@ def test_plan_check_title_problem_accepts_unscoped_plan_when_repo_lacks_spec_sco
     assert any(
         ".github/labels.yml" in req.target for req in plan_check_requests("example/infra", PULL)
     )
+
+
+def test_a_reusable_workflow_semantic_title_check_is_accepted_and_checked(
+    stage_repo: StageRepo,
+) -> None:
+    """Reusable workflow jobs prefix the check run name with the caller job (#7522)."""
+    sha = _push(stage_repo, _change())
+
+    passed = _run(
+        stage_repo,
+        _facts(stage_repo, sha=sha),
+        checks=_checks(name="PR title / Semantic PR title", conclusion="success"),
+    )
+    assert passed.problems == ()
+
+    failed = _run(
+        stage_repo,
+        _facts(stage_repo, sha=sha),
+        checks=_checks(name="PR title / Semantic PR title", conclusion="failure"),
+    )
+    assert [p.rule for p in failed.problems] == ["semantic-pr-title"]
+
+    unrelated = _run(
+        stage_repo,
+        _facts(stage_repo, sha=sha),
+        checks=_checks(name="Other Semantic PR title", conclusion="success"),
+    )
+    assert [p.rule for p in unrelated.problems] == ["semantic-pr-title"]
+
+    answers = iter(
+        [
+            _checks(
+                name="PR title / Semantic PR title",
+                conclusion="in_progress",
+                bucket=CheckBucket.PENDING,
+            ),
+            _checks(name="PR title / Semantic PR title", conclusion="success"),
+        ]
+    )
+    waited = _run(
+        stage_repo,
+        _facts(stage_repo, sha=sha),
+        reader=lambda owner, name, rev: next(answers),
+        wait_seconds=1,
+        poll_seconds=0,
+    )
+    assert (waited.problems, waited.notes) == ((), ())
+
+
+class _CrossRepoReads(_Reads):
+    def get_file_at(self, repo: str, path: str, ref: str) -> str | None:
+        del repo, path, ref
+        return None
+
+
+def _make_other_repo(tmp_path: Path, files: Mapping[str, str]) -> tuple[Path, str, str]:
+    origin = tmp_path / "other" / "repo.git"
+    origin.parent.mkdir(parents=True)
+    run_git(tmp_path, "init", "--bare", "-q", "-b", "main", str(origin))
+    clone = tmp_path / "other-clone"
+    run_git(tmp_path, "clone", "-q", str(origin), str(clone))
+    run_git(clone, "config", "user.email", "ci@example.com")
+    run_git(clone, "config", "user.name", "CI")
+    run_git(clone, "config", "commit.gpgsign", "false")
+    for rel, content in (
+        ("CONTEXT.md", "# Context\n"),
+        ("openspec/config.yaml", "schema: spec-driven\n"),
+        ("openspec/specs/infra-sync/spec.md", "### Requirement: Sync\nThe job SHALL sync.\n"),
+        ("src/devops_cli/sample.py", "def keep(comments):\n    return comments[:-1]\n"),
+    ):
+        (clone / rel).parent.mkdir(parents=True, exist_ok=True)
+        (clone / rel).write_text(content, encoding="utf-8")
+    run_git(clone, "add", "-A")
+    run_git(clone, "commit", "-q", "-m", "base")
+    run_git(clone, "push", "-q", "origin", "main")
+
+    run_git(clone, "switch", "-q", "-c", "plan")
+    for rel, content in files.items():
+        (clone / rel).parent.mkdir(parents=True, exist_ok=True)
+        (clone / rel).write_text(content, encoding="utf-8")
+    run_git(clone, "add", "-A")
+    run_git(clone, "commit", "-q", "-m", "plan")
+    head_sha = run_git(clone, "rev-parse", "HEAD")
+    run_git(clone, "push", "-q", "origin", f"HEAD:refs/pull/{PULL}/head")
+
+    run_git(clone, "switch", "-q", "main")
+    (clone / "README.md").write_text("newer main\n", encoding="utf-8")
+    run_git(clone, "add", "-A")
+    run_git(clone, "commit", "-q", "-m", "advance main")
+    run_git(clone, "push", "-q", "origin", "main")
+    base_sha = run_git(clone, "rev-parse", "HEAD")
+    return origin, base_sha, head_sha
+
+
+def _intercept_remote_git(
+    process_fake: ProcessFake, expected_url: str, local_origin: Path, fetches: list[str]
+) -> None:
+    def _handle_git(call: ProcessCall) -> subprocess.CompletedProcess[str] | object:
+        argv = call.argv
+        if "fetch" in argv and len(argv) >= 2:
+            fetches.append(argv[-2])
+            if argv[-2] == expected_url:
+                rewritten = (*argv[:-2], str(local_origin), argv[-1])
+                return git_for_real(ProcessCall(argv=rewritten, cwd=call.cwd))
+        return git_for_real(call)
+
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer("git", lambda _: ProcessAnswer(side_effect=_handle_git))
+
+
+def test_plan_check_fetches_target_repo_url_when_origin_differs(
+    stage_repo: StageRepo, process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """When `--repo` names another repository than `source`'s `origin`, `plan_check` fetches both
+    head and base from that repository's URL and ignores `source`'s `origin/main` (#7522)."""
+    files = _change(known={"infra-sync"})
+    other_origin, base_sha, head_sha = _make_other_repo(tmp_path, files)
+    fetches: list[str] = []
+    _intercept_remote_git(process_fake, "https://github.com/other/repo.git", other_origin, fetches)
+    pull = PullRequest(
+        title=TITLE,
+        head=CommitRef(sha=head_sha, ref="plan", repository="other/repo"),
+        base=CommitRef(sha=base_sha, ref="main", repository="other/repo"),
+    )
+    reads = _CrossRepoReads(pull=pull, bodies={PULL: BODY, ISSUE: ""})
+
+    result = plan_check(
+        "other/repo",
+        PULL,
+        stage_repo.clone,
+        tool=cast("OpenSpecTool", _Tool()),
+        client=reads,
+        check_reader=lambda owner, name, rev: _checks(name="PR title / Semantic PR title"),
+    )
+
+    assert result.problems == ()
+    assert fetches == [
+        "https://github.com/other/repo.git",
+        "https://github.com/other/repo.git",
+    ]
