@@ -50,17 +50,17 @@ tests:
             value: 0.2
       - panel: 'Burn rate: 1 h and 6 h windows'
         ref_id: A
-        expr: '(sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[1h])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[1h])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[1h])) / 0.01'
+        expr: 'slo:service_template_burn_rate:1h'
         eval_time: 1m
         exp_samples:
-          - labels: '{}'
+          - labels: '{__name__="slo:service_template_burn_rate:1h"}'
             value: 0.2
       - panel: 'Burn rate: 1 h and 6 h windows'
         ref_id: B
-        expr: '(sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}[6h])) or sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[6h])) * 0) / sum(increase(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}[6h])) / 0.01'
+        expr: 'slo:service_template_burn_rate:6h'
         eval_time: 1m
         exp_samples:
-          - labels: '{}'
+          - labels: '{__name__="slo:service_template_burn_rate:6h"}'
             value: 0.2
       - panel: 'Errors: share of failed requests'
         ref_id: A

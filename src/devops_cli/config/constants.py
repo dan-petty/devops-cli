@@ -2560,6 +2560,22 @@ CONST_GRAFANA_EXPRESSION_DATASOURCE_TYPE: Final[str] = "__expr__"
 CONST_GRAFANA_PANEL_TYPE_TIMESERIES: Final[str] = "timeseries"
 CONST_GRAFANA_PANEL_TYPE_STAT: Final[str] = "stat"
 CONST_GRAFANA_PANEL_TYPE_ROW: Final[str] = "row"
+# High-cardinality labels that must be filtered with a positive matcher (`=` or `=~`) when
+# grouped by or interpolated into a graph panel's legend (#4743).
+CONST_GRAFANA_UNBOUNDED_LABELS: Final[frozenset[str]] = frozenset(
+    {
+        "pod",
+        "release",
+        "workflow",
+        "sub_command",
+        "run_id",
+        "item",
+        "branch",
+        "host_name",
+        "client_ip",
+        "user_agent",
+    }
+)
 
 # ── PromQL Structural Validation ─────────────────────────────────────────────
 # Bracket pairs used by the PromQL grammar. Closed and exhaustive: these are the only

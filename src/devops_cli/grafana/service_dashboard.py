@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import warnings
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -32,6 +33,8 @@ from decimal import Decimal
 from pathlib import Path
 from string import Template
 from typing import Any, Final
+
+import yaml
 
 from devops_cli.design import grafana_color, tokens
 from devops_cli.grafana.service_specs import (
@@ -55,6 +58,7 @@ with warnings.catch_warnings():
 
 # The file that `make dashboards` writes for each spec next to the spec file.
 DASHBOARD_SUFFIX: Final = ".json"
+RULES_SUFFIX: Final = "-rules.yaml"
 
 # The Grafana color names that change with the theme (docs/DESIGN.md, "Grafana"): `text` for a
 # single series, a third entity and the 1x pace; `semi-dark-orange` for warn; `red` for fail.
@@ -487,13 +491,57 @@ def _slo_tiles(spec: ServiceSpec, queries: _Queries, ids: _Ids) -> Iterator[Buil
     )
 
 
+def _burn_rule_metric(spec: ServiceSpec, window: str) -> str:
+    """The Prometheus recorded metric holding the burn rate of `spec` over `window`."""
+    safe_uid = re.sub(r"[^a-zA-Z0-9_]", "_", spec.uid)
+    return f"slo:{safe_uid}_burn_rate:{window}"
+
+
+def _budget_rule_metric(spec: ServiceSpec) -> str:
+    """The Prometheus recorded metric holding the rolling budget left of `spec`."""
+    safe_uid = re.sub(r"[^a-zA-Z0-9_]", "_", spec.uid)
+    return f"slo:{safe_uid}_budget_left:{spec.window}"
+
+
+def burn_rate_rules(spec: ServiceSpec) -> dict[str, Any]:
+    """The Prometheus recording rules backing the SLO timeseries charts of `spec`."""
+    queries = _Queries(spec)
+    safe_uid = re.sub(r"[^a-zA-Z0-9_]", "_", spec.uid)
+    rules = [
+        {
+            "record": _burn_rule_metric(spec, window),
+            "expr": queries.burn_rate(window),
+        }
+        for window, _hours, _share in _PAGE_WINDOWS
+    ]
+    rules.append({"record": _budget_rule_metric(spec), "expr": queries.budget_left()})
+    rules_doc: dict[str, Any] = {
+        "groups": [
+            {
+                "name": f"{safe_uid}_burn_rate",
+                "rules": rules,
+            }
+        ]
+    }
+    if spec.variables:
+        return rules_doc
+    filled: dict[str, Any] = _fill_in(rules_doc, spec)
+    return filled
+
+
+def burn_rate_rules_yaml(spec: ServiceSpec) -> str:
+    """The YAML rendering of `burn_rate_rules(spec)` with a trailing newline."""
+    return yaml.safe_dump(burn_rate_rules(spec), sort_keys=False)
+
+
 def _burn_chart(spec: ServiceSpec, queries: _Queries) -> _Chart:
     """The 1 h and 6 h burn rates against their page lines, and the 1x pace (C12 c)."""
+    del queries
     lines: list[_Line] = []
     pages: list[_Line] = []
     for index, (window, hours, share) in enumerate(_PAGE_WINDOWS):
         rate = _page_rate(spec, hours, share)
-        lines.append(_series(index, f"{hours} h burn rate", queries.burn_rate(window)))
+        lines.append(_series(index, f"{hours} h burn rate", _burn_rule_metric(spec, window)))
         pages.append(
             _reference(f"Page line of the {hours} h burn: {_times(rate)}", rate, GRAFANA_FAIL)
         )
@@ -513,6 +561,7 @@ def _burn_chart(spec: ServiceSpec, queries: _Queries) -> _Chart:
 
 def _budget_chart(spec: ServiceSpec, queries: _Queries) -> _Chart:
     """The budget left of the rolling window, with its warn line and its end (C12 b)."""
+    del queries
     days = spec.slo_window_days
     return _Chart(
         title=f"Error budget: left over the rolling {days} days",
@@ -524,7 +573,7 @@ def _budget_chart(spec: ServiceSpec, queries: _Queries) -> _Chart:
         unit="percentunit",
         axis="Budget left (%)",
         lines=(
-            _single("Budget left", queries.budget_left()),
+            _single("Budget left", _budget_rule_metric(spec)),
             _reference(f"Warn: {_percent(_BUDGET_WARN)} left", _BUDGET_WARN, GRAFANA_WARN),
             _reference("Budget spent", Decimal(0), GRAFANA_FAIL),
         ),
@@ -800,12 +849,14 @@ def dashboard_text(spec: ServiceSpec) -> str:
 
 
 def write_dashboards(spec_file: Path) -> list[Path]:
-    """Write `<uid>.json` next to `spec_file` for each of its specs, and return the paths."""
+    """Write `<uid>.json` and `<uid>-rules.yaml` next to `spec_file` for each of its specs."""
     written = []
     for spec in load_specs(spec_file):
         path = spec_file.with_name(f"{spec.uid}{DASHBOARD_SUFFIX}")
         path.write_text(dashboard_text(spec), encoding="utf-8")
-        written.append(path)
+        rules_path = spec_file.with_name(f"{spec.uid}{RULES_SUFFIX}")
+        rules_path.write_text(burn_rate_rules_yaml(spec), encoding="utf-8")
+        written.extend([path, rules_path])
     return written
 
 

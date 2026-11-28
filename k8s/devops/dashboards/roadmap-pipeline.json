@@ -41,7 +41,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[1d]))",
+          "expr": "sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))",
           "legendFormat": "{{repo}}",
           "refId": "A"
         }

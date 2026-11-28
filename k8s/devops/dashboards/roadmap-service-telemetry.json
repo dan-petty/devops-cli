@@ -1755,7 +1755,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[1d]))",
+          "expr": "sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))",
           "legendFormat": "{{repo}}",
           "refId": "A"
         }
@@ -1801,7 +1801,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(devops_cli_ai_tokens_total{row=\"stage\",server!=\"cache\",type!=\"reasoning\"}[$__range])) / sum(increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__range]))",
+          "expr": "sum(increase(devops_cli_ai_tokens_total{row=\"stage\",server!=\"cache\",type!=\"reasoning\"}[$__interval])) / sum(increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))",
           "legendFormat": "tokens / plan PR",
           "refId": "A"
         }
@@ -1847,7 +1847,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__range])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__range]))",
+          "expr": "sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__interval]))",
           "legendFormat": "{{repo}}",
           "refId": "A"
         }

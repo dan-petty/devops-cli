@@ -309,8 +309,8 @@ tests:
     promql_expr_test:
       - panel: 'Outdated dependencies by repository and manager'
         ref_id: A
-        variables: {__range: 1d, job: renovate-freshness}
-        expr: 'max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~"$job"}[$__range]))'
+        variables: {__interval: 15m, job: renovate-freshness}
+        expr: 'max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~"$job"}[$__rate_interval]))'
         eval_time: 15m
         exp_samples:
           - labels: '{manager="pep621", repository="dan-petty/devops-cli"}'
@@ -334,8 +334,8 @@ tests:
     promql_expr_test:
       - panel: 'GitHub rate limit: used and limit by resource'
         ref_id: A
-        variables: {__range: 1h, job: '.*'}
-        expr: 'max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__range]))'
+        variables: {__interval: 15m, job: '.*'}
+        expr: 'max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__rate_interval]))'
         eval_time: 45m
         exp_samples:
           - labels: '{resource="core"}'
@@ -344,8 +344,8 @@ tests:
             value: 66
       - panel: 'GitHub rate limit: used and limit by resource'
         ref_id: B
-        variables: {__range: 1h, job: '.*'}
-        expr: 'max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__range]))'
+        variables: {__interval: 15m, job: '.*'}
+        expr: 'max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__rate_interval]))'
         eval_time: 45m
         exp_samples:
           - labels: '{resource="core"}'

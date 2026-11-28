@@ -11,18 +11,28 @@ query that would be rejected at the command line is rejected here too.
 from __future__ import annotations
 
 import itertools
+import re
 import string
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from devops_cli.config.constants import (
     CONST_GRAFANA_DASHBOARD_GRID_WIDTH,
     CONST_GRAFANA_DEFAULT_DATASOURCE_TYPE,
     CONST_GRAFANA_EXPRESSION_DATASOURCE_TYPE,
+    CONST_GRAFANA_UNBOUNDED_LABELS,
 )
-from devops_cli.grafana.schema import Dashboard, Panel
+from devops_cli.grafana.schema import Dashboard, Datasource, Panel, Target
 from devops_cli.models.grafana import DashboardLintIssue, DashboardLintReport
+
+_GRAPH_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "graph", "barchart"})
+_DURATION_UNITS: Final[frozenset[str]] = frozenset({"s", "ms"})
+_RATE_WINDOW_FUNCTIONS: Final[frozenset[str]] = frozenset({"rate", "irate", "increase", "delta"})
+_VALID_RATE_WINDOWS: Final[frozenset[str]] = frozenset(
+    {"$__rate_interval", "$__interval", "${__rate_interval}", "${__interval}"}
+)
+_LEGEND_LABEL_RE: Final = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
 
 
 def _issue(severity: str, message: str, panel: str = "") -> DashboardLintIssue:
@@ -54,8 +64,18 @@ def _check_panel_ids(panels: list[Panel]) -> list[DashboardLintIssue]:
     ]
 
 
+def _flatten_panels(panels: list[Panel]) -> list[Panel]:
+    """Return top-level panels together with any panels nested inside collapsed rows."""
+    flattened: list[Panel] = []
+    for panel in panels:
+        flattened.append(panel)
+        if panel.panels:
+            flattened.extend(_flatten_panels(panel.panels))
+    return flattened
+
+
 def _check_layout(panels: list[Panel]) -> list[DashboardLintIssue]:
-    """Verify panels fit the grid and do not overlap one another."""
+    """Verify panels fit the grid and do not overlap one another within the same scope."""
     issues: list[DashboardLintIssue] = []
 
     for panel in panels:
@@ -82,6 +102,9 @@ def _check_layout(panels: list[Panel]) -> list[DashboardLintIssue]:
                         panel.title,
                     )
                 )
+    for panel in panels:
+        if panel.panels:
+            issues.extend(_check_layout(panel.panels))
     return issues
 
 
@@ -111,10 +134,135 @@ def grafana_ref_ids(stated: list[str]) -> list[str]:
     return ref_ids
 
 
-def _check_targets(panels: list[Panel]) -> list[DashboardLintIssue]:
-    """Verify every visualisation panel has usable, well-formed queries."""
+def _effective_datasource(query: Target, panel: Panel) -> Datasource:
+    """Resolve the datasource of a target, inheriting from the enclosing panel when omitted."""
+    if "datasource" in query.model_fields_set:
+        return query.datasource
+    return panel.datasource if panel.datasource is not None else query.datasource
+
+
+def _has_ref_unit_override(panel: Panel, ref_id: str) -> bool:
+    """Whether `panel` sets a `unit` property via a `byFrameRefID` override matching `ref_id`."""
+    if panel.field_config is None:
+        return False
+    for override in panel.field_config.overrides:
+        if override.get("matcher") != {"id": "byFrameRefID", "options": ref_id}:
+            continue
+        if any(
+            isinstance(prop, dict) and prop.get("id") == "unit"
+            for prop in override.get("properties", [])
+        ):
+            return True
+    return False
+
+
+def _target_rule_issues(
+    dashboard_uid: str, panel: Panel, query: Target, ref_id: str
+) -> list[DashboardLintIssue]:
+    """Check dashboard query hygiene rules against one Prometheus target (#4743)."""
+    from devops_cli.prometheus.promql import (
+        falls_back_to_constant,
+        function_matrix_windows,
+        grouping_labels,
+        has_identifier,
+        has_variable,
+        positive_matched_labels,
+        selectors,
+    )
+
+    issues: list[DashboardLintIssue] = []
+    prefix = f"Dashboard {dashboard_uid!r} panel {panel.title!r} target {ref_id!r}"
+
+    if panel.type in _GRAPH_PANEL_TYPES:
+        if has_variable(query.expr, "__range") and not query.instant:
+            issues.append(
+                _issue(
+                    "error",
+                    f"{prefix}: uses $__range on a {panel.type} panel without instant=true",
+                    panel.title,
+                )
+            )
+        for fn_name, window in function_matrix_windows(query.expr, _RATE_WINDOW_FUNCTIONS):
+            if window not in _VALID_RATE_WINDOWS:
+                issues.append(
+                    _issue(
+                        "error",
+                        f"{prefix}: {fn_name}(...[{window}]) uses fixed window [{window}]; "
+                        "use [$__rate_interval] or [$__interval]",
+                        panel.title,
+                    )
+                )
+        if falls_back_to_constant(query.expr):
+            issues.append(
+                _issue(
+                    "error",
+                    f"{prefix}: falls back to a constant (`or vector(0)` / constant); "
+                    "keep missing series empty or zero from the denominator",
+                    panel.title,
+                )
+            )
+        legend_labels = frozenset(_LEGEND_LABEL_RE.findall(query.legend_format))
+        exposed_unbounded = (grouping_labels(query.expr) | legend_labels) & (
+            CONST_GRAFANA_UNBOUNDED_LABELS
+        )
+        missing_filters = sorted(exposed_unbounded - positive_matched_labels(query.expr))
+        if missing_filters:
+            labels_str = ", ".join(missing_filters)
+            issues.append(
+                _issue(
+                    "error",
+                    f"{prefix}: exposes unbounded label(s) ({labels_str}) in grouping or "
+                    "legend without a positive selector filter (`=` or `=~`)",
+                    panel.title,
+                )
+            )
+
+    panel_unit = (panel.field_config.defaults.unit if panel.field_config else "") or ""
+    reads_histogram_count = has_identifier(query.expr, "histogram_count") or any(
+        sel.metric is not None and sel.metric.endswith("_count") for sel in selectors(query.expr)
+    )
+    if (
+        panel_unit in _DURATION_UNITS
+        and reads_histogram_count
+        and not _has_ref_unit_override(panel, ref_id)
+    ):
+        issues.append(
+            _issue(
+                "error",
+                f"{prefix}: queries histogram_count or _count on a {panel_unit!r} panel "
+                f"without a byFrameRefID override for {ref_id!r} setting unit",
+                panel.title,
+            )
+        )
+    return issues
+
+
+def _check_one_target(
+    dashboard_uid: str, panel: Panel, query: Target, ref_id: str
+) -> list[DashboardLintIssue]:
+    """Validate a single query target of `panel` against datasource and PromQL rules."""
     from devops_cli.prometheus.promql import validate_promql
 
+    datasource = _effective_datasource(query, panel)
+    if "pyroscope" in datasource.type:
+        if not (query.label_selector or "").strip() or not (query.profile_type_id or "").strip():
+            return [_issue("error", "Panel target has an empty Pyroscope query", panel.title)]
+        return []
+
+    expression = datasource.type == CONST_GRAFANA_EXPRESSION_DATASOURCE_TYPE
+    text = (query.expression or "") if expression else query.expr
+    if not text.strip():
+        return [_issue("error", "Panel target has an empty query", panel.title)]
+    if datasource.type != CONST_GRAFANA_DEFAULT_DATASOURCE_TYPE:
+        return []
+    validation = validate_promql(query.expr)
+    if not validation:
+        return [_issue("error", f"Invalid PromQL: {validation.summary}", panel.title)]
+    return _target_rule_issues(dashboard_uid, panel, query, ref_id)
+
+
+def _check_targets(dashboard_uid: str, panels: list[Panel]) -> list[DashboardLintIssue]:
+    """Verify every visualisation panel has usable, well-formed queries."""
     issues: list[DashboardLintIssue] = []
     for panel in panels:
         if panel.is_row:
@@ -135,17 +283,7 @@ def _check_targets(panels: list[Panel]) -> list[DashboardLintIssue]:
                     )
                 )
             seen_refs.add(ref_id)
-
-            expression = query.datasource.type == CONST_GRAFANA_EXPRESSION_DATASOURCE_TYPE
-            text = (query.expression or "") if expression else query.expr
-            if not text.strip():
-                issues.append(_issue("error", "Panel target has an empty query", panel.title))
-                continue
-            if query.datasource.type != CONST_GRAFANA_DEFAULT_DATASOURCE_TYPE:
-                continue
-            validation = validate_promql(query.expr)
-            if not validation:
-                issues.append(_issue("error", f"Invalid PromQL: {validation.summary}", panel.title))
+            issues.extend(_check_one_target(dashboard_uid, panel, query, ref_id))
     return issues
 
 
@@ -160,17 +298,18 @@ def _check_datasources(panels: list[Panel]) -> list[DashboardLintIssue]:
 
 def lint_dashboard(dashboard: Dashboard) -> DashboardLintReport:
     """Run every static check against a dashboard."""
+    all_panels = _flatten_panels(dashboard.panels)
     issues: list[DashboardLintIssue] = []
     issues.extend(_check_identity(dashboard))
-    issues.extend(_check_panel_ids(dashboard.panels))
+    issues.extend(_check_panel_ids(all_panels))
     issues.extend(_check_layout(dashboard.panels))
-    issues.extend(_check_targets(dashboard.panels))
-    issues.extend(_check_datasources(dashboard.panels))
+    issues.extend(_check_targets(dashboard.uid, all_panels))
+    issues.extend(_check_datasources(all_panels))
 
     return DashboardLintReport(
         dashboard_uid=dashboard.uid,
         dashboard_title=dashboard.title,
-        panel_count=len(dashboard.panels),
+        panel_count=len(all_panels),
         issues=issues,
     )
 

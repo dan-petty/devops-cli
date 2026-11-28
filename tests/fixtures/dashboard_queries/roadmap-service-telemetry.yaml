@@ -233,24 +233,24 @@ tests:
     promql_expr_test:
       - panel: "Outcomes: plan PRs per day by repository"
         ref_id: A
-        variables: { job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[1d]))'
+        variables: { __interval: 1d, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))'
         eval_time: 24h
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli"}'
             value: 96
       - panel: "Outcomes: tokens per plan PR"
         ref_id: A
-        variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum(increase(devops_cli_ai_tokens_total{row="stage",server!="cache",type!="reasoning"}[$__range])) / sum(increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__range]))'
+        variables: { __interval: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum(increase(devops_cli_ai_tokens_total{row="stage",server!="cache",type!="reasoning"}[$__interval])) / sum(increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))'
         eval_time: 2h
         exp_samples:
           - labels: "{}"
             value: 2000000
       - panel: "Outcomes: tokens per ready implement PR"
         ref_id: A
-        variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__range]))'
+        variables: { __interval: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval]))'
         eval_time: 2h
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli"}'

@@ -239,7 +239,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_avg(sum by (release) (last_over_time(devops_cli_project_release_interval_days{job=\"$job\",repo=\"$repo\"}[1h])))",
+          "expr": "histogram_avg(sum by (release) (last_over_time(devops_cli_project_release_interval_days{job=\"$job\",repo=\"$repo\",release=~\"$release\"}[1h])))",
           "legendFormat": "{{release}}",
           "refId": "A",
           "instant": true
@@ -295,7 +295,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job=\"$job\",repo=\"$repo\"}[1h])))",
+          "expr": "topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job=\"$job\",repo=\"$repo\",release=~\"$release\"}[1h])))",
           "format": "table",
           "instant": true,
           "legendFormat": "commits",
@@ -306,7 +306,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk(10, sum by (release) (last_over_time(devops_cli_project_prs{job=\"$job\",repo=\"$repo\"}[1h])))",
+          "expr": "topk(10, sum by (release) (last_over_time(devops_cli_project_prs{job=\"$job\",repo=\"$repo\",release=~\"$release\"}[1h])))",
           "format": "table",
           "instant": true,
           "legendFormat": "pull requests",
@@ -430,7 +430,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (workflow, conclusion) (last_over_time(devops_cli_project_ci_runs{job=\"$job\",repo=\"$repo\"}[1h]))",
+          "expr": "sum by (workflow, conclusion) (last_over_time(devops_cli_project_ci_runs{job=\"$job\",repo=\"$repo\",workflow=~\"$workflow\"}[1h]))",
           "legendFormat": "{{workflow}} ({{conclusion}})",
           "refId": "A",
           "instant": true
@@ -498,7 +498,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (release, state) (last_over_time(devops_cli_project_items{job=\"$job\",repo=\"$repo\"}[1h])) and on (release) topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job=\"$job\",repo=\"$repo\"}[1h])))",
+          "expr": "sum by (release, state) (last_over_time(devops_cli_project_items{job=\"$job\",repo=\"$repo\",release=~\"$release\"}[1h])) and on (release) topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job=\"$job\",repo=\"$repo\",release=~\"$release\"}[1h])))",
           "legendFormat": "{{release}} ({{state}})",
           "refId": "A",
           "instant": true
@@ -1277,6 +1277,72 @@
         "query": {
           "qryType": 1,
           "query": "label_values(devops_cli_project_items{job=\"$job\"}, repo)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "definition": "label_values(devops_cli_project_commits{job=\"$job\",repo=\"$repo\"}, release)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Release",
+        "multi": true,
+        "name": "release",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values(devops_cli_project_commits{job=\"$job\",repo=\"$repo\"}, release)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "definition": "label_values(devops_cli_project_ci_runs{job=\"$job\",repo=\"$repo\"}, workflow)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Workflow",
+        "multi": true,
+        "name": "workflow",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values(devops_cli_project_ci_runs{job=\"$job\",repo=\"$repo\"}, workflow)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 1,
