@@ -293,9 +293,9 @@ devops k8s push-secrets [OPTIONS]
 | `--stack`, `-s` | `string` | `all` | Push the Secrets of one stack: base, infra, llm, logging, devops, gitea, chat, or all (default). |
 | `--only` | `string` | - | Push only this Secret, as NAMESPACE/NAME. Repeatable; replaces --stack. |
 | `--rotate` | `boolean` | - | Replace live values that differ from the keyring's. |
-| `--restart` / `--no-restart` | `boolean` | `True` | Restart the workloads of each existing Secret whose data changed; --no-restart prints the commands instead. |
+| `--restart` / `--no-restart` | `boolean` | `True` | Restart the workloads of each created or changed Secret; --no-restart prints the commands instead. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
-| `--plan` | `boolean` | - | Read the keyring and the live Secrets (read-only); print each key's state and the workloads a change would restart, and write nothing. |
+| `--plan` | `boolean` | - | Read the keyring and the live Secrets (read-only); print each key's state and the workloads a create or change would restart, and write nothing. |
 | `--dry-run` | `boolean` | - | Make no request, reads included: print the requests a push would make, in order, with placeholders for every value. Wins over --plan. |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 
