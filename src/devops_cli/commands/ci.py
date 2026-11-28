@@ -1595,25 +1595,31 @@ def _try_fast_cached_ci(
 
 
 def _warn_when_over_budget(results: list[CheckResult]) -> None:
-    """Warn when the test step ran past its budget, naming the tests that took longest."""
+    """Emit a workflow warning naming any check past the budget, plus pytest's slowest tests."""
     if is_dry_run() or any(res.dry_run for res in results):
         return
-    test_result = next((res for res in results if res.name == "test"), None)
-    if test_result is None or test_result.duration_seconds <= CONST_CI_TEST_BUDGET_SECONDS:
+    over_budget = [res for res in results if res.duration_seconds > CONST_CI_TEST_BUDGET_SECONDS]
+    if not over_budget:
         return
     from devops_cli.ci.diagnostics import slowest_tests
-    from devops_cli.output import format_duration
+    from devops_cli.output import format_duration, write_stdout
 
-    print_warning(
-        MESSAGES.ci.test_budget_exceeded.format(
-            duration=format_duration(test_result.duration_seconds),
-            budget=format_duration(CONST_CI_TEST_BUDGET_SECONDS),
-        ),
-        safe=True,
+    checks = ", ".join(
+        f"{res.name} ({format_duration(res.duration_seconds)})" for res in over_budget
     )
-    if test_result.stdout:
-        for entry in slowest_tests(test_result.stdout):
-            print_muted(f"  {entry}")
+    finding = MESSAGES.ci.test_budget_exceeded.format(
+        checks=checks,
+        budget=format_duration(CONST_CI_TEST_BUDGET_SECONDS),
+        budget_seconds=int(CONST_CI_TEST_BUDGET_SECONDS),
+    )
+    write_stdout(f"::warning::{finding}\n")
+    test_result = next((res for res in over_budget if res.name == "test"), None)
+    if test_result is not None and test_result.stdout:
+        entries = slowest_tests(test_result.stdout)
+        if entries:
+            print_muted(f"  {MESSAGES.ci.test_budget_slowest_tests}")
+            for entry in entries:
+                print_muted(f"  {entry}")
 
 
 def _handle_ci_results(

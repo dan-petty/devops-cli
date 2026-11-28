@@ -938,51 +938,89 @@ def test_the_gate_warns_from_a_workspace_on_a_slow_host_share(
     ]
 
 
-def _budget_output(duration: float, process_fake: ProcessFake, clock: ClockFake) -> str:
-    """Run the gate with a test step of `duration` seconds; what it printed, on one line."""
+def _budget_output(
+    process_fake: ProcessFake,
+    *,
+    test_delay: float | None = None,
+    lint_delay: float = 10.0,
+    typecheck_delay: float | None = None,
+) -> list[str]:
+    """Run the gate with configured step durations and return its output lines."""
     report = (
-        "=== slowest 10 durations ===\n"
+        "=== slowest 50 durations ===\n"
         "120.22s call     tests/test_secops.py::test_trivy_dry_run\n"
         "\n"
         "=== 6250 passed ===\n"
     )
+    selected = ["lint"]
     process_fake.answer(
-        lambda call: "ruff" in call.argv and "check" in call.argv, ProcessAnswer(delay=900.0)
+        lambda call: "ruff" in call.argv and "check" in call.argv, ProcessAnswer(delay=lint_delay)
     )
-    process_fake.answer(
-        lambda call: "pytest" in call.argv, ProcessAnswer(stdout=report, delay=duration)
-    )
-    result = runner.invoke(app, ["--only", "lint,test", "--check", "--no-cache"])
+    if typecheck_delay is not None:
+        selected.append("typecheck")
+        process_fake.answer(lambda call: "mypy" in call.argv, ProcessAnswer(delay=typecheck_delay))
+    if test_delay is not None:
+        selected.append("test")
+        process_fake.answer(
+            lambda call: "pytest" in call.argv, ProcessAnswer(stdout=report, delay=test_delay)
+        )
+    result = runner.invoke(app, ["--only", ",".join(selected), "--check", "--no-cache"])
     assert result.exit_code == 0
-    return " ".join(result.output.split())
+    return result.output.splitlines()
 
 
 @pytest.mark.usefixtures("ci_root")
 def test_a_test_step_over_budget_names_the_slowest_tests(
     process_fake: ProcessFake, clock: ClockFake
 ) -> None:
-    """Verify a test step over the budget warns and lists pytest's slowest tests."""
-    said = _budget_output(CONST_CI_TEST_BUDGET_SECONDS + 1, process_fake, clock)
+    """Verify an over-budget test check emits one ::warning:: line and lists slowest tests."""
+    lines = _budget_output(process_fake, test_delay=393.0)
+    warnings = [line for line in lines if line.startswith("::warning::")]
+    said = " ".join(" ".join(lines).split())
 
-    warning = MESSAGES.ci.test_budget_exceeded.format(
-        duration=format_duration(CONST_CI_TEST_BUDGET_SECONDS + 1),
-        budget=format_duration(CONST_CI_TEST_BUDGET_SECONDS),
-    )
     assert (
-        " ".join(warning.split()) in said,
+        len(warnings),
+        "test" in (warnings[0] if warnings else ""),
+        format_duration(393.0) in (warnings[0] if warnings else ""),
+        "300 s" in (warnings[0] if warnings else ""),
         "120.22s call tests/test_secops.py::test_trivy_dry_run" in said,
-    ) == (True, True)
+    ) == (1, True, True, True, True)
+
+
+@pytest.mark.usefixtures("ci_root")
+def test_any_slow_check_over_budget_emits_workflow_warning(
+    process_fake: ProcessFake, clock: ClockFake
+) -> None:
+    """Verify any slow check emits one ::warning:: naming slow checks and not fast ones."""
+    lines = _budget_output(process_fake, typecheck_delay=320.0, lint_delay=10.0)
+    warnings = [line for line in lines if line.startswith("::warning::")]
+    finding = warnings[0] if warnings else ""
+
+    assert (
+        len(warnings),
+        "typecheck" in finding,
+        format_duration(320.0) in finding,
+        "300 s" in finding,
+        "lint" in finding,
+    ) == (1, True, True, True, False)
 
 
 @pytest.mark.usefixtures("ci_root")
 def test_a_test_step_within_budget_is_quiet(process_fake: ProcessFake, clock: ClockFake) -> None:
-    """Verify a test step inside the budget prints nothing, whatever other checks took."""
-    said = _budget_output(CONST_CI_TEST_BUDGET_SECONDS, process_fake, clock)
+    """Verify the gate prints no budget warning when every check takes 300 s or less."""
+    lines = _budget_output(
+        process_fake,
+        test_delay=CONST_CI_TEST_BUDGET_SECONDS,
+        typecheck_delay=CONST_CI_TEST_BUDGET_SECONDS,
+        lint_delay=CONST_CI_TEST_BUDGET_SECONDS,
+    )
+    said = " ".join(lines)
 
     assert (
+        any(line.startswith("::warning::") for line in lines),
         "Slowest tests:" in said,
         "120.22s call" in said,
-    ) == (False, False)
+    ) == (False, False, False)
 
 
 def _stale_warning(worktree: Path) -> str:

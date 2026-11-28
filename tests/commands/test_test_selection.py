@@ -15,7 +15,6 @@ from devops_cli.commands.ci import app as ci_app
 from devops_cli.commands.ci import get_check_spec
 from devops_cli.config import defaults
 from devops_cli.config.constants import (
-    CONST_CI_SLOWEST_TESTS_SHOWN,
     CONST_CONFTEST_FILENAME,
     CONST_EXIT_CANCELLED,
     CONST_FULL_RUN_TRIGGER_NAMES,
@@ -1533,7 +1532,7 @@ def test_the_full_gate_collects_every_test_module(pytestconfig: pytest.Config) -
         _collection_filters(),
     ) == (
         [
-            f"--durations={CONST_CI_SLOWEST_TESTS_SHOWN}",
+            "--durations=50",
             "--cov=src",
             "--cov-report=term-missing",
         ],
