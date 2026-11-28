@@ -79,7 +79,8 @@ jobs:
 
       # The tools of the devtools image for the gate and the scan: tofu (#5862) and osv-scanner;
       # kube-linter, which runs the `kube-linter` row on the build of the product base k8s/devops
-      # (#6068); Trivy, which runs `trivy-config`, the IaC scan of the Security Scan
+      # (#6068); kubeconform, which validates rendered `k8s/devops` manifests in the `k8s` row
+      # (#5084); Trivy, which runs `trivy-config`, the IaC scan of the Security Scan
       # step, in the place of Checkov (#2214); and argo, whose offline lint the `k8s` row runs on
       # the Argo objects of the product base (#5289). The job stays on the runner host, because
       # the `bwrap` row needs the sandbox of the host, which a container job cannot make (#6416).
@@ -88,7 +89,7 @@ jobs:
         id: devtools
         uses: ./.github/actions/devtools-commands
         with:
-          commands: tofu osv-scanner trivy kube-linter argo
+          commands: tofu osv-scanner trivy kube-linter kubeconform argo
 
       - name: Put the tools of the devtools image on PATH
         env:
@@ -106,11 +107,11 @@ jobs:
         run: uv run devops ci --check --no-cache --skip test,outdated,actionlint
 
       # The scan skips Trivy's filesystem scan, `trivy`, which took 194 s over this tree. The audit
-      # row of the quality gate checks the dependencies. It skips kube-linter: the `kube-linter` row
-      # of the gate lints the build of the product base k8s/devops (#6068).
+      # row of the quality gate checks the dependencies. It skips kube-linter and kubeconform: the
+      # `kube-linter` (#6068) and `k8s` (#5084) rows check the build of the product base `k8s/devops`.
       - name: Security Scan
         if: always()
-        run: uv run devops scan report --sarif .data/scan.sarif --skip bandit,trivy,kubelinter
+        run: uv run devops scan report --sarif .data/scan.sarif --skip bandit,trivy,kubelinter,kubeconform
 
       - name: Upload Security Scan SARIF
         if: always()

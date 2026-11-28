@@ -158,6 +158,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _devtools("trivy", "gate:static"),
     _devtools("kubectl", "test:live", check=("kubectl", "version", "--client")),
     _devtools("kube-linter", "gate:static", check=("kube-linter", "version")),
+    _devtools("kubeconform", "gate:static", check=("kubeconform", "-v")),
     _devtools("osv-scanner", "ci:audit", "gate:static"),
     _devtools("npm", "job"),
     _devtools("zsh", "test:live"),
@@ -247,7 +248,6 @@ NOT_IN_RUNNER: dict[str, str] = {
         "engine: its pod has no capability and a read-only root."
     ),
     "popeye": _SCANNER,
-    "kubeconform": _SCANNER,
     "tflint": _SCANNER,
     "ansible-core": (
         "No gate row, hook or job starts Ansible. Only `devops infra` starts it, on a workstation."
