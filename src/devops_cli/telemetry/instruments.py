@@ -1024,6 +1024,30 @@ STORE_PENDING_UPLOADS = Instrument(
     "1",
     "Number of uploads queued locally in store/pending.jsonl awaiting sync",
 )
+DEPENDENCIES_OUTDATED = Instrument(
+    "devops_cli_dependencies_outdated",
+    InstrumentKind.GAUGE,
+    "1",
+    "Outdated dependencies reported by Renovate, by repository and manager; at most 140 series across 7 repositories and 20 managers.",
+)
+DEPENDENCIES_TRACKED = Instrument(
+    "devops_cli_dependencies_tracked",
+    InstrumentKind.GAUGE,
+    "1",
+    "Tracked dependencies reported by Renovate, by repository and manager; at most 140 series across 7 repositories and 20 managers.",
+)
+DEPENDENCIES_LIBYEARS = Instrument(
+    "devops_cli_dependencies_libyears",
+    InstrumentKind.GAUGE,
+    "1",
+    "Total dependency lag in libyears reported by Renovate, by repository and manager; at most 140 series across 7 repositories and 20 managers.",
+)
+DEPENDENCY_UPDATE_OLDEST_PENDING_SECONDS = Instrument(
+    "devops_cli_dependency_update_oldest_pending_seconds",
+    InstrumentKind.GAUGE,
+    "s",
+    "Age in seconds of the oldest pending dependency update per repository from Renovate, or 0 when none are pending; at most 7 series across 7 repositories.",
+)
 
 INSTRUMENTS: tuple[Instrument, ...] = (
     COMMAND_TOTAL,
@@ -1146,6 +1170,10 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     INFRA_DRIFT_HOSTS,
     INFRA_RUNS_TOTAL,
     STORE_PENDING_UPLOADS,
+    DEPENDENCIES_OUTDATED,
+    DEPENDENCIES_TRACKED,
+    DEPENDENCIES_LIBYEARS,
+    DEPENDENCY_UPDATE_OLDEST_PENDING_SECONDS,
 )
 
 
@@ -1230,6 +1258,10 @@ __all__ = [
     "DECISION_POINT_DURATION",
     "DECISION_POINT_FAILED_TOTAL",
     "DECISION_POINT_TOTAL",
+    "DEPENDENCIES_LIBYEARS",
+    "DEPENDENCIES_OUTDATED",
+    "DEPENDENCIES_TRACKED",
+    "DEPENDENCY_UPDATE_OLDEST_PENDING_SECONDS",
     "EMBEDDING_CACHE_LOOKUPS_TOTAL",
     "EMBEDDING_CACHE_SIZE",
     "FINDINGS_TOTAL",

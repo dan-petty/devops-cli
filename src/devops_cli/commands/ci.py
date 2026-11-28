@@ -2598,6 +2598,45 @@ def outdated(
 
 @app.command()
 @dry_run_class("request-plan")
+def freshness(
+    report: Annotated[
+        Path | None,
+        typer.Option("--report", help=HELP.ci.freshness_report),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Parse a Renovate JSON file report and export dependency freshness gauges."""
+    if dry_run or is_dry_run():
+        render_dry_run_result(
+            command="devops ci freshness",
+            action="export_renovate_freshness",
+            details={"report": str(report) if report is not None else None},
+        )
+        return
+
+    if report is None:
+        print_error("--report is required.", prefix=False)
+        raise typer.Exit(1)
+
+    from devops_cli.ci.renovate import RenovateReportError, emit_renovate_freshness
+
+    try:
+        result = emit_renovate_freshness(report)
+    except RenovateReportError as exc:
+        print_error(str(exc), prefix=False)
+        raise typer.Exit(1) from exc
+
+    print_success(
+        f"Exported freshness metrics for {len(result.oldest_pending_seconds)} repositories "
+        f"({len(result.managers)} manager series)."
+    )
+
+
+@app.command()
+@dry_run_class("request-plan")
 def devcontainer(
     dry_run: Annotated[
         bool,

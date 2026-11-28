@@ -1130,6 +1130,8 @@ class CICommandHelp:
     uv_check: str = "Run uv check for fast static type checking and project validation."
     lockfile: str = "Verify lockfile consistency and freshness via uv lock --check."
     outdated: str = "Display outdated dependencies and packages via uv tree --outdated."
+    freshness: str = "Parse a Renovate JSON file report and export dependency freshness gauges."
+    freshness_report: str = "Path to the Renovate JSON report (--report-type=file)."
     deps: str = "Validate dependency hygiene and imports via deptry."
     cache: str = (
         "Reuse a cached verdict when the codebase is unchanged. Results are recorded either way."

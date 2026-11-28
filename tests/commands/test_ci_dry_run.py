@@ -157,6 +157,7 @@ def test_other_ci_subcommands_dry_run(recorder: list[list[str]]) -> None:
         ["uv-check", "--dry-run"],
         ["lockfile", "--dry-run"],
         ["outdated", "--dry-run"],
+        ["freshness", "--dry-run"],
         ["test-settings", "--dry-run"],
     ]
     for subcmd in subcmds:

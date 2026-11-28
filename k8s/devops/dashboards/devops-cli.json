@@ -1352,6 +1352,64 @@
         "x": 12,
         "y": 58
       }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Count of outdated dependencies reported by Renovate, grouped by repository and package manager. Metric: devops_cli_dependencies_outdated.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisLabel": "Outdated dependencies",
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "showPoints": "auto"
+          },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 66
+      },
+      "id": 26,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~\"$job\"}[$__range]))",
+          "legendFormat": "{{repository}} ({{manager}})",
+          "refId": "A"
+        }
+      ],
+      "title": "Outdated dependencies by repository and manager",
+      "type": "timeseries"
     }
   ],
   "refresh": "1m",

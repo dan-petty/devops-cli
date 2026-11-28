@@ -257,6 +257,23 @@ devops ci outdated [OPTIONS]
 
 ---
 
+## `devops ci freshness`
+
+**Parse a Renovate JSON file report and export dependency freshness gauges.**
+
+```bash
+devops ci freshness [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--report` | `path` | - | Path to the Renovate JSON report (--report-type=file). |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops ci devcontainer`
 
 **Validate devcontainer manifest configuration syntax.**

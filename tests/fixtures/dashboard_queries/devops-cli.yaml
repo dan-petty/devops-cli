@@ -296,3 +296,24 @@ tests:
         exp_samples:
           - labels: '{job="roadmap-stage"}'
             value: 2880
+
+  # Renovate dependency freshness exports per repository and manager (#4911).
+  - name: Renovate exports outdated dependency gauges per repository and manager
+    shape: snapshot_gauge
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_dependencies_outdated{job="renovate-freshness", repository="dan-petty/devops-cli", manager="pep621"}'
+        values: '4 3'
+      - series: 'devops_cli_dependencies_outdated{job="renovate-freshness", repository="dan-petty/devops-cli", manager="pip-compile"}'
+        values: '1 1'
+    promql_expr_test:
+      - panel: 'Outdated dependencies by repository and manager'
+        ref_id: A
+        variables: {__range: 1d, job: renovate-freshness}
+        expr: 'max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~"$job"}[$__range]))'
+        eval_time: 15m
+        exp_samples:
+          - labels: '{manager="pep621", repository="dan-petty/devops-cli"}'
+            value: 3
+          - labels: '{manager="pip-compile", repository="dan-petty/devops-cli"}'
+            value: 1
