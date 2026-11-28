@@ -32,6 +32,7 @@ from devops_cli.k8s.volume_move import (
 )
 from devops_cli.lang import MESSAGES
 from devops_cli.output import format_bytes
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 CONTEXT = "test-ctx"
@@ -135,6 +136,9 @@ class Cluster:
     replicas: int = 1
     claim_volume: str | None = OLD_VOLUME
     move_claim_volume: str | None = None
+    move_claim_uid: str = "move-uid-1"
+    move_claim_created: bool = False
+    late_volumes: list[list[dict[str, Any]]] = field(default_factory=list)
     target_hostname: str | None = None
     restarted_on: str | None = None
     restarted_phase: str = "Running"
@@ -247,6 +251,15 @@ class Cluster:
         if args[-1] == "name":
             return "".join(f"{name}\n" for name in self.leftovers)
         if args[2] == f"{CLAIM}-move":
+            if args[-1] == "json":
+                if not (self.move_claim_created or self.move_claim_volume):
+                    return ""
+                return json.dumps(
+                    {
+                        "metadata": {"name": f"{CLAIM}-move", "uid": self.move_claim_uid},
+                        "spec": {"volumeName": self.move_claim_volume or ""},
+                    }
+                )
             return self.move_claim_volume or ""
         if not self.claim_exists:
             return ""
@@ -257,6 +270,9 @@ class Cluster:
         return json.dumps(claim)
 
     def _get_volume(self, args: list[str]) -> str:
+        if args[2] == "-o" and args[3] == "json":
+            items = self.late_volumes.pop(0) if self.late_volumes else []
+            return json.dumps({"items": items})
         if args[2] == NEW_VOLUME:
             return "Delete"
         return json.dumps(
@@ -437,6 +453,10 @@ class Cluster:
 
     def _apply(self, summary: str) -> None:
         match summary:
+            case "create PersistentVolumeClaim grafana-move":
+                self.move_claim_created = True
+            case "delete pvc grafana-move":
+                self.move_claim_created = False
             case "delete pvc grafana":
                 self.claim_volume = None
             case "create PersistentVolumeClaim grafana":
@@ -1294,6 +1314,83 @@ def test_an_undo_deletes_the_volume_that_a_class_binds_before_the_copy(
     assert failed.value.error_code == "K8S_VOLUME_MOVE_FAILED"
     scaled = cluster.changes.index("scale deployment/grafana --replicas=0")
     assert cluster.changes[scaled + 1 :] == UNDO_AFTER_COPY
+
+
+def test_an_undo_sets_a_late_volume_with_the_move_claim_uid_to_delete(
+    cluster: Cluster, tmp_path: Path
+) -> None:
+    """When `<claim>-move` had no `spec.volumeName` yet and a PersistentVolume with the move claim
+    UID appears after deleting `<claim>-move`, undo sets that volume to Delete (#7452)."""
+    cluster.failing = frozenset({"scale deployment/grafana --replicas=0"})
+    cluster.late_volumes = [
+        [
+            {
+                "metadata": {"name": "pvc-other"},
+                "spec": {
+                    "claimRef": {"uid": "different-uid"},
+                    "persistentVolumeReclaimPolicy": "Retain",
+                },
+            },
+            {
+                "metadata": {"name": "pvc-late"},
+                "spec": {
+                    "claimRef": {"uid": cluster.move_claim_uid},
+                    "persistentVolumeReclaimPolicy": "Retain",
+                },
+            },
+        ]
+    ]
+
+    with pytest.raises(VolumeMoveError) as failed:
+        _move(tmp_path)
+
+    assert failed.value.error_code == "K8S_VOLUME_MOVE_FAILED"
+    discarded = cluster.changes.index("delete pvc grafana-move")
+    assert cluster.changes[discarded + 1] == "patch pv pvc-late reclaim=Delete"
+    assert not any("pvc-other" in change for change in cluster.changes)
+
+
+def test_an_undo_waits_within_bound_for_a_late_volume(
+    cluster: Cluster, clock: ClockFake, tmp_path: Path
+) -> None:
+    """When no volume carries the move claim UID on the first read after delete and one appears
+    within the bounded wait, undo polls and patches it to Delete before returning (#7452)."""
+    cluster.failing = frozenset({"scale deployment/grafana --replicas=0"})
+    cluster.late_volumes = [
+        [],
+        [
+            {
+                "metadata": {"name": "pvc-late"},
+                "spec": {
+                    "claimRef": {"uid": cluster.move_claim_uid},
+                    "persistentVolumeReclaimPolicy": "Retain",
+                },
+            }
+        ],
+    ]
+
+    with pytest.raises(VolumeMoveError) as failed:
+        _move(tmp_path)
+
+    assert failed.value.error_code == "K8S_VOLUME_MOVE_FAILED"
+    discarded = cluster.changes.index("delete pvc grafana-move")
+    assert cluster.changes[discarded + 1] == "patch pv pvc-late reclaim=Delete"
+    assert clock.waits != []
+
+
+def test_an_undo_stops_waiting_when_no_late_volume_appears(
+    cluster: Cluster, clock: ClockFake, tmp_path: Path
+) -> None:
+    """When `<claim>-move` had a UID and no `spec.volumeName`, undo stops polling once the wait
+    bound elapses and finishes the remaining undo steps (#7452)."""
+    cluster.failing = frozenset({"scale deployment/grafana --replicas=0"})
+
+    with pytest.raises(VolumeMoveError) as failed:
+        _move(tmp_path)
+
+    assert failed.value.error_code == "K8S_VOLUME_MOVE_FAILED"
+    assert not any(change.startswith("patch pv ") for change in cluster.changes)
+    assert clock.waits != []
 
 
 def test_an_undo_step_that_fails_is_reported_and_the_others_still_run(
