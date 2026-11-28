@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.237.0](https://github.com/dan-petty/devops-cli/compare/v0.236.0...v0.237.0) (2026-11-28)
+
+
+### Features
+
+* **design:** render report charts from tokens ([#4758](https://github.com/dan-petty/devops-cli/issues/4758)) ([#7608](https://github.com/dan-petty/devops-cli/issues/7608)) ([fdf16f7](https://github.com/dan-petty/devops-cli/commit/fdf16f73ecccbed7b15899e34fa1419602ca8289))
+* **monitoring:** export outdated dependencies from Renovate ([#4911](https://github.com/dan-petty/devops-cli/issues/4911)) ([#7603](https://github.com/dan-petty/devops-cli/issues/7603)) ([130a7aa](https://github.com/dan-petty/devops-cli/commit/130a7aa0d5e3fb1eb2ba90f8d6c84e23d2ad0607))
+* **monitoring:** show soft-cap and fix-check results ([#4868](https://github.com/dan-petty/devops-cli/issues/4868)) ([#7607](https://github.com/dan-petty/devops-cli/issues/7607)) ([9c9ea7e](https://github.com/dan-petty/devops-cli/commit/9c9ea7ec45be2df9f4e7f7287e679048c2f848f1))
+* **output:** add Rich theme of status roles and marks ([#7606](https://github.com/dan-petty/devops-cli/issues/7606)) ([82a82f6](https://github.com/dan-petty/devops-cli/commit/82a82f6349477463f0e2c9d5d4650a7497b8bf74))
+* **telemetry:** rank usage errors by proposal class ([#7609](https://github.com/dan-petty/devops-cli/issues/7609)) ([dd569fd](https://github.com/dan-petty/devops-cli/commit/dd569fddcba11fe4cfd9c72a1abaceb313130e82)), closes [#4840](https://github.com/dan-petty/devops-cli/issues/4840)
+
+
+### Bug Fixes
+
+* **ci:** refuse other commits on release branch ([#7220](https://github.com/dan-petty/devops-cli/issues/7220)) ([#7610](https://github.com/dan-petty/devops-cli/issues/7610)) ([5866f42](https://github.com/dan-petty/devops-cli/commit/5866f424828e4b25e0880899e8a3020fe1762e80))
+* **k8s:** wire mcp-server cluster tool settings ([#7348](https://github.com/dan-petty/devops-cli/issues/7348)) ([#7605](https://github.com/dan-petty/devops-cli/issues/7605)) ([76f326b](https://github.com/dan-petty/devops-cli/commit/76f326b6a9b23b665fb3610c9662f6e6c1e08182))
+
 ## [0.236.0](https://github.com/dan-petty/devops-cli/compare/v0.235.0...v0.236.0) (2026-11-28)
 
 
