@@ -69,11 +69,14 @@ from devops_cli.config.defaults import (
     DEFAULT_ARGOCD_NAMESPACE,
     DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS,
+    DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_POLL_SECONDS,
+    DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_WAIT_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_ROLLOUT_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_SYNC_WAIT_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_WAIT_SECONDS,
 )
+from devops_cli.core import clock
 from devops_cli.core.process import run_subprocess
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.k8s import (
@@ -1112,29 +1115,73 @@ class _MoveRun:
     def _set_reclaim(self, volume: str, policy: str) -> None:
         self._kubectl(_reclaim_args(volume, policy))
 
-    def _discard_move_claim(self) -> None:
-        """Delete the temporary claim and the volume that the move made for it (#7416).
-
-        A class with the reclaim policy Retain, such as `longhorn`, keeps a volume after the delete
-        of its claim, and a class with `Immediate` binding makes it before the pod starts. So the
-        undo reads the volume when it runs, and sets it to Delete first.
-        """
-        plan = self.plan
-        volume = self._kubectl(
+    def _move_claim_ref(self) -> tuple[str, str]:
+        raw = self._kubectl(
             [
                 "get",
                 "pvc",
-                plan.move_claim,
+                self.plan.move_claim,
                 "-n",
-                plan.namespace,
+                self.plan.namespace,
                 "--ignore-not-found",
                 "-o",
-                "jsonpath={.spec.volumeName}",
+                "json",
             ]
         ).strip()
+        if not raw:
+            return "", ""
+        claim = json.loads(raw)
+        if not isinstance(claim, dict):
+            return "", ""
+        uid = str((claim.get("metadata") or {}).get("uid") or "").strip()
+        volume = str((claim.get("spec") or {}).get("volumeName") or "").strip()
+        return uid, volume
+
+    def _claim_ref_volumes(self, uid: str) -> list[str]:
+        raw = self._kubectl(["get", "pv", "-o", "json"]).strip()
+        if not raw:
+            return []
+        payload = json.loads(raw)
+        items = payload.get("items") if isinstance(payload, dict) else None
+        if not isinstance(items, list):
+            return []
+        found: list[str] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name = str((item.get("metadata") or {}).get("name") or "").strip()
+            claim_ref = (item.get("spec") or {}).get("claimRef") or {}
+            if name and str(claim_ref.get("uid") or "").strip() == uid:
+                found.append(name)
+        return found
+
+    def _discard_late_volumes(self, uid: str) -> None:
+        deadline = clock.monotonic() + DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_WAIT_SECONDS
+        while True:
+            volumes = self._claim_ref_volumes(uid)
+            if volumes:
+                for name in volumes:
+                    self._set_reclaim(name, CONST_K8S_RECLAIM_DELETE)
+                return
+            if clock.monotonic() >= deadline:
+                return
+            clock.sleep(DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_POLL_SECONDS)
+
+    def _discard_move_claim(self) -> None:
+        """Delete the temporary claim and the volume that the move made for it (#7416, #7452).
+
+        A class with the reclaim policy Retain, such as `longhorn`, keeps a volume after the delete
+        of its claim. When `spec.volumeName` is set, the undo sets that volume to Delete first.
+        When an `Immediate` provisioner creates a volume after the claim delete begins, the undo
+        captures the claim UID first, waits within a bounded window after the delete, and sets any
+        PersistentVolume whose `spec.claimRef.uid` equals that UID to Delete.
+        """
+        uid, volume = self._move_claim_ref()
         if volume:
             self._set_reclaim(volume, CONST_K8S_RECLAIM_DELETE)
-        self._delete("pvc", plan.move_claim, missing_ok=True)
+        self._delete("pvc", self.plan.move_claim, missing_ok=True)
+        if uid and not volume:
+            self._discard_late_volumes(uid)
 
     # ── steps ──
     # Each step adds the undo of a change before it asks for the change: a request can fail after

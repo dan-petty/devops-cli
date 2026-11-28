@@ -1374,6 +1374,9 @@ DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS: float = 3600.0
 DEFAULT_K8S_VOLUME_MOVE_SYNC_WAIT_SECONDS: int = 600
 # The characters of kubectl's error output that a failure message keeps.
 DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS: int = 400
+# Bounded wait and poll interval after deleting `<claim>-move` for an Immediate provisioner (#7452).
+DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_WAIT_SECONDS: float = 10.0
+DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_POLL_SECONDS: float = 1.0
 
 
 # ── Dashboard TUI Defaults ──────────────────────────────────────────────────
