@@ -146,12 +146,11 @@ def _pull_refusals(facts: ReleaseFacts) -> list[str]:
     return refusals
 
 
-def _file_refusals(facts: ReleaseFacts) -> list[str]:
+def _file_refusals(number: int, files: Sequence[PullRequestFile]) -> list[str]:
     """One refusal for each file that release-please does not write, or that the pull request adds,
     removes or renames."""
-    number = facts.pull.number
     refusals: list[str] = []
-    for changed in facts.files:
+    for changed in files:
         paths = [
             changed.filename,
             *([changed.previous_filename] if changed.previous_filename else []),
@@ -207,7 +206,18 @@ def _check_refusals(facts: ReleaseFacts) -> list[str]:
 
 def refusals(facts: ReleaseFacts) -> list[str]:
     """Every reason the pull request may not merge now; an empty list means that it may."""
-    return [*_pull_refusals(facts), *_file_refusals(facts), *_check_refusals(facts)]
+    return [
+        *_pull_refusals(facts),
+        *_file_refusals(facts.pull.number, facts.files),
+        *_check_refusals(facts),
+    ]
+
+
+def release_file_refusals(session: RestSession, repository: str, number: int) -> list[str]:
+    """Refusal lines for pull request `number` when any compared path is outside `RELEASE_FILES`."""
+    pull = ReleasePull.model_validate(session.rest("GET", f"/repos/{repository}/pulls/{number}"))
+    files = _changed_files(session, repository, pull)
+    return _file_refusals(pull.number, files)
 
 
 class RestSession(Protocol):

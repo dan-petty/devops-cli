@@ -7,7 +7,7 @@ This page is for the person who releases `devops-cli`. [release-please](https://
 1. Every pull request into `main` has a [Conventional Commit](https://www.conventionalcommits.org/) title, and the squash commit takes it ([`CONTRIBUTING.md`](CONTRIBUTING.md)).
 2. On each push to `main`, the `Release` workflow (`.github/workflows/release.yml`) runs [release-please-action](https://github.com/googleapis/release-please-action). It opens one release pull request, or updates the one that is open.
 3. release-please derives the version from the titles merged since the last release. The release pull request holds that version, the new section of `CHANGELOG.md`, `.release-please-manifest.json` and the version lines of `pyproject.toml` and `uv.lock`.
-4. The release pull request shows the same required checks as every pull request. It runs no test shard: its `Tests & Coverage` passes when `Tests & Coverage` passed in the push run of `main` that it is based on ([ADR 0014](docs/adr/0014-required-checks-gate-the-merge-and-the-pre-push-hook-runs-the-fast-static-checks.md)). The job `Tests on Main` waits for that run to end.
+4. The release pull request shows the same required checks as every pull request. It runs no test shard: its `Tests & Coverage` passes when `Tests & Coverage` passed in the push run of `main` that it is based on ([ADR 0014](docs/adr/0014-required-checks-gate-the-merge-and-the-pre-push-hook-runs-the-fast-static-checks.md)). First, the job `Tests on Main` runs `devops_cli.release.release_files` from the base commit and fails if the pull request changes any path outside the release-please file set, while a clean release pull request keeps its automatic merge; then it waits for the push run of `main` to end.
 
 ## Scheduled Merge
 
@@ -21,7 +21,7 @@ The module `devops_cli.release.merge_candidate` reads the open pull requests tha
 | Origin | The release App opened it, from a `release-please--branches--main` branch of this repository into `main`. |
 | Labels | It has `autorelease: pending` and does not have `hold-release`. |
 | Title | The title is `chore(main): release <version>`. |
-| Files | It changes only `.release-please-manifest.json`, `CHANGELOG.md`, `pyproject.toml` and `uv.lock`, and it adds, removes and renames none of them. The guard reads the files from the compare of `main` and the head commit, which is the diff that the squash merge applies. It does not read the file list of the pull request, because that list can hold files of `main` after the merge base moved. |
+| Files | It changes only `.release-please-manifest.json`, `CHANGELOG.md`, `pyproject.toml` and `uv.lock`, and it adds, removes and renames none of them. Both this guard and the job `Tests on Main` read the files from the compare of `main` and the head commit, which is the diff that the squash merge applies. They do not read the file list of the pull request, because that list can hold files of `main` after the merge base moved. |
 | Checks | Every check that the ruleset of `main` requires passed on its head commit. No other check failed there, because the publish jobs of the release run the same scans. |
 | `main` | No required check failed on the head of `main`. |
 | Mergeable | GitHub reports it as mergeable. |

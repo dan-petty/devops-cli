@@ -347,13 +347,14 @@ jobs:
 
   # The release pull request runs no test shard (ADR 0014, #4639). After each merge, release-please
   # bases it on the new commit of main (`always-update`), and it adds only the version lines,
-  # CHANGELOG.md and the manifest. The push run of that commit tests the same code, and no later
-  # merge cancels that run. This job waits for that run to end, and it passes only when the job
-  # `Tests & Coverage` of that run passed. Only a branch of this repository takes this path, so the
-  # branch of a fork cannot take a release name to skip the tests. On 2026-11-11 and 2026-11-12,
-  # `Tests & Coverage` of a push run of main ended at most 18 minutes after the run started (50
-  # runs). The wait stops after 35 minutes, before the limit of its step, and the step limit is
-  # under the job limit.
+  # CHANGELOG.md and the manifest. First this job checks out the base commit of main and runs
+  # `devops_cli.release.release_files` to refuse any commit adding changes outside those files
+  # (#7220). Then it waits for the push run of main and passes only when `Tests & Coverage` of
+  # that run passed. Only a branch of this repository takes this path, so the branch of a fork
+  # cannot take a release name to skip the tests. On 2026-11-11 and 2026-11-12, `Tests & Coverage`
+  # of a push run of main ended at most 18 minutes after the run started (50 runs). The wait stops
+  # after 35 minutes (step limit 37 minutes), and the sum of the step limits (5 and 37 minutes)
+  # plus setup stays under the 46-minute job limit.
   main-tests:
     name: Tests on Main
     if: >-
@@ -361,11 +362,35 @@ jobs:
       && startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
+    timeout-minutes: 46
     permissions:
+      contents: read
+      pull-requests: read
       actions: read # reads the push run of main and its jobs
 
     steps:
+      - name: Check out base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Set up uv toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          cache-suffix: main-tests
+          save-uv-cache: "false"
+          compile-bytecode: "false"
+          tooling-cache-paths: ""
+
+      - name: Check Release Pull Request Files
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          PULL: ${{ github.event.pull_request.number }}
+        run: uv run --locked --no-dev python -m devops_cli.release.release_files --repo "$REPOSITORY" --pull "$PULL"
+
       - name: Read Tests & Coverage of Main
         timeout-minutes: 37
         env:
