@@ -220,24 +220,22 @@ def _stream_ledger_entries(
                 )
 
 
+def _try_iso(text: str | None) -> datetime | None:
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.strip())
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
 def _parse_loki_timestamp(ts: str, fallback: str | None = None) -> datetime | None:
     stripped = ts.strip()
     if stripped.isdigit():
         sec, nsec = divmod(int(stripped), 1_000_000_000)
         return datetime.fromtimestamp(sec, tz=UTC) + timedelta(microseconds=nsec // 1000)
-    if stripped:
-        try:
-            parsed = datetime.fromisoformat(stripped)
-            return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
-        except ValueError:
-            pass
-    if fallback:
-        try:
-            parsed = datetime.fromisoformat(fallback)
-            return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
-        except ValueError:
-            return None
-    return None
+    return _try_iso(stripped) or _try_iso(fallback)
 
 
 def _coerce_bool(value: Any) -> bool:

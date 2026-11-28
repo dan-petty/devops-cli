@@ -13,6 +13,7 @@ import pytest
 from syrupy.assertion import SnapshotAssertion
 
 from devops_cli import __version__
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.telemetry.usage_error_report import (
     CallerFilter,
     ProposalClass,
@@ -536,3 +537,104 @@ def test_four_mib_ledger_streams_cleanly(
     assert report.total_records == repeat_per_file * 4
     assert len(report.rows) == 1
     assert report.rows[0].count == repeat_per_file * 4
+
+
+def test_ledger_dry_run_and_validation_and_malformed_lines(
+    cli: CliRunnerFn,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = _write_ledger(
+        tmp_path,
+        monkeypatch,
+        [
+            "",
+            json.dumps(
+                {
+                    "at": "2026-11-24T10:00:00",
+                    "kind": "unknown_command",
+                    "command_path": "pr",
+                    "name": "<value>",
+                    "caller": "agent",
+                }
+            ),
+            json.dumps({"at": "2026-11-24T10:00:00Z"}),
+        ],
+    )
+    # Non-digit rotated suffix should be ignored without failing.
+    (root / f"{LEDGER_NAME}.bak").write_text("not-json\n", encoding="utf-8")
+
+    dry_ledger = cli("telemetry", "usage-errors", "--source", "ledger", "--dry-run")
+    assert dry_ledger.exit_code == 0
+    assert "GET" not in dry_ledger.output
+
+    res = cli(
+        "telemetry", "usage-errors", "--since", "7d", "--until", _WINDOW_UNTIL, "--format", "json"
+    )
+    assert res.exit_code == 0
+    rows = json.loads(res.output)
+    assert [(r["name"], r["proposal_class"]) for r in rows] == [
+        ("<value>", ProposalClass.FEATURE_CANDIDATE.value)
+    ]
+
+    assert cli("telemetry", "usage-errors", "--since", "not-a-timestamp").exit_code != 0
+    assert (
+        cli(
+            "telemetry", "usage-errors", "--since", "2026-11-29T00:00:00Z", "--until", _WINDOW_UNTIL
+        ).exit_code
+        != 0
+    )
+    with pytest.raises(ValidationError, match="limit"):
+        build_usage_error_report(limit=-1)
+
+
+def test_loki_logfmt_iso_timestamp_and_non_matching_entries_filtered(
+    cli: CliRunnerFn,
+    web: WebFake,
+    config: Callable[..., Path],
+) -> None:
+    config(loki={"url": "http://127.0.0.1:3100"})
+    logfmt_line = (
+        f"body={LOG_BODY} kind=unknown_option command_path=pr "
+        'name="--unknown" hinted="true" caller=person'
+    )
+    web.serve(
+        lambda req: httpx2.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "resultType": "streams",
+                    "result": [
+                        {
+                            "stream": {"service_name": "devops-cli"},
+                            "values": [
+                                ["2026-11-24T12:00:00Z", logfmt_line],
+                                ["bad-ts", logfmt_line],
+                                ["1764000000000000000", json.dumps({"body": "other_log"})],
+                                ["1764000000000000000", "{malformed-json"],
+                            ],
+                        }
+                    ],
+                },
+            },
+        )
+    )
+
+    res = cli(
+        "telemetry",
+        "usage-errors",
+        "--source",
+        "loki",
+        "--since",
+        _WINDOW_SINCE,
+        "--until",
+        _WINDOW_UNTIL,
+        "--format",
+        "json",
+    )
+    assert res.exit_code == 0
+    rows = json.loads(res.output)
+    assert [(r["name"], r["proposal_class"]) for r in rows] == [
+        ("--unknown", ProposalClass.HINTED.value)
+    ]
