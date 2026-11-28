@@ -1,0 +1,175 @@
+{%- macro status_mark(state) -%}
+{%- if state == "OK" -%}
+<span class="status-mark status-ok"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8.5 7 10.5 11 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>OK</span></span>
+{%- elif state == "Warn" -%}
+<span class="status-mark status-warn"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,1.5 15,14 1,14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><line x1="8" y1="6" x2="8" y2="10" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="12" r="0.8" fill="currentColor"/></svg><span>Warn</span></span>
+{%- elif state == "Fail" -%}
+<span class="status-mark status-fail"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><polygon points="5,1.5 11,1.5 14.5,5 14.5,11 11,14.5 5,14.5 1.5,11 1.5,5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6 6 10 10M10 6 6 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Fail</span></span>
+{%- elif state == "Info" -%}
+<span class="status-mark status-info"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="7" x2="8" y2="11.5" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="4.8" r="0.8" fill="currentColor"/></svg><span>Info</span></span>
+{%- else -%}
+{{ state }}
+{%- endif -%}
+{%- endmacro -%}
+<!DOCTYPE html>
+<html lang="en"{% if theme %} data-theme="{{ theme }}"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;600&family=Source+Sans+3:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <style>{{ css | safe }}</style>
+</head>
+<body>
+  <main class="report-frame">
+    <div class="report-content">
+      <h1>{{ title }}</h1>
+      <p class="report-byline">
+        {%- set parts = [] -%}
+        {%- if version %}{% set _ = parts.append(version) %}{% endif -%}
+        {%- if period %}{% set _ = parts.append(period) %}{% endif -%}
+        {%- if commit %}{% set _ = parts.append("Commit " ~ commit) %}{% endif -%}
+        {%- if generated_utc %}{% set _ = parts.append(generated_utc) %}{% endif -%}
+        {{ parts | join(" · ") }}
+      </p>
+
+      {% if summary %}
+      <section class="report-summary" aria-label="Summary">
+        {% for paragraph in summary %}
+        <p>{{ paragraph }}</p>
+        {% endfor %}
+      </section>
+      {% endif %}
+
+      {% if slo_tiles %}
+      <section class="slo-band" aria-label="SLO summary">
+        {% for tile in slo_tiles %}
+        <div class="slo-tile">
+          <span class="slo-label">{{ tile.label }}</span>
+          <span class="slo-value">{{ tile.value }}</span>
+          {{ status_mark(tile.status) }}
+        </div>
+        {% endfor %}
+      </section>
+      {% endif %}
+
+      {% for section in sections %}
+      <section>
+        <h2>{{ section.number }}. {{ section.title }}</h2>
+        {% for note in section.margin_notes %}
+        <aside class="margin-note">{{ note }}</aside>
+        {% endfor %}
+        {% for paragraph in section.paragraphs %}
+        <p>{{ paragraph }}</p>
+        {% endfor %}
+        {% for tbl in section.tables %}
+        {% set table_id = "table-" ~ section.number ~ "-" ~ loop.index %}
+        <p class="table-caption" id="{{ table_id }}">Table {{ section.number }}-{{ loop.index }}. {{ tbl.caption }}</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="{{ table_id }}">
+          <table>
+            <thead>
+              <tr>
+                {% for header in tbl.headers %}
+                <th{% if tbl.numeric_columns is defined and tbl.numeric_columns[loop.index0] %} class="num"{% endif %}>{{ header }}</th>
+                {% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in tbl.rows %}
+              <tr>
+                {% for cell in row %}
+                <td{% if tbl.numeric_columns is defined and tbl.numeric_columns[loop.index0] %} class="num"{% endif %}>{{ status_mark(cell) }}</td>
+                {% endfor %}
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endfor %}
+        {% for block in section.code_blocks %}
+        <div class="scroll-box" tabindex="0" role="region" aria-label="{{ block.label or 'Code snippet' }}">
+          <pre><code>{{ block.code }}</code></pre>
+        </div>
+        {% endfor %}
+        {% for fig in section.figures %}
+        <figure>
+          <div class="scroll-box chart-scroll" tabindex="0" role="region" aria-label="{{ fig.caption }}">
+            {{ fig.svg | safe }}
+          </div>
+          <figcaption>Figure {{ section.number }}-{{ loop.index }}. {{ fig.caption }}</figcaption>
+        </figure>
+        {% endfor %}
+      </section>
+      {% endfor %}
+
+      {% if postmortem %}
+      <section id="postmortem">
+        <h2>Postmortem</h2>
+        <p>{{ postmortem.summary }}</p>
+        <h3>Impact</h3>
+        <p>{{ postmortem.impact }}</p>
+        {% if postmortem.timeline %}
+        <p class="table-caption" id="table-pm-timeline">Table P-1. Incident timeline (UTC).</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-pm-timeline">
+          <table>
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Event</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for entry in postmortem.timeline %}
+              <tr>
+                <td>{{ entry.time }}</td>
+                <td>{{ entry.event }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        <h3>Root causes and trigger</h3>
+        <p>{{ postmortem.root_causes }}</p>
+        <h3>Resolution and detection</h3>
+        <p>{{ postmortem.resolution }}</p>
+        {% if postmortem.action_items %}
+        <p class="table-caption" id="table-pm-actions">Table P-2. Postmortem action items.</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-pm-actions">
+          <table>
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Type</th>
+                <th>Owner role</th>
+                <th>Issue</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in postmortem.action_items %}
+              <tr>
+                <td>{{ item.item }}</td>
+                <td>{{ item.type }}</td>
+                <td>{{ item.owner_role }}</td>
+                <td>{{ item.issue }}</td>
+                <td>{{ status_mark(item.state) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        <h3>Lessons learned</h3>
+        <p>{{ postmortem.lessons_learned }}</p>
+      </section>
+      {% endif %}
+
+      <section id="method-and-data">
+        <h2>Appendix: Method and data</h2>
+        <p>{{ appendix }}</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

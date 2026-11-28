@@ -116,3 +116,15 @@ def test_the_index_lists_each_guideline() -> None:
     assert guidelines
     assert sorted(path.name for path in guidelines - targets) == []
     assert sorted(str(path) for path in targets if not path.is_file()) == []
+
+
+def test_agent_html_artifacts() -> None:
+    """The agent HTML artifacts guideline requires `report_css()` and Google Fonts with
+    `display=swap`, and `docs/guidelines/index.md` links it."""
+    page = GUIDELINES / "agent-html-artifacts.md"
+    assert page.is_file()
+    text = page.read_text(encoding="utf-8")
+    assert "report_css()" in text
+    assert "https://fonts.googleapis.com/css2" in text
+    assert "display=swap" in text
+    assert page.resolve() in _index_targets()
