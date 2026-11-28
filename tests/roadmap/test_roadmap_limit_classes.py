@@ -995,6 +995,26 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "new (#4714); critical alert / NodeNotReady firing minutes trigger (owner value 2026-11-11: 30.0)",
     ),
+    "CONST_ROADMAP_FINDING_ISSUE_CLOSE_WINDOW_DAYS": (
+        "kept",
+        "30-day closed-issue search window for not-planned and completed finding checks (#5153)",
+    ),
+    "CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS": (
+        "kept",
+        "ADR 0025 lane cap of 20 findings per filed finding issue (#5153)",
+    ),
+    "CONST_ROADMAP_FINDING_ISSUE_RUN_CAP": (
+        "kept",
+        "ADR 0025 per-repository run cap of 3 new finding issues (#5153)",
+    ),
+    "CONST_ROADMAP_FINDING_ISSUE_WEEKLY_CAP": (
+        "kept",
+        "rolling 7-day ceiling of 10 new finding issues per repository (#5153)",
+    ),
+    "CONST_ROADMAP_FINDING_ISSUE_WEEKLY_DAYS": (
+        "kept",
+        "7-day rolling window for finding issue soft-cap checks (#5153)",
+    ),
 }
 
 
