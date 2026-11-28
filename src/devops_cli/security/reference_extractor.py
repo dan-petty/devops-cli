@@ -33,7 +33,12 @@ from devops_cli.config.defaults import DEFAULT_FORMAT_TYPE
 from devops_cli.core.dns_names import get_tld_extractor
 from devops_cli.core.validation import parse_numeric_ip
 from devops_cli.http.urls import extract_domain_target
-from devops_cli.models.vulnerability import NetworkReference, NetworkTargetClass
+from devops_cli.models.vulnerability import (
+    NetworkReference,
+    NetworkTargetClass,
+    SecurityStatus,
+    classify_network_status,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -586,23 +591,19 @@ def _extract_ip_reference(
     return None
 
 
-def _network_security_severity_rank(status: str) -> int:
-    """Map security status string to numeric severity rank (0 is highest severity)."""
-    s = status.upper()
-    if "MALICIOUS" in s or "CRITICAL" in s:
-        return 0
-    if "⚠️" in s or "FLAGGED" in s or ("RISK" in s and "LOW" not in s) or "HIGH" in s:
-        return 1
-    if "MEDIUM" in s or "SUSPICIOUS" in s or "WARNING" in s:
-        return 2
-    # No lookup checked it, so it outranks every safe status (#2504).
-    if "UNCHECKED" in s:
-        return 3
-    if "LOW" in s:
-        return 4
-    if "SAFE" in s or "CLEAN" in s:
-        return 5
-    return 6
+_STATUS_ORDER: dict[SecurityStatus, int] = {
+    SecurityStatus.MALICIOUS: 0,
+    SecurityStatus.FLAGGED: 1,
+    SecurityStatus.SUSPICIOUS: 2,
+    SecurityStatus.UNCHECKED: 3,
+    SecurityStatus.LOW: 4,
+    SecurityStatus.SAFE: 5,
+}
+
+
+def _network_security_severity_rank(status: Any) -> int:
+    """Map security status to numeric severity rank (0 is highest severity)."""
+    return _STATUS_ORDER.get(classify_network_status(status), 6)
 
 
 _REF_TYPE_RANKS = {"url": 1, "ip": 2}
@@ -616,7 +617,7 @@ def _network_reference_sort_key(n: NetworkReference) -> tuple[int, int, int, str
         if getattr(n, "scope", "").lower() == "external" or not getattr(n, "is_local", False)
         else 1
     )
-    sec_rank = _network_security_severity_rank(str(getattr(n, "security_status", "")))
+    sec_rank = _network_security_severity_rank(n)
     type_rank = _REF_TYPE_RANKS.get(str(getattr(n, "reference_type", "")).lower(), 3)
     target_key = str(getattr(n, "target", "")).lower()
     loc_key = str(getattr(n, "location", "") or "").lower()

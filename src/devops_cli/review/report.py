@@ -51,9 +51,16 @@ from devops_cli.config.constants import (
     CONST_STATUS_VERIFIED,
 )
 from devops_cli.config.defaults import DEFAULT_REVIEW_HEADLINE_THEMES
-from devops_cli.models.vulnerability import DependencySpec, NetworkReference
+from devops_cli.models.vulnerability import (
+    DependencySpec,
+    NetworkReference,
+    SecurityStatus,
+    classify_network_status,
+)
 from devops_cli.output import (
+    SEV_COLOR_MAP,
     escape_text,
+    format_severity,
     get_console,
     print_info,
     print_panel,
@@ -119,13 +126,6 @@ _SEVERITY_LABELS: dict[str, str] = {
     "MEDIUM": "Medium",
     "LOW": "Low",
     "INFO": "Informational",
-}
-_CONSOLE_SEVERITY_COUNT_STYLES: dict[str, str] = {
-    "CRITICAL": "[bold red]{cnt} Critical[/bold red]",
-    "HIGH": "[red]{cnt} High[/red]",
-    "MEDIUM": "[yellow]{cnt} Medium[/yellow]",
-    "LOW": "[cyan]{cnt} Low[/cyan]",
-    "INFO": "[green]{cnt} Info[/green]",
 }
 
 
@@ -759,13 +759,6 @@ _CONSOLE_FINDING_COLUMNS: list[Any] = [
     ("Producer", "dim"),
     ("Conf", "dim"),
 ]
-_CONSOLE_SEVERITY_BADGES: dict[str, str] = {
-    "CRITICAL": "[bold red]CRITICAL[/bold red]",
-    "HIGH": "[red]HIGH[/red]",
-    "MEDIUM": "[yellow]MEDIUM[/yellow]",
-    "LOW": "[cyan]LOW[/cyan]",
-    "INFO": "[green]INFO[/green]",
-}
 _CONSOLE_STATUS_BADGES: dict[str, str] = {
     "VERIFIED": "[green]VERIFIED[/green]",
     "FLAGGED": "[yellow]FLAGGED[/yellow]",
@@ -803,10 +796,22 @@ _CONSOLE_NO_NETWORK_ROW = [
     "—",
 ]
 _DEP_SEV_STYLES: dict[str, tuple[str, str]] = {
-    "CRITICAL": ("[bold red]CRITICAL[/bold red]", "[bold red]{status}[/bold red]"),
-    "HIGH": ("[red]HIGH[/red]", "[red]{status}[/red]"),
-    "MEDIUM": ("[yellow]MEDIUM[/yellow]", "[yellow]{status}[/yellow]"),
-    "LOW": ("[cyan]LOW[/cyan]", "[cyan]{status}[/cyan]"),
+    "CRITICAL": (
+        f"[{SEV_COLOR_MAP['CRITICAL']}]CRITICAL[/{SEV_COLOR_MAP['CRITICAL']}]",
+        f"[{SEV_COLOR_MAP['CRITICAL']}]{{status}}[/{SEV_COLOR_MAP['CRITICAL']}]",
+    ),
+    "HIGH": (
+        f"[{SEV_COLOR_MAP['HIGH']}]HIGH[/{SEV_COLOR_MAP['HIGH']}]",
+        f"[{SEV_COLOR_MAP['HIGH']}]{{status}}[/{SEV_COLOR_MAP['HIGH']}]",
+    ),
+    "MEDIUM": (
+        f"[{SEV_COLOR_MAP['MEDIUM']}]MEDIUM[/{SEV_COLOR_MAP['MEDIUM']}]",
+        f"[{SEV_COLOR_MAP['MEDIUM']}]{{status}}[/{SEV_COLOR_MAP['MEDIUM']}]",
+    ),
+    "LOW": (
+        f"[{SEV_COLOR_MAP['LOW']}]LOW[/{SEV_COLOR_MAP['LOW']}]",
+        f"[{SEV_COLOR_MAP['LOW']}]{{status}}[/{SEV_COLOR_MAP['LOW']}]",
+    ),
     "CLEAN": ("[green]CLEAN[/green]", "[green]{status}[/green]"),
     "UNCHECKED": ("[dim]UNCHECKED[/dim]", "[dim]{status}[/dim]"),
     "NOT_QUERIED": ("[dim]NOT QUERIED[/dim]", "[dim]{status}[/dim]"),
@@ -844,9 +849,10 @@ def _dependency_row(d: DependencySpec) -> list[str]:
 def _network_reference_row(n: NetworkReference) -> list[str]:
     """A network reference's table cells, its text escaped."""
     scope_str = "[dim]Local[/dim]" if n.is_local else "[bold cyan]External[/bold cyan]"
-    if "⚠️" in n.security_status:
+    classified = classify_network_status(n)
+    if classified in (SecurityStatus.MALICIOUS, SecurityStatus.FLAGGED):
         color = "red"
-    elif "UNCHECKED" in n.security_status.upper():
+    elif classified == SecurityStatus.UNCHECKED:
         color = "yellow"
     else:
         color = "cyan" if n.is_local else "green"
@@ -865,7 +871,7 @@ def _finding_row(finding_index: int, finding: SavedFinding) -> list[str]:
     confidence = finding.confidence_score
     return [
         str(finding_index),
-        _CONSOLE_SEVERITY_BADGES.get(sev_upper, f"[white]{sev_upper}[/white]"),
+        format_severity(sev_upper),
         escape_text(finding.location),
         escape_text(finding.title.strip()),
         _CONSOLE_STATUS_BADGES.get(finding.status.upper(), f"[dim]{finding.status}[/dim]"),
@@ -976,10 +982,8 @@ def render_finding_panel(
     console: Console | None, finding: SavedFinding, finding_index: int
 ) -> None:
     """Print one finding's detail panel, with its remediation and references."""
-    from devops_cli.output import SEV_COLOR_MAP
-
     sev_upper = (finding.severity or "INFORMATIONAL").upper()
-    sev_color = SEV_COLOR_MAP.get(sev_upper, "white")
+    sev_color = SEV_COLOR_MAP.get(sev_upper, "sev.info")
     st_badge = _finding_status_badge(finding.status)
     title_header = f"[{sev_color} bold]Finding #{finding_index}: [{sev_upper}] {escape_text(finding.title)}[/{sev_color} bold]  {st_badge}"
     panel_lines = [
@@ -1114,6 +1118,13 @@ def _print_errored_files(report: ReportInput, console: Console | None) -> None:
     )
 
 
+def _severity_count_label(severity: str, count: int) -> str:
+    """Format one severity count using the shared `SEV_COLOR_MAP` roles."""
+    label = "Info" if severity == "INFO" else _SEVERITY_LABELS[severity]
+    style = SEV_COLOR_MAP[severity]
+    return f"[{style}]{count} {label}[/{style}]"
+
+
 def _findings_count(reportable_findings: Sequence[SavedFinding]) -> tuple[str, str]:
     """The terminal's count of the findings by severity, and their verification rate."""
     if not reportable_findings:
@@ -1121,7 +1132,7 @@ def _findings_count(reportable_findings: Sequence[SavedFinding]) -> tuple[str, s
 
     counts = _severity_counts(reportable_findings)
     sev_parts = [
-        _CONSOLE_SEVERITY_COUNT_STYLES[severity].format(cnt=counts[severity])
+        _severity_count_label(severity, counts[severity])
         for severity in CONST_SEVERITY_ORDER
         if counts[severity]
     ]

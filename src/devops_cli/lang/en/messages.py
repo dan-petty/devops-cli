@@ -285,8 +285,12 @@ class AIMessages:
     testing_ollama_servers: str = (
         "Testing Ollama servers ({count}) | model: [cyan]{model}[/cyan]..."
     )
-    ollama_endpoint_pass: str = "  [cyan]{url}[/cyan]: [green]✓ {ans}[/green] [dim]({wall})[/dim]"
-    ollama_endpoint_fail: str = "  [cyan]{url}[/cyan]: [red]✗ failed: {ans}[/red]"
+    ollama_endpoint_pass: str = (
+        "  [accent]{url}[/accent]: [status.ok]✓ {ans}[/status.ok] [muted]({wall})[/muted]"
+    )
+    ollama_endpoint_fail: str = (
+        "  [accent]{url}[/accent]: [status.error]✗ failed: {ans}[/status.error]"
+    )
     token_budget_title: str = "AI Context Token Budget Report"
     fits_budget_yes: str = "✓ Yes"
     fits_budget_no: str = "✗ No (Exceeds budget)"
@@ -1286,17 +1290,15 @@ class AnalyzeMessages:
         "request."
     )
     saved_metadata: str = "✓ Analysis metadata saved to [cyan]{path}[/cyan]"
-    would_save_metadata: str = (
-        "[yellow][dry-run][/yellow] Would write analysis metadata to: [cyan]{path}[/cyan]"
-    )
-    analysis_complete: str = "\n[bold green]Analysis Complete:[/bold green] [cyan]{title}[/cyan]"
-    lbl_target: str = "[bold]Target:[/bold]"
-    lbl_total_files: str = "[bold]Total Files:[/bold]"
-    lbl_total_lines: str = "[bold]Total Lines:[/bold]"
-    lbl_languages: str = "[bold]Languages:[/bold]"
-    lbl_enhanced: str = "[bold]Enhanced Metadata:[/bold]"
-    lbl_saved_to: str = "[bold]Saved To:[/bold]"
-    enhanced_enabled: str = "[green]Enabled (pseudocode, complexity, last_updated)[/green]"
+    would_save_metadata: str = "[status.warn][dry-run][/status.warn] Would write analysis metadata to: [accent]{path}[/accent]"
+    analysis_complete: str = "\n[status.ok]Analysis Complete:[/status.ok] [accent]{title}[/accent]"
+    lbl_target: str = "[heading]Target:[/heading]"
+    lbl_total_files: str = "[heading]Total Files:[/heading]"
+    lbl_total_lines: str = "[heading]Total Lines:[/heading]"
+    lbl_languages: str = "[heading]Languages:[/heading]"
+    lbl_enhanced: str = "[heading]Enhanced Metadata:[/heading]"
+    lbl_saved_to: str = "[heading]Saved To:[/heading]"
+    enhanced_enabled: str = "[status.ok]Enabled (pseudocode, complexity, last_updated)[/status.ok]"
 
 
 @dataclass(frozen=True)
@@ -1960,7 +1962,7 @@ class PRMessages:
     )
     update_dispatch_ci_failed: str = "✗ Failed to dispatch {workflow} for PR #{number}: {error}"
     update_dry_run_heading: str = (
-        r"[yellow]\[dry-run][/yellow] Planned external requests to update PR #{number}:"
+        r"[status.warn]\[dry-run][/status.warn] Planned external requests to update PR #{number}:"
     )
     grounding_not_into_default: str = (
         "PR #{number} is not grounded: it targets {base}, not the default branch {default}. "
@@ -2070,11 +2072,11 @@ class UVMessages:
 
 @dataclass(frozen=True)
 class DryRunMessages:
-    command_response_header: str = "[yellow][dry-run][/yellow] Command response:"
-    would_run_command: str = "[yellow][dry-run][/yellow] Would run command: [cyan]{command}[/cyan]"
-    would_run_delegated: str = (
-        "[yellow][dry-run][/yellow] Would run delegated command: [cyan]{command}[/cyan]"
+    command_response_header: str = "[status.warn][dry-run][/status.warn] Command response:"
+    would_run_command: str = (
+        "[status.warn][dry-run][/status.warn] Would run command: [accent]{command}[/accent]"
     )
+    would_run_delegated: str = "[status.warn][dry-run][/status.warn] Would run delegated command: [accent]{command}[/accent]"
     skipped_pr_comment: str = "\n[dry-run] Skipped posting comment to PR #{number}"
     placeholders_note: str = (
         "Values in <angle brackets> are placeholders for what the run would read or make; "

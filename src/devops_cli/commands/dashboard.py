@@ -203,9 +203,14 @@ def _run_dashboard_or_summary(
         _render_summary()
         return
 
+    from devops_cli.config.settings import load_settings
     from devops_cli.ui.dashboard import DashboardApp
 
-    tui_app = DashboardApp(initial_tab=resolved_tab, refresh_interval=refresh_interval)
+    tui_app = DashboardApp(
+        initial_tab=resolved_tab,
+        refresh_interval=refresh_interval,
+        theme_mode=load_settings().ui.theme,
+    )
     tui_app.run()
 
 

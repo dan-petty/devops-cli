@@ -15,7 +15,7 @@ import types
 import typing
 from collections.abc import Collection, Iterable, Iterator
 from pathlib import Path
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 import httpx2
 from pydantic import (
@@ -2718,6 +2718,22 @@ class TFConfig(BaseModel):
         return values
 
 
+class OutputConfig(BaseModel):
+    """Terminal output styling preferences."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    syntax_theme: Literal["ansi_dark", "ansi_light"] = "ansi_dark"
+
+
+class UIConfig(BaseModel):
+    """Interactive Textual UI preferences."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    theme: Literal["dark", "light"] = "dark"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         extra="ignore",
@@ -2776,6 +2792,8 @@ class Settings(BaseSettings):
     infra: InfraConfig = InfraConfig()
     store: StoreConfig = StoreConfig()
     tf: TFConfig = TFConfig()
+    output: OutputConfig = OutputConfig()
+    ui: UIConfig = UIConfig()
     # The values that `load_settings` returned, so `save_settings` writes only the keys that
     # changed after the load (#1999). Settings made in code have none, and start from the defaults.
     _loaded: dict[str, Any] | None = PrivateAttr(default=None)

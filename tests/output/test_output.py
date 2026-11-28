@@ -411,11 +411,11 @@ def test_rich_formatters() -> None:
     assert format_latency(12.34) == "12.3ms"
 
     # 4. Severity & Code span
-    assert format_severity("CRITICAL") == "[bold red]CRITICAL[/bold red]"
-    assert format_severity("high") == "[red]HIGH[/red]"
-    assert format_severity("medium") == "[yellow]MEDIUM[/yellow]"
-    assert format_severity("low") == "[cyan]LOW[/cyan]"
-    assert format_severity("clean") == "[green]CLEAN[/green]"
+    assert format_severity("CRITICAL") == "[sev.critical]CRITICAL[/sev.critical]"
+    assert format_severity("high") == "[sev.high]HIGH[/sev.high]"
+    assert format_severity("medium") == "[sev.medium]MEDIUM[/sev.medium]"
+    assert format_severity("low") == "[sev.low]LOW[/sev.low]"
+    assert format_severity("clean") == "[status.ok]CLEAN[/status.ok]"
     assert format_code_span("my-service") == "[cyan]my-service[/cyan]"
 
     # 5. Bytes and Timestamp age

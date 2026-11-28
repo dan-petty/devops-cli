@@ -12,6 +12,7 @@ from rich.panel import Panel as Panel
 from rich.table import Table as Table
 from rich.text import Text as Text
 
+from devops_cli.models.vulnerability import SecurityStatus
 from devops_cli.output.console import (
     escape_text,
     get_console,
@@ -93,6 +94,7 @@ from devops_cli.output.formatter import (
     format_serialized,
     format_severity,
     format_ssh_keys_table,
+    format_status,
     format_status_badge,
     format_tf_cost_table,
     format_tf_status_table,
@@ -116,6 +118,7 @@ from devops_cli.output.models import (
     ProgressStep,
     RulePayload,
     StatusBadge,
+    StatusRole,
     SyntaxPayload,
     TableColumn,
     TablePayload,
@@ -146,7 +149,9 @@ __all__ = [
     "RegexHighlighter",
     "RenderableType",
     "RulePayload",
+    "SecurityStatus",
     "StatusBadge",
+    "StatusRole",
     "SyntaxPayload",
     "Table",
     "TableColumn",
@@ -192,6 +197,7 @@ __all__ = [
     "format_serialized",
     "format_severity",
     "format_ssh_keys_table",
+    "format_status",
     "format_status_badge",
     "format_tf_cost_table",
     "format_tf_status_table",

@@ -36,6 +36,7 @@ from devops_cli.exceptions.tools import ToolExecutionError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.models.vulnerability import VulnerabilityRemediationResult
 from devops_cli.output import (
+    SEV_COLOR_MAP,
     format_json,
     print_error,
     print_info,
@@ -88,14 +89,6 @@ app = new_typer(
     no_args_is_help=False,
 )
 
-_SEV_COLORS = {
-    "CRITICAL": "bold red",
-    "HIGH": "red",
-    "MEDIUM": "yellow",
-    "LOW": "cyan",
-    "INFO": "dim",
-}
-
 
 def _render_scan_results_table(title: str, findings: list[Finding]) -> None:
     """Render structured rich table for security findings."""
@@ -107,7 +100,7 @@ def _render_scan_results_table(title: str, findings: list[Finding]) -> None:
     ]
     rows: list[list[str]] = []
     for f in findings:
-        style = _SEV_COLORS.get(f.severity.upper(), "white")
+        style = SEV_COLOR_MAP.get(f.severity.upper(), "sev.info")
         rows.append(
             [
                 f"[{style}]{f.severity}[/{style}]",
@@ -722,7 +715,7 @@ def _render_report_table(report: ScanReport) -> None:
     rows: list[list[str]] = []
     for cluster in report.clusters:
         representative = cluster.representative
-        colour = _SEV_COLORS.get(cluster.severity, "white")
+        colour = SEV_COLOR_MAP.get(cluster.severity, "sev.info")
         tools = ",".join(cluster.tools)
         # A count is only worth showing when more than one tool agreed.
         if cluster.confirmations > 1:

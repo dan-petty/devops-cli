@@ -17,14 +17,46 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.lang import MESSAGES
 from devops_cli.output.markup import escape_text
+from devops_cli.output.models import StatusRole
 
 SEV_COLOR_MAP: dict[str, str] = {
-    "CRITICAL": "red",
-    "HIGH": "orange3",
-    "MEDIUM": "yellow",
-    "LOW": "blue",
-    "INFO": "green",
+    "CRITICAL": "sev.critical",
+    "HIGH": "sev.high",
+    "MEDIUM": "sev.medium",
+    "LOW": "sev.low",
+    "INFO": "sev.info",
+    "INFORMATIONAL": "sev.info",
 }
+
+_STATUS_SPEC: dict[StatusRole, tuple[str, str, str]] = {
+    StatusRole.OK: ("✓", "OK", "status.ok"),
+    StatusRole.WARN: ("!", "Warn", "status.warn"),
+    StatusRole.ERROR: ("✗", "Fail", "status.error"),
+    StatusRole.INFO: ("i", "Info", "status.info"),
+}
+
+_STATUS_ALIASES: dict[str, StatusRole] = {
+    "ok": StatusRole.OK,
+    "success": StatusRole.OK,
+    "warn": StatusRole.WARN,
+    "warning": StatusRole.WARN,
+    "error": StatusRole.ERROR,
+    "fail": StatusRole.ERROR,
+    "info": StatusRole.INFO,
+}
+
+
+def format_status(role: StatusRole | str, *, styled: bool = True) -> str:
+    """Format a status role with its canonical mark and word (`✓ OK`, `! Warn`, `✗ Fail`, `i Info`)."""
+    resolved = (
+        role
+        if isinstance(role, StatusRole)
+        else _STATUS_ALIASES.get(role.strip().lower(), StatusRole.INFO)
+    )
+    mark, word, style = _STATUS_SPEC[resolved]
+    label = f"{mark} {word}"
+    return f"[{style}]{label}[/{style}]" if styled else label
+
 
 RECOMMENDATION_COLOR_MAP: dict[str, str] = {
     "APPROVE": "green",
@@ -257,25 +289,21 @@ def format_timestamp_age(created_at: str) -> str:
         return "—"
 
 
-_SEV_MARKUP_MAP: dict[str, str] = {
-    MESSAGES.badges.sev_critical: f"[bold red]{MESSAGES.badges.sev_critical}[/bold red]",
-    MESSAGES.badges.sev_high: f"[red]{MESSAGES.badges.sev_high}[/red]",
-    MESSAGES.badges.sev_medium: f"[yellow]{MESSAGES.badges.sev_medium}[/yellow]",
-    MESSAGES.badges.sev_low: f"[cyan]{MESSAGES.badges.sev_low}[/cyan]",
-}
+def format_severity(severity: str) -> str:
+    """Format an issue or dependency vulnerability severity tag with standard theme roles."""
+    sev_upper = severity.strip().upper()
+    if sev_upper == "CLEAN":
+        return "[status.ok]CLEAN[/status.ok]"
+    role = SEV_COLOR_MAP.get(sev_upper, "sev.info")
+    return f"[{role}]{sev_upper}[/{role}]"
+
 
 _FINDING_STATUS_MARKUP_MAP: dict[str, str] = {
-    "VERIFIED": f"[green]{MESSAGES.badges.verified}[/green]",
-    "MITIGATED": f"[cyan]{MESSAGES.badges.mitigated}[/cyan]",
-    "FLAGGED": f"[yellow]{MESSAGES.badges.flagged}[/yellow]",
-    "INVALIDATED": f"[red]{MESSAGES.badges.invalidated}[/red]",
+    "VERIFIED": f"[status.ok]{MESSAGES.badges.verified}[/status.ok]",
+    "MITIGATED": f"[accent]{MESSAGES.badges.mitigated}[/accent]",
+    "FLAGGED": f"[status.warn]{MESSAGES.badges.flagged}[/status.warn]",
+    "INVALIDATED": f"[status.error]{MESSAGES.badges.invalidated}[/status.error]",
 }
-
-
-def format_severity(severity: str) -> str:
-    """Format an issue or dependency vulnerability severity tag with standard colors."""
-    sev_upper = severity.strip().upper()
-    return _SEV_MARKUP_MAP.get(sev_upper, f"[green]{sev_upper}[/green]")
 
 
 def format_finding_status_badge(

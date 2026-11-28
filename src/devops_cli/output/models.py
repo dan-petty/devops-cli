@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from devops_cli.config.defaults import DEFAULT_SYNTAX_THEME
 
 if TYPE_CHECKING:
     from rich.markdown import Markdown
@@ -16,6 +19,15 @@ if TYPE_CHECKING:
 OutputFormat = Literal["table", "json", "yaml", "yml", "markdown", "raw"]
 JustifyMethod = Literal["default", "left", "center", "right", "full"]
 MessageLevel = Literal["success", "error", "warning", "info", "muted", "step", "raw"]
+
+
+class StatusRole(StrEnum):
+    """Canonical terminal status roles mapping marks, words, and theme styles."""
+
+    OK = "ok"
+    WARN = "warn"
+    ERROR = "error"
+    INFO = "info"
 
 
 class TableColumn(BaseModel):
@@ -217,7 +229,7 @@ class MarkdownPayload(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     content: str
-    code_theme: str = "monokai"
+    code_theme: str = DEFAULT_SYNTAX_THEME
     justify: JustifyMethod = "left"
 
     def render(self) -> Markdown:
@@ -238,7 +250,7 @@ class SyntaxPayload(BaseModel):
 
     code: str
     language: str = "text"
-    theme: str = "monokai"
+    theme: str = DEFAULT_SYNTAX_THEME
     line_numbers: bool = False
     start_line: int = 1
 

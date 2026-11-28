@@ -405,6 +405,22 @@ tf configuration settings.
 | `stacks` | `list` | `[]` | - | OpenTofu stacks and their agent access level (`plan` or `apply`) |
 | `github_reader` | `TFGitHubReaderConfig` | `app_id=None installation_id=None` | - | - |
 
+## Output Configuration (`output`)
+
+output configuration settings.
+
+| Option | Type | Default | Environment Variable | Description |
+|---|---|---|---|---|
+| `syntax_theme` | `Literal` | `ansi_dark` | - | - |
+
+## Ui Configuration (`ui`)
+
+ui configuration settings.
+
+| Option | Type | Default | Environment Variable | Description |
+|---|---|---|---|---|
+| `theme` | `Literal` | `dark` | - | - |
+
 ## Top-Level Settings
 
 Top-level workstation and environment settings.
