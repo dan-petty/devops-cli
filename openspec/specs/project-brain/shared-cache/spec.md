@@ -344,7 +344,7 @@ After an out-of-process Job completes (`implement_submit._fresh`, `stage_job.che
 - **THEN** the webhook returns HTTP 202 and the cached `IssueRecord.job_record` holds the string value for `implement.repair_rounds` without raising a validation error
 
 ### Requirement: A private repository's issue entries are shared only under the sweep user
-The issue cache SHALL take the visibility of a repository from the visibility check of the listing snapshot. A process SHALL send no command for the entry of an issue of a private repository unless it sends the ACL user `sweep`, and none for a repository whose visibility is unknown: a read SHALL give no entry, so its caller reads GitHub, and a write SHALL NOT occur. The issue cache SHALL keep no entry in the memory of the process.
+The issue cache SHALL take repository visibility from the listing snapshot check. Without the `sweep` ACL user, a process SHALL send no entry command for a private or unknown repository, SHALL remove existing repository keys once per private answer so none stay past 1 hour after turning private, and SHALL keep no entry in memory.
 
 #### Scenario: Private repository
 - **WHEN** a store reads one issue of a repository two times, the visibility read gives `isPrivate: true`, and the process sends no ACL user
@@ -415,3 +415,28 @@ For a delivery `issues` with the action `transferred` or `deleted`, the roadmap 
 #### Scenario: A delivery of the App itself
 - **WHEN** a signed delivery `issues` with the action `transferred`, or with the action `deleted`, whose sender is the bot of the App comes for issue 42, one time while the shared tier holds no entry of issue 42 and one time while it holds one
 - **THEN** the route answers 200 each time, the shared tier holds no entry of issue 42 after each delivery, and no trigger is queued
+
+### Requirement: A private answer removes the issue keys of the repository
+When the visibility check gives private for a process that sends no `sweep` ACL user, the issue cache SHALL remove each key `valkey:roadmap:v1:issue:<owner>/<name>:<number>` of that repository using `SCAN` with `COUNT 500` within a budget of 5 s and 10,000 keys followed by `UNLINK`, so the shared tier holds no issue record of a repository later than 1 hour after it becomes private unless the process sends `sweep`.
+
+#### Scenario: A repository that became private
+- **WHEN** A store writes the issue keys of `dan-petty/devops-cli` and of `dan-petty/devops-cli-2` on the `valkey_server` fake, and a store of a new process with no ACL user reads an issue of `dan-petty/devops-cli` while the visibility read gives `isPrivate: true`
+- **THEN** The fake holds no key with the prefix `valkey:roadmap:v1:issue:dan-petty/devops-cli:`. It keeps each key with the prefix `valkey:roadmap:v1:issue:dan-petty/devops-cli-2:`. `devops_cli_brain_writes_total{store="issue",result="removed"}` rises by one.
+
+#### Scenario: A scan that passes the budget stops soft
+- **WHEN** A store writes issue keys of `dan-petty/devops-cli`, and during removal by a new process with no ACL user the `clock` fixture advances past 5 s on `SCAN`
+- **THEN** Removal stops, no `UNLINK` is sent after the budget passes, `devops_cli_valkey_cache_errors_total{op="scan",error="budget"}` rises by one, and no error reaches the caller.
+
+### Requirement: The sweep user keeps the issue keys
+A process that sends the `sweep` ACL user SHALL NOT remove the issue keys of a private repository.
+
+#### Scenario: A private repository under the sweep user
+- **WHEN** A store writes the issue keys of a repository on the `valkey_server` fake, and a store of a new process that sends the `sweep` user reads an issue while the visibility read gives `isPrivate: true`
+- **THEN** The fake keeps each issue key of the repository, and `devops_cli_brain_writes_total{store="issue",result="removed"}` does not rise.
+
+### Requirement: A failed tier fails the removal soft
+A removal whose `SCAN` or `UNLINK` command fails SHALL raise no error to the caller, SHALL send no further command, and SHALL count the failure.
+
+#### Scenario: The tier stops before the removal
+- **WHEN** A store of a new process with no ACL user reads an issue of a repository whose visibility read gives `isPrivate: true`, and the `valkey_server` fake has `connected = False` before the removal
+- **THEN** The read returns no entry and no error reaches the caller. The fake receives no `UNLINK`. `devops_cli_valkey_cache_errors_total{op="scan",error="connection"}` rises by one.
