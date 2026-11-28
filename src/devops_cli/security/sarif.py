@@ -311,8 +311,7 @@ def _runs_for_outcomes(
     """Build one run per scanner that ran, and devops-cli's run for everything else.
 
     A run for a scanner that did not run would read as a clean scan and close that tool's
-    open alerts, and findings from devops-cli's built-in patterns must not carry the real
-    tool's name, so both belong to devops-cli's own run.
+    open alerts, so non-ran outcomes belong to devops-cli's own run.
     """
     ran = {tool for tool, outcome in outcomes.items() if outcome.status == _STATUS_RAN}
     runs = [

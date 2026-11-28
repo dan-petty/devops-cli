@@ -185,8 +185,8 @@ def test_counts_are_split_by_status_with_mitigated_apart() -> None:
 
 @pytest.fixture
 def scanners(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[list[Path]]]:
-    """Bandit reports one CRITICAL, Gitleaks falls back to its built-in patterns and Semgrep
-    fails; the paths each was handed are recorded."""
+    """Bandit reports one CRITICAL, Gitleaks is unavailable and Semgrep fails; the paths each was
+    handed are recorded."""
     seen: dict[str, list[list[Path]]] = {"Bandit": [], "Gitleaks": [], "Semgrep": []}
     critical = Finding(
         title="[B602] subprocess call with shell=True",
@@ -206,7 +206,7 @@ def scanners(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[list[Path]]]:
     )
     monkeypatch.setattr(
         "devops_cli.security.gitleaks.run_gitleaks_scan",
-        scan("Gitleaks", ScanOutcome("built-in patterns", [])),
+        scan("Gitleaks", ScanOutcome("unavailable", [])),
     )
     monkeypatch.setattr(
         "devops_cli.security.semgrep.run_semgrep_scan",
@@ -217,9 +217,9 @@ def scanners(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[list[Path]]]:
 
 @pytest.mark.usefixtures("scanners")
 def test_the_analyzer_line_comes_from_the_scan(tmp_path: Path, scanner_fake: ScannerFake) -> None:
-    """Verify the executive summary counts an analyzer as run only when it ran, names the one on
-    built-in patterns and the one that failed, and counts the scan's critical findings: one
-    analyzer with a critical finding never yields "with 0 critical findings"."""
+    """Verify the executive summary counts an analyzer as run only when it ran, names the one not
+    installed and the one that failed, and counts the scan's critical findings: one analyzer
+    with a critical finding never yields "with 0 critical findings"."""
     (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
     orchestrator = _orchestrator(tmp_path, tool_executor=scanner_fake)
     orchestrator._run_static_scanners(["app.py"])
@@ -229,7 +229,7 @@ def test_the_analyzer_line_comes_from_the_scan(tmp_path: Path, scanner_fake: Sca
     assert (
         "0 critical findings" in summary,
         "**Static Security Analysis**: 1 analyzer(s) ran (Bandit). Static analyzers reported "
-        "1 critical finding(s). Built-in patterns only: Gitleaks. Failed: Semgrep." in summary,
+        "1 critical finding(s). Failed: Semgrep. Not installed: Gitleaks." in summary,
     ) == (False, True)
 
 

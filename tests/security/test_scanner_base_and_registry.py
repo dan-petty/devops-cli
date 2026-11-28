@@ -1,4 +1,4 @@
-"""The base security scanner: how a scan runs, falls back and reports a failure, and the registry of scanners."""
+"""The base security scanner: how a scan runs and reports a failure, and the registry of scanners."""
 
 from __future__ import annotations
 
@@ -55,17 +55,6 @@ class MockDummyScanner(BaseSecurityScanner):
         self.call_count += 1
         return super().scan(target_path, *args, **kwargs)
 
-    def fallback_scan(self, target_path: Path) -> list[Finding]:
-        return [
-            Finding(
-                severity="INFO",
-                location=f"{target_path.name}:1",
-                title="Fallback finding",
-                description="Triggered fallback",
-                fix="Install mock tool",
-            )
-        ]
-
 
 class FailingDummyScanner(MockDummyScanner):
     """Scanner that raises on scan execution."""
@@ -87,42 +76,56 @@ def test_scanner_executes_successfully(tmp_path: Path, scanner_fake: ScannerFake
     ]
 
 
-def test_scanner_falls_back_when_binary_missing(
+def test_scanner_returns_unavailable_when_binary_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """When binary is not on PATH, executes fallback scan."""
+    """When binary is not on PATH, scan returns unavailable with no findings."""
     monkeypatch.setenv("PATH", str(tmp_path / "no-programs"))
 
-    findings = MockDummyScanner().scan(tmp_path)
+    outcome = MockDummyScanner().scan(tmp_path)
 
-    assert [f.title for f in findings] == ["Fallback finding"]
-
-
-def test_scanner_falls_back_on_subprocess_error(tmp_path: Path, scanner_fake: ScannerFake) -> None:
-    """When the tool cannot start, catches the exception and runs fallback."""
-    scanner_fake.fail("mock-tool-bin", RuntimeError("Process execution failed"))
-
-    findings = MockDummyScanner().scan(tmp_path)
-
-    assert [f.title for f in findings] == ["Fallback finding"]
+    assert (outcome.status, outcome.findings, "mock-tool-bin" in outcome.reason) == (
+        "unavailable",
+        [],
+        True,
+    )
 
 
-def test_scanner_falls_back_on_nonzero_exit_with_malformed_output(
+def test_scanner_returns_failed_on_subprocess_error(
     tmp_path: Path, scanner_fake: ScannerFake
 ) -> None:
-    """When the tool exits non-zero with malformed output, trigger fallback."""
+    """When the tool cannot start, catches the exception and returns failed."""
+    scanner_fake.fail("mock-tool-bin", RuntimeError("Process execution failed"))
+
+    outcome = MockDummyScanner().scan(tmp_path)
+
+    assert (outcome.status, outcome.findings, "Process execution failed" in outcome.reason) == (
+        "failed",
+        [],
+        True,
+    )
+
+
+def test_scanner_returns_failed_on_nonzero_exit_with_malformed_output(
+    tmp_path: Path, scanner_fake: ScannerFake
+) -> None:
+    """When the tool exits non-zero with malformed output, returns failed."""
     scanner_fake.script(
         "mock-tool-bin",
         ToolAnswer(exit_code=1, stdout="Fatal Error: corrupted config", stderr="fatal"),
     )
 
-    findings = MockDummyScanner().scan(tmp_path)
+    outcome = MockDummyScanner().scan(tmp_path)
 
-    assert [f.title for f in findings] == ["Fallback finding"]
+    assert (outcome.status, outcome.findings, "code 1" in outcome.reason) == (
+        "failed",
+        [],
+        True,
+    )
 
 
 class _NoPatternsScanner(BaseSecurityScanner):
-    """A scanner with no built-in patterns, so a failed run is reported as failed."""
+    """A scanner whose failed run is reported as failed."""
 
     name = "no_patterns_tool"
     binary_name = "no-patterns-bin"

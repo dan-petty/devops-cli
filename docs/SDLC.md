@@ -293,7 +293,7 @@ flowchart LR
 - **Executive Summary & Pattern Synthesis**: Review reports (`review.md`) lead with an Executive Summary statement detailing:
   - The reported findings counted by status, each with its severities: verified and unverified, then, listed apart, the mitigated ones. Findings rank verified first, then by severity, location and title; a model's confidence plays no part.
   - The defect classes that recur among verified findings, most severe first. A finding's category is the CWE it cites or a class from a closed taxonomy. A persona's finding is reported unverified until judged with `devops review verify`, and a scanner finding's severity is its tool's, capped at admission by its path class's `[severity_caps]` entry unless it is a secret.
-  - **Static Security Analysis**: which analyzers ran, the critical findings they reported, and those on built-in patterns, failed or not installed.
+  - **Static Security Analysis**: which analyzers ran, the critical findings they reported, and those that failed or were not installed.
   - **Key Good Patterns Observed**: Verified tool observations (dependencies queried with 0 CVEs, network endpoints); omitted when unqueried.
   - **Key Anti-Patterns / Bad Patterns Observed**: The defect classes that recur among verified findings, or confirmation that none recurs.
 

@@ -98,7 +98,6 @@ class MypyScanner(BaseSecurityScanner):
     name: str = "mypy"
     binary_name: str = BIN_MYPY
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
 
     def build_command(self, target_path: Path | list[Path], **kwargs: Any) -> list[str]:
         """Build argument command list for invoking mypy."""

@@ -66,7 +66,6 @@ class PopeyeScanner(BaseSecurityScanner):
     name: str = "popeye"
     binary_name: str = BIN_POPEYE
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
 
     def __init__(self, tool_executor: ToolExecutor | None = None) -> None:
         """Start Popeye through `tool_executor`; without one, in the sandbox (#2132).

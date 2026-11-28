@@ -191,8 +191,7 @@ def test_queried_dependencies_clean_yields_good_pattern() -> None:
 
 def test_static_analyzers_line_counts_only_the_analyzers_that_ran(tmp_path: Path) -> None:
     """The executive summary's analyzer line counts an analyzer as run only when its state is
-    `ran`, names those on built-in patterns, failed or not installed apart, and is no good
-    pattern: a failed scan is not one (#948)."""
+    `ran`, names those that failed or were not installed apart, and is no good pattern (#948)."""
     report_md = _report_of_a_run(
         tmp_path,
         {
@@ -201,13 +200,12 @@ def test_static_analyzers_line_counts_only_the_analyzers_that_ran(tmp_path: Path
             "Pluto": "not installed",
             "Trivy": "failed",
             "Semgrep": "ran",
-            "Gitleaks": "built-in patterns",
         },
     )
     assert (
         "### Key Good Patterns Observed" in report_md,
         "**Static Security Analysis**: 2 analyzer(s) ran (Bandit, Semgrep). Static analyzers "
-        "reported 0 critical finding(s). Built-in patterns only: Gitleaks. Failed: Trivy. "
+        "reported 0 critical finding(s). Failed: Trivy. "
         "Not installed: Pluto." in report_md,
     ) == (False, True)
 

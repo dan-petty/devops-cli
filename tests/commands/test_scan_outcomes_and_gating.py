@@ -355,7 +355,7 @@ _LEAKY_ERROR = f"clone of {_URL} with {_TOKEN} failed: " + "x" * 5000
 
 
 class _LeakyScanner(BaseSecurityScanner):
-    """A scanner with no built-in patterns, whose failures carry secrets."""
+    """A scanner whose failures carry secrets."""
 
     name = "leaky"
     binary_name = "leaky-bin"
@@ -365,12 +365,6 @@ class _LeakyScanner(BaseSecurityScanner):
 
     def parse_output(self, data: Any, target_path: Path) -> list[Finding]:
         return []
-
-
-class _LeakyScannerWithPatterns(_LeakyScanner):
-    """The same scanner, falling back to built-in patterns when its command fails."""
-
-    has_builtin_patterns = True
 
 
 class _LeakyCommandScanner(_LeakyScanner):
@@ -486,34 +480,6 @@ def test_a_scanner_timeout_says_how_long_it_had_and_quotes_no_command(
         [],
         reason,
         [f"leaky: failed: {reason}"],
-        0,
-    )
-
-
-def test_a_scanner_error_behind_built_in_patterns_is_masked_and_bounded(
-    tmp_path: Path, scanner_fake: ScannerFake, cli: Callable[..., Any]
-) -> None:
-    """Verify the built-in-patterns reason, which quotes the error, is masked before its cap."""
-    scanner = _LeakyScannerWithPatterns()
-    scanner_fake.fail(scanner.binary_name, RuntimeError(_LEAKY_ERROR))
-    outcome, notes, output, exit_code = _report_one_scanner(tmp_path, scanner, cli)
-
-    assert (
-        outcome.status,
-        _leaks(outcome, notes, output),
-        len(outcome.reason),
-        outcome.reason.startswith(
-            "Scanner error: clone of https://<masked-user>:<masked-password>@git.example.com/"
-            "app.git with <masked-github-token> failed: xxx"
-        ),
-        notes,
-        exit_code,
-    ) == (
-        "built-in patterns",
-        [],
-        CONST_MAX_ERROR_DETAIL_LENGTH,
-        True,
-        [f"leaky: built-in patterns: {outcome.reason}"],
         0,
     )
 

@@ -248,7 +248,6 @@ class SemgrepScanner(BaseSecurityScanner):
     name: str = "semgrep"
     binary_name: str = BIN_SEMGREP
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
 
     def scan(
         self,

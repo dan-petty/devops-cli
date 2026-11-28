@@ -147,7 +147,7 @@ class ReviewProfile(BaseModel):
     verified_findings: int = 0
     reported_findings: int = 0
     verdict_distributions: dict[str, dict[str, int | float]] = Field(default_factory=dict)
-    # How each static analyzer took part: ran, built-in patterns, not installed or no files. A
+    # How each static analyzer took part: ran, failed, coverage_gap, not installed or no files. A
     # scan that found nothing is clean only for the analyzers that ran.
     static_analyzers: dict[str, str] = Field(default_factory=dict)
     # Why each failed analyzer failed, as review.md says, such as "timed out after 300 s".

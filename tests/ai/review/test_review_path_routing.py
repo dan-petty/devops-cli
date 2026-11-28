@@ -456,7 +456,7 @@ def test_a_secret_in_a_routed_file_keeps_its_severity(
 
     def gitleaks(paths: list[Path], **_: Any) -> ScanOutcome:
         return ScanOutcome(
-            "built-in patterns",
+            "ran",
             [
                 Finding(
                     title="[GITLEAKS] Secret detected: OpenAI API Key",

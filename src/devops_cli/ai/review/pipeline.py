@@ -923,7 +923,6 @@ def _record_symbol_deltas(
 # How a static analyzer took part in a review. A scan that found nothing is clean only for the
 # analyzers that ran; one that is not installed is skipped by its scanner without an error.
 ANALYZER_RAN = "ran"
-ANALYZER_BUILTIN_PATTERNS = "built-in patterns"
 ANALYZER_NOT_INSTALLED = "not installed"
 ANALYZER_NO_FILES = "no files"
 ANALYZER_FAILED = "failed"
@@ -940,7 +939,6 @@ STATIC_ANALYZERS: tuple[tuple[str, str, str], ...] = (
     ("osv-scanner", BIN_OSV_SCANNER, "lockfiles"),
     ("golangci-lint", BIN_GOLANGCI_LINT, "go"),
 )
-_ANALYZERS_WITH_BUILTIN_PATTERNS: frozenset[str] = frozenset()
 
 
 def _static_analyzer_state_from_outcome(outcome: Any) -> str:
@@ -950,8 +948,6 @@ def _static_analyzer_state_from_outcome(outcome: Any) -> str:
         return ANALYZER_RAN
     if isinstance(status, str) and status.startswith("ran; "):
         return status
-    if status == "built-in patterns":
-        return ANALYZER_BUILTIN_PATTERNS
     if status in ("unavailable", "not installed"):
         return ANALYZER_NOT_INSTALLED
     if status == "failed":
@@ -969,8 +965,6 @@ def _predict_analyzer_state(name: str, binary: str) -> str:
     """Predict analyzer state via binary lookup when execution was not observed."""
     if check_binary(binary):
         return ANALYZER_RAN
-    if name in _ANALYZERS_WITH_BUILTIN_PATTERNS:
-        return ANALYZER_BUILTIN_PATTERNS
     return ANALYZER_NOT_INSTALLED
 
 
@@ -978,7 +972,7 @@ def static_analyzer_states(
     files_by_kind: dict[str, list[Path]],
     observed_outcomes: dict[str, Any] | None = None,
 ) -> dict[str, str]:
-    """How each static analyzer took part: runs, uses built-in patterns, is missing, or has no files."""
+    """How each static analyzer took part: runs, is missing, failed, or has no files."""
     states: dict[str, str] = {}
     outcomes = observed_outcomes or {}
     for name, binary, kind in STATIC_ANALYZERS:
@@ -1058,7 +1052,7 @@ def _resolve_single_tool_state(state: str, reason: str | None, files_left_out: b
         return f"failed({reason})" if reason else "failed"
     if state == ANALYZER_NOT_INSTALLED:
         return "not installed"
-    if state in (ANALYZER_RAN, ANALYZER_BUILTIN_PATTERNS) or state.startswith("ran; "):
+    if state == ANALYZER_RAN or state.startswith("ran; "):
         return "ran"
     return state
 
@@ -1177,9 +1171,7 @@ def _compute_coverage_matrix(
 def _static_analyzer_summary(states: dict[str, str], findings: int) -> list[str]:
     """Console lines naming the analyzers that ran and those skipped for not being installed."""
     ran = [
-        f"{name} (built-in patterns)" if state == ANALYZER_BUILTIN_PATTERNS else name
-        for name, state in states.items()
-        if state in (ANALYZER_RAN, ANALYZER_BUILTIN_PATTERNS) or state.startswith("ran; ")
+        name for name, state in states.items() if state == ANALYZER_RAN or state.startswith("ran; ")
     ]
     missing = [name for name, state in states.items() if state == ANALYZER_NOT_INSTALLED]
     failed = [name for name, state in states.items() if state == ANALYZER_FAILED]
@@ -1206,7 +1198,6 @@ def _static_analyzer_summary(states: dict[str, str], findings: int) -> list[str]
 
 # The analyzer line's lists after those that ran, in order.
 _ANALYZER_LINE_LISTS: tuple[tuple[str, str], ...] = (
-    (ANALYZER_BUILTIN_PATTERNS, "Built-in patterns only"),
     ("coverage_gap", "Coverage gap"),
     (ANALYZER_FAILED, "Failed"),
     (ANALYZER_NOT_INSTALLED, "Not installed"),
@@ -1216,9 +1207,9 @@ _ANALYZER_LINE_LISTS: tuple[tuple[str, str], ...] = (
 def _static_analysis_line(states: dict[str, str], severities: Counter[str]) -> str | None:
     """The executive summary's analyzer line, computed from the scan (#948).
 
-    An analyzer counts as run only when it ran; one on built-in patterns, one that failed and
-    one not installed are named apart, and the critical findings are counted. The line was a
-    literal, "with 0 critical findings", while Bandit, Semgrep and Pluto had failed.
+    An analyzer counts as run only when it ran; one that failed and one not installed are named
+    apart, and the critical findings are counted. The line was a literal, "with 0 critical
+    findings", while Bandit, Semgrep and Pluto had failed.
     """
     if not states:
         return None
@@ -1235,7 +1226,7 @@ def _static_analysis_line(states: dict[str, str], severities: Counter[str]) -> s
         if ran
         else "**Static Security Analysis**: no analyzer ran."
     ]
-    if ran or named[ANALYZER_BUILTIN_PATTERNS]:
+    if ran:
         sentences.append(
             f"Static analyzers reported {severities[CONST_SEVERITY_CRITICAL]} critical finding(s)."
         )
@@ -2615,8 +2606,7 @@ class ReviewPipelineOrchestrator:
         self.static_analyzer_failed_files = _static_analyzer_failed_files(observed_outcomes)
         for tool_key, analyzer_name in CONST_CANARY_TOOL_TO_ANALYZER.items():
             if self.canary_results.get(tool_key) is False and (
-                self.static_analyzers.get(analyzer_name)
-                in (ANALYZER_RAN, ANALYZER_BUILTIN_PATTERNS)
+                self.static_analyzers.get(analyzer_name) == ANALYZER_RAN
                 or (self.static_analyzers.get(analyzer_name) or "").startswith("ran; ")
             ):
                 self.static_analyzers[analyzer_name] = ANALYZER_FAILED

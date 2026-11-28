@@ -144,7 +144,6 @@ class TrivyScanner(BaseSecurityScanner):
     name: str = "trivy"
     binary_name: str = BIN_TRIVY
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
     # Trivy reads `trivy.yaml` and `.trivyignore` from its working directory unless named.
     isolation_files: ClassVar[tuple[ScannerConfigFile, ...]] = (
         ScannerConfigFile("--config", "trivy.yaml", CONST_REVIEW_SCAN_TRIVY_CONFIG),

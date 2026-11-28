@@ -293,7 +293,6 @@ class OsvScanner(BaseSecurityScanner):
     name: str = "osv-scanner"
     binary_name: str = BIN_OSV_SCANNER
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
     # osv-scanner reads `osv-scanner.toml` from the directory of each lockfile it scans.
     config_names: ClassVar[tuple[str, ...]] = CONST_OSV_CONFIG_FILE_NAMES
 

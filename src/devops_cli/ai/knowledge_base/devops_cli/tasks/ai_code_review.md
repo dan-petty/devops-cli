@@ -57,7 +57,7 @@ graph TD
   - **Executive Summary & Pattern Synthesis (review.md)**: Every consolidated review report generates an Executive Summary statement at the top detailing:
     - The reported findings counted by status, each with its severities: verified and unverified, then, listed apart, the mitigated ones. Findings rank verified first, then by severity, location and title, never by a model's confidence.
     - The defect classes that recur among verified findings, most severe first; a class seen once, a CVE or a finding title is never a theme.
-    - `Static Security Analysis`: the analyzers that ran, the critical findings the scan reported, and those on built-in patterns, failed or not installed.
+    - `Static Security Analysis`: the analyzers that ran, the critical findings the scan reported, and those that failed or were not installed.
     - `Key Good Patterns Observed`: Reports verified tool observations (external dependencies queried against vulnerability databases with zero critical/high CVEs, network reference counts); omitted when no positive tool outputs exist.
     - `Key Bad Patterns Observed`: The defect classes that recur among verified findings, or confirmation that none recurs.
   - **Prompt Sanitization Markers**: Review prompts treat pre-prompt secret redaction markers (`<masked-*>`) as the sanitizer's, never an undefined name or a missing variable.
