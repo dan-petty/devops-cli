@@ -324,7 +324,7 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
     )
 
 
-def test_keyring_values_without_live_secrets_are_created_and_restart_nothing(
+def test_keyring_values_without_live_secrets_are_created_and_restart_readers(
     cluster: FakeCluster, stub_keyring: FakeKeyring
 ) -> None:
     cluster.workloads = {("llm", "deployment/llm-gateway"), ("llm", "statefulset/qdrant")}
@@ -333,7 +333,7 @@ def test_keyring_values_without_live_secrets_are_created_and_restart_nothing(
         result.exit_code,
         "llm/qdrant-api-key: api-key (keyring qdrant_api_key) created" in result.output,
         cluster.live_data("devops", "devops-cli"),
-        cluster.commands("kubectl", "rollout"),
+        sorted(cluster.commands("kubectl", "rollout")),
     ) == (
         0,
         True,
@@ -346,7 +346,10 @@ def test_keyring_values_without_live_secrets_are_created_and_restart_nothing(
             "DEVOPS_CLI_VALKEY_PASSWORD": DEVOPS_CACHE_PASSWORD,
             "DEVOPS_CLI_QDRANT_API_KEY": QDRANT_READ_ONLY_KEY,
         },
-        [],
+        [
+            ["kubectl", "rollout", "restart", "deployment/llm-gateway", "-n", "llm"],
+            ["kubectl", "rollout", "restart", "statefulset/qdrant", "-n", "llm"],
+        ],
     )
 
 

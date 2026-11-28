@@ -382,7 +382,7 @@ class K8sCommandHelp:
     push_only: str = "Push only this Secret, as NAMESPACE/NAME. Repeatable; replaces --stack."
     push_rotate: str = "Replace live values that differ from the keyring's."
     push_restart: str = (
-        "Restart the workloads of each existing Secret whose data changed; "
+        "Restart the workloads of each created or changed Secret; "
         "--no-restart prints the commands instead."
     )
     push_dry_run: str = (
@@ -391,7 +391,7 @@ class K8sCommandHelp:
     )
     push_plan: str = (
         "Read the keyring and the live Secrets (read-only); print each key's state and the "
-        "workloads a change would restart, and write nothing."
+        "workloads a create or change would restart, and write nothing."
     )
     deploy_dry_run: str = (
         "Print the releases, manifests, builds and Secrets (key names only) a deploy would apply. "

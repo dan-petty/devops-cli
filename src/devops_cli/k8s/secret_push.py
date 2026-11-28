@@ -612,7 +612,7 @@ def _existing_workloads(plan: SecretPlan, context: str | None) -> list[str]:
 
 
 def _restart(plan: SecretPlan, options: PushOptions, *, preview: bool = False) -> None:
-    """Restart the existing workloads of a Secret whose data changed, or list the commands.
+    """Restart the existing workloads of a created or changed Secret, or list the commands.
 
     A preview (`--plan`) lists the workloads it would restart and runs no restart.
     """
@@ -628,12 +628,12 @@ def _restart(plan: SecretPlan, options: PushOptions, *, preview: bool = False) -
 
 
 def _needs_restart(plan: SecretPlan) -> bool:
-    """Whether the push changes an existing Secret it writes."""
-    return bool(plan.data()) and plan.changed()
+    """Whether the push creates or changes a Secret it writes."""
+    return bool(plan.data()) and (plan.live is None or plan.changed())
 
 
 def preview_restarts(plan: PushPlan, options: PushOptions) -> None:
-    """For `--plan`: the existing workloads each changed Secret would restart, read only."""
+    """For `--plan`: the existing workloads each created or changed Secret would restart, read only."""
     for secret_plan in plan.secrets:
         if _needs_restart(secret_plan):
             _restart(secret_plan, options, preview=True)
@@ -795,7 +795,7 @@ def _plan_writes(requests: _RequestPlan, selected: Sequence[ClusterSecret]) -> N
         present = _when_present(secret, options)
         leaked = f"live {secret.ref} carries {CONST_K8S_LAST_APPLIED_ANNOTATION}"
         requests.kubectl(_annotate_args(secret), secret.ref, (*present, leaked))
-        changed = (*present, f"the push changes live {secret.ref}'s data")
+        changed = (*present, f"the push creates or changes live {secret.ref}'s data")
         for workload in map(str, secret.restarts):
             requests.kubectl(_workload_args(workload, secret.namespace), workload, changed)
         for workload in map(str, secret.restarts) if options.restart else ():

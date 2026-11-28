@@ -1188,7 +1188,11 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
 ) -> None:
     selected, _ = secrets_by_ref(["llm/qdrant-api-key", "devops/devops-cli"])
     options = PushOptions(context="test-ctx", strict_namespaces=True)
-    holds = {"every selected namespace exists"}
+    holds = {
+        "every selected namespace exists",
+        "every selected namespace exists and the push creates or changes live llm/qdrant-api-key's data",
+        "every selected namespace exists and the push creates or changes live devops/devops-cli's data",
+    }
     requests = dry_run_push(selected, options).requests
     planned = [r for r in requests if not r.condition or r.condition in holds]
     stub_keyring.values["service_webhook_secrets"] = "service-secrets-value-0001"
@@ -1303,6 +1307,29 @@ def test_plan_lists_the_workloads_a_changed_secret_would_restart(
         "password (keyring runs_index_password) unchanged; would restart: none" in output,
         {tuple(c[:2]) for c in (call.argv for call in cluster.calls)},
     ) == (0, True, True, {("kubectl", "get")})
+
+
+def test_plan_lists_the_workloads_a_created_secret_would_restart(
+    cluster: FakeCluster, stub_keyring: FakeKeyring
+) -> None:
+    cluster.workloads = {("llm", "statefulset/qdrant")}
+    result = _push("--only", "llm/qdrant-api-key", "--plan")
+    output = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        "would create" in output,
+        "would restart: statefulset/qdrant" in output,
+        {tuple(c[:2]) for c in (call.argv for call in cluster.calls)},
+    ) == (0, True, True, {("kubectl", "get")})
+
+
+def test_dry_run_names_create_or_change_as_restart_condition() -> None:
+    result = _push("--stack", "llm", "--dry-run")
+    assert (
+        result.exit_code,
+        "the push creates or changes live llm/llm-gateway-secrets's data" in result.output,
+        "kubectl rollout restart deployment/llm-gateway -n llm" in result.output,
+    ) == (0, True, True)
 
 
 def test_the_plan_and_the_dry_run_name_a_derived_entry_with_no_value(
