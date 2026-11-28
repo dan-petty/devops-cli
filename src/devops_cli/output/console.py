@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import contextmanager
 from functools import partial
+from importlib.resources import as_file, files
 from typing import TYPE_CHECKING, Any, Literal
 
 from rich.console import Console as _RichConsole
@@ -33,6 +34,7 @@ from rich.progress import (
 from rich.rule import Rule as _RichRule
 from rich.syntax import Syntax as _RichSyntax
 from rich.table import Table as _RichTable
+from rich.theme import Theme as _RichTheme
 
 from devops_cli.config.constants import CONST_DEFAULT_LINE_NUMBER
 from devops_cli.config.defaults import (
@@ -68,13 +70,35 @@ _INHERIT: Any = object()
 # Shared Console instance for standard output
 _CONSOLE: _RichConsole | None = None
 _STDERR_CONSOLE: _RichConsole | None = None
+_OUTPUT_THEME: _RichTheme | None = None
+
+
+def _output_theme() -> _RichTheme:
+    """Return the shared Rich theme loaded from `src/devops_cli/design/roles.ini`."""
+    global _OUTPUT_THEME
+    if _OUTPUT_THEME is None:
+        with as_file(files("devops_cli.design").joinpath("roles.ini")) as roles_path:
+            _OUTPUT_THEME = _RichTheme.read(str(roles_path))
+    return _OUTPUT_THEME
+
+
+def ensure_output_theme(cons: _RichConsole) -> _RichConsole:
+    """Ensure `cons` carries the shared role styles from `roles.ini`, pushing it once if needed."""
+    from rich.errors import MissingStyle
+
+    try:
+        cons.get_style("sev.critical")
+    except MissingStyle:
+        cons.push_theme(_output_theme(), inherit=True)
+    return cons
 
 
 def reset_console() -> None:
-    """Clear cached Rich Console singletons so the next output rebuilds them."""
-    global _CONSOLE, _STDERR_CONSOLE
+    """Clear cached Rich Console singletons and role theme so the next output rebuilds them."""
+    global _CONSOLE, _STDERR_CONSOLE, _OUTPUT_THEME
     _CONSOLE = None
     _STDERR_CONSOLE = None
+    _OUTPUT_THEME = None
 
 
 def get_console(
@@ -95,22 +119,33 @@ def get_console(
     explicitly still disables colour, which is what the tests want.
     """
     global _CONSOLE, _STDERR_CONSOLE
+    theme = kwargs.pop("theme", None) or _output_theme()
+    highlight = bool(kwargs.pop("highlight", False))
     if file is not None or kwargs or force_terminal is not None or color_system is not _INHERIT:
         if color_system is _INHERIT:
-            return _RichConsole(file=file, stderr=stderr, force_terminal=force_terminal, **kwargs)
+            return _RichConsole(
+                file=file,
+                stderr=stderr,
+                force_terminal=force_terminal,
+                theme=theme,
+                highlight=highlight,
+                **kwargs,
+            )
         return _RichConsole(
             file=file,
             color_system=color_system,
             stderr=stderr,
             force_terminal=force_terminal,
+            theme=theme,
+            highlight=highlight,
             **kwargs,
         )
     if stderr:
         if _STDERR_CONSOLE is None:
-            _STDERR_CONSOLE = _RichConsole(stderr=True)
+            _STDERR_CONSOLE = _RichConsole(stderr=True, theme=_output_theme(), highlight=False)
         return _STDERR_CONSOLE
     if _CONSOLE is None:
-        _CONSOLE = _RichConsole()
+        _CONSOLE = _RichConsole(theme=_output_theme(), highlight=False)
     return _CONSOLE
 
 
@@ -211,7 +246,9 @@ def print(  # noqa: C901
         content = content.message
 
     effective_stderr = to_stderr or (level == "error")
-    active_console = console or (get_stderr_console() if effective_stderr else get_console())
+    active_console = ensure_output_theme(
+        console or (get_stderr_console() if effective_stderr else get_console())
+    )
     stream_name: Literal["stdout", "stderr"] = "stderr" if effective_stderr else "stdout"
 
     # 3. Pydantic Renderable Models
@@ -319,12 +356,12 @@ def print(  # noqa: C901
         return PrintResult(success=True, level="raw", stream=stream_name, rendered_type="text")
 
     defaults: dict[str, tuple[str, str]] = {
-        "success": ("bold green", "✓ "),
-        "error": ("bold red", "✗ "),
-        "warning": ("yellow", "! "),
-        "info": ("cyan", "ℹ "),
-        "muted": ("dim", ""),
-        "step": ("bold blue", "➔ "),
+        "success": ("status.ok", "✓ "),
+        "error": ("status.error", "✗ "),
+        "warning": ("status.warn", "! "),
+        "info": ("status.info", "ℹ "),
+        "muted": ("muted", ""),
+        "step": ("accent", "➔ "),
     }
 
     default_level_style, default_level_prefix = defaults.get(level, ("white", ""))
@@ -504,7 +541,7 @@ def print_section(
 ) -> None:
     """Print a styled section rule divider."""
     if isinstance(title, str):
-        active_console = console or get_console()
+        active_console = ensure_output_theme(console or get_console())
         active_console.print(_RichRule(title, style=style))
     else:
         print(title, console=console)
@@ -517,7 +554,7 @@ def print_markdown(
 ) -> None:
     """Render and print markdown text."""
     if isinstance(markdown_text, str):
-        active_console = console or get_console()
+        active_console = ensure_output_theme(console or get_console())
         active_console.print(_RichMarkdown(markdown_text))
     else:
         print(markdown_text, console=console)
@@ -564,7 +601,7 @@ def render_chat_response(
     if not clean_reply:
         return
 
-    active_console = console or get_console()
+    active_console = ensure_output_theme(console or get_console())
     if is_markdown_syntax(clean_reply):
         active_console.print()
         active_console.print(_RichMarkdown(clean_reply))
@@ -610,7 +647,7 @@ def print_panel(
     if hasattr(renderable, "render"):
         print(renderable, console=console)
     else:
-        active_console = console or get_console()
+        active_console = ensure_output_theme(console or get_console())
         try:
             active_console.print(
                 _RichPanel(renderable, title=title, border_style=border_style, **kwargs)
@@ -674,7 +711,7 @@ def track_progress[T](
     console: Any = None,
 ) -> Generator[T]:
     """Iterate with Rich progress bar tracking."""
-    active_console = console or get_console()
+    active_console = ensure_output_theme(console or get_console())
     yield from _rich_track(iterable, description=description, console=active_console)
 
 
@@ -690,7 +727,7 @@ def print_syntax_panel(
     console: Any = None,
 ) -> None:
     """Render syntax-highlighted code inside a styled panel."""
-    active_console = console or get_console()
+    active_console = ensure_output_theme(console or get_console())
     render_fn = getattr(code, "render", None)
     syntax = (
         render_fn()
@@ -723,7 +760,7 @@ def progress_context(
     Yields:
         update_fn(description: str, completed: float)
     """
-    active_console = console or get_console()
+    active_console = ensure_output_theme(console or get_console())
     with _RichProgress(
         _RichSpinnerColumn(),
         _RichTextColumn("[progress.description]{task.description}"),
@@ -780,7 +817,7 @@ def print_dry_run_command(
 
     from devops_cli.lang.en.messages import MESSAGES
 
-    active_console = console or get_console()
+    active_console = ensure_output_theme(console or get_console())
     if isinstance(command, list):
         safe_cmd = _sanitize_command_args_for_display(command)
         rendered = shlex.join(safe_cmd)
@@ -803,7 +840,7 @@ def print_dry_run_result(
     """Print structured CommandDryRunResult JSON for dry-run mode."""
     from devops_cli.lang.en.messages import MESSAGES
 
-    active_console = console or get_console()
+    active_console = ensure_output_theme(console or get_console())
     active_console.print(MESSAGES.dry_run.command_response_header)
     dump_fn = getattr(result, "model_dump_json", None)
     if callable(dump_fn):

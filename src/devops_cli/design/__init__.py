@@ -10,9 +10,13 @@ compares it with the table "Line patterns" of docs/DESIGN.md.
 
 from __future__ import annotations
 
+import configparser
 import json
 from importlib.resources import files
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
+
+if TYPE_CHECKING:
+    from textual.theme import Theme as TextualTheme
 
 type ThemeMode = Literal["light", "dark"]
 type TokenValue = str | int | float
@@ -26,6 +30,7 @@ SERIES_DASHES: Final[tuple[tuple[int, ...], ...]] = ((), (6, 3), (8, 3, 2, 3))
 REFERENCE_DASH: Final[tuple[int, ...]] = (2, 2)
 
 _BASE_FILE: Final[str] = "base"
+_ROLES_FILE: Final[str] = "roles.ini"
 
 
 def _flat_tokens(file: str) -> dict[str, TokenValue]:
@@ -39,3 +44,42 @@ def tokens(mode: ThemeMode) -> dict[str, TokenValue]:
     """The tokens of one theme: the base tokens and the colors of `mode`, by the CSS variable
     name without `--`, such as `color-bg` or `breakpoint-md`."""
     return {**_flat_tokens(_BASE_FILE), **_flat_tokens(mode)}
+
+
+def roles_ini_text() -> str:
+    """Return the contents of the packaged `roles.ini` file."""
+    return files(__name__).joinpath(_ROLES_FILE).read_text(encoding="utf-8")
+
+
+def _roles_config() -> configparser.ConfigParser:
+    """Parse `roles.ini` using ConfigParser."""
+    parser = configparser.ConfigParser()
+    parser.read_string(roles_ini_text())
+    return parser
+
+
+def grafana_color(role: str) -> str:
+    """Return the Grafana color name configured for `role` in `[grafana]` of `roles.ini`."""
+    section = _roles_config()["grafana"]
+    if role not in section:
+        raise KeyError(f"Unknown Grafana status role: {role!r}")
+    return str(section[role])
+
+
+def textual_theme(mode: ThemeMode) -> TextualTheme:
+    """Build the registered Textual `Theme` (`devops-light` or `devops-dark`) from tokens."""
+    from textual.theme import Theme
+
+    palette = tokens(mode)
+    return Theme(
+        name=f"devops-{mode}",
+        primary=str(palette["color-accent"]),
+        warning=str(palette["color-status-warn"]),
+        error=str(palette["color-status-error"]),
+        success=str(palette["color-status-ok"]),
+        foreground=str(palette["color-fg"]),
+        background=str(palette["color-bg"]),
+        surface=str(palette["color-surface"]),
+        panel=str(palette["color-surface"]),
+        dark=(mode == "dark"),
+    )

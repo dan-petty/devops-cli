@@ -35,9 +35,9 @@ from devops_cli.ui.data_providers import (
 )
 from devops_cli.ui.state import DomainSnapshot
 
-CONST_STATUS_DOT_OK = "[green]●[/green]"
-CONST_STATUS_DOT_WARN = "[yellow]●[/yellow]"
-CONST_STATUS_DOT_ERROR = "[red]●[/red]"
+CONST_STATUS_DOT_OK = "[green]● OK[/green]"
+CONST_STATUS_DOT_WARN = "[yellow]● Warn[/yellow]"
+CONST_STATUS_DOT_ERROR = "[red]● Fail[/red]"
 
 DOMAIN_COLUMNS: dict[str, tuple[str, ...]] = {
     CONST_DASHBOARD_DOMAIN_DOCKER: ("Container ID", "Name", "Image", "Status"),

@@ -10,6 +10,7 @@ from rich.table import Table
 
 from devops_cli.config.defaults import DEFAULT_TABLE_BORDER_STYLE
 from devops_cli.lang import MESSAGES
+from devops_cli.models.vulnerability import SecurityStatus, classify_network_status
 from devops_cli.output.formatters.scalars import (
     SEV_COLOR_MAP,
     format_duration,
@@ -210,14 +211,10 @@ def format_network_references_table(refs: list[Any]) -> TablePayload:
         is_local = getattr(network_reference, "is_local", False)
         scope_str = "[dim]Local[/dim]" if is_local else "[bold cyan]External[/bold cyan]"
         status_val = getattr(network_reference, "security_status", "Safe")
-        status_text = str(status_val).upper()
-        if (
-            "⚠️" in status_text
-            or ("RISK" in status_text and "LOW" not in status_text)
-            or "MALICIOUS" in status_text
-        ):
+        classified = classify_network_status(network_reference)
+        if classified in (SecurityStatus.MALICIOUS, SecurityStatus.FLAGGED):
             color = "red"
-        elif "UNCHECKED" in status_text:
+        elif classified == SecurityStatus.UNCHECKED:
             color = "yellow"
         else:
             color = "green"

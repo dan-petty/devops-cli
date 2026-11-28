@@ -39,6 +39,7 @@ from devops_cli.config.defaults import (
     DEFAULT_DASHBOARD_REFRESH_SECONDS,
     DEFAULT_DASHBOARD_STALE_SECONDS,
 )
+from devops_cli.design import ThemeMode, textual_theme
 from devops_cli.ui.refresh import refresh_domain
 from devops_cli.ui.state import DashboardState, DomainSnapshot
 from devops_cli.ui.widgets import DockerPanel, DomainPanel, TelemetryPanel
@@ -178,6 +179,7 @@ class DashboardApp(App[None]):
         initial_tab: str = "tab-docker",
         refresh_interval: int = DEFAULT_DASHBOARD_REFRESH_SECONDS,
         state: DashboardState | None = None,
+        theme_mode: ThemeMode = "dark",
     ) -> None:
         super().__init__()
         self._initial_tab = (
@@ -185,6 +187,9 @@ class DashboardApp(App[None]):
         )
         self._refresh_interval = max(0, refresh_interval)
         self._state = state if state is not None else DashboardState()
+        for mode in ("dark", "light"):
+            self.register_theme(textual_theme(mode))
+        self.theme = f"devops-{theme_mode}"
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)

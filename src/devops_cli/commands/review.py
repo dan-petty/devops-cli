@@ -152,6 +152,7 @@ from devops_cli.ai.run_store import (
 from devops_cli.commands.ai_runs import announce_run, announce_runs
 from devops_cli.config.settings import load_settings
 from devops_cli.output import (
+    SEV_COLOR_MAP,
     escape_text,
     format_duration,
     print_error,
@@ -1011,14 +1012,7 @@ def _build_finding_panel_lines(f: Any) -> list[str]:
     return lines
 
 
-_SEVERITY_COLORS = {
-    "CRITICAL": "red",
-    "HIGH": "orange3",
-    "MEDIUM": "yellow",
-    "LOW": "cyan",
-    "INFO": "green",
-}
-_STATUS_COLORS = {"VERIFIED": "green", "INVALIDATED": "red", "MITIGATED": "cyan"}
+_STATUS_COLORS = {"VERIFIED": "status.ok", "INVALIDATED": "status.error", "MITIGATED": "accent"}
 _VERDICT_STATUSES = frozenset({"VERIFIED", "INVALIDATED", "MITIGATED", "UNVERIFIED"})
 
 
@@ -1072,7 +1066,7 @@ def _finding_row(number: int, f: SavedFinding) -> list[str]:
 def _print_finding_details(numbered: Sequence[tuple[int, SavedFinding]], noun: str) -> None:
     for number, f in numbered:
         sev_upper = f.severity.upper()
-        sev_color = _SEVERITY_COLORS.get(sev_upper, "white")
+        sev_color = SEV_COLOR_MAP.get(sev_upper, "sev.info")
         st_badge = _render_finding_badge(f.status)
         title_header = f"[{sev_color} bold]{noun} #{number}: [{sev_upper}] {escape_text(f.title)}[/{sev_color} bold]  {st_badge}"
         print_panel(

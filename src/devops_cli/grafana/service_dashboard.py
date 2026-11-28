@@ -33,7 +33,7 @@ from pathlib import Path
 from string import Template
 from typing import Any, Final
 
-from devops_cli.design import tokens
+from devops_cli.design import grafana_color, tokens
 from devops_cli.grafana.service_specs import (
     ServiceSpec,
     load_specs,
@@ -58,9 +58,9 @@ DASHBOARD_SUFFIX: Final = ".json"
 
 # The Grafana color names that change with the theme (docs/DESIGN.md, "Grafana"): `text` for a
 # single series, a third entity and the 1x pace; `semi-dark-orange` for warn; `red` for fail.
-GRAFANA_TEXT: Final = "text"
-GRAFANA_WARN: Final = "semi-dark-orange"
-GRAFANA_FAIL: Final = "red"
+GRAFANA_TEXT: Final = grafana_color("ok")
+GRAFANA_WARN: Final = grafana_color("warn")
+GRAFANA_FAIL: Final = grafana_color("error")
 GRAFANA_COLOR_NAMES: Final = frozenset({GRAFANA_TEXT, GRAFANA_WARN, GRAFANA_FAIL})
 
 # The data sources that k8s/monitoring/grafana-values.yaml provisions, by their fixed uid.

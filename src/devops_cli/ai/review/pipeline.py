@@ -779,7 +779,7 @@ def _build_malicious_network_finding(
 def _determine_network_security_status(net: NetworkReference, rep: NetworkReputationRecord) -> str:
     """Return the security status string for a network reference based on threat intel."""
     if rep.is_malicious:
-        return f"⚠️ Flagged ({rep.reputation_summary})"
+        return f"! Flagged ({rep.reputation_summary})"
     if rep.outcome in ("unavailable", "failed"):
         return "Unchecked"
     if net.is_example:
@@ -1905,7 +1905,7 @@ def _audit_single_dep(
         default="MEDIUM",
     )
     dep.severity = highest_sev
-    dep.security_status = f"⚠️ {len(vulns)} Known Vuln(s) [{highest_sev}]"
+    dep.security_status = f"! {len(vulns)} Known Vuln(s) [{highest_sev}]"
     return vulns
 
 
@@ -2850,10 +2850,17 @@ class ReviewPipelineOrchestrator:
                     outcome="unavailable",
                     reputation_summary="No threat intelligence lookup answered for this target",
                 )
+            from devops_cli.models.vulnerability import SecurityStatus
+
             net.reputation = rep
             net.security_status = _determine_network_security_status(net, rep)
             if rep.is_malicious:
+                net.status_kind = SecurityStatus.MALICIOUS
                 findings.append(_build_malicious_network_finding(fpath, net, rep))
+            elif rep.outcome in ("unavailable", "failed"):
+                net.status_kind = SecurityStatus.UNCHECKED
+            else:
+                net.status_kind = SecurityStatus.SAFE
         return findings
 
     def _build_and_persist_single_payload(
