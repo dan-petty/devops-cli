@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions.git import GitHubScopeError, GitHubUnauthenticatedError
 from devops_cli.roadmap.return_item import (
     ReturnPlan,
     apply_return,
@@ -19,6 +20,8 @@ from devops_cli.roadmap.return_item import (
 )
 from devops_cli.roadmap.stores.store import GitHubState, ItemField, RefineRecordKey, StageRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.roadmap_github_store import REPO as STORE_REPO
+from tests.support.roadmap_github_store import issue_payload, labeled, recorded_store
 
 REPO = "owner/repo"
 
@@ -260,3 +263,76 @@ def test_manual_return_clears_implement_run_keys() -> None:
     ):
         assert returned.job_record.get(cleared) is None
     assert returned.job_record.get(ImplementRecordKey.CONTINUATIONS) == "1"
+
+
+def test_apply_return_leaves_status_unchanged_and_names_issues_write_on_403() -> None:
+    """When the comment POST fails with 403 integration refusal, Status stays unchanged (#3707)."""
+    issue = labeled(
+        issue_payload(740, title="Unworkable item"), "priority/p2-medium", "status/ready"
+    )
+    store, runner = recorded_store(
+        {
+            "-X POST": (1, "gh: Resource not accessible by integration (HTTP 403)"),
+            f"repos/{STORE_REPO}/issues?": [issue],
+            f"repos/{STORE_REPO}/issues/740": issue,
+        }
+    )
+    plan = plan_return(store, 740, "Blocked by upstream change.", STORE_REPO)
+
+    with pytest.raises(GitHubScopeError) as err:
+        apply_return(store, plan)
+
+    text = str(err.value)
+    assert ("issues: write" in text, "HTTP 403" in text) == (True, True)
+    assert runner.writes == [
+        [
+            "api",
+            "-X",
+            "POST",
+            f"repos/{STORE_REPO}/issues/740/comments",
+            "-f",
+            "body=Blocked by upstream change.",
+        ]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_tokens"),
+    [
+        (
+            GitHubUnauthenticatedError(
+                "gh has no GitHub login that GitHub accepts (gh: Bad credentials (HTTP 401)); "
+                "log in with `gh auth login`, or set GH_TOKEN to a valid token",
+                operation="roadmap.write",
+            ),
+            ("401", "gh auth login", "GH_TOKEN"),
+        ),
+        (
+            GitHubScopeError(
+                "The GitHub token lacks `issues: write` to comment on #1 (HTTP 403).",
+                operation="roadmap.write",
+            ),
+            ("issues: write", "HTTP 403"),
+        ),
+    ],
+    ids=["401", "403-issues-write"],
+)
+def test_return_command_exits_one_and_preserves_status_when_comment_is_refused(
+    cli: Callable[..., Any],
+    roadmap_store: InMemoryRoadmapStore,
+    error: Exception,
+    expected_tokens: tuple[str, ...],
+) -> None:
+    """A refused comment write exits 1 with remediation text and leaves Status unchanged (#3707)."""
+    number = _item(roadmap_store, "Unworkable item", "Ready")
+    roadmap_store.fail_write(write="comment", item=number, error=error)
+
+    result = cli(
+        "roadmap", "return", str(number), "--repo", REPO, "--comment", "Broken.", "--confirm"
+    )
+
+    item = roadmap_store.item(number)
+    assert item is not None
+    assert (result.exit_code, item.status, roadmap_store.job_writes()) == (1, "Ready", [])
+    for token in expected_tokens:
+        assert token in result.output

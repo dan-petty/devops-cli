@@ -71,13 +71,18 @@ from devops_cli.exceptions.git import (
     GitHubFileNotFoundError,
     GitHubNotAnIssueError,
     GitHubOperationError,
+    GitHubScopeError,
     GitHubUnreadError,
 )
 from devops_cli.exceptions.roadmap import (
     RoadmapRecordMarkLostError,
 )
 from devops_cli.github.check_verdict import read_check_runs
-from devops_cli.github.error_classifier import classify_gh_failure, gh_http_status
+from devops_cli.github.error_classifier import (
+    classify_gh_failure,
+    gh_http_status,
+    is_gh_refused_by_token,
+)
 from devops_cli.github.issue_answer import (
     NO_ISSUE_STATUSES,
     CurrentName,
@@ -1444,7 +1449,9 @@ class GitHubRoadmapStore(RoadmapStore):
             if earlier is not None:
                 return _Posted(earlier.url, posted=False)
         action = f"comment on #{number}"
-        written = self._write(comment_args(self._repo, number, body), action)
+        written = self._write(
+            comment_args(self._repo, number, body), action, permission="issues: write"
+        )
         return _Posted(self._validate(written, _POSTED_COMMENT, action).html_url or None, True)
 
     def edit_comment(self, number: int, comment_id: int, body: str) -> None:
@@ -1453,6 +1460,7 @@ class GitHubRoadmapStore(RoadmapStore):
         self._write(
             comment_edit_args(self._repo, comment_id, body),
             f"edit comment {comment_id} on #{number}",
+            permission="issues: write",
         )
 
     def close(self, number: int, reason: CloseReason, *, comment: str | None = None) -> None:
@@ -1847,10 +1855,17 @@ class GitHubRoadmapStore(RoadmapStore):
         self._remember_issue(CachedIssue(record=record, etag=None, checked_at=datetime.now(UTC)))
         return record
 
-    def _write(self, args: list[str], action: str, *, input: str | None = None) -> str:
+    def _write(
+        self,
+        args: list[str],
+        action: str,
+        *,
+        input: str | None = None,
+        permission: str | None = None,
+    ) -> str:
         proc = self._run(args, input=input)
         if proc.returncode != 0:
-            raise self._failure(proc, args, action, "roadmap.write")
+            raise self._failure(proc, args, action, "roadmap.write", permission=permission)
         return proc.stdout or ""
 
     # ── Reads ──
@@ -2061,6 +2076,8 @@ class GitHubRoadmapStore(RoadmapStore):
         args: Sequence[str],
         action: str,
         operation: str,
+        *,
+        permission: str | None = None,
     ) -> GitHubOperationError:
         """The error for a failed gh command: the class the gh classifier names from gh's
         stderr, such as `GitHubRateLimitError`, else a failure to do `action` that names the gh
@@ -2072,6 +2089,17 @@ class GitHubRoadmapStore(RoadmapStore):
         if classified is not None:
             return classified
         stderr = (proc.stderr or "").strip()
+        if permission is not None and is_gh_refused_by_token(stderr):
+            return GitHubScopeError(
+                f"The GitHub token lacks `{permission}` to {action} in {self._repo} ({stderr[:256]}).",
+                operation=operation,
+                details={
+                    "repo": self._repo[:256],
+                    "permission": permission,
+                    "status": gh_http_status(stderr),
+                    "exit_code": proc.returncode,
+                },
+            )
         return GitHubOperationError(
             f"Could not {action} in {self._repo} (exit {proc.returncode}): "
             f"{gh_command_name(args)}; stderr: {stderr[:256] or '(empty)'}",

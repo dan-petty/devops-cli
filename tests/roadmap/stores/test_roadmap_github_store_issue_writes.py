@@ -10,6 +10,8 @@ import pytest
 
 from devops_cli.exceptions.git import (
     GitHubOperationError,
+    GitHubScopeError,
+    GitHubUnauthenticatedError,
 )
 from devops_cli.roadmap.stores.store import (
     CloseReason,
@@ -104,6 +106,26 @@ def test_comment_posts_one_comment() -> None:
             "body=Status set to Ready.",
         ]
     ]
+
+
+def test_comment_403_refused_by_token_raises_scope_error_naming_issues_write() -> None:
+    """An HTTP 403 integration refusal on comment write names `issues: write` (#3707)."""
+    store, _ = recorded_store(
+        {"-X POST": (1, "gh: Resource not accessible by integration (HTTP 403)")}
+    )
+    with pytest.raises(GitHubScopeError) as err:
+        store.comment(740, "Evidence.")
+    text = str(err.value)
+    assert ("issues: write" in text, "HTTP 403" in text) == (True, True)
+
+
+def test_comment_401_raises_unauthenticated_error_naming_login_fix() -> None:
+    """An HTTP 401 on comment write reports a refused login with `gh auth login` and `GH_TOKEN`."""
+    store, _ = recorded_store({"-X POST": (1, "gh: Bad credentials (HTTP 401)")})
+    with pytest.raises(GitHubUnauthenticatedError) as err:
+        store.comment(740, "Evidence.")
+    text = str(err.value)
+    assert ("401" in text, "gh auth login" in text, "GH_TOKEN" in text) == (True, True, True)
 
 
 def test_edit_comment_writes_the_new_text_of_the_comment_by_its_id() -> None:
