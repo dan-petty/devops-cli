@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import ast
 import contextlib
-import functools
 import json
 import re
 import sqlite3
@@ -70,7 +69,6 @@ from devops_cli.telemetry.tracer import OTelTelemetryClient
 from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.otlp import FakeCollector, plain_attributes
 from tests.support.paths import REPO_ROOT
-from tests.support.trees import ParsedTreeMap, tree_guard
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
 # The product dashboards of devops-cli (#5292).
@@ -201,78 +199,10 @@ def test_all_dashboards_referencing_devops_cli_metrics_name_sent_series() -> Non
         assert unsent == set(), f"{dashboard.name} queries unsent devops-cli metrics: {unsent}"
 
 
-def _resolve_gauge_call_arg(
-    arg: ast.AST, const_dict: dict[str, str], inst_dict: dict[str, Any]
-) -> str | None:
-    """Resolve the gauge name from an AST argument node."""
-    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-        return arg.value
-    if isinstance(arg, ast.Name) and arg.id in const_dict:
-        return const_dict[arg.id]
-    if isinstance(arg, ast.Attribute) and arg.attr == "name":
-        if isinstance(arg.value, ast.Name) and arg.value.id in inst_dict:
-            obj = inst_dict[arg.value.id]
-            if hasattr(obj, "name"):
-                return str(obj.name)
-    return None
-
-
-@functools.cache
-def _gauge_name_tables() -> tuple[dict[str, str], dict[str, Any]]:
-    """The string constants of `config/constants.py` and the names of the instruments module,
-    which a gauge call can name its gauge by. Each module of `src/` reads the same tables."""
-    import devops_cli.telemetry.instruments as inst_mod
-    from devops_cli.config import constants
-
-    const_dict = {
-        name: getattr(constants, name)
-        for name in dir(constants)
-        if isinstance(getattr(constants, name), str)
-    }
-    return const_dict, {name: getattr(inst_mod, name) for name in dir(inst_mod)}
-
-
-def _scraped_gauge_names_in_tree(tree: ast.AST) -> set[str]:
-    """Return gauge names that an AST records into an in-memory registry or exposes via Prometheus."""
-    const_dict, inst_dict = _gauge_name_tables()
-    names: set[str] = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not node.args:
-            continue
-        first = node.args[0]
-        if isinstance(node.func, ast.Attribute) and node.func.attr == "set_gauge":
-            name = _resolve_gauge_call_arg(first, const_dict, inst_dict)
-            if name:
-                names.add(name)
-        elif isinstance(node.func, ast.Name) and node.func.id == "GaugeMetricFamily":
-            if isinstance(first, ast.Constant) and isinstance(first.value, str):
-                names.add(first.value)
-    return names
-
-
-def _all_scraped_gauge_names(trees: ParsedTreeMap) -> set[str]:
-    """All gauge names recorded into in-memory registries or exposed via Prometheus in src/devops_cli."""
-    gauges: set[str] = set()
-    for tree in trees.values():
-        gauges |= _scraped_gauge_names_in_tree(tree)
-    return gauges
-
-
-def test_no_gauge_reaches_prometheus_through_two_paths(
-    parsed_source_trees: ParsedTreeMap,
-) -> None:
-    """Each gauge reaches Prometheus through one path (#2288). A check fails when two paths send the same gauge name."""
-    tree_guard(parsed_source_trees)
-    otlp_gauges = {
-        instrument.name for instrument in INSTRUMENTS if instrument.kind is InstrumentKind.GAUGE
-    }
-    scraped_gauges = _all_scraped_gauge_names(parsed_source_trees)
-    shared = otlp_gauges & scraped_gauges
-    assert shared == set(), f"Gauges sent through both OTLP and scrape paths: {sorted(shared)}"
-
-
 def test_a_check_fails_when_two_paths_send_the_same_gauge_name(tmp_path: Path) -> None:
     """A check fails when two paths send the same gauge name (#2288)."""
+    from tests.gate.tree_checks.telemetry_instruments import _scraped_gauge_names_in_tree
+
     bad_code = "reg.set_gauge(PROJECT_ITEMS.name, 1.0)\n"
     tree = ast.parse(bad_code, filename=str(tmp_path / "bad.py"))
     scraped = _scraped_gauge_names_in_tree(tree)
@@ -283,83 +213,15 @@ def test_a_check_fails_when_two_paths_send_the_same_gauge_name(tmp_path: Path) -
     assert PROJECT_ITEMS.name in shared
 
 
-_METRIC_METHODS = frozenset(
-    {"increment_counter", "record_gauge", "record_histogram", "record_metric"}
-)
-"""The telemetry client's methods that write a metric by its name."""
-_SERVICE_REGISTRY = "GLOBAL_METRICS"
-"""The Prometheus registry that the Service serves on `/metrics`: no OTLP metric."""
 SRC = REPO_ROOT / "src" / "devops_cli"
-
-
-def _declared_instrument_imports(tree: ast.AST) -> tuple[set[str], set[str]]:
-    """The local names of `emit`, and of the declared instruments, that a module imports from
-    the instruments module."""
-    import devops_cli.telemetry.instruments as instruments
-
-    emit_names: set[str] = set()
-    declared: set[str] = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.ImportFrom) or node.module != instruments.__name__:
-            continue
-        for alias in node.names:
-            local = alias.asname or alias.name
-            if alias.name == "emit":
-                emit_names.add(local)
-            elif getattr(instruments, alias.name, None) in INSTRUMENTS:
-                declared.add(local)
-    return emit_names, declared
-
-
-def _writes_outside_emit(call: ast.Call, emit_names: set[str], declared: set[str]) -> bool:
-    """Whether a call writes a metric by its name, or emits an instrument that `INSTRUMENTS`
-    does not hold."""
-    func = call.func
-    if isinstance(func, ast.Attribute) and func.attr in _METRIC_METHODS:
-        return not (isinstance(func.value, ast.Name) and func.value.id == _SERVICE_REGISTRY)
-    if isinstance(func, ast.Name) and func.id in _METRIC_METHODS:
-        return True
-    if isinstance(func, ast.Name) and func.id in emit_names:
-        first = call.args[0] if call.args else None
-        return not (isinstance(first, ast.Name) and first.id in declared)
-    return False
-
-
-def _metric_writes_outside_emit(tree: ast.AST, label: str) -> list[str]:
-    """Each call of a module, as `<label>:<line>`, that writes a metric by its name or emits an
-    instrument that `INSTRUMENTS` does not hold."""
-    emit_names, declared = _declared_instrument_imports(tree)
-    lines = sorted(
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and _writes_outside_emit(node, emit_names, declared)
-    )
-    return [f"{label}:{line}" for line in lines]
-
-
-def test_every_metric_is_a_declared_instrument_sent_through_emit(
-    parsed_source_trees: ParsedTreeMap,
-) -> None:
-    """Verify no module but the instruments module writes a metric by its name, and every
-    `emit()` sends a declared instrument (#817).
-
-    A metric sent by name skips the kind that `INSTRUMENTS` gives it: a count sent as a gauge
-    keeps only the last process's value.
-    """
-    instruments_module = SRC / "telemetry" / "instruments.py"
-    found = [
-        call
-        for path, tree in sorted(parsed_source_trees.items())
-        if path != instruments_module
-        for call in _metric_writes_outside_emit(tree, str(path.relative_to(SRC)))
-    ]
-    assert found == []
 
 
 def test_the_instrument_check_names_a_metric_sent_by_name_and_an_undeclared_instrument() -> None:
     """Verify the check names a metric written by its name and an `emit()` of an instrument that
     `INSTRUMENTS` does not hold, and lets the Service's registry and a declared instrument by
     (#817)."""
+    from tests.gate.tree_checks.telemetry_instruments import _metric_writes_outside_emit
+
     module = (
         "from devops_cli.telemetry import get_tracer\n"
         "from devops_cli.telemetry.instruments import COMMAND_TOTAL, Instrument, InstrumentKind, emit\n"
@@ -376,86 +238,11 @@ def test_the_instrument_check_names_a_metric_sent_by_name_and_an_undeclared_inst
     ]
 
 
-_RESOURCE_LABELS = frozenset({"job", "instance"})
-"""The labels that the resource of a process sets: the collector overwrites a data point
-attribute with either name, with no log (#3240)."""
-
-
-def _emit_attributes(call: ast.Call) -> ast.expr | None:
-    """The attributes argument of a call, by position or by keyword, or None."""
-    if len(call.args) > 2:
-        return call.args[2]
-    return next((keyword.value for keyword in call.keywords if keyword.arg == "attributes"), None)
-
-
-def _attribute_keys(
-    node: ast.expr | None,
-    assigned: dict[str, list[ast.expr]],
-    seen: frozenset[str] = frozenset(),
-) -> set[str]:
-    """The constant keys of the attributes of an `emit()` call: a dict display, the dict displays
-    that a name holds anywhere in the module, and each dict that `**` unpacks."""
-    if isinstance(node, ast.Dict):
-        keys: set[str] = set()
-        for key, value in zip(node.keys, node.values, strict=True):
-            if key is None:
-                keys |= _attribute_keys(value, assigned, seen)
-            elif isinstance(key, ast.Constant) and isinstance(key.value, str):
-                keys.add(key.value)
-        return keys
-    if isinstance(node, ast.Name) and node.id not in seen:
-        return {
-            key
-            for value in assigned.get(node.id, [])
-            for key in _attribute_keys(value, assigned, seen | {node.id})
-        }
-    return set()
-
-
-def _emits_with_a_resource_label(tree: ast.AST, label: str) -> list[str]:
-    """Each `emit()` call of a module, as `<label>:<line>`, whose attributes have the key `job` or
-    `instance`: in a dict display, in a name that holds one, or in a dict that `**` unpacks."""
-    emit_names, _ = _declared_instrument_imports(tree)
-    if not emit_names:
-        return []
-    assigned: dict[str, list[ast.expr]] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target, value = node.targets[0], node.value
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            target, value = node.target, node.value
-        else:
-            continue
-        if isinstance(target, ast.Name):
-            assigned.setdefault(target.id, []).append(value)
-    named = [
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id in emit_names
-        and _attribute_keys(_emit_attributes(node), assigned) & _RESOURCE_LABELS
-    ]
-    return [f"{label}:{line}" for line in sorted(named)]
-
-
-def test_no_emit_sends_an_attribute_that_the_resource_sets(
-    parsed_source_trees: ParsedTreeMap,
-) -> None:
-    """Verify no `emit()` call under `src/devops_cli/` sends the attribute `job` or `instance`
-    (#3240). The collector sets both labels from the resource after it copies the attributes, so
-    such an attribute never reaches Prometheus. The job row is the `row` label."""
-    found = [
-        call
-        for path, tree in sorted(parsed_source_trees.items())
-        for call in _emits_with_a_resource_label(tree, str(path.relative_to(SRC)))
-    ]
-    assert found == []
-
-
 def test_the_resource_label_check_names_a_job_attribute_in_each_form_and_passes_a_row_attribute() -> (
     None
 ):
+    from tests.gate.tree_checks.telemetry_instruments import _emits_with_a_resource_label
+
     module = (
         "from devops_cli.telemetry.instruments import COMMAND_TOTAL, emit\n"
         'emit(COMMAND_TOTAL, 1.0, {"job": "stage"})\n'
@@ -476,6 +263,37 @@ def test_the_resource_label_check_names_a_job_attribute_in_each_form_and_passes_
         "example.py:7",
         "example.py:8",
     ]
+
+
+def test_collect_telemetry_tables_walks_parsed_trees_once() -> None:
+    """`collect_telemetry_tables` visits `parsed_source_trees` in a single walk (#4890)."""
+    from collections.abc import Iterator, Mapping
+
+    from tests.gate.tree_checks.telemetry_instruments import collect_telemetry_tables
+
+    class _CountingTreeMap(Mapping[Path, ast.Module]):
+        def __init__(self, initial: dict[Path, ast.Module]) -> None:
+            self._data = initial
+            self.walks = 0
+
+        def __getitem__(self, key: Path) -> ast.Module:
+            return self._data[key]
+
+        def __len__(self) -> int:
+            return len(self._data)
+
+        def __iter__(self) -> Iterator[Path]:
+            self.walks += 1
+            return iter(self._data)
+
+    sample = ast.parse(
+        "from devops_cli.telemetry.instruments import COMMAND_TOTAL, emit\n"
+        'emit(COMMAND_TOTAL, 1.0, {"row": "stage"})\n'
+    )
+    counting = _CountingTreeMap({SRC / "sample.py": sample})
+    tables = collect_telemetry_tables(counting)
+    assert counting.walks == 1
+    assert (tables.metric_violations, tables.resource_label_violations) == ((), ())
 
 
 def test_each_project_instrument_names_the_repo_label() -> None:
