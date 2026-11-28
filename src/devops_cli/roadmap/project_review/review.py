@@ -25,9 +25,15 @@ from devops_cli.roadmap.project_review.catalog import (
     namespaces_value,
     utc_text,
 )
-from devops_cli.roadmap.project_review.data import Fact, FactStatus, RepoReadiness, ReviewData
+from devops_cli.roadmap.project_review.data import (
+    Fact,
+    FactStatus,
+    RepoReadiness,
+    ReviewData,
+    SreReview,
+)
 from devops_cli.roadmap.project_review.dispatch import ReadContext, plan_catalog, read_catalog
-from devops_cli.roadmap.project_review.facts import review_facts
+from devops_cli.roadmap.project_review.facts import collect_git_facts, complexity_fact
 from devops_cli.roadmap.project_review.functional import functional_change
 from devops_cli.roadmap.project_review.git_read import (
     blob_args,
@@ -44,6 +50,7 @@ from devops_cli.roadmap.project_review.readiness import (
     planned_readiness,
     readiness_targets,
 )
+from devops_cli.roadmap.project_review.sre import evaluate_sre
 from devops_cli.roadmap.project_review.window import (
     PeriodRequest,
     VersionRequest,
@@ -71,7 +78,8 @@ def run_review(
     pattern = review_tag_pattern(checkout)
     tags = read_tags(checkout, pattern)
     window = resolve_window(checkout, request, tags, pattern)
-    facts = review_facts(checkout, window, tags, pattern)
+    git_list, hot_rows, found_commits = collect_git_facts(checkout, window, tags, pattern)
+    facts = [*git_list, complexity_fact(checkout, window, hot_rows)]
     settings = load_settings()
     moment = now or datetime.now(UTC)
     context = ReadContext(
@@ -101,6 +109,24 @@ def run_review(
         if readiness_targets(settings)
         else []
     )
+    sre_eval: SreReview | None = evaluate_sre(
+        checkout=checkout,
+        repo=repo,
+        window=window,
+        prometheus_url=settings.prometheus.url,
+        loki_url=settings.loki.url,
+        namespaces=settings.roadmap.project_review.namespaces,
+        triggers=settings.roadmap.project_review.incident_triggers,
+        commits=found_commits,
+        tags=tags,
+        now=moment,
+    )
+    sre: SreReview | None = (
+        sre_eval
+        if sre_eval is not None
+        and (sre_eval.slos or sre_eval.stage_sli is not None or sre_eval.incident is not None)
+        else None
+    )
     return ReviewData(
         repo=repo,
         window=window,
@@ -108,6 +134,7 @@ def run_review(
         disagreements=result.disagreements,
         collection=result.collection,
         readiness=readiness,
+        sre=sre,
     )
 
 
@@ -200,11 +227,37 @@ def _shown(fact: Fact) -> str:
     return f"{shown} {fact.unit}"
 
 
+def _render_sre(sre: SreReview | None) -> list[str]:
+    if sre is None:
+        return []
+    lines: list[str] = []
+    if sre.slos:
+        lines.append("SLOs:")
+        for row in sre.slos:
+            sli_text = f"{row.sli.value:.3f}" if row.sli is not None else "-"
+            lines.append(
+                f"  {row.slo}: {row.status} (sli={sli_text}, "
+                f"budget_used={row.budget_used.value:.1%})"
+            )
+    if sre.incident is not None:
+        lines.append(f"Incident: {sre.incident.summary}")
+        if sre.incident.timeline:
+            lines.append("  Timeline:")
+            for entry in sre.incident.timeline:
+                lines.append(f"    {entry.time_utc} {entry.event}")
+        if sre.incident.action_items:
+            lines.append("  Action items:")
+            for item in sre.incident.action_items:
+                lines.append(f"    [{item.type}] {item.item} ({item.issue})")
+    return lines
+
+
 def render_review(data: ReviewData, written: Path) -> str:
     """The window, one line for each fact, readiness rows when present, and `data.json` path."""
     texts = MESSAGES.roadmap
     window = data.window
     readiness_lines = [line for entry in data.readiness for line in render_readiness(entry)]
+    sre_lines = _render_sre(data.sre)
     lines = [
         texts.review_window_line.format(
             id=window.id,
@@ -217,6 +270,7 @@ def render_review(data: ReviewData, written: Path) -> str:
         texts.review_previous_line.format(id=window.previous_id or texts.review_no_previous),
         *(f"  {fact.id}: {_shown(fact)}" for fact in data.facts),
         *readiness_lines,
+        *sre_lines,
         *(
             texts.review_disagreement_line.format(
                 id=pair.id,

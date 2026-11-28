@@ -160,13 +160,13 @@ class _Facts:
         )
 
 
-def git_facts(
+def collect_git_facts(
     checkout: Path,
     window: ReviewWindow,
     tags: Sequence[Tag],
     tag_pattern: str = CONST_ROADMAP_REVIEW_TAG_PATTERN,
-) -> tuple[list[Fact], list[Hotspot]]:
-    """The git facts of the window, and its hot files for the complexity reader."""
+) -> tuple[list[Fact], list[Hotspot], list[Commit]]:
+    """The git facts of the window, hot files for complexity, and commits."""
     facts = _Facts()
     base, head = window.base_sha, window.head_sha
     log, diff = log_args(base, head), diff_args(base, head)
@@ -200,6 +200,17 @@ def git_facts(
             log_query,
         ),
     ]
+    return result, rows, found
+
+
+def git_facts(
+    checkout: Path,
+    window: ReviewWindow,
+    tags: Sequence[Tag],
+    tag_pattern: str = CONST_ROADMAP_REVIEW_TAG_PATTERN,
+) -> tuple[list[Fact], list[Hotspot]]:
+    """The git facts of the window, and its hot files for the complexity reader."""
+    result, rows, _ = collect_git_facts(checkout, window, tags, tag_pattern)
     return result, rows
 
 
