@@ -23,16 +23,33 @@ from devops_cli.config.constants import (
     CONST_GRAFANA_EXPRESSION_DATASOURCE_TYPE,
     CONST_GRAFANA_UNBOUNDED_LABELS,
 )
+from devops_cli.design import grafana_color, tokens
 from devops_cli.grafana.schema import Dashboard, Datasource, Panel, Target
 from devops_cli.models.grafana import DashboardLintIssue, DashboardLintReport
 
 _GRAPH_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "graph", "barchart"})
+_UNIT_REQUIRED_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "stat"})
 _DURATION_UNITS: Final[frozenset[str]] = frozenset({"s", "ms"})
 _RATE_WINDOW_FUNCTIONS: Final[frozenset[str]] = frozenset({"rate", "irate", "increase", "delta"})
 _VALID_RATE_WINDOWS: Final[frozenset[str]] = frozenset(
     {"$__rate_interval", "$__interval", "${__rate_interval}", "${__interval}"}
 )
 _LEGEND_LABEL_RE: Final = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
+ALLOWED_SERIES_HEX_COLORS: Final[tuple[str, ...]] = (
+    str(tokens("light")["color-data-cat-1"]).lower(),
+    str(tokens("light")["color-data-cat-2"]).lower(),
+)
+_ALLOWED_HEX_SET: Final[frozenset[str]] = frozenset(ALLOWED_SERIES_HEX_COLORS)
+ALLOWED_GRAFANA_COLOR_NAMES: Final[frozenset[str]] = frozenset(
+    {
+        grafana_color("ok"),
+        grafana_color("warn"),
+        grafana_color("error"),
+    }
+)
+ALLOWED_COLOR_MODES: Final[frozenset[str]] = frozenset(
+    {"fixed", "thresholds", "shades", "continuous-cividis"}
+)
 
 
 def _issue(severity: str, message: str, panel: str = "") -> DashboardLintIssue:
@@ -296,6 +313,128 @@ def _check_datasources(panels: list[Panel]) -> list[DashboardLintIssue]:
     ]
 
 
+def _check_color_value(raw_color: Any, panel_title: str) -> list[DashboardLintIssue]:
+    """Check one color value against allowed series hex tokens and semantic Grafana names."""
+    if not isinstance(raw_color, str) or not raw_color.strip():
+        return []
+    candidate = raw_color.strip()
+    lowered = candidate.lower()
+    if lowered.startswith("#") or lowered.startswith("rgb("):
+        if lowered not in _ALLOWED_HEX_SET:
+            return [
+                _issue(
+                    "error",
+                    f"Panel {panel_title!r} uses disallowed color {candidate!r}; "
+                    f"allowed series hexes: {', '.join(ALLOWED_SERIES_HEX_COLORS)}",
+                    panel_title,
+                )
+            ]
+        return []
+    if candidate not in ALLOWED_GRAFANA_COLOR_NAMES:
+        allowed = ", ".join(sorted(ALLOWED_GRAFANA_COLOR_NAMES))
+        return [
+            _issue(
+                "error",
+                f"Panel {panel_title!r} uses unknown Grafana color name {candidate!r}; "
+                f"allowed: {allowed}",
+                panel_title,
+            )
+        ]
+    return []
+
+
+def _check_color_mapping(color_cfg: Any, panel_title: str) -> list[DashboardLintIssue]:
+    """Validate a Grafana field `color` object (`mode` and optional `fixedColor`)."""
+    if not isinstance(color_cfg, dict):
+        return []
+    issues: list[DashboardLintIssue] = []
+    mode = color_cfg.get("mode")
+    if isinstance(mode, str) and mode not in ALLOWED_COLOR_MODES:
+        allowed = ", ".join(sorted(ALLOWED_COLOR_MODES))
+        issues.append(
+            _issue(
+                "error",
+                f"Panel {panel_title!r} uses disallowed color mode {mode!r}; allowed: {allowed}",
+                panel_title,
+            )
+        )
+    if "fixedColor" in color_cfg:
+        issues.extend(_check_color_value(color_cfg.get("fixedColor"), panel_title))
+    return issues
+
+
+def _check_thresholds_block(thresholds_cfg: Any, panel_title: str) -> list[DashboardLintIssue]:
+    """Validate step colors inside a Grafana `thresholds` block."""
+    if not isinstance(thresholds_cfg, dict):
+        return []
+    issues: list[DashboardLintIssue] = []
+    for step in thresholds_cfg.get("steps", []):
+        if isinstance(step, dict) and "color" in step:
+            issues.extend(_check_color_value(step.get("color"), panel_title))
+    return issues
+
+
+def _check_fill_opacity(value: Any, panel_title: str) -> list[DashboardLintIssue]:
+    """Reject non-zero `fillOpacity` values so chart ink follows the design spec."""
+    if value is not None and value != 0:
+        return [
+            _issue(
+                "error",
+                f"Panel {panel_title!r} uses fillOpacity={value!r}; expected 0",
+                panel_title,
+            )
+        ]
+    return []
+
+
+def _check_overrides_design(
+    overrides: list[dict[str, Any]], panel_title: str
+) -> list[DashboardLintIssue]:
+    """Validate color, threshold, and fillOpacity properties inside panel field overrides."""
+    issues: list[DashboardLintIssue] = []
+    for override in overrides:
+        for prop in override.get("properties", []):
+            if not isinstance(prop, dict):
+                continue
+            prop_id = prop.get("id")
+            if prop_id == "color":
+                issues.extend(_check_color_mapping(prop.get("value"), panel_title))
+            elif prop_id == "thresholds":
+                issues.extend(_check_thresholds_block(prop.get("value"), panel_title))
+            elif prop_id == "custom.fillOpacity":
+                issues.extend(_check_fill_opacity(prop.get("value"), panel_title))
+    return issues
+
+
+def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
+    """Check unit, color mode, color value, thresholds, and fillOpacity rules on one panel (#4762)."""
+    if panel.is_row:
+        return []
+    issues: list[DashboardLintIssue] = []
+    if panel.type in _UNIT_REQUIRED_PANEL_TYPES:
+        unit = panel.field_config.defaults.unit if panel.field_config else None
+        if not (unit or "").strip():
+            issues.append(
+                _issue("error", f"Panel {panel.title!r} ({panel.type}) has no unit", panel.title)
+            )
+    if panel.field_config is None:
+        return issues
+    defaults = panel.field_config.defaults
+    issues.extend(_check_color_mapping(defaults.color, panel.title))
+    issues.extend(_check_thresholds_block(defaults.thresholds, panel.title))
+    issues.extend(_check_fill_opacity(defaults.custom.get("fillOpacity"), panel.title))
+    issues.extend(_check_overrides_design(panel.field_config.overrides, panel.title))
+    return issues
+
+
+def _check_design(panels: list[Panel]) -> list[DashboardLintIssue]:
+    """Run design token and unit checks across all non-row panels."""
+    issues: list[DashboardLintIssue] = []
+    for panel in panels:
+        issues.extend(_check_panel_design(panel))
+    return issues
+
+
 def lint_dashboard(dashboard: Dashboard) -> DashboardLintReport:
     """Run every static check against a dashboard."""
     all_panels = _flatten_panels(dashboard.panels)
@@ -304,6 +443,7 @@ def lint_dashboard(dashboard: Dashboard) -> DashboardLintReport:
     issues.extend(_check_panel_ids(all_panels))
     issues.extend(_check_layout(dashboard.panels))
     issues.extend(_check_targets(dashboard.uid, all_panels))
+    issues.extend(_check_design(all_panels))
     issues.extend(_check_datasources(all_panels))
 
     return DashboardLintReport(

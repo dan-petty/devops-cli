@@ -195,6 +195,7 @@ def test_an_expression_target_is_checked_by_its_expression(
         "title": "Errors",
         "gridPos": {"h": 2, "w": 2, "x": 0, "y": 0},
         "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "fieldConfig": {"defaults": {"unit": "short"}},
         "targets": [
             {"expr": "up", "refId": "A", "hide": True},
             {"expr": "up", "refId": "B", "hide": True},
@@ -231,6 +232,7 @@ def _panel_with(targets: list[dict[str, Any]]) -> dict[str, Any]:
         "title": "Queue",
         "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
         "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "fieldConfig": {"defaults": {"unit": "short"}},
         "targets": targets,
     }
 
@@ -289,7 +291,14 @@ def test_panel_without_targets_or_datasource_warns() -> None:
         Dashboard(
             uid="u",
             title="T",
-            panels=[Panel(id=1, title="Empty", grid_pos=GridPos(h=8, w=12, x=0, y=0))],
+            panels=[
+                Panel(
+                    id=1,
+                    title="Empty",
+                    grid_pos=GridPos(h=8, w=12, x=0, y=0),
+                    field_config=FieldConfig(defaults=FieldDefaults(unit="short")),
+                )
+            ],
         )
     )
     assert (report.passed, len(report.warnings)) == (True, 2)
@@ -636,6 +645,7 @@ def test_stat_panel_with_range_variable_passes() -> None:
         type="stat",
         grid_pos=GridPos(h=4, w=6, x=0, y=0),
         datasource=Datasource(),
+        field_config=FieldConfig(defaults=FieldDefaults(unit="short")),
         targets=[Target(ref_id="A", expr="sum(increase(http_requests_total[$__range]))")],
     )
     report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[panel]))
@@ -665,6 +675,7 @@ def test_graph_panel_with_fixed_window_rate_fails_and_passes_with_rate_interval(
         type="timeseries",
         grid_pos=GridPos(h=8, w=12, x=0, y=0),
         datasource=Datasource(),
+        field_config=FieldConfig(defaults=FieldDefaults(unit="reqps")),
         targets=[
             Target(
                 ref_id="A",
@@ -717,6 +728,7 @@ def test_graph_panel_with_unbounded_label_without_filter_fails_and_passes_with_f
         type="timeseries",
         grid_pos=GridPos(h=8, w=12, x=0, y=0),
         datasource=Datasource(),
+        field_config=FieldConfig(defaults=FieldDefaults(unit="reqps")),
         targets=[
             Target(
                 ref_id="A",
@@ -852,3 +864,86 @@ def test_k8s_readme_documents_dashboard_lint_rules_and_unbounded_labels() -> Non
         assert label in readme, f"Unbounded label {label!r} missing from k8s/README.md"
     for term in ("$__range", "$__rate_interval", "vector(0)", "histogram", "byFrameRefID"):
         assert term in readme, f"Rule term {term!r} missing from k8s/README.md"
+
+
+def test_field_defaults_use_text_and_no_unit_fallback() -> None:
+    """`FieldDefaults()` defaults color to `text` and leaves absent unit as `None` (#4762)."""
+    defaults = FieldDefaults()
+
+    assert defaults.color == {"mode": "fixed", "fixedColor": "text"}
+    assert defaults.unit is None
+    assert "palette-classic" not in FieldConfig().model_dump_json()
+
+
+@pytest.mark.parametrize("panel_type", ["timeseries", "stat"])
+def test_missing_unit_on_timeseries_or_stat_is_reported(panel_type: str) -> None:
+    """A `timeseries` or `stat` panel lacking a unit fails linting, naming the panel and unit (#4762)."""
+    panel = Panel(
+        id=1,
+        title="Latency",
+        type=panel_type,
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        field_config=FieldConfig(defaults=FieldDefaults(unit=None)),
+        targets=[Target(ref_id="A", expr="up")],
+    )
+
+    report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[panel]))
+
+    assert any("Latency" in issue.message and "unit" in issue.message for issue in report.errors)
+
+
+def test_linter_reports_foreign_color_name_mode_and_nonzero_fill() -> None:
+    """Foreign hex/rgb literals, unknown color names, `palette-classic`, and nonzero fills fail linting (#4762)."""
+    payload = {
+        "uid": "demo",
+        "title": "Demo",
+        "panels": [
+            {
+                "id": 1,
+                "type": "timeseries",
+                "title": "Bad Colors",
+                "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+                "datasource": {"type": "prometheus", "uid": "prometheus"},
+                "fieldConfig": {
+                    "defaults": {
+                        "unit": "s",
+                        "color": {"mode": "palette-classic", "fixedColor": "#ff0000"},
+                        "custom": {"fillOpacity": 50},
+                        "thresholds": {
+                            "mode": "absolute",
+                            "steps": [
+                                {"color": "super-light-green", "value": None},
+                                {"color": "rgb(1, 2, 3)", "value": 10},
+                            ],
+                        },
+                    },
+                    "overrides": [],
+                },
+                "targets": [{"expr": "up", "refId": "A"}],
+            }
+        ],
+    }
+
+    report = lint_dashboard(load_dashboard(payload))
+    messages = [issue.message for issue in report.errors]
+
+    assert any("Bad Colors" in msg and "palette-classic" in msg for msg in messages)
+    assert any("Bad Colors" in msg and "#ff0000" in msg for msg in messages)
+    assert any("Bad Colors" in msg and "super-light-green" in msg for msg in messages)
+    assert any("Bad Colors" in msg and "rgb(1, 2, 3)" in msg for msg in messages)
+    assert any("Bad Colors" in msg and "fillOpacity" in msg for msg in messages)
+
+
+def test_allowed_hex_colors_pass_three_to_one_on_grafana_backgrounds() -> None:
+    """Every allowed series hex meets >= 3:1 WCAG 2.1 contrast on all four Grafana backgrounds (#4762)."""
+    from coloraide import Color
+
+    from devops_cli.grafana.linter import ALLOWED_SERIES_HEX_COLORS
+    from tests.support.design_tokens import GRAFANA_BACKGROUNDS
+
+    assert ALLOWED_SERIES_HEX_COLORS
+    for hex_color in ALLOWED_SERIES_HEX_COLORS:
+        for bg_name, bg_hex in GRAFANA_BACKGROUNDS.items():
+            ratio = Color(hex_color).contrast(bg_hex, method="wcag21")
+            assert ratio >= 3.0, f"{hex_color} on {bg_name} ({bg_hex}) contrast={ratio:.2f}"
