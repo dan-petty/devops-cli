@@ -1450,6 +1450,9 @@ class PRCommandHelp:
     )
     ready: str = "Mark a draft pull request as ready for review."
     close: str = "Close a pull request."
+    comment: str = "Post a comment on a pull request."
+    comment_body: str = "Comment text to post."
+    comment_body_file: str = "Read comment text from a file (or - for stdin)."
     close_comment: str = "Comment text to include when closing the pull request."
     delete_branch: str = "Delete remote topic branch upon closing."
     ready_monitor: str = (
@@ -1577,6 +1580,10 @@ class GHCommandHelp:
     )
     issue_status: str = "Display aggregated issue counts by priority, type, and milestone."
     issue_edit: str = "Edit an existing issue title, body, state, milestone, or taxonomy labels."
+    issue_comment: str = "Post a comment on a GitHub issue."
+    issue_comment_number: str = "Number of the issue to comment on."
+    issue_comment_body: str = "Comment text to post."
+    issue_comment_body_file: str = "Read comment text from a file (or - for stdin)."
     issue_close: str = (
         "Close an open issue with its reason, completed or not planned. With --comment-file, the "
         "command posts the comment first, then closes the issue, so a failed close leaves the "

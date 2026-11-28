@@ -15,6 +15,7 @@ from typing import Annotated, Any, BinaryIO, TextIO
 import typer
 
 from devops_cli.commands.pr import app as pr_app
+from devops_cli.commands.pr import post_github_comment
 from devops_cli.config.constants import (
     CONST_GH_MILESTONE_STATE_ALL,
     CONST_GH_MILESTONE_STATE_FILTERS,
@@ -1448,6 +1449,30 @@ def issues_close_cmd(
         return
     roadmap_store.get_roadmap_store(target_repo).close(number, state_reason, comment=comment)
     print_success(MESSAGES.issues.closed.format(number=number, reason=reason.value))
+
+
+@issue_app.command("comment", help=HELP.gh.issue_comment)
+@dry_run_class("request-plan")
+def issues_comment_cmd(
+    number: Annotated[int, typer.Argument(min=1, help=HELP.gh.issue_comment_number)],
+    body: Annotated[
+        str | None, typer.Option("--body", "-b", help=HELP.gh.issue_comment_body)
+    ] = None,
+    body_file: Annotated[
+        str | None, typer.Option("--body-file", "-F", help=HELP.gh.issue_comment_body_file)
+    ] = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.pr.target_repo)] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Post a comment on a GitHub issue."""
+    post_github_comment(
+        "issue",
+        number,
+        body=body,
+        body_file=body_file,
+        repo=repo,
+        dry_run=dry_run,
+    )
 
 
 # =============================================================================

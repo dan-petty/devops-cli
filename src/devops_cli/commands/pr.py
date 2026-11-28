@@ -6,7 +6,7 @@ import dataclasses
 import json
 import logging
 from pathlib import Path
-from typing import Annotated, Any, TextIO, cast
+from typing import Annotated, Any, Literal, TextIO, cast
 
 import typer
 
@@ -65,10 +65,13 @@ from devops_cli.github.pr_monitor import (
     fetch_pr_details,
 )
 from devops_cli.github.pr_plans import (
+    issue_comment_args,
     merged_prs_payload_args,
+    plan_issue_comment,
     plan_pr_check_readiness,
     plan_pr_checks,
     plan_pr_close,
+    plan_pr_comment,
     plan_pr_create,
     plan_pr_diff,
     plan_pr_edit,
@@ -86,6 +89,7 @@ from devops_cli.github.pr_plans import (
     plan_pr_title_labels,
     plan_pr_view,
     pr_close_args,
+    pr_comment_args,
     pr_create_args,
     pr_diff_args,
     pr_edit_args,
@@ -1822,6 +1826,75 @@ def close_pr(
         print_error(f"Failed to close PR #{number}: {clean_err}", safe=True)
         raise typer.Exit(res.returncode)
     print_success(MESSAGES.pr.pr_closed_success.format(number=number))
+
+
+def post_github_comment(
+    group: Literal["pr", "issue"],
+    number: int,
+    *,
+    body: str | None = None,
+    body_file: str | None = None,
+    repo: str | None = None,
+    dry_run: bool = False,
+) -> None:
+    """Validate flags and run `gh pr comment` or `gh issue comment` once (`max_retries=0`)."""
+    if body is not None and body_file is not None:
+        raise typer.BadParameter(
+            "Cannot pass both --body and --body-file.",
+            param_hint="'--body' / '--body-file'",
+        )
+    if body is None and body_file is None:
+        raise typer.BadParameter(
+            "Provide either --body or --body-file.",
+            param_hint="'--body' / '--body-file'",
+        )
+    if dry_run or is_dry_run():
+        plan = (
+            plan_pr_comment(number, body=body, body_file=body_file, repo=repo)
+            if group == "pr"
+            else plan_issue_comment(number, body=body, body_file=body_file, repo=repo)
+        )
+        render_request_plan(
+            f"Planned requests for devops {group} comment:",
+            plan,
+            described=True,
+        )
+        return
+    _require_gh_cli()
+    cmd = (
+        pr_comment_args(number, body=body, body_file=body_file, repo=repo)
+        if group == "pr"
+        else issue_comment_args(number, body=body, body_file=body_file, repo=repo)
+    )
+    res = run_gh(cmd, check=False, max_retries=0)
+    if res.returncode != 0:
+        if res.stderr.strip():
+            print_error(res.stderr.strip(), prefix=False)
+        raise typer.Exit(res.returncode)
+    if res.stdout.strip():
+        write_stdout(res.stdout if res.stdout.endswith("\n") else res.stdout + "\n")
+
+
+@app.command("comment", help=HELP.pr.comment)
+@dry_run_class("request-plan")
+def comment_pr(
+    number: Annotated[int, typer.Argument(min=1, help=HELP.pr.number)],
+    body: Annotated[str | None, typer.Option("--body", "-b", help=HELP.pr.comment_body)] = None,
+    body_file: Annotated[
+        str | None, typer.Option("--body-file", "-F", help=HELP.pr.comment_body_file)
+    ] = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.pr.target_repo)] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Post a comment on a pull request."""
+    post_github_comment(
+        "pr",
+        number,
+        body=body,
+        body_file=body_file,
+        repo=repo,
+        dry_run=dry_run,
+    )
 
 
 # =============================================================================

@@ -42,6 +42,15 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "allowed": frozenset({"trace_id"}),
         "required": frozenset({"trace_id"}),
     },
+    # Text-only comment bodies for remote callers: no `--body-file` or stdin (#4855).
+    ("pr", "comment"): {
+        "allowed": frozenset({"number", "body", "repo", "dry_run"}),
+        "required": frozenset({"body"}),
+    },
+    ("gh", "issue", "comment"): {
+        "allowed": frozenset({"number", "body", "repo", "dry_run"}),
+        "required": frozenset({"body"}),
+    },
     # No `root`: the tools read the repository of the server's working directory.
     ("research", "advisories"): {"allowed": frozenset(), "required": frozenset()},
     ("research", "inventory"): {"allowed": frozenset(), "required": frozenset()},

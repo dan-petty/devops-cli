@@ -651,6 +651,29 @@ devops gh issue close [OPTIONS] <number>
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, in order. |
 
+### `devops gh issue comment`
+
+**Post a comment on a GitHub issue.**
+
+```bash
+devops gh issue comment [OPTIONS] <number>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<number>` | `integer` | Yes | Number of the issue to comment on. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--body`, `-b` | `string` | - | Comment text to post. |
+| `--body-file`, `-F` | `string` | - | Read comment text from a file (or - for stdin). |
+| `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
 ---
 
 ## `devops gh run`
@@ -1134,6 +1157,29 @@ devops gh pr close [OPTIONS] <number>
 |---|---|---|---|
 | `--comment`, `-c` | `string` | - | Comment text to include when closing the pull request. |
 | `--delete-branch`, `-d` | `boolean` | - | Delete remote topic branch upon closing. |
+| `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops gh pr comment`
+
+**Post a comment on a pull request.**
+
+```bash
+devops gh pr comment [OPTIONS] <number>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<number>` | `integer` | Yes | Pull request number. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--body`, `-b` | `string` | - | Comment text to post. |
+| `--body-file`, `-F` | `string` | - | Read comment text from a file (or - for stdin). |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
