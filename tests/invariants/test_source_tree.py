@@ -8,312 +8,16 @@ from pathlib import Path
 
 import pytest
 
+from tests.gate.tree_checks.source_tree import (
+    _mock_attribute_probes_in_src,
+    _time_sleep_calls_in_src,
+    _unreachable_calls_in_src,
+    find_devops_cli_string_patches,
+    find_module_level_cli_runners,
+    find_private_devops_cli_imports,
+)
 from tests.support.paths import REPO_ROOT
-from tests.support.trees import ParsedTreeMap, parse_python_file, tree_guard
-
-# The one structured-output path, and the module that defines the reflection it sends (#1003).
-_STRUCTURED_OUTPUT_MODULES = frozenset(
-    {"devops_cli/ai/client/structured.py", "devops_cli/ai/schema_reflection.py"}
-)
-_SCHEMA_REFLECTION_CALLS = frozenset(
-    {"extract_schema_reflection", "build_schema_reflection_message"}
-)
-
-
-# The origin lookup, which takes the root of its repository from the caller (#2127). The ast-grep
-# rule `review-cwd-read` holds the scanner entry points, but `core/repo.py` is outside it.
-_ORIGIN_LOOKUP = ("devops_cli/core/repo.py", "get_repo_origin_name")
-
-
-# The module that declares the settings, and the package that may read a setting's default (#2447).
-_SETTINGS_MODULE = "devops_cli/config/settings.py"
-_CONFIG_PACKAGE = "devops_cli/config/"
-_DEFAULTS_MODULE = "devops_cli.config.defaults"
-
-
-def _field_default_expressions(value: ast.expr) -> list[ast.expr]:
-    """The expressions that give a settings field its default: `Field(<default>)`,
-    `Field(default=...)`, `Field(default_factory=...)`, or the assigned value itself."""
-    if not (isinstance(value, ast.Call) and _called_name(value) == "Field"):
-        return [value]
-    return [*value.args[:1]] + [
-        keyword.value for keyword in value.keywords if keyword.arg in ("default", "default_factory")
-    ]
-
-
-def _setting_default_names(settings_tree: ast.Module) -> frozenset[str]:
-    """The names that the settings module imports from `config/defaults.py` and gives a settings
-    field as its default."""
-    imported = {
-        alias.asname or alias.name
-        for node in settings_tree.body
-        if isinstance(node, ast.ImportFrom) and node.module == _DEFAULTS_MODULE
-        for alias in node.names
-    }
-    return frozenset(
-        name.id
-        for cls in ast.walk(settings_tree)
-        if isinstance(cls, ast.ClassDef)
-        for field in cls.body
-        if isinstance(field, ast.AnnAssign) and field.value is not None
-        for expression in _field_default_expressions(field.value)
-        for name in ast.walk(expression)
-        if isinstance(name, ast.Name) and name.id in imported
-    )
-
-
-def _setting_default_reads_outside_config(trees: ParsedTreeMap) -> list[str]:
-    """Each place outside `config/` that imports or reads a setting's default by its name."""
-    src = (REPO_ROOT / "src").resolve()
-    names = _setting_default_names(trees[src / _SETTINGS_MODULE])
-    reads: list[str] = []
-    for path, tree in trees.items():
-        rel = Path(path).resolve().relative_to(src).as_posix()
-        if rel.startswith(_CONFIG_PACKAGE):
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(
-                "devops_cli.config"
-            ):
-                reads.extend(f"{rel}:{node.lineno} {a.name}" for a in node.names if a.name in names)
-            elif isinstance(node, ast.Attribute) and node.attr in names:
-                reads.append(f"{rel}:{node.lineno} {node.attr}")
-    return sorted(reads)
-
-
-def _origin_lookup_root_default(trees: ParsedTreeMap) -> str:
-    """The default of the root parameter of the origin lookup, `missing` if the lookup is gone,
-    or an empty string."""
-    rel, name = _ORIGIN_LOOKUP
-    tree = trees[(REPO_ROOT / "src").resolve() / rel]
-    function = next(
-        (n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name), None
-    )
-    if function is None:
-        return "missing"
-    positional = [*function.args.posonlyargs, *function.args.args]
-    if positional and len(function.args.defaults) == len(positional):
-        return ast.unparse(function.args.defaults[0])
-    return ""
-
-
-def _called_name(node: ast.Call) -> str | None:
-    if isinstance(node.func, ast.Name):
-        return node.func.id
-    if isinstance(node.func, ast.Attribute):
-        return node.func.attr
-    return None
-
-
-def _schema_reflection_calls_outside(trees: ParsedTreeMap, allowed: frozenset[str]) -> list[str]:
-    src = (REPO_ROOT / "src").resolve()
-    calls: list[str] = []
-    for path, tree in trees.items():
-        rel = Path(path).resolve().relative_to(src).as_posix()
-        if rel in allowed:
-            continue
-        calls.extend(
-            f"{rel}:{node.lineno}"
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call) and _called_name(node) in _SCHEMA_REFLECTION_CALLS
-        )
-    return sorted(calls)
-
-
-def _reports_of_a_devops_error(node: ast.AST) -> list[tuple[int, str]]:
-    """The lines at which `node` reports a `DevOpsCLIError` itself, each with what it uses."""
-    if isinstance(node, ast.keyword) and node.arg == "exit_on":
-        return [(node.value.lineno, "exit_on=")]
-    if isinstance(node, ast.Name) and node.id == "exit_on_error":
-        return [(node.lineno, "exit_on_error")]
-    if not isinstance(node, ast.ExceptHandler) or node.name is None:
-        return []
-    exit_status = f"{node.name}.exit_code"
-    return [
-        (raised.lineno, f"typer.Exit({exit_status})")
-        for raised in ast.walk(node)
-        if isinstance(raised, ast.Raise)
-        and raised.exc is not None
-        and exit_status in ast.unparse(raised.exc)
-    ]
-
-
-def _reports_of_devops_errors_in_commands(trees: ParsedTreeMap) -> list[str]:
-    src = (REPO_ROOT / "src").resolve()
-    found: list[str] = []
-    for path, tree in trees.items():
-        rel = Path(path).resolve().relative_to(src).as_posix()
-        if rel.startswith("devops_cli/commands/"):
-            found.extend(
-                f"{rel}:{line} {used}"
-                for node in ast.walk(tree)
-                for line, used in _reports_of_a_devops_error(node)
-            )
-    return sorted(found)
-
-
-def test_commands_leave_the_report_of_a_devops_error_to_the_exit_seam(
-    parsed_source_trees: ParsedTreeMap,
-) -> None:
-    """The wrapper of `new_typer()` reports every `DevOpsCLIError` that a command raises (#2487),
-    so no command module reports one itself: no `exit_on=`, no `exit_on_error` and no
-    `raise typer.Exit(exc.exit_code)` in an `except`."""
-    assert _reports_of_devops_errors_in_commands(parsed_source_trees) == []
-
-
-def test_a_default_that_backs_a_setting_is_read_through_the_settings(
-    parsed_source_trees: ParsedTreeMap,
-) -> None:
-    """A `DEFAULT_*` value that the settings give a field as its default is read only in
-    `config/` (#2447). A module elsewhere reads the loaded setting, or the field's declared
-    default through `setting_default`, so a config file or variable that sets it is not ignored."""
-    assert _setting_default_reads_outside_config(parsed_source_trees) == []
-
-
-def test_one_path_validates_a_structured_reply_and_reflects_its_errors(
-    parsed_source_trees: ParsedTreeMap,
-) -> None:
-    """`chat_structured` is the one path that validates a model reply against a schema, sends the
-    model the errors and asks again (#1003): no other module builds a schema reflection."""
-    assert _schema_reflection_calls_outside(parsed_source_trees, _STRUCTURED_OUTPUT_MODULES) == []
-
-
-def test_the_origin_lookup_takes_its_repository_root_from_the_caller(
-    parsed_source_trees: ParsedTreeMap,
-) -> None:
-    """`get_repo_origin_name` takes the root of its repository from the caller, with no default
-    (#2127). A default of no root made a call that gave none read the working directory of the
-    process."""
-    assert _origin_lookup_root_default(parsed_source_trees) == ""
-
-
-def _is_mock_import(node: ast.AST) -> bool:
-    if isinstance(node, ast.Import):
-        return any(
-            alias.name == "unittest.mock" or alias.name.startswith("unittest.mock.")
-            for alias in node.names
-        )
-    if isinstance(node, ast.ImportFrom):
-        return bool(
-            node.module == "unittest.mock"
-            or (node.module is not None and node.module.startswith("unittest.mock."))
-        )
-    return False
-
-
-def _mock_imports_in_src(trees: ParsedTreeMap) -> list[str]:
-    src = (REPO_ROOT / "src").resolve()
-    found: list[str] = []
-    for path, tree in trees.items():
-        rel = Path(path).resolve().relative_to(src).as_posix()
-        for node in ast.walk(tree):
-            if _is_mock_import(node) and hasattr(node, "lineno"):
-                found.append(f"{rel}:{node.lineno}")
-    return sorted(found)
-
-
-def test_no_mock_imports_in_src(parsed_source_trees: ParsedTreeMap) -> None:
-    """Product code under `src/` never imports unittest.mock (#1328)."""
-    assert _mock_imports_in_src(parsed_source_trees) == []
-
-
-# Product code that changes its behavior when a test runs is an accommodation (#1333). No module
-# under `src/` reads `PYTEST_CURRENT_TEST`.
-_PYTEST_CURRENT_TEST = "PYTEST_CURRENT_TEST"
-
-
-def _pytest_current_test_reads(trees: ParsedTreeMap) -> list[str]:
-    src = (REPO_ROOT / "src").resolve()
-    return sorted(
-        f"{Path(path).resolve().relative_to(src).as_posix()}:{node.lineno}"
-        for path, tree in trees.items()
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant) and node.value == _PYTEST_CURRENT_TEST
-    )
-
-
-def test_product_code_never_reads_pytest_current_test(
-    parsed_source_trees: ParsedTreeMap,
-) -> None:
-    """No module under `src/` names `PYTEST_CURRENT_TEST`, so none changes its behavior when a
-    test runs (#1333)."""
-    assert _pytest_current_test_reads(parsed_source_trees) == []
-
-
-def _function_identity_checks(trees: ParsedTreeMap) -> list[str]:
-    """The reads of an attribute of `subprocess.run`, through `getattr` or directly, which tell a
-    stdlib function from the one a test put in its place."""
-    src = (REPO_ROOT / "src").resolve()
-    return sorted(
-        f"{Path(path).resolve().relative_to(src).as_posix()}:{node.lineno}"
-        for path, tree in trees.items()
-        for node in ast.walk(tree)
-        if (
-            isinstance(node, ast.Call)
-            and _called_name(node) == "getattr"
-            and node.args
-            and ast.unparse(node.args[0]) == "subprocess.run"
-        )
-        or (isinstance(node, ast.Attribute) and ast.unparse(node.value) == "subprocess.run")
-    )
-
-
-def test_product_code_does_not_tell_a_replaced_subprocess_run_from_the_stdlib_one(
-    parsed_source_trees: ParsedTreeMap,
-) -> None:
-    """The async runner started a program through the sync path when a test had replaced
-    `subprocess.run` (#1333). It goes through the active process runner and looks at no test."""
-    assert _function_identity_checks(parsed_source_trees) == []
-
-
-_MOCK_ATTRIBUTES = frozenset(
-    {
-        "mock_calls",
-        "call_count",
-        "call_args",
-        "call_args_list",
-        "method_calls",
-        "assert_called",
-        "assert_called_once",
-        "assert_called_with",
-        "assert_called_once_with",
-        "assert_any_call",
-        "assert_has_calls",
-        "assert_not_called",
-    }
-)
-
-
-def _probe_in_node(node: ast.AST) -> str | None:
-    if isinstance(node, ast.Call):
-        name = _called_name(node)
-        if name in ("hasattr", "getattr") and len(node.args) >= 2:
-            arg1 = node.args[1]
-            if isinstance(arg1, ast.Constant) and arg1.value in _MOCK_ATTRIBUTES:
-                return f"probe of {arg1.value}"
-    elif isinstance(node, ast.Compare):
-        for comp in node.comparators:
-            if isinstance(comp, ast.Constant) and comp.value == "unittest.mock":
-                return "patch detection through unittest.mock"
-    return None
-
-
-def _mock_attribute_probes_in_src(trees: ParsedTreeMap) -> list[str]:
-    """Each place in src/ that checks mock attributes or detects unittest.mock (#1309, #1336)."""
-    src = (REPO_ROOT / "src").resolve()
-    violations: list[str] = []
-    for path, tree in trees.items():
-        rel = Path(path).resolve().relative_to(src).as_posix()
-        for node in ast.walk(tree):
-            probe = _probe_in_node(node)
-            if probe is not None:
-                violations.append(f"{rel}:{node.lineno}: {probe} (docs/TESTING.md # Doubles)")
-    return sorted(violations)
-
-
-def test_no_mock_attribute_probes_in_src(parsed_source_trees: ParsedTreeMap) -> None:
-    """Product code under src/ never probes mock attributes or detects unittest.mock (#1336)."""
-    assert _mock_attribute_probes_in_src(parsed_source_trees) == []
+from tests.support.trees import parse_python_file, tree_guard
 
 
 def test_mock_attribute_probe_in_src_fails_ban() -> None:
@@ -332,26 +36,6 @@ def test_mock_attribute_probe_in_src_fails_ban() -> None:
     assert "docs/TESTING.md # Doubles" in violations[0]
     assert "devops_cli/probe.py:4" in violations[1]
     assert "docs/TESTING.md # Doubles" in violations[1]
-
-
-def _unreachable_calls_in_src(trees: ParsedTreeMap) -> list[str]:
-    """Each place in src/ that calls unreachable(...) (#1336)."""
-    src = (REPO_ROOT / "src").resolve()
-    violations: list[str] = []
-    for path, tree in trees.items():
-        rel = Path(path).resolve().relative_to(src).as_posix()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and _called_name(node) == "unreachable":
-                violations.append(
-                    f"{rel}:{node.lineno}: call to unreachable() (docs/TESTING.md # Doubles)"
-                )
-    return sorted(violations)
-
-
-def test_no_unreachable_calls_in_src(parsed_source_trees: ParsedTreeMap) -> None:
-    """Product code under src/ never calls the interim unreachable() marker (#1336)."""
-    tree_guard(parsed_source_trees)
-    assert _unreachable_calls_in_src(parsed_source_trees) == []
 
 
 def test_unreachable_call_in_src_fails_ban() -> None:
@@ -376,14 +60,15 @@ def test_tree_guard_skips_when_parsed_source_passes_size_bound(tmp_path: Path) -
         f.truncate(130 * 1024 * 1024)
     with pytest.raises(pytest.skip.Exception) as exc_info:
         tree_guard({large_file: ast.parse("")})
-    assert "generated tree" in exc_info.value.msg
-    assert "130 MiB" in exc_info.value.msg
+    msg = exc_info.value.msg or ""
+    assert "generated tree" in msg
+    assert "130 MiB" in msg
 
 
 def test_tree_walking_tests_use_tree_guard() -> None:
-    """The two tests that walk src/devops_cli call tree_guard before walking the tree (#6475)."""
-    telemetry_path = REPO_ROOT / "tests" / "telemetry" / "test_telemetry_instruments.py"
-    invariants_path = REPO_ROOT / "tests" / "invariants" / "test_source_tree.py"
+    """The moved `test-tree` checks that walk `src/devops_cli` call `tree_guard` (#6475)."""
+    telemetry_path = REPO_ROOT / "tests" / "gate" / "tree_checks" / "telemetry_instruments.py"
+    invariants_path = REPO_ROOT / "tests" / "gate" / "tree_checks" / "source_tree.py"
 
     telemetry_tree = parse_python_file(telemetry_path)
     invariants_tree = parse_python_file(invariants_path)
@@ -406,39 +91,12 @@ def test_tree_walking_tests_use_tree_guard() -> None:
                     return True
         return False
 
-    assert _calls_tree_guard(
-        telemetry_tree, "test_no_gauge_reaches_prometheus_through_two_paths"
-    ), "test_no_gauge_reaches_prometheus_through_two_paths must call tree_guard"
-    assert _calls_tree_guard(invariants_tree, "test_no_unreachable_calls_in_src"), (
-        "test_no_unreachable_calls_in_src must call tree_guard"
+    assert _calls_tree_guard(telemetry_tree, "collect_telemetry_tables"), (
+        "collect_telemetry_tables must call tree_guard"
     )
-
-
-def _time_sleep_calls_in_src(trees: ParsedTreeMap) -> list[str]:
-    """Each place in src/ outside clock.py that calls time.sleep(...) (#4669)."""
-    src = (REPO_ROOT / "src").resolve()
-    clock_file = (src / "devops_cli" / "core" / "clock.py").resolve()
-    violations: list[str] = []
-    for path, tree in trees.items():
-        resolved = Path(path).resolve()
-        if resolved == clock_file:
-            continue
-        rel = resolved.relative_to(src).as_posix()
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and isinstance(node.func.value, ast.Name)
-                and node.func.value.id == "time"
-                and node.func.attr == "sleep"
-            ):
-                violations.append(f"{rel}:{node.lineno}")
-    return sorted(violations)
-
-
-def test_no_direct_time_sleep_stays_in_src(parsed_source_trees: ParsedTreeMap) -> None:
-    """Every wait in src outside clock.py calls the clock seam, not time.sleep (#4669)."""
-    assert _time_sleep_calls_in_src(parsed_source_trees) == []
+    assert _calls_tree_guard(invariants_tree, "check_no_unreachable_calls_in_src"), (
+        "check_no_unreachable_calls_in_src must call tree_guard"
+    )
 
 
 def test_direct_time_sleep_in_src_fails_ban() -> None:
@@ -643,52 +301,6 @@ def test_the_roadmap_tests_mirror_the_roadmap_subpackages() -> None:
             assert (directory / f"{snapshot.stem}.py").is_file(), snapshot.name
 
 
-# The test directories that patch no name inside devops-cli (#3769, #1336).
-# The counts over all of `tests/` on 2026-11-16 (#5248, #6060). The ratchets only fall: a new string
-# patch of a `devops_cli` name or a new private import fails, and a fix lowers the ceiling.
-_INTERNAL_PATCH_CEILING = 375
-_PRIVATE_IMPORT_CEILING = 428
-_PATCH_FREE_COMMAND_TEST_DIRECTORIES = ("tests/commands", "tests/invariants")
-_PATCH_CALLS = frozenset({"patch", "setattr"})
-
-
-def _string_patches_of_devops_cli(tree: ast.Module) -> list[tuple[int, str]]:
-    """The line and target of patch and setattr calls whose first argument is a string
-    that names a devops_cli module, class, function, or attribute (#1336)."""
-    patches: list[tuple[int, str]] = []
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and _called_name(node) in _PATCH_CALLS
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)
-            and node.args[0].value.split(".")[0] == "devops_cli"
-        ):
-            patches.append((node.lineno, node.args[0].value))
-    return patches
-
-
-def find_devops_cli_string_patches(test_file: Path, repo_root: Path = REPO_ROOT) -> list[str]:
-    """Find string patches of devops_cli in a test file (#1336)."""
-    rel = test_file.relative_to(repo_root).as_posix()
-    return [
-        f"{rel}:{line}: patch('{target}') (docs/TESTING.md # Doubles)"
-        for line, target in _string_patches_of_devops_cli(parse_python_file(test_file))
-    ]
-
-
-def test_command_and_invariant_tests_patch_no_devops_cli_name() -> None:
-    """No test of tests/commands/ or tests/invariants/ patches a name inside devops-cli (#1336, #4086)."""
-    violations = [
-        violation
-        for directory in _PATCH_FREE_COMMAND_TEST_DIRECTORIES
-        for path in sorted((REPO_ROOT / directory).rglob("*.py"))
-        for violation in find_devops_cli_string_patches(path)
-    ]
-    assert violations == []
-
-
 def test_patch_of_devops_cli_name_fails_ban(tmp_path: Path) -> None:
     """A test module patching a devops_cli name fails the ban and cites docs/TESTING.md (#1336)."""
     test_file = tmp_path / "test_patch.py"
@@ -722,38 +334,6 @@ def test_stdlib_patch_and_seam_install_are_allowed(tmp_path: Path) -> None:
     assert violations == []
 
 
-def _private_devops_cli_import_aliases(node: ast.AST) -> list[tuple[int, str, str]]:
-    if not (
-        isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("devops_cli")
-    ):
-        return []
-    return [
-        (node.lineno, alias.name, node.module) for alias in node.names if alias.name.startswith("_")
-    ]
-
-
-def find_private_devops_cli_imports(directory: Path, repo_root: Path = REPO_ROOT) -> list[str]:
-    """Find any import from devops_cli of a name starting with '_' in directory (#1336)."""
-    violations: list[str] = []
-    for path in sorted(directory.rglob("*.py")):
-        rel = path.relative_to(repo_root).as_posix()
-        try:
-            tree = parse_python_file(path)
-        except Exception:
-            continue
-        for node in ast.walk(tree):
-            for lineno, name, module in _private_devops_cli_import_aliases(node):
-                violations.append(
-                    f"{rel}:{lineno}: private import {name} from {module} (docs/TESTING.md # Doubles)"
-                )
-    return violations
-
-
-def test_invariants_import_no_private_devops_cli_names() -> None:
-    """Invariant tests import only public devops_cli names (#1336)."""
-    assert find_private_devops_cli_imports(REPO_ROOT / "tests" / "invariants") == []
-
-
 def test_private_devops_cli_import_fails_ban(tmp_path: Path) -> None:
     """A test module importing a private devops_cli name fails the ban and cites docs/TESTING.md (#1336)."""
     test_file = tmp_path / "test_private.py"
@@ -766,29 +346,6 @@ def test_private_devops_cli_import_fails_ban(tmp_path: Path) -> None:
     assert "test_private.py:1" in violations[0]
     assert "_lazy_proxy" in violations[0]
     assert "docs/TESTING.md # Doubles" in violations[0]
-
-
-def find_module_level_cli_runners(directory: Path, repo_root: Path = REPO_ROOT) -> list[str]:
-    """Find any module-level CliRunner() assignment in directory (#1336)."""
-    violations: list[str] = []
-    for path in sorted(directory.rglob("*.py")):
-        rel = path.relative_to(repo_root).as_posix()
-        try:
-            tree = parse_python_file(path)
-        except Exception:
-            continue
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
-                if _called_name(node.value) == "CliRunner":
-                    violations.append(
-                        f"{rel}:{node.lineno}: module-level CliRunner (docs/TESTING.md # CLI tests)"
-                    )
-    return violations
-
-
-def test_invariants_bind_no_module_level_cli_runner() -> None:
-    """Invariant tests bind no module-level CliRunner (#1336)."""
-    assert find_module_level_cli_runners(REPO_ROOT / "tests" / "invariants") == []
 
 
 def test_module_level_cli_runner_ban_fails(tmp_path: Path) -> None:
@@ -804,19 +361,20 @@ def test_module_level_cli_runner_ban_fails(tmp_path: Path) -> None:
     assert "docs/TESTING.md # CLI tests" in violations[0]
 
 
-def _test_tree_patches() -> list[str]:
-    return [
-        violation
-        for path in sorted((REPO_ROOT / "tests").rglob("*.py"))
-        for violation in find_devops_cli_string_patches(path)
-    ]
-
-
-def test_tests_hold_at_most_the_recorded_internal_patches() -> None:
-    """The string patches of devops-cli names over all of `tests/` only fall (#5248)."""
-    assert len(_test_tree_patches()) <= _INTERNAL_PATCH_CEILING
-
-
-def test_tests_hold_at_most_the_recorded_private_imports() -> None:
-    """The private imports from devops-cli over all of `tests/` only fall (#5248)."""
-    assert len(find_private_devops_cli_imports(REPO_ROOT / "tests")) <= _PRIVATE_IMPORT_CEILING
+def test_the_four_heaviest_invariant_files_hold_no_parsed_source_trees_fixture() -> None:
+    """The four heaviest invariant test files hold no test taking `parsed_source_trees` (#4890)."""
+    target_files = (
+        REPO_ROOT / "tests" / "invariants" / "test_source_tree.py",
+        REPO_ROOT / "tests" / "telemetry" / "test_telemetry_instruments.py",
+        REPO_ROOT / "tests" / "invariants" / "test_hermetic_floor.py",
+        REPO_ROOT / "tests" / "invariants" / "test_architectural_invariants.py",
+    )
+    offenders: list[str] = []
+    for path in target_files:
+        tree = parse_python_file(path)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                arg_names = [arg.arg for arg in (*node.args.posonlyargs, *node.args.args)]
+                if "parsed_source_trees" in arg_names:
+                    offenders.append(f"{path.relative_to(REPO_ROOT).as_posix()}:{node.name}")
+    assert offenders == []

@@ -23,23 +23,103 @@ from tests.support.fakes.keyring import FakeKeyring
 from tests.support.paths import REPO_ROOT
 from tests.support.sleep_budget import charged_seconds
 
+_FLOOR_CONFTEST = """\
+from __future__ import annotations
+
+import pytest
+
+from tests.conftest import (
+    _hermetic_floor_dir,
+    configure_edge_markers,
+    deny_keyring_edge,
+    deny_real_keyring,
+    finish_abandoned_dispatch_workers,
+    isolate_data_dir,
+    isolate_devops_cli_config,
+    isolate_docker_host,
+    isolate_gh_config,
+    isolate_git_config_env,
+    isolate_keyring_backends,
+    isolate_kubeconfig,
+    isolate_llm_response_cache,
+    isolate_own_source_repository,
+    isolate_proc_mounts,
+    isolate_proc_root,
+    isolate_session_bus,
+    isolate_ssh_agent,
+    isolate_tempdir,
+    isolate_tiktoken_cache,
+    isolate_user_data_root,
+    pin_github_session,
+    preserve_cwd,
+    prevent_external_network_calls,
+    pytest_collection_modifyitems,
+    pytest_configure as _root_pytest_configure,
+    quiet_logfire_console,
+    refuse_host_paths,
+    refuse_real_programs,
+    refuse_real_sleeps,
+    refuse_real_sleeps_session,
+    refused_program_stand_ins,
+    refusing_port,
+    reset_dry_run_state,
+    reset_process_wide_state,
+    runtime_dirs_root,
+    unexpected_loopback_connects,
+    unserved_side_channel_port,
+)
+from tests.support import config_write_guard, home_write_guard, spend_write_guard
+from tests.support.bootstrap import isolate_home
+from tests.support.config_write_guard import config_writes_stay_in_the_run
+from tests.support.fakes.clock import clock
+from tests.support.fakes.keyring import keyring_store
+from tests.support.fakes.model import model_fake
+from tests.support.fakes.scanners import scanner_fake
+from tests.support.home_write_guard import (
+    home_writes_stay_in_the_run,
+    pytest_runtest_protocol,
+)
+from tests.support.spend_write_guard import spend_writes_stay_in_the_run
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_configure(config: pytest.Config) -> None:
+    isolate_home(config)
+    config_write_guard.pytest_configure(config)
+    spend_write_guard.pytest_configure(config)
+    home_write_guard.pytest_configure(config)
+    _root_pytest_configure(config)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    config_write_guard.pytest_unconfigure(config)
+    spend_write_guard.pytest_unconfigure(config)
+    home_write_guard.pytest_unconfigure(config)
+
+
+from tests.support.config import config
+"""
+
 
 def _run_with_floor(
     pytester: pytest.Pytester,
     monkeypatch: pytest.MonkeyPatch,
     source: str,
+    *,
+    extra_args: tuple[str, ...] = (),
 ) -> pytest.RunResult:
-    """Run `source` inside `pytester` with the root conftest floor loaded in-process. The real
+    """Run `source` inside `pytester` with a floor-only conftest in-process (#4890). The real
     home of the inner run, the HOME that its floor replaces, is `pytester.path / "real-home"`.
     pytester sets HOME to `pytester.path`, where the inner run writes its cache, so another
     path under `pytester.path` lies outside both the inner run and its real home."""
     real_home = pytester.path / "real-home"
     real_home.mkdir(exist_ok=True)
     monkeypatch.setenv("HOME", str(real_home))
+    pytester.makeconftest(_FLOOR_CONFTEST)
     pytester.makepyfile(test_inner=source)
     return pytester.runpytest(
-        "-p",
-        "tests.conftest",
+        "--confcutdir",
+        str(pytester.path),
         "-p",
         "no:randomly",
         "-p",
@@ -50,6 +130,7 @@ def _run_with_floor(
         f"pythonpath={REPO_ROOT}",
         "-o",
         "asyncio_default_fixture_loop_scope=function",
+        *extra_args,
     )
 
 
@@ -1094,9 +1175,10 @@ def test_marked():
 """,
         encoding="utf-8",
     )
+    pytester.makeconftest(_FLOOR_CONFTEST)
     result = pytester.runpytest(
-        "-p",
-        "tests.conftest",
+        "--confcutdir",
+        str(pytester.path),
         "-p",
         "no:randomly",
         "-p",
@@ -1169,3 +1251,14 @@ def test_a_wait_until_poll_past_the_budget_is_charged_nothing(
     before = charged_seconds()
     assert waits.wait_until(condition)
     assert charged_seconds() == before
+
+
+def test_floor_inner_run_loads_no_tests_support_plugin(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Inner `pytester` runs use a floor-only conftest and load zero `tests.support` plugins (#4890)."""
+    result = _run_with_floor(
+        pytester, monkeypatch, "def test_ok():\n    assert True\n", extra_args=("--trace-config",)
+    )
+    result.assert_outcomes(passed=1)
+    assert "tests.support" not in "\n".join(result.stdout.lines)
