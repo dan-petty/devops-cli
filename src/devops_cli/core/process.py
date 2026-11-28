@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import fnmatch
-import json
 import logging
 import os
 import signal
@@ -46,14 +45,12 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.requests import PlannedRequest
-from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.git import (
     GitHubOperationError,
     GitHubRateLimitError,
     GitHubUnauthenticatedError,
     GitHubUnreadError,
 )
-from devops_cli.exceptions.tools import SubprocessError
 from devops_cli.telemetry.instruments import SUBPROCESS_DURATION, emit
 from devops_cli.telemetry.tracer import get_tracer, trace_span
 
@@ -1375,101 +1372,3 @@ async def run_subprocess_async(
         isolate_env=isolate_env,
         extra_allowed_env=extra_allowed_env,
     )
-
-
-_JSON_UNSET = object()
-
-
-def _raise_subprocess_error(
-    err_type: type[DevOpsCLIError],
-    cmd: list[str],
-    ret_code: int,
-    stderr: str | None,
-    msg: str,
-) -> None:
-    """Helper to raise SubprocessError or custom DevOpsCLIError with command context."""
-    bin_name = cmd[0] if cmd else "unknown"
-    if issubclass(err_type, SubprocessError):
-        raise err_type(
-            f"Subprocess failed for command '{bin_name}': {msg}",
-            command=cmd,
-            exit_code=ret_code,
-            stderr=stderr,
-        )
-    raise err_type(
-        f"Subprocess failed for command '{bin_name}': {msg}",
-        exit_code=ret_code,
-        details={"command": cmd, "stderr": stderr},
-    )
-
-
-def run_json_subprocess(
-    cmd: list[str],
-    *,
-    input: str | None = None,
-    cwd: Path | None = None,
-    env: dict[str, str] | None = None,
-    quiet: bool = True,
-    timeout: float = DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    default: Any = _JSON_UNSET,
-    error_cls: type[DevOpsCLIError] | None = None,
-    check: bool = True,
-    isolate_env: bool = True,
-    extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
-) -> Any:
-    """Execute subprocess and safely deserialize its stdout as JSON.
-
-    Args:
-        cmd: Command arguments list.
-        input: Optional stdin string.
-        cwd: Working directory.
-        env: Environment variables override.
-        quiet: Suppress output.
-        timeout: Subprocess timeout in seconds.
-        default: Fallback value if JSON parsing fails.
-        error_cls: Exception class to raise upon command or parsing failure (defaults to SubprocessError).
-        check: Whether to raise on non-zero exit code immediately. If False, attempts to parse valid stdout JSON first.
-        isolate_env: Whether to isolate ambient environment secrets.
-        extra_allowed_env: Additional environment variable keys to preserve.
-
-    Returns:
-        Parsed JSON data structure (dict or list), or default if fallback provided.
-
-    Raises:
-        SubprocessError or error_cls: If subprocess exits with non-zero code and check is True, or JSON is invalid and default is unset.
-    """
-    err_type = error_cls or SubprocessError
-    res = run_subprocess(
-        cmd,
-        input=input,
-        cwd=cwd,
-        env=env,
-        quiet=quiet,
-        timeout=timeout,
-        check=False,
-        isolate_env=isolate_env,
-        extra_allowed_env=extra_allowed_env,
-    )
-
-    ret_code = res.returncode if isinstance(res.returncode, int) else 0
-    raw_stdout = (res.stdout or "").strip()
-
-    if ret_code != 0 and check:
-        err_msg = (res.stderr or "").strip() or raw_stdout or f"Process exited with code {ret_code}"
-        _raise_subprocess_error(err_type, cmd, ret_code, res.stderr, err_msg)
-
-    if not raw_stdout:
-        if default is not _JSON_UNSET:
-            return default
-        err_msg = (
-            res.stderr or ""
-        ).strip() or f"Process exited with code {ret_code} and produced no output"
-        _raise_subprocess_error(err_type, cmd, ret_code, res.stderr, err_msg)
-
-    try:
-        return json.loads(raw_stdout)
-    except (json.JSONDecodeError, ValueError) as exc:
-        if default is not _JSON_UNSET:
-            return default
-        exit_val = ret_code if ret_code != 0 else 1
-        _raise_subprocess_error(err_type, cmd, exit_val, res.stderr, f"Invalid JSON output: {exc}")

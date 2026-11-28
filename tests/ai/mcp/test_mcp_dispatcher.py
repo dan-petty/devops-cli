@@ -8,39 +8,11 @@ import threading
 import pytest
 from fastmcp import Client
 
-from devops_cli.ai.mcp.dispatcher import InProcessDispatcher, ResourceSubscriptionManager
+from devops_cli.ai.mcp.dispatcher import InProcessDispatcher
 from devops_cli.ai.mcp.server import ci, get_config_resource, mcp
 from devops_cli.config.constants import CONST_CI_TEST_BUDGET_SECONDS
 from devops_cli.main import app
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
-
-
-def test_resource_subscription_manager() -> None:
-    """Verify observer registration and updates for resource:// URIs."""
-    manager = ResourceSubscriptionManager()
-    events_a: list[tuple[str, str]] = []
-    events_b: list[tuple[str, str]] = []
-
-    def listener_a(uri: str, content: str) -> None:
-        events_a.append((uri, content))
-
-    def listener_b(uri: str, content: str) -> None:
-        events_b.append((uri, content))
-
-    manager.subscribe("resource://config/active", listener_a)
-    manager.subscribe("resource://config/active", listener_b)
-    manager.subscribe("resource://workspace/status", listener_a)
-
-    # Publish notification
-    notified_cfg = manager.notify("resource://config/active", "config_data_v1")
-    notified_ws = manager.notify("resource://workspace/status", "ws_data_v1")
-
-    assert (notified_cfg, notified_ws) == (2, 1)
-    assert (len(events_a), len(events_b)) == (2, 1)
-    assert (events_a[0], events_a[1]) == (
-        ("resource://config/active", "config_data_v1"),
-        ("resource://workspace/status", "ws_data_v1"),
-    )
 
 
 def test_in_process_dispatcher_typer_dispatch() -> None:
@@ -67,23 +39,27 @@ def test_a_tool_returns_the_output_of_its_command_with_secrets_masked(
     assert ("Active Configuration: token" in result, "ghp_secrettoken" in result) == (True, False)
 
 
-def test_a_resource_refresh_queries_the_command_and_notifies_its_subscribers(
+def test_a_resource_refresh_queries_the_command_and_notifies_the_publisher(
     mcp_dispatcher: DispatcherFake,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A resource runs its command through the dispatcher and publishes the output."""
-    received_updates: list[str] = []
+    """A resource runs its command through the dispatcher and notifies its URI."""
+    published: list[tuple[str, str, int]] = []
+    real_notify = mcp_dispatcher.subscriptions.notify
 
-    def subscriber(uri: str, content: str) -> None:
-        received_updates.append(content)
+    def _spy_notify(uri: str, content: str) -> int:
+        count = real_notify(uri, content)
+        published.append((uri, content, count))
+        return count
 
-    mcp_dispatcher.subscriptions.subscribe("resource://config/active", subscriber)
+    monkeypatch.setattr(mcp_dispatcher.subscriptions, "notify", _spy_notify)
     mcp_dispatcher.answer("system ready", command=["config", "show"])
 
     output = get_config_resource()
 
-    assert (output, received_updates, mcp_dispatcher.last.sub_args) == (
+    assert (output, published, mcp_dispatcher.last.sub_args) == (
         "system ready",
-        ["system ready"],
+        [("resource://config/active", "system ready", 0)],
         ("config", "show"),
     )
 

@@ -52,7 +52,7 @@ import shlex
 import shutil
 import tempfile
 import uuid
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -81,6 +81,7 @@ from devops_cli.infra.ansible_facts import (
     install_requirements,
     is_template,
     read_inventory,
+    read_play_hosts,
 )
 from devops_cli.infra.onboard import OnboardTarget
 from devops_cli.infra.repo_content import find_collection_requirements
@@ -245,16 +246,27 @@ class _Host:
         )
 
 
+def _ordered_hosts(hosts: Mapping[str, Any], host_order: Sequence[str] | None) -> list[str]:
+    if not host_order:
+        return sorted(hosts)
+    seen: dict[str, None] = {host: None for host in host_order if host in hosts}
+    for host in sorted(hosts):
+        seen.setdefault(host, None)
+    return list(seen)
+
+
 def host_plans(
     events: Iterable[Mapping[str, Any]],
     project: Path,
     nondisruptive: Mapping[str, Collection[str]],
     nodrain: Mapping[str, Collection[str]] | None = None,
+    *,
+    host_order: Sequence[str] | None = None,
 ) -> tuple[HostPlan, ...]:
-    """The plan of each host that the job events name, sorted by host. `project` is the folder
-    that the task paths are relative to, `nondisruptive` the units of each host whose restart does
-    not disrupt it, and `nodrain` the units of each host whose restart needs a cordon and no
-    drain."""
+    """The plan of each host that the job events name, in `host_order` else sorted by host.
+    `project` is the folder that the task paths are relative to, `nondisruptive` the units of each
+    host whose restart does not disrupt it, and `nodrain` the units of each host whose restart
+    needs a cordon and no drain."""
     hosts: dict[str, _Host] = {}
     counted: dict[str, int] = {}
     nodrain = nodrain or {}
@@ -276,7 +288,9 @@ def host_plans(
             nondisruptive,
             nodrain,
         )
-    return tuple(hosts[host].plan(host, counted.get(host)) for host in sorted(hosts))
+    return tuple(
+        hosts[host].plan(host, counted.get(host)) for host in _ordered_hosts(hosts, host_order)
+    )
 
 
 def _add(
@@ -635,6 +649,16 @@ def _run(
         raise InfraReadError(ERRORS.infra.no_inventory.format(repo=target.repo.display))
     inventory = read_inventory(tool, project, sources)
     pattern = host_pattern(request.limit, ansible.offline_group)
+    collections = install_collections(tool, project)
+    host_order = read_play_hosts(
+        tool,
+        project,
+        playbook,
+        sources,
+        pattern=pattern,
+        tags=request.tags,
+        env=runner_env(tool, project, collections),
+    )
     run = Playbook(
         tool=tool,
         folder=folder,
@@ -642,12 +666,12 @@ def _run(
         sources=sources,
         tags=request.tags,
         key=find_newest_key(settings.ssh.key_dir, prefix=entry.ssh_key_prefix),
-        collections=install_collections(tool, project),
+        collections=collections,
         nondisruptive=nondisruptive_units(inventory),
         nodrain=nodrain_units(inventory),
     )
     write_runner_settings(folder)
-    outcome = run.run(pattern)
+    outcome = run.run(pattern, host_order=host_order)
     status, error = plan_outcome(outcome.hosts, outcome.status, outcome.returncode, outcome.detail)
     content = PlanContent(
         repo=target.repo.display,
@@ -706,7 +730,13 @@ class Playbook:
         """The export of the repo."""
         return self.folder / PROJECT_FOLDER
 
-    def run(self, pattern: str, *, check_mode: bool = True) -> RunOutcome:
+    def run(
+        self,
+        pattern: str,
+        *,
+        check_mode: bool = True,
+        host_order: Sequence[str] | None = None,
+    ) -> RunOutcome:
         """Run the playbook on the hosts of `pattern` with a new ident, by default in check mode,
         and read its job events."""
         ident = uuid.uuid4().hex
@@ -732,6 +762,7 @@ class Playbook:
             self.project,
             self.nondisruptive,
             self.nodrain,
+            host_order=host_order,
         )
         detail = _last_line(_read(artifacts / _STDOUT_FILE) or result.stderr or result.stdout)
         return RunOutcome(
@@ -788,9 +819,10 @@ def render_plan_header(plan: InfraPlan, read: ReadCommit) -> list[str]:
 
 
 def plan_tables(plan: InfraPlan) -> tuple[list[str], list[list[str]], list[str], list[list[str]]]:
-    """The columns and cells of the table of hosts, then of the table of tasks: one line for
-    each change, unchecked task and failed task of each host."""
+    """The columns and cells of the table of hosts, then of the table of tasks: sorted by host
+    name, one line for each change, unchecked task and failed task of each host."""
     texts = MESSAGES.infra
+    ordered_hosts = sorted(plan.hosts, key=lambda host: host.host)
     host_cells = [
         [
             host.host,
@@ -800,10 +832,10 @@ def plan_tables(plan: InfraPlan) -> tuple[list[str], list[list[str]], list[str],
             str(len(host.unchecked)),
             texts.plan_failed if host.failed else texts.plan_ok,
         ]
-        for host in plan.hosts
+        for host in ordered_hosts
     ]
     task_cells: list[list[str]] = []
-    for host in plan.hosts:
+    for host in ordered_hosts:
         for change in host.changed:
             kind = texts.plan_kind_hidden if change.diff_hidden else texts.plan_kind_changed
             task_cells.append([host.host, kind, change.name, change.path])
@@ -818,9 +850,15 @@ def plan_tables(plan: InfraPlan) -> tuple[list[str], list[list[str]], list[str],
 
 
 def render_plan_footer(plan: InfraPlan) -> list[str]:
-    """The lines under the tables: the error of a failed run, and the id and folder of the plan."""
+    """The lines under the tables: the disruptive apply order, the error of a failed run, and the
+    id and folder of the plan."""
     texts = MESSAGES.infra
-    lines = [texts.plan_error.format(error=plan.error)] if plan.error else []
+    lines: list[str] = []
+    disruptive = [host.host for host in plan.hosts if host.disruptive]
+    if disruptive:
+        lines.append(texts.plan_apply_order.format(hosts=", ".join(disruptive)))
+    if plan.error:
+        lines.append(texts.plan_error.format(error=plan.error))
     lines.append(texts.plan_saved.format(id=plan.id, status=plan.status.value, folder=plan.folder))
     return lines
 

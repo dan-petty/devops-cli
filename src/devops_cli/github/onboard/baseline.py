@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import shutil
 import tempfile
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -36,8 +37,10 @@ if TYPE_CHECKING:
     from devops_cli.github.session import GitHubSession
 
 ANSWERS_FILE: Final[str] = ".copier-answers.yml"
+RELEASE_PLEASE_CONFIG: Final[str] = "release-please-config.json"
 SETTINGS_FILE: Final[str] = "github/repository.yaml"
 LABELS_FILE: Final[str] = ".github/labels.yml"
+_SCOPE_PREFIX: Final[str] = "scope/"
 _SCHEMA_PATH: Final[str] = "templates/github-repository.schema.json"
 _COPIER: Final[str] = "copier"
 # One install that the Copier documents name; it brings the GPL3 filters with the program.
@@ -142,21 +145,71 @@ def resolve_ref(
     return str(tag)
 
 
+def _derive_release_type(config_text: str) -> str | None:
+    """The `release-type` string of `release-please-config.json`, or `BaselineUnreadableError`."""
+    try:
+        parsed = json.loads(config_text)
+    except json.JSONDecodeError as exc:
+        raise BaselineUnreadableError(
+            f"{RELEASE_PLEASE_CONFIG} is not valid JSON ({exc.msg}); pass `--release-type` to "
+            "override or fix the file."
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise BaselineUnreadableError(
+            f"{RELEASE_PLEASE_CONFIG} holds no JSON object; pass `--release-type` to override or "
+            "fix the file."
+        )
+    value = parsed.get("release-type")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def derive_answers(config_text: str | None, labels: Iterable[str]) -> dict[str, Any]:
+    """Derive Copier answers from `release-please-config.json` and `scope/*` labels (#7406)."""
+    derived: dict[str, Any] = {}
+    if config_text is not None:
+        release_type = _derive_release_type(config_text)
+        if release_type is not None:
+            derived["release_type"] = release_type
+    scopes = sorted(
+        {
+            name.removeprefix(_SCOPE_PREFIX).strip()
+            for name in labels
+            if name.startswith(_SCOPE_PREFIX) and name.removeprefix(_SCOPE_PREFIX).strip()
+        }
+    )
+    if scopes:
+        derived["scopes"] = ",".join(scopes)
+    return derived
+
+
 def render_answers(
-    answers: dict[str, Any] | None, options: OnboardOptions, *, plan_limited: bool
+    answers: dict[str, Any] | None,
+    options: OnboardOptions,
+    *,
+    plan_limited: bool,
+    derived: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The answers of the render: those of `.copier-answers.yml`, else the flags. A private
-    repository on the Free plan gets no release flow, also with `--release-flow`, because it can
-    have no environment (D2). Any other repository gets it unless `--no-release-flow` is given."""
+    """The answers of the render: those of `.copier-answers.yml`, else flags over derived facts. A
+    private repository on the Free plan gets no release flow, also with `--release-flow`, because
+    it can have no environment (D2). Any other repository gets it unless `--no-release-flow` is
+    given."""
     if answers is not None:
         return {key: value for key, value in answers.items() if not key.startswith("_")}
+    derived_map = derived or {}
     release_flow = not plan_limited and options.release_flow is not False
+    scopes = options.scopes or _scope_set(str(derived_map.get("scopes", "")))
     given: dict[str, Any] = {
-        "scopes": ",".join(sorted(_scope_set(options.scopes))),
+        "scopes": ",".join(sorted(_scope_set(tuple(scopes)))),
         "release_flow": release_flow,
     }
-    if release_flow and options.release_type:
-        given["release_type"] = options.release_type
+    raw_derived_type = derived_map.get("release_type")
+    release_type = options.release_type or (
+        str(raw_derived_type).strip() if isinstance(raw_derived_type, str) else ""
+    )
+    if release_flow and release_type:
+        given["release_type"] = release_type
     return given
 
 
@@ -274,11 +327,13 @@ def render_baseline(
 __all__ = [
     "ANSWERS_FILE",
     "LABELS_FILE",
+    "RELEASE_PLEASE_CONFIG",
     "SETTINGS_FILE",
     "AnswerFlagError",
     "Baseline",
     "BaselineUnreadableError",
     "check_answer_flags",
+    "derive_answers",
     "read_answers",
     "read_repository_settings",
     "render_answers",

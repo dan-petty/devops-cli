@@ -36,12 +36,15 @@ from devops_cli.lang import ERRORS
 from devops_cli.security.sanitizer import mask_secrets
 
 RUNNER_COMMAND: Final[str] = "ansible-runner"
+PLAYBOOK_COMMAND: Final[str] = "ansible-playbook"
 CONFIG_DUMP_ARGS: Final[tuple[str, ...]] = ("dump", "--format", "json", "--only-changed")
 INVENTORY_LIST_ARGS: Final[tuple[str, ...]] = ("--list",)
 REQUIREMENTS_FILE: Final[str] = "collections/requirements.yml"
 DOC_COMMAND: Final[str] = "ansible-doc"
 ROLE_LIST_ARGS: Final[tuple[str, ...]] = ("-t", "role", "-l", "-j")
 _GALAXY_INSTALL: Final[str] = "ansible-galaxy collection install"
+_PLAYBOOK_LIST_HOSTS: Final[str] = "ansible-playbook --list-hosts"
+_LIST_HOSTS_PREFIX: Final[str] = "hosts ("
 _ANSIBLE_CONFIG: Final[str] = "ansible.cfg"
 # The settings of ansible-core that give the collection folders of a command
 # (`COLLECTIONS_PATHS`, `COLLECTIONS_SCAN_SYS_PATH`), and the key of the listing that names the
@@ -192,6 +195,78 @@ def install_requirements(
                 detail=_last_line(result.stderr or result.stdout),
             )
         )
+
+
+def list_hosts_argv(
+    tool: AnsibleTool,
+    playbook: str,
+    sources: tuple[str, ...],
+    *,
+    pattern: str | None = None,
+    tags: str | None = None,
+) -> list[str]:
+    """`ansible-playbook --list-hosts` with each inventory source, `--limit`, and `--tags`."""
+    args: list[str] = [playbook, *(word for source in sources for word in ("-i", source))]
+    if pattern:
+        args += ["--limit", pattern]
+    if tags:
+        args += ["--tags", tags]
+    args.append("--list-hosts")
+    return tool.argv(PLAYBOOK_COMMAND, *args)
+
+
+def parse_list_hosts(stdout: str) -> tuple[str, ...]:
+    """Parse unique host names from `ansible-playbook --list-hosts` in play appearance order."""
+    hosts: dict[str, None] = {}
+    hosts_indent: int | None = None
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            hosts_indent = None
+            continue
+        indent = len(line) - len(line.lstrip())
+        if stripped.startswith(_LIST_HOSTS_PREFIX) and stripped.endswith("):"):
+            hosts_indent = indent
+            continue
+        if hosts_indent is not None:
+            if indent <= hosts_indent:
+                hosts_indent = None
+            else:
+                hosts.setdefault(stripped, None)
+    return tuple(hosts)
+
+
+def read_play_hosts(
+    tool: AnsibleTool,
+    project: Path,
+    playbook: str,
+    sources: tuple[str, ...],
+    *,
+    pattern: str | None = None,
+    tags: str | None = None,
+    env: dict[str, str] | None = None,
+) -> tuple[str, ...]:
+    """Read the host order of `playbook` via `ansible-playbook --list-hosts`.
+
+    Raises:
+        InfraReadError: the listing exits non-zero.
+    """
+    result = run_subprocess(
+        list_hosts_argv(tool, playbook, sources, pattern=pattern, tags=tags),
+        cwd=project,
+        env=env,
+        quiet=True,
+        timeout=DEFAULT_INFRA_ANSIBLE_READ_TIMEOUT_SECONDS,
+    )
+    if result.returncode != 0:
+        raise InfraReadError(
+            ERRORS.infra.read_failed.format(
+                command=_PLAYBOOK_LIST_HOSTS,
+                code=result.returncode,
+                detail=_last_line(result.stderr or result.stdout),
+            )
+        )
+    return parse_list_hosts(result.stdout)
 
 
 def role_list_argv(tool: AnsibleTool) -> list[str]:
@@ -395,6 +470,7 @@ __all__ = [
     "CONFIG_DUMP_ARGS",
     "DOC_COMMAND",
     "INVENTORY_LIST_ARGS",
+    "PLAYBOOK_COMMAND",
     "REQUIREMENTS_FILE",
     "ROLE_LIST_ARGS",
     "AnsibleConfig",
@@ -408,11 +484,14 @@ __all__ = [
     "inventory_host_key_checks_off",
     "is_ansible_false",
     "is_template",
+    "list_hosts_argv",
     "parse_config_dump",
     "parse_inventory",
+    "parse_list_hosts",
     "read_collection_roles",
     "read_config",
     "read_inventory",
+    "read_play_hosts",
     "role_list_argv",
     "ssh_options_off",
 ]

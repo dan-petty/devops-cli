@@ -1,15 +1,7 @@
 """Tests for finding lifecycle states and SavedFinding state fields (#2414)."""
 
 from devops_cli.ai.review_schema import SavedFinding
-from devops_cli.review.state import (
-    FindingState,
-    can_transition,
-)
-
-
-def test_can_transition_confirmed_to_open() -> None:
-    """Transition from CONFIRMED to OPEN is permitted for overturning human verdicts."""
-    assert can_transition(FindingState.CONFIRMED, FindingState.OPEN) is True
+from devops_cli.review.state import FindingState
 
 
 def test_saved_finding_has_state_and_confirmed_by() -> None:

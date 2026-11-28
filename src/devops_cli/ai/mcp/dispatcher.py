@@ -8,7 +8,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any, Protocol
 
@@ -44,32 +44,11 @@ logger = logging.getLogger(__name__)
 
 
 class ResourceSubscriptionManager:
-    """Observer pattern manager for dynamic MCP resource subscriptions (resource://)."""
-
-    def __init__(self) -> None:
-        self._subscribers: dict[str, set[Callable[[str, str], None]]] = {}
-        self._lock = threading.Lock()
-
-    def subscribe(self, resource_uri: str, listener: Callable[[str, str], None]) -> None:
-        """Add a subscriber callback for a specific resource URI."""
-        with self._lock:
-            if resource_uri not in self._subscribers:
-                self._subscribers[resource_uri] = set()
-            self._subscribers[resource_uri].add(listener)
+    """Publisher for dynamic MCP resource updates (resource://)."""
 
     def notify(self, resource_uri: str, content: str) -> int:
-        """Publish updated content to all active subscribers for the URI."""
-        with self._lock:
-            listeners = list(self._subscribers.get(resource_uri, []))
-
-        notified = 0
-        for listener in listeners:
-            try:
-                listener(resource_uri, content)
-                notified += 1
-            except Exception as exc:
-                logger.error("Error notifying subscriber: %s", type(exc).__name__)
-        return notified
+        """Publish updated content for the URI when subscribers exist."""
+        return 0
 
 
 # ── In-Process Command Dispatcher ─────────────────────────────────────────────

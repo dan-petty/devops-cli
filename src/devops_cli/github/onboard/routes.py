@@ -348,6 +348,8 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (0, "GET /repos/{repo}/actions/secrets"),
     (1, "GET /repos/{repo}"),
     (2, "GET /repos/{repo}/contents/.copier-answers.yml"),
+    (2, "GET /repos/{repo}/contents/release-please-config.json?ref=<default branch>"),
+    (2, "GET /repos/{repo}/labels"),
     (2, "GET /repos/{template}/releases/latest"),
     (2, "copier copy --vcs-ref <ref> https://github.com/{template}.git <dir> (a git clone)"),
     (2, "GET /repos/{template}/contents/templates/github-repository.schema.json?ref=<ref>"),

@@ -23,7 +23,6 @@ from devops_cli.review.severity import derive_severity
 from devops_cli.review.state import (
     FindingState,
     assert_finding_state_invariants,
-    can_transition,
 )
 from devops_cli.review.suppression import (
     ReviewSuppression,
@@ -265,13 +264,7 @@ def test_severity_derivation_table(
 
 
 def test_state_transitions_and_invariants() -> None:
-    """State transition invariants validate allowed and prohibited lifecycle changes."""
-    assert can_transition(FindingState.OPEN, FindingState.SUPPRESSED) is True
-    assert can_transition(FindingState.OPEN, FindingState.FIXED) is True
-    assert can_transition(FindingState.OPEN, FindingState.CONFIRMED) is True
-    assert can_transition(FindingState.SUPPRESSED, FindingState.OPEN) is True
-    assert can_transition(FindingState.CONFIRMED, FindingState.SUPPRESSED) is False
-
+    """Finding state invariants enforce required attributes across lifecycle states."""
     anchor = ToolAnchor(run_id="run-1", result_index=0, rule_id="B101")
     open_finding = admit(
         anchor=anchor,

@@ -554,6 +554,25 @@ Row 10 SHALL add each rule of the baseline ruleset, each parameter of a baseline
 - **WHEN** the baseline `main` ruleset requires the check `Lint` and the live ruleset does not require it
 - **THEN** the merged ruleset body requires the check `Lint`.
 
+### Requirement: Derive missing template answers from an existing repository
+When `.copier-answers.yml` is absent, `derive_answers` SHALL derive `release_type` from `release-please-config.json` and `scopes` from sorted `scope/*` labels, raising `BaselineUnreadableError` naming `--release-type` on invalid JSON; explicit `--release-type` and `--scope` flags MUST override derived values.
+
+#### Scenario: Existing python repository without answers file
+- **WHEN** `.copier-answers.yml` is absent, `release-please-config.json` sets `"release-type": "python"`, and labels include `scope/roadmap` and `scope/cli`
+- **THEN** `derive_answers` returns `{"release_type": "python", "scopes": "cli,roadmap"}` and `render_answers` passes those values to Copier when flags are omitted
+
+#### Scenario: Flag overrides derived answer
+- **WHEN** `render_answers` receives `derived={"release_type": "python", "scopes": "cli,roadmap"}` and options with `--release-type node`
+- **THEN** the returned answers hold `release_type="node"` and keep `scopes="cli,roadmap"`
+
+#### Scenario: New empty repository keeps template defaults
+- **WHEN** `derive_answers` receives no config text and no `scope/*` labels
+- **THEN** it returns `{}` so Copier keeps its defaults
+
+#### Scenario: Invalid release-please config stops the render
+- **WHEN** `derive_answers` receives `{` as `release-please-config.json`
+- **THEN** it raises `BaselineUnreadableError` whose message names `--release-type`
+
 ### Requirement: Row 10 names each differing ruleset key and rule type
 When a ruleset differs from the live ruleset, row 10 SHALL report each differing top-level key and each added, modified, or removed rule type in both `--plan` and `--confirm` outputs, and SHALL report `required checks` only when the required checks differ or checks are dropped.
 

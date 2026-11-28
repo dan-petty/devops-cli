@@ -51,7 +51,7 @@ The host pattern of the run SHALL be the `--limit`, else `all`, followed by `!<o
 - **THEN** the request plan shows the limit `node-1.example.com,node-2.example.com,!<offline group>`
 
 ### Requirement: The plan of each host comes from the job events
-The command SHALL read `artifacts/<ident>/job_events/*.json` in counter order and give, for each host, sorted: the changed tasks with their name, their path from the repo root and their action; the unchecked tasks; the failed tasks that the task does not ignore, and an unreachable host; and the disruptive classes of the changes.
+The command SHALL read host order from `ansible-playbook --list-hosts` (with playbook, inventory sources, `--limit`, and `--tags`), exit 1 without saving a plan if that command fails, and read `artifacts/<ident>/job_events/*.json` in counter order to give each host's changed tasks, unchecked tasks, failed/unreachable tasks, and disruptive classes in play order.
 
 #### Scenario: The k3s agent role
 - **WHEN** the recorded run of the k3s agent role changes the agent config template with `diff: false` and the `systemd` task with the rendered state `restarted`, and reads the join token with `no_log`
@@ -60,6 +60,14 @@ The command SHALL read `artifacts/<ident>/job_events/*.json` in counter order an
 #### Scenario: A reboot
 - **WHEN** the recorded run of node-2 runs `ansible.builtin.reboot`
 - **THEN** node-2 has the disruptive class `reboot`
+
+#### Scenario: Play order in plan
+- **WHEN** `ansible-playbook --list-hosts` lists `zeta.example.com` before `alpha.example.com`
+- **THEN** `plan.hosts` lists `zeta.example.com` before `alpha.example.com`
+
+#### Scenario: Host-order failure
+- **WHEN** `ansible-playbook --list-hosts` exits non-zero
+- **THEN** the plan command exits 1 naming `ansible-playbook --list-hosts` and saves no plan
 
 ### Requirement: Hidden diffs and unchecked tasks
 A change SHALL have its diff hidden when its result holds an empty diff (`diff: false`) or is censored (`no_log`). A `no_log` result SHALL count as a change only when host stats count more changes than shown. A skipped task or item SHALL be unchecked, except when its skip result names a false `when` item (`false_condition`) or a false condition `skip_reason` that does not name `ansible_check_mode`.
@@ -125,11 +133,15 @@ An agent caller SHALL be refused with the error code `INFRA_ACCESS_REFUSED` when
 - **THEN** the command exits 1, names the level `plan` and the setting `infra.repos[].agent_access`, and starts no process
 
 ### Requirement: Output formats and the dry run
-The command SHALL print a title, the commit that it read, a table of hosts, a table of tasks and the plan id with `--format table`, the default, and the plan model with `--format json` or `yaml`. With `--dry-run` it SHALL start no process, also for an agent on a repo at `none`, and SHALL list the git commands of the read, the inventory listing, the collection install, the `ansible-runner` run and the write of the record.
+The command SHALL print a title, read commit, host-sorted tables of hosts and tasks, disruptive apply order in the footer when applicable, and plan id (`--format table`), or the plan model (`json`/`yaml`). With `--dry-run` it SHALL start no process, even at `none`, and list the read, inventory, collection install, check-mode run, and save requests.
 
 #### Scenario: A dry run of a branch
 - **WHEN** an agent runs the command with `--ref fix/k3s --dry-run` on a repo at `none`
 - **THEN** the command exits 0, starts no process, and lists the requests in order
+
+#### Scenario: Report table name order and apply order
+- **WHEN** `plan.hosts` holds disruptive hosts `zeta.example.com` then `alpha.example.com`
+- **THEN** the host table rows show `alpha.example.com` before `zeta.example.com`, and the footer names `zeta.example.com` before `alpha.example.com` as the apply order
 
 ### Requirement: The run output has no color
 Every `ansible-runner` run of a playbook, the plan, the fresh check and the run of an apply, SHALL get `ANSIBLE_NOCOLOR=True` and `ANSIBLE_FORCE_COLOR=False` in its environment, also when the repo's `ansible.cfg` sets `force_color`, so the event text and the plan of a host are the same in a color terminal and with no terminal. A skip result that does not read as JSON, such as a result with color codes, SHALL stay unchecked.

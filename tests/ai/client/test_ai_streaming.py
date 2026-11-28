@@ -19,7 +19,6 @@ from devops_cli.ai.client.streaming import (
     StreamingTokenProcessor,
     _find_suffix_overlap,
     _ollama_stream_frame,
-    _read_event_stream,
     _read_ndjson_stream,
 )
 from devops_cli.ai.review.runner import _review_to_markdown
@@ -30,11 +29,8 @@ from tests.support.fakes.http import WebFake
 from tests.support.llm_stream_fakes import (
     NDJSON,
     OPENAI_DONE,
-    SSE,
     RecordedBody,
-    anthropic_event,
     anthropic_stream_frames,
-    anthropic_text,
     ollama_line,
     openai_chunk,
     reply,
@@ -453,7 +449,6 @@ class TestZeroLeakageDownstream:
 # ── Stream readers, fed by an httpx2 MockTransport (no socket is opened) ──────────────────────
 
 _PROTOCOLS: dict[str, tuple[Any, Any, str]] = {
-    "anthropic": (_read_event_stream, _claude_stream_frame, SSE),
     "ollama": (_read_ndjson_stream, _ollama_stream_frame, NDJSON),
 }
 _GITHUB_TOKEN = "ghp_" + "A" * 36
@@ -498,27 +493,6 @@ _NOT_UTF8 = "'utf-8' codec can't decode byte 0xff in position 0: invalid start b
     ("protocol", "frames", "expected"),
     [
         (
-            "anthropic",
-            [
-                anthropic_event("message_start", message={"id": "msg_1", "content": []}),
-                anthropic_text("Hi"),
-                anthropic_event("message_delta", delta={"stop_reason": "max_tokens"}),
-                anthropic_event("message_stop"),
-            ],
-            (["Hi"], "length", None),
-        ),
-        ("anthropic", [anthropic_text("Hi"), OPENAI_DONE], (["Hi"], None, _ENDED_EARLY)),
-        (
-            "anthropic",
-            [
-                anthropic_text("Hi"),
-                anthropic_event(
-                    "error", error={"type": "overloaded_error", "message": "Overloaded"}
-                ),
-            ],
-            (["Hi"], None, "Provider stream reported an error: Overloaded"),
-        ),
-        (
             "ollama",
             [ollama_line("Hi"), ollama_line(done=True, done_reason="length")],
             (["Hi"], "length", None),
@@ -536,9 +510,6 @@ _NOT_UTF8 = "'utf-8' codec can't decode byte 0xff in position 0: invalid start b
         ),
     ],
     ids=[
-        "anthropic-max-tokens-then-message-stop",
-        "anthropic-eof-before-message-stop",
-        "anthropic-error-event",
         "ollama-done-length",
         "ollama-eof-mid-line",
         "ollama-error-line",
@@ -558,30 +529,24 @@ def test_a_stream_is_complete_only_at_its_final_frame(
 @pytest.mark.parametrize(
     ("protocol", "frames", "reason"),
     [
-        (
-            "anthropic",
-            [anthropic_text("Hi"), anthropic_event("message_stop"), anthropic_text("late")],
-            None,
-        ),
         ("ollama", [ollama_line("Hi", done=True, done_reason="stop"), ollama_line("late")], "stop"),
     ],
-    ids=["anthropic-message-stop", "ollama-done"],
+    ids=["ollama-done"],
 )
 def test_reading_stops_at_the_final_frame(
     protocol: str, frames: list[bytes], reason: str | None, read: _Read
 ) -> None:
-    """Verify nothing after `[DONE]`, `message_stop` or `done: true` is read or yielded."""
+    """Verify nothing after `done: true` is read or yielded."""
     body = RecordedBody(frames)
 
     assert (read(protocol, body), body.read) == ((["Hi"], reason, None), len(frames) - 1)
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "ollama"])
+@pytest.mark.parametrize("protocol", ["ollama"])
 def test_an_error_frame_is_masked_and_cut(protocol: str, read: _Read) -> None:
     """Verify a token in a provider's error message never reaches the raised error."""
     message = f"bad credentials {_GITHUB_TOKEN} " + "x" * 400
     error_frames = {
-        "anthropic": anthropic_event("error", error={"message": message}),
         "ollama": (json.dumps({"error": message}) + "\n").encode(),
     }
 
@@ -595,45 +560,33 @@ def test_an_error_frame_is_masked_and_cut(protocol: str, read: _Read) -> None:
     )
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "ollama"])
+@pytest.mark.parametrize("protocol", ["ollama"])
 def test_a_frame_split_across_chunks_reads_as_whole(protocol: str, read: _Read) -> None:
     """Verify frames split mid-line and mid-code-point, and a raw U+2028, read intact."""
     text = "naïve € \u2028 end"
     frames = {
-        "anthropic": [anthropic_text(text), anthropic_event("message_stop")],
         "ollama": [ollama_line(text, done=True, done_reason="stop")],
     }[protocol]
     whole = b"".join(frames)
     one_byte_chunks = [whole[i : i + 1] for i in range(len(whole))]
 
-    expected_reason = "stop" if protocol == "ollama" else None
     assert (
         "\u2028".encode() in whole,
         read(protocol, [whole]),
         read(protocol, one_byte_chunks),
-    ) == (True, ([text], expected_reason, None), ([text], expected_reason, None))
+    ) == (True, ([text], "stop", None), ([text], "stop", None))
 
 
-def test_an_oversized_event_or_line_is_refused(read: _Read) -> None:
-    """Verify one event, or one line whether whole or unterminated, past the limit raises."""
+def test_an_oversized_line_is_refused(read: _Read) -> None:
+    """Verify one line whether whole or unterminated past the limit raises."""
     endless_line = RecordedBody([b'{"message": {"content": "'] + [b"x" * 32] * 50)
     line_limit = "Provider stream line exceeded the 64 bytes limit."
 
     assert (
-        read(
-            "anthropic",
-            [anthropic_text("x" * 200), anthropic_event("message_stop")],
-            max_event_bytes=64,
-        ),
         read("ollama", endless_line, max_line_bytes=64)[2],
         endless_line.read < len(endless_line.frames),
         read("ollama", [ollama_line("x" * 200, done=True)], max_line_bytes=64),
     ) == (
-        (
-            [],
-            None,
-            "Provider stream could not be read: Server-sent event exceeded the 64 byte limit.",
-        ),
         line_limit,
         True,
         ([], None, line_limit),
@@ -642,7 +595,7 @@ def test_an_oversized_event_or_line_is_refused(read: _Read) -> None:
 
 @pytest.mark.parametrize(
     ("protocol", "frame"),
-    [("anthropic", anthropic_text("x" * 10)), ("ollama", ollama_line("x" * 10))],
+    [("ollama", ollama_line("x" * 10))],
 )
 def test_a_stream_past_its_size_limit_is_refused(protocol: str, frame: bytes, read: _Read) -> None:
     """Verify the whole-stream limit counts every frame and raises once it is passed."""
@@ -657,10 +610,6 @@ def test_a_stream_past_its_size_limit_is_refused(protocol: str, frame: bytes, re
 @pytest.mark.parametrize(
     ("protocol", "frames"),
     [
-        (
-            "anthropic",
-            [anthropic_text("Hel"), anthropic_text("lo"), anthropic_event("message_stop")],
-        ),
         ("ollama", [ollama_line("Hel"), ollama_line("lo"), ollama_line(done=True)]),
     ],
 )
@@ -676,20 +625,6 @@ def test_chunks_reach_the_caller_as_they_arrive(
         rest = list(chunks)
 
     assert (first, read_at_first, rest, body.read) == ("Hel", 1, ["lo"], 3)
-
-
-def test_an_event_stream_of_another_content_type_is_refused(read: _Read) -> None:
-    """Verify an SSE reply sent as `application/json` raises, naming the type."""
-    _, _, error = read(
-        "anthropic",
-        [anthropic_text("Hi"), anthropic_event("message_stop")],
-        "application/json",
-    )
-
-    assert error == (
-        "Provider stream could not be read: Expected response with content type "
-        "'text/event-stream', got 'application/json'."
-    )
 
 
 def _openai_client(monkeypatch: pytest.MonkeyPatch) -> LLMClient:

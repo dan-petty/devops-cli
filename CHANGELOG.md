@@ -2,6 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.241.0](https://github.com/dan-petty/devops-cli/compare/v0.240.1...v0.241.0) (2026-11-28)
+
+
+### Features
+
+* **docs:** check Markdown links and anchors with rumdl ([#7634](https://github.com/dan-petty/devops-cli/issues/7634)) ([a8dab0f](https://github.com/dan-petty/devops-cli/commit/a8dab0fbb3673180a9014f896c39ee66bd75948e)), closes [#4899](https://github.com/dan-petty/devops-cli/issues/4899)
+* **docs:** generated pages name their source and stay complete ([#7639](https://github.com/dan-petty/devops-cli/issues/7639)) ([05b09f4](https://github.com/dan-petty/devops-cli/commit/05b09f49ee517336e8c393be07bf140f707d4554))
+
+
+### Bug Fixes
+
+* **ai:** RAG chunks cover module code and use a token size ([#7642](https://github.com/dan-petty/devops-cli/issues/7642)) ([3a13aba](https://github.com/dan-petty/devops-cli/commit/3a13aba21a18cb6aefc1e2108651d703a392fe2b))
+* **ci:** use fixed host probe and fail on timeout in bwrap row ([#7650](https://github.com/dan-petty/devops-cli/issues/7650)) ([916c3e0](https://github.com/dan-petty/devops-cli/commit/916c3e07e8607ca84dc7f0e088612cb8cbd3879d))
+* **ci:** validate product k8s renders with kubeconform ([#7647](https://github.com/dan-petty/devops-cli/issues/7647)) ([05f827d](https://github.com/dan-petty/devops-cli/commit/05f827d14648787a40e4674ea561eaa485cb014a))
+* **infra:** ignore Longhorn instance-manager PDB blocks in drain check ([#7648](https://github.com/dan-petty/devops-cli/issues/7648)) ([9cdeeb6](https://github.com/dan-petty/devops-cli/commit/9cdeeb6308f0e906796a23a592552917226273a4))
+* **infra:** order disruptive hosts by play order ([#7657](https://github.com/dan-petty/devops-cli/issues/7657)) ([d1b75ca](https://github.com/dan-petty/devops-cli/commit/d1b75ca1a3741e9d4d1a70fdf525bfc97b6cef73))
+* **k8s:** name --from-file in multi-line push hints ([#7637](https://github.com/dan-petty/devops-cli/issues/7637)) ([ac674ac](https://github.com/dan-petty/devops-cli/commit/ac674ac95f7118a29576167d2fe6f275e7f74ab8))
+* **k8s:** print planned fetches in image-pins dry run ([#7649](https://github.com/dan-petty/devops-cli/issues/7649)) ([642eb8f](https://github.com/dan-petty/devops-cli/commit/642eb8f1375e2663066a669d93055d1ad9cf75cb))
+* **k8s:** restart readers on the first push of a Secret ([#7641](https://github.com/dan-petty/devops-cli/issues/7641)) ([dabe20e](https://github.com/dan-petty/devops-cli/commit/dabe20ee14d6e4b0d99e24262ff2ee7e1c010724))
+* **k8s:** select a Running pod instead of first pod ([#7646](https://github.com/dan-petty/devops-cli/issues/7646)) ([665344d](https://github.com/dan-petty/devops-cli/commit/665344dbdbc9126e491698958101019b44ee4046)), closes [#7377](https://github.com/dan-petty/devops-cli/issues/7377)
+* **k8s:** share render command builder with catalog dry run ([#7651](https://github.com/dan-petty/devops-cli/issues/7651)) ([14caa79](https://github.com/dan-petty/devops-cli/commit/14caa79299fdd7a2b1c22cfe8c99583c0e4a76bf))
+* **repos:** derive template answers of existing repo ([#7638](https://github.com/dan-petty/devops-cli/issues/7638)) ([0b8cf5f](https://github.com/dan-petty/devops-cli/commit/0b8cf5fefc7f5b59cee482118181e58f7825932a))
+* **repos:** name differing ruleset keys in onboard row 10 ([#7636](https://github.com/dan-petty/devops-cli/issues/7636)) ([3d1dd3f](https://github.com/dan-petty/devops-cli/commit/3d1dd3fc4b3272e7b917985439b44b0305cbcac6))
+* **roadmap:** accept a shell command as a scenario proof ([#7643](https://github.com/dan-petty/devops-cli/issues/7643)) ([a3d2638](https://github.com/dan-petty/devops-cli/commit/a3d2638c1584157cf40325e8861480036436b7f0)), closes [#7401](https://github.com/dan-petty/devops-cli/issues/7401)
+* **roadmap:** ignore cross-repo PR links in wait refs ([#7645](https://github.com/dan-petty/devops-cli/issues/7645)) ([71a9687](https://github.com/dan-petty/devops-cli/commit/71a968738c70166530083fadc86df566081cb11e))
+
+
+### Code Refactoring
+
+* delete dead code kept by [#1910](https://github.com/dan-petty/devops-cli/issues/1910) ([#7653](https://github.com/dan-petty/devops-cli/issues/7653)) ([3233959](https://github.com/dan-petty/devops-cli/commit/3233959aa77f3fc906ac6487123ee0834a67e0b0))
+
 ## [0.240.1](https://github.com/dan-petty/devops-cli/compare/v0.240.0...v0.240.1) (2026-11-28)
 
 

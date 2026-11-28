@@ -72,3 +72,76 @@ def test_a_role_listing_that_is_not_a_mapping_is_refused(
         raised.value.message
         == "ansible-doc -t role -l -j did not print the JSON that devops reads."
     )
+
+
+def test_parse_list_hosts_keeps_play_order_and_deduplicates_across_plays() -> None:
+    """`ansible-playbook --list-hosts` prints hosts in play order; parsing preserves order (#7366)."""
+    stdout = """
+playbook: ansible/playbooks/07_cluster_upgrade.yaml
+
+  play #1 (k3s_server:k3s_agent): k3s_server:k3s_agent\tTAGS: [upgrade]
+    pattern: ['k3s_server:k3s_agent']
+    hosts (3):
+      zeta.example.com
+      alpha.example.com
+      beta.example.com
+
+  play #2 (k3s_agent:k3s_server): k3s_agent:k3s_server\tTAGS: []
+    pattern: ['k3s_agent:k3s_server']
+    hosts (2):
+      alpha.example.com
+      gamma.example.com
+"""
+    assert ansible_facts.parse_list_hosts(stdout) == (
+        "zeta.example.com",
+        "alpha.example.com",
+        "beta.example.com",
+        "gamma.example.com",
+    )
+
+
+def test_read_play_hosts_passes_sources_limit_tags_and_refuses_failure(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """`read_play_hosts` passes the playbook, each inventory source, `--limit`, and `--tags` to
+    `ansible-playbook --list-hosts`, and raises `InfraReadError` on nonzero exit (#7366)."""
+    tool = AnsibleTool(bin_dir=tmp_path / "bin")
+    process_fake.answer(
+        [str(tmp_path / "bin" / "ansible-playbook")],
+        ProcessAnswer(stdout="  play #1:\n    hosts (2):\n      zeta\n      alpha\n"),
+    )
+
+    order = ansible_facts.read_play_hosts(
+        tool,
+        tmp_path,
+        "ansible/playbooks/07_cluster_upgrade.yaml",
+        ("inv/hosts.yaml", "inv/extra.yaml"),
+        pattern="k3s_server:k3s_agent",
+        tags="upgrade",
+    )
+    assert order == ("zeta", "alpha")
+    assert process_fake.calls[-1].argv == (
+        str(tmp_path / "bin" / "ansible-playbook"),
+        "ansible/playbooks/07_cluster_upgrade.yaml",
+        "-i",
+        "inv/hosts.yaml",
+        "-i",
+        "inv/extra.yaml",
+        "--limit",
+        "k3s_server:k3s_agent",
+        "--tags",
+        "upgrade",
+        "--list-hosts",
+    )
+
+    process_fake.answer(
+        [str(tmp_path / "bin" / "ansible-playbook")],
+        ProcessAnswer(returncode=4, stderr="ERROR! Specified inventory leaves no hosts\n"),
+    )
+    with pytest.raises(InfraReadError, match="ansible-playbook --list-hosts"):
+        ansible_facts.read_play_hosts(
+            tool,
+            tmp_path,
+            "ansible/playbooks/07_cluster_upgrade.yaml",
+            ("inv/hosts.yaml",),
+        )

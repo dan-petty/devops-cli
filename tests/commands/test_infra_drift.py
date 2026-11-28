@@ -51,9 +51,18 @@ def ready(
 ) -> Callable[..., Path]:
     """The repo at origin/main with its inventory, SSH key, and configurable agent access."""
     answer_default_branch(process_fake, infra_repo)
-    listing = json.dumps(recorded_read("inventory", infra_repo))
+    raw_inventory = recorded_read("inventory", infra_repo)
+    listing = json.dumps(raw_inventory)
     process_fake.answer(
         [str(ansible_installed / "ansible-inventory")], in_export(listing, infra_repo)
+    )
+    default_hosts = sorted(raw_inventory["_meta"]["hostvars"])
+    process_fake.answer(
+        [str(ansible_installed / "ansible-playbook")],
+        ProcessAnswer(
+            stdout=f"  play #1:\n    hosts ({len(default_hosts)}):\n"
+            + "".join(f"      {host}\n" for host in default_hosts)
+        ),
     )
     process_fake.answer([str(ansible_installed / _GALAXY)], ProcessAnswer())
 

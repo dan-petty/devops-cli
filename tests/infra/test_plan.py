@@ -28,11 +28,14 @@ from devops_cli.infra.plan import (
     nondisruptive_units,
     plan_id,
     plan_outcome,
+    plan_tables,
+    render_plan_footer,
 )
 from devops_cli.models.infra import (
     ChangedTask,
     FailedTask,
     HostPlan,
+    InfraPlan,
     PlanContent,
     PlanStatus,
     PlanTask,
@@ -550,3 +553,51 @@ def test_install_collections_uses_requirements_yaml(
 
     assert target is not None
     assert installed == [yaml_file]
+
+
+def test_host_plans_keeps_play_order_while_report_tables_sort_and_footer_states_apply_order(
+    tmp_path: Path,
+) -> None:
+    """`host_plans` keeps `host_order` (`zeta` before `alpha`), `plan_tables` sorts rows by host
+    name (`alpha` before `zeta`), and `render_plan_footer` states the disruptive apply order
+    (`zeta` before `alpha`) before `Plan <id>` (#7366)."""
+    events = [
+        {
+            "event": "runner_on_ok",
+            "event_data": {
+                "host": "alpha",
+                "task": "Reboot alpha",
+                "task_action": "ansible.builtin.reboot",
+                "task_path": f"{tmp_path}/site.yaml:4",
+                "res": {"changed": True},
+            },
+        },
+        {
+            "event": "runner_on_ok",
+            "event_data": {
+                "host": "zeta",
+                "task": "Reboot zeta",
+                "task_action": "ansible.builtin.reboot",
+                "task_path": f"{tmp_path}/site.yaml:4",
+                "res": {"changed": True},
+            },
+        },
+    ]
+    hosts = host_plans(events, tmp_path, {}, host_order=("zeta", "alpha"))
+    assert [host.host for host in hosts] == ["zeta", "alpha"]
+
+    plan = InfraPlan(
+        **_content(tmp_path, hosts=hosts).model_dump(),
+        id="c" * 64,
+        created="2026-11-28T00:00:00Z",
+        runner_ident="ident-1",
+        folder=str(tmp_path / "plans" / ("c" * 64)),
+    )
+    _, host_cells, _, task_cells = plan_tables(plan)
+    footer = render_plan_footer(plan)
+
+    assert [row[0] for row in host_cells] == ["alpha", "zeta"]
+    assert [row[0] for row in task_cells] == ["alpha", "zeta"]
+    apply_line = next(line for line in footer if "zeta" in line and "alpha" in line)
+    assert apply_line.index("zeta") < apply_line.index("alpha")
+    assert footer[-1].startswith("Plan ")
