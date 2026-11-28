@@ -35,6 +35,7 @@ def test_first_pass_table_and_boundary_values() -> None:
     assert hasattr(roadmap_job, "RETITLE"), "RoadmapJob must have RETITLE"
     expected_jobs.add(roadmap_job.RETITLE)
     expected_jobs.add(roadmap_job.FIX_CHECKS)
+    expected_jobs.add(roadmap_job.FIX_CONFLICT)
 
     assert set(first_pass_table.keys()) == expected_jobs
 

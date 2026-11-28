@@ -88,6 +88,7 @@ def test_each_workflow_and_repository_gets_one_row(web: WebFake) -> None:
         ("intake", "example/app"),
         ("fix_plan", None),
         ("fix_checks", None),
+        ("fix_conflict", None),
         ("retitle", None),
         ("review", None),
     ]
@@ -376,12 +377,14 @@ def test_an_unreachable_loki_raises_the_loki_error(web: WebFake, clock: ClockFak
 
 
 def test_the_table_shows_each_workflow(web: WebFake, snapshot: SnapshotAssertion) -> None:
-    """The table gives one line for each workflow and repository, then the classes, the
-    action, the versions, the efficiency and the signals of each row with attempts."""
+    """The table gives one line for each workflow and repository (including fix_conflict), then
+    the classes, the action, the versions, the efficiency and the signals of each row with attempts."""
     serve_grade_replies(web)
 
     report = grade_report(GradeWindow.D7, None, LOKI_URL)
-    assert render_grade_report(report) == snapshot
+    rendered = render_grade_report(report)
+    assert "fix_conflict" in rendered
+    assert rendered == snapshot
 
 
 def _drafted_lines(caplog: pytest.LogCaptureFixture) -> None:
