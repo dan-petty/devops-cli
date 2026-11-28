@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.235.0](https://github.com/dan-petty/devops-cli/compare/v0.234.0...v0.235.0) (2026-11-28)
+
+
+### Features
+
+* **github:** delete the labels that nothing writes ([#5503](https://github.com/dan-petty/devops-cli/issues/5503)) ([#7594](https://github.com/dan-petty/devops-cli/issues/7594)) ([e1d3732](https://github.com/dan-petty/devops-cli/commit/e1d37323956752b1158517ebf86ac1c2b9645dc5))
+* **roadmap:** each roadmap Job gets its keys and a scoped token ([#5498](https://github.com/dan-petty/devops-cli/issues/5498)) ([#7593](https://github.com/dan-petty/devops-cli/issues/7593)) ([4684ed5](https://github.com/dan-petty/devops-cli/commit/4684ed5934146a4ebb64bd086b03c593f9094ac9))
+* **roadmap:** record intake phase timings and render report ([#7595](https://github.com/dan-petty/devops-cli/issues/7595)) ([5a79d62](https://github.com/dan-petty/devops-cli/commit/5a79d6299b606a6aa3c7bc3e177ec752bb39cdc7)), closes [#4404](https://github.com/dan-petty/devops-cli/issues/4404)
+* **roadmap:** result lines state pipeline and unit ([#5500](https://github.com/dan-petty/devops-cli/issues/5500)) ([#7592](https://github.com/dan-petty/devops-cli/issues/7592)) ([413c89d](https://github.com/dan-petty/devops-cli/commit/413c89de8b3a70968d523f1e95c10f285d701c15))
+
+
+### Bug Fixes
+
+* **roadmap:** report issues: write on refused return comment ([#7591](https://github.com/dan-petty/devops-cli/issues/7591)) ([6e6e195](https://github.com/dan-petty/devops-cli/commit/6e6e195368b24f510934a92e9a391f3c52230c82))
+
 ## [0.234.0](https://github.com/dan-petty/devops-cli/compare/v0.233.0...v0.234.0) (2026-11-28)
 
 
