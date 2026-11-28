@@ -48,12 +48,12 @@ class _NeighborFloat(float):
         obj._callback = on_use
         return obj
 
-    def __mul__(self, other: object) -> float:
+    def __mul__(self, other: float) -> float:
         if self._callback is not None:
             cb = self._callback
             self._callback = None
             cb()
-        return super().__mul__(other)  # type: ignore[arg-type]
+        return super().__mul__(other)
 
 
 class _TimedStore:

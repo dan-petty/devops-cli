@@ -56,7 +56,7 @@ PATH_CONFINEMENTS: Final[Mapping[str, frozenset[str]]] = {
     "review_export_feedback": frozenset({"reviews_dir"}),
     "review_path": frozenset({"targets"}),
     "review_stats": frozenset({"reviews_dir"}),
-    "roadmap_intake": frozenset({"body_file"}),
+    "roadmap_intake": frozenset({"body_file", "timing_json"}),
     "roadmap_refine": frozenset({"source"}),
     "sandbox_deploy": frozenset({"seccomp_profile", "workspace"}),
     "scan_aibom": frozenset({"target"}),
