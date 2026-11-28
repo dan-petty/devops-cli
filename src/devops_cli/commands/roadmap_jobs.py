@@ -1120,3 +1120,63 @@ def repair_cmd(
         print_success(texts.repair_done.format(count=len(done.reset)))
     with _exit_on_failure("Repair incomplete"):
         raise_for_failed(done.failed, summary=texts.repair_failed)
+
+
+@dry_run_class("request-plan")
+def finding_issues_cmd(
+    repo: RepoOption = None,
+    findings_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--findings-file", exists=True, dir_okay=False, help=HELP.roadmap.finding_issues_file
+        ),
+    ] = None,
+    job: Annotated[str | None, typer.Option("--job", help=HELP.roadmap.finding_issues_job)] = None,
+    commit: Annotated[str, typer.Option("--commit", help=HELP.roadmap.finding_issues_commit)] = "",
+    last_run: Annotated[
+        str | None, typer.Option("--last-run", help=HELP.roadmap.finding_issues_last_run)
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help=HELP.roadmap.finding_issues_dry_run)
+    ] = False,
+    plan_only: Annotated[
+        bool, typer.Option("--plan", help=HELP.roadmap.finding_issues_plan)
+    ] = False,
+    confirm: Annotated[
+        bool, typer.Option("--confirm", help=HELP.roadmap.finding_issues_confirm)
+    ] = False,
+) -> None:
+    """Reconcile finding groups with fingerprint-marked GitHub issues."""
+    _one_mode(dry_run=dry_run, plan=plan_only, confirm=confirm)
+    target = _target(repo)
+    from devops_cli.roadmap.finding_issues import (
+        dry_run_finding_issues,
+        load_finding_groups,
+        reconcile_finding_issues,
+        render_finding_issues_plan,
+    )
+
+    groups = (
+        load_finding_groups(findings_file, default_repo=target, default_job=job or "")
+        if findings_file is not None
+        else ()
+    )
+    parsed_last_run = datetime.fromisoformat(last_run) if last_run else None
+    if dry_run or is_dry_run():
+        planned = dry_run_finding_issues(
+            target, groups, job=job, commit=commit, last_run=parsed_last_run
+        )
+        render_dry_run("finding-issues", target, planned.requests, planned.writes)
+        return
+    with _exit_on_failure("Could not reconcile finding issues"):
+        result = reconcile_finding_issues(
+            groups,
+            repo=target,
+            job=job,
+            commit=commit,
+            last_run=parsed_last_run,
+            confirm=confirm,
+        )
+    write_stdout(render_finding_issues_plan(result) + "\n")
+    if not confirm:
+        print_info(MESSAGES.roadmap.preview_only)

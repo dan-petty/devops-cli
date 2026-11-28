@@ -368,6 +368,29 @@ devops roadmap repair [OPTIONS]
 
 ---
 
+## `devops roadmap finding-issues`
+
+**Reconcile finding groups against fingerprint-marked GitHub issues: file new issues through intake, update bodies on finding changes, and close after two clean runs.**
+
+```bash
+devops roadmap finding-issues [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--findings-file` | `path` | - | Path to a JSON file containing finding groups to reconcile. |
+| `--job` | `string` | - | Job name scoping which marked issues participate in clean-run closes. |
+| `--commit` | `string` | `` | Commit SHA or reference named in clean-run close comments. |
+| `--last-run` | `string` | - | ISO-8601 timestamp of the prior run for soft-cap checks. |
+| `--dry-run` | `boolean` | - | Make no GitHub request: print the planned reads and conditional writes. |
+| `--plan` | `boolean` | - | Read GitHub with one search, print planned creates, edits, and closes, and write nothing. |
+| `--confirm` | `boolean` | - | Apply planned creates, body edits, comments, and closes. |
+
+---
+
 ## `devops roadmap return`
 
 **Return a leaf item to New with an evidence comment, handing it back to refinement when it cannot be built as specified or needs a refactor beyond its scope. Refuses trackers (type/epic or items with sub-issues), whose open sub-issues or related issues should be worked instead. The item gets the label status/new in place of its other status/* label.**
