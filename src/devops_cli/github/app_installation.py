@@ -31,10 +31,11 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from http import HTTPStatus
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Final
 
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
@@ -47,9 +48,107 @@ from devops_cli.config.constants import (
     CONST_URL_GITHUB_API_BASE,
 )
 from devops_cli.exceptions import ConfigurationError
+from devops_cli.github.repo_ref import ServiceRow
 from devops_cli.lang import ERRORS
 
 logger = logging.getLogger(__name__)
+
+_READ_ONLY_PERMISSIONS: Mapping[str, str] = MappingProxyType(
+    {
+        "actions": "read",
+        "checks": "read",
+        "contents": "read",
+        "issues": "write",
+        "metadata": "read",
+        "pull_requests": "read",
+    }
+)
+_CODE_WRITE_PERMISSIONS: Mapping[str, str] = MappingProxyType(
+    {
+        "actions": "read",
+        "checks": "read",
+        "contents": "write",
+        "issues": "write",
+        "metadata": "read",
+        "pull_requests": "write",
+    }
+)
+
+ROW_TOKEN_PERMISSIONS: Final[Mapping[ServiceRow, Mapping[str, str]]] = MappingProxyType(
+    {
+        ServiceRow.IMPLEMENT: MappingProxyType({**_CODE_WRITE_PERMISSIONS, "workflows": "write"}),
+        ServiceRow.STAGE: _CODE_WRITE_PERMISSIONS,
+        ServiceRow.REFINE: _READ_ONLY_PERMISSIONS,
+        ServiceRow.ALTERNATIVES: _READ_ONLY_PERMISSIONS,
+        ServiceRow.INTAKE: _READ_ONLY_PERMISSIONS,
+        ServiceRow.SWEEP: _READ_ONLY_PERMISSIONS,
+        ServiceRow.METRICS: MappingProxyType(
+            {
+                "actions": "read",
+                "administration": "read",
+                "checks": "read",
+                "contents": "read",
+                "issues": "read",
+                "metadata": "read",
+                "pull_requests": "read",
+                "repository_hooks": "read",
+            }
+        ),
+        ServiceRow.BRAIN: _READ_ONLY_PERMISSIONS,
+        ServiceRow.RESOLVE: _READ_ONLY_PERMISSIONS,
+        ServiceRow.GROUP: _READ_ONLY_PERMISSIONS,
+        ServiceRow.SPLIT: _READ_ONLY_PERMISSIONS,
+        ServiceRow.WATCH: MappingProxyType(
+            {
+                "actions": "read",
+                "checks": "read",
+                "contents": "read",
+                "issues": "write",
+                "metadata": "read",
+                "pull_requests": "write",
+            }
+        ),
+        ServiceRow.FIX_CHECKS: _CODE_WRITE_PERMISSIONS,
+        ServiceRow.FIX_CONFLICT: _CODE_WRITE_PERMISSIONS,
+        ServiceRow.FIX_PLAN: MappingProxyType(
+            {
+                "checks": "read",
+                "contents": "write",
+                "issues": "read",
+                "metadata": "read",
+                "pull_requests": "write",
+            }
+        ),
+        ServiceRow.INFRA_PLAN: MappingProxyType(
+            {
+                "contents": "read",
+                "issues": "read",
+                "metadata": "read",
+                "pull_requests": "write",
+            }
+        ),
+        ServiceRow.INFRA_APPLY: MappingProxyType(
+            {
+                "actions": "read",
+                "contents": "read",
+                "issues": "write",
+                "metadata": "read",
+                "pull_requests": "write",
+            }
+        ),
+    }
+)
+
+
+def row_token_permissions(row: ServiceRow) -> dict[str, str]:
+    """Return the GitHub App token permission mapping defined for `row` (#5498)."""
+    perms = ROW_TOKEN_PERMISSIONS.get(row)
+    if perms is None:
+        raise ConfigurationError(
+            ERRORS.git.github_app_row_permissions_missing.format(row=row),
+            key="service.github_app",
+        )
+    return dict(perms)
 
 
 @dataclass(frozen=True)
@@ -175,6 +274,23 @@ def mint_installation_token(
         ", ".join(sorted(granted)) if isinstance(granted, dict) else "",
     )
     return token, "", expires_at
+
+
+def mint_row_installation_token(
+    row: ServiceRow,
+    *,
+    app: GitHubApp | None = None,
+    repository: str | None = None,
+) -> tuple[str, str, datetime | None]:
+    """Mint a GitHub App installation token scoped to the permissions and repository of `row` (#5498)."""
+    perms = row_token_permissions(row)
+    base = app or configured_app(permissions=perms)
+    scoped = replace(
+        base,
+        permissions=perms,
+        token_repository=repository if repository is not None else base.token_repository,
+    )
+    return mint_installation_token(scoped)
 
 
 def repository_installed(app: GitHubApp, repo: str) -> bool:
