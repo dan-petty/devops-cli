@@ -101,3 +101,25 @@ def test_drift_all_and_repo_are_mutually_exclusive(
     result = cli("infra", "drift", PLAN_REPO, "--all")
     assert result.exit_code != 0
     assert "Give an infra repo or --all, not both." in result.output
+
+
+@pytest.mark.parametrize(
+    "repos",
+    [
+        [],
+        [{"repo": NONE_REPO, "agent_access": "none"}],
+    ],
+    ids=["empty", "all-none"],
+)
+def test_drift_all_exits_one_when_no_repo_has_plan_access(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    repos: list[dict[str, str]],
+) -> None:
+    """`devops infra drift --all` exits 1 and names `infra.repos` when no repo is eligible (#7460)."""
+    config(infra={"repos": repos})
+
+    result = cli("infra", "drift", "--all")
+
+    assert result.exit_code == 1
+    assert "No repo in infra.repos has agent access level plan or higher." in result.output

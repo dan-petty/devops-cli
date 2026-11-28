@@ -14,8 +14,15 @@ import pytest
 import yaml
 from ruamel.yaml import YAML
 
-from devops_cli.config.settings import GitHubAppConfig, ServiceConfig, Settings
+from devops_cli.config.settings import (
+    GitHubAppConfig,
+    InfraConfig,
+    InfraRepoConfig,
+    ServiceConfig,
+    Settings,
+)
 from devops_cli.exceptions.k8s import KubernetesContextError
+from devops_cli.infra.access import AgentAccess
 from devops_cli.k8s.configmap import (
     build_devops_configmap_change,
     build_devops_configmap_history_manifest,
@@ -665,3 +672,68 @@ def test_changed_configmap_settings_and_history_patch_cover_extra_keys_and_json_
     assert "legacy-bad-time" not in patch["data"]
     assert "legacy-nonstr" not in patch["data"]
     assert same_key in patch["data"]
+
+
+def test_render_active_devops_configmap_copies_infra_repos_from_settings(
+    tmp_path: Path,
+) -> None:
+    """`render_active_devops_configmap` passes `infra.repos` from active settings into the
+    rendered ConfigMap (#7460)."""
+    settings = Settings(
+        service=ServiceConfig(repos=["active/repo"], github_app=APP),
+        infra=InfraConfig(
+            repos=[InfraRepoConfig(repo="example/infra", agent_access=AgentAccess.FULL)]
+        ),
+    )
+
+    rendered = render_active_devops_configmap(_template_dir(tmp_path), settings=settings)
+    inner = yaml.safe_load(yaml.safe_load(rendered)["data"]["devops-cli.yaml"])
+
+    assert inner["infra"]["repos"] == [{"repo": "example/infra", "agent_access": "full"}]
+    assert Settings.model_validate(inner).infra.repos == [
+        InfraRepoConfig(repo="example/infra", agent_access=AgentAccess.FULL)
+    ]
+
+
+def test_render_devops_configmap_content_replaces_template_infra_repos(
+    tmp_path: Path,
+) -> None:
+    """`render_devops_configmap_content` replaces any template `infra.repos` entries and keeps
+    templates without `infra` free of `infra` when no infra repo is passed (#7460)."""
+    template_with_infra = (
+        SAMPLE_TEMPLATE
+        + "    infra:\n      repos:\n        - repo: example/one\n          agent_access: none\n"
+    )
+    replaced = render_devops_configmap_content(
+        template_with_infra,
+        repos=["active/repo"],
+        github_app=APP,
+        infra_repos=[
+            InfraRepoConfig(
+                repo="example/two",
+                path=Path("/opt/infra/two"),
+                agent_access=AgentAccess.PLAN,
+            )
+        ],
+    )
+    inner_replaced = yaml.safe_load(yaml.safe_load(replaced)["data"]["devops-cli.yaml"])
+
+    assert inner_replaced["infra"]["repos"] == [
+        {"repo": "example/two", "path": "/opt/infra/two", "agent_access": "plan"}
+    ]
+    assert "example/one" not in replaced
+    assert Settings.model_validate(inner_replaced).infra.repos == [
+        InfraRepoConfig(
+            repo="example/two",
+            path=Path("/opt/infra/two"),
+            agent_access=AgentAccess.PLAN,
+        )
+    ]
+
+    without_infra = render_active_devops_configmap(
+        _template_dir(tmp_path),
+        settings=Settings(service=ServiceConfig(repos=["active/repo"], github_app=APP)),
+    )
+    inner_without = yaml.safe_load(yaml.safe_load(without_infra)["data"]["devops-cli.yaml"])
+    assert "infra" not in inner_without
+    assert Settings.model_validate(inner_without).infra.repos == []

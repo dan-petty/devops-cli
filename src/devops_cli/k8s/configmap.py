@@ -27,7 +27,7 @@ from devops_cli.config.constants import (
     CONST_K8S_DEVOPS_SANDBOX_CONFIGMAP,
 )
 from devops_cli.config.setting_keys import unknown_setting_keys
-from devops_cli.config.settings import GitHubAppConfig, Settings, load_settings
+from devops_cli.config.settings import GitHubAppConfig, InfraRepoConfig, Settings, load_settings
 from devops_cli.config.yaml_errors import parse_config_yaml
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions.k8s import KubernetesContextError
@@ -78,6 +78,21 @@ def _service_block(
     return service
 
 
+def _apply_infra_repos(config: dict[str, Any], infra_repos: Sequence[InfraRepoConfig]) -> None:
+    """Write `infra.repos` entries into `config` or clear template placeholders (#7460)."""
+    entries = [
+        entry.model_dump(mode="json", exclude_none=True, include={"repo", "path", "agent_access"})
+        for entry in infra_repos
+    ]
+    existing = config.get("infra")
+    if isinstance(existing, dict):
+        updated = dict(existing)
+        updated["repos"] = entries
+        config["infra"] = updated
+    elif entries:
+        config["infra"] = {"repos": entries}
+
+
 def render_devops_configmap_content(
     template_content: str,
     repos: Sequence[str],
@@ -85,6 +100,7 @@ def render_devops_configmap_content(
     poll_interval_seconds: int | None = None,
     github_requests_per_hour: int | None = None,
     *,
+    infra_repos: Sequence[InfraRepoConfig] = (),
     drop_secret_keys: bool = False,
 ) -> str:
     """The ConfigMap template with its service section set to `repos` and `github_app`.
@@ -113,6 +129,7 @@ def render_devops_configmap_content(
     config["service"] = _service_block(
         repos, github_app, poll_interval_seconds, github_requests_per_hour
     )
+    _apply_infra_repos(config, infra_repos)
     if drop_secret_keys:
         config = drop_credential_keys(config)
     data[_CONFIG_KEY] = yaml.dump(config, Dumper=_BlockDumper, sort_keys=False)
@@ -203,6 +220,7 @@ def render_active_devops_configmap(
         github_app=github_app,
         poll_interval_seconds=poll_interval,
         github_requests_per_hour=budget,
+        infra_repos=active_settings.infra.repos,
         drop_secret_keys=drop_secret_keys,
     )
 
