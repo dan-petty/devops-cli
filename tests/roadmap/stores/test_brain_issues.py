@@ -23,12 +23,15 @@ from devops_cli.roadmap.stores.brain_issues import (
     remember_issue,
 )
 from devops_cli.roadmap.stores.store import IssueRecord
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.otlp import FakeCollector
+from tests.support.fakes.valkey import valkey_client_on
 
 if TYPE_CHECKING:
     from devops_cli.valkey.cache import ValkeyCacheTier
 
 REPO = "dan-petty/devops-cli"
+LONGER_REPO = "dan-petty/devops-cli-2"
 PRIVATE_REPO = "acme/private-repo"
 NOW = datetime(2026, 11, 24, 12, 0, tzinfo=UTC)
 
@@ -68,6 +71,16 @@ def _writes(otlp: FakeCollector) -> dict[tuple[str, str], float]:
     from devops_cli.telemetry.instruments import BRAIN_WRITES_TOTAL
 
     return _summed(otlp, BRAIN_WRITES_TOTAL.name)
+
+
+def _errors(otlp: FakeCollector) -> dict[tuple[str, str], float]:
+    from devops_cli.telemetry.instruments import VALKEY_CACHE_ERRORS_TOTAL
+
+    counted: dict[tuple[str, str], float] = {}
+    for attributes, value in otlp.points(VALKEY_CACHE_ERRORS_TOTAL.name):
+        point = (attributes["op"], attributes["error"])
+        counted[point] = counted.get(point, 0) + value
+    return counted
 
 
 def test_a_stored_issue_comes_back(
@@ -180,4 +193,179 @@ def test_no_visibility_read_while_the_shared_tier_does_not_answer(
         [],
         {("issue", "fallback"): 1.0},
         {("issue", "skipped"): 1.0},
+    )
+
+
+def test_a_private_answer_removes_the_issue_keys_of_the_repository(
+    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, otlp: FakeCollector
+) -> None:
+    """When a repository turns private for a process without `sweep`, its issue keys leave Valkey
+    while keys of similarly named repositories stay, and `removed` counts once per answer."""
+    from devops_cli.roadmap.stores.visibility import reset_visibility
+
+    remember_issue(REPO, _entry(REPO, 6013), private=False)
+    remember_issue(REPO, _entry(REPO, 6014), private=False)
+    remember_issue(LONGER_REPO, _entry(LONGER_REPO, 6013), private=False)
+    reset_visibility()
+
+    first = cached_issue(REPO, 6013, is_private=lambda: True)
+    second = cached_issue(REPO, 6014, is_private=lambda: True)
+
+    assert (first, second, _keys(valkey_server), _writes(otlp).get(("issue", "removed"))) == (
+        None,
+        None,
+        [f"valkey:roadmap:v1:issue:{LONGER_REPO}:6013"],
+        1.0,
+    )
+
+
+def test_the_sweep_user_keeps_the_issue_keys_of_a_private_repository(
+    shared_valkey: ValkeyCacheTier,
+    valkey_server: FakeServer,
+    otlp: FakeCollector,
+    config: Callable[..., Path],
+) -> None:
+    """A process sending the `sweep` user keeps private repository issue keys untouched."""
+    from devops_cli.roadmap.stores.visibility import SWEEP_USER, reset_visibility
+
+    config(valkey={"username": SWEEP_USER})
+    first_entry = _entry(PRIVATE_REPO, 6013)
+    remember_issue(PRIVATE_REPO, first_entry, private=True)
+    remember_issue(PRIVATE_REPO, _entry(PRIVATE_REPO, 6014), private=True)
+    reset_visibility()
+
+    loaded = cached_issue(PRIVATE_REPO, 6013, is_private=lambda: True)
+
+    assert (loaded, _keys(valkey_server), _writes(otlp).get(("issue", "removed"))) == (
+        first_entry,
+        [
+            f"valkey:roadmap:v1:issue:{PRIVATE_REPO}:6013",
+            f"valkey:roadmap:v1:issue:{PRIVATE_REPO}:6014",
+        ],
+        None,
+    )
+
+
+def test_a_failed_scan_before_removal_fails_soft_and_sends_no_unlink(
+    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, otlp: FakeCollector
+) -> None:
+    """When Valkey disconnects before `SCAN`, removal raises no error, sends no `UNLINK`, and
+    counts the `scan` connection error."""
+    from devops_cli.roadmap.stores.visibility import reset_visibility
+    from devops_cli.valkey.cache import ValkeyCacheTier, install_shared_cache_tier
+
+    remember_issue(REPO, _entry(REPO, 6013), private=False)
+    reset_visibility()
+
+    commands: list[str] = []
+    client = valkey_client_on(valkey_server, after_command=lambda cmd: commands.append(str(cmd[0])))
+    install_shared_cache_tier(ValkeyCacheTier(client))
+
+    def turn_private_and_disconnect() -> bool:
+        valkey_server.connected = False
+        return True
+
+    try:
+        found = cached_issue(REPO, 6013, is_private=turn_private_and_disconnect)
+    finally:
+        client.close()
+
+    assert (
+        found,
+        "UNLINK" in commands,
+        _errors(otlp),
+        _writes(otlp).get(("issue", "removed")),
+    ) == (
+        None,
+        False,
+        {("scan", "connection"): 1.0},
+        None,
+    )
+
+
+def test_a_failed_unlink_fails_soft_and_stops_scanning(
+    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, otlp: FakeCollector
+) -> None:
+    """When `UNLINK` fails on a batch, removal stops sending commands and counts `unlink`."""
+    from devops_cli.valkey.cache import ValkeyCacheTier, install_shared_cache_tier
+
+    FakeValkey(server=valkey_server).mset(
+        {f"valkey:roadmap:v1:issue:{REPO}:{n}": "{}" for n in range(1, 650)}
+    )
+    commands: list[str] = []
+
+    def stop_before_unlink(cmd: tuple[Any, ...]) -> None:
+        name = str(cmd[0])
+        if name in {"SCAN", "UNLINK"}:
+            commands.append(name)
+        if name == "SCAN":
+            valkey_server.connected = False
+
+    client = valkey_client_on(valkey_server, after_command=stop_before_unlink)
+    install_shared_cache_tier(ValkeyCacheTier(client))
+    try:
+        found = cached_issue(REPO, 1, private=True)
+    finally:
+        client.close()
+
+    assert (found, commands, _errors(otlp), _writes(otlp).get(("issue", "removed"))) == (
+        None,
+        ["SCAN"],
+        {("unlink", "connection"): 1.0},
+        None,
+    )
+
+
+def test_a_scan_past_its_time_budget_stops_soft(
+    shared_valkey: ValkeyCacheTier,
+    valkey_server: FakeServer,
+    otlp: FakeCollector,
+    clock: ClockFake,
+) -> None:
+    """When `SCAN` passes the 5-second budget, removal stops without sending `UNLINK` and counts a
+    budget error."""
+    from devops_cli.valkey.cache import ValkeyCacheTier, install_shared_cache_tier
+
+    FakeValkey(server=valkey_server).mset(
+        {f"valkey:roadmap:v1:issue:{REPO}:{n}": "{}" for n in range(1, 650)}
+    )
+    commands: list[str] = []
+
+    def exhaust_budget(cmd: tuple[Any, ...]) -> None:
+        name = str(cmd[0])
+        if name in {"SCAN", "UNLINK"}:
+            commands.append(name)
+        if name == "SCAN":
+            clock.shift(6.0)
+
+    client = valkey_client_on(valkey_server, after_command=exhaust_budget)
+    install_shared_cache_tier(ValkeyCacheTier(client))
+    try:
+        found = cached_issue(REPO, 1, private=True)
+    finally:
+        client.close()
+
+    assert (found, commands, _errors(otlp), _writes(otlp).get(("issue", "removed"))) == (
+        None,
+        ["SCAN"],
+        {("scan", "budget"): 1.0},
+        None,
+    )
+
+
+def test_a_scan_past_its_key_budget_stops_soft(
+    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, otlp: FakeCollector
+) -> None:
+    """A removal past 10,000 scanned keys stops and counts a budget error; unremoved keys stay
+    until their 24-hour TTL expires."""
+    FakeValkey(server=valkey_server).mset(
+        {f"valkey:roadmap:v1:issue:{REPO}:{n}": "{}" for n in range(1, 10_600)}
+    )
+
+    found = cached_issue(REPO, 1, private=True)
+
+    assert (found, _errors(otlp), len(_keys(valkey_server)) > 0) == (
+        None,
+        {("scan", "budget"): 1.0},
+        True,
     )

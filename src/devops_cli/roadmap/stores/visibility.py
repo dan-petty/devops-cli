@@ -88,6 +88,7 @@ def _expiry(name: str, answer: Visibility, now: float) -> float:
 
 
 _LOCK = threading.Lock()
+_generation: int = 0
 # The visibility answers of this process, by `RepoRef.key`. A `TLRUCache` is not thread-safe, so
 # each use holds the lock.
 _answers: TLRUCache[str, Visibility] = TLRUCache(
@@ -126,10 +127,18 @@ def visibility_of(repo: str, is_private: Callable[[], bool]) -> Visibility:
     return answer
 
 
+def visibility_generation() -> int:
+    """The reset counter of the process visibility cache."""
+    with _LOCK:
+        return _generation
+
+
 def reset_visibility() -> None:
     """Drop the visibility answers of the process, as a new process starts."""
+    global _generation
     with _LOCK:
         _answers.clear()
+        _generation += 1
 
 
 __all__ = [
@@ -139,5 +148,6 @@ __all__ = [
     "for_user",
     "held_visibility",
     "reset_visibility",
+    "visibility_generation",
     "visibility_of",
 ]
