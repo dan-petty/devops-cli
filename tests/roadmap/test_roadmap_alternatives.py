@@ -3755,6 +3755,7 @@ def test_a_failed_check_and_a_check_skipped_because_the_body_changed_observe_no_
 # ── The coverage gauges of the row ────────────────────────────────────────────
 
 
+@time_machine.travel(NOW, tick=False)
 def test_the_row_sends_both_gauges_for_a_round_that_checks_items(
     store: InMemoryRoadmapStore,
     web_key: None,
@@ -3775,6 +3776,7 @@ def test_the_row_sends_both_gauges_for_a_round_that_checks_items(
     assert otlp.points(ROADMAP_ALTERNATIVES_UNCHECKED_ITEMS.name) == [({"repo": REPO}, 2.0)]
 
 
+@time_machine.travel(NOW, tick=False)
 def test_the_row_sends_the_gauges_for_a_round_with_every_check_current(
     store: InMemoryRoadmapStore,
     web_key: None,
