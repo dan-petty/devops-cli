@@ -125,9 +125,18 @@ def lab(
     node-1 to node-4 in the kube context, and a way to write the entry at an agent access
     level."""
     answer_default_branch(process_fake, infra_repo)
-    listing = json.dumps(recorded_read("inventory", infra_repo))
+    raw_inventory = recorded_read("inventory", infra_repo)
+    listing = json.dumps(raw_inventory)
     process_fake.answer(
         [str(ansible_installed / "ansible-inventory")], in_export(listing, infra_repo)
+    )
+    default_hosts = sorted(raw_inventory["_meta"]["hostvars"])
+    process_fake.answer(
+        [str(ansible_installed / "ansible-playbook")],
+        ProcessAnswer(
+            stdout=f"  play #1:\n    hosts ({len(default_hosts)}):\n"
+            + "".join(f"      {host}\n" for host in default_hosts)
+        ),
     )
     process_fake.answer([str(ansible_installed / "ansible-galaxy")], ProcessAnswer())
     process_fake.answer(
@@ -191,6 +200,34 @@ def test_each_disruptive_host_drains_runs_and_uncordons_alone_in_plan_order(
     assert len(hosts[NODE_1]["runner_idents"]) == 2
     assert not any(node.cordoned for node in lab.cluster.nodes.values())
     assert not (Path(report["folder"]) / "project").exists()
+
+
+def test_apply_runs_disruptive_hosts_in_play_order_even_when_last_sorts_first(
+    lab: Lab, person_caller: None
+) -> None:
+    """When `ansible-playbook --list-hosts` returns `node-2` before `node-1` (reverse name
+    order), `plan.hosts` and `devops infra apply` run `node-2` before `node-1` (#7366)."""
+    lab.process_fake.answer(
+        [str(lab.bin_dir / "ansible-playbook")],
+        ProcessAnswer(stdout=f"  play #1:\n    hosts (2):\n      {NODE_2}\n      {NODE_1}\n"),
+    )
+    plan = lab.plan(f"{NODE_2},{NODE_1}")
+
+    result = lab.apply_json(plan)
+
+    assert result.exit_code == 0, result.output
+    assert lab.steps == [
+        "drain check node-2",
+        "drain node-2",
+        f"check {NODE_2}",
+        f"run {NODE_2}",
+        "uncordon node-2",
+        "drain check node-1",
+        "drain node-1",
+        f"check {NODE_1}",
+        f"run {NODE_1}",
+        "uncordon node-1",
+    ]
 
 
 def test_a_node_that_was_cordoned_before_stays_cordoned(lab: Lab, person_caller: None) -> None:
