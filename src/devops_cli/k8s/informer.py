@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any
@@ -12,21 +11,19 @@ from typing import Any
 from tenacity import Retrying, wait_exponential
 
 from devops_cli.config.constants import (
-    CONST_K8S_EVENT_DELETED,
     CONST_K8S_EVENT_MODIFIED,
     CONST_K8S_INFORMER_EVENTS,
 )
 from devops_cli.config.defaults import (
     DEFAULT_K8S_INFORMER_BACKOFF_MAX_SECONDS,
     DEFAULT_K8S_INFORMER_BACKOFF_MIN_SECONDS,
-    DEFAULT_K8S_INFORMER_CACHE_MAX_ENTRIES,
     DEFAULT_K8S_INFORMER_RESYNC_SECONDS,
     DEFAULT_K8S_INFORMER_STOP_TIMEOUT_SECONDS,
     DEFAULT_K8S_STREAM_TIMEOUT_SECONDS,
 )
 from devops_cli.exceptions.k8s import KubernetesContextError
 from devops_cli.k8s.service import KubernetesService
-from devops_cli.models.k8s import K8sEvent, K8sInformerState, PodInfo
+from devops_cli.models.k8s import K8sEvent, PodInfo
 
 logger = logging.getLogger(__name__)
 
@@ -67,31 +64,11 @@ class ResourceInformer:
         self.namespace = namespace
         self.label_selector = label_selector
         self._service = service or KubernetesService.get_instance()
-        self._cache: OrderedDict[str, Any] = OrderedDict()
-        self._lock = threading.Lock()
         self._running: bool = False
         self._watcher: Any = None
         self._watch_thread: threading.Thread | None = None
-        self._last_event_time: str | None = None
-        self._synced: bool = False
         self._resource_version: str | None = None
         self._stop_event = threading.Event()
-
-    def get_state(self) -> K8sInformerState:
-        """Return snapshot summary of informer state."""
-        with self._lock:
-            return K8sInformerState(
-                resource_kind=self.resource_kind,
-                namespace=self.namespace,
-                resource_count=len(self._cache),
-                synced=self._synced,
-                last_event_time=self._last_event_time,
-            )
-
-    def get_cached_resources(self) -> dict[str, Any]:
-        """Return a copy of current in-memory resource cache."""
-        with self._lock:
-            return dict(self._cache)
 
     def stream_events(
         self,
@@ -138,7 +115,6 @@ class ResourceInformer:
                         raise ApiException(status=410, reason="Gone")
                 self._record_resource_version(raw_event, w)
                 event = self._normalize_event(raw_event)
-                self._update_cache(event, obj)
                 yield event
         finally:
             self._watcher = None
@@ -219,24 +195,13 @@ class ResourceInformer:
         return str(rv) if rv else None
 
     def _relist(self) -> None:
-        """Fetch full resource list to synchronize cache after expired watch bookmark."""
+        """Fetch full resource list to acquire a fresh resourceVersion after 410 Gone."""
         if not self._service.load_config():
             return
         pod_list = self._fetch_pod_list()
         rv = self._extract_list_resource_version(pod_list)
         if rv:
             self._resource_version = rv
-
-        items = getattr(pod_list, "items", None) or []
-        with self._lock:
-            self._cache.clear()
-            for pod in items:
-                name, namespace, _ = _extract_event_metadata(pod, self.namespace)
-                key = f"{namespace}/{name}"
-                self._cache[key] = pod
-                while len(self._cache) > DEFAULT_K8S_INFORMER_CACHE_MAX_ENTRIES:
-                    self._cache.popitem(last=False)
-            self._synced = True
 
     def _stream_once(self, on_event: Callable[[K8sEvent], None] | None) -> None:
         """Consume one watch stream until closed or interrupted."""
@@ -297,7 +262,6 @@ class ResourceInformer:
         name, namespace, status = _extract_event_metadata(obj, self.namespace)
 
         timestamp = datetime.now(UTC).isoformat()
-        self._last_event_time = timestamp
 
         return K8sEvent(
             event_type=event_type,
@@ -307,18 +271,3 @@ class ResourceInformer:
             status=status,
             timestamp=timestamp,
         )
-
-    def _update_cache(self, event: K8sEvent, obj: Any) -> None:
-        """Update the in-memory resource map, evicting oldest entries beyond the cache cap."""
-        with self._lock:
-            key = f"{event.namespace}/{event.name}"
-            if event.event_type == CONST_K8S_EVENT_DELETED:
-                self._cache.pop(key, None)
-            elif obj is not None:
-                # Re-insert so the mapping stays ordered oldest-first for FIFO eviction.
-                self._cache.pop(key, None)
-                self._cache[key] = obj
-                while len(self._cache) > DEFAULT_K8S_INFORMER_CACHE_MAX_ENTRIES:
-                    evicted, _ = self._cache.popitem(last=False)
-                    logger.debug("Informer cache at capacity; evicted oldest entry %s", evicted)
-            self._synced = True

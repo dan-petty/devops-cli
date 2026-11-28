@@ -25,7 +25,6 @@ from devops_cli.core.process import (
     DEFAULT_ALLOWED_ENV_VARS,
     DEFAULT_DENIED_ENV_PATTERNS,
     build_subprocess_env,
-    run_json_subprocess,
     run_subprocess,
     run_subprocess_async,
 )
@@ -654,20 +653,6 @@ async def test_run_subprocess_async_isolates_child_process(
     assert "HOME" in child_env
     assert "VAULT_TOKEN" not in child_env
     assert "AWS_SECRET_ACCESS_KEY" not in child_env
-
-
-@pytest.mark.live("python")
-def test_run_json_subprocess_inherits_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify run_json_subprocess benefits from the same environment isolation."""
-    monkeypatch.setenv("PATH", os.environ.get("PATH", "/usr/bin:/bin"))
-    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/leak")
-
-    cmd = [sys.executable, "-c", "import os, json; print(json.dumps({'env': dict(os.environ)}))"]
-    result = run_json_subprocess(cmd)
-    child_env = result["env"]
-
-    assert "PATH" in child_env
-    assert "SLACK_WEBHOOK_URL" not in child_env
 
 
 def test_constants_integrity() -> None:

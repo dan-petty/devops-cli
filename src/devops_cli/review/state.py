@@ -24,25 +24,6 @@ class FindingState(StrEnum):
     CONFIRMED = "CONFIRMED"
 
 
-_VALID_TRANSITIONS: dict[FindingState, frozenset[FindingState]] = {
-    FindingState.OPEN: frozenset(
-        {FindingState.SUPPRESSED, FindingState.FIXED, FindingState.CONFIRMED}
-    ),
-    FindingState.SUPPRESSED: frozenset(
-        {FindingState.OPEN, FindingState.FIXED, FindingState.CONFIRMED}
-    ),
-    FindingState.FIXED: frozenset({FindingState.OPEN}),
-    FindingState.CONFIRMED: frozenset({FindingState.FIXED, FindingState.OPEN}),
-}
-
-
-def can_transition(source: FindingState, target: FindingState) -> bool:
-    """Return whether a state transition is structurally permitted."""
-    if source == target:
-        return True
-    return target in _VALID_TRANSITIONS.get(source, frozenset())
-
-
 def _resolve_finding_state(state_val: Any) -> FindingState:
     """Resolve raw state attribute to canonical FindingState."""
     if isinstance(state_val, FindingState):
