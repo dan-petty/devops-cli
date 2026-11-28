@@ -44,19 +44,22 @@ def test_a_resource_refresh_queries_the_command_and_notifies_the_publisher(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A resource runs its command through the dispatcher and notifies its URI."""
-    published: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        mcp_dispatcher.subscriptions,
-        "notify",
-        lambda uri, content: published.append((uri, content)) or 0,
-    )
+    published: list[tuple[str, str, int]] = []
+    real_notify = mcp_dispatcher.subscriptions.notify
+
+    def _spy_notify(uri: str, content: str) -> int:
+        count = real_notify(uri, content)
+        published.append((uri, content, count))
+        return count
+
+    monkeypatch.setattr(mcp_dispatcher.subscriptions, "notify", _spy_notify)
     mcp_dispatcher.answer("system ready", command=["config", "show"])
 
     output = get_config_resource()
 
     assert (output, published, mcp_dispatcher.last.sub_args) == (
         "system ready",
-        [("resource://config/active", "system ready")],
+        [("resource://config/active", "system ready", 0)],
         ("config", "show"),
     )
 
