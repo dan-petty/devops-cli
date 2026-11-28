@@ -6,7 +6,10 @@ that no listed class matches is hand-written, so a new page needs no entry.
 
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+import glob
+import re
+from functools import lru_cache
+from pathlib import Path
 
 from devops_cli.config.constants import (
     CONST_DOCS_CLASS_GENERATED,
@@ -17,13 +20,28 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import list_repo_files
 
 
+@lru_cache(maxsize=32)
+def _compiled_class_pattern(globs: tuple[str, ...]) -> re.Pattern[str]:
+    """Compile the globs of one inventory class into a single anchored regular expression."""
+    if not globs:
+        return re.compile(r"(?!)")
+    branches = [
+        f"(?:{glob.translate(pattern, recursive=True, include_hidden=True)})" for pattern in globs
+    ]
+    return re.compile("|".join(branches))
+
+
+def reset_inventory_pattern_cache() -> None:
+    """Clear the compiled inventory pattern cache between tests (#1310)."""
+    _compiled_class_pattern.cache_clear()
+
+
 def explicit_classes(path: str) -> list[str]:
     """The classes of the inventory whose globs match a repository path, in inventory order."""
-    posix_path = PurePosixPath(path)
     return [
         name
         for name, globs in CONST_DOCS_INVENTORY.items()
-        if any(posix_path.full_match(glob) for glob in globs)
+        if _compiled_class_pattern(tuple(globs)).match(path) is not None
     ]
 
 
@@ -36,16 +54,30 @@ def documents_of_class(root: Path, name: str) -> list[Path]:
     """The Markdown files under a root that belong to a class, sorted."""
     if name == CONST_DOCS_CLASS_HAND_WRITTEN:
         return hand_written_documents(root)
-    return sorted({path for glob in CONST_DOCS_INVENTORY[name] for path in root.glob(glob)})
+    return sorted(
+        {path for glob_pattern in CONST_DOCS_INVENTORY[name] for path in root.glob(glob_pattern)}
+    )
 
 
 def hand_written_documents(root: Path) -> list[Path]:
     """The Markdown files of a repository that no other class lists, sorted by path."""
-    return sorted(
-        path
-        for path in list_repo_files(root)
-        if path.suffix == ".md" and not explicit_classes(path.relative_to(root).as_posix())
+    patterns = tuple(
+        _compiled_class_pattern(tuple(globs)) for globs in CONST_DOCS_INVENTORY.values()
     )
+    root_prefix = f"{root.as_posix().rstrip('/')}/"
+    matched: list[Path] = []
+    for path in list_repo_files(root):
+        if path.suffix != ".md":
+            continue
+        path_posix = path.as_posix()
+        rel = (
+            path_posix.removeprefix(root_prefix)
+            if path_posix.startswith(root_prefix)
+            else path.relative_to(root).as_posix()
+        )
+        if not any(pattern.match(rel) is not None for pattern in patterns):
+            matched.append(path)
+    return sorted(matched)
 
 
 def generated_attribute_problems(root: Path) -> list[str]:
@@ -63,10 +95,10 @@ def generated_attribute_problems(root: Path) -> list[str]:
             attrs_by_pattern.setdefault(parts[0], set()).update(parts[1:])
 
     generated_globs = CONST_DOCS_INVENTORY[CONST_DOCS_CLASS_GENERATED]
-    for glob in generated_globs:
-        if "linguist-generated=true" not in attrs_by_pattern.get(glob, ()):
+    for glob_pattern in generated_globs:
+        if "linguist-generated=true" not in attrs_by_pattern.get(glob_pattern, ()):
             problems.append(
-                f"Missing 'linguist-generated=true' attribute line in .gitattributes for '{glob}'."
+                f"Missing 'linguist-generated=true' attribute line in .gitattributes for '{glob_pattern}'."
             )
 
     ls_proc = run_subprocess(
@@ -86,16 +118,13 @@ def generated_attribute_problems(root: Path) -> list[str]:
         capture_output=True,
         text=True,
     )
+    generated_pattern = _compiled_class_pattern(tuple(generated_globs))
     words = attr_proc.stdout.split("\0")
     for path, _, value in zip(words[0::3], words[1::3], words[2::3], strict=False):
         if path == "CHANGELOG.md":
             # CHANGELOG.md is tool-owned by release-please and intentionally marked generated.
             continue
-        expected = (
-            "true"
-            if any(PurePosixPath(path).full_match(glob) for glob in generated_globs)
-            else "unspecified"
-        )
+        expected = "true" if generated_pattern.match(path) is not None else "unspecified"
         if value != expected:
             problems.append(
                 f"Expected '{path}' to report 'linguist-generated={expected}', got '{value}'."

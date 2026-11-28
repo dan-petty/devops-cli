@@ -27,6 +27,7 @@ from devops_cli.core.repo import list_repo_files
 from devops_cli.docs.generator import DocGenerator
 from devops_cli.docs.inventory import (
     document_class,
+    explicit_classes,
     generated_attribute_problems,
     hand_written_documents,
 )
@@ -248,3 +249,126 @@ def test_generated_attribute_check_fails_when_glob_lacks_line(
         "docs/UNMARKED_GENERATED.md" in problem and "linguist-generated" in problem
         for problem in problems
     )
+
+
+def test_hand_written_documents_matches_full_match_without_calling_full_match(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`hand_written_documents` returns the same paths as `PurePosixPath.full_match` without
+    invoking `PurePosixPath.full_match` on each Markdown file (#4979)."""
+    (tmp_path / "pyproject.toml").touch()
+    sample_files = [
+        "CLAUDE.md",
+        ".github/copilot-instructions.md",
+        "CHANGELOG.md",
+        "openspec/specs/sample/spec.md",
+        "docs/adr/0001-decision.md",
+        "docs/adr/README.md",
+        "docs/commands/ci.md",
+        "src/devops_cli/ai/tasks/sample.md",
+        ".claude/skills/openspec-explore/SKILL.md",
+        "README.md",
+        "docs/TESTING.md",
+        ".hidden/notes.md",
+    ]
+    for rel in sample_files:
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("# Doc\n", encoding="utf-8")
+
+    expected = sorted(
+        tmp_path / rel
+        for rel in sample_files
+        if not any(_matches(rel, globs) for globs in CONST_DOCS_INVENTORY.values())
+    )
+
+    def forbid_full_match(_self: PurePosixPath, _pattern: str) -> bool:
+        raise AssertionError(
+            "PurePosixPath.full_match should not be called by hand_written_documents"
+        )
+
+    monkeypatch.setattr(PurePosixPath, "full_match", forbid_full_match)
+    actual = hand_written_documents(tmp_path)
+
+    assert actual == expected
+
+
+def test_explicit_classes_compiles_one_pattern_and_matches_once_per_class(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`explicit_classes` translates each glob once, compiles one pattern per class, and calls
+    `.match` at most once per file per class while preserving inventory order (#4979)."""
+    import glob
+    import re
+
+    from devops_cli.docs import inventory as inventory_mod
+
+    custom_inventory = {
+        "class_a": ("gen/*.md", "shared/*.md"),
+        "class_b": ("shared/*.md", "notes/**/*.md"),
+    }
+    for name, globs in custom_inventory.items():
+        monkeypatch.setitem(CONST_DOCS_INVENTORY, name, globs)
+    # Remove any other keys only in custom view via replacement on inventory module's mapping
+    monkeypatch.setattr(inventory_mod, "CONST_DOCS_INVENTORY", custom_inventory)
+
+    translate_calls = 0
+    compile_calls = 0
+    match_calls = 0
+    real_translate = glob.translate
+    real_compile = re.compile
+
+    class _CountingPattern:
+        def __init__(self, compiled: re.Pattern[str]) -> None:
+            self._compiled = compiled
+
+        def match(self, string: str) -> re.Match[str] | None:
+            nonlocal match_calls
+            match_calls += 1
+            return self._compiled.match(string)
+
+    def spy_translate(
+        pattern: str,
+        *,
+        recursive: bool = False,
+        include_hidden: bool = False,
+        seps: tuple[str, str] | str | None = None,
+    ) -> str:
+        nonlocal translate_calls
+        translate_calls += 1
+        return real_translate(
+            pattern,
+            recursive=recursive,
+            include_hidden=include_hidden,
+            seps=seps,
+        )
+
+    def spy_compile(pattern: str, flags: int = 0) -> object:
+        nonlocal compile_calls
+        compile_calls += 1
+        return _CountingPattern(real_compile(pattern, flags))
+
+    monkeypatch.setattr(glob, "translate", spy_translate)
+    monkeypatch.setattr(re, "compile", spy_compile)
+
+    (tmp_path / "pyproject.toml").touch()
+    tree_files = [
+        "gen/a.md",
+        "notes/deep/b.md",
+        "hand1.md",
+        "hand2.md",
+        "hand3.md",
+    ]
+    for rel in tree_files:
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("# Doc\n", encoding="utf-8")
+
+    hw = hand_written_documents(tmp_path)
+
+    assert [p.relative_to(tmp_path).as_posix() for p in hw] == ["hand1.md", "hand2.md", "hand3.md"]
+    assert translate_calls == sum(len(globs) for globs in custom_inventory.values())
+    assert compile_calls == len(custom_inventory)
+    assert match_calls <= len(tree_files) * len(custom_inventory)
+    assert explicit_classes("shared/both.md") == ["class_a", "class_b"]
+    assert document_class("shared/both.md") == "class_a"
