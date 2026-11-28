@@ -75,7 +75,7 @@ The error line of a failed round SHALL keep the first 256 characters of the firs
 - **THEN** the error of the round ends with `(failed items: #1, #2, #3)`
 
 ### Requirement: Each roadmap job logs one result line for each attempt
-The stage, implement, refine, refine judge, alternatives, intake, fix-plan and retitle jobs SHALL log one `roadmap job result` line for each attempt, with the job, repository, item, result, success, failure class, infrastructure flag, first_pass, counts and version. A line SHALL hold numbers and fixed names only, never issue or model text.
+The stage, implement, refine, refine judge, alternatives, intake, fix-plan, fix-checks, retitle, and review jobs SHALL log one `roadmap job result` line for each attempt, including `pipeline=<PIPELINE_VERSION>` and `unit=<unit|->` before `version=<__version__>`. A line SHALL hold numbers and fixed names only, never issue or model text.
 
 #### Scenario: A stage round of three tried items
 - **WHEN** a stage round stages one item, stops one on its budget, fails one after a gate return and leaves one out
@@ -92,6 +92,10 @@ The stage, implement, refine, refine judge, alternatives, intake, fix-plan and r
 #### Scenario: An attempt context tracking efficiency metrics
 - **WHEN** an attempt runs inside an attempt context with model calls, tokens, seconds, cost in micro-dollars and GitHub requests
 - **THEN** the result line holds `model_calls`, `tokens`, `seconds`, `cost_usd_micros` and `gh_requests`
+
+#### Scenario: Pipeline version and unit name
+- **WHEN** `log_job_result` runs with `unit="stage-123"` or no `unit` across two `__version__` values
+- **THEN** every line holds unchanged `pipeline` equal to `PIPELINE_VERSION` and `unit=stage-123` or `unit=-`
 
 ### Requirement: An intake candidate that another writer changed logs no result line
 When the write of an intake candidate raises `RoadmapItemChangedError`, intake SHALL log no `roadmap job result` line for that candidate, and SHALL still add 1 to `devops_cli_roadmap_intake_candidates_total` with `result=skipped`. The other candidates of the round SHALL each log their line.
