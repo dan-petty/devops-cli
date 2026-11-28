@@ -207,7 +207,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "unit": "short"
@@ -274,7 +275,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -498,7 +500,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "unit": "short"
@@ -565,7 +568,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "unit": "short"
@@ -632,7 +636,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "unit": "short"
@@ -717,11 +722,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               },
               {
-                "color": "yellow",
+                "color": "semi-dark-orange",
                 "value": 50
               },
               {
@@ -783,11 +788,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               },
               {
-                "color": "yellow",
+                "color": "semi-dark-orange",
                 "value": 50
               },
               {
@@ -842,12 +847,13 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "bars",
-            "fillOpacity": 80,
+            "fillOpacity": 0,
             "lineInterpolation": "linear"
           },
           "unit": "currencyUSD",
@@ -904,7 +910,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "short"
         },

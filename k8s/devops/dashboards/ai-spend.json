@@ -36,11 +36,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               },
               {
-                "color": "yellow",
+                "color": "semi-dark-orange",
                 "value": 50
               },
               {
@@ -102,11 +102,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "blue",
+                "color": "text",
                 "value": null
               },
               {
-                "color": "green",
+                "color": "text",
                 "value": 50
               }
             ]
@@ -158,7 +158,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "short"
         }
@@ -207,7 +208,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "short"
         }
@@ -256,7 +258,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "short"
         }
@@ -303,7 +306,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "currencyUSD"
         }
@@ -362,7 +366,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "currencyUSD"
         }
@@ -421,7 +426,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "currencyUSD"
         }
@@ -492,13 +498,14 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
             "axisLabel": "USD per hour",
             "drawStyle": "bars",
-            "fillOpacity": 50,
+            "fillOpacity": 0,
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "showPoints": "never",
@@ -547,13 +554,14 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
             "axisLabel": "USD per hour",
             "drawStyle": "bars",
-            "fillOpacity": 50,
+            "fillOpacity": 0,
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "showPoints": "never",
@@ -626,13 +634,14 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
             "axisLabel": "USD per hour",
             "drawStyle": "bars",
-            "fillOpacity": 50,
+            "fillOpacity": 0,
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "showPoints": "never",
@@ -680,13 +689,14 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
             "axisLabel": "USD per hour",
             "drawStyle": "bars",
-            "fillOpacity": 50,
+            "fillOpacity": 0,
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "showPoints": "never",
@@ -749,7 +759,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -804,7 +815,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -859,7 +871,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -907,7 +920,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -998,7 +1012,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1045,7 +1060,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,

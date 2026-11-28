@@ -56,7 +56,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -134,13 +135,14 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
             "axisLabel": "Calls per hour",
             "drawStyle": "bars",
-            "fillOpacity": 50,
+            "fillOpacity": 0,
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "showPoints": "never",
@@ -194,7 +196,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -253,7 +256,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -363,7 +367,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "unit": "short"
@@ -924,13 +929,14 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
             "axisLabel": "Requests per hour",
             "drawStyle": "bars",
-            "fillOpacity": 50,
+            "fillOpacity": 0,
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "showPoints": "never",
@@ -1033,13 +1039,14 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
             "axisLabel": "Requests per hour",
             "drawStyle": "bars",
-            "fillOpacity": 50,
+            "fillOpacity": 0,
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "showPoints": "never",
@@ -1102,7 +1109,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "short"
         },
@@ -1262,13 +1270,14 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
             "axisLabel": "Points per hour",
             "drawStyle": "bars",
-            "fillOpacity": 50,
+            "fillOpacity": 0,
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "showPoints": "never",
@@ -1362,13 +1371,14 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
             "axisLabel": "Outdated dependencies",
             "drawStyle": "line",
-            "fillOpacity": 10,
+            "fillOpacity": 0,
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "showPoints": "auto"
@@ -1420,7 +1430,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,

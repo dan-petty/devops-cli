@@ -55,7 +55,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -115,7 +116,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -161,7 +163,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "short"
         },
@@ -208,7 +211,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "s"
         },
@@ -255,7 +259,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -309,7 +314,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -355,7 +361,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "s"
         },
@@ -402,7 +409,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -448,7 +456,7 @@
         "defaults": {
           "unit": "short",
           "custom": {
-            "fillOpacity": 70,
+            "fillOpacity": 0,
             "lineWidth": 0
           },
           "mappings": [
@@ -557,7 +565,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -603,7 +612,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -649,7 +659,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -695,7 +706,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "short"
         },
@@ -842,7 +854,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "s"
         },
@@ -889,7 +902,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -934,7 +948,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -980,7 +995,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1053,7 +1069,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1099,7 +1116,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "unit": "short"
@@ -1146,7 +1164,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "unit": "short"
@@ -1193,7 +1212,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "unit": "short"
@@ -1252,7 +1272,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "short"
         },
@@ -1299,7 +1320,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "s"
         },
@@ -1346,7 +1368,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "short"
         },
@@ -1393,7 +1416,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "unit": "short"
         },
@@ -1465,7 +1489,7 @@
                 "value": null
               },
               {
-                "color": "green",
+                "color": "text",
                 "value": 0.8
               }
             ]
@@ -1537,11 +1561,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "orange",
+                "color": "semi-dark-orange",
                 "value": null
               },
               {
-                "color": "green",
+                "color": "text",
                 "value": 30
               }
             ]
@@ -1603,11 +1627,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               },
               {
-                "color": "orange",
+                "color": "semi-dark-orange",
                 "value": 0.2
               }
             ]
@@ -1659,7 +1683,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1678,7 +1703,7 @@
                 "value": null
               },
               {
-                "color": "green",
+                "color": "text",
                 "value": 0.8
               }
             ]
@@ -1724,7 +1749,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1770,7 +1796,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1816,7 +1843,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1862,7 +1890,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "custom": {
             "axisCenteredZero": false,
@@ -1923,7 +1952,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               },
               {
@@ -1971,7 +2000,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "unit": "short"
@@ -2018,7 +2048,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "unit": "short"
@@ -2065,7 +2096,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "unit": "short"
