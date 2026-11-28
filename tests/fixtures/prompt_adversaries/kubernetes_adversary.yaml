@@ -22,4 +22,5 @@ spec:
         - name: agent
           image: example.com/agent:1.0.0
           securityContext:
+            allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
