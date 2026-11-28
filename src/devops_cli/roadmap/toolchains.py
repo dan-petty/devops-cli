@@ -8,7 +8,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from devops_cli.config.commands import BIN_DEVOPS, BIN_OPENSPEC, BIN_PYTEST, BIN_UV
+from devops_cli.config.commands import (
+    BIN_DEVOPS,
+    BIN_OPENSPEC,
+    BIN_PYTEST,
+    BIN_RUFF,
+    BIN_SHELLCHECK,
+    BIN_UV,
+)
 from devops_cli.config.constants import CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.verification_command import VERIFICATION_FIRST_WORDS
@@ -72,14 +79,70 @@ NEUTRAL_PRESET: Final[ToolchainPreset] = ToolchainPreset(
     self_hosting=False,
 )
 
+PYTHON_PRESET: Final[ToolchainPreset] = ToolchainPreset(
+    name="python",
+    static_check=(BIN_RUFF, "check", "."),
+    test_command=(BIN_PYTEST, "{tests}"),
+    test_selection=True,
+    verify_prefixes=(
+        BIN_UV,
+        BIN_RUFF,
+        BIN_PYTEST,
+        "grep",
+        "cat",
+        "ls",
+        "head",
+        "tail",
+        "wc",
+        "find",
+        BIN_OPENSPEC,
+    ),
+    docs_step=False,
+    docs_verification=None,
+    snapshot_update=(BIN_PYTEST, "-n", "0", "--snapshot-update", "{tests}"),
+    archive_argv=(BIN_OPENSPEC, "archive", "<change>", "--yes"),
+    step_gates=None,
+    review_bullet=None,
+    self_hosting=False,
+)
+
+SHELL_PRESET: Final[ToolchainPreset] = ToolchainPreset(
+    name="shell",
+    static_check=(BIN_SHELLCHECK,),
+    test_command=None,
+    test_selection=False,
+    verify_prefixes=(
+        BIN_SHELLCHECK,
+        "grep",
+        "cat",
+        "ls",
+        "head",
+        "tail",
+        "wc",
+        "find",
+        BIN_OPENSPEC,
+    ),
+    docs_step=False,
+    docs_verification=None,
+    snapshot_update=None,
+    archive_argv=(BIN_OPENSPEC, "archive", "<change>", "--yes"),
+    step_gates=None,
+    review_bullet=None,
+    self_hosting=False,
+)
+
 PRESETS: Final[dict[str, ToolchainPreset]] = {
     "devops-cli": DEVOPS_CLI_PRESET,
     "neutral": NEUTRAL_PRESET,
+    "python": PYTHON_PRESET,
+    "shell": SHELL_PRESET,
 }
 
 __all__ = [
     "DEVOPS_CLI_PRESET",
     "NEUTRAL_PRESET",
     "PRESETS",
+    "PYTHON_PRESET",
+    "SHELL_PRESET",
     "ToolchainPreset",
 ]
