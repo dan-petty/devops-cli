@@ -514,7 +514,7 @@ devops gh issue COMMAND [ARGS]...
 
 ### `devops gh issue list`
 
-**List repository issues with milestone, taxonomy labels, and status.**
+**List repository issues with search, JSON, jq, and limit options.**
 
 ```bash
 devops gh issue list [OPTIONS]
@@ -528,12 +528,16 @@ devops gh issue list [OPTIONS]
 | `--state`, `-s` | `string` | `open` | Issue state: open, closed, all |
 | `--milestone`, `-m` | `string` | - | Filter by milestone |
 | `--label`, `-l` | `string` | - | Filter by label |
-| `--limit` | `integer` | `30` | Max issues to return |
+| `--search`, `-S` | `string` | - | Search issues with query |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
+| `--limit`, `-L` | `integer` | `30` | Maximum number of issues to fetch |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops gh issue view`
 
-**Print one issue with its state, milestone, labels, assignees, dates and full body.**
+**View one issue with comments, JSON, jq, or Go template options.**
 
 ```bash
 devops gh issue view [OPTIONS] <number>
@@ -549,11 +553,16 @@ devops gh issue view [OPTIONS] <number>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
+| `--comments`, `-c` | `boolean` | - | View issue comments |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
 | `--repo`, `-R` | `string` | - | Target repository |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops gh issue create`
 
-**Create a new issue linking milestone and taxonomy labels.**
+**Create a new issue with title, body or body file, milestone, and labels.**
 
 ```bash
 devops gh issue create [OPTIONS]
@@ -564,7 +573,8 @@ devops gh issue create [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--title`, `-t` | `string` | - | Issue title |
-| `--body`, `-b` | `string` | `` | Issue description |
+| `--body`, `-b` | `string` | - | Issue description |
+| `--body-file`, `-F` | `string` | - | Read body text from file |
 | `--milestone`, `-m` | `string` | - | Target milestone |
 | `--label`, `-l` | `string` | - | Taxonomy label (repeatable) |
 | `--repo`, `-R` | `string` | - | Target repository |
@@ -572,7 +582,7 @@ devops gh issue create [OPTIONS]
 
 ### `devops gh issue triage`
 
-**Audit open issues for mandatory taxonomy labels, and report those with no priority/* label as awaiting intake.**
+**Audit open issues for mandatory taxonomy labels, count open issues by label, and report those with no priority/* label as awaiting intake.**
 
 ```bash
 devops gh issue triage [OPTIONS]
@@ -587,7 +597,7 @@ devops gh issue triage [OPTIONS]
 
 ### `devops gh issue status`
 
-**Display aggregated issue counts by priority, type, and milestone.**
+**Show status of relevant issues via gh issue status.**
 
 ```bash
 devops gh issue status [OPTIONS]
@@ -597,6 +607,9 @@ devops gh issue status [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

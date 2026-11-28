@@ -1569,16 +1569,14 @@ class GHCommandHelp:
         "pages."
     )
     issue_app: str = "Manage GitHub Issues, track milestones, and enforce taxonomy standards."
-    issue_list: str = "List repository issues with milestone, taxonomy labels, and status."
-    issue_view: str = (
-        "Print one issue with its state, milestone, labels, assignees, dates and full body."
-    )
-    issue_create: str = "Create a new issue linking milestone and taxonomy labels."
+    issue_list: str = "List repository issues with search, JSON, jq, and limit options."
+    issue_view: str = "View one issue with comments, JSON, jq, or Go template options."
+    issue_create: str = "Create a new issue with title, body or body file, milestone, and labels."
     issue_triage: str = (
-        "Audit open issues for mandatory taxonomy labels, and report those with no priority/* "
-        "label as awaiting intake."
+        "Audit open issues for mandatory taxonomy labels, count open issues by label, and report "
+        "those with no priority/* label as awaiting intake."
     )
-    issue_status: str = "Display aggregated issue counts by priority, type, and milestone."
+    issue_status: str = "Show status of relevant issues via gh issue status."
     issue_edit: str = "Edit an existing issue title, body, state, milestone, or taxonomy labels."
     issue_comment: str = "Post a comment on a GitHub issue."
     issue_comment_number: str = "Number of the issue to comment on."

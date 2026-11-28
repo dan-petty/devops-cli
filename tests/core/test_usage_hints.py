@@ -138,29 +138,11 @@ def test_ci_list_and_dash_dash_list_print_all_row_names(
 @pytest.mark.parametrize(
     ("args", "expected_api"),
     [
-        (
-            ("gh", "issue", "view", "1", "--json", "number"),
-            "devops gh api repos/{owner}/{repo}/issues/<n>",
-        ),
-        (
-            ("gh", "issue", "view", "1", "--jq", ".number"),
-            "devops gh api repos/{owner}/{repo}/issues/<n>",
-        ),
-        (
-            ("gh", "issue", "view", "1", "--comments"),
-            "devops gh api repos/{owner}/{repo}/issues/<n>/comments",
-        ),
         (("gh", "issue", "view", "1", "--search", "foo"), "devops gh api search/issues"),
-        (("gh", "issue", "list", "--json", "number"), "devops gh api repos/{owner}/{repo}/issues"),
-        (
-            ("gh", "issue", "list", "--jq", ".[].number"),
-            "devops gh api repos/{owner}/{repo}/issues",
-        ),
         (
             ("gh", "issue", "list", "--comments"),
             "devops gh api repos/{owner}/{repo}/issues/comments",
         ),
-        (("gh", "issue", "list", "--search", "foo"), "devops gh api search/issues"),
         (("gh", "pr", "view", "1", "--search", "foo"), "devops gh api search/issues"),
         (("gh", "pr", "list", "--comments"), "devops gh api repos/{owner}/{repo}/pulls/comments"),
         (("pr", "view", "1", "--search", "foo"), "devops gh api search/issues"),
@@ -205,18 +187,18 @@ def test_cross_group_lookup_ignores_prefixes(cli: CliRunnerFn, args: tuple[str, 
 
 def test_unknown_option_excludes_help_and_lists_small_option_sets(cli: CliRunnerFn) -> None:
     """`--help`/`-h` never appear in `Possible options`, and `<= 6` option sets are listed."""
-    hel = cli("gh", "issue", "view", "1", "--hel")
+    hel = cli("gh", "issue", "triage", "--hel")
     assert hel.exit_code == 2
     assert "--help" not in hel.output
     assert "Possible options: -h" not in hel.output
-    assert "(Possible options: --repo)" in hel.output
+    assert "(Possible options: --dry-run, --repo)" in hel.output
 
-    bogus = cli("gh", "issue", "view", "1", "--bogus")
+    bogus = cli("gh", "issue", "triage", "--bogus")
     assert bogus.exit_code == 2
     assert "--help" not in bogus.output
-    assert "(Possible options: --repo)" in bogus.output
+    assert "(Possible options: --dry-run, --repo)" in bogus.output
 
-    repp = cli("gh", "issue", "view", "1", "--repp")
+    repp = cli("gh", "issue", "triage", "--repp")
     assert repp.exit_code == 2
     assert "--help" not in repp.output
     assert "(Possible options: --repo)" in repp.output

@@ -56,38 +56,14 @@ hints:
     hint: "Use the OpenSpec CLI (`openspec list`) or run `devops openspec check`."
 
   - command_path: gh issue view
-    typed: --json
-    reason: other_name
-    hint: "Use `devops gh api repos/{owner}/{repo}/issues/<n>`."
-  - command_path: gh issue view
-    typed: --jq
-    reason: other_name
-    hint: "Use `devops gh api repos/{owner}/{repo}/issues/<n> --jq '<filter>'`."
-  - command_path: gh issue view
-    typed: --comments
-    reason: other_name
-    hint: "Use `devops gh api repos/{owner}/{repo}/issues/<n>/comments`."
-  - command_path: gh issue view
     typed: --search
     reason: other_name
     hint: "Use `devops gh api search/issues -f q=<query>`."
 
   - command_path: gh issue list
-    typed: --json
-    reason: other_name
-    hint: "Use `devops gh api repos/{owner}/{repo}/issues`."
-  - command_path: gh issue list
-    typed: --jq
-    reason: other_name
-    hint: "Use `devops gh api repos/{owner}/{repo}/issues --jq '<filter>'`."
-  - command_path: gh issue list
     typed: --comments
     reason: other_name
     hint: "Use `devops gh api repos/{owner}/{repo}/issues/comments`."
-  - command_path: gh issue list
-    typed: --search
-    reason: other_name
-    hint: "Use `devops gh api search/issues -f q=<query>`."
 
   - command_path: gh pr view
     typed: --search

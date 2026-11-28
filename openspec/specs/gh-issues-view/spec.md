@@ -32,9 +32,49 @@ The command SHALL exit with status 1 and print an error that names the number an
 - **WHEN** GitHub answers with a 5xx that outlasts the retries
 - **THEN** the command exits 1 and prints the error, and no issue
 
-### Requirement: A pull request is not an issue
-The command SHALL exit with status 1 and name `devops pr view <number>` when the answer for the number is a pull request.
+### Requirement: View delegates to gh
+`devops gh issue view` SHALL pass its `number`, `--comments`/`-c`, `--json`, `--jq`/`-q`, `--template`/`-t`, and `--repo`/`-R` arguments to `gh issue view` and SHALL print `gh`'s stdout, stderr, and exit code unchanged.
 
-#### Scenario: A pull request number
-- **WHEN** the user runs `view 12 -R octo/repo` and the answer has a `pull_request` key
-- **THEN** the command exits 1 and the error holds `devops pr view 12`
+#### Scenario: View with comments
+- **WHEN** a stub `gh` records its argv, prints `alice: looks good`, and exits 0 for `devops gh issue view 42 --comments`
+- **THEN** the command prints `alice: looks good`, exits 0, and the recorded argv holds `gh issue view 42 --comments`
+
+#### Scenario: JSON, jq, and template go to gh
+- **WHEN** a stub `gh` records its argv and prints `x` for `devops gh issue view 42 --json title --jq .title`
+- **THEN** the command prints `x`, exits 0, and the recorded argv holds `--json title --jq .title` with no local JSON parsing or filter
+
+#### Scenario: Unknown JSON field
+- **WHEN** `gh issue view` exits non-zero with `Unknown JSON field: "nosuchfield"` and the valid field list
+- **THEN** the command exits with `gh`'s exit code and prints `gh`'s error text unchanged
+
+### Requirement: List search and status pass-through
+`devops gh issue list` SHALL pass `--search`/`-S`, `--state`, `--milestone`, `--label`, `--json`, `--jq`/`-q`, `--template`/`-t`, `-L`/`--limit`, and `--repo`/`-R` to `gh issue list`, and `devops gh issue status` SHALL run `gh issue status` forwarding `--json`, `--jq`/`-q`, `--template`/`-t`, and `--repo`/`-R`; both SHALL print `gh`'s stdout, stderr, and exit code unchanged.
+
+#### Scenario: List search with JSON
+- **WHEN** a stub `gh` prints `[{"number":7}]` for `devops gh issue list --search 'label:type/bug' --json number`
+- **THEN** the command prints the array, exits 0, and the recorded argv holds `--search label:type/bug`
+
+#### Scenario: Status pass-through
+- **WHEN** a stub `gh` prints the viewer's issue list for `devops gh issue status`
+- **THEN** the command prints that text, exits 0, and the recorded argv holds `gh issue status`
+
+### Requirement: Create body file
+`devops gh issue create` SHALL pass `--body-file`/`-F` and its other arguments to `gh issue create` and SHALL print `gh`'s stdout, stderr, and exit code unchanged.
+
+#### Scenario: Create with body file
+- **WHEN** a stub `gh` records argv and prints a URL for `devops gh issue create --title T --body-file f.md`
+- **THEN** the command prints the URL, exits 0, and the recorded argv holds `--body-file` followed by `f.md`
+
+### Requirement: Triage keeps the counts and MCP triage surface
+`devops gh issue triage` SHALL print the open-issue counts by priority, type, and milestone alongside the taxonomy audit, the MCP resource `resource://gh/issue/triage` SHALL run `devops gh issue triage`, and the roadmap tool registry SHALL name `gh_issue_triage` in place of `gh_issue_status`.
+
+#### Scenario: Job roles and resource use triage
+- **WHEN** a test inspects `tool_names` for each job role and reads `resource://gh/issue/triage`
+- **THEN** each role holds `gh_issue_triage` and no `gh_issue_status`, and the resource returns the counts
+
+### Requirement: MCP tools read only and dry-run prints argv
+The MCP tools `gh_issue_view` and `gh_issue_list` SHALL publish read flags only, SHALL refuse `--web`/`-w`, and `gh_issue_list` SHALL refuse `-L`/`--limit` above 100 without starting `gh`; `--dry-run` on `view`, `list`, `status`, and `create` SHALL print the planned `gh` argv without invoking REST helpers or subprocesses.
+
+#### Scenario: Web flag and oversized limit refused in MCP
+- **WHEN** a caller passes `web` to `gh_issue_view` or `limit=200` to `gh_issue_list`
+- **THEN** MCP refuses the call, names the allowed parameters, and runs zero processes

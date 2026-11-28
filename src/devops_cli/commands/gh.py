@@ -45,11 +45,15 @@ from devops_cli.github.branch_protection import (
 from devops_cli.github.client import GhCliClient
 from devops_cli.github.issues import (
     audit_issues_triage,
-    create_repository_issue,
     get_issues_summary,
-    get_repository_issue,
-    get_repository_issues,
-    render_issue,
+    issue_create_args,
+    issue_list_args,
+    issue_status_args,
+    issue_view_args,
+    plan_issue_create,
+    plan_issue_list,
+    plan_issue_status,
+    plan_issue_view,
 )
 from devops_cli.github.labels import (
     audit_repository_labels,
@@ -1120,6 +1124,19 @@ def pages_verify_cmd(
 # =============================================================================
 
 
+def _run_gh_passthrough(cmd: list[str]) -> None:
+    """Execute a `gh` command and print its masked stdout, stderr, and exit code unchanged."""
+    from devops_cli.security.sanitizer import mask_secrets
+
+    res = run_gh(cmd, check=False)
+    if res.stdout:
+        write_stream(mask_secrets(res.stdout), stream="stdout")
+    if res.returncode != 0:
+        if res.stderr:
+            write_stream(mask_secrets(res.stderr), stream="stderr")
+        raise typer.Exit(res.returncode)
+
+
 @issue_app.command("list", help=HELP.gh.issue_list)
 @dry_run_class("request-plan")
 def issues_list_cmd(
@@ -1131,57 +1148,108 @@ def issues_list_cmd(
         str | None, typer.Option("--milestone", "-m", help="Filter by milestone")
     ] = None,
     label: Annotated[str | None, typer.Option("--label", "-l", help="Filter by label")] = None,
-    limit: Annotated[int, typer.Option("--limit", help="Max issues to return")] = 30,
+    search: Annotated[
+        str | None, typer.Option("--search", "-S", help="Search issues with query")
+    ] = None,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
+    limit: Annotated[
+        int, typer.Option("--limit", "-L", min=1, help="Maximum number of issues to fetch")
+    ] = 30,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """List repository issues with milestone, taxonomy labels, and status."""
-    target_repo = repo or _resolve_repo()
+    """List repository issues via gh issue list."""
     if dry_run or is_dry_run():
-        from devops_cli.github.issues import issues_list_requests
-
-        planned = issues_list_requests(
-            target_repo, state=state, milestone=milestone, label=label, limit=limit
+        planned = plan_issue_list(
+            repo=repo,
+            state=state,
+            milestone=milestone,
+            label=label,
+            search=search,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+            limit=limit,
         )
-        render_request_plan(f"Plan for listing issues in {target_repo}", planned)
+        render_request_plan("Planned requests for devops gh issue list:", planned)
         return
-    issues = get_repository_issues(
-        target_repo, state=state, milestone=milestone, label=label, limit=limit
+    _run_gh_passthrough(
+        issue_list_args(
+            repo=repo,
+            state=state,
+            milestone=milestone,
+            label=label,
+            search=search,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+            limit=limit,
+        )
     )
-    if not issues:
-        print_info(f"No {state} issues found in '{target_repo}'.")
-        return
-    columns = ["#", "Title", "Milestone", "Labels", "Assignees"]
-    rows = [
-        [
-            f"#{iss.number}",
-            iss.title[:50] + ("..." if len(iss.title) > 50 else ""),
-            iss.milestone or "—",
-            ", ".join(iss.labels[:3]) or "—",
-            ", ".join(iss.assignees) or "—",
-        ]
-        for iss in issues
-    ]
-    print_table(f"Repository Issues ({target_repo})", columns, rows)
 
 
 @issue_app.command("view", help=HELP.gh.issue_view)
+@dry_run_class("request-plan")
 def issues_view_cmd(
     number: Annotated[int, typer.Argument(min=1, help="Issue number.")],
+    comments: Annotated[bool, typer.Option("--comments", "-c", help="View issue comments")] = False,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
 ) -> None:
-    """Print one issue with its state, milestone, labels, assignees, dates and full body."""
-    target_repo = repo or _resolve_repo()
-    write_stream(render_issue(get_repository_issue(target_repo, number)) + "\n")
+    """View one issue via gh issue view."""
+    if dry_run or is_dry_run():
+        planned = plan_issue_view(
+            number,
+            comments=comments,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+            repo=repo,
+        )
+        render_request_plan(f"Plan for viewing issue #{number}", planned)
+        return
+    _run_gh_passthrough(
+        issue_view_args(
+            number,
+            comments=comments,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+            repo=repo,
+        )
+    )
 
 
 @issue_app.command("create", help=HELP.gh.issue_create)
 @dry_run_class("request-plan")
 def issues_create_cmd(
-    title: Annotated[str, typer.Option("--title", "-t", help="Issue title")],
-    body: Annotated[str, typer.Option("--body", "-b", help="Issue description")] = "",
+    title: Annotated[str | None, typer.Option("--title", "-t", help="Issue title")] = None,
+    body: Annotated[str | None, typer.Option("--body", "-b", help="Issue description")] = None,
+    body_file: Annotated[
+        str | None, typer.Option("--body-file", "-F", help="Read body text from file")
+    ] = None,
     milestone: Annotated[
         str | None, typer.Option("--milestone", "-m", help="Target milestone")
     ] = None,
@@ -1194,26 +1262,33 @@ def issues_create_cmd(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Create a new issue linking milestone and taxonomy labels."""
-    target_repo = repo or _resolve_repo()
-    if dry_run or is_dry_run():
-        from devops_cli.github.issues import create_issue_requests
-
-        planned = create_issue_requests(
-            target_repo, title=title, body=body, milestone=milestone, labels=label
+    """Create a new issue via gh issue create."""
+    if body is not None and body_file is not None:
+        raise typer.BadParameter(
+            "Provide either --body or --body-file.",
+            param_hint="'--body' / '--body-file'",
         )
-        render_request_plan(f"Plan for creating issue in {target_repo}", planned)
+    if dry_run or is_dry_run():
+        planned = plan_issue_create(
+            title=title,
+            body=body,
+            body_file=body_file,
+            milestone=milestone,
+            labels=label,
+            repo=repo,
+        )
+        render_request_plan("Planned requests for devops gh issue create:", planned)
         return
-    created = create_repository_issue(
-        target_repo,
-        title=title,
-        body=body,
-        milestone=milestone,
-        labels=label,
+    _run_gh_passthrough(
+        issue_create_args(
+            title=title,
+            body=body,
+            body_file=body_file,
+            milestone=milestone,
+            labels=label,
+            repo=repo,
+        )
     )
-    print_success(f"Created issue #{created.number}: '{created.title}' ({created.url or 'local'})")
-    if milestone and created.milestone is None:
-        print_warning(f"Milestone '{milestone}' was not set on issue #{created.number}.")
 
 
 @issue_app.command("triage", help=HELP.gh.issue_triage)
@@ -1225,7 +1300,7 @@ def issues_triage_cmd(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Audit open issues for mandatory taxonomy labels, and report those awaiting intake."""
+    """Audit open issues for mandatory taxonomy labels and report open counts by label."""
     target_repo = repo or _resolve_repo()
     if dry_run or is_dry_run():
         from devops_cli.github.issues import issues_triage_requests
@@ -1234,6 +1309,7 @@ def issues_triage_cmd(
         render_request_plan(f"Plan for issue triage in {target_repo}", planned)
         return
     audit = audit_issues_triage(target_repo)
+    summary = get_issues_summary(target_repo)
     columns = ["Metric", "Value", "Violating Issues"]
     rows = [
         ["Total Open Issues", str(audit.total_open), "—"],
@@ -1255,6 +1331,16 @@ def issues_triage_cmd(
         ],
     ]
     print_table(f"GitHub Issues Triage & Taxonomy Audit ({target_repo})", columns, rows)
+    p_str = ", ".join(f"{k}: {v}" for k, v in sorted(summary.get("by_priority", {}).items()))
+    t_str = ", ".join(f"{k}: {v}" for k, v in sorted(summary.get("by_type", {}).items()))
+    m_str = ", ".join(f"{k}: {v}" for k, v in sorted(summary.get("by_milestone", {}).items()))
+    count_rows = [
+        ["Total Open", str(summary.get("total_open", 0))],
+        ["By Priority", p_str or "none"],
+        ["By Type", t_str or "none"],
+        ["By Milestone", m_str or "none"],
+    ]
+    print_table(f"GitHub Issues Counts ({target_repo})", ["Category", "Breakdown"], count_rows)
     if audit.valid_count + len(audit.issues_awaiting_intake) < audit.total_open:
         print_warning("Triage audit detected issues missing required taxonomy labels.")
     if audit.issues_awaiting_intake:
@@ -1264,32 +1350,39 @@ def issues_triage_cmd(
 @issue_app.command("status", help=HELP.gh.issue_status)
 @dry_run_class("request-plan")
 def issues_status_cmd(
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Display aggregated issue counts by priority, type, and milestone."""
-    target_repo = repo or _resolve_repo()
+    """Display issue status from gh issue status."""
     if dry_run or is_dry_run():
-        from devops_cli.github.issues import issues_status_requests
-
-        planned = issues_status_requests(target_repo)
-        render_request_plan(f"Plan for issue status summary in {target_repo}", planned)
+        planned = plan_issue_status(
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+            repo=repo,
+        )
+        render_request_plan("Plan for gh issue status", planned)
         return
-    summary = get_issues_summary(target_repo)
-    columns = ["Category", "Breakdown"]
-    p_str = ", ".join(f"{k}: {v}" for k, v in sorted(summary.get("by_priority", {}).items()))
-    t_str = ", ".join(f"{k}: {v}" for k, v in sorted(summary.get("by_type", {}).items()))
-    m_str = ", ".join(f"{k}: {v}" for k, v in sorted(summary.get("by_milestone", {}).items()))
-    rows = [
-        ["Total Open", str(summary.get("total_open", 0))],
-        ["By Priority", p_str or "none"],
-        ["By Type", t_str or "none"],
-        ["By Milestone", m_str or "none"],
-    ]
-    print_table(f"GitHub Issues Status Summary ({target_repo})", columns, rows)
+    _run_gh_passthrough(
+        issue_status_args(
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+            repo=repo,
+        )
+    )
 
 
 @issue_app.command("edit", help=HELP.gh.issue_edit)

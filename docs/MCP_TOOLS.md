@@ -49,12 +49,12 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`docker_verify`](#docker_verify) | `true` | Verify container image signature or attestation using Sigstore Cosign. |
 | [`gh_issue_close`](#gh_issue_close) | `false` | Close an open issue with its reason, completed or not planned. With --comment-file, the command posts the comment first, then closes the issue, so a failed close leaves the comment. It refuses a pull request and an issue that is already closed, because GitHub ignores a reason unless the state changes. |
 | [`gh_issue_comment`](#gh_issue_comment) | `false` | Post a comment on a GitHub issue. |
-| [`gh_issue_create`](#gh_issue_create) | `false` | Create a new issue linking milestone and taxonomy labels. |
+| [`gh_issue_create`](#gh_issue_create) | `false` | Create a new issue with title, body or body file, milestone, and labels. |
 | [`gh_issue_edit`](#gh_issue_edit) | `false` | Edit an existing issue title, body, state, milestone, or taxonomy labels. |
-| [`gh_issue_list`](#gh_issue_list) | `true` | List repository issues with milestone, taxonomy labels, and status. |
-| [`gh_issue_status`](#gh_issue_status) | `true` | Display aggregated issue counts by priority, type, and milestone. |
-| [`gh_issue_triage`](#gh_issue_triage) | `true` | Audit open issues for mandatory taxonomy labels, and report those with no priority/* label as awaiting intake. |
-| [`gh_issue_view`](#gh_issue_view) | `true` | Print one issue with its state, milestone, labels, assignees, dates and full body. |
+| [`gh_issue_list`](#gh_issue_list) | `true` | List repository issues with search, JSON, jq, and limit options. |
+| [`gh_issue_status`](#gh_issue_status) | `true` | Show status of relevant issues via gh issue status. |
+| [`gh_issue_triage`](#gh_issue_triage) | `true` | Audit open issues for mandatory taxonomy labels, count open issues by label, and report those with no priority/* label as awaiting intake. |
+| [`gh_issue_view`](#gh_issue_view) | `true` | View one issue with comments, JSON, jq, or Go template options. |
 | [`gh_label_list`](#gh_label_list) | `true` | List all labels defined in the remote repository. |
 | [`gh_label_sync`](#gh_label_sync) | `false` | Synchronize repository labels with the workflow labels and the declarative YAML schema. |
 | [`gh_milestones_close`](#gh_milestones_close) | `false` | Close the milestone with this title or number. |
@@ -845,7 +845,7 @@ Post a comment on a GitHub issue.
 
 ### `gh_issue_create`
 
-Create a new issue linking milestone and taxonomy labels.
+Create a new issue with title, body or body file, milestone, and labels.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -853,8 +853,9 @@ Create a new issue linking milestone and taxonomy labels.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `title` | `string` | Yes | - | Issue title |
-| `body` | `string` | No | `` | Issue description |
+| `title` | `string` | No | - | Issue title |
+| `body` | `string` | No | - | Issue description |
+| `body_file` | `string` | No | - | Read body text from file |
 | `milestone` | `string` | No | - | Target milestone |
 | `label` | `array[string]` | No | - | Taxonomy label (repeatable) |
 | `repo` | `string` | No | - | Target repository |
@@ -883,7 +884,7 @@ Edit an existing issue title, body, state, milestone, or taxonomy labels.
 
 ### `gh_issue_list`
 
-List repository issues with milestone, taxonomy labels, and status.
+List repository issues with search, JSON, jq, and limit options.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -895,12 +896,16 @@ List repository issues with milestone, taxonomy labels, and status.
 | `state` | `string` | No | `open` | Issue state: open, closed, all |
 | `milestone` | `string` | No | - | Filter by milestone |
 | `label` | `string` | No | - | Filter by label |
-| `limit` | `integer` | No | `30` | Max issues to return |
+| `search` | `string` | No | - | Search issues with query |
+| `json_fields` | `string` | No | - | Output JSON with the specified fields |
+| `jq_expr` | `string` | No | - | Filter JSON output using a jq expression |
+| `template` | `string` | No | - | Format JSON output using a Go template |
+| `limit` | `integer` | No | `30` | Maximum number of issues to fetch |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `gh_issue_status`
 
-Display aggregated issue counts by priority, type, and milestone.
+Show status of relevant issues via gh issue status.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -908,12 +913,15 @@ Display aggregated issue counts by priority, type, and milestone.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
+| `json_fields` | `string` | No | - | Output JSON with the specified fields |
+| `jq_expr` | `string` | No | - | Filter JSON output using a jq expression |
+| `template` | `string` | No | - | Format JSON output using a Go template |
 | `repo` | `string` | No | - | Target repository |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `gh_issue_triage`
 
-Audit open issues for mandatory taxonomy labels, and report those with no priority/* label as awaiting intake.
+Audit open issues for mandatory taxonomy labels, count open issues by label, and report those with no priority/* label as awaiting intake.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -926,7 +934,7 @@ Audit open issues for mandatory taxonomy labels, and report those with no priori
 
 ### `gh_issue_view`
 
-Print one issue with its state, milestone, labels, assignees, dates and full body.
+View one issue with comments, JSON, jq, or Go template options.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -935,7 +943,12 @@ Print one issue with its state, milestone, labels, assignees, dates and full bod
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `number` | `integer` | Yes | - | Issue number. |
+| `comments` | `boolean` | No | `False` | View issue comments |
+| `json_fields` | `string` | No | - | Output JSON with the specified fields |
+| `jq_expr` | `string` | No | - | Filter JSON output using a jq expression |
+| `template` | `string` | No | - | Format JSON output using a Go template |
 | `repo` | `string` | No | - | Target repository |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `gh_label_list`
 
