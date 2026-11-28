@@ -344,7 +344,8 @@ def _setting(option: str) -> str | None:
 def _store_hint(source: PlainSource) -> str:
     """The command that gives a source its value, when a command does."""
     if isinstance(source, KeyringSource) and source.option:
-        return f"; store it with `devops config set {source.option}`"
+        flag = " --from-file <key-file>" if source.multi_line else ""
+        return f"; store it with `devops config set {source.option}{flag}`"
     if isinstance(source, SettingSource):
         return f"; set it with `devops config set {source.option}`"
     return ""

@@ -40,7 +40,7 @@ def test_the_secret_row_holds_the_two_ids_and_the_key_under_their_variables() ->
         [env_var_for_option(setting) for setting in SETTINGS],
         SettingSource(app_id),
         SettingSource(installation_id),
-        KeyringSource.for_credential(private_key),
+        KeyringSource.for_credential(private_key, multi_line=True),
         [],
         True,
     )
