@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from devops_cli.config.constants import (
+    CONST_GITHUB_CLONE_URL,
     CONST_OPENSPEC_CHANGES_DIR,
     CONST_OPENSPEC_SPECS_DIR,
     CONST_ROADMAP_LABELS_PATH,
@@ -40,11 +41,13 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
 from devops_cli.config.settings import load_settings
 from devops_cli.core import clock
+from devops_cli.core.repo import get_repo_origin_name
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions.git import GitOperationError
 from devops_cli.github.check_verdict import (
     CheckBucket,
     CheckVerdictSummary,
+    PRCheckItem,
     read_check_runs,
 )
 from devops_cli.github.client import IssueView, PullRequest
@@ -327,6 +330,19 @@ def title_body_problems(
     return problems
 
 
+def _is_semantic_title_check(name: str) -> bool:
+    """Whether `name` is `Semantic PR title` or a reusable-workflow job for it."""
+    return name == SEMANTIC_TITLE_CHECK or name.endswith(f" / {SEMANTIC_TITLE_CHECK}")
+
+
+def _find_title_check(checks: CheckVerdictSummary) -> PRCheckItem | None:
+    """Return the exact `Semantic PR title` check item or its reusable-workflow equivalent."""
+    exact = next((item for item in checks.items if item.name == SEMANTIC_TITLE_CHECK), None)
+    if exact is not None:
+        return exact
+    return next((item for item in checks.items if _is_semantic_title_check(item.name)), None)
+
+
 def _check_problems(checks: CheckVerdictSummary) -> list[PlanProblem]:
     texts = MESSAGES.roadmap
     if checks.unread_reason:
@@ -339,7 +355,7 @@ def _check_problems(checks: CheckVerdictSummary) -> list[PlanProblem]:
                 ),
             )
         ]
-    found = next((item for item in checks.items if item.name == SEMANTIC_TITLE_CHECK), None)
+    found = _find_title_check(checks)
     if found is None:
         return [
             PlanProblem(
@@ -363,10 +379,8 @@ def _check_problems(checks: CheckVerdictSummary) -> list[PlanProblem]:
 
 def _title_check_pending(checks: CheckVerdictSummary) -> bool:
     """Whether the title check is still in progress."""
-    return any(
-        item.name == SEMANTIC_TITLE_CHECK and item.bucket is CheckBucket.PENDING
-        for item in checks.items
-    )
+    found = _find_title_check(checks)
+    return found is not None and found.bucket is CheckBucket.PENDING
 
 
 def _wait_for_title_check(
@@ -398,18 +412,27 @@ def _has_commit(source: Path, rev: str) -> bool:
     return True
 
 
-def _base_revision(source: Path, facts: PullFacts) -> str:
+def _fetch_remote(source: Path, repo: str) -> str:
+    """Git remote name or clone URL to fetch commits from for `repo` (#7522)."""
+    origin = get_repo_origin_name(source)
+    if origin is not None and origin.casefold() == repo.casefold():
+        return "origin"
+    return CONST_GITHUB_CLONE_URL.format(repo=repo)
+
+
+def _base_revision(source: Path, facts: PullFacts, *, remote: str = "origin") -> str:
     if _has_commit(source, facts.base_sha):
         return facts.base_sha
-    reference = f"origin/{facts.base_ref}" if facts.base_ref else ""
+    reference = f"origin/{facts.base_ref}" if remote == "origin" and facts.base_ref else ""
     if reference and _has_commit(source, reference):
         return reference
+    target = (facts.base_ref or facts.base_sha) if remote == "origin" else facts.base_sha
     git(
         source,
         "fetch",
         "--quiet",
-        "origin",
-        facts.base_ref or facts.base_sha,
+        remote,
+        target,
         operation=GIT_OPERATION,
     )
     if reference and _has_commit(source, reference):
@@ -647,8 +670,9 @@ def plan_check(
 
     # The check reads the commit that the pull request names, not `FETCH_HEAD`, which every
     # worktree of the checkout shares with any other fetch (#5255).
+    remote = _fetch_remote(source, repo)
     head = facts.head_sha
-    git(source, "fetch", "--quiet", "origin", head, operation=GIT_OPERATION)
+    git(source, "fetch", "--quiet", remote, head, operation=GIT_OPERATION)
     files = tree_files(source, head, operation=GIT_OPERATION)
     root, root_problems = change_root(files, issue)
     if root is None:
@@ -662,7 +686,7 @@ def plan_check(
             notes,
         )
 
-    base_rev = _base_revision(source, facts)
+    base_rev = _base_revision(source, facts, remote=remote)
     plan_rev = _plan_parent(source, head, root)
     changed = [path for path in files if path == root or path.startswith(f"{root}/")]
     planned = reads.get_issue(repo, issue)
