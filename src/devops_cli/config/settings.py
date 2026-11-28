@@ -782,8 +782,16 @@ class AIRAGConfig(BaseModel):
         le=1.0,
         allow_inf_nan=False,
     )
-    chunk_size: int = Field(default=DEFAULT_RAG_CHUNK_SIZE, gt=0)
-    chunk_overlap: int = Field(default=DEFAULT_RAG_CHUNK_OVERLAP, ge=0)
+    chunk_size: int = Field(
+        description="Maximum size in tokens (count_chunk_tokens) of a RAG line-window chunk",
+        default=DEFAULT_RAG_CHUNK_SIZE,
+        gt=0,
+    )
+    chunk_overlap: int = Field(
+        description="Overlap size in tokens (count_chunk_tokens) between consecutive RAG line-window chunks",
+        default=DEFAULT_RAG_CHUNK_OVERLAP,
+        ge=0,
+    )
 
 
 class AICacheConfig(BaseModel):
