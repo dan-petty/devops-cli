@@ -145,3 +145,94 @@ devops gh milestones list [--no-such-flag]
             ),
         ],
     )
+
+
+def test_spaced_angle_bracket_placeholders_are_single_placeholder_tokens() -> None:
+    """Verify `<plan id>` and nested path placeholders stay single tokens while quoted `<` stays literal."""
+    markdown = """\
+```bash
+devops infra apply dan-petty/homelab ansible/playbooks/<play>.yaml --plan <plan id>
+uv run devops infra apply dan-petty/homelab ansible/playbooks/14_gvisor.yaml --plan <plan id> --limit gemini.lan
+devops infra apply dan-petty/homelab ansible/playbooks/<play name>.yaml [--plan <plan id>]
+devops ai rag query "a < b"
+```
+"""
+    references = collect_markdown_argv_references(markdown, "README.md")
+    quoted_pair = collect_markdown_argv_references(
+        '`devops ai rag query "a < b" "c > d"`', "README.md"
+    )
+
+    assert (
+        references[0].tokens,
+        references[1].tokens,
+        references[2].tokens,
+        references[3].tokens,
+        quoted_pair[0].tokens,
+        describe_unresolved_references(references),
+    ) == (
+        (
+            "infra",
+            "apply",
+            "dan-petty/homelab",
+            ArgvPlaceholder(expression="ansible/playbooks/<play>.yaml"),
+            "--plan",
+            ArgvPlaceholder(expression="<plan id>"),
+        ),
+        (
+            "infra",
+            "apply",
+            "dan-petty/homelab",
+            "ansible/playbooks/14_gvisor.yaml",
+            "--plan",
+            ArgvPlaceholder(expression="<plan id>"),
+            "--limit",
+            "gemini.lan",
+        ),
+        (
+            "infra",
+            "apply",
+            "dan-petty/homelab",
+            ArgvPlaceholder(expression="ansible/playbooks/<play name>.yaml"),
+            "--plan",
+            ArgvPlaceholder(expression="<plan id>]"),
+        ),
+        ("ai", "rag", "query", "a < b"),
+        ("ai", "rag", "query", "a < b", "c > d"),
+        [],
+    )
+
+
+def test_docs_check_ignores_angle_bracket_placeholder_and_reads_nested_readme(
+    tmp_path: Path,
+) -> None:
+    """Verify `DocGenerator.check_docs` accepts `<plan id>`, reads `k8s/README.md`, and rejects real extra args."""
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'sample'\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text(
+        "Use `devops infra apply dan-petty/homelab ansible/playbooks/14_gvisor.yaml --plan <plan id>`.\n",
+        encoding="utf-8",
+    )
+
+    ok_root, errors_root = DocGenerator(tmp_path).check_docs(tmp_path, docs={}, check_argv=True)
+    assert (ok_root, errors_root) == (True, [])
+
+    (tmp_path / "k8s").mkdir()
+    (tmp_path / "k8s" / "README.md").write_text(
+        "Use `devops pr merge 123`.\n",
+        encoding="utf-8",
+    )
+    ok_nested, errors_nested = DocGenerator(tmp_path).check_docs(tmp_path, docs={}, check_argv=True)
+    assert (
+        ok_nested,
+        any("k8s/README.md" in err for err in errors_nested),
+    ) == (False, True)
+
+    (tmp_path / "k8s" / "README.md").unlink()
+    (tmp_path / "README.md").write_text(
+        "Use `devops infra apply dan-petty/homelab ansible/playbooks/14_gvisor.yaml extra-arg`.\n",
+        encoding="utf-8",
+    )
+    ok_extra, errors_extra = DocGenerator(tmp_path).check_docs(tmp_path, docs={}, check_argv=True)
+    assert (
+        ok_extra,
+        any("extra-arg" in err for err in errors_extra),
+    ) == (False, True)
