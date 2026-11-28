@@ -1378,6 +1378,21 @@ def test_an_undo_waits_within_bound_for_a_late_volume(
     assert clock.waits != []
 
 
+def test_an_undo_stops_waiting_when_no_late_volume_appears(
+    cluster: Cluster, clock: ClockFake, tmp_path: Path
+) -> None:
+    """When `<claim>-move` had a UID and no `spec.volumeName`, undo stops polling once the wait
+    bound elapses and finishes the remaining undo steps (#7452)."""
+    cluster.failing = frozenset({"scale deployment/grafana --replicas=0"})
+
+    with pytest.raises(VolumeMoveError) as failed:
+        _move(tmp_path)
+
+    assert failed.value.error_code == "K8S_VOLUME_MOVE_FAILED"
+    assert not any(change.startswith("patch pv ") for change in cluster.changes)
+    assert clock.waits != []
+
+
 def test_an_undo_step_that_fails_is_reported_and_the_others_still_run(
     cluster: Cluster, tmp_path: Path
 ) -> None:

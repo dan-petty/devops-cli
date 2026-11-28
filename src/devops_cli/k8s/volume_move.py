@@ -1131,29 +1131,20 @@ class _MoveRun:
         if not raw:
             return "", ""
         claim = json.loads(raw)
-        if not isinstance(claim, dict):
-            return "", ""
         uid = str((claim.get("metadata") or {}).get("uid") or "").strip()
         volume = str((claim.get("spec") or {}).get("volumeName") or "").strip()
         return uid, volume
 
     def _claim_ref_volumes(self, uid: str) -> list[str]:
         raw = self._kubectl(["get", "pv", "-o", "json"]).strip()
-        if not raw:
-            return []
-        payload = json.loads(raw)
-        items = payload.get("items") if isinstance(payload, dict) else None
-        if not isinstance(items, list):
-            return []
-        found: list[str] = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            name = str((item.get("metadata") or {}).get("name") or "").strip()
-            claim_ref = (item.get("spec") or {}).get("claimRef") or {}
-            if name and str(claim_ref.get("uid") or "").strip() == uid:
-                found.append(name)
-        return found
+        items = (json.loads(raw).get("items") or []) if raw else []
+        return [
+            name
+            for item in items
+            if (name := str((item.get("metadata") or {}).get("name") or "").strip())
+            and str(((item.get("spec") or {}).get("claimRef") or {}).get("uid") or "").strip()
+            == uid
+        ]
 
     def _discard_late_volumes(self, uid: str) -> None:
         deadline = clock.monotonic() + DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_WAIT_SECONDS
