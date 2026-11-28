@@ -780,7 +780,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (operation, type) (rate(devops_cli_ai_tokens_total[5m]))",
+          "expr": "sum by (operation, type) (rate(devops_cli_ai_tokens_total[$__rate_interval]))",
           "legendFormat": "{{operation}} {{type}} tokens/sec",
           "refId": "A"
         },
@@ -789,8 +789,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(devops_cli_ai_tokens_total[30m]))",
-          "legendFormat": "Total Rolling Avg (30m)",
+          "expr": "sum(rate(devops_cli_ai_tokens_total[$__rate_interval]))",
+          "legendFormat": "Total Rolling Avg",
           "refId": "B"
         }
       ]
@@ -835,7 +835,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (operation, model, provider) (rate(devops_cli_ai_requests_total[5m]))",
+          "expr": "sum by (operation, model, provider) (rate(devops_cli_ai_requests_total[$__rate_interval]))",
           "legendFormat": "{{model}} ({{provider}}, {{operation}})",
           "refId": "A"
         },
@@ -844,8 +844,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(devops_cli_ai_requests_total[30m]))",
-          "legendFormat": "Total Rolling Avg (30m)",
+          "expr": "sum(rate(devops_cli_ai_requests_total[$__rate_interval]))",
+          "legendFormat": "Total Rolling Avg",
           "refId": "B"
         }
       ]
@@ -892,7 +892,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(increase(devops_cli_ai_requests_total{cached=\"true\"}[1h])) or sum(increase(devops_cli_ai_requests_total{operation!=\"embeddings\"}[1h])) * 0) / sum(increase(devops_cli_ai_requests_total{operation!=\"embeddings\"}[1h]))",
+          "expr": "(sum(increase(devops_cli_ai_requests_total{cached=\"true\"}[$__interval])) or sum(increase(devops_cli_ai_requests_total{operation!=\"embeddings\"}[$__interval])) * 0) / sum(increase(devops_cli_ai_requests_total{operation!=\"embeddings\"}[$__interval]))",
           "legendFormat": "Cache answered",
           "refId": "A"
         }
@@ -920,8 +920,8 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byRegexp",
-              "options": "^calls "
+              "id": "byFrameRefID",
+              "options": "B"
             },
             "properties": [
               {
@@ -961,7 +961,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (priority) (increase(devops_cli_ai_ollama_slot_wait_seconds[1h])))",
+          "expr": "histogram_quantile(0.95, sum by (priority) (increase(devops_cli_ai_ollama_slot_wait_seconds[$__interval])))",
           "legendFormat": "p95 {{priority}}",
           "refId": "A"
         },
@@ -970,7 +970,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_count(sum by (priority) (increase(devops_cli_ai_ollama_slot_wait_seconds[1h])))",
+          "expr": "histogram_count(sum by (priority) (increase(devops_cli_ai_ollama_slot_wait_seconds[$__interval])))",
           "legendFormat": "calls {{priority}}",
           "refId": "B"
         }
@@ -1030,7 +1030,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"[0-9]+\"}[1h]))",
+          "expr": "sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"[0-9]+\"}[$__interval]))",
           "legendFormat": "{{status_code}}",
           "refId": "A"
         }
@@ -1095,7 +1095,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"2..\"}[1h])), \"end_user\", \"unnamed\", \"end_user\", \"None\")",
+          "expr": "label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~\"/v1/(chat/completions|embeddings)\", status_code=~\"2..\"}[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\")",
           "legendFormat": "requests {{end_user}}",
           "refId": "A"
         },
@@ -1104,7 +1104,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[1h])), \"end_user\", \"unnamed\", \"end_user\", \"None\")",
+          "expr": "label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), \"end_user\", \"unnamed\", \"end_user\", \"None\")",
           "legendFormat": "tokens {{end_user}}",
           "refId": "B"
         }

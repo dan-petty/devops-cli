@@ -74,6 +74,9 @@ class Target(BaseModel):
         "then gives it the next free id when it loads the panel (linter.grafana_ref_ids)",
     )
     datasource: Datasource = Field(default_factory=Datasource)
+    instant: bool = False
+    label_selector: str | None = Field(default=None, alias="labelSelector")
+    profile_type_id: str | None = Field(default=None, alias="profileTypeId")
 
 
 class Legend(BaseModel):
@@ -115,6 +118,7 @@ class Panel(BaseModel):
     options: dict[str, Any] = Field(default_factory=dict)
     collapsed: bool | None = Field(default=None)
     description: str | None = Field(default=None)
+    panels: list[Panel] = Field(default_factory=list)
 
     @property
     def is_row(self) -> bool:

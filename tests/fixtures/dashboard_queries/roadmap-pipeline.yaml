@@ -11,8 +11,8 @@ tests:
     promql_expr_test:
       - panel: "Plans per Day"
         ref_id: A
-        variables: { job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[1d]))'
+        variables: { __interval: 1d, job: roadmap-service, repo: dan-petty/devops-cli }
+        expr: 'sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))'
         eval_time: 48h
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli"}'

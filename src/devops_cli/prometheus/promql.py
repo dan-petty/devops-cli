@@ -393,11 +393,95 @@ def falls_back_to_constant(expression: str) -> bool:
     )
 
 
+def positive_matched_labels(expression: str) -> frozenset[str]:
+    """Return labels constrained with `=` or `=~` anywhere in `expression`."""
+    tokens = _tokens(expression)
+    matched: set[str] = set()
+    index = 0
+    while index < len(tokens):
+        if tokens[index].text != "{":
+            index += 1
+            continue
+        close_index = _index_after(tokens, index + 1, "}")
+        inside = [token for token in tokens[index + 1 : close_index] if token.text != "}"]
+        for is_separator, matcher in itertools.groupby(inside, lambda token: token.text == ","):
+            if is_separator:
+                continue
+            group = list(matcher)
+            if (
+                len(group) >= 2
+                and group[0].kind in {"name", "string"}
+                and _unquoted(group[0]) != "__name__"
+                and group[1].kind == "matcher"
+                and group[1].text in {"=", "=~"}
+            ):
+                matched.add(_unquoted(group[0]))
+        index = close_index
+    return frozenset(matched)
+
+
+def function_matrix_windows(expression: str, functions: frozenset[str]) -> list[tuple[str, str]]:
+    """Return `(function_name, window)` pairs for matrix selectors passed directly to `functions`.
+
+    Uses lexer tokens so regex matchers containing brackets inside strings are ignored.
+    """
+    tokens = _tokens(expression)
+    found: list[tuple[str, str]] = []
+    depth = 0
+    call_stack: list[tuple[str, int]] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token.text == "(":
+            depth += 1
+            if index > 0 and tokens[index - 1].kind == "name":
+                call_stack.append((tokens[index - 1].text.lower(), depth))
+        elif token.text == ")":
+            while call_stack and call_stack[-1][1] == depth:
+                call_stack.pop()
+            depth = max(0, depth - 1)
+        elif (
+            token.text == "["
+            and call_stack
+            and call_stack[-1][1] == depth
+            and call_stack[-1][0] in functions
+        ):
+            close_index = _index_after(tokens, index + 1, "]")
+            inner = "".join(
+                t.text for t in tokens[index + 1 : close_index] if t.text != "]"
+            ).strip()
+            if inner:
+                found.append((call_stack[-1][0], inner))
+            index = close_index
+            continue
+        index += 1
+    return found
+
+
+def has_variable(expression: str, name: str) -> bool:
+    """Whether a Grafana template variable named `name` appears outside strings/comments."""
+    bare = name.removeprefix("$").strip("{}")
+    return any(
+        token.kind == "variable"
+        and (token.text == f"${bare}" or token.text.startswith(f"${{{bare}"))
+        for token in _tokens(expression)
+    )
+
+
+def has_identifier(expression: str, identifier: str) -> bool:
+    """Whether `identifier` appears as a bare name token outside strings/comments."""
+    return any(token.kind == "name" and token.text == identifier for token in _tokens(expression))
+
+
 __all__ = [
     "PromQLValidation",
     "SeriesSelector",
     "falls_back_to_constant",
+    "function_matrix_windows",
     "grouping_labels",
+    "has_identifier",
+    "has_variable",
+    "positive_matched_labels",
     "selectors",
     "validate_promql",
 ]

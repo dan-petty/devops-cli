@@ -1403,7 +1403,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~\"$job\"}[$__range]))",
+          "expr": "max by (repository, manager) (last_over_time(devops_cli_dependencies_outdated{job=~\"$job\"}[$__rate_interval]))",
           "legendFormat": "{{repository}} ({{manager}})",
           "refId": "A"
         }
@@ -1416,7 +1416,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "GitHub API rate-limit ceiling and spend in the active window, by resource, from the response headers and /rate_limit refresh answers. Reads gauges via last_over_time over $__range. Metrics: devops_cli_github_rate_limit_used and devops_cli_github_rate_limit_limit.",
+      "description": "GitHub API rate-limit ceiling and spend in the active window, by resource, from the response headers and /rate_limit refresh answers. Reads gauges via last_over_time over $__rate_interval. Metrics: devops_cli_github_rate_limit_used and devops_cli_github_rate_limit_limit.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1476,7 +1476,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~\"$job\"}[$__range]))",
+          "expr": "max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~\"$job\"}[$__rate_interval]))",
           "refId": "A",
           "legendFormat": "{{resource}} used"
         },
@@ -1485,7 +1485,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~\"$job\"}[$__range]))",
+          "expr": "max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~\"$job\"}[$__rate_interval]))",
           "refId": "B",
           "legendFormat": "{{resource}} limit"
         }

@@ -38,7 +38,11 @@ from typing import Any
 import pytest
 import yaml
 
-from devops_cli.grafana.service_dashboard import ServiceSpec, service_dashboard
+from devops_cli.grafana.service_dashboard import (
+    ServiceSpec,
+    burn_rate_rules_yaml,
+    service_dashboard,
+)
 from devops_cli.prometheus.client import parse_duration
 from tests.support.paths import FIXTURES, REPO_ROOT
 from tests.support.promtool import promtool
@@ -340,9 +344,15 @@ def test_the_cases_hold_each_series_shape() -> None:
 @pytest.mark.parametrize("cases", CASE_FILES, ids=CASE_IDS)
 def test_promtool_gives_the_expected_samples_of_each_case(cases: Path, tmp_path: Path) -> None:
     """`promtool test rules` gives the `exp_samples` of each case of a dashboard, in one run."""
+    case_file = _case_file(cases)
+    if "spec" in case_file:
+        spec = ServiceSpec.model_validate(case_file["spec"])
+        rules_name = f"{spec.uid}-rules.yaml"
+        (tmp_path / rules_name).write_text(burn_rate_rules_yaml(spec), encoding="utf-8")
+        case_file["rule_files"] = [rules_name]
     unit_tests = tmp_path / cases.name
     unit_tests.write_text(
-        yaml.safe_dump(promtool_file(cases.stem, _case_file(cases)), sort_keys=False),
+        yaml.safe_dump(promtool_file(cases.stem, case_file), sort_keys=False),
         encoding="utf-8",
     )
     result = promtool("test", "rules", unit_tests)

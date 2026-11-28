@@ -23,6 +23,7 @@ from devops_cli.design import THEME_MODES, tokens
 from devops_cli.grafana.service_dashboard import (
     GRAFANA_COLOR_NAMES,
     ServiceSpec,
+    burn_rate_rules_yaml,
     dashboard_text,
     main,
     service_dashboard,
@@ -459,12 +460,12 @@ def test_the_slo_target_and_window_of_the_spec_set_the_budget_and_the_page_lines
         dashboard["panels"][0]["title"],
         _by_title(dashboard, "SLO: target over 28 days")["targets"][0]["expr"],
         [expr for expr, _color, _fill in _reference_lines(burn)],
-        burn["targets"][0]["expr"].endswith("[1h])) / 0.01"),
+        [target["expr"] for target in burn["targets"][:2]],
     ) == (
         "Service level objective: 99\u00a0% over 28 days",
         "vector(0.99)",
         ["vector(13.44)", "vector(5.6)", "vector(1)"],
-        True,
+        ["slo:shop_cart_burn_rate:1h", "slo:shop_cart_burn_rate:6h"],
     )
 
 
@@ -539,7 +540,9 @@ def test_the_build_writes_the_dashboard_of_each_spec_next_to_the_spec_file(tmp_p
     assert (
         sorted(path.name for path in folder.iterdir()),
         (folder / "shop-cart.json").read_text(encoding="utf-8"),
+        (folder / "shop-cart-rules.yaml").read_text(encoding="utf-8"),
     ) == (
-        ["services.toml", "shop-cart.json"],
+        ["services.toml", "shop-cart-rules.yaml", "shop-cart.json"],
         dashboard_text(_spec(slo_target="0.995", profiles=())),
+        burn_rate_rules_yaml(_spec(slo_target="0.995", profiles=())),
     )

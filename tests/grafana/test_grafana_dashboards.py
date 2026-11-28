@@ -21,7 +21,16 @@ from devops_cli.grafana import (
     validate_declared_metrics,
     validate_roadmap_pipeline_dashboard,
 )
-from devops_cli.grafana.schema import Dashboard, Datasource, GridPos, Panel, Target
+from devops_cli.grafana.schema import (
+    Dashboard,
+    Datasource,
+    FieldConfig,
+    FieldDefaults,
+    GridPos,
+    Panel,
+    Target,
+)
+from devops_cli.grafana.service_dashboard import ServiceSpec
 from tests.support.paths import REPO_ROOT
 
 runner = CliRunner()
@@ -511,7 +520,7 @@ def _valid_pipeline_panels() -> list[Panel]:
         _panel(
             "Plans per Day",
             GridPos(h=8, w=12, x=0, y=0),
-            expr='sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[1d]))',
+            expr='sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))',
             panel_id=1,
         ),
         _panel(
@@ -571,7 +580,7 @@ def test_pipeline_dashboard_missing_job_or_repo_variable_fails() -> None:
     panels[0] = _panel(
         "Plans per Day",
         GridPos(h=8, w=12, x=0, y=0),
-        expr='sum by (repo) (increase(devops_cli_roadmap_stage_total{result="staged"}[1d]))',
+        expr='sum by (repo) (increase(devops_cli_roadmap_stage_total{result="staged"}[$__interval]))',
         panel_id=1,
     )
     errors = validate_roadmap_pipeline_dashboard(
@@ -596,3 +605,250 @@ def test_pipeline_dashboard_bare_gauge_selector_fails_and_names_panel_and_query(
     assert errors == [
         f"Time in a Phase: snapshot gauge must use last_over_time over at least 1h in query {bare_expr!r}"
     ]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 7. Dashboard query and panel rules (#4743)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def test_graph_panel_with_range_variable_and_non_instant_fails() -> None:
+    """Graph panels without instant=true must not use $__range."""
+    panel = Panel(
+        id=1,
+        title="Requests",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        targets=[Target(ref_id="A", expr="sum(increase(http_requests_total[$__range]))")],
+    )
+    report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[panel]))
+    assert any(
+        "$__range" in issue.message and "Requests" in issue.message for issue in report.errors
+    )
+
+
+def test_stat_panel_with_range_variable_passes() -> None:
+    """Stat panels may use $__range without an instant=true error."""
+    panel = Panel(
+        id=1,
+        title="Total",
+        type="stat",
+        grid_pos=GridPos(h=4, w=6, x=0, y=0),
+        datasource=Datasource(),
+        targets=[Target(ref_id="A", expr="sum(increase(http_requests_total[$__range]))")],
+    )
+    report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[panel]))
+    assert report.errors == []
+
+
+def test_graph_panel_with_fixed_window_rate_fails_and_passes_with_rate_interval() -> None:
+    """Rate/increase on graph panels require $__rate_interval or $__interval, ignoring regexes."""
+    bad = Panel(
+        id=1,
+        title="Fixed Rate",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        targets=[
+            Target(ref_id="A", expr='sum(rate(http_requests_total{status_code=~"[0-9]+"}[5m]))')
+        ],
+    )
+    bad_report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[bad]))
+    assert any(
+        "Fixed Rate" in issue.message and "[5m]" in issue.message for issue in bad_report.errors
+    )
+
+    good = Panel(
+        id=1,
+        title="Adaptive Rate",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        targets=[
+            Target(
+                ref_id="A",
+                expr='sum(rate(http_requests_total{status_code=~"[0-9]+"}[$__rate_interval]))',
+            )
+        ],
+    )
+    good_report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[good]))
+    assert good_report.errors == []
+
+
+def test_graph_panel_with_or_vector_zero_fails() -> None:
+    """Graph panels must not fall back to or vector(0)."""
+    panel = Panel(
+        id=1,
+        title="Sparse",
+        type="barchart",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        targets=[Target(ref_id="A", expr="sum(increase(events_total[$__interval])) or vector(0)")],
+    )
+    report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[panel]))
+    assert any(
+        "vector(0)" in issue.message and "Sparse" in issue.message for issue in report.errors
+    )
+
+
+def test_graph_panel_with_unbounded_label_without_filter_fails_and_passes_with_filter() -> None:
+    """Grouping or formatting an unbounded label without a positive matcher fails."""
+    bad = Panel(
+        id=1,
+        title="By Pod",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        targets=[
+            Target(
+                ref_id="A",
+                expr="sum by (pod) (rate(http_requests_total[$__rate_interval]))",
+                legend_format="{{pod}}",
+            )
+        ],
+    )
+    bad_report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[bad]))
+    assert any("pod" in issue.message and "By Pod" in issue.message for issue in bad_report.errors)
+
+    good = Panel(
+        id=1,
+        title="By Pod",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        targets=[
+            Target(
+                ref_id="A",
+                expr='sum by (pod) (rate(http_requests_total{pod=~"$pod"}[$__rate_interval]))',
+                legend_format="{{pod}}",
+            )
+        ],
+    )
+    good_report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[good]))
+    assert good_report.errors == []
+
+
+def test_histogram_count_with_duration_unit_without_ref_override_fails_and_passes_with_override() -> (
+    None
+):
+    """_count series on a duration-unit panel must carry a byFrameRefID unit override."""
+    bad = Panel(
+        id=1,
+        title="Latency",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        field_config=FieldConfig(defaults=FieldDefaults(unit="s")),
+        targets=[
+            Target(ref_id="B", expr="sum(rate(http_duration_seconds_count[$__rate_interval]))")
+        ],
+    )
+    bad_report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[bad]))
+    assert any("Latency" in issue.message and "B" in issue.message for issue in bad_report.errors)
+
+    good = Panel(
+        id=1,
+        title="Latency",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        field_config=FieldConfig(
+            defaults=FieldDefaults(unit="s"),
+            overrides=[
+                {
+                    "matcher": {"id": "byFrameRefID", "options": "B"},
+                    "properties": [{"id": "unit", "value": "short"}],
+                }
+            ],
+        ),
+        targets=[
+            Target(ref_id="B", expr="sum(rate(http_duration_seconds_count[$__rate_interval]))")
+        ],
+    )
+    good_report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[good]))
+    assert good_report.errors == []
+
+
+def test_collapsed_row_nested_panels_are_linted_and_do_not_collide_across_rows() -> None:
+    """Collapsed rows are inspected recursively without false overlaps across sibling rows."""
+    row_a = Panel(
+        id=1,
+        title="Row A",
+        type="row",
+        collapsed=True,
+        grid_pos=GridPos(h=1, w=24, x=0, y=10),
+        panels=[
+            Panel(
+                id=2,
+                title="Bad Nested",
+                type="timeseries",
+                grid_pos=GridPos(h=8, w=12, x=0, y=11),
+                datasource=Datasource(),
+                targets=[Target(ref_id="A", expr="sum(rate(metric_total[$__range]))")],
+            )
+        ],
+    )
+    row_b = Panel(
+        id=3,
+        title="Row B",
+        type="row",
+        collapsed=True,
+        grid_pos=GridPos(h=1, w=24, x=0, y=11),
+        panels=[
+            Panel(
+                id=4,
+                title="Good Nested",
+                type="timeseries",
+                grid_pos=GridPos(h=8, w=12, x=0, y=12),
+                datasource=Datasource(),
+                targets=[Target(ref_id="A", expr="sum(rate(metric_total[$__rate_interval]))")],
+            )
+        ],
+    )
+    report = lint_dashboard(Dashboard(uid="demo", title="Demo", panels=[row_a, row_b]))
+    assert any("Bad Nested" in issue.message for issue in report.errors)
+    assert not any("overlap" in issue.message for issue in report.errors)
+
+
+def test_service_dashboard_burn_rate_queries_and_rules_generation() -> None:
+    """Service dashboards read recorded burn-rate series and emit Prometheus rules without errors."""
+    from devops_cli.grafana.service_dashboard import burn_rate_rules, service_dashboard
+
+    spec = ServiceSpec(
+        uid="svc-demo",
+        title="Demo: SLO and golden signals",
+        description="Demo service dashboard.",
+        namespace="demo",
+        workload="demo-job",
+        requests='http_requests_total{job="demo-job"}',
+    )
+    dash = load_dashboard(service_dashboard(spec))
+    report = lint_dashboard(dash)
+    assert report.errors == [], [issue.message for issue in report.errors]
+    burn_panel = next(p for p in dash.panels if p.title == "Burn rate: 1 h and 6 h windows")
+    data_exprs = [
+        t.expr for t in burn_panel.targets if not re.fullmatch(r"vector\(\s*[0-9.]+\s*\)", t.expr)
+    ]
+    assert all("$" + "__range" not in expr and "[1h]" not in expr for expr in data_exprs)
+    assert data_exprs == [
+        "slo:svc_demo_burn_rate:1h",
+        "slo:svc_demo_burn_rate:6h",
+    ]
+    rules_doc = burn_rate_rules(spec)
+    records = [rule["record"] for rule in rules_doc["groups"][0]["rules"]]
+    assert data_exprs == ["slo:svc_demo_burn_rate:1h", "slo:svc_demo_burn_rate:6h"]
+    assert records == [
+        "slo:svc_demo_burn_rate:1h",
+        "slo:svc_demo_burn_rate:6h",
+        "slo:svc_demo_budget_left:30d",
+    ]
+
+
+def test_k8s_readme_documents_dashboard_lint_rules_and_unbounded_labels() -> None:
+    """k8s/README.md documents every lint rule and every CONST_GRAFANA_UNBOUNDED_LABELS entry."""
+    readme = (REPO_ROOT / "k8s" / "README.md").read_text(encoding="utf-8")
+    for label in constants.CONST_GRAFANA_UNBOUNDED_LABELS:
+        assert label in readme, f"Unbounded label {label!r} missing from k8s/README.md"
+    for term in ("$__range", "$__rate_interval", "vector(0)", "histogram", "byFrameRefID"):
+        assert term in readme, f"Rule term {term!r} missing from k8s/README.md"

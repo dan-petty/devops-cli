@@ -233,7 +233,8 @@ tests:
         variables:
           job: roadmap-service
           repo: dan-petty/devops-cli
-        expr: 'histogram_avg(sum by (release) (last_over_time(devops_cli_project_release_interval_days{job="$job",repo="$repo"}[1h])))'
+          release: ".*"
+        expr: 'histogram_avg(sum by (release) (last_over_time(devops_cli_project_release_interval_days{job="$job",repo="$repo",release=~"$release"}[1h])))'
         eval_time: 24h
         exp_samples:
           - labels: '{release="v0.1.0"}'
@@ -259,7 +260,8 @@ tests:
         variables:
           job: roadmap-service
           repo: dan-petty/devops-cli
-        expr: 'sum by (workflow, conclusion) (last_over_time(devops_cli_project_ci_runs{job="$job",repo="$repo"}[1h]))'
+          workflow: ".*"
+        expr: 'sum by (workflow, conclusion) (last_over_time(devops_cli_project_ci_runs{job="$job",repo="$repo",workflow=~"$workflow"}[1h]))'
         eval_time: 24h
         exp_samples:
           - labels: '{workflow="ci", conclusion="failure"}'
@@ -277,7 +279,8 @@ tests:
         variables:
           job: roadmap-service
           repo: dan-petty/devops-cli
-        expr: 'topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job="$job",repo="$repo"}[1h])))'
+          release: ".*"
+        expr: 'topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job="$job",repo="$repo",release=~"$release"}[1h])))'
         eval_time: 24h
         exp_samples:
           - labels: '{release="v0.11.0"}'
@@ -306,7 +309,8 @@ tests:
         variables:
           job: roadmap-service
           repo: dan-petty/devops-cli
-        expr: 'topk(10, sum by (release) (last_over_time(devops_cli_project_prs{job="$job",repo="$repo"}[1h])))'
+          release: ".*"
+        expr: 'topk(10, sum by (release) (last_over_time(devops_cli_project_prs{job="$job",repo="$repo",release=~"$release"}[1h])))'
         eval_time: 24h
         exp_samples:
           - labels: '{release="v0.11.0"}'
@@ -336,7 +340,8 @@ tests:
         variables:
           job: roadmap-service
           repo: dan-petty/devops-cli
-        expr: 'sum by (release, state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo"}[1h])) and on (release) topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job="$job",repo="$repo"}[1h])))'
+          release: ".*"
+        expr: 'sum by (release, state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo",release=~"$release"}[1h])) and on (release) topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job="$job",repo="$repo",release=~"$release"}[1h])))'
         eval_time: 24h
         exp_samples:
           - labels: '{release="v0.2.0", state="closed"}'
