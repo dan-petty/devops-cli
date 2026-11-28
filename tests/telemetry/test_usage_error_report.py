@@ -402,7 +402,7 @@ def test_loki_source_queries_once_filters_locally_and_dry_run_sends_zero(
             "attributes": {
                 "usage.kind": "unknown_option",
                 "usage.command_path": "gh issue list",
-                "usage.name": "--json",
+                "usage.name": "--comments",
                 "usage.suggestion": None,
                 "usage.hinted": True,
                 "usage.caller": "agent",
@@ -481,7 +481,7 @@ def test_loki_source_queries_once_filters_locally_and_dry_run_sends_zero(
     assert len(web.sent) == 1
     rows = json.loads(loki_res.output)
     assert len(rows) == 1
-    assert rows[0]["name"] == "--json"
+    assert rows[0]["name"] == "--comments"
     assert rows[0]["callers"] == ["agent"]
     assert rows[0]["proposal_class"] == ProposalClass.HINTED.value
 

@@ -14,6 +14,7 @@ from fastmcp import FastMCP
 from pydantic import Field
 
 from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
+from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
 from devops_cli.core.command_resolver import module_click_command
 from devops_cli.docs.generator import _clean_text
 from devops_cli.lang import HELP
@@ -50,6 +51,31 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
     ("gh", "issue", "comment"): {
         "allowed": frozenset({"number", "body", "repo", "dry_run"}),
         "required": frozenset({"body"}),
+    },
+    # Read-only pass-through flags; `-w/--web` omitted and `-L` capped at 100 (#4848).
+    ("gh", "issue", "view"): {
+        "allowed": frozenset(
+            {"number", "comments", "json_fields", "jq_expr", "template", "repo", "dry_run"}
+        ),
+        "required": frozenset({"number"}),
+    },
+    ("gh", "issue", "list"): {
+        "allowed": frozenset(
+            {
+                "repo",
+                "state",
+                "milestone",
+                "label",
+                "search",
+                "json_fields",
+                "jq_expr",
+                "template",
+                "limit",
+                "dry_run",
+            }
+        ),
+        "required": frozenset(),
+        "bounds": {"limit": {"ge": 1, "le": DEFAULT_GH_REST_PER_PAGE}},
     },
     # No `root`: the tools read the repository of the server's working directory.
     ("research", "advisories"): {"allowed": frozenset(), "required": frozenset()},
@@ -282,7 +308,11 @@ def _normalize_default(default_val: Any) -> Any:
 
 
 def _build_parameter_field(
-    param: Any, default_val: Any, is_required: bool = False, description: str | None = None
+    param: Any,
+    default_val: Any,
+    is_required: bool = False,
+    description: str | None = None,
+    bounds: dict[str, int | float] | None = None,
 ) -> Any:
     """Construct Pydantic Field instance for Click parameter."""
     field_kwargs: dict[str, Any] = {
@@ -296,6 +326,8 @@ def _build_parameter_field(
             field_kwargs["ge"] = min_val
         if max_val is not None:
             field_kwargs["le"] = max_val
+        if bounds:
+            field_kwargs.update(bounds)
         if param.name in _INTEGER_ID_PARAM_NAMES and "ge" not in field_kwargs:
             field_kwargs["ge"] = 1
             field_kwargs["strict"] = True
@@ -311,6 +343,7 @@ def _introspect_command_parameters(
     parameters: list[inspect.Parameter] = []
     annotations: dict[str, Any] = {}
     restrictions = _PATH_PARAM_RESTRICTIONS.get(path)
+    param_bounds = restrictions.get("bounds", {}) if restrictions else {}
     for p in click_cmd.params:
         if p.name in _IGNORED_PARAM_NAMES:
             continue
@@ -327,7 +360,11 @@ def _introspect_command_parameters(
             p.required or (restrictions and p.name in restrictions.get("required", ()))
         )
         field = _build_parameter_field(
-            p, default_val, is_required, _PARAM_DESCRIPTIONS.get((path, p.name))
+            p,
+            default_val,
+            is_required,
+            _PARAM_DESCRIPTIONS.get((path, p.name)),
+            bounds=param_bounds.get(p.name),
         )
         ann: Any
         if is_required:

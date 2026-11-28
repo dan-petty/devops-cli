@@ -1873,14 +1873,33 @@
     }
   },
   "gh_issue_create": {
-    "description": "Create a new issue linking milestone and taxonomy labels.",
+    "description": "Create a new issue with title, body or body file, milestone, and labels.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "body": {
-          "default": "",
-          "description": "Issue description",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Issue description"
+        },
+        "body_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Read body text from file"
         },
         "dry_run": {
           "default": false,
@@ -1927,13 +1946,18 @@
           "description": "Target repository"
         },
         "title": {
-          "description": "Issue title",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Issue title"
         }
       },
-      "required": [
-        "title"
-      ],
       "type": "object"
     }
   },
@@ -2055,7 +2079,7 @@
     }
   },
   "gh_issue_list": {
-    "description": "List repository issues with milestone, taxonomy labels, and status.",
+    "description": "List repository issues with search, JSON, jq, and limit options.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -2063,6 +2087,30 @@
           "default": false,
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
+        },
+        "jq_expr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter JSON output using a jq expression"
+        },
+        "json_fields": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output JSON with the specified fields"
         },
         "label": {
           "anyOf": [
@@ -2078,7 +2126,9 @@
         },
         "limit": {
           "default": 30,
-          "description": "Max issues to return",
+          "description": "Maximum number of issues to fetch",
+          "maximum": 100,
+          "minimum": 1,
           "type": "integer"
         },
         "milestone": {
@@ -2105,17 +2155,41 @@
           "default": null,
           "description": "Target repository"
         },
+        "search": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Search issues with query"
+        },
         "state": {
           "default": "open",
           "description": "Issue state: open, closed, all",
           "type": "string"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Format JSON output using a Go template"
         }
       },
       "type": "object"
     }
   },
   "gh_issue_status": {
-    "description": "Display aggregated issue counts by priority, type, and milestone.",
+    "description": "Show status of relevant issues via gh issue status.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -2123,6 +2197,30 @@
           "default": false,
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
+        },
+        "jq_expr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter JSON output using a jq expression"
+        },
+        "json_fields": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output JSON with the specified fields"
         },
         "repo": {
           "anyOf": [
@@ -2135,13 +2233,25 @@
           ],
           "default": null,
           "description": "Target repository"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Format JSON output using a Go template"
         }
       },
       "type": "object"
     }
   },
   "gh_issue_triage": {
-    "description": "Audit open issues for mandatory taxonomy labels, and report those with no priority/* label as awaiting intake.",
+    "description": "Audit open issues for mandatory taxonomy labels, count open issues by label, and report those with no priority/* label as awaiting intake.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -2167,10 +2277,44 @@
     }
   },
   "gh_issue_view": {
-    "description": "Print one issue with its state, milestone, labels, assignees, dates and full body.",
+    "description": "View one issue with comments, JSON, jq, or Go template options.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "comments": {
+          "default": false,
+          "description": "View issue comments",
+          "type": "boolean"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "jq_expr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter JSON output using a jq expression"
+        },
+        "json_fields": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output JSON with the specified fields"
+        },
         "number": {
           "description": "Issue number.",
           "minimum": 1,
@@ -2187,6 +2331,18 @@
           ],
           "default": null,
           "description": "Target repository"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Format JSON output using a Go template"
         }
       },
       "required": [

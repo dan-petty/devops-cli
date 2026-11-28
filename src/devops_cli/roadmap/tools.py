@@ -143,8 +143,8 @@ TOOLS: Final[dict[str, ToolEntry]] = {
         "Lists the issues of the repository on GitHub, with their labels and milestone.",
         _EVERY_JOB_ROLE,
     ),
-    "gh_issue_status": _read(
-        "Shows the counts of the issues of the repository on GitHub by priority, type and milestone.",
+    "gh_issue_triage": _read(
+        "Audits open issues for taxonomy compliance and counts open issues by priority, type and milestone.",
         _EVERY_JOB_ROLE,
     ),
     "gh_issue_view": _read("Shows one issue of the repository on GitHub.", _EVERY_JOB_ROLE),

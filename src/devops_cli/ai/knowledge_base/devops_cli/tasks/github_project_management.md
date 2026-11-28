@@ -78,10 +78,10 @@ devops gh issue list --state open --milestone "<milestone>" --limit 30
 # Preview a candidate: --plan reads GitHub and calls the model and writes nothing; --dry-run makes no request; --confirm files it
 devops roadmap intake --title "feat(rag): vector index optimization" --body-file candidate.md --plan
 
-# Audit open issues for taxonomy compliance; issues with no priority/* label are reported as awaiting intake
+# Audit open issues for taxonomy compliance and label counts; issues with no priority/* label are reported as awaiting intake
 devops gh issue triage
 
-# Display aggregated issue counts by priority, type, and milestone
+# Show status of relevant issues via gh issue status
 devops gh issue status
 ```
 
@@ -200,7 +200,7 @@ AI coding agents have native access to GitHub project management through the Fas
 
 ### Registered Dynamic System Resources
 - `resource://gh/pages/status`: Real-time GitHub Pages publishing status, build type and custom domain.
-- `resource://gh/issue/status`: Live issue distribution across priorities, types, and milestones.
+- `resource://gh/issue/triage`: Live issue taxonomy audit and distribution across priorities, types, and milestones.
 - `resource://gh/project/status`: GitHub Projects v2 board configuration and field definitions.
 - `resource://gh/views/status`: Remote project views synchronization and schema audit status.
 

@@ -164,3 +164,14 @@ def test_each_job_role_table_equals_the_registry_names() -> None:
     assert check_tables({"planning": ["unknown_tool"]}) == [
         "The table 'planning' names the tool 'unknown_tool', which the registry does not hold."
     ]
+
+
+def test_job_roles_hold_gh_issue_triage_and_not_status() -> None:
+    """Each job role lists `gh_issue_triage` instead of `gh_issue_status` (#4848)."""
+    for role in JOB_ROLES:
+        registry_names = tool_names(role)
+        role_names = _names(role)
+        assert "gh_issue_triage" in registry_names
+        assert "gh_issue_status" not in registry_names
+        assert "gh_issue_triage" in role_names
+        assert "gh_issue_status" not in role_names

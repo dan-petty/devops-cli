@@ -596,3 +596,204 @@ def resolve_updated_labels(
         curr_labels.difference_update(remove_labels)
 
     return sorted(curr_labels)
+
+
+def _issue_repo_flags(repo: str | None) -> list[str]:
+    return ["--repo", repo] if repo else []
+
+
+def _format_flags(
+    *,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+) -> list[str]:
+    flags: list[str] = []
+    if json_fields:
+        flags.extend(["--json", json_fields])
+    if jq_expr:
+        flags.extend(["--jq", jq_expr])
+    if template:
+        flags.extend(["--template", template])
+    return flags
+
+
+def issue_view_args(
+    number: int | str,
+    *,
+    comments: bool = False,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+    repo: str | None = None,
+) -> list[str]:
+    """CLI arguments for `gh issue view` pass-through."""
+    cmd = [CONST_GH_CLI, "issue", "view", str(number)]
+    if comments:
+        cmd.append("--comments")
+    cmd.extend(_format_flags(json_fields=json_fields, jq_expr=jq_expr, template=template))
+    cmd.extend(_issue_repo_flags(repo))
+    return cmd
+
+
+def plan_issue_view(
+    number: int | str,
+    *,
+    comments: bool = False,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+    repo: str | None = None,
+) -> list[PlannedRequest]:
+    """Planned request for `devops gh issue view`."""
+    from devops_cli.roadmap.request_plan import planned_gh
+
+    target = repo or ":owner/:repo"
+    args = issue_view_args(
+        number,
+        comments=comments,
+        json_fields=json_fields,
+        jq_expr=jq_expr,
+        template=template,
+        repo=repo,
+    )
+    return [planned_gh(args[1:], f"repos/{target}/issues/{number}")]
+
+
+def issue_list_args(
+    *,
+    repo: str | None = None,
+    state: str = "open",
+    milestone: str | None = None,
+    label: str | None = None,
+    search: str | None = None,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+    limit: int = 30,
+) -> list[str]:
+    """CLI arguments for `gh issue list` pass-through."""
+    cmd = [CONST_GH_CLI, "issue", "list", "--state", state, "--limit", str(limit)]
+    if milestone:
+        cmd.extend(["--milestone", milestone])
+    if label:
+        cmd.extend(["--label", label])
+    if search:
+        cmd.extend(["--search", search])
+    cmd.extend(_format_flags(json_fields=json_fields, jq_expr=jq_expr, template=template))
+    cmd.extend(_issue_repo_flags(repo))
+    return cmd
+
+
+def plan_issue_list(
+    *,
+    repo: str | None = None,
+    state: str = "open",
+    milestone: str | None = None,
+    label: str | None = None,
+    search: str | None = None,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+    limit: int = 30,
+) -> list[PlannedRequest]:
+    """Planned request for `devops gh issue list`."""
+    from devops_cli.roadmap.request_plan import planned_gh
+
+    target = repo or ":owner/:repo"
+    args = issue_list_args(
+        repo=repo,
+        state=state,
+        milestone=milestone,
+        label=label,
+        search=search,
+        json_fields=json_fields,
+        jq_expr=jq_expr,
+        template=template,
+        limit=limit,
+    )
+    return [planned_gh(args[1:], f"repos/{target}/issues")]
+
+
+def issue_status_args(
+    *,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+    repo: str | None = None,
+) -> list[str]:
+    """CLI arguments for `gh issue status` pass-through."""
+    cmd = [CONST_GH_CLI, "issue", "status"]
+    cmd.extend(_format_flags(json_fields=json_fields, jq_expr=jq_expr, template=template))
+    cmd.extend(_issue_repo_flags(repo))
+    return cmd
+
+
+def plan_issue_status(
+    *,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+    repo: str | None = None,
+) -> list[PlannedRequest]:
+    """Planned request for `devops gh issue status`."""
+    from devops_cli.roadmap.request_plan import planned_gh
+
+    target = repo or ":owner/:repo"
+    args = issue_status_args(
+        json_fields=json_fields,
+        jq_expr=jq_expr,
+        template=template,
+        repo=repo,
+    )
+    return [planned_gh(args[1:], f"repos/{target}/issues")]
+
+
+def issue_create_args(
+    *,
+    title: str | None = None,
+    body: str | None = None,
+    body_file: str | None = None,
+    milestone: str | None = None,
+    labels: list[str] | None = None,
+    repo: str | None = None,
+) -> list[str]:
+    """CLI arguments for `gh issue create` pass-through."""
+    cmd = [CONST_GH_CLI, "issue", "create"]
+    cmd.extend(_issue_repo_flags(repo))
+    if title is not None:
+        cmd.extend(["--title", title])
+    if body is not None:
+        cmd.extend(["--body", body])
+    elif body_file is not None:
+        cmd.extend(["--body-file", body_file])
+    if milestone:
+        cmd.extend(["--milestone", milestone])
+    if labels:
+        for lbl in labels:
+            cmd.extend(["--label", lbl])
+    return cmd
+
+
+def plan_issue_create(
+    *,
+    title: str | None = None,
+    body: str | None = None,
+    body_file: str | None = None,
+    milestone: str | None = None,
+    labels: list[str] | None = None,
+    repo: str | None = None,
+) -> list[PlannedRequest]:
+    """Planned request for `devops gh issue create`."""
+    from devops_cli.roadmap.request_plan import planned_gh
+
+    target = repo or ":owner/:repo"
+    args = issue_create_args(
+        title=title,
+        body=body,
+        body_file=body_file,
+        milestone=milestone,
+        labels=labels,
+        repo=repo,
+    )
+    return [planned_gh(args[1:], f"repos/{target}/issues")]

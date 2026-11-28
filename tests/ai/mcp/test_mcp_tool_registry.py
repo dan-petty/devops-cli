@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from devops_cli.ai.mcp.server import (
     list_mcp_tools,
@@ -333,3 +334,38 @@ def test_the_vault_tools_take_no_address() -> None:
         "vault_addr" not in parameters["vault_sync"],
         "vault_addr" not in parameters["vault_status"],
     ) == (True, True, True)
+
+
+def test_gh_issue_view_and_list_refuse_web_and_oversized_limit(
+    monkeypatch: Any,
+) -> None:
+    """`gh_issue_view` refuses `--web`, and `gh_issue_list` refuses `limit > 100` without running gh."""
+    import pytest
+    from fastmcp import Client
+    from fastmcp.exceptions import ToolError
+
+    from devops_cli.ai.mcp import server
+
+    called: list[Any] = []
+
+    def _stub_run_mcp_cmd(*args: Any, **_kwargs: Any) -> str:
+        called.append(args)
+        return ""
+
+    monkeypatch.setattr(server, "_run_mcp_cmd", _stub_run_mcp_cmd)
+
+    async def check() -> None:
+        async with Client(mcp) as client:
+            with pytest.raises(ToolError) as view_err:
+                await client.call_tool("gh_issue_view", {"number": 42, "web": True})
+            with pytest.raises(ToolError) as list_err:
+                await client.call_tool("gh_issue_list", {"limit": 200})
+
+        assert "Allowed parameters:" in str(view_err.value)
+        assert "number" in str(view_err.value)
+        assert "comments" in str(view_err.value)
+        assert "Allowed parameters:" in str(list_err.value)
+        assert "limit" in str(list_err.value)
+        assert called == []
+
+    asyncio.run(check())

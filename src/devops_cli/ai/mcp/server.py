@@ -194,11 +194,11 @@ def get_gh_pages_resource() -> str:
     )
 
 
-@mcp.resource("resource://gh/issue/status")
+@mcp.resource("resource://gh/issue/triage")
 def get_gh_issue_resource() -> str:
-    """Return aggregated open GitHub issues counts grouped by priority, type, and milestone."""
+    """Return taxonomy triage audit and aggregated open GitHub issue counts by label."""
     return _run_mcp_cmd(
-        ["uv", "run", "devops", "gh", "issue", "status"],
+        ["uv", "run", "devops", "gh", "issue", "triage"],
         timeout=DEFAULT_MCP_TOOL_TIMEOUT_SECONDS,
     )
 

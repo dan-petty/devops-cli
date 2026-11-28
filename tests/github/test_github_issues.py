@@ -181,21 +181,13 @@ def test_create_repository_issue_reports_no_milestone_when_the_patch_fails(
     assert sum("PATCH" in call.argv for call in process_fake.calls) == 1
 
 
-def test_gh_issues_create_says_the_milestone_was_not_set_when_the_patch_fails(
+def test_gh_issues_create_passes_through_gh_error_and_exit_code(
     process_fake: ProcessFake, cli: Any, clock: ClockFake
 ) -> None:
-    """A failed milestone PATCH leaves the issue with no milestone, and the command says so (#2158)."""
-    process_fake.answer(
-        lambda call: True,
-        ProcessAnswer(returncode=1, stderr="Unable to change milestone"),
-    )
+    """`devops gh issue create` passes gh's stderr and exit code unchanged on failure (#4848)."""
     process_fake.answer(
         ["gh", "api", "rate_limit"],
         ProcessAnswer(returncode=0, stdout=_rate_limit_payload()),
-    )
-    process_fake.answer(
-        ["gh", "issue", "create", "--repo", "octo/repo", "--title", "Bug", "--body", "See #123"],
-        ProcessAnswer(returncode=0, stdout="https://github.com/octo/repo/issues/123"),
     )
     process_fake.answer(
         [
@@ -225,9 +217,8 @@ def test_gh_issues_create_says_the_milestone_was_not_set_when_the_patch_fails(
         "--milestone",
         "5",
     )
-    assert result.exit_code == 0
-    assert "Created issue #123" in result.output
-    assert "Milestone '5' was not set" in result.output
+    assert result.exit_code == 1
+    assert "could not add to milestone" in result.output
 
 
 def test_audit_issues_triage() -> None:

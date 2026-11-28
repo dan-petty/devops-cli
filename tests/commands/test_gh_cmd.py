@@ -16,7 +16,7 @@ from typer.testing import CliRunner, Result
 from devops_cli.ai.mcp.server import gh_project_reconcile
 from devops_cli.commands.gh import app, milestones_app, pages_app
 from devops_cli.github.projects import load_project_template
-from devops_cli.roadmap.stores.store import GitHubState, ItemField
+from devops_cli.roadmap.stores.store import GitHubState
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
 from tests.support.fakes.github import GitHubApiFake, github_json, next_page
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
@@ -187,112 +187,89 @@ def test_gh_pages_verify(tmp_path: Path) -> None:
 
 
 def test_gh_issues_list(gh_edge: ProcessFake) -> None:
-    """devops gh issue list outputs open issues."""
-    listed = [
-        {
-            "number": 77,
-            "title": "feat(rag): dedicated library vector tier",
-            "state": "OPEN",
-            "milestone": {"title": "2026-11"},
-            "labels": [{"name": "type/feature"}, {"name": "scope/ai"}],
-            "assignees": [{"login": "dan-petty"}],
-        }
-    ]
-    gh_edge.answer(["gh", "issue", "list"], ProcessAnswer(stdout=json.dumps(listed)))
-    result = runner.invoke(app, ["issue", "list", "--repo", "dan-petty/devops-cli"])
+    """devops gh issue list forwards search, json, jq, template, and limit to gh unchanged."""
+    gh_edge.answer(
+        ["gh", "issue", "list"],
+        ProcessAnswer(stdout='[{"number":7}]\n'),
+    )
+    result = runner.invoke(
+        app,
+        [
+            "issue",
+            "list",
+            "--search",
+            "label:type/bug",
+            "--json",
+            "number",
+            "--jq",
+            ".[].number",
+            "-L",
+            "50",
+            "--repo",
+            "dan-petty/devops-cli",
+        ],
+    )
     assert result.exit_code == 0
-    assert "#77" in result.output
-    assert "feat(rag)" in result.output
+    assert '[{"number":7}]' in result.output
+    assert gh_argv(gh_edge) == [
+        [
+            "issue",
+            "list",
+            "--state",
+            "open",
+            "--limit",
+            "50",
+            "--search",
+            "label:type/bug",
+            "--json",
+            "number",
+            "--jq",
+            ".[].number",
+            "--repo",
+            "dan-petty/devops-cli",
+        ]
+    ]
 
 
-def _rest_issue(**fields: Any) -> dict[str, Any]:
-    """An issue as GitHub's REST API sends it, with `fields` set over a full one."""
-    return {
-        "number": 9999,
-        "title": "feat(github): a title that is longer than the fifty characters of a list row",
-        "state": "open",
-        "url": "https://api.github.com/repos/octo/repo/issues/9999",
-        "html_url": "https://github.com/octo/repo/issues/9999",
-        "milestone": {"title": "2026-12"},
-        "labels": [{"name": "type/feature"}, {"name": "source/agent"}],
-        "assignees": [{"login": "octocat"}],
-        "created_at": "2026-10-27T10:00:00Z",
-        "updated_at": "2026-10-28T11:30:00Z",
-        "body": "First line.\n\nSecond line.",
-        **fields,
-    }
-
-
-def test_gh_issues_view_prints_the_whole_issue(github_api: GitHubApiFake) -> None:
-    """`devops gh issue view` prints the full title, each field and every line of the body."""
-    github_api.route("GET", "/repos/octo/repo/issues/9999", github_json(_rest_issue()))
-    result = runner.invoke(app, ["issue", "view", "9999", "-R", "octo/repo"])
-    lines = result.output.splitlines()
-    assert (result.exit_code, len(github_api.sent), lines[0]) == (
-        0,
-        1,
-        f"#9999 {_rest_issue()['title']}",
+def test_gh_issues_view_forwards_comments_json_jq_and_template(gh_edge: ProcessFake) -> None:
+    """devops gh issue view delegates to gh and prints stdout unchanged."""
+    gh_edge.answer(
+        ["gh", "issue", "view"],
+        ProcessAnswer(stdout="alice: looks good\n"),
     )
-    assert {
-        "State: open",
-        "URL: https://github.com/octo/repo/issues/9999",
-        "Milestone: 2026-12",
-        "Labels: type/feature, source/agent",
-        "Assignees: octocat",
-        "Created: 2026-10-27T10:00:00Z",
-        "Updated: 2026-10-28T11:30:00Z",
-        "First line.",
-        "Second line.",
-    } <= set(lines)
-
-
-def test_gh_issues_view_shows_a_dash_for_each_empty_field(github_api: GitHubApiFake) -> None:
-    """An issue with no milestone, label, assignee or body prints a dash for each."""
-    bare = _rest_issue(milestone=None, labels=[], assignees=[], body=None)
-    github_api.route("GET", "/repos/octo/repo/issues/9999", github_json(bare))
-    result = runner.invoke(app, ["issue", "view", "9999", "-R", "octo/repo"])
-    lines = result.output.splitlines()
-    assert (
-        result.exit_code,
-        {"Milestone: —", "Labels: —", "Assignees: —"} <= set(lines),
-        lines[-1],
-    ) == (0, True, "—")
-
-
-def test_gh_issues_view_prints_markup_as_written(github_api: GitHubApiFake) -> None:
-    """Rich markup in a title is text, not style."""
-    github_api.route(
-        "GET",
-        "/repos/octo/repo/issues/9999",
-        github_json(_rest_issue(title="fix [bold]x[/bold]")),
+    result = runner.invoke(
+        app,
+        ["issue", "view", "42", "--comments", "--json", "title", "--jq", ".title"],
     )
-    result = runner.invoke(app, ["issue", "view", "9999", "-R", "octo/repo"])
-    assert (result.exit_code, "#9999 fix [bold]x[/bold]" in result.output) == (0, True)
+    assert result.exit_code == 0
+    assert result.output == "alice: looks good\n"
+    assert gh_argv(gh_edge) == [
+        ["issue", "view", "42", "--comments", "--json", "title", "--jq", ".title"]
+    ]
 
 
-def test_gh_issues_view_exits_1_naming_a_missing_issue(github_api: GitHubApiFake) -> None:
-    """A 404 exits 1, names the repository and the number, and prints no issue."""
-    github_api.route(
-        "GET", "/repos/octo/repo/issues/9999", github_json({"message": "Not Found"}, status=404)
-    )
-    result = runner.invoke(app, ["issue", "view", "9999", "-R", "octo/repo"])
-    text = _flat(result.output)
-    assert (result.exit_code, "octo/repo/issues/9999" in text, "State:" in text) == (1, True, False)
-
-
-def test_gh_issues_view_exits_1_naming_the_command_for_a_pull_request(
-    github_api: GitHubApiFake,
+def test_gh_issues_view_forwards_template_and_unknown_field_error(
+    gh_edge: ProcessFake,
 ) -> None:
-    """A pull request number exits 1 and names `devops pr view`."""
-    pull = _rest_issue(number=12, pull_request={"url": "https://example.com/pull/12"})
-    github_api.route("GET", "/repos/octo/repo/issues/12", github_json(pull))
-    result = runner.invoke(app, ["issue", "view", "12", "-R", "octo/repo"])
-    text = _flat(result.output)
-    assert (result.exit_code, "devops pr view 12" in text, "State:" in text) == (1, True, False)
+    """devops gh issue view forwards --template and passes gh's error and exit code unchanged."""
+    gh_edge.answer(
+        ["gh", "issue", "view"],
+        ProcessAnswer(returncode=1, stderr='Unknown JSON field: "nosuchfield"\nValid: title\n'),
+    )
+    result = runner.invoke(
+        app,
+        ["issue", "view", "42", "--template", "{{.title}}", "--json", "nosuchfield"],
+    )
+    assert result.exit_code == 1
+    assert 'Unknown JSON field: "nosuchfield"' in result.output
+    assert "Valid: title" in result.output
+    assert gh_argv(gh_edge) == [
+        ["issue", "view", "42", "--json", "nosuchfield", "--template", "{{.title}}"]
+    ]
 
 
 def test_gh_issues_create(gh_edge: ProcessFake) -> None:
-    """devops gh issue create hands the title, body, milestone and label to gh."""
+    """devops gh issue create hands flags including --body-file to gh and prints output unchanged."""
     gh_edge.answer(
         ["gh", "issue", "create"],
         ProcessAnswer(stdout="https://github.com/dan-petty/devops-cli/issues/99\n"),
@@ -315,7 +292,7 @@ def test_gh_issues_create(gh_edge: ProcessFake) -> None:
         ],
     )
     assert result.exit_code == 0
-    assert "#99" in result.output
+    assert result.output == "https://github.com/dan-petty/devops-cli/issues/99\n"
     assert gh_argv(gh_edge) == [
         [
             "issue",
@@ -332,6 +309,21 @@ def test_gh_issues_create(gh_edge: ProcessFake) -> None:
             "type/bug",
         ]
     ]
+
+
+def test_gh_issues_create_with_body_file(gh_edge: ProcessFake) -> None:
+    """devops gh issue create forwards --body-file/-F to gh issue create."""
+    gh_edge.answer(
+        ["gh", "issue", "create"],
+        ProcessAnswer(stdout="https://github.com/dan-petty/devops-cli/issues/100\n"),
+    )
+    result = runner.invoke(
+        app,
+        ["issue", "create", "--title", "T", "--body-file", "f.md"],
+    )
+    assert result.exit_code == 0
+    assert result.output == "https://github.com/dan-petty/devops-cli/issues/100\n"
+    assert gh_argv(gh_edge) == [["issue", "create", "--title", "T", "--body-file", "f.md"]]
 
 
 def test_gh_issues_triage_reports_the_items_and_the_candidates(
@@ -354,7 +346,9 @@ def test_gh_issues_triage_reports_the_items_and_the_candidates(
         f"#{compliant}" in output,
         "Missing Priority" in output,
         "missing required taxonomy labels." in output,
-    ) == (0, True, True, True, False, False, True)
+        "type/bug: 3" in output,
+        "Total Open" in output,
+    ) == (0, True, True, True, False, False, True, True, True)
 
 
 def test_gh_issues_triage_does_not_hide_a_failed_read(
@@ -369,26 +363,65 @@ def test_gh_issues_triage_does_not_hide_a_failed_read(
     assert result.exit_code != 0
 
 
-def test_gh_issues_status(roadmap_store: InMemoryRoadmapStore) -> None:
-    """devops gh issue status outputs category counts."""
-    roadmap_store.seed_milestone("2026-11")
-    roadmap_store.seed_issue(
-        "feat(rag): one",
-        labels=("type/feature",),
-        milestone="2026-11",
-        fields={ItemField.PRIORITY: "P1-High"},
+def test_gh_issues_status(gh_edge: ProcessFake) -> None:
+    """devops gh issue status runs gh issue status and prints output unchanged."""
+    gh_edge.answer(
+        ["gh", "issue", "status"],
+        ProcessAnswer(stdout="Issues assigned to you\n  #42  Fix bug\n"),
     )
-    for title in ("feat(rag): two", "feat(rag): three"):
-        roadmap_store.seed_issue(
-            title,
-            labels=("type/feature",),
-            milestone="2026-11",
-            fields={ItemField.PRIORITY: "P2-Medium"},
-        )
-    result = runner.invoke(app, ["issue", "status", "--repo", "dan-petty/devops-cli"])
+    result = runner.invoke(app, ["issue", "status"])
     assert result.exit_code == 0
-    assert "Total Open" in result.output
-    assert "2026-11" in result.output
+    assert result.output == "Issues assigned to you\n  #42  Fix bug\n"
+    assert gh_argv(gh_edge) == [["issue", "status"]]
+
+
+def test_gh_issue_commands_do_not_call_rest_helpers(
+    gh_edge: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """view, list, and status never call get_repository_issue/issues or old request builders."""
+    import devops_cli.github.issues as issues_mod
+
+    def _boom(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("REST helper must not be called")
+
+    for name in (
+        "get_repository_issue",
+        "get_repository_issues",
+        "issues_list_requests",
+        "issues_status_requests",
+    ):
+        monkeypatch.setattr(issues_mod, name, _boom)
+
+    for subcmd in ("view", "list", "status"):
+        gh_edge.answer(["gh", "issue", subcmd], ProcessAnswer(stdout=f"{subcmd}-ok\n"))
+
+    r_view = runner.invoke(app, ["issue", "view", "1"])
+    r_list = runner.invoke(app, ["issue", "list"])
+    r_status = runner.invoke(app, ["issue", "status"])
+    assert (r_view.exit_code, r_view.output) == (0, "view-ok\n")
+    assert (r_list.exit_code, r_list.output) == (0, "list-ok\n")
+    assert (r_status.exit_code, r_status.output) == (0, "status-ok\n")
+
+
+def test_gh_issue_passthrough_dry_run(gh_edge: ProcessFake) -> None:
+    """--dry-run prints planned gh argv for view, list, status, and create and starts no process."""
+    r_view = runner.invoke(
+        app, ["issue", "view", "42", "--comments", "--json", "title", "--dry-run"]
+    )
+    r_list = runner.invoke(app, ["issue", "list", "--search", "x", "--dry-run"])
+    r_status = runner.invoke(app, ["issue", "status", "--json", "number", "--dry-run"])
+    r_create = runner.invoke(app, ["issue", "create", "--body-file", "f.md", "--dry-run"])
+    assert (
+        r_view.exit_code,
+        r_list.exit_code,
+        r_status.exit_code,
+        r_create.exit_code,
+        len(gh_edge.calls),
+    ) == (0, 0, 0, 0, 0)
+    assert "--comments" in r_view.output
+    assert "--search x" in _flat(r_list.output)
+    assert "gh issue status" in _flat(r_status.output)
+    assert "--body-file f.md" in _flat(r_create.output)
 
 
 def test_gh_project_list(gh_edge: ProcessFake) -> None:
