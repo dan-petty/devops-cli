@@ -103,7 +103,7 @@ from __future__ import annotations
 
 import logging
 import string
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
@@ -471,6 +471,8 @@ class PlacementFailure:
     title: str
     error: str
     failure_class: FailureClass
+    filed: bool = False
+    step: str | None = None
 
     @property
     def name(self) -> str:
@@ -1472,7 +1474,11 @@ def _lacks(decision: IntakeDecision, part: str) -> RoadmapIntakeError:
     )
 
 
-def _placement_target(store: RoadmapStore, decision: IntakeDecision) -> tuple[int, Item]:
+def _placement_target(
+    store: RoadmapStore,
+    decision: IntakeDecision,
+    on_filed: Callable[[int], None] | None = None,
+) -> tuple[int, Item]:
     """The issue a placement writes to and its Item: the subject's, or, for a new candidate, the
     issue filed for it. A new candidate goes in one `create_issue` request that carries every
     label and the job record of its fields, so intake sends no label write and no field write for
@@ -1489,13 +1495,20 @@ def _placement_target(store: RoadmapStore, decision: IntakeDecision) -> tuple[in
             encode_job_record({}, dict(decision.fields)) if decision.fields else None,
         )
         filed = store.create_issue(subject.title, body, labels=labels)
+        if on_filed is not None:
+            on_filed(filed.number)
         return filed.number, item_of(filed)
     if subject.item is None:
         raise _lacks(decision, "item")
     return subject.number, subject.item
 
 
-def _apply_placement(store: RoadmapStore, decision: IntakeDecision) -> int:
+def _apply_placement(
+    store: RoadmapStore,
+    decision: IntakeDecision,
+    *,
+    on_filed: Callable[[int], None] | None = None,
+) -> int:
     """Make one placement's writes in order, Priority last, and return the issue's number. A
     decision that lacks its Priority or its Item is refused before the first write. A new
     candidate takes no label write and no field write, and an existing one writes its fields in
@@ -1503,7 +1516,7 @@ def _apply_placement(store: RoadmapStore, decision: IntakeDecision) -> int:
     priority = decision.priority
     if priority is None:
         raise _lacks(decision, "Priority")
-    number, item = _placement_target(store, decision)
+    number, item = _placement_target(store, decision, on_filed=on_filed)
     if decision.parent is not None:
         store.add_sub_issue(decision.parent, number)
     if decision.subject.number is not None:
@@ -1518,11 +1531,16 @@ def _apply_placement(store: RoadmapStore, decision: IntakeDecision) -> int:
     return number
 
 
-def _apply_decision(store: RoadmapStore, decision: IntakeDecision) -> IntakeApplied:
+def _apply_decision(
+    store: RoadmapStore,
+    decision: IntakeDecision,
+    *,
+    on_filed: Callable[[int], None] | None = None,
+) -> IntakeApplied:
     """One candidate's writes, and what they wrote."""
     if decision.outcome is not Outcome.PLACE:
         return IntakeApplied()
-    number = _apply_placement(store, decision)
+    number = _apply_placement(store, decision, on_filed=on_filed)
     return IntakeApplied(
         placed=1,
         placed_critical_or_p0=int(decision.priority in CONST_ROADMAP_P0_PRIORITIES),
@@ -1580,18 +1598,74 @@ def _written_result(decision: IntakeDecision) -> CandidateResult:
     return CandidateResult.PLACED
 
 
-def _failed_placement(subject: Subject, exc: GitHubOperationError) -> PlacementFailure:
+def _failed_placement(
+    subject: Subject,
+    exc: GitHubOperationError,
+    *,
+    filed_number: int | None = None,
+) -> PlacementFailure:
     """Record `subject` as skipped for its failed write, with the error's class and its masked,
     bounded text: the status code and the message of GitHub (#3651)."""
     reason = redact_text(str(exc))[:CONST_MAX_ERROR_DETAIL_LENGTH]
     failure = PlacementFailure(
-        subject.number,
+        subject.number if filed_number is None else filed_number,
         subject.title,
         f"{type(exc).__name__}: {reason}",
         failure_class_of(exc),
+        filed=filed_number is not None,
+        step=str((exc.details or {}).get("operation") or "roadmap.write"),
     )
     logger.warning(MESSAGES.roadmap.intake_skipped.format(name=failure.name, error=failure.error))
     return failure
+
+
+def _record_failed_candidate(
+    decision: IntakeDecision,
+    exc: GitHubOperationError,
+    *,
+    repo: str,
+    filed_here: list[int],
+    failed: list[PlacementFailure],
+    extra_filed: list[int],
+) -> None:
+    """Append a failed candidate entry and record any newly filed issue number."""
+    filed_num = filed_here[0] if filed_here else None
+    if filed_num is not None:
+        extra_filed.append(filed_num)
+    failure = _failed_placement(decision.subject, exc, filed_number=filed_num)
+    failed.append(failure)
+    _count_candidate(
+        repo, CandidateResult.FAILED, filed_num or decision.subject.number, failure.failure_class
+    )
+
+
+def _reconcile_changed_candidate(
+    store: RoadmapStore,
+    decision: IntakeDecision,
+    *,
+    repo: str,
+    filed_here: list[int],
+    written: list[IntakeApplied],
+    extra_filed: list[int],
+) -> None:
+    """Re-read a newly filed issue on `RoadmapItemChangedError` in case another writer placed it."""
+    number = decision.subject.number
+    target_num = filed_here[0] if filed_here else number
+    external_item = store.item(filed_here[0], fresh=True) if number is None and filed_here else None
+    if external_item is not None and external_item.priority is not None:
+        written.append(
+            IntakeApplied(
+                placed=1,
+                placed_critical_or_p0=int(external_item.priority in CONST_ROADMAP_P0_PRIORITIES),
+                filed=() if target_num is None else (target_num,),
+            )
+        )
+        _count_candidate(repo, CandidateResult.PLACED, target_num, fallbacks=decision.fallbacks)
+        return
+    if number is None and filed_here:
+        extra_filed.append(filed_here[0])
+    logger.info(MESSAGES.roadmap.intake_item_changed.format(name=decision.subject.name))
+    _count_candidate(repo, CandidateResult.SKIPPED, target_num, logged=False)
 
 
 def apply_intake(
@@ -1600,6 +1674,7 @@ def apply_intake(
     *,
     repo: str,
     timing: IntakeTiming | None = None,
+    on_filed: Callable[[int], None] | None = None,
 ) -> IntakeApplied:
     """Make the plan's writes, one candidate at a time. A candidate whose write fails is
     skipped and named in `failed`, and the others are still written (#1443). An Item that a
@@ -1608,31 +1683,54 @@ def apply_intake(
     since every later write would be refused too (#983). Each candidate adds 1 to
     `devops_cli_roadmap_intake_candidates_total` for `repo` under its result (#4067), and logs
     one result line with the number of its issue (#4845); the candidate whose write ends the
-    round counts nothing. A changed Item counts as `skipped` and logs no result line: another
-    writer, such as `devops roadmap intake` in an agent session, placed it, so intake did not fail
-    (#5166)."""
+    round counts nothing. A changed Item counts as `skipped` and logs no result line unless
+    another writer already placed it with `priority/*` (#4873)."""
     active_timing = timing or plan.timing or IntakeTiming()
     written: list[IntakeApplied] = []
     failed: list[PlacementFailure] = []
+    extra_filed: list[int] = []
     for decision in plan.decisions:
         number = decision.subject.number
+        filed_here: list[int] = []
+
+        def _record_filed(created_number: int, *, _holder: list[int] = filed_here) -> None:
+            _holder.append(created_number)
+            if on_filed is not None:
+                on_filed(created_number)
+
         try:
             with active_timing.phase("write", repo):
-                applied = _apply_decision(store, decision)
+                applied = _apply_decision(store, decision, on_filed=_record_filed)
         except GitHubRateLimitError, GitHubUnauthenticatedError:
             raise
         except GitHubNotAnIssueError as gone:
             if number is None or gone.number != number:
-                failure = _failed_placement(decision.subject, gone)
-                failed.append(failure)
-                _count_candidate(repo, CandidateResult.FAILED, number, failure.failure_class)
+                _record_failed_candidate(
+                    decision,
+                    gone,
+                    repo=repo,
+                    filed_here=filed_here,
+                    failed=failed,
+                    extra_filed=extra_filed,
+                )
         except RoadmapItemChangedError:
-            logger.info(MESSAGES.roadmap.intake_item_changed.format(name=decision.subject.name))
-            _count_candidate(repo, CandidateResult.SKIPPED, number, logged=False)
+            _reconcile_changed_candidate(
+                store,
+                decision,
+                repo=repo,
+                filed_here=filed_here,
+                written=written,
+                extra_filed=extra_filed,
+            )
         except GitHubOperationError as exc:
-            failure = _failed_placement(decision.subject, exc)
-            failed.append(failure)
-            _count_candidate(repo, CandidateResult.FAILED, number, failure.failure_class)
+            _record_failed_candidate(
+                decision,
+                exc,
+                repo=repo,
+                filed_here=filed_here,
+                failed=failed,
+                extra_filed=extra_filed,
+            )
         else:
             written.append(applied)
             filed = number if number is not None else next(iter(applied.filed), None)
@@ -1645,7 +1743,7 @@ def apply_intake(
     return IntakeApplied(
         placed=sum(each.placed for each in written),
         placed_critical_or_p0=sum(each.placed_critical_or_p0 for each in written),
-        filed=tuple(number for each in written for number in each.filed),
+        filed=tuple(number for each in written for number in each.filed) + tuple(extra_filed),
         failed=tuple(failed),
     )
 
@@ -1656,12 +1754,25 @@ def raise_for_failed_placements(applied: IntakeApplied) -> None:
     if not applied.failed:
         return
     texts = MESSAGES.roadmap
-    items = ", ".join(
-        texts.intake_failed_item.format(name=failure.name, error=failure.error)
-        for failure in applied.failed
-    )
+    filed_failures = [f for f in applied.failed if f.filed and f.number is not None]
+    other_failures = [f for f in applied.failed if not f.filed or f.number is None]
+    parts: list[str] = []
+    if filed_failures:
+        parts.extend(
+            texts.intake_failed_after_filing.format(
+                number=f.number,
+                step=f.step or "roadmap.write",
+                error=f.error,
+            )
+            for f in filed_failures
+        )
+    if other_failures:
+        items = ", ".join(
+            texts.intake_failed_item.format(name=f.name, error=f.error) for f in other_failures
+        )
+        parts.append(texts.intake_failed.format(count=len(other_failures), items=items))
     raise RoadmapIntakeError(
-        texts.intake_failed.format(count=len(applied.failed), items=items),
+        "; ".join(parts),
         failed_items=[failure.number for failure in applied.failed if failure.number is not None],
     )
 

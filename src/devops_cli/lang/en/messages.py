@@ -7242,6 +7242,7 @@ class RoadmapMessages:
         "the writes failed for {count} candidate(s), and intake skipped them after writing the "
         "others; the next run tries them again: {items}"
     )
+    intake_failed_after_filing: str = "Filed #{number}. Write stopped at {step}: {error}"
     intake_item_changed: str = (
         "Intake did not place {name}: another writer, such as a person or another intake run, "
         "changed its Item since the plan, so nothing was written. The next run decides it again."

@@ -204,12 +204,14 @@ def _intake(
         _record_intake_timing(timing_json, timing, started_mono, started_at)
         print_info(MESSAGES.roadmap.intake_preview)
         return
+
+    def _print_filed(number: int) -> None:
+        print_info(MESSAGES.roadmap.intake_filed.format(number=number))
+
     with _exit_on_failure("Intake stopped part-way; run it again to finish"):
-        applied = apply_intake(store, plan, repo=target, timing=timing)
+        applied = apply_intake(store, plan, repo=target, timing=timing, on_filed=_print_filed)
     _record_intake_timing(timing_json, timing, started_mono, started_at)
     print_success(MESSAGES.roadmap.intake_applied.format(placed=applied.placed))
-    for number in applied.filed:
-        print_info(MESSAGES.roadmap.intake_filed.format(number=number))
     with _exit_on_failure("Intake finished with candidates it could not write"):
         raise_for_failed_placements(applied)
 
