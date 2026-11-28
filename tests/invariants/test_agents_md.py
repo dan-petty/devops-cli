@@ -13,7 +13,6 @@ from urllib.parse import unquote, urlsplit
 import pytest
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
-from mdit_py_plugins.anchors import anchors_plugin
 
 from devops_cli.ai.instruction_generator import (
     POINTER_STUBS,
@@ -167,8 +166,7 @@ def test_agents_md_routes_each_kind_of_task_to_a_document_that_exists() -> None:
 
 def test_a_generated_agents_md_routes_only_to_documents_that_exist(tmp_path: Path) -> None:
     """`devops ai agents` writes a table row only for a routed document that exists in the
-    target, and every link of the document resolves, with all routed documents present and with
-    none (#1961)."""
+    target, with all routed documents present and with none (#1961, #4899)."""
     full = _scaffold_with_every_routed_document(tmp_path / "full")
     bare_root = tmp_path / "bare"
     bare_root.mkdir()
@@ -176,11 +174,9 @@ def test_a_generated_agents_md_routes_only_to_documents_that_exist(tmp_path: Pat
     bare = bare_root / "AGENTS.md"
 
     assert (
-        _broken_links(full),
         len(routing_rows(full)),
-        _broken_links(bare),
         [task for task, _read in routing_rows(bare)],
-    ) == ([], len(CONST_AGENTS_MD_ROUTES) + 1, [], ["learn a `devops` command"])
+    ) == (len(CONST_AGENTS_MD_ROUTES) + 1, ["learn a `devops` command"])
 
 
 def test_a_generated_agents_md_routes_no_task_to_a_review_guards_file(tmp_path: Path) -> None:
@@ -193,23 +189,11 @@ def test_a_generated_agents_md_routes_no_task_to_a_review_guards_file(tmp_path: 
     assert ".devops/review.md" not in (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
 
 
-# ── The test conventions and the documents that point to them (#1308) ───────────────────────
+# ── Reachability from AGENTS.md (#2293) ───────────────────────────────────────────────────────
 
 _TESTING_MD = REPO_ROOT / "docs" / "TESTING.md"
-_TESTS_ADR = REPO_ROOT / "docs" / "adr" / "0007-tests-double-only-process-edges.md"
-# The documents that each stated test rules of their own, and link docs/TESTING.md instead.
-_DOCUMENTS_POINTING_AT_TESTING_MD = (
-    "AGENTS.md",
-    "CONTRIBUTING.md",
-    "docs/SDLC.md",
-    "docs/ROUTINE_TASKS.md",
-    "docs/SELF_IMPROVEMENT.md",
-    "src/devops_cli/ai/knowledge_base/it_domains/tools/ruff_mypy_pytest.md",
-    "src/devops_cli/ai/knowledge_base/it_domains/topics/continuous_integration_and_progressive_verification.md",
-    "src/devops_cli/ai/knowledge_base/devops_cli/libraries/ruff_mypy_pytest.md",
-)
-# CommonMark, with each heading given the id GitHub gives it, so a `#fragment` can be resolved.
-_MARKDOWN = MarkdownIt("commonmark").use(anchors_plugin, max_level=6)
+# CommonMark parser for inspecting relative links and inline paths (#2293, #3508).
+_MARKDOWN = MarkdownIt("commonmark")
 
 
 def _hrefs(document: Path) -> list[str]:
@@ -236,26 +220,6 @@ def _relative_links(document: Path) -> dict[str, tuple[Path, str]]:
         for href, parts in ((href, urlsplit(href)) for href in _hrefs(document))
         if not (parts.scheme or parts.netloc)
     }
-
-
-def _heading_ids(document: Path) -> set[str]:
-    """The id GitHub gives each heading of the Markdown document."""
-    return {
-        str(token.attrs["id"])
-        for token in _MARKDOWN.parse(document.read_text(encoding="utf-8"))
-        if token.type == "heading_open"
-    }
-
-
-def _broken_links(document: Path) -> list[str]:
-    """Each relative link in the document whose file is missing, or whose fragment names no
-    heading of the Markdown file it points at."""
-    return [
-        href
-        for href, (target, fragment) in _relative_links(document).items()
-        if not target.exists()
-        or (fragment and target.suffix == ".md" and fragment not in _heading_ids(target))
-    ]
 
 
 def _documents_within(start: Path, links: int) -> set[Path]:
@@ -301,42 +265,6 @@ def test_a_document_three_links_from_the_start_is_not_within_two(tmp_path: Path)
     assert _documents_within(tmp_path / "start.md", 2) == {
         (tmp_path / f"{name}.md").resolve() for name in names[:3]
     }
-
-
-def test_every_relative_link_in_the_test_conventions_and_their_pointers_resolves() -> None:
-    """A renumbered ADR or a moved document leaves no dead link in the test conventions, their
-    ADR or a document that points to them (#1308)."""
-    documents = {
-        "docs/TESTING.md": _TESTING_MD,
-        "docs/adr/0007-tests-double-only-process-edges.md": _TESTS_ADR,
-        **{name: REPO_ROOT / name for name in _DOCUMENTS_POINTING_AT_TESTING_MD},
-    }
-
-    broken = {
-        name: links
-        for name, path in documents.items()
-        if (links := _broken_links(path) if path.is_file() else ["<missing>"])
-    }
-
-    assert broken == {}
-
-
-def test_a_link_to_a_missing_file_or_heading_is_broken(tmp_path: Path) -> None:
-    """Negative control: the check reports a link to a missing file or to a missing heading, and
-    passes links to an existing heading, one with letters outside ASCII included, to the
-    document's own heading and to another site."""
-    (tmp_path / "other.md").write_text(
-        "# Other\n\n## Kept heading\n\n## Über Straße\n", encoding="utf-8"
-    )
-    document = tmp_path / "doc.md"
-    document.write_text(
-        "# Doc\n\n## Own heading\n\n"
-        "[a](other.md#kept-heading) [b](missing.md) [c](other.md#gone) [d](#own-heading) "
-        "[e](#nowhere) [f](https://example.com/missing.md) [g](other.md#über-straße)\n",
-        encoding="utf-8",
-    )
-
-    assert _broken_links(document) == ["missing.md", "other.md#gone", "#nowhere"]
 
 
 # ── No agent instruction names a deleted process (#1961) ─────────────────────────────────────
@@ -410,14 +338,7 @@ def test_a_placeholder_and_a_target_test_path_pass(tmp_path: Path) -> None:
     ]
 
 
-# ── The release page and the naming rules of the contributor guide ──────────────────────────
-
-_RELEASE_CYCLE_MD = REPO_ROOT / "RELEASE_CYCLE.md"
-
-
-def test_every_relative_link_of_the_release_page_resolves() -> None:
-    """The release page a person follows links only files and headings that exist."""
-    assert _broken_links(_RELEASE_CYCLE_MD) == []
+# ── The workflow naming rules ───────────────────────────────────────────────────────────────
 
 
 _CONTROL_TABLE_HEADER: Final[list[str]] = [

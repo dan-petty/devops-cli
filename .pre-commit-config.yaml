@@ -78,6 +78,13 @@ repos:
       - id: ruff-format
         stages: [pre-commit]
 
+  - repo: https://github.com/rvben/rumdl-pre-commit
+    rev: v0.3.8
+    hooks:
+      - id: rumdl-check
+        types: [markdown]
+        stages: [pre-commit]
+
   - repo: local
     hooks:
       - id: ast-grep-scan
