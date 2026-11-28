@@ -28,6 +28,7 @@ from devops_cli.docs.source_argv_collector import (
 
 _PREFIX_RE = re.compile(r"^\s*\$?\s*(?:uv\s+run\s+)?devops(?:\s+(.*)|$)")
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+_QUOTE_OR_ANGLE_RE = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(<[^<>'"\n]+>)""")
 _FENCE_PREFIXES = ("```", "~~~")
 _MARKDOWN_OWNER = "<markdown>"
 
@@ -69,16 +70,51 @@ def cut_trailing_pipeline(line: str) -> str:
     return line.strip()
 
 
+def _mask_angle_placeholders(text: str) -> tuple[str, dict[str, str]]:
+    """Replace unquoted `<...>` placeholders containing whitespace so splitting keeps them whole."""
+    if "<" not in text or ">" not in text:
+        return text, {}
+    replacements: dict[str, str] = {}
+
+    def _replace(match: re.Match[str]) -> str:
+        span = match.group(1)
+        if not span or not any(ch.isspace() for ch in span):
+            return match.group(0)
+        idx = len(replacements)
+        marker = f"__DEVOPS_ANGLE_PH_{idx}__"
+        while marker in text or marker in replacements:
+            idx += 1
+            marker = f"__DEVOPS_ANGLE_PH_{idx}__"
+        replacements[marker] = span
+        return marker
+
+    return _QUOTE_OR_ANGLE_RE.sub(_replace, text), replacements
+
+
+def _restore_angle_placeholders(parts: Sequence[str], replacements: dict[str, str]) -> list[str]:
+    """Restore masked `<...>` placeholders in split shell tokens."""
+    if not replacements:
+        return list(parts)
+    restored: list[str] = []
+    for part in parts:
+        for marker, original in replacements.items():
+            if marker in part:
+                part = part.replace(marker, original)
+        restored.append(part)
+    return restored
+
+
 def _tokenize_command(raw_args: str) -> tuple[ArgvToken, ...]:
     """Tokenize arguments and map placeholders to ArgvPlaceholder."""
     cleaned = cut_trailing_pipeline(raw_args)
     if not cleaned:
         return ()
+    masked, replacements = _mask_angle_placeholders(cleaned)
     try:
-        parts = shlex.split(cleaned, comments=True)
+        parts = shlex.split(masked, comments=True)
     except ValueError:
-        parts = cleaned.split()
-    return tuple(_argv_token(part) for part in parts)
+        parts = masked.split()
+    return tuple(_argv_token(part) for part in _restore_angle_placeholders(parts, replacements))
 
 
 def _argv_token(part: str) -> ArgvToken:
