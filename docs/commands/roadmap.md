@@ -28,6 +28,23 @@ devops roadmap intake [OPTIONS]
 | `--dry-run` | `boolean` | - | Make no request, to GitHub or a model: print the requests a run makes, in order, with placeholders for values a read gives. |
 | `--plan` | `boolean` | - | Read GitHub and call the model, print each planned change and what the run spent, and write nothing. Intake without a mode flag does this. |
 | `--confirm` | `boolean` | - | Plan as --plan does, then make the writes on GitHub. |
+| `--timing-json` | `path` | - | Append per-phase timing of this intake run as one JSON line to this file. |
+
+---
+
+## `devops roadmap intake-timing`
+
+**Print a Markdown table of intake phase durations and medians from a timing file. Details: docs/roadmap/intake-timing.md.**
+
+```bash
+devops roadmap intake-timing <path>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<path>` | `path` | Yes | Path to the JSON lines file written by devops roadmap intake --timing-json. |
 
 ---
 

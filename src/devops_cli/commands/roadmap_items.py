@@ -564,3 +564,16 @@ def release_cmd(
 ) -> None:
     """Release an item: remove its `owner/*` label."""
     _claim_or_release(item, None, repo, dry_run=dry_run, confirm=confirm)
+
+
+@dry_run_class("no-external-request")
+def intake_timing_cmd(
+    path: Annotated[
+        Path,
+        typer.Argument(exists=True, dir_okay=False, help=HELP.roadmap.intake_timing_path),
+    ],
+) -> None:
+    """Print a Markdown table of recorded `devops roadmap intake` phase durations."""
+    from devops_cli.roadmap.intake.timing import render_timing_report
+
+    write_stdout(render_timing_report(path) + "\n")

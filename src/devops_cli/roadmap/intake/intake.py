@@ -163,6 +163,7 @@ from devops_cli.roadmap.intake.intake_model import (
     UnusableProposalError,
 )
 from devops_cli.roadmap.intake.intake_requests import Spend, planned_requests
+from devops_cli.roadmap.intake.timing import IntakeTiming
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from devops_cli.roadmap.nearest import embedding_text, nearest
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
@@ -447,6 +448,7 @@ class IntakePlan:
     dry_run: bool = False
     requests: tuple[PlannedRequest, ...] = ()
     writes: tuple[PlannedRequest, ...] = ()
+    timing: IntakeTiming | None = field(default=None, compare=False)
 
     @property
     def has_writes(self) -> bool:
@@ -619,6 +621,7 @@ class _Run:
     ref: str | None
     issues: list[IssueRecord]
     items: dict[int, Item]
+    timing: IntakeTiming = field(default_factory=IntakeTiming)
 
     @cached_property
     def descriptions(self) -> dict[str, str]:
@@ -1213,17 +1216,18 @@ class _Planner:
         A placed candidate that has sub-issues does not join the comparison set (#1985)."""
         if not subjects:
             return
-        _ = self.run.descriptions
-        kept_subjects: list[Subject] = []
-        checked: list[bool] = []
-        for subject in subjects:
-            try:
-                is_checked = _checked(self.run, subject)
-            except GitHubNotAnIssueError as gone:
-                gone.require_issue(subject.number)
-                continue
-            kept_subjects.append(subject)
-            checked.append(is_checked)
+        with self.run.timing.phase("read", self.run.repo):
+            _ = self.run.descriptions
+            kept_subjects: list[Subject] = []
+            checked: list[bool] = []
+            for subject in subjects:
+                try:
+                    is_checked = _checked(self.run, subject)
+                except GitHubNotAnIssueError as gone:
+                    gone.require_issue(subject.number)
+                    continue
+                kept_subjects.append(subject)
+                checked.append(is_checked)
         if not kept_subjects:
             return
         own = self._embed(kept_subjects, checked)
@@ -1245,10 +1249,14 @@ class _Planner:
         """Embed the comparison set and the checked candidates in one call, or nothing at all."""
         if not any(checked):
             return [None] * len(subjects)
-        self.entries = _comparison(self.run, agent_candidates=self.agent_candidates)
-        texts = [entry.text for entry in self.entries]
-        texts += [subject.text for subject, check in zip(subjects, checked, strict=True) if check]
-        vectors = self.run.model.embed(texts)
+        with self.run.timing.phase("parse", self.run.repo):
+            self.entries = _comparison(self.run, agent_candidates=self.agent_candidates)
+            texts = [entry.text for entry in self.entries]
+            texts += [
+                subject.text for subject, check in zip(subjects, checked, strict=True) if check
+            ]
+        with self.run.timing.phase("embed", self.run.repo):
+            vectors = self.run.model.embed(texts)
         self.vectors = vectors[: len(self.entries)]
         own = iter(vectors[len(self.entries) :])
         return [next(own) if check else None for check in checked]
@@ -1269,7 +1277,8 @@ class _Planner:
     def _decide(self, subject: Subject, vector: list[float] | None) -> IntakeDecision:
         """The candidate's decision, compared with neither itself, nor the issue its source
         links, nor that issue's sub-issues (#1985, #2265)."""
-        shortlist = self._shortlist(vector, _apart(self.run, subject))
+        with self.run.timing.phase("neighbour", self.run.repo):
+            shortlist = self._shortlist(vector, _apart(self.run, subject))
         request = ProposalRequest(
             title=subject.title,
             body=subject.body[:DEFAULT_ROADMAP_INTAKE_TEXT_CHARS],
@@ -1292,10 +1301,12 @@ class _Planner:
     ) -> IntakeDecision:
         shortlist_entries = {entry.number: entry for entry in shortlist if entry.number is not None}
         try:
-            raw = self.run.model.propose(request)
-            judgement, proposal, subject = _resolve_raw(
-                raw, self.run.types, shortlist_entries, subject, needs_type=request.needs_type
-            )
+            with self.run.timing.phase("model", self.run.repo):
+                raw = self.run.model.propose(request)
+            with self.run.timing.phase("parse", self.run.repo):
+                judgement, proposal, subject = _resolve_raw(
+                    raw, self.run.types, shortlist_entries, subject, needs_type=request.needs_type
+                )
         except (UnusableProposalError, _InvalidProposal) as exc:
             return self._skipped(subject, str(exc), ())
         shadow = _shadow_mark(self.run.model, request, raw, judgement)
@@ -1368,6 +1379,7 @@ def plan_intake(
     waiting: Mapping[int, Waiting] | None = None,
     failed: Mapping[int, Failed] | None = None,
     now: datetime | None = None,
+    timing: IntakeTiming | None = None,
 ) -> IntakePlan:
     """Decide every candidate of `repo`, whose roadmap `store` reads, or only `issues`, or only
     the `new` candidate, writing nothing; with `limit`, at most that many, fresh ones first, by
@@ -1378,22 +1390,29 @@ def plan_intake(
 
     A `new` candidate whose text looks like it holds a secret raises `SecurityError` first.
     """
+    active_timing = timing if timing is not None else IntakeTiming()
     if new is not None:
         new.refuse_secrets()
-    listed = roadmap_issues(store.issues())
-    run = _Run(
-        store=store,
-        repo=repo,
-        model=model,
-        ref=ref,
-        issues=listed,
-        items={item.number: item for item in select_items(listed)},
-    )
-    subjects, missing, others = _subjects(run, issues, new)
-    held = _held(subjects, failed or {}, now)
-    subjects = [subject for subject in subjects if subject.number not in held]
-    others = [subject for subject in others if subject.number not in held]
-    queue = _Queue(subjects, (), False) if limit is None else _queue(subjects, waiting or {}, limit)
+    with active_timing.phase("read", repo):
+        raw_issues = store.issues()
+    with active_timing.phase("parse", repo):
+        listed = roadmap_issues(raw_issues)
+        run = _Run(
+            store=store,
+            repo=repo,
+            model=model,
+            ref=ref,
+            issues=listed,
+            items={item.number: item for item in select_items(listed)},
+            timing=active_timing,
+        )
+        subjects, missing, others = _subjects(run, issues, new)
+        held = _held(subjects, failed or {}, now)
+        subjects = [subject for subject in subjects if subject.number not in held]
+        others = [subject for subject in others if subject.number not in held]
+        queue = (
+            _Queue(subjects, (), False) if limit is None else _queue(subjects, waiting or {}, limit)
+        )
     decisions = tuple(_Planner(run, agent_candidates=new is not None).decide_all(queue.decided))
     return IntakePlan(
         decisions=decisions,
@@ -1403,6 +1422,7 @@ def plan_intake(
         fresh_left=queue.fresh_left,
         others_fresh=waiting is not None and any(_fresh(other, waiting) for other in others),
         held=held,
+        timing=active_timing,
     )
 
 
@@ -1579,6 +1599,7 @@ def apply_intake(
     plan: IntakePlan,
     *,
     repo: str,
+    timing: IntakeTiming | None = None,
 ) -> IntakeApplied:
     """Make the plan's writes, one candidate at a time. A candidate whose write fails is
     skipped and named in `failed`, and the others are still written (#1443). An Item that a
@@ -1590,12 +1611,14 @@ def apply_intake(
     round counts nothing. A changed Item counts as `skipped` and logs no result line: another
     writer, such as `devops roadmap intake` in an agent session, placed it, so intake did not fail
     (#5166)."""
+    active_timing = timing or plan.timing or IntakeTiming()
     written: list[IntakeApplied] = []
     failed: list[PlacementFailure] = []
     for decision in plan.decisions:
         number = decision.subject.number
         try:
-            applied = _apply_decision(store, decision)
+            with active_timing.phase("write", repo):
+                applied = _apply_decision(store, decision)
         except GitHubRateLimitError, GitHubUnauthenticatedError:
             raise
         except GitHubNotAnIssueError as gone:

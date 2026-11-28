@@ -28,6 +28,7 @@ from devops_cli.commands.roadmap_items import (
     explain_cmd,
     follow_cmd,
     inbox_cmd,
+    intake_timing_cmd,
     plan_check_cmd,
     plan_recheck_cmd,
     registries_cmd,
@@ -57,6 +58,7 @@ app.add_typer(review_app, name="review", help=HELP.roadmap.review_app)
 app.add_typer(step_app, name="step", help=HELP.roadmap.step_app)
 
 app.command("intake", help=HELP.roadmap.intake)(intake_cmd)
+app.command("intake-timing", help=HELP.roadmap.intake_timing)(intake_timing_cmd)
 app.command("refine", help=HELP.roadmap.refine)(refine_cmd)
 app.command("alternatives", help=HELP.roadmap.alternatives)(alternatives_cmd)
 app.command("retitle", help=HELP.roadmap.retitle)(retitle_cmd)

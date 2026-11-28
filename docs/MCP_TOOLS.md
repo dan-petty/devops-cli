@@ -1956,6 +1956,7 @@ Turn each open issue with no priority label into a roadmap item, or file a new c
 | `dry_run` | `boolean` | No | `False` | Make no request, to GitHub or a model: print the requests a run makes, in order, with placeholders for values a read gives. |
 | `plan_only` | `boolean` | No | `False` | Read GitHub and call the model, print each planned change and what the run spent, and write nothing. Intake without a mode flag does this. |
 | `confirm` | `boolean` | No | `False` | Plan as --plan does, then make the writes on GitHub. |
+| `timing_json` | `string` | No | - | Append per-phase timing of this intake run as one JSON line to this file. |
 
 ### `roadmap_refine`
 
