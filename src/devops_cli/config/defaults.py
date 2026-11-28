@@ -974,6 +974,13 @@ DEFAULT_ROADMAP_PROJECT_REVIEW_NAMESPACES: Final[tuple[str, ...]] = (
     "object-store",
     "otel",
 )
+# Project review incident trigger defaults decided by the owner on 2026-11-11 (#4714).
+DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_TRIGGER: float = 14.4
+DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_HOURS: float = 1.0
+DEFAULT_ROADMAP_PROJECT_REVIEW_MIN_EVENTS: int = 20
+DEFAULT_ROADMAP_PROJECT_REVIEW_BUDGET_USED_PERCENT: float = 50.0
+DEFAULT_ROADMAP_PROJECT_REVIEW_ALERT_MINUTES: float = 30.0
+DEFAULT_ROADMAP_PROJECT_REVIEW_REVERT_ON_MAIN: bool = True
 # `devops roadmap consolidate` (#1127): the most members one shortlist holds, and the most open
 # items that may cite one path or one identifier before it counts as common to every item.
 DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS: int = 10

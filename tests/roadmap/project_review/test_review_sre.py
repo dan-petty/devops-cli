@@ -1,0 +1,573 @@
+"""Tests for SRE SLO tables, low-sample rule, incident triggers, and T10 timelines (#4714)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs
+
+import httpx2
+import pytest
+
+from devops_cli.config.settings import RoadmapIncidentTriggersConfig
+from devops_cli.roadmap.project_review.data import (
+    ReviewData,
+    ReviewWindow,
+    WindowKind,
+    write_review,
+)
+from devops_cli.roadmap.project_review.git_read import Commit, FileChange
+from devops_cli.roadmap.project_review.review import render_review
+from devops_cli.roadmap.project_review.sre import evaluate_sre
+from devops_cli.roadmap.project_review.window import Tag
+from tests.support.fakes.http import WebFake
+
+REPO = "dan-petty/devops-cli"
+PROM_URL = "http://prometheus.example.com:9090"
+LOKI_URL = "http://loki.example.com:3100"
+START = datetime(2026, 11, 4, 0, 0, 0, tzinfo=UTC)
+END = datetime(2026, 11, 11, 0, 0, 0, tzinfo=UTC)
+WINDOW = ReviewWindow(
+    kind=WindowKind.PERIOD,
+    id="2026-11-04..2026-11-11",
+    base_sha="a" * 40,
+    head_sha="b" * 40,
+    start=START,
+    end=END,
+    previous_id=None,
+)
+
+
+def _write_slo_spec(
+    slo_dir: Path,
+    *,
+    filename: str = "service-availability.yaml",
+    service: str = "service",
+    name: str = "availability",
+    objective: float = 99.0,
+    error_metric: str = "svc_errors_total",
+    total_metric: str = "svc_requests_total",
+) -> Path:
+    slo_dir.mkdir(parents=True, exist_ok=True)
+    path = slo_dir / filename
+    path.write_text(
+        f"""\
+version: "prometheus/v1"
+service: {service}
+slos:
+  - name: {name}
+    objective: {objective}
+    description: Good requests over total requests.
+    sli:
+      events:
+        error_query: sum(increase({error_metric}[{{{{.window}}}}]))
+        total_query: sum(increase({total_metric}[{{{{.window}}}}]))
+""",
+        encoding="utf-8",
+    )
+    return path
+
+
+def _matrix(
+    series: list[tuple[dict[str, str], list[tuple[float, str]]]],
+) -> httpx2.Response:
+    return httpx2.Response(
+        200,
+        json={
+            "status": "success",
+            "data": {
+                "resultType": "matrix",
+                "result": [{"metric": labels, "values": values} for labels, values in series],
+            },
+        },
+    )
+
+
+def _prom_router(
+    responses: Callable[
+        [str, dict[str, str]], list[tuple[dict[str, str], list[tuple[float, str]]]]
+    ],
+) -> Callable[[httpx2.Request], httpx2.Response]:
+    def _handle(request: httpx2.Request) -> httpx2.Response:
+        params = {k: v[0] for k, v in parse_qs(request.url.query.decode()).items()}
+        query = params.get("query", "")
+        return _matrix(responses(query, params))
+
+    return _handle
+
+
+def test_three_bad_events_in_five_events_gives_burn_60_and_low_sample_without_incident(
+    web: WebFake, tmp_path: Path
+) -> None:
+    slo_dir = tmp_path / "slos"
+    _write_slo_spec(slo_dir, objective=99.0)
+    end_ts = END.timestamp()
+
+    def _answer(
+        query: str, _params: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        if "svc_errors_total" in query:
+            return [({}, [(end_ts, "3")])]
+        if "svc_requests_total" in query:
+            return [({}, [(end_ts, "5")])]
+        return []
+
+    web.serve(_prom_router(_answer))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+
+    assert len(sre.slos) == 1
+    row = sre.slos[0]
+    assert row.burn_rate is not None
+    assert row.burn_rate.value == pytest.approx(60.0)
+    assert row.status == "low sample"
+    assert sre.incident is None
+
+
+def test_nineteen_events_with_high_burn_rate_stays_low_sample_with_no_incident(
+    web: WebFake, tmp_path: Path
+) -> None:
+    slo_dir = tmp_path / "slos"
+    _write_slo_spec(slo_dir, objective=99.0)
+    end_ts = END.timestamp()
+
+    # 19 total, bad = 2.736 => error_ratio = 0.144 => burn_rate = 14.4 at 0.99 objective.
+    def _answer(
+        query: str, _params: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        if "svc_errors_total" in query:
+            return [({}, [(end_ts, "2.736")])]
+        if "svc_requests_total" in query:
+            return [({}, [(end_ts, "19")])]
+        return []
+
+    web.serve(_prom_router(_answer))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+
+    assert sre.slos[0].status == "low sample"
+    assert sre.incident is None
+
+
+@pytest.mark.parametrize(
+    ("bad_1h", "triggers", "expect_incident"),
+    [
+        pytest.param("2.88", None, True, id="default-14.4x-triggers"),
+        pytest.param(
+            "1.8",
+            RoadmapIncidentTriggersConfig(burn_rate=10.0),
+            False,
+            id="custom-10x-ignores-9x",
+        ),
+    ],
+)
+def test_burn_rate_trigger_fires_at_default_14_4_and_respects_custom_threshold(
+    web: WebFake,
+    tmp_path: Path,
+    bad_1h: str,
+    triggers: RoadmapIncidentTriggersConfig | None,
+    expect_incident: bool,
+) -> None:
+    slo_dir = tmp_path / "slos"
+    _write_slo_spec(slo_dir, objective=99.0)
+    end_ts = END.timestamp()
+    t1 = (END - timedelta(hours=1)).timestamp()
+
+    def _answer(
+        query: str, _params: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        if "[1h]" in query and "svc_errors_total" in query:
+            return [({}, [(t1, bad_1h), (end_ts, bad_1h)])]
+        if "[1h]" in query and "svc_requests_total" in query:
+            return [({}, [(t1, "20"), (end_ts, "20")])]
+        if "svc_errors_total" in query:
+            return [({}, [(end_ts, "0.05")])]
+        if "svc_requests_total" in query:
+            return [({}, [(end_ts, "20")])]
+        return []
+
+    web.serve(_prom_router(_answer))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        triggers=triggers,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+    assert (sre.incident is not None) is expect_incident
+
+
+def test_fifty_percent_budget_used_triggers_incident(web: WebFake, tmp_path: Path) -> None:
+    slo_dir = tmp_path / "slos"
+    _write_slo_spec(slo_dir, objective=99.0)
+    end_ts = END.timestamp()
+
+    # 100 events at 0.99 -> budget = 1.0; 0.5 bad -> 50% budget used -> incident!
+    def _answer(
+        query: str, _params: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        if "[1h]" in query:
+            return []
+        if "svc_errors_total" in query:
+            return [({}, [(end_ts, "0.5")])]
+        if "svc_requests_total" in query:
+            return [({}, [(end_ts, "100")])]
+        return []
+
+    web.serve(_prom_router(_answer))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+    assert sre.slos[0].budget_used.value == pytest.approx(0.5)
+    assert sre.incident is not None
+    assert "50.0% of error budget" in sre.incident.triggers[0]
+
+
+def test_nodenotready_for_thirty_minutes_adds_incident_while_fifteen_does_not(
+    web: WebFake, tmp_path: Path
+) -> None:
+    slo_dir = tmp_path / "slos"
+    base_ts = START.timestamp() + 3600
+
+    # 6 samples at 5-minute spacing => 30 minutes firing.
+    samples_30m = [(base_ts + idx * 300, "1") for idx in range(6)]
+    web.serve(
+        _prom_router(
+            lambda query, _p: (
+                [({"alertname": "NodeNotReady", "severity": "warning"}, samples_30m)]
+                if "ALERTS" in query
+                else []
+            )
+        )
+    )
+    fired = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+    assert fired.incident is not None
+
+    samples_15m = [(base_ts + idx * 300, "1") for idx in range(3)]
+    web.servers.clear()
+    web.serve(
+        _prom_router(
+            lambda query, _p: (
+                [({"alertname": "NodeNotReady", "severity": "warning"}, samples_15m)]
+                if "ALERTS" in query
+                else []
+            )
+        )
+    )
+    too_short = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+    assert too_short.incident is None
+
+
+def test_revert_commit_on_main_adds_incident_and_utc_timeline_entry(
+    web: WebFake, tmp_path: Path
+) -> None:
+    slo_dir = tmp_path / "slos"
+    web.serve(_prom_router(lambda _q, _p: []))
+    revert_time = START + timedelta(days=2, hours=3)
+    commit = Commit(
+        sha="1" * 40,
+        time=revert_time,
+        subject='Revert "feat(roadmap): change scheduler (#7100)"',
+        changes=(FileChange("src/devops_cli/roadmap/run.py", 1, 5),),
+    )
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[commit],
+        tags=[],
+        now=END,
+    )
+
+    assert sre.incident is not None
+    assert any(
+        entry.time_utc == "2026-11-06T03:00:00Z" and "Revert" in entry.event
+        for entry in sre.incident.timeline
+    )
+
+
+def test_slo_table_reports_met_at_risk_and_breached_in_order(web: WebFake, tmp_path: Path) -> None:
+    slo_dir = tmp_path / "slos"
+    _write_slo_spec(
+        slo_dir,
+        filename="01-met.yaml",
+        service="alpha",
+        name="met-slo",
+        objective=99.0,
+        error_metric="m_err",
+        total_metric="m_tot",
+    )
+    _write_slo_spec(
+        slo_dir,
+        filename="02-risk.yaml",
+        service="beta",
+        name="risk-slo",
+        objective=99.0,
+        error_metric="r_err",
+        total_metric="r_tot",
+    )
+    _write_slo_spec(
+        slo_dir,
+        filename="03-breach.yaml",
+        service="gamma",
+        name="breach-slo",
+        objective=99.0,
+        error_metric="b_err",
+        total_metric="b_tot",
+    )
+    end_ts = END.timestamp()
+
+    # 100 events at 0.99 => budget = 1.0:
+    # - 0.1 errors => 90% budget left => "met"
+    # - 0.8 errors => 20% budget left (0 to 25%) => "at risk"
+    # - 1.5 errors => -50% budget left (<0%) => "breached"
+    def _answer(
+        query: str, _p: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        mapping = {
+            "m_err": "0.1",
+            "m_tot": "100",
+            "r_err": "0.8",
+            "r_tot": "100",
+            "b_err": "1.5",
+            "b_tot": "100",
+        }
+        for key, value in mapping.items():
+            if key in query and "[1h]" not in query:
+                return [({}, [(end_ts, value)])]
+        return []
+
+    web.serve(_prom_router(_answer))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+
+    assert [row.status for row in sre.slos] == ["met", "at risk", "breached"]
+
+
+def _assert_all_numbers_have_queries(node: Any, path: str = "sre") -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in {
+                "value",
+                "sli",
+                "events",
+                "bad_events",
+                "budget",
+                "budget_used",
+                "budget_left",
+                "burn_rate",
+                "max_1h_burn_rate",
+            }:
+                if isinstance(value, dict):
+                    assert "query" in value, f"{path}.{key} missing query key"
+                    assert isinstance(value["query"], str), f"{path}.{key} query not str"
+                    assert value["query"], f"{path}.{key} empty query"
+                elif key == "value":
+                    assert "query" in node, f"{path} missing query next to value"
+                    assert isinstance(node["query"], str), f"{path} query not str"
+                    assert node["query"], f"{path} empty query"
+            _assert_all_numbers_have_queries(value, f"{path}.{key}")
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            _assert_all_numbers_have_queries(item, f"{path}[{index}]")
+
+
+def test_every_sre_number_names_query_and_timeline_sorts_four_sources_in_utc(
+    web: WebFake, tmp_path: Path
+) -> None:
+    slo_dir = tmp_path / "slos"
+    _write_slo_spec(slo_dir, objective=99.0)
+    end_ts = END.timestamp()
+    t1 = (START + timedelta(days=1)).timestamp()
+    alert_ts = (START + timedelta(days=1, hours=2)).timestamp()
+
+    def _handle(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/loki/api/v1/query_range":
+            error_ns = str(int((START + timedelta(days=4, hours=6)).timestamp() * 1_000_000_000))
+            return httpx2.Response(
+                200,
+                json={
+                    "status": "success",
+                    "data": {
+                        "resultType": "streams",
+                        "result": [
+                            {
+                                "stream": {
+                                    "namespace": "devops",
+                                    "container": "service",
+                                },
+                                "values": [[error_ns, "ERROR job failed with exit code 1"]],
+                            }
+                        ],
+                    },
+                },
+            )
+        params = {k: v[0] for k, v in parse_qs(request.url.query.decode()).items()}
+        query = params.get("query", "")
+        if "ALERTS" in query:
+            return _matrix(
+                [
+                    (
+                        {"alertname": "ServiceBurn", "severity": "critical"},
+                        [(alert_ts + i * 300, "1") for i in range(6)],
+                    )
+                ]
+            )
+        if "[1h]" in query:
+            if "svc_errors_total" in query:
+                return _matrix([({}, [(t1, "4.0")])])
+            if "svc_requests_total" in query:
+                return _matrix([({}, [(t1, "20")])])
+        if "svc_errors_total" in query:
+            return _matrix([({}, [(end_ts, "0.6")])])
+        if "svc_requests_total" in query:
+            return _matrix([({}, [(end_ts, "100")])])
+        return _matrix([])
+
+    web.serve(_handle)
+
+    commits = [
+        Commit(
+            sha="2" * 40,
+            time=START + timedelta(days=3, hours=4),
+            subject="fix(k8s): bump service memory limit (#7110)",
+            changes=(FileChange("k8s/devops/service/deployment.yaml", 2, 1),),
+        ),
+        Commit(
+            sha="3" * 40,
+            time=START + timedelta(days=5, hours=1),
+            subject='Revert "fix(k8s): bad threshold (#7111)"',
+            changes=(FileChange("src/devops_cli/config/defaults.py", 1, 1),),
+        ),
+    ]
+    tags = [Tag(name="v1.2.3", created=START + timedelta(days=2, hours=8))]
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        loki_url=LOKI_URL,
+        slo_dir=slo_dir,
+        commits=commits,
+        tags=tags,
+        now=END,
+    )
+
+    assert sre.incident is not None
+    times = [entry.time_utc for entry in sre.incident.timeline]
+    assert times == sorted(times)
+    sources = {entry.source for entry in sre.incident.timeline}
+    assert {"alert", "release", "k8s_commit", "error_log"} <= sources
+    assert sre.incident.action_items
+    assert all(
+        item.issue.startswith("#") or item.issue.startswith("candidate:") or "http" in item.issue
+        for item in sre.incident.action_items
+    )
+
+    data = ReviewData(repo=REPO, window=WINDOW, facts=[], sre=sre)
+    out_file = write_review(data, tmp_path)
+    payload = json.loads(out_file.read_text(encoding="utf-8"))
+    _assert_all_numbers_have_queries(payload["sre"])
+    rendered = render_review(data, out_file)
+    assert "SLO" in rendered
+    assert "Incident" in rendered
+
+
+def test_seven_day_stage_sli_equals_0_372_from_query_range(web: WebFake, tmp_path: Path) -> None:
+    slo_dir = tmp_path / "slos"
+    end_ts = END.timestamp()
+
+    # 372 good / 1000 total => 0.372
+    def _answer(
+        query: str, _p: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        if "devops_cli_roadmap_stage_total" in query:
+            if "staged|needs_split" in query:
+                return [({}, [(end_ts, "372")])]
+            return [({}, [(end_ts, "1000")])]
+        return []
+
+    web.serve(_prom_router(_answer))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+
+    stage_rows = [row for row in sre.slos if "stage" in row.slo]
+    assert len(stage_rows) == 1
+    assert stage_rows[0].sli is not None
+    assert stage_rows[0].sli.value == pytest.approx(0.372)
+    assert sre.stage_sli is not None
+    assert sre.stage_sli.value == pytest.approx(0.372)

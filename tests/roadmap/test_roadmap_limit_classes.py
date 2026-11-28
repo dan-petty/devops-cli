@@ -975,6 +975,26 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "characters of each changed-file patch kept in `work/github/pull-files/` (#6831)",
     ),
+    "DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_TRIGGER": (
+        "setting",
+        "new (#4714); 1 h SLO burn-rate incident trigger threshold (owner value 2026-11-11: 14.4)",
+    ),
+    "DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_HOURS": (
+        "setting",
+        "new (#4714); sustained hours for 1 h burn-rate trigger (owner value 2026-11-11: 1.0)",
+    ),
+    "DEFAULT_ROADMAP_PROJECT_REVIEW_MIN_EVENTS": (
+        "setting",
+        "new (#4714); low-sample event threshold before triggers fire (owner value 2026-11-11: 20)",
+    ),
+    "DEFAULT_ROADMAP_PROJECT_REVIEW_BUDGET_USED_PERCENT": (
+        "setting",
+        "new (#4714); error budget used percentage trigger threshold (owner value 2026-11-11: 50.0)",
+    ),
+    "DEFAULT_ROADMAP_PROJECT_REVIEW_ALERT_MINUTES": (
+        "setting",
+        "new (#4714); critical alert / NodeNotReady firing minutes trigger (owner value 2026-11-11: 30.0)",
+    ),
 }
 
 

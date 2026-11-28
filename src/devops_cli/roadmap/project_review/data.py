@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from enum import StrEnum
 from pathlib import Path
-from typing import Final, Self
+from typing import Final, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
@@ -133,6 +133,114 @@ class RepoReadiness(BaseModel):
     )
 
 
+SloStatus = Literal["met", "at risk", "breached", "low sample"]
+
+
+class QueriedNumber(BaseModel):
+    """An SRE number alongside the PromQL query that backs it (#4714)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    value: float = Field(description="The numeric SRE value.")
+    query: str = Field(description="The PromQL query for this value.")
+
+
+class SloRow(BaseModel):
+    """One row of the SLO table over the review window (#4714)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    slo: str = Field(description="SLO identifier (`<service>/<name>`).")
+    service: str = Field(description="Service name from the Sloth spec.")
+    name: str = Field(description="SLO name from the Sloth spec.")
+    sli_definition: str = Field(description="Plain description of good vs. valid events.")
+    objective: float = Field(description="Objective ratio in `(0, 1]`.")
+    events: QueriedNumber = Field(description="Total valid events in the window.")
+    bad_events: QueriedNumber = Field(description="Bad events in the window.")
+    sli: QueriedNumber | None = Field(default=None, description="SLI ratio over the window.")
+    budget: QueriedNumber = Field(description="Allowed bad events `(1 - objective) * events`.")
+    budget_used: QueriedNumber = Field(
+        description="Fraction of error budget consumed (`bad_events / budget`)."
+    )
+    budget_left: QueriedNumber = Field(description="Fraction of error budget remaining.")
+    burn_rate: QueriedNumber | None = Field(
+        default=None, description="Window burn rate (`error_ratio / (1 - objective)`)."
+    )
+    max_1h_burn_rate: QueriedNumber | None = Field(
+        default=None, description="Maximum 1 h burn rate seen across the window."
+    )
+    status: SloStatus = Field(
+        description="Status word: `met`, `at risk`, `breached`, or `low sample`."
+    )
+
+
+class IncidentImpact(BaseModel):
+    """Measured SLO impact recorded in an incident section (#4714)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    slo: str | None = Field(default=None, description="Primary affected SLO, when applicable.")
+    sli: QueriedNumber | None = Field(default=None, description="SLI across the incident window.")
+    budget_used: QueriedNumber | None = Field(
+        default=None, description="Fraction of error budget consumed."
+    )
+
+
+class IncidentTimelineEntry(BaseModel):
+    """One row of a T10 postmortem timeline table (`Time (UTC)`, `Event`) (#4714)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    time_utc: str = Field(description="UTC timestamp matching `YYYY-MM-DDTHH:MM:SSZ`.")
+    event: str = Field(description="Description of the event.")
+    source: str = Field(
+        description="Origin: `alert`, `release`, `k8s_commit`, `revert`, or `error_log`."
+    )
+
+
+class IncidentActionItem(BaseModel):
+    """One row of a T10 postmortem action-items table (#4714)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    item: str = Field(description="Action description.")
+    type: str = Field(description="Prevent, detect, mitigate, or document.")
+    owner_role: str = Field(description="Role responsible for completing the item.")
+    issue: str = Field(description="Linked GitHub issue reference (`#<n>`) or intake candidate.")
+    state: str = Field(description="Current item state, e.g. `open`.")
+
+
+class IncidentSection(BaseModel):
+    """Postmortem-style incident section triggered during the review window (#4714)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    summary: str = Field(description="Concise incident summary naming active triggers.")
+    triggers: list[str] = Field(description="Triggers that fired.")
+    impact: IncidentImpact = Field(description="SLI and budget impact.")
+    timeline: list[IncidentTimelineEntry] = Field(
+        default_factory=list, description="Chronological UTC timeline."
+    )
+    root_cause: str = Field(description="Observed or inferred root cause.")
+    action_items: list[IncidentActionItem] = Field(
+        default_factory=list, description="T10 follow-up action items."
+    )
+
+
+class SreReview(BaseModel):
+    """Structured SLO table, 7-day stage SLI, and optional incident section (#4714)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    slos: list[SloRow] = Field(default_factory=list, description="Evaluated SLO table rows.")
+    stage_sli: QueriedNumber | None = Field(
+        default=None, description="Stage SLI over the review window."
+    )
+    incident: IncidentSection | None = Field(
+        default=None, description="Incident section when at least one trigger fires."
+    )
+
+
 class ReviewData(BaseModel):
     """The contents of `data.json`."""
 
@@ -156,6 +264,10 @@ class ReviewData(BaseModel):
     readiness: list[RepoReadiness] = Field(
         default_factory=list,
         description="The production readiness facts of the public repositories in settings.",
+    )
+    sre: SreReview | None = Field(
+        default=None,
+        description="Sloth SLO rows, stage SLI, and incident section when SRE metrics or triggers run.",
     )
 
 

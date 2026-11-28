@@ -325,6 +325,9 @@ def execute_loki_query(
     loki_url: str = DEFAULT_LOKI_URL,
     limit: int = DEFAULT_LOG_QUERY_LIMIT,
     since: str = DEFAULT_LOG_QUERY_SINCE,
+    *,
+    start: str | None = None,
+    end: str | None = None,
 ) -> LogQueryResult:
     """Execute LogQL query against Loki REST API (/loki/api/v1/query_range).
 
@@ -332,12 +335,22 @@ def execute_loki_query(
     refuses a scheme other than http and https with UnsupportedProtocol before any lookup.
     """
     endpoint = f"{loki_url.strip().rstrip('/')}/loki/api/v1/query_range"
-    params: dict[str, Any] = {
-        "query": query.raw_query,
-        "limit": limit,
-        "since": since,
-        "direction": "BACKWARD",
-    }
+    params: dict[str, Any] = (
+        {
+            "query": query.raw_query,
+            "limit": limit,
+            "start": start,
+            "end": end,
+            "direction": "BACKWARD",
+        }
+        if start is not None and end is not None
+        else {
+            "query": query.raw_query,
+            "limit": limit,
+            "since": since,
+            "direction": "BACKWARD",
+        }
+    )
     try:
         with http_client(EgressLevel.PRIVATE, timeout=10.0) as client:
             resp = client.get(endpoint, params=params)
