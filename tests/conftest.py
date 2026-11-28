@@ -1328,15 +1328,9 @@ def _deselect_by_marker(config: pytest.Config, items: list[pytest.Item], marker:
     A test carries a marker as a mark, never as a keyword: the keyword of a package name, such as
     `k8s` for `tests/k8s`, would drop every test below it.
     """
-    if marker in config.getoption("-m", ""):
-        return
-    selected: list[pytest.Item] = []
-    deselected: list[pytest.Item] = []
-    for item in items:
-        (deselected if item.get_closest_marker(marker) is not None else selected).append(item)
-    if deselected:
-        config.hook.pytest_deselected(items=deselected)
-        items[:] = selected
+    from tests.support.scanner_recording import deselect_by_marker
+
+    deselect_by_marker(config, items, marker)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -1363,6 +1357,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                 item.add_marker(skip_bwrap)
 
     _deselect_by_marker(config, items, "k8s")
+    _deselect_by_marker(config, items, "record")
 
     for item in items:
         missing = _missing_live_binary(item)
