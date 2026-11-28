@@ -126,8 +126,6 @@ def open_planning_tool_caller(
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport
     from fastmcp.exceptions import FastMCPError
-    from httpx import HTTPError
-    from mcp.shared.exceptions import MCPError
 
     def call_tool(tool_name: str) -> str:
         args: dict[str, Any] = (
@@ -150,7 +148,7 @@ def open_planning_tool_caller(
                 try:
                     async with Client(transport, timeout=timeout_seconds) as client:
                         result = await client.call_tool(tool_name, args, raise_on_error=False)
-                except (FastMCPError, MCPError, HTTPError) as exc:
+                except FastMCPError as exc:
                     raise RuntimeError(str(exc)) from exc
                 text = _extract_mcp_text(result)
                 if getattr(result, "is_error", False) and not is_tool_error(text):
