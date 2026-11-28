@@ -1168,6 +1168,9 @@ _SCENARIO_COMMAND_WORDS: Final[frozenset[str]] = frozenset(
         "pytest",
         "ruff",
         "mypy",
+        "zsh",
+        "bash",
+        "sh",
     }
 )
 
