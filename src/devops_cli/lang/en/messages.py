@@ -7690,6 +7690,8 @@ class ReleaseMessages:
     unread: str = "The release pull request could not be read: {reason}"
     usage_repo: str = "The repository to read, as owner/name."
     usage_app: str = "The login of the release App, as `<slug>[bot]`."
+    usage_pull: str = "The release pull request number to check."
+    files_allowed: str = "Pull request {number} changes only release-please files."
 
 
 @dataclass(frozen=True)
