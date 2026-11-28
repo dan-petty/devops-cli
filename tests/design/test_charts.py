@@ -8,9 +8,9 @@ import importlib.abc
 import re
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
+import xml.parsers.expat
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -172,7 +172,7 @@ def test_vega_config_uses_only_token_colors_and_sizes(mode: ThemeMode) -> None:
 
 def test_registered_altair_themes_apply_to_specs() -> None:
     """`devops-light` and `devops-dark` register on Altair and apply token config."""
-    import altair as alt
+    alt = pytest.importorskip("altair")
 
     from devops_cli.design.charts import register_themes, vega_config
 
@@ -197,6 +197,7 @@ def test_registered_altair_themes_apply_to_specs() -> None:
 
 def test_burn_rate_and_error_budget_charts_obey_c8_and_c12() -> None:
     """Burn-rate and error-budget builders follow C8 left-end labels, C12 windows, and dashes."""
+    pytest.importorskip("altair")
     from devops_cli.design.charts import burn_rate_chart, error_budget_chart
 
     rows = next(
@@ -283,7 +284,7 @@ def test_burn_rate_and_error_budget_charts_obey_c8_and_c12() -> None:
         assert mark["strokeWidth"] == 3
 
     with pytest.raises(ValueError, match="Unsupported SLO window"):
-        burn_rate_chart([], window_days=7)  # type: ignore[arg-type]
+        burn_rate_chart([], window_days=cast(Any, 7))
 
     br_28 = burn_rate_chart(
         [{"time": "2026-11-01T00:00:00Z", "window": "1h", "burn_rate": 1.0}],
@@ -329,6 +330,7 @@ def test_burn_rate_and_error_budget_charts_obey_c8_and_c12() -> None:
 
 def test_golden_signals_order_units_sample_gate_and_toil() -> None:
     """Golden signal order, y units, latency sample-size gate, and toil stacks match C12."""
+    pytest.importorskip("altair")
     from devops_cli.design.charts import (
         GOLDEN_SIGNAL_ORDER,
         errors_chart,
@@ -440,11 +442,48 @@ def test_golden_signals_order_units_sample_gate_and_toil() -> None:
     )
 
 
+def _parse_svg_texts(svg_text: str) -> tuple[list[str], bool]:
+    texts: list[str] = []
+    text_depth = 0
+    current: list[str] = []
+    has_image = False
+
+    def start_element(name: str, _attrs: dict[str, str]) -> None:
+        nonlocal text_depth, has_image
+        local = name.rsplit(":", 1)[-1].rsplit("}", 1)[-1]
+        if local == "image":
+            has_image = True
+        elif local == "text":
+            if text_depth == 0:
+                current.clear()
+            text_depth += 1
+
+    def end_element(name: str) -> None:
+        nonlocal text_depth
+        local = name.rsplit(":", 1)[-1].rsplit("}", 1)[-1]
+        if local == "text" and text_depth > 0:
+            text_depth -= 1
+            if text_depth == 0:
+                texts.append("".join(current))
+
+    def char_data(data: str) -> None:
+        if text_depth > 0:
+            current.append(data)
+
+    parser = xml.parsers.expat.ParserCreate()
+    parser.StartElementHandler = start_element
+    parser.EndElementHandler = end_element
+    parser.CharacterDataHandler = char_data
+    parser.Parse(svg_text, True)
+    return texts, has_image
+
+
 def test_render_svg_pair_uses_vl_convert_without_subprocess_and_keeps_token_svg(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`render_svg_pair` calls `vl_convert.vegalite_to_svg`, outputs XML `<text>`, and keeps tokens."""
-    import vl_convert
+    pytest.importorskip("altair")
+    vl_convert = pytest.importorskip("vl_convert")
 
     from devops_cli.design.charts import burn_rate_chart, render_svg_pair
 
@@ -476,11 +515,10 @@ def test_render_svg_pair_uses_vl_convert_without_subprocess_and_keeps_token_svg(
     assert len(seen) == 2
 
     for mode, svg_text in (("light", light_svg), ("dark", dark_svg)):
-        root = ET.fromstring(svg_text)
-        texts = ["".join(el.itertext()) for el in root.iter() if el.tag.endswith("text")]
+        texts, has_image = _parse_svg_texts(svg_text)
         assert any("Burn rate check" in txt for txt in texts)
         assert any("Burn rate (x)" in txt for txt in texts)
-        assert not any(el.tag.endswith("image") for el in root.iter())
+        assert not has_image
 
         allowed = _theme_hex_colors(mode)
         for raw_hex in _HEX_RE.findall(svg_text):

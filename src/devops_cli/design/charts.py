@@ -8,13 +8,27 @@ without the optional `report` extra (`altair` and `vl-convert-python`).
 from __future__ import annotations
 
 import copy
+import importlib.util
 from collections.abc import Mapping, Sequence
-from typing import Any, Final, Literal, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
-import altair as alt
-import vl_convert
+if TYPE_CHECKING:
+    import altair as alt
 
 from devops_cli.design import REFERENCE_DASH, SERIES_DASHES, ThemeMode, tokens
+
+
+def _altair() -> Any:
+    import altair as alt
+
+    return alt
+
+
+def _vl_convert() -> Any:
+    import vl_convert
+
+    return vl_convert
+
 
 GOLDEN_SIGNAL_ORDER: Final[tuple[str, ...]] = ("latency", "traffic", "errors", "saturation")
 
@@ -123,6 +137,7 @@ def vega_config(mode: ThemeMode = "light") -> dict[str, Any]:
 
 def register_themes() -> None:
     """Register `devops-light` and `devops-dark` Altair themes from `vega_config`."""
+    alt = _altair()
     alt.theme.register("devops-light", enable=False)(
         lambda: alt.theme.ThemeConfig({"config": cast(Any, vega_config("light"))})
     )
@@ -131,7 +146,8 @@ def register_themes() -> None:
     )
 
 
-register_themes()
+if importlib.util.find_spec("altair") is not None:
+    register_themes()
 
 
 def _theme_hex_swap(from_mode: ThemeMode, to_mode: ThemeMode) -> dict[str, str]:
@@ -156,6 +172,7 @@ def _retheme_node(node: Any, swap: Mapping[str, str]) -> Any:
 
 def render_svg_pair(chart: alt.TopLevelMixin) -> tuple[str, str]:
     """Render `(light_svg, dark_svg)` through `vl_convert.vegalite_to_svg` with embedded text."""
+    vl_convert = _vl_convert()
     base_spec = chart.to_dict(validate=False)
     svgs: list[str] = []
     for mode in ("light", "dark"):
@@ -170,7 +187,7 @@ def render_svg_pair(chart: alt.TopLevelMixin) -> tuple[str, str]:
 
 def _chart_title(title: str, subtitle: str | None) -> alt.TitleParams | str:
     if subtitle:
-        return alt.TitleParams(text=title, subtitle=subtitle)
+        return cast("alt.TitleParams", _altair().TitleParams(text=title, subtitle=subtitle))
     return title
 
 
@@ -181,6 +198,7 @@ def _horizontal_threshold_layers(
     x_left: Any | None = None,
 ) -> list[alt.Chart]:
     """Build C8 reference rules with left-end direct labels and 3 px `color-bg` halo."""
+    alt = _altair()
     t = tokens(mode)
     bg = _color_str(t, "color-bg")
     fg_muted = _color_str(t, "color-fg-muted")
@@ -218,7 +236,7 @@ def _horizontal_threshold_layers(
 
 
 def _layer(layers: Sequence[alt.Chart], title: str, subtitle: str | None) -> alt.LayerChart:
-    return cast(alt.LayerChart, alt.layer(*layers, title=_chart_title(title, subtitle)))
+    return cast("alt.LayerChart", _altair().layer(*layers, title=_chart_title(title, subtitle)))
 
 
 def burn_rate_chart(
@@ -230,6 +248,7 @@ def burn_rate_chart(
     mode: ThemeMode = "light",
 ) -> alt.LayerChart:
     """Build a C12 burn-rate chart pairing 1h and 6h series with window page lines and 1x pace."""
+    alt = _altair()
     if window_days not in _WINDOW_THRESHOLDS:
         raise ValueError(f"Unsupported SLO window: {window_days}")
     page_1h, page_6h = _WINDOW_THRESHOLDS[window_days]
@@ -271,7 +290,7 @@ def burn_rate_chart(
         (page_6h, f"6 h page ({page_6h:g}x)"),
         (1.0, "1x pace"),
     )
-    layers: list[alt.Chart] = [
+    layers = [
         series_1h,
         series_6h,
         *_horizontal_threshold_layers(thresholds, mode=mode),
@@ -287,6 +306,7 @@ def error_budget_chart(
     mode: ThemeMode = "light",
 ) -> alt.LayerChart:
     """Build a C12 error-budget chart from 100 % to 0 % with an even-burn dashed line."""
+    alt = _altair()
     t = tokens(mode)
     rows: list[dict[str, Any]] = [dict(r) for r in data]
     accent = _color_str(t, "color-accent")
@@ -350,6 +370,7 @@ def latency_chart(
     mode: ThemeMode = "light",
 ) -> alt.LayerChart:
     """Build C12 latency chart enforcing C9 sample-size suppression for p95 (<20) and p99 (<100)."""
+    alt = _altair()
     t = tokens(mode)
     visible: list[tuple[str, str, tuple[int, ...]]] = [
         ("p50", _color_str(t, "color-data-seq-5"), SERIES_DASHES[0]),
@@ -368,7 +389,7 @@ def latency_chart(
     domain = [pct for pct, _c, _d in visible]
     palette = [col for _p, col, _d in visible]
     stroke_data = _token_px(t["chart-stroke-data"])
-    layers: list[alt.Chart] = [
+    layers = [
         alt.Chart(alt.InlineData(values=[r for r in melted if r["percentile"] == pct]))
         .mark_line(strokeDash=list(dash), strokeWidth=stroke_data, color=col)
         .encode(
@@ -408,6 +429,7 @@ def traffic_chart(
     mode: ThemeMode = "light",
 ) -> alt.LayerChart:
     """Build C12 traffic golden-signal chart with `(reqps)` y axis starting at 0."""
+    alt = _altair()
     t = tokens(mode)
     layer = (
         alt.Chart(alt.InlineData(values=[dict(r) for r in data]))
@@ -433,6 +455,7 @@ def errors_chart(
     mode: ThemeMode = "light",
 ) -> alt.LayerChart:
     """Build C12 errors golden-signal chart with SLO target line and `(percentunit)` y axis."""
+    alt = _altair()
     t = tokens(mode)
     line = (
         alt.Chart(alt.InlineData(values=[dict(r) for r in data]))
@@ -462,6 +485,7 @@ def saturation_chart(
     mode: ThemeMode = "light",
 ) -> alt.LayerChart:
     """Build C12 saturation golden-signal chart with limit reference line and `(percentunit)` y axis."""
+    alt = _altair()
     t = tokens(mode)
     line = (
         alt.Chart(alt.InlineData(values=[dict(r) for r in data]))
@@ -511,6 +535,7 @@ def toil_chart(
     mode: ThemeMode = "light",
 ) -> alt.LayerChart:
     """Build a C12 stacked toil column chart for 3 categories plus `Other` with column totals."""
+    alt = _altair()
     t = tokens(mode)
     ordered = [*categories, "Other"]
     palette = [
