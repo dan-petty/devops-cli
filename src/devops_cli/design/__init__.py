@@ -83,3 +83,10 @@ def textual_theme(mode: ThemeMode) -> TextualTheme:
         panel=str(palette["color-surface"]),
         dark=(mode == "dark"),
     )
+
+
+def report_css() -> str:
+    """Return the built token CSS layers in cascade order followed by `css/report.css`."""
+    from devops_cli.design.report import report_css as _report_css
+
+    return _report_css()
