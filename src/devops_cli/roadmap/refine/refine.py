@@ -224,6 +224,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.adr import Adr, adr_of
 from devops_cli.roadmap.ask_tools import research_ask
 from devops_cli.roadmap.body_hash import (
+    ISSUE_REF_RE,
     block_marker_of,
     body_hashes,
     close_blocks_before_markers,
@@ -231,7 +232,6 @@ from devops_cli.roadmap.body_hash import (
     extract_section_and_outside,
     hash_text,
     is_unchanged,
-    issue_references,
 )
 from devops_cli.roadmap.commit_title import commit_type, corrected_title, unlisted_type_reason
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
@@ -2748,12 +2748,48 @@ def text_paths(text: str, *, tracked_paths: Collection[str] | None = None) -> li
     return paths[:CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS]
 
 
-def _text_issues(text: str, own: int) -> list[int]:
-    """The numbers of the issues that `text` names, each once and not `own`, the first
-    `CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS` of them."""
-    return [number for number in issue_references(text) if number != own][
-        :CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS
+_GITHUB_OBJECT_URL_RE: Final[re.Pattern[str]] = re.compile(
+    r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/(?:pull|issues|discussions)/(\d+)\b"
+)
+_QUALIFIED_ISSUE_REF_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?<![A-Za-z0-9_./-])([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)\b"
+)
+_ITEM_URL_REPO_RE: Final[re.Pattern[str]] = re.compile(
+    r"^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/"
+)
+
+
+def _repo_from_item(item: Item, repo: str | None = None) -> str | None:
+    """The `owner/name` repository of `item`, from `repo` or `item.url`."""
+    if repo is not None:
+        return repo
+    match = _ITEM_URL_REPO_RE.match(item.url)
+    return match.group(1) if match else None
+
+
+def _text_issues(text: str, own: int, *, repo: str | None = None) -> list[int]:
+    """The numbers of the own-repository issues that `text` names, each once and not `own`,
+    the first `CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS` of them (#6198, #7379)."""
+    own_repo = repo.casefold() if repo is not None else None
+    cross_links = {
+        int(match.group(2))
+        for match in _GITHUB_OBJECT_URL_RE.finditer(text)
+        if own_repo is None or match.group(1).casefold() != own_repo
+    }
+    hits: list[tuple[int, int]] = [
+        (match.start(), int(match.group(1)))
+        for match in ISSUE_REF_RE.finditer(text)
+        if int(match.group(1)) not in cross_links
     ]
+    if own_repo is not None:
+        hits.extend(
+            (match.start(), int(match.group(2)))
+            for match in _QUALIFIED_ISSUE_REF_RE.finditer(text)
+            if match.group(1).casefold() == own_repo
+        )
+    hits.sort(key=lambda item: item[0])
+    ordered = dict.fromkeys(number for _, number in hits if number != own)
+    return list(ordered)[:CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS]
 
 
 # A code scanning alert reference in text: code-scanning/(alerts/)?123 or alert 123.
@@ -2807,11 +2843,17 @@ def _wait_text(body: str, comments: Sequence[IssueComment]) -> str:
     return "\n".join([_wait_parts(body), *(comment.body for comment in replies)])
 
 
-def _wait_refs(text: str, own: int, *, tracked_paths: Collection[str] | None = None) -> str:
+def _wait_refs(
+    text: str,
+    own: int,
+    *,
+    repo: str | None = None,
+    tracked_paths: Collection[str] | None = None,
+) -> str:
     """The issues and then the paths that `text`, the wait text of issue `own`, names, comma
     separated as the job record holds them: `#12,src/a.py`. A path that `tracked_paths` does not
     hold is no path (#6444)."""
-    issues = (f"#{number}" for number in _text_issues(text, own))
+    issues = (f"#{number}" for number in _text_issues(text, own, repo=repo))
     return ",".join([*issues, *text_paths(text, tracked_paths=tracked_paths)])
 
 
@@ -2989,6 +3031,7 @@ def _wait_state(
     *,
     questions: _Questions,
     tracked_paths: Collection[str] | None = None,
+    repo: str | None = None,
 ) -> tuple[datetime, str, JobRecord | None] | None:
     """What the exits of a wait need: the time of refine's last comment, the references of the
     wait text, and the marks that record them when the record does not hold them, or None when a
@@ -3016,7 +3059,12 @@ def _wait_state(
     if replies:
         return None
     commented_at = marked[-1].created_at
-    refs = _wait_refs(_wait_text(item.body, comments), item.number, tracked_paths=tracked_paths)
+    refs = _wait_refs(
+        _wait_text(item.body, comments),
+        item.number,
+        repo=_repo_from_item(item, repo),
+        tracked_paths=tracked_paths,
+    )
     return commented_at, refs, _read_marks(item, commented_at, refs)
 
 
@@ -3131,6 +3179,7 @@ def _still_waiting(
     graph: DependencyGraph | None = None,
     tracked_paths: Collection[str] | None = None,
     open_numbers: Collection[int] | None = None,
+    repo: str | None = None,
 ) -> WaitingItem | None:
     """The next step an item nothing changed since its last round still waits on, or None when
     the wait is over and refine looks at it again (#1758): the round recorded no step, a blocker
@@ -3192,7 +3241,14 @@ def _still_waiting(
         step,
         details,
         names_cause,
-        _wait_state(item, comments, comments_on, questions=questions, tracked_paths=tracked_paths),
+        _wait_state(
+            item,
+            comments,
+            comments_on,
+            questions=questions,
+            tracked_paths=tracked_paths,
+            repo=repo,
+        ),
         store,
         tracked_paths,
     )
@@ -3341,6 +3397,7 @@ class _Selection:
     """The account that the run acts as: its own comments answer no owner question (#3077)."""
     open_numbers: Collection[int] | None = None
     """The issue numbers of the open items of the round (#6553); None when read on demand."""
+    repo: str | None = None
     _open_items: Sequence[Item] | None = None
     all_comments: dict[int, list[IssueComment]] = field(default_factory=dict)
 
@@ -3416,6 +3473,7 @@ class _Selection:
                 graph=self.graph,
                 tracked_paths=self.tracked_paths,
                 open_numbers=self.get_open_numbers(),
+                repo=self.repo,
             )
             if waits is not None:
                 self.waiting.append(waits)
@@ -3592,6 +3650,7 @@ def _select_round(
     graph: DependencyGraph | None = None,
     tracked_paths: Collection[str] | None = None,
     open_numbers: Collection[int] | None = None,
+    repo: str | None = None,
 ) -> tuple[list[Item], list[WaitingItem], int]:
     """The selection of `select_candidates`, and the count of the items that it ordered before
     the rules of each item and the limit: the queue of the refine row (#5470). The selection of a
@@ -3617,6 +3676,7 @@ def _select_round(
         open_numbers=open_numbers
         if open_numbers is not None
         else (graph.open_numbers if graph is not None else None),
+        repo=repo,
     )
     comment_counts = {
         it.number: it.comments for group in (*milestone_items, backlog_items) for it in group
@@ -4439,6 +4499,7 @@ def plan_refine(
         graph=graph,
         tracked_paths=tracked_paths,
         open_numbers=open_numbers,
+        repo=repo,
     )
     if writer is not None:
         writer.begin(len(candidates))

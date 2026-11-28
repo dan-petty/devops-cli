@@ -18,6 +18,7 @@ from devops_cli.roadmap.body_hash import hash_text
 from devops_cli.roadmap.refine.refine import (
     NextStep,
     QuestionAnswer,
+    _wait_refs,
     apply_refine,
     check_ready,
     next_step_of,
@@ -585,3 +586,52 @@ def test_pre_build_person_questions_still_wait_including_repository_setting_enab
 def test_refine_rules_since_is_later_than_2026_11_21() -> None:
     """Moving CONST_ROADMAP_REFINE_RULES_SINCE re-evaluates older person waits (#6445)."""
     assert constants.CONST_ROADMAP_REFINE_RULES_SINCE > datetime(2026, 11, 21, 13, 2, 6, tzinfo=UTC)
+
+
+def test_wait_refs_ignores_cross_repo_pr_link_and_resolves_qualified_repo_refs() -> None:
+    """Cross-repo PR/issue/discussion links and foreign `owner/name#n` do not watch the own repo (#7379)."""
+    cross_pr = _wait_refs(
+        "an ansible-lint release with the fix of PR #5240 (https://github.com/ansible/ansible-lint/pull/5240)",
+        61,
+        repo="dan-petty/homelab",
+    )
+    bare_own = _wait_refs("waits for #12", 61, repo="dan-petty/homelab")
+    foreign_qualified = _wait_refs(
+        "blocked by ansible/ansible-lint#5240", 61, repo="dan-petty/homelab"
+    )
+    own_qualified = _wait_refs("needs dan-petty/homelab#61", 10, repo="dan-petty/homelab")
+    repo_root_only = _wait_refs(
+        "see https://github.com/ansible/ansible-lint and #12", 10, repo="dan-petty/homelab"
+    )
+    assert (cross_pr, bare_own, foreign_qualified, own_qualified, repo_root_only) == (
+        "",
+        "#12",
+        "",
+        "#61",
+        "#12",
+    )
+
+
+def test_person_wait_ignores_cross_repo_pr_link_and_wakes_on_own_qualified_ref(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """End-to-end: `PR #5240` with an external link records no `#5240`, while own `repo#N` wakes on close (#7379)."""
+    store.seed_visibility(is_private=True)
+    own_target = seed_item(store, "In Progress", "P1-High")
+    pr_waiting = seed_person_wait(
+        store,
+        "Waiting for an ansible-lint release with the fix of PR #5240 "
+        "(https://github.com/ansible/ansible-lint/pull/5240).",
+    )
+    qualified_waiting = seed_person_wait(store, f"Needs {REPO}#{own_target} before work starts.")
+
+    refine_round(store, git_repo)
+    assert require_item(store, pr_waiting).job_record.get(RefineRecordKey.WAIT_REFS) is None
+    assert require_item(store, qualified_waiting).job_record.get(RefineRecordKey.WAIT_REFS) == (
+        f"#{own_target}"
+    )
+
+    store.as_actor("alice").close_by_hand(own_target, CloseReason.COMPLETED)
+    model_fake.answer(READY)
+    resumed = plan_refine(store, repo=REPO, source=git_repo)
+    assert [r.item.number for r in resumed.refined_items] == [qualified_waiting]
