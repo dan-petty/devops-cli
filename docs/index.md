@@ -28,3 +28,67 @@ The repository governance policies are root documents of the repository, and the
 - [Security Policy](../SECURITY.md)
 - [Contributor Guidelines](../CONTRIBUTING.md)
 - [Source Repository](https://github.com/dan-petty/devops-cli)
+
+## Generated Reference Pages
+
+<!-- GENERATED_INDEX_START -->
+
+### Reference Pages
+
+- [`CLI_REFERENCE.md`](CLI_REFERENCE.md)
+- [`CONFIGURATION.md`](CONFIGURATION.md)
+- [`ENV_VARS.md`](ENV_VARS.md)
+- [`ERRORS.md`](ERRORS.md)
+- [`KNOWLEDGE_BASE.md`](KNOWLEDGE_BASE.md)
+- [`MCP_TOOLS.md`](MCP_TOOLS.md)
+- [`TELEMETRY.md`](TELEMETRY.md)
+
+### Command Pages
+
+All command group pages live in [`docs/commands/`](commands/):
+
+- [`devops ai`](commands/ai.md)
+- [`devops argo`](commands/argo.md)
+- [`devops branches`](commands/branches.md)
+- [`devops ci`](commands/ci.md)
+- [`devops cloudflare`](commands/cloudflare.md)
+- [`devops config`](commands/config.md)
+- [`devops dashboard`](commands/dashboard.md)
+- [`devops devcontainer`](commands/devcontainer.md)
+- [`devops docker`](commands/docker.md)
+- [`devops docs`](commands/docs.md)
+- [`devops format`](commands/format.md)
+- [`devops gh`](commands/gh.md)
+- [`devops grafana`](commands/grafana.md)
+- [`devops infra`](commands/infra.md)
+- [`devops k8s`](commands/k8s.md)
+- [`devops kustomize`](commands/kustomize.md)
+- [`devops lint`](commands/lint.md)
+- [`devops mcp`](commands/mcp.md)
+- [`devops new`](commands/new.md)
+- [`devops openspec`](commands/openspec.md)
+- [`devops pipeline`](commands/pipeline.md)
+- [`devops pr`](commands/pr.md)
+- [`devops prometheus`](commands/prometheus.md)
+- [`devops repos`](commands/repos.md)
+- [`devops research`](commands/research.md)
+- [`devops review`](commands/review.md)
+- [`devops roadmap`](commands/roadmap.md)
+- [`devops sandbox`](commands/sandbox.md)
+- [`devops scan`](commands/scan.md)
+- [`devops serve`](commands/serve.md)
+- [`devops ssh`](commands/ssh.md)
+- [`devops status`](commands/status.md)
+- [`devops store`](commands/store.md)
+- [`devops survey`](commands/survey.md)
+- [`devops telemetry`](commands/telemetry.md)
+- [`devops test`](commands/test.md)
+- [`devops tf`](commands/tf.md)
+- [`devops tls`](commands/tls.md)
+- [`devops tui`](commands/tui.md)
+- [`devops uv`](commands/uv.md)
+- [`devops valkey`](commands/valkey.md)
+- [`devops vault`](commands/vault.md)
+- [`devops workspace`](commands/workspace.md)
+
+<!-- GENERATED_INDEX_END -->

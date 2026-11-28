@@ -24,6 +24,7 @@ from devops_cli.output import (
     print_info,
     print_success,
     print_warning,
+    write_stdout,
     write_text_file,
 )
 
@@ -91,6 +92,9 @@ def generate(
     if format_type.lower() == "json":
         json_data = generator.to_json_dict()
         out_json = json.dumps(json_data, indent=2)
+        if output_dir is None:
+            write_stdout(f"{out_json}\n")
+            return
         json_file = target_dir / "cli_schema.json"
         if check:
             if not json_file.exists() or json_file.read_text(encoding="utf-8") != out_json:
