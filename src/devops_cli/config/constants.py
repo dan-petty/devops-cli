@@ -733,11 +733,11 @@ CONST_AGENT_SCAN_STATUS_WORDS: Final[dict[str, str]] = {
 # Click context meta key the `devops ci` group sets when a subcommand only prints its help,
 # so the gate does not announce the root it would check.
 CONST_CI_SUBCOMMAND_SHOWS_HELP_META_KEY: Final[str] = "devops_cli.ci.subcommand_shows_help"
-# A check that averages more than 5 minutes is a P0 bug (AGENTS.md rule 5), so the test step must
-# stay inside this budget; past it, the gate names the slowest tests from a pytest durations report
-# of this many entries.
+# A check that averages more than 5 minutes is a P0 bug (AGENTS.md rule 5), so each check must
+# stay inside this budget; past it, the gate names slow checks and the slowest tests from a pytest
+# durations report of this many entries.
 CONST_CI_TEST_BUDGET_SECONDS: Final[float] = 300.0
-CONST_CI_SLOWEST_TESTS_SHOWN: Final[int] = 10
+CONST_CI_SLOWEST_TESTS_SHOWN: Final[int] = 50
 # The owner allows 1 minute over the budget for the variation of the runners (2026-10-23), so the
 # alarm of `devops ci job-time` fails, and files its P0 issue, only above the sum (#5247).
 CONST_CI_TEST_BUDGET_TOLERANCE_SECONDS: Final[float] = 60.0

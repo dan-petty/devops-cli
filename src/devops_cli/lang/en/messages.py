@@ -2445,7 +2445,8 @@ class CIMessages:
     )
     gate_slot_holder: str = "process {pid} in {worktree}"
     gate_slot_holder_unknown: str = "another run"
-    test_budget_exceeded: str = "Tests took {duration}, over the {budget} budget. Slowest tests:"
+    test_budget_exceeded: str = "Checks over the {budget} ({budget_seconds} s) budget: {checks}."
+    test_budget_slowest_tests: str = "Slowest tests:"
     shard_above_total: str = "Shard {shard} is above the {shards} shards that were asked for."
     job_time_title: str = "{job}: last runs of {workflow} on {branch}"
     job_time_ok: str = (
