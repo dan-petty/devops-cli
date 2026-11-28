@@ -221,6 +221,10 @@ writes by name.
 | `devops_cli_infra_drift_hosts` | Gauge | `1` | Hosts of an infra repo with drift in the last drift check, by repo. |
 | `devops_cli_infra_runs_total` | Counter | `1` | Runs of devops infra that can change or check the hosts of an infra repo, by repo, command (apply, drift, node drain, node uncordon, node restart or node reboot) and result: ok, drift, refused, stopped or failed. |
 | `devops_cli_store_pending_uploads` | Gauge | `1` | Number of uploads queued locally in store/pending.jsonl awaiting sync. |
+| `devops_cli_dependencies_outdated` | Gauge | `1` | Outdated dependencies reported by Renovate, by repository and manager; at most 140 series across 7 repositories and 20 managers.. |
+| `devops_cli_dependencies_tracked` | Gauge | `1` | Tracked dependencies reported by Renovate, by repository and manager; at most 140 series across 7 repositories and 20 managers.. |
+| `devops_cli_dependencies_libyears` | Gauge | `1` | Total dependency lag in libyears reported by Renovate, by repository and manager; at most 140 series across 7 repositories and 20 managers.. |
+| `devops_cli_dependency_update_oldest_pending_seconds` | Gauge | `s` | Age in seconds of the oldest pending dependency update per repository from Renovate, or 0 when none are pending; at most 7 series across 7 repositories.. |
 
 No process sends local savings in USD. `devops_cli_ai_tokens_total{local="true"}`
 counts the tokens that a local model ran for devops-cli. The AI spend dashboard takes

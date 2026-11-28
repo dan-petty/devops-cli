@@ -10,8 +10,8 @@ on:
     types: [opened, synchronize, reopened]
     branches: [main]
   schedule:
-    # The daily run at 05:00 UTC: the advisory dependency freshness sweep and the job-time check,
-    # kept off the pull request critical path so they never delay merge feedback.
+    # The daily run at 05:00 UTC: the job-time check, kept off the pull request critical path
+    # so it never delays merge feedback.
     - cron: "0 5 * * *"
   workflow_dispatch:
 
@@ -750,30 +750,6 @@ jobs:
 
       - name: Wait for the Image Scans
         wait-all:
-
-  # Advisory only: reports newer upstream releases without gating any merge. Scheduled so
-  # the PyPI round-trip never sits on the pull request critical path.
-  dependency-freshness:
-    name: Dependency Freshness
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up uv toolchain
-        uses: ./.github/actions/setup-toolchain
-        with:
-          cache-suffix: freshness
-
-      - name: Report Outdated Dependencies
-        run: uv run devops ci outdated
 
   # Advisory: reruns the pull request's added or modified test files three times, each in a
   # shuffled order with its own seed, to catch tests that depend on the order they run in.

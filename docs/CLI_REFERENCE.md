@@ -225,6 +225,7 @@ the probe measured nothing. |
 |  | `devops ci lockfile [OPTIONS]` | Verify lockfile consistency and freshness via uv lock --check. |
 |  | `devops ci build [OPTIONS]` | Build the wheel and the sdist via uv build. |
 |  | `devops ci outdated [OPTIONS]` | Display outdated dependencies and packages via uv tree --outdated. |
+|  | `devops ci freshness [OPTIONS]` | Parse a Renovate JSON file report and export dependency freshness gauges. |
 |  | `devops ci devcontainer [OPTIONS]` | Validate devcontainer manifest configuration syntax. |
 |  | `devops ci deps [OPTIONS]` | Validate dependency hygiene and imports via deptry. |
 |  | `devops ci test-settings [OPTIONS]` | Verify test configuration settings and environment variables. |
