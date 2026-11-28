@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.238.0](https://github.com/dan-petty/devops-cli/compare/v0.237.0...v0.238.0) (2026-11-28)
+
+
+### Features
+
+* **github:** record rate limit of each response as gauges ([#4752](https://github.com/dan-petty/devops-cli/issues/4752)) ([#7612](https://github.com/dan-petty/devops-cli/issues/7612)) ([0cf23a1](https://github.com/dan-petty/devops-cli/commit/0cf23a14a6b5281d158d71f0e3e7734d4560b218))
+* **pr:** add devops pr comment and gh issue comment ([#7613](https://github.com/dan-petty/devops-cli/issues/7613)) ([d50732c](https://github.com/dan-petty/devops-cli/commit/d50732c1b13c261d8a6d212ae1c0bad0827dfbdc)), closes [#4855](https://github.com/dan-petty/devops-cli/issues/4855)
+* **roadmap:** report SLOs and incidents in project review ([#4714](https://github.com/dan-petty/devops-cli/issues/4714)) ([#7614](https://github.com/dan-petty/devops-cli/issues/7614)) ([bc611e7](https://github.com/dan-petty/devops-cli/commit/bc611e72bab4fd8e59c5cc7cc1ac2aab322d9491))
+
 ## [0.237.0](https://github.com/dan-petty/devops-cli/compare/v0.236.0...v0.237.0) (2026-11-28)
 
 
