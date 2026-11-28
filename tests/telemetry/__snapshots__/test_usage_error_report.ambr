@@ -1,0 +1,177 @@
+# serializer version: 1
+# name: test_forty_line_ledger_matches_table_and_json_snapshots[json]
+  list([
+    dict({
+      'callers': list([
+        'agent',
+        'ci',
+        'mcp',
+        'person',
+      ]),
+      'command_path': 'gh',
+      'count': 7,
+      'distinct_days': 4,
+      'first_date': '2026-11-21',
+      'is_proposal': True,
+      'kind': 'unknown_command',
+      'last_date': '2026-11-24',
+      'name': 'prr',
+      'proposal_class': 'alias_candidate',
+      'suggestion': 'pr',
+    }),
+    dict({
+      'callers': list([
+        'agent',
+        'person',
+      ]),
+      'command_path': 'roadmap',
+      'count': 6,
+      'distinct_days': 3,
+      'first_date': '2026-11-21',
+      'is_proposal': True,
+      'kind': 'unknown_command',
+      'last_date': '2026-11-23',
+      'name': 'show',
+      'proposal_class': 'hinted',
+      'suggestion': None,
+    }),
+    dict({
+      'callers': list([
+        'agent',
+      ]),
+      'command_path': 'gh issue view',
+      'count': 6,
+      'distinct_days': 3,
+      'first_date': '2026-11-21',
+      'is_proposal': True,
+      'kind': 'unknown_option',
+      'last_date': '2026-11-24',
+      'name': '--bogus',
+      'proposal_class': 'flag_candidate',
+      'suggestion': None,
+    }),
+    dict({
+      'callers': list([
+        'agent',
+      ]),
+      'command_path': 'gh pr',
+      'count': 5,
+      'distinct_days': 2,
+      'first_date': '2026-11-26',
+      'is_proposal': False,
+      'kind': 'unknown_command',
+      'last_date': '2026-11-27',
+      'name': 'list',
+      'proposal_class': 'resolved',
+      'suggestion': None,
+    }),
+    dict({
+      'callers': list([
+        'agent',
+        'mcp',
+      ]),
+      'command_path': 'pr',
+      'count': 5,
+      'distinct_days': 3,
+      'first_date': '2026-11-21',
+      'is_proposal': True,
+      'kind': 'unknown_command',
+      'last_date': '2026-11-25',
+      'name': 'missingcmd',
+      'proposal_class': 'feature_candidate',
+      'suggestion': None,
+    }),
+    dict({
+      'callers': list([
+        'person',
+      ]),
+      'command_path': 'pr describe',
+      'count': 4,
+      'distinct_days': 4,
+      'first_date': '2026-11-21',
+      'is_proposal': False,
+      'kind': 'missing_argument',
+      'last_date': '2026-11-24',
+      'name': 'issue',
+      'proposal_class': 'help_candidate',
+      'suggestion': None,
+    }),
+    dict({
+      'callers': list([
+        'ci',
+      ]),
+      'command_path': 'pr describe',
+      'count': 3,
+      'distinct_days': 3,
+      'first_date': '2026-11-21',
+      'is_proposal': False,
+      'kind': 'missing_option',
+      'last_date': '2026-11-23',
+      'name': 'summary',
+      'proposal_class': 'help_candidate',
+      'suggestion': None,
+    }),
+    dict({
+      'callers': list([
+        'agent',
+      ]),
+      'command_path': 'pr list',
+      'count': 2,
+      'distinct_days': 2,
+      'first_date': '2026-11-22',
+      'is_proposal': False,
+      'kind': 'bad_value',
+      'last_date': '2026-11-23',
+      'name': 'limit',
+      'proposal_class': 'help_candidate',
+      'suggestion': None,
+    }),
+    dict({
+      'callers': list([
+        'agent',
+      ]),
+      'command_path': 'pr view',
+      'count': 1,
+      'distinct_days': 1,
+      'first_date': '2026-11-23',
+      'is_proposal': False,
+      'kind': 'extra_argument',
+      'last_date': '2026-11-23',
+      'name': None,
+      'proposal_class': 'help_candidate',
+      'suggestion': None,
+    }),
+    dict({
+      'callers': list([
+        'agent',
+      ]),
+      'command_path': 'pr list',
+      'count': 1,
+      'distinct_days': 1,
+      'first_date': '2026-11-24',
+      'is_proposal': False,
+      'kind': 'option_usage',
+      'last_date': '2026-11-24',
+      'name': '--limit',
+      'proposal_class': 'help_candidate',
+      'suggestion': None,
+    }),
+  ])
+# ---
+# name: test_forty_line_ledger_matches_table_and_json_snapshots[table]
+  '''
+                                             CLI Usage Error Ranking (ledger: 40 records, 10 groups)                                           
+   Group                                  Count  Days  Callers                 First       Last        Suggestion  Class              Proposal 
+   unknown_command: gh prr                7      4     agent, ci, mcp, person  2026-11-21  2026-11-24  pr          alias_candidate    yes      
+   unknown_command: roadmap show          6      3     agent, person           2026-11-21  2026-11-23              hinted             yes      
+   unknown_option: gh issue view --bogus  6      3     agent                   2026-11-21  2026-11-24              flag_candidate     yes      
+   unknown_command: gh pr list            5      2     agent                   2026-11-26  2026-11-27              resolved           no       
+   unknown_command: pr missingcmd         5      3     agent, mcp              2026-11-21  2026-11-25              feature_candidate  yes      
+   missing_argument: pr describe issue    4      4     person                  2026-11-21  2026-11-24              help_candidate     no       
+   missing_option: pr describe summary    3      3     ci                      2026-11-21  2026-11-23              help_candidate     no       
+   bad_value: pr list limit               2      2     agent                   2026-11-22  2026-11-23              help_candidate     no       
+   extra_argument: pr view                1      1     agent                   2026-11-23  2026-11-23              help_candidate     no       
+   option_usage: pr list --limit          1      1     agent                   2026-11-24  2026-11-24              help_candidate     no       
+  
+  '''
+# ---

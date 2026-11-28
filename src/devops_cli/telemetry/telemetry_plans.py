@@ -136,3 +136,33 @@ def plan_telemetry_semconv_refresh(commit: str) -> list[PlannedRequest]:
             argv=argv,
         )
     ]
+
+
+def plan_telemetry_usage_errors(
+    *,
+    source: str,
+    since: str,
+    limit: int,
+    loki_url: str | None = None,
+) -> list[PlannedRequest]:
+    """Generate planned requests for `devops telemetry usage-errors`."""
+    from devops_cli.telemetry.usage_error_report import (
+        DEFAULT_USAGE_ERRORS_LOKI_LIMIT,
+        USAGE_ERRORS_LOGQL,
+        UsageSource,
+    )
+
+    if source != UsageSource.LOKI:
+        return []
+
+    from devops_cli.k8s.logql import resolve_loki_url
+
+    base_loki = resolve_loki_url(loki_url).strip().rstrip("/")
+    loki_limit = max(limit, DEFAULT_USAGE_ERRORS_LOKI_LIMIT)
+    return [
+        PlannedRequest(
+            method="GET",
+            target=f"{base_loki}/loki/api/v1/query_range",
+            stdin=f"query={USAGE_ERRORS_LOGQL} (since={since}, limit={loki_limit})",
+        )
+    ]

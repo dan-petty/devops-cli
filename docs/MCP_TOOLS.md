@@ -140,6 +140,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`telemetry_profile`](#telemetry_profile) | `true` | Run a devops-cli command, or name a trace, and show its span waterfall as Tempo recorded it. |
 | [`telemetry_status`](#telemetry_status) | `true` | Check OpenTelemetry collector health, Tempo endpoint, and trace propagation status. |
 | [`telemetry_test`](#telemetry_test) | `false` | Emit a test OpenTelemetry trace span and metric to the configured collector. |
+| [`telemetry_usage_errors`](#telemetry_usage_errors) | `true` | Rank CLI usage errors and assign fix proposal classes. |
 | [`tf_apply`](#tf_apply) | `false` | Create or update OpenTofu infrastructure. |
 | [`tf_cost_breakdown`](#tf_cost_breakdown) | `true` | Estimate monthly and hourly cloud infrastructure costs using Infracost. |
 | [`tf_notify_plan`](#tf_notify_plan) | `true` | Format an OpenTofu plan as a collapsible pull request comment and print it. The command sends no request. |
@@ -2314,6 +2315,24 @@ Emit a test OpenTelemetry trace span and metric to the configured collector.
 |---|---|---|---|---|
 | `name` | `string` | No | `devops-cli.manual_test` | Name for test span. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
+### `telemetry_usage_errors`
+
+Rank CLI usage errors and assign fix proposal classes.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `since` | `string` | No | `7d` | Start of window as a duration (e.g. '7d', '24h') or ISO-8601 UTC timestamp. |
+| `until` | `string` | No | - | End of window as an ISO-8601 UTC timestamp (default: now). |
+| `caller` | `string (all, agent, person, ci, mcp)` | No | `all` | Filter records by caller: agent, person, ci, mcp, or all. |
+| `source` | `string (ledger, loki)` | No | `ledger` | Read records from the local JSONL ledger or Loki. |
+| `limit` | `integer` | No | `30` | Maximum number of ranked groups to print. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+| `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `tf_apply`
 

@@ -644,6 +644,18 @@ class TelemetryConfig(BaseModel):
         description="Add each usage error of the CLI, by kind and names and with no argument "
         "value, as one line to `usage-errors.jsonl` under the user data root",
     )
+    usage_errors_min_count: int = Field(
+        default=5,
+        ge=1,
+        description="Minimum usage errors in a group before `devops telemetry usage-errors` marks "
+        "the row as a proposal candidate",
+    )
+    usage_errors_min_days: int = Field(
+        default=3,
+        ge=1,
+        description="Minimum distinct UTC days in a group before `devops telemetry usage-errors` "
+        "marks the row as a proposal candidate",
+    )
     logfire: bool = False
 
 

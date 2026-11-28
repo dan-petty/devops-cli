@@ -2111,6 +2111,8 @@ class TelemetryMessages:
         "devops-cli cannot write the usage-error ledger {path}: {reason}. "
         "Set telemetry.usage_ledger to false to stop the ledger."
     )
+    usage_errors_empty: str = "No CLI usage errors found in this window."
+    usage_errors_title: str = "CLI Usage Error Ranking ({source}: {total} records, {groups} groups)"
 
 
 @dataclass(frozen=True)

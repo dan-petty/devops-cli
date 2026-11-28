@@ -109,6 +109,29 @@ devops telemetry open-ui
 
 ---
 
+## `devops telemetry usage-errors`
+
+**Rank CLI usage errors and assign fix proposal classes.**
+
+```bash
+devops telemetry usage-errors [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--since` | `string` | `7d` | Start of window as a duration (e.g. '7d', '24h') or ISO-8601 UTC timestamp. |
+| `--until` | `string` | - | End of window as an ISO-8601 UTC timestamp (default: now). |
+| `--caller` | `choice (all|agent|person|ci|mcp)` | `all` | Filter records by caller: agent, person, ci, mcp, or all. |
+| `--source` | `choice (ledger|loki)` | `ledger` | Read records from the local JSONL ledger or Loki. |
+| `--limit` | `integer` | `30` | Maximum number of ranked groups to print. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--json` | `boolean` | - | Output findings or metrics as JSON. |
+
+---
+
 ## `devops telemetry semconv`
 
 **The GenAI semantic conventions that LLM span attributes are checked against.**

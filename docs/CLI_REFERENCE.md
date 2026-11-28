@@ -413,6 +413,7 @@ and draft readiness. |
 |  | `devops telemetry test [OPTIONS]` | Emit a test OpenTelemetry trace span and metric to the configured collector. |
 |  | `devops telemetry profile [OPTIONS] <command>` | Run a devops-cli command, or name a trace, and show its span waterfall as Tempo recorded it. |
 |  | `devops telemetry open-ui` | Print and show the Tempo HTTP API endpoint for inspecting traces. |
+|  | `devops telemetry usage-errors [OPTIONS]` | Rank CLI usage errors and assign fix proposal classes. |
 |  | `devops telemetry semconv COMMAND [ARGS]...` | The GenAI semantic conventions that LLM span attributes are checked against. |
 | [**cloudflare**](commands/cloudflare.md) | `devops cloudflare status [OPTIONS]` | Verify Cloudflare API token authentication and inspect zone status. |
 |  | `devops cloudflare service-status [OPTIONS]` | Display Cloudflare published operational status, key components, and active incidents. |

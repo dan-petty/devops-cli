@@ -2832,6 +2832,14 @@ class TelemetryCommandHelp:
     semconv_commit: str = (
         "Full 40-character commit SHA of open-telemetry/semantic-conventions-genai to resolve."
     )
+    usage_errors: str = "Rank CLI usage errors and assign fix proposal classes."
+    usage_errors_since: str = (
+        "Start of window as a duration (e.g. '7d', '24h') or ISO-8601 UTC timestamp."
+    )
+    usage_errors_until: str = "End of window as an ISO-8601 UTC timestamp (default: now)."
+    usage_errors_caller: str = "Filter records by caller: agent, person, ci, mcp, or all."
+    usage_errors_source: str = "Read records from the local JSONL ledger or Loki."
+    usage_errors_limit: str = "Maximum number of ranked groups to print."
 
 
 @dataclass(frozen=True)
