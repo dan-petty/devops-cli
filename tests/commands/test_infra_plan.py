@@ -46,9 +46,17 @@ def ready(
     """The repo at the head of origin/main with its inventory, the key of `devops ssh`, and a way
     to write the entry at an agent access level."""
     answer_default_branch(process_fake, infra_repo)
-    listing = json.dumps(recorded_read("inventory", infra_repo))
+    raw_inventory = recorded_read("inventory", infra_repo)
+    listing = json.dumps(raw_inventory)
     process_fake.answer(
         [str(ansible_installed / "ansible-inventory")], in_export(listing, infra_repo)
+    )
+    default_hosts = sorted(raw_inventory["_meta"]["hostvars"])
+    list_hosts_stdout = f"  play #1:\n    hosts ({len(default_hosts)}):\n" + "".join(
+        f"      {host}\n" for host in default_hosts
+    )
+    process_fake.answer(
+        [str(ansible_installed / "ansible-playbook")], ProcessAnswer(stdout=list_hosts_stdout)
     )
     process_fake.answer([str(ansible_installed / _GALAXY)], ProcessAnswer())
 
@@ -351,3 +359,99 @@ def test_the_dry_run_shows_each_term_of_a_comma_limit(
     assert result.exit_code == 0, result.output
     assert process_fake.calls == []
     assert "--limit 'node-1.example.com,node-2.example.com,!<offline group>'" in result.output
+
+
+def test_plan_orders_disruptive_hosts_by_list_hosts_keeps_table_sorted_and_fails_on_error(
+    cli: Callable[..., Any],
+    ready: Callable[..., Path],
+    ansible_installed: Path,
+    process_fake: ProcessFake,
+    person_caller: None,
+    tmp_path: Path,
+) -> None:
+    """`devops infra plan` runs `ansible-playbook --list-hosts` with `--limit` and `--tags`,
+    stores `plan.hosts` in play order (`zeta` before `alpha`), renders the report table sorted by
+    name with the apply order in the footer, and saves no plan when `--list-hosts` fails (#7366)."""
+    playbook_bin = str(ansible_installed / "ansible-playbook")
+    process_fake.answer(
+        [playbook_bin],
+        ProcessAnswer(
+            stdout="  play #1:\n    hosts (2):\n      zeta.example.com\n      alpha.example.com\n"
+        ),
+    )
+
+    def _custom_runner(call: ProcessCall) -> ProcessAnswer:
+        private = Path(call.argv[2])
+        ident = call.argv[call.argv.index("--ident") + 1]
+        events_dir = private / "artifacts" / ident / "job_events"
+        events_dir.mkdir(parents=True)
+        for counter, host in enumerate(("alpha.example.com", "zeta.example.com"), start=1):
+            event = {
+                "counter": counter,
+                "uuid": f"u{counter}",
+                "event": "runner_on_ok",
+                "event_data": {
+                    "host": host,
+                    "task": "Reboot host",
+                    "task_action": "ansible.builtin.reboot",
+                    "task_path": f"{private / 'project'}/site.yaml:3",
+                    "res": {"changed": True},
+                },
+            }
+            (events_dir / f"{counter}-u{counter}.json").write_text(
+                json.dumps(event), encoding="utf-8"
+            )
+        (private / "artifacts" / ident / "status").write_text("successful", encoding="utf-8")
+        return ProcessAnswer(returncode=0)
+
+    process_fake.answer([str(ansible_installed / _RUNNER), "run"], _custom_runner)
+
+    res = cli(
+        "infra",
+        "plan",
+        REPO,
+        PLAYBOOK,
+        "--limit",
+        "k3s_server:k3s_agent",
+        "--tags",
+        "upgrade",
+    )
+    assert res.exit_code == 0, res.output
+    [lh_call] = _calls(process_fake, "ansible-playbook")
+    assert lh_call.argv[1:] == (
+        PLAYBOOK,
+        "-i",
+        "ansible/inventory/hosts.yaml",
+        "--limit",
+        "k3s_server:k3s_agent:!offline",
+        "--tags",
+        "upgrade",
+        "--list-hosts",
+    )
+    table_part, footer_part = res.output.split("Apply order", 1)
+    assert table_part.index("alpha.example.com") < table_part.index("zeta.example.com")
+    assert footer_part.index("zeta.example.com") < footer_part.index("alpha.example.com")
+
+    json_res = cli(
+        "infra",
+        "plan",
+        REPO,
+        PLAYBOOK,
+        "--limit",
+        "k3s_server:k3s_agent",
+        "--tags",
+        "upgrade",
+        "-f",
+        "json",
+    )
+    assert json_res.exit_code == 0, json_res.output
+    plan_data = json.loads(json_res.output)
+    assert [h["host"] for h in plan_data["hosts"]] == ["zeta.example.com", "alpha.example.com"]
+
+    plans_dir = Path(plan_data["folder"]).parent
+    before_fail = sorted(plans_dir.iterdir())
+    process_fake.answer([playbook_bin], ProcessAnswer(returncode=1, stderr="ERROR! failed\n"))
+    fail_res = cli("infra", "plan", REPO, PLAYBOOK, "--limit", "k3s_server:k3s_agent")
+    assert fail_res.exit_code == 1
+    assert "ansible-playbook --list-hosts" in fail_res.output
+    assert sorted(plans_dir.iterdir()) == before_fail

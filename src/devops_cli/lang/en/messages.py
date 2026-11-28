@@ -1523,6 +1523,7 @@ class InfraMessages:
         "Unchecked: check mode skipped the task, so the plan does not show what it does. Diff "
         "hidden: the task sets diff: false or no_log."
     )
+    plan_apply_order: str = "Apply order for disruptive hosts: {hosts}"
     plan_error: str = "The run failed: {error}"
     plan_saved: str = "Plan {id} ({status}), in {folder}"
     plan_timed_out: str = "The check-mode run passed its time limit and stopped."
