@@ -29,6 +29,7 @@ from devops_cli.roadmap.alternatives import (
     AlternativesWriter,
     plan_alternatives,
 )
+from devops_cli.roadmap.brain_digest import read_digest
 from devops_cli.roadmap.brain_entries import reference_key_id
 from devops_cli.roadmap.brain_index import BrainIndex, Watermark
 from devops_cli.roadmap.brain_sync import BrainSync, sync_alternatives_round, sync_brain_index
@@ -564,3 +565,193 @@ def test_a_round_whose_check_is_off_makes_no_sync(
         otlp.points("devops_cli_brain_reads_total"),
         reader.keys("*"),
     ) == (True, None, [], [])
+
+
+# ── Rewriting stale near lists of unchanged neighbours (#7506) ────────────────
+
+
+def _issue_for_tool(
+    number: int,
+    *,
+    tool_id: str,
+    updated_at: datetime,
+    checked_at: datetime,
+) -> IssueRecord:
+    tool_url = f"https://{tool_id}" if tool_id else ""
+    changes: dict[AlternativesRecordKey, str | None] = {
+        AlternativesRecordKey.TOOL: tool_url or None,
+        AlternativesRecordKey.TOOL_ID: tool_id or None,
+    }
+    return _issue(number, updated_at=updated_at, checked_at=checked_at, record_changes=changes)
+
+
+def test_tool_change_rewrites_old_and_new_tool_near_lists_and_digest(
+    tier: Any, reader: FakeValkey
+) -> None:
+    """When item 3 changes from tool A to tool B while items 7 and 8 stay unchanged, sync removes
+    3 from item 7's near list, adds 3 to item 8's near list, and read_digest stays consistent."""
+    tool_a, tool_b = "github.com/acme/kit-a", "github.com/acme/kit-b"
+    t0 = NOW - timedelta(hours=4)
+    initial = [
+        _issue_for_tool(3, tool_id=tool_a, updated_at=t0, checked_at=CHECKED_AT),
+        _issue_for_tool(7, tool_id=tool_a, updated_at=t0, checked_at=CHECKED_AT),
+        _issue_for_tool(8, tool_id=tool_b, updated_at=t0, checked_at=CHECKED_AT),
+    ]
+    sync_brain_index(REPO, initial, tier=tier, now=t0)
+
+    t1 = NOW - timedelta(hours=1)
+    updated = [
+        _issue_for_tool(3, tool_id=tool_b, updated_at=t1, checked_at=t1),
+        initial[1],
+        initial[2],
+    ]
+    sync_brain_index(REPO, updated, tier=tier, now=NOW)
+
+    index = BrainIndex(tier, RepoRef(REPO))
+    digest_7 = read_digest(index, 7, ())
+    digest_8 = read_digest(index, 8, ())
+    assert (
+        reader.hget(_item_key(7), "near"),
+        reader.hget(_item_key(8), "near"),
+        digest_7.value(),
+        [(entry["item"], entry["tool"]) for entry in digest_8.value()],
+    ) == ("", "3", [], [(3, tool_b)])
+
+
+def test_newer_check_on_same_tool_reorders_unchanged_neighbour_near_list(
+    tier: Any, reader: FakeValkey
+) -> None:
+    """When item 3 gets a newer check under the same tool, unchanged item 7's near list puts 3
+    before 9 (#7506)."""
+    t0 = NOW - timedelta(hours=5)
+    initial = [
+        _issue(3, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=1)),
+        _issue(7, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=2)),
+        _issue(9, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=3)),
+    ]
+    sync_brain_index(REPO, initial, tier=tier, now=t0)
+    assert reader.hget(_item_key(7), "near") == "9 3"
+
+    t1 = NOW - timedelta(hours=1)
+    updated = [
+        _issue(3, updated_at=t1, checked_at=CHECKED_AT + timedelta(days=5)),
+        initial[1],
+        initial[2],
+    ]
+    sync_brain_index(REPO, updated, tier=tier, now=NOW)
+
+    assert reader.hget(_item_key(7), "near") == "3 9"
+
+
+def test_two_changed_items_write_shared_unchanged_neighbour_at_most_once(
+    tier: Any, reader: FakeValkey
+) -> None:
+    """Two changed items in tool A sharing unchanged neighbour 7 rewrite item 7 once (#7506)."""
+    t0 = NOW - timedelta(hours=5)
+    initial = [
+        _issue(3, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=1)),
+        _issue(5, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=2)),
+        _issue(9, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=3)),
+        _issue(7, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=4)),
+    ]
+    sync_brain_index(REPO, initial, tier=tier, now=t0)
+    before_events = reader.xlen(EVENTS_KEY)
+
+    t1 = NOW - timedelta(hours=2)
+    t2 = NOW - timedelta(hours=1)
+    updated = [
+        _issue(3, updated_at=t1, checked_at=CHECKED_AT + timedelta(days=6)),
+        _issue(5, updated_at=t2, checked_at=CHECKED_AT + timedelta(days=5)),
+        initial[2],
+        initial[3],
+    ]
+    sync_brain_index(REPO, updated, tier=tier, now=NOW)
+
+    new_events = reader.xrange(EVENTS_KEY)[before_events:]
+    written_items = [fields["item"] for _, fields in new_events]
+    assert written_items.count("7") == 1
+    assert written_items.count("9") == 1
+    assert reader.hget(_item_key(7), "near") == "3 5 9"
+
+
+def test_limit_counts_changed_issues_not_neighbour_writes(tier: Any, reader: FakeValkey) -> None:
+    """Round limit counts changed issues, not unchanged neighbours rewritten alongside them (#7506)."""
+    tool_a, tool_b = "github.com/acme/kit-a", "github.com/acme/kit-b"
+    t0 = NOW - timedelta(hours=5)
+    initial = [
+        _issue_for_tool(1, tool_id=tool_a, updated_at=t0, checked_at=CHECKED_AT),
+        _issue_for_tool(2, tool_id=tool_b, updated_at=t0, checked_at=CHECKED_AT),
+    ]
+    sync_brain_index(REPO, initial, tier=tier, now=t0)
+
+    t1 = NOW - timedelta(hours=3)
+    t2 = NOW - timedelta(hours=2)
+    t3 = NOW - timedelta(hours=1)
+    updated = [
+        *initial,
+        _issue_for_tool(3, tool_id=tool_a, updated_at=t1, checked_at=t1),
+        _issue_for_tool(4, tool_id=tool_b, updated_at=t2, checked_at=t2),
+        _issue_for_tool(5, tool_id=tool_a, updated_at=t3, checked_at=t3),
+    ]
+    sync_brain_index(REPO, updated, tier=tier, limit=2, now=NOW)
+
+    assert (
+        reader.exists(_item_key(3)),
+        reader.exists(_item_key(4)),
+        reader.exists(_item_key(5)),
+        reader.hget(_item_key(2), "near"),
+        BrainIndex(tier, RepoRef(REPO)).watermark(),
+    ) == (1, 1, 0, "4", Watermark(changed=t2, number=4, synced_at=NOW))
+
+
+def test_neighbour_write_failure_stops_unit_before_advancing_watermark(
+    valkey_server: FakeServer, reader: FakeValkey
+) -> None:
+    """If rewriting an unchanged neighbour fails, watermark stays before that changed issue (#7506)."""
+    tool_a, tool_b = "github.com/acme/kit-a", "github.com/acme/kit-b"
+    t0 = NOW - timedelta(hours=5)
+    initial = [
+        _issue_for_tool(1, tool_id=tool_a, updated_at=t0, checked_at=CHECKED_AT),
+        _issue_for_tool(7, tool_id=tool_a, updated_at=t0, checked_at=CHECKED_AT),
+    ]
+    base_tier = _tier(valkey_client_on(valkey_server))
+    sync_brain_index(REPO, initial, tier=base_tier, now=t0)
+
+    t1 = NOW - timedelta(hours=1)
+    updated = [
+        _issue_for_tool(1, tool_id=tool_b, updated_at=t1, checked_at=t1),
+        initial[1],
+    ]
+    writes = FakeValkey(server=valkey_server, decode_responses=True)
+    saved_7 = writes.hgetall(_item_key(7))
+    refusals = [_item_key(7)]
+
+    def refuse_neighbour(command: tuple[Any, ...]) -> None:
+        if command[:1] == ("WATCH",) and command[1] in refusals:
+            refusals.remove(command[1])
+            writes.set(command[1], "not a hash")
+
+    client = valkey_client_on(valkey_server, after_command=refuse_neighbour)
+    failing_tier = _tier(client)
+    try:
+        failed = sync_brain_index(REPO, updated, tier=failing_tier, now=NOW)
+        held_watermark = BrainIndex(failing_tier, RepoRef(REPO)).watermark()
+        writes.delete(_item_key(7))
+        writes.hset(_item_key(7), mapping=saved_7)
+        recovered = sync_brain_index(
+            REPO, updated, tier=failing_tier, now=NOW + timedelta(minutes=5)
+        )
+    finally:
+        client.close()
+
+    assert (
+        failed.fallback,
+        held_watermark,
+        recovered.fallback,
+        reader.hget(_item_key(7), "near"),
+    ) == (
+        True,
+        Watermark(changed=t0, number=7, synced_at=t0),
+        False,
+        "",
+    )
