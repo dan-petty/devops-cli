@@ -150,6 +150,7 @@ _PROCESS_STATE_RESETS: dict[str, tuple[str, ...]] = {
     "devops_cli.roadmap.stores.store": ("reset_roadmap_store",),
     "devops_cli.security.reference_extractor": ("reset_reference_extractor_caches",),
     "devops_cli.security.secrets": ("reset_resolver",),
+    "devops_cli.roadmap.stores.brain_issues": ("reset_issue_removals",),
     "devops_cli.roadmap.stores.listing_shared": ("reset_shared_snapshots",),
     "devops_cli.roadmap.stores.visibility": ("reset_visibility",),
     "devops_cli.server.start": ("remove_server_starter",),

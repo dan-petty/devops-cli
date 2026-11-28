@@ -32,6 +32,7 @@ an entry unused, and removes it, when its record names another number or another
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
@@ -65,6 +66,14 @@ if TYPE_CHECKING:
 
 # The key prefix of each cached issue. No key has this name, so a `GET` of it holds no value.
 _ISSUE_PREFIX: Final = f"{CONST_VALKEY_ROADMAP_PREFIX}:issue"
+# Scan bounds when removing the cached issues of a private repository (#7298): each `SCAN`
+# asks for at most 500 keys, and one removal stops after 5 seconds or 10,000 scanned keys.
+_REMOVE_SCAN_COUNT: Final[int] = 500
+_REMOVE_SCAN_BUDGET_SECONDS: Final[float] = 5.0
+_REMOVE_SCAN_MAX_KEYS: Final[int] = 10_000
+
+_REMOVED_LOCK = threading.Lock()
+_removed_private: dict[str, tuple[int, float]] = {}
 
 
 class CachedIssue(BaseModel):
@@ -123,24 +132,120 @@ def _tier_answers() -> bool:
     return tier is not None and tier.get_with_ttl(_ISSUE_PREFIX) is not None
 
 
+def _already_removed(repo_key: str, gen: int, now: float) -> bool:
+    """Whether `repo_key` already ran private removal in this process generation and window."""
+    with _REMOVED_LOCK:
+        held = _removed_private.get(repo_key)
+        if held is None:
+            return False
+        if held[0] == gen and now < held[1]:
+            return True
+        del _removed_private[repo_key]
+        return False
+
+
+def _record_removal(repo_key: str, gen: int, ttl: float) -> None:
+    """Record that `repo_key` ran private removal in generation `gen` until `clock + ttl`."""
+    from devops_cli.config.defaults import DEFAULT_BRAIN_MEMORY_ENTRIES
+    from devops_cli.core import clock
+
+    with _REMOVED_LOCK:
+        if len(_removed_private) >= DEFAULT_BRAIN_MEMORY_ENTRIES:
+            _removed_private.pop(next(iter(_removed_private)))
+        _removed_private[repo_key] = (gen, clock.monotonic() + ttl)
+
+
+def reset_issue_removals() -> None:
+    """Drop the per-process record of private repository issue removals."""
+    with _REMOVED_LOCK:
+        _removed_private.clear()
+
+
+def _clear_removal(repo_key: str) -> None:
+    """Clear the removal record when a repository is readable as public in this process."""
+    with _REMOVED_LOCK:
+        _removed_private.pop(repo_key, None)
+
+
+def _count_scan_budget_error() -> None:
+    """Count a budget stop during private-issue removal against the Valkey error counter."""
+    from devops_cli.config.constants import ValkeyCacheError
+    from devops_cli.telemetry.instruments import VALKEY_CACHE_ERRORS_TOTAL, emit
+
+    emit(VALKEY_CACHE_ERRORS_TOTAL, 1, {"op": "scan", "error": ValkeyCacheError.BUDGET.value})
+
+
+def _remove_private(repo_key: str) -> bool:
+    """Remove each cached issue key of `repo_key` from the shared tier within bounded scan cost.
+
+    Returns True when the scan completed without a tier failure or budget limit.
+    """
+    from devops_cli.core import clock
+    from devops_cli.valkey.cache import shared_cache_tier
+    from devops_cli.valkey.tiered import count_write
+
+    tier = shared_cache_tier()
+    if tier is None:
+        return True
+    pattern = f"{_ISSUE_PREFIX}:{repo_key}:*"
+    started = clock.monotonic()
+    scanned = 0
+    removed = 0
+    cursor = 0
+    completed = True
+    while True:
+        step = tier.scan(cursor, pattern, _REMOVE_SCAN_COUNT)
+        if step is None:
+            completed = False
+            break
+        cursor, found = step
+        scanned += len(found)
+        if (
+            scanned > _REMOVE_SCAN_MAX_KEYS
+            or clock.monotonic() - started > _REMOVE_SCAN_BUDGET_SECONDS
+        ):
+            _count_scan_budget_error()
+            completed = False
+            break
+        if found:
+            unlinked = tier.unlink(*found)
+            if unlinked is None:
+                completed = False
+                break
+            removed += unlinked
+        if cursor == 0:
+            break
+    if removed:
+        count_write(BrainStore.ISSUE, BrainWrite.REMOVED)
+    return completed
+
+
 def _refusal(
     repo: str | RepoRef, private: bool | None, is_private: Callable[[], bool] | None
 ) -> tuple[BrainRead, BrainWrite] | None:
     """None when the shared tier takes the entries of `repo` from this process: the visibility is
     public as the tier takes it for the ACL user of the process (`for_user`). Else the results
-    that a read and a write of an entry count, and the cache sends no command of the entry. The
-    answer is `private` of the caller, else the answer that the process holds, else the answer of
-    `is_private`, which the cache reads only after Valkey answered (`fallback` and `skipped` when
-    it does not); with none of them the answer is unknown."""
+    that a read and a write of an entry count; for a private answer without `SWEEP_USER`, existing
+    issue keys of `repo` are removed once per answer window (#7298). The answer is `private` of
+    the caller, else the answer that the process holds, else the answer of `is_private`, which
+    the cache reads only after Valkey answered (`fallback` and `skipped` when it does not); with
+    none of them the answer is unknown."""
+    from devops_cli.config.defaults import (
+        DEFAULT_BRAIN_VISIBILITY_FAILURE_TTL_SECONDS,
+        DEFAULT_BRAIN_VISIBILITY_TTL_SECONDS,
+    )
+    from devops_cli.core import clock
     from devops_cli.roadmap.stores.visibility import (
         Visibility,
         configured_valkey_user,
         for_user,
         held_visibility,
+        visibility_generation,
         visibility_of,
     )
 
-    name = repo.display if isinstance(repo, RepoRef) else repo
+    ref = repo if isinstance(repo, RepoRef) else RepoRef(repo)
+    name = ref.display
     answer: Visibility | None
     if private is not None:
         answer = Visibility.PRIVATE if private else Visibility.PUBLIC
@@ -155,8 +260,18 @@ def _refusal(
             return BrainRead.FALLBACK, BrainWrite.SKIPPED
     shared = for_user(answer, configured_valkey_user())
     if shared is Visibility.PUBLIC:
+        _clear_removal(ref.key)
         return None
     if shared is Visibility.PRIVATE:
+        gen = visibility_generation()
+        if not _already_removed(ref.key, gen, clock.monotonic()):
+            done = _remove_private(ref.key)
+            ttl = (
+                DEFAULT_BRAIN_VISIBILITY_TTL_SECONDS
+                if done
+                else DEFAULT_BRAIN_VISIBILITY_FAILURE_TTL_SECONDS
+            )
+            _record_removal(ref.key, gen, ttl)
         return BrainRead.PRIVATE, BrainWrite.PRIVATE
     return BrainRead.UNKNOWN, BrainWrite.UNKNOWN
 
