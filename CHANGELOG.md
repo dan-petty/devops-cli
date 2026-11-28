@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.236.0](https://github.com/dan-petty/devops-cli/compare/v0.235.0...v0.236.0) (2026-11-28)
+
+
+### Features
+
+* **k8s:** add python and shell toolchain presets ([#7600](https://github.com/dan-petty/devops-cli/issues/7600)) ([7d20739](https://github.com/dan-petty/devops-cli/commit/7d2073944c65d9b10020386fe6b32baf9f538d40))
+* **review:** keep runner review sessions in the store ([#4768](https://github.com/dan-petty/devops-cli/issues/4768)) ([#7601](https://github.com/dan-petty/devops-cli/issues/7601)) ([bbf0152](https://github.com/dan-petty/devops-cli/commit/bbf0152308b223cc610219e42f7937a1f76420a6))
+* **roadmap:** the watch row starts fix-conflict Jobs ([#5028](https://github.com/dan-petty/devops-cli/issues/5028)) ([#7599](https://github.com/dan-petty/devops-cli/issues/7599)) ([74bfd70](https://github.com/dan-petty/devops-cli/commit/74bfd7006ed2dcc3eb8eff21b4b9229bd9c2b9c8))
+
+
+### Bug Fixes
+
+* **ci:** warn on any over-budget check and show 50 slowest ([#7598](https://github.com/dan-petty/devops-cli/issues/7598)) ([a46e4a9](https://github.com/dan-petty/devops-cli/commit/a46e4a9250dacd520207c2faf4ffac275bd8fd6f))
+
 ## [0.235.0](https://github.com/dan-petty/devops-cli/compare/v0.234.0...v0.235.0) (2026-11-28)
 
 
