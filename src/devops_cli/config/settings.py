@@ -929,7 +929,7 @@ class AITasksConfig(BaseModel):
         default_factory=AITaskOverride,
         description="The verification model of the review profile. No roadmap job reads it",
     )
-    compose: AITaskOverride = AITaskOverride()
+    compose: Annotated[AITaskOverride, Variable(fields=_TASK_VARIABLES)] = AITaskOverride()
     embedding: Annotated[
         AIEmbeddingTaskOverride, Variable(fields=(*_TASK_VARIABLES, "timeout"))
     ] = AIEmbeddingTaskOverride()

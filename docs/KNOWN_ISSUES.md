@@ -7,8 +7,8 @@ Captures operational edge cases, intentional design trade-offs, and mitigations 
 ## Operational Issues & Mitigations
 
 ### 1. Non-Interactive GitHub CLI Authentication Timeout
-- **Context**: `subprocess.run(["gh", "auth", "token"])` executes with a 5s timeout. If corporate SSO gateways require interactive browser auth, `gh` times out.
-- **Mitigation**: Execute `gh auth login` in terminal prior to `devops` commands, or set `DEVOPS_CLI_GH_CLI_TIMEOUT=15`.
+- **Context**: `_lookup_github_token()` runs `gh auth token` with a 5.0 s timeout (`DEFAULT_GH_AUTH_TOKEN_TIMEOUT_SECONDS = 5.0`, tried `DEFAULT_GH_AUTH_TOKEN_ATTEMPTS = 2` times). If keyring unlock stalls or corporate SSO gateways require interactive browser auth, `gh` times out.
+- **Mitigation**: Execute `gh auth login` in terminal prior to `devops` commands, or set `GH_TOKEN` or `GITHUB_TOKEN` in the environment so `devops` does not wait on `gh auth token`.
 
 ### 2. Egress Controls for Internal Service URLs (SSRF Safety)
 - **Context**: Every HTTP client is built by `devops_cli.http.entry` and checked at the connect against its egress level. Configured services (AI providers, Qdrant, Grafana, Prometheus, ArgoCD) use the configured egress level, which admits loopback (`localhost`, `127.0.0.0/8`, `::1`). Connecting to private addresses requires `ai.allow_private_network: true`. Kept pre-flight checks (Qdrant, kubectl manifest apply, container engine endpoint, config init wizard) call `vet_addresses` directly at their level.
@@ -23,7 +23,7 @@ Captures operational edge cases, intentional design trade-offs, and mitigations 
 - **Mitigation**: Run `uv sync` inside Dev Container to install all optional dependencies in `pyproject.toml`.
 
 ### 5. Local Workstation vs Production Container Model
-- **Context**: Designed specifically for local DevOps workstations. Uses high timeouts (`DEFAULT_REVIEW_TIMEOUT_SECONDS = 3600.0`) for CPU/GPU Ollama, bind-mounts host `~/.ssh` into `.devcontainer` for key rotation and SSH agent usage, and uses OS keyring for secret isolation. Direct bind mounts of host SSH configuration serve developer convenience in local dev environments.
+- **Context**: Designed specifically for local DevOps workstations. Uses high timeouts (`DEFAULT_REVIEW_TIMEOUT_SECONDS = 1200.0`) for CPU/GPU Ollama, bind-mounts host `~/.ssh` into `.devcontainer` for key rotation and SSH agent usage, and uses OS keyring for secret isolation. Direct bind mounts of host SSH configuration serve developer convenience in local dev environments.
 - **Mitigation**: High workstation timeouts and host SSH mounts are accepted design trade-offs for local devcontainers.
 
 ### 6. GitHub SSH Host Key Pinning & OpenSSH Native Verification

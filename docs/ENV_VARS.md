@@ -41,6 +41,10 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_AI_TASK_CHAT_OLLAMA_URLS` | `ai.tasks.chat.ollama_urls` | No | Ollama service URLs of this task, in place of `ai.ollama_urls` |
 | `DEVOPS_CLI_AI_TASK_CHAT_PROVIDER` | `ai.tasks.chat.provider` | No | AI provider of this task, in place of `ai.provider` |
 | `DEVOPS_CLI_AI_TASK_CHAT_REASONING_EFFORT` | `ai.tasks.chat.reasoning_effort` | No | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `DEVOPS_CLI_AI_TASK_COMPOSE_MODEL` | `ai.tasks.compose.model` | No | AI model of this task, in place of `ai.model` |
+| `DEVOPS_CLI_AI_TASK_COMPOSE_OLLAMA_URLS` | `ai.tasks.compose.ollama_urls` | No | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `DEVOPS_CLI_AI_TASK_COMPOSE_PROVIDER` | `ai.tasks.compose.provider` | No | AI provider of this task, in place of `ai.provider` |
+| `DEVOPS_CLI_AI_TASK_COMPOSE_REASONING_EFFORT` | `ai.tasks.compose.reasoning_effort` | No | Reasoning effort of this task, in place of `ai.reasoning_effort` |
 | `DEVOPS_CLI_AI_TASK_CONSOLIDATE_CONTEXT_WINDOW` | `ai.tasks.consolidate.context_window` | No | Context window of this task in tokens, in place of `ai.context_window` |
 | `DEVOPS_CLI_AI_TASK_CONSOLIDATE_MAX_TOKENS` | `ai.tasks.consolidate.max_tokens` | No | Limit of the reply of this task in tokens, in place of `ai.max_tokens` |
 | `DEVOPS_CLI_AI_TASK_CONSOLIDATE_MODEL` | `ai.tasks.consolidate.model` | No | AI model of this task, in place of `ai.model` |

@@ -136,7 +136,7 @@ class EmbeddingCache:
 
 1. **Network Isolation & SSRF Mitigation**:
    - Bind Valkey to loopback (`127.0.0.1`) or private Kubernetes cluster networks (`svc.cluster.local`).
-   - Validate destination endpoints with `is_safe_endpoint()` to prevent SSRF vulnerabilities.
+   - Validate resolved connection addresses with `vet_addresses()` (`devops_cli.http.egress`, at `EgressLevel.PRIVATE`) to prevent SSRF vulnerabilities.
 2. **Authentication & ACLs**:
    - When exposed outside container namespaces, enforce strong password authentication (`requirepass`) or Valkey ACL rules (`auth <user> <pass>`).
    - Never commit plaintext Valkey passwords into Git repositories; store credentials in OS Keyring (`devops config set valkey.password <token>`).
