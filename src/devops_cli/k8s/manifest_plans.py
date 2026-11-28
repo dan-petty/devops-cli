@@ -141,6 +141,7 @@ def plan_k8s_bootstrap_mattermost(
         "mattermost",
         "-l",
         "app.kubernetes.io/name=mattermost",
+        "--field-selector=status.phase=Running",
         "-o",
         "jsonpath={.items[0].metadata.name}",
         *ctx_args,

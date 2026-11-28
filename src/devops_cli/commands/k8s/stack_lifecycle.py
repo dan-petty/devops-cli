@@ -496,6 +496,7 @@ def _bootstrap_openwebui_account(
         "llm",
         "-l",
         "app.kubernetes.io/name=open-webui",
+        "--field-selector=status.phase=Running",
         "-o",
         "jsonpath={.items[0].metadata.name}",
     ]
