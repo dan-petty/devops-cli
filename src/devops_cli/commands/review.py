@@ -106,7 +106,6 @@ from devops_cli.ai.review.runner import (
     _find_session_dir,
     _git_repo_root,
     _make_review_clients,
-    _nearest_conventions,
     _prepare_path_content,
     _prepare_pr_content,
     _prepare_watch_content,
@@ -1838,14 +1837,13 @@ def _materialise_golden(
 
 
 def _score_setup(sessions: Sequence[Path]) -> dict[str, Any]:
-    """What could change the scored reviews: their prompts, conventions, the tools that ran and the
+    """What could change the scored reviews: their prompts, the tools that ran and the
     registry rules Semgrep scanned with."""
     profiles = [p for p in (ReviewProfile.load(d) for d in sessions) if p is not None]
     return {
         name: sorted({digest for p in profiles if (digest := getattr(p, name))})
         for name in (
             "prompt_digest",
-            "conventions_digest",
             "tool_versions_digest",
             "semgrep_registry_digest",
         )
@@ -1997,8 +1995,6 @@ def corpus_generate(
         corpus_dir,
         sources=[str(source.resolve()) for source in sources],
         seed=seed,
-        # One set of conventions serves the corpus: the first source's, as its review would read.
-        conventions=_nearest_conventions(sources[0]),
         templates=templates,
     )
     if not corpus.injections:

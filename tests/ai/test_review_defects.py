@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import ast
-import contextlib
 import json
-import os
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +23,6 @@ from devops_cli.ai.review.defects import (
     select_templates,
 )
 from devops_cli.ai.review.profile import ReviewProfile
-from devops_cli.ai.review.review_environment import nearest_conventions
 from devops_cli.ai.review_schema import ReviewSessionPayload, SavedFinding
 from devops_cli.ai.run_store import Mechanism, load_runs
 from devops_cli.commands import review as review_commands
@@ -479,48 +475,10 @@ def _repository_with_conventions(root: Path) -> Path:
     return root
 
 
-def test_a_corpus_inside_a_repository_reads_none_of_its_conventions(
+def test_a_corpus_carries_no_conventions_or_review_guards_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify the conventions lookup stops at the corpus root its manifest marks (#946).
-
-    A corpus is written under the reviews directory of the checkout that made it, and its
-    review climbed to that checkout's `AGENTS.md`, so every arm of a benchmark was scored under
-    conventions it did not choose. A source with none gives a corpus with none; one with its
-    own gives the corpus a copy.
-    """
-    repo = _repository_with_conventions(tmp_path / "repo")
-    monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(repo / ".data"))
-    reviews = ReviewSessionStore.root()
-    source = _source_tree(tmp_path)
-
-    generated = cli.invoke(review_commands.corpus_app, ["generate", str(source), "--seed", "7"])
-    files = reviews / "corpora" / "src-7" / CORPUS_FILES_DIR
-    copied = generate_corpus(
-        _sources(source),
-        repo / "copied",
-        sources=[str(source)],
-        seed=7,
-        conventions="Source conventions.\n",
-    )
-
-    assert (
-        generated.exit_code,
-        nearest_conventions(files / "src"),
-        nearest_conventions(reviews),
-        bool(copied.injections),
-        nearest_conventions(repo / "copied" / CORPUS_FILES_DIR),
-    ) == (0, "", "Repository conventions.\n", True, "Source conventions.\n")
-
-
-def test_a_corpus_carries_no_review_guards_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify a corpus copies its source's `AGENTS.md` and no `.devops/review.md` (#1916).
-
-    No review stage reads a review guards file, so a corpus carries none, even from a source
-    whose repository keeps one.
-    """
+    """Verify a corpus copies neither `AGENTS.md` nor `.devops/review.md` (#1916, #2594)."""
     repo = _repository_with_conventions(tmp_path / "repo")
     monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path / ".data"))
     source = _source_tree(repo)
@@ -532,47 +490,9 @@ def test_a_corpus_carries_no_review_guards_file(
 
     assert (
         generated.exit_code,
-        (corpus / "AGENTS.md").read_text(encoding="utf-8"),
+        (corpus / "AGENTS.md").exists(),
         (corpus / ".devops" / "review.md").exists(),
-    ) == (0, "Repository conventions.\n", False)
-
-
-def test_a_manifest_that_is_not_a_corpus_stops_no_conventions_lookup(tmp_path: Path) -> None:
-    """Verify only a corpus's manifest ends the walk: a web app's `manifest.json` is not one."""
-    repo = _repository_with_conventions(tmp_path / "repo")
-    (repo / "public").mkdir()
-    (repo / "public" / CORPUS_MANIFEST).write_text('{"name": "app"}', encoding="utf-8")
-
-    assert nearest_conventions(repo / "public") == "Repository conventions.\n"
-
-
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
-def test_a_manifest_that_is_no_regular_file_is_never_opened(tmp_path: Path) -> None:
-    """Verify the walk does not open a FIFO named `manifest.json` (#946).
-
-    Opening one waits for a writer, so the conventions lookup hung, and a link to `/dev/zero`
-    read until memory ran out. A regression is given a writer after a second, so it fails
-    instead of hanging the suite.
-    """
-    repo = _repository_with_conventions(tmp_path / "repo")
-    (repo / "src").mkdir()
-    fifo = repo / "src" / CORPUS_MANIFEST
-    os.mkfifo(fifo)
-    opened = threading.Event()
-
-    def give_it_a_writer() -> None:
-        with contextlib.suppress(OSError):  # ENXIO: nothing is waiting to read it
-            os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
-            opened.set()
-
-    watchdog = threading.Timer(1.0, give_it_a_writer)
-    watchdog.start()
-    try:
-        conventions = nearest_conventions(repo / "src")
-    finally:
-        watchdog.cancel()
-
-    assert (conventions, opened.is_set()) == ("Repository conventions.\n", False)
+    ) == (0, False, False)
 
 
 def test_corpus_commands_generate_then_score_the_latest_review_of_that_corpus(
