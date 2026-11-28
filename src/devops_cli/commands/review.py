@@ -1514,9 +1514,11 @@ def review_stats(
     _render_producer_stats_table(by_producer_total, by_producer_invalidated)
 
     from devops_cli.ai.review.category_metrics import compute_category_metrics
+    from devops_cli.review.precision import format_precision_line, review_precision
 
     category_metrics = compute_category_metrics(findings)
     _render_category_stats_table(category_metrics)
+    print_info(format_precision_line(review_precision(findings)), prefix=False)
 
 
 # =============================================================================
