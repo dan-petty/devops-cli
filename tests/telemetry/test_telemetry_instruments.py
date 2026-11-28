@@ -1180,3 +1180,28 @@ def test_two_job_runs_add_up_in_the_increase_query_the_dashboards_use() -> None:
         "job-2": [(job_2_start, 0.0), (job_2_end, job_2_requests)],
     }
     assert evaluate_promql_increase(series_with_created) == job_1_requests + job_2_requests
+
+
+_RATE_LIMIT_GAUGE_UNITS: Final[dict[str, str]] = {
+    "devops_cli_github_rate_limit_limit": "1",
+    "devops_cli_github_rate_limit_remaining": "1",
+    "devops_cli_github_rate_limit_used": "1",
+    "devops_cli_github_rate_limit_reset_seconds": "s",
+}
+
+
+def test_github_rate_limit_gauges_are_declared_and_documented() -> None:
+    """The four GitHub rate-limit gauges (#4752) are declared in INSTRUMENTS and listed in docs."""
+    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
+    for name, expected_unit in _RATE_LIMIT_GAUGE_UNITS.items():
+        assert name in declared, f"Missing rate-limit gauge: {name}"
+        inst = declared[name]
+        assert inst.kind is InstrumentKind.GAUGE
+        assert inst.unit == expected_unit
+        assert "resource" in inst.description
+
+    document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
+    for name, expected_unit in _RATE_LIMIT_GAUGE_UNITS.items():
+        row = f"| `{name}` | Gauge | `{expected_unit}` |"
+        assert row in document
+    assert 'devops_cli_github_rate_limit_used{resource="graphql"}' in document

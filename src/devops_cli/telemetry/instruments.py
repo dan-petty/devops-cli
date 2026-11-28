@@ -273,6 +273,31 @@ GITHUB_GRAPHQL_POINTS_TOTAL = Instrument(
     "1",
     "GraphQL points that GitHub reported each answer cost in its rateLimit field",
 )
+GITHUB_RATE_LIMIT_LIMIT = Instrument(
+    "devops_cli_github_rate_limit_limit",
+    InstrumentKind.GAUGE,
+    "1",
+    "GitHub API rate-limit ceiling reported by GitHub for the active identity, by resource",
+)
+GITHUB_RATE_LIMIT_REMAINING = Instrument(
+    "devops_cli_github_rate_limit_remaining",
+    InstrumentKind.GAUGE,
+    "1",
+    "GitHub API rate-limit requests or points remaining in the active window, by resource",
+)
+GITHUB_RATE_LIMIT_USED = Instrument(
+    "devops_cli_github_rate_limit_used",
+    InstrumentKind.GAUGE,
+    "1",
+    "GitHub API rate-limit requests or points spent in the active window, by resource "
+    '(ADR 0026 trigger: one hour above 2,500 on devops_cli_github_rate_limit_used{resource="graphql"} for one job)',
+)
+GITHUB_RATE_LIMIT_RESET = Instrument(
+    "devops_cli_github_rate_limit_reset_seconds",
+    InstrumentKind.GAUGE,
+    "s",
+    "Unix epoch time when the active GitHub API rate-limit window resets, by resource",
+)
 WEB_SEARCHES_TOTAL = Instrument(
     "devops_cli_web_searches_total",
     InstrumentKind.COUNTER,
@@ -1081,6 +1106,10 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     GITHUB_REQUESTS_TOTAL,
     GITHUB_THROTTLE_WAIT,
     GITHUB_GRAPHQL_POINTS_TOTAL,
+    GITHUB_RATE_LIMIT_LIMIT,
+    GITHUB_RATE_LIMIT_REMAINING,
+    GITHUB_RATE_LIMIT_USED,
+    GITHUB_RATE_LIMIT_RESET,
     WEB_SEARCHES_TOTAL,
     CRAWL4AI_FETCHES_TOTAL,
     ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL,
@@ -1266,6 +1295,10 @@ __all__ = [
     "EMBEDDING_CACHE_SIZE",
     "FINDINGS_TOTAL",
     "GITHUB_GRAPHQL_POINTS_TOTAL",
+    "GITHUB_RATE_LIMIT_LIMIT",
+    "GITHUB_RATE_LIMIT_REMAINING",
+    "GITHUB_RATE_LIMIT_RESET",
+    "GITHUB_RATE_LIMIT_USED",
     "GITHUB_REQUESTS_TOTAL",
     "GITHUB_THROTTLE_WAIT",
     "INFRA_DRIFT_HOSTS",

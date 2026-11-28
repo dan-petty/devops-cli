@@ -261,3 +261,197 @@ def test_a_request_that_gets_no_answer_counts_with_status_none(
         (GitHubUnreadError, "GITHUB_UNREAD", 1),
         [({"resource": "core", "method": "GET", "status": "none", **_UNSCOPED}, 1.0)],
     )
+
+
+def _latest_resource_gauges(otlp: FakeCollector, resource: str) -> dict[str, float]:
+    from devops_cli.telemetry.instruments import (
+        GITHUB_RATE_LIMIT_LIMIT,
+        GITHUB_RATE_LIMIT_REMAINING,
+        GITHUB_RATE_LIMIT_RESET,
+        GITHUB_RATE_LIMIT_USED,
+    )
+
+    found: dict[str, float] = {}
+    for metric_name in (
+        GITHUB_RATE_LIMIT_LIMIT.name,
+        GITHUB_RATE_LIMIT_REMAINING.name,
+        GITHUB_RATE_LIMIT_USED.name,
+        GITHUB_RATE_LIMIT_RESET.name,
+    ):
+        pts = [val for attrs, val in otlp.points(metric_name) if attrs.get("resource") == resource]
+        if pts:
+            found[metric_name] = pts[-1]
+    return found
+
+
+def test_session_response_headers_emit_rate_limit_gauges(
+    github_api: GitHubApiFake, otlp: FakeCollector
+) -> None:
+    """A session response carrying all five x-ratelimit headers sets the four gauges (#4752)."""
+    from devops_cli.telemetry.instruments import (
+        GITHUB_RATE_LIMIT_LIMIT,
+        GITHUB_RATE_LIMIT_REMAINING,
+        GITHUB_RATE_LIMIT_RESET,
+        GITHUB_RATE_LIMIT_USED,
+    )
+
+    github_api.route(
+        "GET",
+        "/user",
+        github_json(
+            {"login": "octocat"},
+            headers={
+                "x-ratelimit-limit": "5000",
+                "x-ratelimit-remaining": "4958",
+                "x-ratelimit-used": "42",
+                "x-ratelimit-reset": "1767225600",
+                "x-ratelimit-resource": "core",
+            },
+        ),
+    )
+
+    get_github_session().rest("GET", "/user")
+
+    assert _latest_resource_gauges(otlp, "core") == {
+        GITHUB_RATE_LIMIT_LIMIT.name: 5000.0,
+        GITHUB_RATE_LIMIT_REMAINING.name: 4958.0,
+        GITHUB_RATE_LIMIT_USED.name: 42.0,
+        GITHUB_RATE_LIMIT_RESET.name: 1767225600.0,
+    }
+
+
+@pytest.mark.usefixtures("fresh_quotas")
+def test_run_gh_headers_emit_rate_limit_gauges(
+    process_fake: ProcessFake, otlp: FakeCollector
+) -> None:
+    """`run_gh` output holding all five header lines sets the four gauges for the header resource."""
+    from devops_cli.telemetry.instruments import (
+        GITHUB_RATE_LIMIT_LIMIT,
+        GITHUB_RATE_LIMIT_REMAINING,
+        GITHUB_RATE_LIMIT_RESET,
+        GITHUB_RATE_LIMIT_USED,
+    )
+
+    header_block = "\n".join(
+        [
+            "x-ratelimit-limit: 5000",
+            "x-ratelimit-remaining: 4958",
+            "x-ratelimit-used: 42",
+            "x-ratelimit-reset: 1767225600",
+            "x-ratelimit-resource: core",
+            "",
+            '{"id": 1}',
+        ]
+    )
+    process_fake.answer(["gh", *_REPO_READ], ProcessAnswer(stdout=header_block))
+
+    run_gh(_REPO_READ)
+
+    assert _latest_resource_gauges(otlp, "core") == {
+        GITHUB_RATE_LIMIT_LIMIT.name: 5000.0,
+        GITHUB_RATE_LIMIT_REMAINING.name: 4958.0,
+        GITHUB_RATE_LIMIT_USED.name: 42.0,
+        GITHUB_RATE_LIMIT_RESET.name: 1767225600.0,
+    }
+
+
+@pytest.mark.usefixtures("fresh_quotas")
+def test_partial_rate_limit_headers_update_only_present_gauges(
+    github_api: GitHubApiFake, process_fake: ProcessFake, otlp: FakeCollector
+) -> None:
+    """Partial header answers update only present gauges and leave absent gauges untouched."""
+    from devops_cli.telemetry import get_tracer
+    from devops_cli.telemetry.instruments import (
+        GITHUB_RATE_LIMIT_LIMIT,
+        GITHUB_RATE_LIMIT_REMAINING,
+        GITHUB_RATE_LIMIT_RESET,
+        GITHUB_RATE_LIMIT_USED,
+    )
+
+    future_reset = int(time.time()) + 3600
+    github_api.route(
+        "GET",
+        "/user",
+        github_json(
+            {"login": "octocat"},
+            headers={
+                "x-ratelimit-limit": "5000",
+                "x-ratelimit-remaining": "4958",
+                "x-ratelimit-used": "42",
+                "x-ratelimit-reset": str(future_reset),
+                "x-ratelimit-resource": "core",
+            },
+        ),
+        github_json(
+            {"login": "octocat"},
+            headers={
+                "x-ratelimit-limit": "5000",
+                "x-ratelimit-remaining": "4900",
+                "x-ratelimit-resource": "core",
+            },
+        ),
+    )
+
+    get_github_session().rest("GET", "/user")
+    get_tracer().flush()
+    get_github_session().rest("GET", "/user")
+
+    assert _latest_resource_gauges(otlp, "core") == {
+        GITHUB_RATE_LIMIT_LIMIT.name: 5000.0,
+        GITHUB_RATE_LIMIT_REMAINING.name: 4900.0,
+        GITHUB_RATE_LIMIT_USED.name: 42.0,
+        GITHUB_RATE_LIMIT_RESET.name: float(future_reset),
+    }
+
+    process_fake.answer(
+        ["gh", *_REPO_READ],
+        ProcessAnswer(stdout='x-ratelimit-remaining: 4850\nx-ratelimit-limit: 5000\n\n{"id": 1}'),
+    )
+    run_gh(_REPO_READ)
+
+    assert _latest_resource_gauges(otlp, "core") == {
+        GITHUB_RATE_LIMIT_LIMIT.name: 5000.0,
+        GITHUB_RATE_LIMIT_REMAINING.name: 4850.0,
+        GITHUB_RATE_LIMIT_USED.name: 42.0,
+        GITHUB_RATE_LIMIT_RESET.name: float(future_reset),
+    }
+
+
+def test_headerless_answer_emits_no_rate_limit_gauges(
+    github_api: GitHubApiFake, otlp: FakeCollector
+) -> None:
+    """An answer carrying no rate-limit header leaves all rate-limit gauges unemitted."""
+    github_api.route("GET", "/user", github_json({"login": "octocat"}))
+
+    get_github_session().rest("GET", "/user")
+
+    assert _latest_resource_gauges(otlp, "core") == {}
+
+
+def test_rate_limit_refresh_emits_gauges_per_resource(
+    process_fake: ProcessFake, otlp: FakeCollector
+) -> None:
+    """Refreshing `gh api rate_limit` emits all four gauges for each reported resource."""
+    from devops_cli.telemetry.instruments import (
+        GITHUB_RATE_LIMIT_LIMIT,
+        GITHUB_RATE_LIMIT_REMAINING,
+        GITHUB_RATE_LIMIT_RESET,
+        GITHUB_RATE_LIMIT_USED,
+    )
+
+    payload = {
+        "resources": {
+            "core": {"limit": 5000, "used": 10, "remaining": 4990, "reset": 1767225600},
+            "graphql": {"limit": 5000, "used": 66, "remaining": 4934, "reset": 1767225600},
+        }
+    }
+    process_fake.answer(["gh", "api", "rate_limit"], ProcessAnswer(stdout=json.dumps(payload)))
+
+    run_gh(["api", "rate_limit"])
+
+    assert _latest_resource_gauges(otlp, "graphql") == {
+        GITHUB_RATE_LIMIT_LIMIT.name: 5000.0,
+        GITHUB_RATE_LIMIT_REMAINING.name: 4934.0,
+        GITHUB_RATE_LIMIT_USED.name: 66.0,
+        GITHUB_RATE_LIMIT_RESET.name: 1767225600.0,
+    }
