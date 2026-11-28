@@ -4554,6 +4554,11 @@
           "description": "Display full finding descriptions and fix recommendations.",
           "type": "boolean"
         },
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
         "invalidated": {
           "default": false,
           "description": "Show INVALIDATED findings only; add --candidates to look among every finding the review raised.",

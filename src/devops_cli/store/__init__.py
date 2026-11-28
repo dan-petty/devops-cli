@@ -13,11 +13,15 @@ from devops_cli.store.client import (
     resolve_store_client,
 )
 from devops_cli.store.kinds import (
+    CACHE_BUCKET,
     CONTENT_KINDS,
+    SESSION_STORE_PREFIX,
+    SESSION_STORE_TARGET,
     ContentKindSpec,
     full_object_key,
     index_keys,
     resolve_content_kind,
+    resolve_session_target,
 )
 from devops_cli.store.ops import (
     DoctorEndpointReport,
@@ -41,9 +45,17 @@ from devops_cli.store.queue import (
     set_pending_uploads_gauge,
     write_pending_uploads,
 )
+from devops_cli.store.sessions import (
+    publish_review_session,
+    read_review_session_file,
+    session_store_prefix,
+)
 
 __all__ = [
+    "CACHE_BUCKET",
     "CONTENT_KINDS",
+    "SESSION_STORE_PREFIX",
+    "SESSION_STORE_TARGET",
     "BotoStoreClient",
     "ContentKindSpec",
     "DoctorEndpointReport",
@@ -65,12 +77,16 @@ __all__ = [
     "pending_queue_path",
     "presign_object",
     "publish_file",
+    "publish_review_session",
     "read_pending_uploads",
+    "read_review_session_file",
     "reset_store_client",
     "resolve_content_kind",
+    "resolve_session_target",
     "resolve_store_client",
     "resolve_web_url",
     "run_doctor",
+    "session_store_prefix",
     "set_pending_uploads_gauge",
     "sync_pending",
     "write_pending_uploads",

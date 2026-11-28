@@ -723,6 +723,7 @@ devops ai review findings [OPTIONS] <session>
 | `--candidates` | `boolean` | - | List candidates.json: every finding the review raised, reported or not. |
 | `--severity` | `string` | - | Show only findings of this severity: CRITICAL, HIGH, MEDIUM, LOW or INFO (repeatable). |
 | `--details`, `-d` | `boolean` | - | Display full finding descriptions and fix recommendations. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai review verify`
 

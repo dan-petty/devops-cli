@@ -67,6 +67,22 @@ def session_sort_key(name: str) -> tuple[int, datetime, str]:
         return (0, datetime.min.replace(tzinfo=UTC), name)
 
 
+def load_session_payload_text(text: str, *, source_name: str) -> ReviewSessionPayload:
+    """Parse findings payload JSON from `text`, naming `source_name` on schema failure."""
+    from devops_cli.ai.review_schema import ReviewSessionPayload
+
+    try:
+        return ReviewSessionPayload.model_validate_json(text)
+    except PydanticValidationError as exc:
+        failures = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+            for error in exc.errors()
+        )
+        raise ValidationError(
+            f"{source_name} does not validate as a review session: {failures}"
+        ) from exc
+
+
 def load_session_payload(path: Path) -> ReviewSessionPayload:
     """The findings of the session file at `path`.
 
@@ -74,17 +90,7 @@ def load_session_payload(path: Path) -> ReviewSessionPayload:
     project's `ValidationError`. Its message names the file and the dotted path of each field
     that failed.
     """
-    # The schema pulls in much of the review code, which this module must not load at import.
-    from devops_cli.ai.review_schema import ReviewSessionPayload
-
-    try:
-        return ReviewSessionPayload.model_validate_json(path.read_text(encoding="utf-8"))
-    except PydanticValidationError as exc:
-        failures = "; ".join(
-            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
-            for error in exc.errors()
-        )
-        raise ValidationError(f"{path} does not validate as a review session: {failures}") from exc
+    return load_session_payload_text(path.read_text(encoding="utf-8"), source_name=str(path))
 
 
 @dataclass(frozen=True)

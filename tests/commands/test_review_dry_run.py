@@ -2,10 +2,10 @@
 
 All 20 review commands (and their 20 ai review aliases) are classified under the owner's dry-run
 rule (#412):
-- 12 commands with external requests carry 'request-plan' and render planned requests in dry run.
+- 13 commands with external requests carry 'request-plan' and render planned requests in dry run.
 - 1 mutating local command ('review export-feedback') carries 'no-external-request' and previews
   without writing state.
-- 7 read-only/local inspection commands carry 'no-external-request' and run normally under dry run.
+- 6 read-only/local inspection commands carry 'no-external-request' and run normally under dry run.
 """
 
 from __future__ import annotations
@@ -99,6 +99,11 @@ REQUEST_PLAN_COMMANDS: list[tuple[str, Any, list[str]]] = [
         ["review", "corpus", "score", "tests/fixtures", "--dry-run"],
     ),
     ("review path", cmd_path, ["review", "path", "src/", "--dry-run"]),
+    (
+        "review findings",
+        cmd_list_findings,
+        ["review", "findings", "01NONEXISTENT0000000000000", "--dry-run"],
+    ),
     ("review pr", cmd_pr, ["review", "pr", "42", "--repo", "dan-petty/devops-cli", "--dry-run"]),
     ("review samples fetch", cmd_samples_fetch, ["review", "samples", "fetch", "--dry-run"]),
     (
@@ -126,6 +131,11 @@ REQUEST_PLAN_COMMANDS: list[tuple[str, Any, list[str]]] = [
         ["ai", "review", "corpus", "score", "tests/fixtures", "--dry-run"],
     ),
     ("ai review path", cmd_path, ["ai", "review", "path", "src/", "--dry-run"]),
+    (
+        "ai review findings",
+        cmd_list_findings,
+        ["ai", "review", "findings", "01NONEXISTENT0000000000000", "--dry-run"],
+    ),
     (
         "ai review pr",
         cmd_pr,
@@ -160,13 +170,11 @@ REQUEST_PLAN_COMMANDS: list[tuple[str, Any, list[str]]] = [
 
 NO_EXTERNAL_REQUEST_COMMANDS: list[tuple[str, Any, list[str]]] = [
     ("review (callback)", review_main, ["--dry-run", "review", "--explain"]),
-    ("review findings", cmd_list_findings, ["--dry-run", "review", "findings"]),
     ("review rules test", cmd_rules_test, ["--dry-run", "review", "rules", "test"]),
     ("review samples list", cmd_samples_list, ["--dry-run", "review", "samples", "list"]),
     ("review stats", cmd_review_stats, ["--dry-run", "review", "stats"]),
     ("review templates list", cmd_templates_list, ["--dry-run", "review", "templates", "list"]),
     ("ai review (callback)", review_main, ["--dry-run", "ai", "review", "--explain"]),
-    ("ai review findings", cmd_list_findings, ["--dry-run", "ai", "review", "findings"]),
     ("ai review rules test", cmd_rules_test, ["--dry-run", "ai", "review", "rules", "test"]),
     ("ai review samples list", cmd_samples_list, ["--dry-run", "ai", "review", "samples", "list"]),
     ("ai review stats", cmd_review_stats, ["--dry-run", "ai", "review", "stats"]),
@@ -182,6 +190,7 @@ ALL_20_CALLBACKS: list[tuple[str, Any, str]] = [
     ("branch", cmd_branch, "request-plan"),
     ("corpus generate", cmd_corpus_generate, "request-plan"),
     ("corpus score", cmd_corpus_score, "request-plan"),
+    ("findings", cmd_list_findings, "request-plan"),
     ("intake", cmd_intake, "request-plan"),
     ("path", cmd_path, "request-plan"),
     ("pr", cmd_pr, "request-plan"),
@@ -191,7 +200,6 @@ ALL_20_CALLBACKS: list[tuple[str, Any, str]] = [
     ("templates check/sweep", cmd_templates_check, "request-plan"),
     ("export-feedback", cmd_export_feedback, "no-external-request"),
     ("review_main", review_main, "no-external-request"),
-    ("findings", cmd_list_findings, "no-external-request"),
     ("rules test", cmd_rules_test, "no-external-request"),
     ("samples list", cmd_samples_list, "no-external-request"),
     ("stats", cmd_review_stats, "no-external-request"),

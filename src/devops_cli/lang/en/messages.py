@@ -81,7 +81,9 @@ class ReviewMessages:
         "Could not detect branch. Ensure command is run inside a valid git repo."
     )
     github_repo_parse_failed: str = "Could not parse GitHub repo owner/name from remote URL: {raw}"
-    no_review_sessions_found: str = "No review sessions found in {reviews_dir}"
+    no_review_sessions_found: str = (
+        "No review sessions found in {reviews_dir} or store {store_prefix}"
+    )
     no_findings_to_update: str = "Session has no findings to update."
     specify_one_finding: str = "Name one finding: --index <N>, --title <pattern> or --candidate <N>"
     title_matches_none: str = "No finding title contains '{pattern}'."
