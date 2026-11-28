@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.234.0](https://github.com/dan-petty/devops-cli/compare/v0.233.0...v0.234.0) (2026-11-28)
+
+
+### Features
+
+* **roadmap:** add pipeline dashboard and chart deferred Service metrics ([#7590](https://github.com/dan-petty/devops-cli/issues/7590)) ([1b74e1b](https://github.com/dan-petty/devops-cli/commit/1b74e1b5168c70a1c8c5be135b8468824f4e80cb))
+* **roadmap:** measure the precision of the review unit ([#5522](https://github.com/dan-petty/devops-cli/issues/5522)) ([#7588](https://github.com/dan-petty/devops-cli/issues/7588)) ([d98fd36](https://github.com/dan-petty/devops-cli/commit/d98fd367c2409ce37d8d15d54123e4ba2f0b85aa))
+* **service:** webhook events wake the lanes of their jobs ([#7587](https://github.com/dan-petty/devops-cli/issues/7587)) ([c656123](https://github.com/dan-petty/devops-cli/commit/c656123da4491f9a459ac330985b535dbbb5f0e2)), closes [#5555](https://github.com/dan-petty/devops-cli/issues/5555)
+
+
+### Bug Fixes
+
+* **roadmap:** remove cached issues when a repository becomes private ([#7581](https://github.com/dan-petty/devops-cli/issues/7581)) ([88f9fcc](https://github.com/dan-petty/devops-cli/commit/88f9fccd3ea017ce91ead39d48ea0e6d8f0552e0))
+
+
+### Code Refactoring
+
+* **review:** remove dead review conventions plumbing ([#7580](https://github.com/dan-petty/devops-cli/issues/7580)) ([57f9f0e](https://github.com/dan-petty/devops-cli/commit/57f9f0e68404be034558588b474681c63abe912b))
+* **roadmap:** split roadmap commands by kind ([#7586](https://github.com/dan-petty/devops-cli/issues/7586)) ([1c232c7](https://github.com/dan-petty/devops-cli/commit/1c232c7153de4e12d9ff523e445743d8c1f94bdb))
+* **security:** remove unused fallback path from scanner base class ([#7583](https://github.com/dan-petty/devops-cli/issues/7583)) ([d5acca8](https://github.com/dan-petty/devops-cli/commit/d5acca8168cb502699509c54f16dbeb4b3a3a567))
+
 ## [0.233.0](https://github.com/dan-petty/devops-cli/compare/v0.232.11...v0.233.0) (2026-11-28)
 
 
