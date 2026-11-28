@@ -10,6 +10,7 @@ from typing import Any, Final
 
 from devops_cli.config.defaults import DEFAULT_K8S_NAMESPACE
 from devops_cli.dry_run.requests import PlannedRequest
+from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.k8s.service_probe import forward_argv, forward_service
 
 NAMESPACE: Final = "devops"
@@ -124,6 +125,9 @@ def open_planning_tool_caller(
     """Return a synchronous tool caller over a port-forward to `svc/mcp-server` `/planning/mcp`."""
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport
+    from fastmcp.exceptions import FastMCPError
+    from httpx import HTTPError
+    from mcp.shared.exceptions import MCPError
 
     def call_tool(tool_name: str) -> str:
         args: dict[str, Any] = (
@@ -143,8 +147,11 @@ def open_planning_tool_caller(
             )
 
             async def _invoke() -> str:
-                async with Client(transport, timeout=timeout_seconds) as client:
-                    result = await client.call_tool(tool_name, args, raise_on_error=False)
+                try:
+                    async with Client(transport, timeout=timeout_seconds) as client:
+                        result = await client.call_tool(tool_name, args, raise_on_error=False)
+                except (FastMCPError, MCPError, HTTPError) as exc:
+                    raise RuntimeError(str(exc)) from exc
                 text = _extract_mcp_text(result)
                 if getattr(result, "is_error", False) and not is_tool_error(text):
                     return f"Error: {text}"
@@ -198,7 +205,7 @@ def run_mcp_server_check(
     for tool_name in CHECKED_TOOLS:
         try:
             output = call_tool(tool_name)
-        except Exception as exc:
+        except (DevOpsCLIError, OSError, RuntimeError, ValueError) as exc:
             rows.append(ToolCheckRow(tool=tool_name, ok=False, detail=f"Error: {exc}"))
             continue
         forbidden = parse_forbidden_permission(output)
