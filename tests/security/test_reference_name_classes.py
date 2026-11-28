@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import pytest
 
+from devops_cli.models.vulnerability import NetworkTargetClass
 from devops_cli.security.reference_extractor import (
+    classify_network_target,
     is_example_or_invalid_domain,
     is_example_or_invalid_network_target,
     is_example_phone_number,
@@ -130,3 +132,14 @@ def test_a_fictitious_phone_number_is_an_example(number: str, fictitious: bool) 
     """The ATIS-0300115 / NANPA 555-01xx range and the UK Ofcom drama ranges are fictitious; an
     ordinary number is not."""
     assert is_example_phone_number(number) is fictitious
+
+
+def test_long_punycode_label_that_overflows_codec_is_plain_domain() -> None:
+    """A punycode label whose decode raises `OverflowError` on Python 3.14 has no public suffix
+    and classifies as a plain `DOMAIN` without raising (#7333)."""
+    host = "xn--" + "1" * 20 + "a"
+    assert (
+        is_example_or_invalid_domain(host),
+        is_local_or_reserved_domain(host),
+        classify_network_target(host),
+    ) == (False, False, NetworkTargetClass.DOMAIN)
