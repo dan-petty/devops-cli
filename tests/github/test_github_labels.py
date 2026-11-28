@@ -115,6 +115,9 @@ class _FailingLabelClient:
     def edit_label(self, repo: str, name: str, color: str, description: str = "") -> None:
         raise self.error
 
+    def delete_label(self, repo: str, name: str) -> None:
+        raise self.error
+
 
 @pytest.mark.parametrize(
     "error",

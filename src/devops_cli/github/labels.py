@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -9,6 +10,7 @@ import yaml
 from pydantic import BaseModel, Field, field_validator
 
 from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.exceptions.validation import ValidationError
 
 if TYPE_CHECKING:
     from devops_cli.dry_run.requests import PlannedRequest
@@ -36,10 +38,14 @@ class LabelSyncResult(BaseModel):
 
     created_count: int = 0
     updated_count: int = 0
+    deleted_count: int = 0
     unchanged_count: int = 0
+    before_count: int = 0
+    after_count: int = 0
     dry_run: bool = False
     created: list[str] = Field(default_factory=list)
     updated: list[str] = Field(default_factory=list)
+    deleted: list[str] = Field(default_factory=list)
 
 
 class LabelAuditResult(BaseModel):
@@ -51,8 +57,8 @@ class LabelAuditResult(BaseModel):
     labels: list[str] = Field(default_factory=list)
 
 
-def load_label_specs(path: Path = Path(".github/labels.yml")) -> list[LabelSpec]:
-    """Load and validate declarative label specifications from YAML."""
+def load_label_file(path: Path = Path(".github/labels.yml")) -> tuple[list[LabelSpec], list[str]]:
+    """Load desired label specs and removed label names from a declarative YAML file."""
     if not path.is_file():
         raise GitHubOperationError(
             f"Label specs file not found: {path}",
@@ -69,14 +75,68 @@ def load_label_specs(path: Path = Path(".github/labels.yml")) -> list[LabelSpec]
             details={"path": str(path), "error": str(exc)},
         ) from exc
 
+    if isinstance(raw, dict):
+        labels_raw = raw.get("labels", [])
+        removed_raw = raw.get("removed", [])
+        if not isinstance(labels_raw, list) or not isinstance(removed_raw, list):
+            raise GitHubOperationError(
+                f"Expected 'labels' and 'removed' lists in {path}",
+                operation="load_label_specs",
+                details={"path": str(path)},
+            )
+        if not all(isinstance(name, str) for name in removed_raw):
+            raise GitHubOperationError(
+                f"Expected string label names in 'removed' in {path}",
+                operation="load_label_specs",
+                details={"path": str(path)},
+            )
+        return [LabelSpec(**item) for item in labels_raw if isinstance(item, dict)], list(
+            removed_raw
+        )
+
     if not isinstance(raw, list):
         raise GitHubOperationError(
-            f"Expected list of label specifications in {path}, got {type(raw).__name__}",
+            f"Expected list or mapping of label specifications in {path}, got {type(raw).__name__}",
             operation="load_label_specs",
             details={"path": str(path)},
         )
 
-    return [LabelSpec(**item) for item in raw if isinstance(item, dict)]
+    return [LabelSpec(**item) for item in raw if isinstance(item, dict)], []
+
+
+def load_label_specs(path: Path = Path(".github/labels.yml")) -> list[LabelSpec]:
+    """Load and validate declarative label specifications from YAML."""
+    specs, _ = load_label_file(path)
+    return specs
+
+
+def load_issue_form_labels(template_dir: Path = Path(".github/ISSUE_TEMPLATE")) -> set[str]:
+    """Collect label names automatically applied by GitHub issue forms in `template_dir`."""
+    if not template_dir.is_dir():
+        return set()
+    names: set[str] = set()
+    for path in sorted(template_dir.iterdir()):
+        if path.suffix not in (".yml", ".yaml") or not path.is_file():
+            continue
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and isinstance(raw.get("labels"), list):
+            names.update(str(item) for item in raw["labels"])
+    return names
+
+
+def validate_removed_labels(
+    removed: Sequence[str],
+    desired: Sequence[LabelSpec] | Collection[str],
+    issue_form_labels: Collection[str],
+) -> None:
+    """Refuse removed labels that are still desired or written by an issue form."""
+    desired_names = {item.name if isinstance(item, LabelSpec) else item for item in desired}
+    conflicts = sorted(set(removed) & (desired_names | set(issue_form_labels)))
+    if conflicts:
+        raise ValidationError(
+            f"Removed labels cannot be desired or written by issue forms: {', '.join(conflicts)}",
+            field="removed",
+        )
 
 
 def _normalize_color_val(color: str | None) -> str:
@@ -121,24 +181,44 @@ class LabelClient(Protocol):
 
     def edit_label(self, repo: str, name: str, color: str, description: str = "") -> object: ...
 
+    def delete_label(self, repo: str, name: str) -> object: ...
+
 
 def sync_repository_labels(
-    client: LabelClient, repo: str, desired: list[LabelSpec], dry_run: bool = False
+    client: LabelClient,
+    repo: str,
+    desired: list[LabelSpec],
+    dry_run: bool = False,
+    *,
+    removed: Sequence[str] = (),
+    issue_form_labels: Collection[str] | None = None,
 ) -> LabelSyncResult:
     """Synchronize remote repository labels with desired declarative specifications.
 
     A failed client call propagates as raised, so a sync that stopped part way is never
     reported as done.
     """
-    to_create, to_update, unchanged = diff_labels(desired, client.get_labels(repo))
+    validate_removed_labels(
+        removed, desired, issue_form_labels if issue_form_labels is not None else ()
+    )
+    existing = client.get_labels(repo)
+    existing_names = {item.get("name", "") for item in existing if isinstance(item, dict)}
+    to_create, to_update, unchanged = diff_labels(desired, existing)
+    to_delete = [name for name in removed if name in existing_names]
+    before_count = len(existing)
+    after_count = before_count + len(to_create) - len(to_delete)
 
     result = LabelSyncResult(
         created_count=len(to_create),
         updated_count=len(to_update),
+        deleted_count=len(to_delete),
         unchanged_count=len(unchanged),
+        before_count=before_count,
+        after_count=after_count,
         dry_run=dry_run,
         created=[s.name for s in to_create],
         updated=[s.name for s in to_update],
+        deleted=to_delete,
     )
 
     if dry_run:
@@ -150,10 +230,15 @@ def sync_repository_labels(
     for spec in to_update:
         client.edit_label(repo, spec.name, spec.color, spec.description)
 
+    for name in to_delete:
+        client.delete_label(repo, name)
+
     return result
 
 
-def sync_labels_requests(repo: str, desired: list[LabelSpec]) -> list[PlannedRequest]:
+def sync_labels_requests(
+    repo: str, desired: list[LabelSpec], *, removed: Sequence[str] = ()
+) -> list[PlannedRequest]:
     """Planned requests for synchronizing repository labels."""
     from devops_cli.config.defaults import DEFAULT_GH_LABEL_LIST_LIMIT
     from devops_cli.roadmap.request_plan import planned_gh
@@ -187,6 +272,15 @@ def sync_labels_requests(repo: str, desired: list[LabelSpec]) -> list[PlannedReq
                 create_args,
                 f"repos/{repo}/labels/{spec.name}",
                 condition=f"label {spec.name} missing or changed",
+            )
+        )
+    for name in removed:
+        delete_args = ["label", "delete", name, "--yes", "--repo", repo]
+        requests.append(
+            planned_gh(
+                delete_args,
+                f"repos/{repo}/labels/{name}",
+                condition=f"label {name} exists on repository",
             )
         )
     return requests

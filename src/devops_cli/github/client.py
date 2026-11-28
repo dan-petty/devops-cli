@@ -1164,6 +1164,19 @@ class GhCliClient:
             cmd.extend(["--repo", target_repo])
         self._run_label_command(cmd)
 
+    def delete_label(self, repo: str, name: str) -> None:
+        target_repo = repo or self.default_repo or ""
+        cmd = [
+            CONST_GH_CLI,
+            "label",
+            "delete",
+            name,
+            "--yes",
+        ]
+        if target_repo:
+            cmd.extend(["--repo", target_repo])
+        self._run_label_command(cmd)
+
     def api(self, endpoint: str, paginate: bool = False, include: bool = False) -> str:
         """Execute a GitHub API request via rate-managed run_gh. With `include`, gh prints the
         status line and the headers of the answer before its body, such as its `Link`."""

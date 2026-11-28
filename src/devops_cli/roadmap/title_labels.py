@@ -45,8 +45,10 @@ class TitleLabels:
 def declared_label_specs(text: str) -> list[LabelSpec]:
     """The workflow labels of the package, then each label that the text of `.github/labels.yml`
     declares and no workflow label names. Text that is not YAML raises `yaml.YAMLError`, and YAML
-    that is no list of label specs raises `pydantic.ValidationError`."""
-    return with_workflow_labels(_LABEL_SPECS.validate_python(yaml.safe_load(text)))
+    that is no list or `labels` mapping of label specs raises `pydantic.ValidationError`."""
+    raw = yaml.safe_load(text)
+    entries = raw.get("labels") if isinstance(raw, dict) and "labels" in raw else raw
+    return with_workflow_labels(_LABEL_SPECS.validate_python(entries))
 
 
 def declared_label_names(text: str) -> tuple[str, ...]:

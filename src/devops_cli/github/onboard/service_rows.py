@@ -141,7 +141,7 @@ def _label_specs(
     if text is not None:
         try:
             raw = yaml.safe_load(text)
-            declared = declared_label_specs(text) if isinstance(raw, list) else []
+            declared = declared_label_specs(text) if isinstance(raw, (list, dict)) else []
         except yaml.YAMLError, ValidationError:
             declared = []
     names = {spec.name for spec in WORKFLOW_LABELS}
