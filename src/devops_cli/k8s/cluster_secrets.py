@@ -117,11 +117,12 @@ class KeyringSource:
 
     key: str
     option: str | None = None
+    multi_line: bool = False
 
     @classmethod
-    def for_credential(cls, option: str) -> KeyringSource:
+    def for_credential(cls, option: str, *, multi_line: bool = False) -> KeyringSource:
         """The keyring entry of the managed credential `option`, as `CREDENTIALS` names it."""
-        return cls(credential(option).keyring_name, option)
+        return cls(credential(option).keyring_name, option, multi_line=multi_line)
 
     @property
     def label(self) -> str:
@@ -328,6 +329,7 @@ class KeyringSourceModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
     key: str
     option: str | None = None
+    multi_line: bool = False
 
 
 class SettingSourceModel(BaseModel):
@@ -411,7 +413,11 @@ _CLUSTER_SECRETS_ADAPTER: TypeAdapter[ClusterSecretsFileModel] = TypeAdapter(
 
 def _build_plain_source(input_model: DerivedInputModel) -> PlainSource:
     if input_model.keyring is not None:
-        return KeyringSource(input_model.keyring.key, input_model.keyring.option)
+        return KeyringSource(
+            input_model.keyring.key,
+            input_model.keyring.option,
+            multi_line=input_model.keyring.multi_line,
+        )
     if input_model.setting is not None:
         return SettingSource(input_model.setting.option)
     if input_model.literal is not None:
@@ -422,7 +428,11 @@ def _build_plain_source(input_model: DerivedInputModel) -> PlainSource:
 def _build_secret_entry(entry: SecretEntryModel) -> SecretEntry:
     source: SecretSource
     if entry.keyring is not None:
-        source = KeyringSource(entry.keyring.key, entry.keyring.option)
+        source = KeyringSource(
+            entry.keyring.key,
+            entry.keyring.option,
+            multi_line=entry.keyring.multi_line,
+        )
     elif entry.setting is not None:
         source = SettingSource(entry.setting.option)
     elif entry.literal is not None:
@@ -682,7 +692,7 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
         entries=(
             SecretEntry(
                 "id_ed25519",
-                KeyringSource.for_credential("infra.ssh_private_key"),
+                KeyringSource.for_credential("infra.ssh_private_key", multi_line=True),
                 required=False,
             ),
         ),
@@ -710,7 +720,7 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
             ),
             SecretEntry(
                 "DEVOPS_CLI_RENOVATE_GITHUB_APP_PRIVATE_KEY",
-                KeyringSource.for_credential("renovate.github_app_private_key"),
+                KeyringSource.for_credential("renovate.github_app_private_key", multi_line=True),
                 required=False,
             ),
         ),
@@ -725,7 +735,7 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
             # (ADR 0015). A person stores it with `devops config set --from-file`.
             SecretEntry(
                 CONST_GITHUB_APP_PRIVATE_KEY_ENV,
-                KeyringSource.for_credential("service.github_app.private_key"),
+                KeyringSource.for_credential("service.github_app.private_key", multi_line=True),
             ),
             SecretEntry(
                 "DEVOPS_CLI_AI_API_KEY",
