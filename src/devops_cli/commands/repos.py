@@ -981,8 +981,8 @@ def worktrees_prune(
     by default) that holds no ignored data file. It keeps a worktree outside that folder, also a
     record whose directory is missing, and a worktree that holds ignored data files, and it reads
     no pull request for them. An ignored data file is a file that .gitignore hides, but the
-    regenerable caches and build outputs, such as .venv, .pytest_cache, dist and .data/cache,
-    are no data. Without --confirm it reads GitHub and removes nothing; --dry-run makes no
+    regenerable caches, scratch and build outputs, such as .venv, .pytest_cache, dist, .data/cache
+    and .data/agent/scratch, are no data. Without --confirm it reads GitHub and removes nothing; --dry-run makes no
     request. --force removes every worktree but the main worktree and the worktree that
     holds the current directory, whatever its state or folder.
     """

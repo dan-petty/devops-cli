@@ -43,10 +43,10 @@ Cli = Callable[..., Any]
 PULLS_PATH = "/repos/example-org/app/commits/{sha}/pulls?per_page=100"
 OUTSIDE = "outside the managed folder {folder}"
 # The committed `.gitignore` of a worktree that holds caches and data, as the repository hides them.
-GITIGNORE = ".venv\n__pycache__/\n.pytest_cache/\n.data/*\n.env.*\n"
+GITIGNORE = ".venv\n__pycache__/\n.pytest_cache/\n.hypothesis/\n.data/*\n.env.*\n"
 # Regenerable caches: a command makes each one again, so none of them is data.
 CACHES = (".venv/x", "src/pkg/__pycache__/m.pyc", ".pytest_cache/v")
-NOTE = ".data/agent/scratch/note.md"
+NOTE = ".data/agent/notes/note.md"
 
 
 @pytest.fixture
@@ -185,7 +185,7 @@ def test_ignored_file_keeps_worktree(
 
     assert result.exit_code == 0, result.output
     assert ((kept / "keep.log").is_file(), new_dir.is_dir()) == (True, True)
-    assert f"kept {kept}: holds 1 ignored data file" in _said(result)
+    assert f"kept {kept}: holds 1 ignored data file: keep.log" in _said(result)
 
 
 def test_missing_directory_outside_folder_is_kept(
@@ -241,7 +241,7 @@ def test_json_report_lists_each_kept_worktree_with_its_reason(
     assert result.exit_code == 0, result.output
     assert set(kept) == {str(outside), str(ignored)}
     assert kept[str(outside)]["reason"] == OUTSIDE.format(folder=managed)
-    assert kept[str(ignored)]["reason"] == "holds 1 ignored data file"
+    assert kept[str(ignored)]["reason"] == "holds 1 ignored data file: keep.log"
     assert github_api.requested == []
 
 
@@ -266,7 +266,7 @@ def test_scope_refusal_names_the_folder_and_the_data_count(
     allows one that holds only caches, an empty directory or nothing at all (#6435)."""
     _worktree_with(git, repo, "fix/2100-other", tmp_path / "wt_outside")
     _worktree_with(git, repo, "fix/2101-one", managed / "w-2101", *CACHES, NOTE)
-    three = (NOTE, ".data/agent/scratch/other.md", ".env.local")
+    three = (NOTE, ".data/agent/notes/other.md", ".env.local")
     _worktree_with(git, repo, "fix/2102-three", managed / "w-2102", *three)
     caches = managed / "w-2103"
     _worktree_with(git, repo, "fix/2103-caches", caches, *CACHES, ".data/cache/x")
@@ -283,8 +283,8 @@ def test_scope_refusal_names_the_folder_and_the_data_count(
 
     assert refusals == {
         "wt_outside": OUTSIDE.format(folder=managed),
-        "w-2101": "holds 1 ignored data file",
-        "w-2102": "holds 3 ignored data files",
+        "w-2101": f"holds 1 ignored data file: {NOTE}",
+        "w-2102": f"holds 3 ignored data files: {NOTE}, .data/agent/notes/other.md, .env.local",
         "w-2103": None,
         "w-2104": None,
     }
@@ -301,7 +301,10 @@ def test_scope_refusal_counts_a_data_file_whose_name_starts_like_coverage_output
     _put(noted, *outputs, ".data/agent/notes/.coverage-notes.md")
     entry = next(entry for entry in inventory_worktrees(repo) if Path(entry.path) == noted)
 
-    assert scope_refusal(entry, managed_root=managed) == "holds 1 ignored data file"
+    assert (
+        scope_refusal(entry, managed_root=managed)
+        == "holds 1 ignored data file: .data/agent/notes/.coverage-notes.md"
+    )
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root opens a directory that has no permissions")
@@ -311,8 +314,8 @@ def test_scope_refusal_is_unknown_when_git_cannot_open_a_directory(
     """`git ls-files` warns and exits 0 when it cannot open a directory, and it does not list the
     files in that directory. Such a count is not complete, so the rule keeps the worktree."""
     locked_out = managed / "w-2100"
-    _worktree_with(git, repo, "fix/2100-old", locked_out, ".data/agent/scratch/dist/note.md")
-    unreadable = locked_out / ".data" / "agent" / "scratch" / "dist"
+    _worktree_with(git, repo, "fix/2100-old", locked_out, ".data/agent/notes/dist/note.md")
+    unreadable = locked_out / ".data" / "agent" / "notes" / "dist"
     entry = next(entry for entry in inventory_worktrees(repo) if Path(entry.path) == locked_out)
     unreadable.chmod(0)
     try:
@@ -365,7 +368,7 @@ def test_the_reclaim_keeps_a_merged_worktree_that_holds_data(
 
     reasons = {item["path"]: item["reason"] for item in json.loads(result.stdout)["kept"]}
     assert result.exit_code == 0, result.output
-    assert reasons == {str(kept): "holds 1 ignored data file"}
+    assert reasons == {str(kept): f"holds 1 ignored data file: {names[-1]}"}
     assert [(kept / name).is_file() for name in names] == [True] * len(names)
     assert (github_api.requested, new_dir.is_dir()) == ([], True)
 
@@ -422,7 +425,7 @@ def test_prune_refuses_a_merged_worktree_that_holds_data(
     preview, previewed = _prune(cli, repo)
     result, outcomes = _prune(cli, repo, "--confirm")
 
-    refused = ("refused", "holds 1 ignored data file")
+    refused = ("refused", f"holds 1 ignored data file: {names[-1]}")
     assert (preview.exit_code, result.exit_code) == (0, 0), result.output
     assert (previewed[str(kept)], outcomes[str(kept)]) == (refused, refused)
     assert [(kept / name).is_file() for name in names] == [True] * len(names)
@@ -493,7 +496,7 @@ def test_prune_checks_the_scope_again_right_before_it_removes_a_worktree(
     result, outcomes = _prune(cli, repo, "--confirm")
 
     assert result.exit_code == 0, result.output
-    refused = ("refused", "holds 1 ignored data file")
+    refused = ("refused", f"holds 1 ignored data file: {NOTE}")
     assert (outcomes[str(late)], (late / NOTE).is_file()) == (refused, True)
 
 
@@ -554,7 +557,7 @@ def test_prune_and_the_reclaim_give_the_reason_of_scope_refusal(
     assert kept == expected
     assert expected == {
         str(outside): OUTSIDE.format(folder=managed),
-        str(noted): "holds 1 ignored data file",
+        str(noted): f"holds 1 ignored data file: {NOTE}",
     }
 
 
@@ -636,3 +639,32 @@ def test_prune_previews_a_merged_worktree_with_only_nested_venv_as_removable(
     assert preview.exit_code == 0, preview.output
     assert outcomes[str(old)] == ("would remove", "head of merged pull request #2134")
     assert old.is_dir()
+
+
+def test_prune_removes_merged_worktree_with_only_agent_scratch_rag_and_hypothesis(
+    cli: Cli,
+    repo: Path,
+    git: Git,
+    managed: Path,
+    github_api: GitHubApiFake,
+) -> None:
+    """Merged worktrees holding only `.data/agent/scratch/`, `.data/rag/`, and `.hypothesis/`
+    files are removable (#7357)."""
+    old = managed / "w-2100"
+    _merged(
+        github_api,
+        _worktree_with(
+            git,
+            repo,
+            "fix/2100-old",
+            old,
+            ".data/agent/scratch/probe.py",
+            ".data/rag/index.bin",
+            ".hypothesis/examples/a",
+        ),
+    )
+
+    result, outcomes = _prune(cli, repo, "--confirm")
+
+    assert result.exit_code == 0, result.output
+    assert (outcomes[str(old)], old.exists()) == (("removed", None), False)
