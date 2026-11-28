@@ -578,6 +578,7 @@ class FakeCluster:
     nodes: dict[str, FakeNode]
     steps: list[str] = field(default_factory=list)
     blocked: set[str] = field(default_factory=set)
+    drain_check_stderr: dict[str, str] = field(default_factory=dict)
     down: int = 0
     # The grace period in seconds of a pod of a ReplicaSet on each node; a node with none has no
     # pod that a drain evicts.
@@ -718,6 +719,8 @@ class FakeCluster:
             return ProcessAnswer(stdout=f"node/{node.name} cordoned\n")
         if args[0] == "drain" and "--dry-run=server" in args:
             self.steps.append(f"drain check {node.name}")
+            if node.name in self.drain_check_stderr:
+                return ProcessAnswer(returncode=1, stderr=self.drain_check_stderr[node.name])
             if node.name in self.blocked:
                 return ProcessAnswer(
                     returncode=1,

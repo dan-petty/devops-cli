@@ -436,6 +436,19 @@ def test_a_drain_that_a_budget_blocks_stops_before_the_node_is_cordoned(
     assert not lab.cluster.nodes["node-3"].cordoned
 
 
+def test_apply_reaches_drain_when_only_longhorn_instance_manager_blocks_dry_run(
+    lab: Lab, person_caller: None
+) -> None:
+    lab.cluster.drain_check_stderr["node-3"] = (
+        'error when evicting pods/"instance-manager-789" -n "longhorn-system": '
+        "global timeout reached: 30s\n"
+    )
+    plan = lab.plan(NODE_3)
+    result = lab.apply(plan)
+    assert result.exit_code == 0, result.output
+    assert "drain node-3" in lab.steps
+
+
 def test_the_drain_waits_for_the_longest_grace_period_of_a_pod_of_the_node(
     lab: Lab, person_caller: None
 ) -> None:
