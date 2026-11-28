@@ -8,5 +8,5 @@ CronJob `repos-drift` in `k8s/devops/` SHALL run `devops repos onboard --all --p
 - **THEN** it passes with CronJob `repos-drift` in the render, and its arguments hold `--only 0,3,4,6,7,8,9,10,11`
 
 #### Scenario: A run in the cluster
-- **WHEN** a person starts a Job from CronJob `repos-drift` after the deploy
+- **WHEN** a person starts a Job from CronJob `repos-drift` (`devops repos onboard --all --plan`) after the deploy
 - **THEN** its log holds one report and one state line for each repository of `service.repos`, the reports hold no row 1, 2 or 5, and Prometheus holds the series of `devops_cli_repos_drift_rows{job="repos-drift"}` of each repository
