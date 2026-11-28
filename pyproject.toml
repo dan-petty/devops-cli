@@ -99,6 +99,11 @@ dependencies = [
 # files of a window. `uv sync --all-groups --all-extras` (the dev setup and CI), the devcontainer
 # image and the Service image install the extra.
 review = ["lizard==1.26.1"]
+# Report chart builders and static SVG rendering (#4758, #4720).
+report = [
+    "altair==6.3.0",
+    "vl-convert-python==1.9.0.post1",
+]
 
 [project.scripts]
 devops = "devops_cli.entry:main"
@@ -440,7 +445,7 @@ not-callable = "ignore"
 invalid-parameter-default = "ignore"
 
 [tool.deptry]
-package_module_name_map = { "pytrec-eval-terrier" = "pytrec_eval", "python-ulid" = "ulid" }
+package_module_name_map = { "pytrec-eval-terrier" = "pytrec_eval", "python-ulid" = "ulid", "vl-convert-python" = "vl_convert" }
 
 [tool.deptry.per_rule_ignores]
 # Tree-sitter grammars are loaded by name in ai/ast/engine.py.
