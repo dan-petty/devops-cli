@@ -118,7 +118,6 @@ class GolangciLintScanner(BaseSecurityScanner):
     name: str = "golangci-lint"
     binary_name: str = BIN_GOLANGCI_LINT
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
 
     DEFAULT_LINTERS: ClassVar[tuple[str, ...]] = DEFAULT_LINTERS
     OPTIONAL_LINTERS: ClassVar[tuple[str, ...]] = OPTIONAL_LINTERS

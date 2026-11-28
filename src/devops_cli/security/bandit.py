@@ -92,7 +92,6 @@ class BanditScanner(BaseSecurityScanner):
     name: str = "bandit"
     binary_name: str = BIN_BANDIT
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
     # Bandit reads a `.bandit` file it finds under a directory target unless `--ini` names one.
     isolation_files: ClassVar[tuple[ScannerConfigFile, ...]] = (
         ScannerConfigFile("--ini", CONST_BANDIT_INI_NAME, CONST_REVIEW_SCAN_BANDIT_INI),

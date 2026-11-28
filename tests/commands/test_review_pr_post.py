@@ -46,7 +46,7 @@ def test_zero_findings_comment_names_files_and_analyzers() -> None:
     files = ["src/auth.py", "src/token.py"]
     analyzers = {
         "Bandit": "ran",
-        "Gitleaks": "built-in patterns",
+        "Gitleaks": "ran",
         "Semgrep": "not installed",
         "Trivy": "no files",
     }

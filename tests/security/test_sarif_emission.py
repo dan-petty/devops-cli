@@ -213,14 +213,14 @@ def test_a_scanner_that_did_not_run_gets_no_run_only_a_notification(
     _assert_valid_sarif(document)
 
 
-def test_built_in_pattern_findings_never_carry_the_real_tools_driver_name(
+def test_coverage_gap_findings_never_carry_the_real_tools_driver_name(
     cli: Callable[..., Any],
 ) -> None:
-    """Findings from devops-cli's own patterns are attributed to devops-cli, not to gitleaks."""
+    """Findings from a non-ran scanner outcome are attributed to devops-cli, not the tool."""
     finding = make_normalized_finding(
         tool="gitleaks", rule_id="aws-access-key-id", path="app.env", line=1
     )
-    outcomes = {"gitleaks": ScanOutcome("built-in patterns", [finding], "Binary not found")}
+    outcomes = {"gitleaks": ScanOutcome("coverage_gap", [finding], "Skipped large file")}
     document = to_sarif([finding], outcomes)
     results = document["runs"][0]["results"]
     assert (
@@ -231,7 +231,7 @@ def test_built_in_pattern_findings_never_carry_the_real_tools_driver_name(
     ) == (
         ["devops-cli"],
         ["aws-access-key-id"],
-        [("gitleaks", "built-in patterns", "note")],
+        [("gitleaks", "coverage_gap", "note")],
         True,
     )
     _assert_valid_sarif(document)

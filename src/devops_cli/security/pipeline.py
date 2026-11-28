@@ -199,8 +199,8 @@ def severity_choices() -> tuple[str, ...]:
     return CONST_SEVERITY_ORDER
 
 
-# The outcomes of a scanner that ran: with its binary, or with its built-in patterns.
-_RAN_STATUSES = ("ran", "built-in patterns")
+# The outcome of a scanner that ran with its binary.
+_RAN_STATUSES = ("ran",)
 
 
 @dataclass(frozen=True)

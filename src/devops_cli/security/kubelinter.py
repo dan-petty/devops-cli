@@ -111,7 +111,6 @@ class KubelinterScanner(BaseSecurityScanner):
     name: str = "kubelinter"
     binary_name: str = BIN_KUBELINTER
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
     # kube-linter reads `.kube-linter.yaml` from its working directory without `--config`.
     isolation_files: ClassVar[tuple[ScannerConfigFile, ...]] = (
         ScannerConfigFile("--config", "kube-linter.yaml", _REVIEW_CONFIG),

@@ -129,7 +129,6 @@ class GitleaksScanner(BaseSecurityScanner):
     name: str = "gitleaks"
     binary_name: str = BIN_GITLEAKS
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
     # Gitleaks reads `.gitleaks.toml` from the scanned source and `.gitleaksignore` from its
     # working directory unless each is named.
     isolation_files: ClassVar[tuple[ScannerConfigFile, ...]] = (

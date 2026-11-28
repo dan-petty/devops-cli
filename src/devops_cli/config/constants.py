@@ -713,7 +713,6 @@ CONST_SCAN_STATUS_PRECEDENCE: Final[tuple[str, ...]] = (
     "unavailable",
     "not installed",
     "dry-run",
-    "built-in patterns",
     "ran",
     "not_applicable",
 )

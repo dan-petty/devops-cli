@@ -212,11 +212,7 @@ def _format_zero_findings_comment(
     files_str = ", ".join(f"`{f}`" for f in files_list) if files_list else "None"
 
     if static_analyzers:
-        ran = [
-            name
-            for name, state in static_analyzers.items()
-            if state in ("ran", "built-in patterns")
-        ]
+        ran = [name for name, state in static_analyzers.items() if state == "ran"]
         analyzers_str = ", ".join(sorted(ran)) if ran else "None"
     else:
         analyzers_str = "None"

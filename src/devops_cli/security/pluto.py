@@ -66,7 +66,6 @@ class PlutoScanner(BaseSecurityScanner):
     name: str = "pluto"
     binary_name: str = BIN_PLUTO
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
 
     def build_command(self, target_path: Path, **kwargs: Any) -> list[str]:
         """Build argument command list for invoking Pluto."""

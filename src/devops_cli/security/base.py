@@ -40,14 +40,6 @@ logger = logging.getLogger(__name__)
 _TOOL_SUCCEEDED = frozenset({"ran", "coverage_gap"})
 
 
-def _has_builtin_patterns(scanner: Any) -> bool:
-    """Check if scanner defines or enables built-in fallback patterns."""
-    if getattr(scanner, "has_builtin_patterns", False):
-        return True
-    fb = getattr(scanner.__class__, "fallback_scan", None)
-    return fb is not None and getattr(fb, "__qualname__", "") != "BaseSecurityScanner.fallback_scan"
-
-
 def _parse_json_or_ndjson(raw_stdout: str) -> tuple[bool, Any]:
     """Parse stdout as standard single JSON document or multi-line NDJSON records."""
     text = raw_stdout.strip()
@@ -388,16 +380,6 @@ def _evaluate_preflight(
         )
 
     if not scanner._check_binary():
-        if _has_builtin_patterns(scanner):
-            logger.debug(
-                "Scanner binary '%s' not found; executing built-in fallback patterns.",
-                scanner.binary_name,
-            )
-            return ScanOutcome(
-                "built-in patterns",
-                scanner.fallback_scan(target_path),
-                f"Binary '{scanner.binary_name}' not found; used built-in patterns",
-            )
         logger.debug("Scanner binary '%s' not found on PATH.", scanner.binary_name)
         return ScanOutcome(
             "unavailable",
@@ -437,22 +419,10 @@ def _handle_non_json_output(
 ) -> ScanOutcome:
     """Handle scanner execution result when stdout does not contain valid JSON."""
     if proc.returncode != 0:
-        if _has_builtin_patterns(scanner):
-            return ScanOutcome(
-                "built-in patterns",
-                scanner.fallback_scan(target_path),
-                f"Scanner exited with code {proc.returncode}; used built-in patterns",
-            )
         return ScanOutcome("failed", [], _non_json_failure_reason(proc))
     raw_findings = scanner.parse_output(proc.stdout, target_path)
     if raw_findings:
         return ScanOutcome("ran", raw_findings)
-    if _has_builtin_patterns(scanner):
-        return ScanOutcome(
-            "built-in patterns",
-            scanner.fallback_scan(target_path),
-            "Non-JSON output; used built-in patterns",
-        )
     return ScanOutcome("ran", [])
 
 
@@ -466,14 +436,6 @@ def _handle_json_output(
     """Handle scanner execution result with parsed JSON payload."""
     findings = scanner.parse_output(data, target_path)
     if not findings and returncode != 0:
-        if _has_builtin_patterns(scanner):
-            fb = scanner.fallback_scan(target_path)
-            if fb:
-                return ScanOutcome(
-                    "built-in patterns",
-                    fb,
-                    f"Scanner exited with code {returncode}; used built-in patterns",
-                )
         return ScanOutcome("failed", [], f"Scanner exited with code {returncode}: {stderr.strip()}")
     unscanned = scanner.unscanned_files(data, target_path)
     return ScanOutcome("coverage_gap" if unscanned else "ran", findings, unscanned=unscanned)
@@ -529,7 +491,6 @@ class BaseSecurityScanner(ABC):
     name: str = "base_scanner"
     binary_name: str = "scanner"
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
     # The files an isolated scan hands the scanner in place of the config and ignore files it
     # would read from its working directory or the scanned tree (#972).
     isolation_files: ClassVar[tuple[ScannerConfigFile, ...]] = ()
@@ -637,10 +598,6 @@ class BaseSecurityScanner(ABC):
         """
         return None
 
-    def fallback_scan(self, target_path: Any) -> list[Finding]:
-        """Execute fallback scan logic when primary binary is unavailable."""
-        return []
-
     def dry_run_scan(self, target_path: Any, **kwargs: Any) -> list[Finding]:
         """Return simulated findings for dry-run simulation mode."""
         return [
@@ -734,7 +691,7 @@ class BaseSecurityScanner(ABC):
         files: Callable[[], ToolFiles] = ToolFiles,
         network: KubeApiNetwork | None = None,
     ) -> ScanOutcome:
-        """Execute scanner command subprocess with output parsing and fallback handling.
+        """Execute scanner command subprocess with output parsing and error handling.
 
         The scanner gets an empty stdin, never the caller's, such as a stdio MCP server's
         request stream, so no target it is named makes it read one (#1079). `network` is the
@@ -753,11 +710,7 @@ class BaseSecurityScanner(ABC):
                 # The tool did not run, in the sandbox or outside it (#2096).
                 return ScanOutcome("coverage_gap", [], refused.message)
             except Exception as exc:
-                outcome = self._failed_run(
-                    target_path,
-                    f"Scanner execution failed: {exc}",
-                    f"Scanner error: {exc}; used built-in patterns",
-                )
+                outcome = self._failed_run(f"Scanner execution failed: {exc}")
             if result is not None:
                 self._tool_executor.settle(result, success=outcome.status in _TOOL_SUCCEEDED)
             return outcome
@@ -770,8 +723,7 @@ class BaseSecurityScanner(ABC):
         """The outcome of a scan whose tool ended as `result`, from its exit code and its output. A
         run that `coverage_gap` gives a reason for is a coverage gap with no findings (#2129)."""
         if result.timed_out:
-            timed_out = f"timed out after {timeout:g} s"
-            return self._failed_run(target_path, timed_out, f"{timed_out}; used built-in patterns")
+            return self._failed_run(f"timed out after {timeout:g} s")
         proc = subprocess.CompletedProcess(cmd, result.exit_code, result.stdout, result.stderr)
         if (gap := self.coverage_gap(proc, target_path)) is not None:
             return ScanOutcome("coverage_gap", [], gap)
@@ -780,13 +732,10 @@ class BaseSecurityScanner(ABC):
             return _handle_non_json_output(self, proc, target_path)
         return _handle_json_output(self, data, proc.returncode, proc.stderr or "", target_path)
 
-    def _failed_run(self, target_path: Any, failed: str, fallen_back: str) -> ScanOutcome:
-        """The outcome of a run that raised: the built-in patterns' findings with the
-        `fallen_back` reason when the scanner has them, else a failure with the `failed` one.
-        A timeout's reason says how long the run had, never the command (#1079)."""
+    def _failed_run(self, failed: str) -> ScanOutcome:
+        """The outcome of a run that raised or timed out. A timeout's reason says how long the run
+        had, never the command (#1079)."""
         logger.debug("Scanner '%s' failed: %s", self.name, failed)
-        if _has_builtin_patterns(self):
-            return ScanOutcome("built-in patterns", self.fallback_scan(target_path), fallen_back)
         return ScanOutcome("failed", [], failed)
 
     def scan(
@@ -797,7 +746,7 @@ class BaseSecurityScanner(ABC):
         isolated: bool = False,
         **kwargs: Any,
     ) -> ScanOutcome:
-        """Execute scanner with applicability pre-flight checking, timeouts, and fallback recovery.
+        """Execute scanner with applicability pre-flight checking, timeouts, and error handling.
 
         An `isolated` scan takes nothing from the scanned tree: a review's (#972).
         """

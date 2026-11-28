@@ -30,7 +30,7 @@ def _report(*, severity: str | None = None, **statuses: str) -> ScanReport:
             id="no-threshold",
         ),
         pytest.param(
-            _report(bandit="ran", semgrep="built-in patterns"),
+            _report(bandit="ran", semgrep="ran"),
             "HIGH",
             ["bandit", "semgrep"],
             GateVerdict(),

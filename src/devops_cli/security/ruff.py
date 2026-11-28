@@ -230,7 +230,6 @@ class RuffScanner(BaseSecurityScanner):
     name: str = "ruff"
     binary_name: str = BIN_RUFF
     gating: ClassVar[bool] = True
-    has_builtin_patterns: ClassVar[bool] = False
     # Ruff reads the config file nearest to each file it checks, whatever directory it starts in.
     config_names: ClassVar[tuple[str, ...]] = CONST_RUFF_CONFIG_FILE_NAMES
     config_search_upward: ClassVar[bool] = True
