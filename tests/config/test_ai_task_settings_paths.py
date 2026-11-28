@@ -112,6 +112,16 @@ def test_environment_overrides_set_a_gateway_chat_task(monkeypatch: pytest.Monke
     assert _chat_task() == ("gateway", "devops-coder")
 
 
+def test_environment_overrides_set_the_compose_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify DEVOPS_CLI_AI_TASK_COMPOSE_* apply instead of being silently dropped (#4894)."""
+    monkeypatch.setenv("DEVOPS_CLI_AI_TASK_COMPOSE_PROVIDER", "gateway")
+    monkeypatch.setenv("DEVOPS_CLI_AI_TASK_COMPOSE_MODEL", "devops-coder")
+    reset_settings_cache()
+
+    compose = load_settings().ai.tasks.compose
+    assert (compose.provider, compose.model) == ("gateway", "devops-coder")
+
+
 def test_an_environment_override_that_cannot_apply_fails_loudly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
