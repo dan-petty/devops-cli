@@ -28,7 +28,7 @@ import shutil
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -90,6 +90,10 @@ from devops_cli.github.request_classifier import (
 from devops_cli.github.request_scope import request_labels
 from devops_cli.telemetry.instruments import (
     GITHUB_GRAPHQL_POINTS_TOTAL,
+    GITHUB_RATE_LIMIT_LIMIT,
+    GITHUB_RATE_LIMIT_REMAINING,
+    GITHUB_RATE_LIMIT_RESET,
+    GITHUB_RATE_LIMIT_USED,
     GITHUB_REQUESTS_TOTAL,
     GITHUB_THROTTLE_WAIT,
     emit,
@@ -596,24 +600,47 @@ def _parse_header_line(line: str) -> tuple[str, str] | None:
     return name.strip().lower(), val.strip()
 
 
+def _parse_str_nonempty(value: str) -> str | None:
+    """Return stripped non-empty header value or None."""
+    stripped = value.strip()
+    return stripped or None
+
+
+_HEADER_PARSERS: dict[str, tuple[str, Callable[[str], Any]]] = {
+    "x-ratelimit-remaining": ("remaining", _parse_int_safe),
+    "x-ratelimit-limit": ("limit", _parse_int_safe),
+    "x-ratelimit-used": ("used", _parse_int_safe),
+    "x-ratelimit-reset": ("reset_epoch", _parse_float_safe),
+    "x-ratelimit-resource": ("resource", _parse_str_nonempty),
+    "retry-after": ("retry_after", parse_retry_after),
+}
+
+
+def parse_rate_limit_headers(headers: Mapping[str, str]) -> dict[str, Any]:
+    """Parse rate-limit values from HTTP response header mappings case-insensitively."""
+    metrics: dict[str, Any] = {}
+    for hdr, val in headers.items():
+        spec = _HEADER_PARSERS.get(hdr.strip().lower())
+        if spec is None:
+            continue
+        field, parser_fn = spec
+        metrics[field] = parser_fn(val)
+    return metrics
+
+
 def _process_header_metrics(output: str) -> dict[str, Any]:
     """Parse header lines into raw rate limit metric dictionary using table-driven dispatch."""
     metrics: dict[str, Any] = {}
-    parsers = {
-        "x-ratelimit-remaining": ("remaining", _parse_int_safe),
-        "x-ratelimit-limit": ("limit", _parse_int_safe),
-        "x-ratelimit-used": ("used", _parse_int_safe),
-        "x-ratelimit-reset": ("reset_epoch", _parse_float_safe),
-        "retry-after": ("retry_after", parse_retry_after),
-    }
     for line in output.splitlines():
         parsed = _parse_header_line(line)
         if not parsed:
             continue
         hdr, val = parsed
-        if hdr in parsers:
-            field, parser_fn = parsers[hdr]
-            metrics[field] = parser_fn(val)
+        spec = _HEADER_PARSERS.get(hdr)
+        if spec is None:
+            continue
+        field, parser_fn = spec
+        metrics[field] = parser_fn(val)
     return metrics
 
 
@@ -635,13 +662,17 @@ def extract_retry_after(message: str) -> float | None:
 def _extract_header_ratelimit(output: str, resource: str, limiter: GitHubRateLimiter) -> None:
     """Parse HTTP headers from output for x-ratelimit metrics."""
     metrics = _process_header_metrics(output)
-    if metrics.get("remaining") is not None:
+    remaining = metrics.get("remaining")
+    reset_epoch = metrics.get("reset_epoch")
+    limit = metrics.get("limit")
+    used = metrics.get("used")
+    if any(val is not None for val in (remaining, reset_epoch, limit, used)):
         limiter.update_quota(
-            resource,
-            remaining=metrics["remaining"],
-            reset_epoch=metrics.get("reset_epoch"),
-            limit=metrics.get("limit"),
-            used=metrics.get("used"),
+            metrics.get("resource") or resource,
+            remaining=remaining,
+            reset_epoch=reset_epoch,
+            limit=limit,
+            used=used,
         )
 
 
@@ -1145,15 +1176,17 @@ class GitHubRateLimiter:
 
     @staticmethod
     def _validate_quota_update_args(
-        remaining: int,
+        remaining: int | None,
         reset_epoch: float | None,
         limit: int | None,
         used: int | None,
     ) -> None:
         """Validate non-negative bounds for update_quota parameters."""
-        if remaining < 0:
-            raise ValueError(f"remaining requests must be non-negative, got {remaining}")
-        for name, val in (("rate limit", limit), ("used requests", used)):
+        for name, val in (
+            ("remaining requests", remaining),
+            ("rate limit", limit),
+            ("used requests", used),
+        ):
             if val is not None and val < 0:
                 raise ValueError(f"{name} must be non-negative, got {val}")
         if reset_epoch is not None and reset_epoch < 0.0:
@@ -1162,7 +1195,7 @@ class GitHubRateLimiter:
     def _apply_quota_update_locked(
         self,
         subcommand: str,
-        remaining: int,
+        remaining: int | None,
         reset_epoch: float | None,
         limit: int | None,
         used: int | None,
@@ -1177,11 +1210,31 @@ class GitHubRateLimiter:
         else:
             self._apply_quota_update(subcommand, remaining, reset_epoch, limit, used, now)
 
+    @staticmethod
+    def _emit_rate_limit_gauges(
+        subcommand: str,
+        *,
+        remaining: int | None,
+        reset_epoch: float | None,
+        limit: int | None,
+        used: int | None,
+    ) -> None:
+        """Emit OTLP rate-limit gauges for each non-absent field."""
+        attrs = {"resource": subcommand}
+        if limit is not None:
+            emit(GITHUB_RATE_LIMIT_LIMIT, limit, attrs)
+        if remaining is not None:
+            emit(GITHUB_RATE_LIMIT_REMAINING, remaining, attrs)
+        if used is not None:
+            emit(GITHUB_RATE_LIMIT_USED, used, attrs)
+        if reset_epoch is not None:
+            emit(GITHUB_RATE_LIMIT_RESET, reset_epoch, attrs)
+
     def update_quota(
         self,
         subcommand: str,
         *,
-        remaining: int,
+        remaining: int | None = None,
         reset_epoch: float | None = None,
         limit: int | None = None,
         used: int | None = None,
@@ -1189,14 +1242,23 @@ class GitHubRateLimiter:
     ) -> None:
         """Update tracked remaining tokens and reset epoch from live response."""
         self._validate_quota_update_args(remaining, reset_epoch, limit, used)
+        if all(val is None for val in (remaining, reset_epoch, limit, used)):
+            return
         now = time.time()
         with self._lock:
             self._apply_quota_update_locked(subcommand, remaining, reset_epoch, limit, used, now)
+        self._emit_rate_limit_gauges(
+            subcommand,
+            remaining=remaining,
+            reset_epoch=reset_epoch,
+            limit=limit,
+            used=used,
+        )
 
     def _apply_quota_update(
         self,
         subcommand: str,
-        remaining: int,
+        remaining: int | None,
         reset_epoch: float | None,
         limit: int | None,
         used: int | None,
@@ -1214,7 +1276,8 @@ class GitHubRateLimiter:
             )
             return
 
-        state.remaining = remaining
+        if remaining is not None:
+            state.remaining = remaining
         if reset_epoch is not None:
             state.reset_epoch = reset_epoch
         if limit is not None:

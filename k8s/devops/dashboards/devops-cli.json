@@ -1410,6 +1410,94 @@
       ],
       "title": "Outdated dependencies by repository and manager",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "GitHub API rate-limit ceiling and spend in the active window, by resource, from the response headers and /rate_limit refresh answers. Reads gauges via last_over_time over $__range. Metrics: devops_cli_github_rate_limit_used and devops_cli_github_rate_limit_limit.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisLabel": "Requests or points",
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "showPoints": "never"
+          },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".* limit$"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    2,
+                    2
+                  ],
+                  "fill": "dash"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "id": 67,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~\"$job\"}[$__range]))",
+          "refId": "A",
+          "legendFormat": "{{resource}} used"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~\"$job\"}[$__range]))",
+          "refId": "B",
+          "legendFormat": "{{resource}} limit"
+        }
+      ],
+      "title": "GitHub rate limit: used and limit by resource",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 74
+      }
     }
   ],
   "refresh": "1m",

@@ -317,3 +317,38 @@ tests:
             value: 3
           - labels: '{manager="pip-compile", repository="dan-petty/devops-cli"}'
             value: 1
+
+  # GitHub response headers emit the used and limit gauges per resource (#4752).
+  - name: GitHub rate-limit gauges report last observed used and limit per resource
+    shape: snapshot_gauge
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_github_rate_limit_used{job="roadmap-service", resource="core"}'
+        values: '42x4'
+      - series: 'devops_cli_github_rate_limit_used{job="roadmap-service", resource="graphql"}'
+        values: '66x4'
+      - series: 'devops_cli_github_rate_limit_limit{job="roadmap-service", resource="core"}'
+        values: '5000x4'
+      - series: 'devops_cli_github_rate_limit_limit{job="roadmap-service", resource="graphql"}'
+        values: '5000x4'
+    promql_expr_test:
+      - panel: 'GitHub rate limit: used and limit by resource'
+        ref_id: A
+        variables: {__range: 1h, job: '.*'}
+        expr: 'max by (resource) (last_over_time(devops_cli_github_rate_limit_used{job=~"$job"}[$__range]))'
+        eval_time: 45m
+        exp_samples:
+          - labels: '{resource="core"}'
+            value: 42
+          - labels: '{resource="graphql"}'
+            value: 66
+      - panel: 'GitHub rate limit: used and limit by resource'
+        ref_id: B
+        variables: {__range: 1h, job: '.*'}
+        expr: 'max by (resource) (last_over_time(devops_cli_github_rate_limit_limit{job=~"$job"}[$__range]))'
+        eval_time: 45m
+        exp_samples:
+          - labels: '{resource="core"}'
+            value: 5000
+          - labels: '{resource="graphql"}'
+            value: 5000

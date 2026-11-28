@@ -67,7 +67,6 @@ from devops_cli.config.constants import (
     CONST_GITHUB_API_VERSION,
     CONST_GITHUB_DIFF_MEDIA_TYPE,
     CONST_GITHUB_HEADER_API_VERSION,
-    CONST_GITHUB_HEADER_RATE_LIMIT_RESOURCE,
     CONST_GITHUB_USER_AGENT,
     CONST_MAX_ERROR_DETAIL_LENGTH,
     CONST_URI_TEMPLATE_EXPRESSION_DELIMITERS,
@@ -98,6 +97,7 @@ from devops_cli.github.rate_limiter import (
     gh_request_is_paced,
     gh_request_resource,
     identity_rate_limiter,
+    parse_rate_limit_headers,
 )
 from devops_cli.github.request_classifier import GitHubRequest, is_write_request
 from devops_cli.github.request_scope import request_labels
@@ -230,14 +230,19 @@ def pace_request(method: str, url: str, identity: str) -> tuple[str, dict[str, s
 def charge_response(headers: Mapping[str, str], resource: str, identity: str) -> None:
     """Record the quota an answer reports on the ledger of the identity `identity` names, for the
     resource GitHub names or else the one the request was paced on."""
-    quota = sansio.RateLimit.from_http(headers)
-    if quota is None:
+    metrics = parse_rate_limit_headers(headers)
+    remaining = metrics.get("remaining")
+    limit = metrics.get("limit")
+    used = metrics.get("used")
+    reset_epoch = metrics.get("reset_epoch")
+    if all(val is None for val in (remaining, limit, used, reset_epoch)):
         return
     identity_rate_limiter(identity).update_quota(
-        headers.get(CONST_GITHUB_HEADER_RATE_LIMIT_RESOURCE) or resource,
-        remaining=quota.remaining,
-        limit=quota.limit,
-        reset_epoch=quota.reset_datetime.timestamp(),
+        metrics.get("resource") or resource,
+        remaining=remaining,
+        limit=limit,
+        used=used,
+        reset_epoch=reset_epoch,
     )
 
 
