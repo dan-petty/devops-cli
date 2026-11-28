@@ -254,7 +254,7 @@ def run_drift_all(
 ) -> tuple[int, list[str]]:
     """Execute drift check for each repo in settings.infra.repos with agent access >= plan.
 
-    Returns exit code (1 if any failure, 2 if any drift, 0 if all clean) and report lines.
+    Returns exit code (1 if any failure or no eligible repo, 2 if any drift, 0 if all clean) and report lines.
     """
     from devops_cli.infra.access import _ORDER
     from devops_cli.infra.onboard import resolve_target
@@ -265,7 +265,7 @@ def run_drift_all(
         if _ORDER.index(entry.agent_access) >= _ORDER.index(AgentAccess.PLAN)
     ]
     if not eligible:
-        return 0, [MESSAGES.infra.drift_all_no_repos]
+        return 1, [MESSAGES.infra.drift_all_no_repos]
 
     any_failure = False
     any_drift = False
