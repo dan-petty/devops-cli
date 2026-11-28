@@ -1833,6 +1833,45 @@
       "type": "object"
     }
   },
+  "gh_issue_comment": {
+    "description": "Post a comment on a GitHub issue.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "description": "Comment text to post.",
+          "type": "string"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "number": {
+          "description": "Number of the issue to comment on.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Target repository in OWNER/REPO format."
+        }
+      },
+      "required": [
+        "number",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
   "gh_issue_create": {
     "description": "Create a new issue linking milestone and taxonomy labels.",
     "input_schema": {
@@ -3712,6 +3751,45 @@
       },
       "required": [
         "number"
+      ],
+      "type": "object"
+    }
+  },
+  "pr_comment": {
+    "description": "Post a comment on a pull request.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "description": "Comment text to post.",
+          "type": "string"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "number": {
+          "description": "Pull request number.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Target repository in OWNER/REPO format."
+        }
+      },
+      "required": [
+        "number",
+        "body"
       ],
       "type": "object"
     }

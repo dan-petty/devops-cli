@@ -46,15 +46,6 @@ hints:
     reason: other_name
     hint: "Did you mean: devops pr view <n>"
 
-  - command_path: pr
-    typed: comment
-    reason: other_name
-    hint: "Use `devops gh api repos/{owner}/{repo}/issues/<n>/comments -X POST -F body=@<file>`."
-  - command_path: gh pr
-    typed: comment
-    reason: other_name
-    hint: "Use `devops gh api repos/{owner}/{repo}/issues/<n>/comments -X POST -F body=@<file>`."
-
   - command_path: openspec
     typed: validate
     reason: other_tool

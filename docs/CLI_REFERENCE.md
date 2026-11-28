@@ -359,6 +359,7 @@ and excessive permissions fail it, and every other finding is shown. |
 |  | `devops pr ready [OPTIONS] <number>` | Mark a draft pull request as ready for review once draft readiness allows it. |
 |  | `devops pr diff [OPTIONS] <number>` | View diff of a pull request. |
 |  | `devops pr close [OPTIONS] <number>` | Close a pull request. |
+|  | `devops pr comment [OPTIONS] <number>` | Post a comment on a pull request. |
 |  | `devops pr check-readiness [OPTIONS] <number>` | Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding
 and draft readiness. |
 |  | `devops pr update [OPTIONS] <number>` | Merge the base branch into a pull request only when a required check failed on its head. |

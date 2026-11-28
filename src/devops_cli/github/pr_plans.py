@@ -691,3 +691,84 @@ def plan_pr_evidence(number: int | str, repo: str | None = None) -> list[Planned
             condition="no comment of this identity opens with the marker line",
         ),
     ]
+
+
+def _comment_args(
+    group: str,
+    number: int | str,
+    *,
+    body: str | None = None,
+    body_file: str | None = None,
+    repo: str | None = None,
+) -> list[str]:
+    """CLI arguments for `gh pr comment` or `gh issue comment`."""
+    cmd = [CONST_GH_CLI, group, "comment", str(number)]
+    if body is not None:
+        cmd.extend(["--body", body])
+    elif body_file is not None:
+        cmd.extend(["--body-file", body_file])
+    if repo:
+        cmd.extend(["--repo", repo])
+    return cmd
+
+
+def _plan_comment(
+    group: str,
+    number: int | str,
+    *,
+    body: str | None = None,
+    body_file: str | None = None,
+    repo: str | None = None,
+) -> list[PlannedRequest]:
+    target = repo or ":owner/:repo"
+    return [
+        PlannedRequest(
+            method="POST",
+            target=f"repos/{target}/issues/{number}/comments",
+            argv=tuple(_comment_args(group, number, body=body, body_file=body_file, repo=repo)),
+        )
+    ]
+
+
+def pr_comment_args(
+    number: int | str,
+    *,
+    body: str | None = None,
+    body_file: str | None = None,
+    repo: str | None = None,
+) -> list[str]:
+    """CLI arguments for `gh pr comment`."""
+    return _comment_args("pr", number, body=body, body_file=body_file, repo=repo)
+
+
+def plan_pr_comment(
+    number: int | str,
+    *,
+    body: str | None = None,
+    body_file: str | None = None,
+    repo: str | None = None,
+) -> list[PlannedRequest]:
+    """Generate planned requests for `devops pr comment`."""
+    return _plan_comment("pr", number, body=body, body_file=body_file, repo=repo)
+
+
+def issue_comment_args(
+    number: int | str,
+    *,
+    body: str | None = None,
+    body_file: str | None = None,
+    repo: str | None = None,
+) -> list[str]:
+    """CLI arguments for `gh issue comment`."""
+    return _comment_args("issue", number, body=body, body_file=body_file, repo=repo)
+
+
+def plan_issue_comment(
+    number: int | str,
+    *,
+    body: str | None = None,
+    body_file: str | None = None,
+    repo: str | None = None,
+) -> list[PlannedRequest]:
+    """Generate planned requests for `devops gh issue comment`."""
+    return _plan_comment("issue", number, body=body, body_file=body_file, repo=repo)

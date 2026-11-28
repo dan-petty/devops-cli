@@ -90,20 +90,12 @@ def test_roadmap_synonym_hints(
         (("pr", "info", "1"), "devops pr view <n>"),
         (("gh", "pr", "show", "1"), "devops pr view <n>"),
         (("gh", "pr", "info", "1"), "devops pr view <n>"),
-        (
-            ("pr", "comment", "1"),
-            "devops gh api repos/{owner}/{repo}/issues/<n>/comments -X POST -F body=@<file>",
-        ),
-        (
-            ("gh", "pr", "comment", "1"),
-            "devops gh api repos/{owner}/{repo}/issues/<n>/comments -X POST -F body=@<file>",
-        ),
     ],
 )
 def test_pr_synonym_and_comment_hints(
     cli: CliRunnerFn, args: tuple[str, ...], expected_fragment: str
 ) -> None:
-    """`pr` and `gh pr` synonyms and interim `comment` point to the right commands."""
+    """`pr` and `gh pr` synonyms point to the right commands."""
     result = cli(*args)
 
     assert result.exit_code == 2

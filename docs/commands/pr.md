@@ -367,6 +367,31 @@ devops pr close [OPTIONS] <number>
 
 ---
 
+## `devops pr comment`
+
+**Post a comment on a pull request.**
+
+```bash
+devops pr comment [OPTIONS] <number>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<number>` | `integer` | Yes | Pull request number. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--body`, `-b` | `string` | - | Comment text to post. |
+| `--body-file`, `-F` | `string` | - | Read comment text from a file (or - for stdin). |
+| `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops pr check-readiness`
 
 **Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding

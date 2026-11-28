@@ -48,6 +48,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`docker_sign`](#docker_sign) | `false` | Sign a container image using Sigstore Cosign (keyless or keyed). |
 | [`docker_verify`](#docker_verify) | `true` | Verify container image signature or attestation using Sigstore Cosign. |
 | [`gh_issue_close`](#gh_issue_close) | `false` | Close an open issue with its reason, completed or not planned. With --comment-file, the command posts the comment first, then closes the issue, so a failed close leaves the comment. It refuses a pull request and an issue that is already closed, because GitHub ignores a reason unless the state changes. |
+| [`gh_issue_comment`](#gh_issue_comment) | `false` | Post a comment on a GitHub issue. |
 | [`gh_issue_create`](#gh_issue_create) | `false` | Create a new issue linking milestone and taxonomy labels. |
 | [`gh_issue_edit`](#gh_issue_edit) | `false` | Edit an existing issue title, body, state, milestone, or taxonomy labels. |
 | [`gh_issue_list`](#gh_issue_list) | `true` | List repository issues with milestone, taxonomy labels, and status. |
@@ -93,6 +94,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`pr_check_readiness`](#pr_check_readiness) | `false` | Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding and draft readiness.  Grounding applies where the base holds openspec/changes/. The PR targets the default branch. It closes exactly one issue, an open issue of its own repository that holds a priority/* label: a roadmap item. GitHub closes that issue when the PR merges. The PR adds openspec/changes/archive/\<date\>-\<issue\>-\<slug\>/, which uv run devops openspec archive writes for that issue's change. Only that archive writes openspec/specs/ and openspec/changes/archive/. An implement pull request must have every task group ticked. |
 | [`pr_checks`](#pr_checks) | `true` | Check remote CI quality gate status on a pull request. |
 | [`pr_close`](#pr_close) | `false` | Close a pull request. |
+| [`pr_comment`](#pr_comment) | `false` | Post a comment on a pull request. |
 | [`pr_describe`](#pr_describe) | `true` | Print the title and the body of the pull request that delivers an issue. The first line is the title, then a blank line, then the body. |
 | [`pr_diff`](#pr_diff) | `true` | View diff of a pull request. |
 | [`pr_edit`](#pr_edit) | `false` | Edit pull request base branch, title, body, or milestone. |
@@ -826,6 +828,21 @@ Close an open issue with its reason, completed or not planned. With --comment-fi
 | `repo` | `string` | No | - | Target repository |
 | `dry_run` | `boolean` | No | `False` | Make no request: print the requests a run makes, in order. |
 
+### `gh_issue_comment`
+
+Post a comment on a GitHub issue.
+
+**Annotations:** `readOnlyHint: false`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `number` | `integer` | Yes | - | Number of the issue to comment on. |
+| `body` | `string` | Yes | - | Comment text to post. |
+| `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
 ### `gh_issue_create`
 
 Create a new issue linking milestone and taxonomy labels.
@@ -1521,6 +1538,21 @@ Close a pull request.
 | `number` | `integer` | Yes | - | Pull request number. |
 | `comment` | `string` | No | - | Comment text to include when closing the pull request. |
 | `delete_branch` | `boolean` | No | `False` | Delete remote topic branch upon closing. |
+| `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
+### `pr_comment`
+
+Post a comment on a pull request.
+
+**Annotations:** `readOnlyHint: false`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `number` | `integer` | Yes | - | Pull request number. |
+| `body` | `string` | Yes | - | Comment text to post. |
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
