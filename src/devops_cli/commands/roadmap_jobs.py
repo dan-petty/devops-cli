@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, NoReturn
 
@@ -28,6 +29,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_REFINE_LIMIT,
     DEFAULT_TABLE_FORMAT,
 )
+from devops_cli.core import clock
 from devops_cli.core.process import token_permissions_scope
 from devops_cli.core.repo import get_repo_origin_name
 from devops_cli.dry_run import PlannedRequest, dry_run_class, is_dry_run
@@ -47,6 +49,7 @@ from devops_cli.roadmap.intake.intake import (
 )
 from devops_cli.roadmap.intake.intake_model import build_intake_model
 from devops_cli.roadmap.intake.intake_requests import SpendMeter
+from devops_cli.roadmap.intake.timing import IntakeTiming, append_timing_record
 from devops_cli.roadmap.phases.names import RunPhase
 from devops_cli.roadmap.request_plan import render_dry_run
 from devops_cli.roadmap.stores import store as roadmap_store
@@ -107,6 +110,10 @@ def intake_cmd(
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.intake_dry_run)] = False,
     plan_only: Annotated[bool, typer.Option("--plan", help=HELP.roadmap.intake_plan)] = False,
     confirm: Annotated[bool, typer.Option("--confirm", help=HELP.roadmap.intake_confirm)] = False,
+    timing_json: Annotated[
+        Path | None,
+        typer.Option("--timing-json", dir_okay=False, help=HELP.roadmap.intake_timing_json),
+    ] = None,
 ) -> None:
     """Turn candidates into items: possible duplicates, type, priority, Value, Effort and
     placement."""
@@ -127,7 +134,33 @@ def intake_cmd(
         return
     if not (plan_only or confirm):
         print_info(MESSAGES.roadmap.intake_plain_note)
-    _intake(repo, ref, issue or (), new, limit, confirm=confirm, full=full)
+    _intake(
+        repo,
+        ref,
+        issue or (),
+        new,
+        limit,
+        confirm=confirm,
+        full=full,
+        timing_json=timing_json,
+    )
+
+
+def _record_intake_timing(
+    timing_json: Path | None, timing: IntakeTiming, started_mono: float, started_at: datetime
+) -> None:
+    """Append the run's timing JSONL line when `--timing-json` is given."""
+    if timing_json is None:
+        return
+    from devops_cli.config.settings import load_settings
+
+    model_name = load_settings().ai.for_task("intake").model
+    append_timing_record(
+        timing_json,
+        timing.to_record(
+            total=clock.monotonic() - started_mono, model=model_name, started_at=started_at
+        ),
+    )
 
 
 def _intake(
@@ -139,7 +172,11 @@ def _intake(
     *,
     confirm: bool,
     full: bool,
+    timing_json: Path | None = None,
 ) -> None:
+    started_at = datetime.now(UTC)
+    started_mono = clock.monotonic()
+    timing = IntakeTiming()
     with _exit_on_failure("Could not plan intake"):
         # Counts from here the requests the identity's ledger paces, gh's and the session's.
         meter = SpendMeter()
@@ -153,19 +190,23 @@ def _intake(
             issues=issues,
             new=new,
             limit=limit,
+            timing=timing,
         )
     if not confirm:
         plan = replace(plan, spend=meter.spend())
     write_stdout(render_intake(plan, repo=target))
     if not plan.has_writes:
+        _record_intake_timing(timing_json, timing, started_mono, started_at)
         if new is not None and confirm and any(d.outcome is Outcome.SKIP for d in plan.decisions):
             raise typer.Exit(1)
         return
     if not confirm:
+        _record_intake_timing(timing_json, timing, started_mono, started_at)
         print_info(MESSAGES.roadmap.intake_preview)
         return
     with _exit_on_failure("Intake stopped part-way; run it again to finish"):
-        applied = apply_intake(store, plan, repo=target)
+        applied = apply_intake(store, plan, repo=target, timing=timing)
+    _record_intake_timing(timing_json, timing, started_mono, started_at)
     print_success(MESSAGES.roadmap.intake_applied.format(placed=applied.placed))
     for number in applied.filed:
         print_info(MESSAGES.roadmap.intake_filed.format(number=number))

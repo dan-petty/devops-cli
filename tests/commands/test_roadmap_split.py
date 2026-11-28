@@ -30,6 +30,7 @@ _ITEM_COMMANDS = frozenset(
         "explain",
         "follow",
         "inbox",
+        "intake-timing",
         "registries",
         "return",
         "claim",

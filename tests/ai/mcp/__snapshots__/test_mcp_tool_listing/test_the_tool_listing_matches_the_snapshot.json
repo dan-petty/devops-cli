@@ -5083,6 +5083,18 @@
           "default": null,
           "description": "Link the new candidate came from, such as the item it splits or the review that found it; the filed body ends with it. Intake never names the issue that this link names, or a sub-issue of that issue, as a possible duplicate of the candidate."
         },
+        "timing_json": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Append per-phase timing of this intake run as one JSON line to this file."
+        },
         "title": {
           "anyOf": [
             {

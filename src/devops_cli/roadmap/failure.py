@@ -120,6 +120,12 @@ class StepName(StrEnum):
     CHECKS = "checks"
     PUBLISH = "publish"
     JUDGE = "judge"
+    READ = "read"
+    PARSE = "parse"
+    EMBED = "embed"
+    NEIGHBOUR = "neighbour"
+    MODEL = "model"
+    WRITE = "write"
 
 
 class FailureAction(StrEnum):

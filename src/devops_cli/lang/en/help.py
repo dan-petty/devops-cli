@@ -1686,6 +1686,16 @@ class RoadmapCommandHelp:
         "Make no request, to GitHub or a model: print the requests a run makes, in order, with "
         "placeholders for values a read gives."
     )
+    intake_timing_json: str = (
+        "Append per-phase timing of this intake run as one JSON line to this file."
+    )
+    intake_timing: str = (
+        "Print a Markdown table of intake phase durations and medians from a timing file. "
+        "Details: docs/roadmap/intake-timing.md."
+    )
+    intake_timing_path: str = (
+        "Path to the JSON lines file written by devops roadmap intake --timing-json."
+    )
     eval_intake: str = (
         "Run the intake duplicate evaluation set against the model of the task intake and "
         "print the score of each case. For each case intake plans the candidate in a roadmap "
