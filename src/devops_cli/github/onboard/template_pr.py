@@ -90,7 +90,7 @@ def _file_states(
     return missing, kept
 
 
-def _open_pull(session: GitHubSession, repo: str, owner: str) -> dict[str, Any] | None:
+def open_pull(session: GitHubSession, repo: str, owner: str) -> dict[str, Any] | None:
     """The open template pull request, or None."""
     query = urlencode({"state": "open", "head": f"{owner}:{TEMPLATE_BRANCH}"})
     pulls = session.rest("GET", f"/repos/{repo}/pulls?{query}")
@@ -243,7 +243,7 @@ def template_row(
     name = "Template pull request"
     repo = ctx.repo
     missing, kept = _file_states(session, repo, baseline.files, ctx.default_branch)
-    pull = _open_pull(session, repo, ctx.options.repo.owner)
+    pull = open_pull(session, repo, ctx.options.repo.owner)
     if not missing:
         if pull is not None:
             checks = _read_checks(session, repo, str(pull["head"]["sha"]))
@@ -374,4 +374,4 @@ def ready_row(
     return Row(11, name, RowState.APPLIED, changes=tuple(changes))
 
 
-__all__ = ["TEMPLATE_PULL_TITLE", "ready_row", "template_row"]
+__all__ = ["TEMPLATE_PULL_TITLE", "open_pull", "ready_row", "template_row"]
