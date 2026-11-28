@@ -136,7 +136,7 @@ def test_the_repository_is_the_origin_of_the_checkout_when_repo_is_not_given(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "devops_cli.commands.roadmap.get_repo_origin_name", lambda _: "example/origin"
+        "devops_cli.commands.roadmap_shared.get_repo_origin_name", lambda _: "example/origin"
     )
     number = _item(roadmap_store)
 
@@ -368,7 +368,7 @@ def test_an_exported_dry_run_wins_over_confirm(
     roadmap_store_repos: list[str],
     cluster_jobs: FakeJobs,
 ) -> None:
-    with patch("devops_cli.commands.roadmap.is_dry_run", return_value=True):
+    with patch("devops_cli.commands.roadmap_jobs.is_dry_run", return_value=True):
         result = _implement(cli, 7, "--confirm")
 
     assert (result.exit_code, roadmap_store_repos, cluster_jobs.calls) == (0, [], [])
