@@ -86,14 +86,12 @@ def test_unknown_row_raises_typed_error_without_request(
     github_api: GitHubApiFake, rsa_pem: str
 ) -> None:
     """An unknown row raises `ConfigurationError` naming the row and makes no HTTP call."""
+    bad_row: Any = "nonexistent-row"
     with pytest.raises(ConfigurationError, match="nonexistent-row"):
-        row_token_permissions("nonexistent-row")  # type: ignore[arg-type]
+        row_token_permissions(bad_row)
 
     with pytest.raises(ConfigurationError, match="nonexistent-row"):
-        mint_row_installation_token(
-            "nonexistent-row",  # type: ignore[arg-type]
-            app=_app(rsa_pem),
-        )
+        mint_row_installation_token(bad_row, app=_app(rsa_pem))
     assert github_api.requested == []
 
 
