@@ -71,7 +71,7 @@ The poll SHALL run intake when the repository has an issue newer than the newest
 - **THEN** the poll runs intake, the model judges nothing in that round, and the poll after it runs no intake
 
 ### Requirement: The Service runs a subscribed event's scoped update on the lane of its table row
-The roadmap consumer of the Service SHALL hand each subscribed webhook event that `scoped_update_of` gives an update to that scoped update, on the lane that holds the row of the update (`lane_of_row` with `service.lanes`), when the delivery names an issue number, when it names a pull request number, or when it carries the release of a `release` delivery. The delivery SHALL run the scoped update on the worker of that lane and SHALL queue no full round on any lane.
+The roadmap consumer SHALL run each subscribed event that `scoped_update_of` matches on the lane of its row (`lane_of_row`), when the delivery names an issue, pull request, or release, without queueing unscoped full rounds (`lane=None`). Other non-scoped events wake only lanes whose `batch_keys` declare them (or all configured lanes individually for removed-issue deliveries).
 
 #### Scenario: A subscribed issues delivery runs on the triage lane
 - **WHEN** a signed delivery of `issues` `opened`, `edited` or `reopened` with an issue number arrives, and the Service runs the default lanes
@@ -83,25 +83,25 @@ The roadmap consumer of the Service SHALL hand each subscribed webhook event tha
 
 #### Scenario: An unscopeable event keeps a whole-round hint
 - **WHEN** a signed delivery of `issues` with an action that is not in `SCOPED_UPDATES`, or a delivery that names no issue number, no pull request number and carries no release, arrives
-- **THEN** the Service enqueues a trigger on each lane as a whole-round hint
+- **THEN** the Service enqueues triggers only on lanes whose `batch_keys` declare that key (or no lane when unrouted) with explicit lane names
 
 ### Requirement: An edit of an Item wakes the other lanes
-After the scoped update of an `issues` `edited` delivery, the Service SHALL enqueue the trigger `("webhook", "issues", "edited")`, with the issue as its subject, on each lane of the repository but the lane of the update. When `service.lanes` puts another row into the lane of the update, the Service SHALL also enqueue the trigger on that lane. The `refine` and `retitle` rows SHALL declare that key.
+After the scoped update of an `issues` `edited` delivery, the Service SHALL enqueue `("webhook", "issues", "edited")` with the issue subject on the lanes filtered by `lanes_to_wake` (`retitle`, `refine`, and any lane sharing them when grouped), and no other lane.
 
 #### Scenario: An edit of an issue that holds a priority label
 - **WHEN** a signed `issues` `edited` delivery names an open issue with the label `priority/p2-medium`, and the scoped intake writes nothing
-- **THEN** the lanes of `refine` and `retitle` run a round in which their row is due, each other lane but the lane `intake` runs a round with no due row, and the lane `intake` runs no round
+- **THEN** the lanes of `refine` and `retitle` run a round in which their row is due, and neither `intake` nor `metrics` receives a trigger
 
 #### Scenario: An edit when intake shares its lane
 - **WHEN** `service.lanes` is `{model: [intake, refine]}`, and a signed `issues` `edited` delivery names an open issue
-- **THEN** the scoped update runs on the lane `model`, and then the lane `model` and each other lane get the trigger with the issue as its subject
+- **THEN** the scoped update runs on `model`, and then `model` and `retitle` get the trigger with the issue subject while unrelated lanes stay idle
 
 ### Requirement: A critical placement wakes the other lanes
-After a scoped update that places a critical fix or a P0 item, the Service SHALL enqueue the delivery's key, with the issue as its subject, on each lane of the repository but the lane of the update, so the lane of `refine` runs `refine` from `refine_due`. When `service.lanes` puts another row into the lane of the update, the Service SHALL also enqueue the key on that lane.
+After a scoped update that places a critical fix or a P0 item, the Service SHALL enqueue the delivery key with the issue subject on lanes woken by `lanes_to_wake` (`refine` via `refine_due`, including any lane grouped with `intake`).
 
 #### Scenario: An opened issue that intake places as a P0 item
 - **WHEN** a signed `issues` `opened` delivery names an issue that the scoped intake places as a P0 item
-- **THEN** `schedule.json` holds a `refine_due` stamp, and the lane of `refine` runs a round in which `refine` is due
+- **THEN** `schedule.json` holds a `refine_due` stamp, the lane of `refine` runs a round where `refine` is due, and unrelated lanes receive no trigger
 
 ### Requirement: A webhook key makes only the rows that declare it due
 A row of the due table SHALL be due by a webhook key only when its `batch_keys` hold that key. `refine` SHALL declare `edited`, `labeled` and `unlabeled`, `retitle` SHALL declare `edited`, and `stage` and `implement` SHALL declare `labeled`, `unlabeled` and `closed` as `issues` keys and `closed` as a `pull_request` key.
@@ -150,3 +150,10 @@ After the scoped watch round of a `pull_request` `closed` delivery, the Service 
 #### Scenario: A closed plan pull request wakes the lanes of its rows
 - **WHEN** a signed `pull_request` `closed` delivery names pull request 42 and the scoped watch round runs on the lane `watch`
 - **THEN** the Service enqueues the trigger `("webhook", "pull_request", "closed")` with 42 as its subject on each lane but the lane `watch`
+
+### Requirement: Scoped wake filter
+A scoped update SHALL wake only the lanes whose `batch_keys` declare its key or whose due stamp names the job.
+
+#### Scenario: Labeled scoped update
+- **WHEN** A scoped `issues.labeled` update ends for the stage job.
+- **THEN** `lanes_to_wake` returns only the lanes whose batch keys declare `issues` `labeled` or whose due stamp names the stage job.
