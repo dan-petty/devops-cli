@@ -46,6 +46,7 @@ logger.setLevel(logging.INFO)
 
 
 LINE_PREFIX: Final = "roadmap job result:"
+PIPELINE_VERSION: Final[int] = 1
 # The loggers of the lines of an attempt: one line for each review round and gate return, the
 # progress line of each review (`round_log`), and the result line (this module).
 _LINE_LOGGERS: Final[tuple[str, ...]] = ("devops_cli.roadmap.round_log", __name__)
@@ -56,6 +57,7 @@ _NAME: Final = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 _REPO: Final = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 _OTHER: Final = "other"
 _NONE: Final = "none"
+_TEXT_NONE: Final = "-"
 
 
 class RoadmapJob(StrEnum):
@@ -278,11 +280,12 @@ def log_job_result(
     failure: FailureClass | None = None,
     counts: Mapping[str, int] | None = None,
     names: Mapping[str, str] | None = None,
+    unit: str | None = None,
 ) -> None:
     """Log the one result line of an attempt of `job` on `item`. `result` is a value of the
     result enum of the job, `failure` the class of its failure, `counts` the numbers of the
-    attempt, and `names` the other fixed names of the attempt, such as the code of a refused
-    reply. A count below 0 is written as 0."""
+    attempt, `names` the other fixed names of the attempt, such as the code of a refused reply,
+    and `unit` the pod unit name (`-` when omitted). A count below 0 is written as 0."""
     all_counts: dict[str, int] = {}
     ctx = _ATTEMPT_CONTEXT.get()
     if ctx is not None:
@@ -305,6 +308,8 @@ def log_job_result(
     ]
     fields += [f"{_name(key)}={max(int(value), 0)}" for key, value in all_counts.items()]
     fields += [f"{_name(key)}={_name(value)}" for key, value in (names or {}).items()]
+    fields.append(f"pipeline={PIPELINE_VERSION}")
+    fields.append(f"unit={_name(unit) if unit else _TEXT_NONE}")
     fields.append(f"version={__version__}")
     logger.info("%s %s", LINE_PREFIX, " ".join(fields))
 
@@ -333,6 +338,7 @@ __all__ = [
     "FIRST_PASS_LIMITS",
     "INFRA_CLASSES",
     "LINE_PREFIX",
+    "PIPELINE_VERSION",
     "SUCCESS_RESULTS",
     "AttemptContext",
     "CountLimit",

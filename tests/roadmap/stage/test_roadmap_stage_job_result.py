@@ -38,7 +38,7 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 
 OPENED = github_json({"number": 5, "html_url": "https://example.com/pull/5"}, status=201)
 HEAD = ("job", "repo", "item", "result", "success", "class", "infra", "first_pass")
-COUNTS = ("plan_calls", "gate_returns", "verify_rounds", "tokens", "seconds")
+COUNTS = ("plan_calls", "gate_returns", "verify_rounds", "tokens", "seconds", "pipeline", "unit")
 
 
 @pytest.fixture(autouse=True)

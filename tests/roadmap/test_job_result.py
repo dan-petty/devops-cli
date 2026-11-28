@@ -45,7 +45,7 @@ def test_a_line_holds_the_job_the_item_the_result_its_class_and_counts_in_order(
 
     assert result_lines(caplog) == [
         "roadmap job result: job=stage repo=owner/repo item=#12 result=failed success=false "
-        f"class=provider infra=true first_pass=false plan_calls=2 gate_returns=1 tokens=900 version={__version__}"
+        f"class=provider infra=true first_pass=false plan_calls=2 gate_returns=1 tokens=900 pipeline=1 unit=- version={__version__}"
     ]
 
 
@@ -93,7 +93,7 @@ def test_a_line_holds_no_text_of_an_issue(caplog: pytest.LogCaptureFixture) -> N
 
     assert result_lines(caplog) == [
         "roadmap job result: job=alternatives repo=none item=none result=other success=false "
-        f"class=none infra=false first_pass=false other=0 reason=other version={__version__}"
+        f"class=none infra=false first_pass=false other=0 reason=other pipeline=1 unit=- version={__version__}"
     ]
 
 

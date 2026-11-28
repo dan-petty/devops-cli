@@ -44,6 +44,8 @@ def test_each_candidate_logs_one_line_with_its_result_and_the_class_of_a_failed_
             "infra": infra,
             "first_pass": first_pass,
             "fallbacks": "0",
+            "pipeline": "1",
+            "unit": "-",
         }
         for number, result, success, failure, infra, first_pass in (
             (placed, "placed", "true", "none", "false", "true"),

@@ -161,6 +161,8 @@ def test_a_round_logs_the_next_step_of_each_item_and_the_class_of_a_failed_model
             "infra": infra,
             "first_pass": first_pass,
             "tries": "1",
+            "pipeline": "1",
+            "unit": "-",
             **extra,
         }
         for number, result, success, failure, infra, first_pass, extra in (

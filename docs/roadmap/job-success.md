@@ -9,7 +9,7 @@ The counters of the roadmap jobs give no common ratio. Each job counts other res
 Each roadmap job writes one line for each attempt:
 
 ```text
-roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> success=<true|false> class=<class> infra=<true|false> first_pass=<true|false> <count>=<n> ... version=<version>
+roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> success=<true|false> class=<class> infra=<true|false> first_pass=<true|false> <count>=<n> ... pipeline=<n> unit=<unit|-> version=<version>
 ```
 
 - `job` is `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_plan`, `fix_checks`, `retitle` or `review`.
@@ -17,6 +17,8 @@ roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> succes
 - `class` is the failure class of `roadmap/failure.py`, or `none`.
 - `infra` is `true` for a class that a cut of the infrastructure gives: `provider`, `ci_infra`, `oom`, `limit_reached` and `spend_limit`. The ratio of the dashboard counts these attempts as failures and shows their share apart. The job grade leaves them out of `p`.
 - `first_pass` is `true` when the attempt succeeded with no fix round (table below, #5168).
+- `pipeline` holds `PIPELINE_VERSION` (`src/devops_cli/roadmap/job_result.py`), bumped when a job or predicate changes, independent of the package release version (#5500).
+- `unit` holds the unit name when a pod ran the attempt, or `-` when omitted (#5500).
 - The counts and the names of the job follow, and the devops-cli version ends the line, so a query can compare two images. Every attempt logs `model_calls`, `tokens`, `seconds`, `cost_usd_micros` and `gh_requests` when recorded in its attempt context (#5168).
 
 The Service logs the line as JSON on stdout, with the line in the field `message`. A Job pod logs the plain line on stderr: `devops roadmap stage --job-item` and `devops roadmap step fix-plan` write it there (#5363, #5556). The OpenTelemetry logging handler sends `INFO` records of `roadmap/job_result.py` to the collector, so a local run and an agent session also export their result lines (#5169).
