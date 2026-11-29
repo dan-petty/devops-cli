@@ -1937,6 +1937,9 @@ class PRMessages:
         "PR #{number} is still in draft state after ready conversion command."
     )
     checks_passed: str = "✓ All CI checks passed ({count}/{count} completed successfully)."
+    failed_check_log_hint: str = (
+        "Inspect failed job logs via: devops gh run view --log-failed {run_id}"
+    )
     copilot_review_active: str = "Copilot review session is currently active..."
     copilot_review_complete: str = "Copilot review session complete."
     update_branch_success: str = (

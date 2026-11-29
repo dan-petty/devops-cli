@@ -691,7 +691,7 @@ def _handle_monitor_exit(result: PRMonitorResult, pr_number: int) -> None:
             "  devops pr threads resolve <thread_id>"
         )
     if status.checks_failed:
-        print_warning("Inspect failed job logs via: gh run view --log-failed <run_id>")
+        print_warning(MESSAGES.pr.failed_check_log_hint.format(run_id="<run_id>"))
     elif status.is_draft:
         print_warning(
             f"PR #{pr_number} is still a draft. Mark it ready with 'devops pr ready {pr_number}'."
@@ -1976,6 +1976,8 @@ def _render_merge_readiness(verdict: MergeReadiness, pr_num: int) -> None:
             print_warning(advisory.text)
     if verdict.threads_to_show:
         _render_threads_table(list(verdict.threads_to_show))
+    if any(blocker.kind is BlockerKind.CHECKS_FAILING for blocker in verdict.blocking):
+        print_warning(MESSAGES.pr.failed_check_log_hint.format(run_id="<run_id>"))
     _emit_readiness_status(list(verdict.blockers), pr_num)
 
 
