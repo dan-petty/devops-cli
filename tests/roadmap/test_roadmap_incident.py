@@ -513,3 +513,104 @@ def test_incident_row_defaults_to_mode_plan_and_writes_no_issue(web: WebFake) ->
     assert len(result.planned_signals) == 1
     assert result.opened == []
     assert _created_issues(web) == []
+
+
+def test_incident_edge_branches_and_github_error_fallbacks() -> None:
+    """Cover sanitization, silence/duration/SLO edge branches, mode='off', and GitHub error fallbacks (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig, RoadmapIncidentJobTriggersConfig
+    from devops_cli.exceptions import GitHubOperationError
+    from devops_cli.roadmap.incident import (
+        build_incident_timeline,
+        evaluate_alertmanager_triggers,
+        evaluate_required_check_triggers,
+        evaluate_revert_commit_triggers,
+        evaluate_slo_budget_triggers,
+        is_alert_silenced,
+        run_incident_job,
+        sanitize_public_text,
+    )
+
+    assert sanitize_public_text("") == ""
+
+    # Mode 'off' exits early without querying Alertmanager or GitHub.
+    off_cfg = RoadmapIncidentConfig.model_validate({"mode": "off"})
+    assert run_incident_job(_REPO, config=off_cfg, now=_now()).mode == "off"
+
+    # Silence/alert edge cases: inactive silence, empty matchers, regex matcher, silenced status, non-mapping labels.
+    assert is_alert_silenced({"status": {"silencedBy": ["s1"]}, "labels": {"a": "1"}}, [])
+    assert not is_alert_silenced({"labels": "bad"}, [])
+    silences = [
+        {"status": {"state": "expired"}, "matchers": [{"name": "a", "value": "1"}]},
+        {"status": {"state": "active"}, "matchers": []},
+        {
+            "status": {"state": "active"},
+            "matchers": [{"name": "slo", "value": "slo-.*", "isRegex": True}],
+        },
+    ]
+    assert is_alert_silenced({"labels": {"slo": "slo-9"}}, silences)
+
+    triggers = RoadmapIncidentJobTriggersConfig.model_validate({})
+    alerts = [
+        {"labels": "not-a-mapping", "startsAt": "bad-ts"},
+        {"labels": {"alertname": "Minor", "severity": "warning"}, "startsAt": None},
+    ]
+    assert evaluate_alertmanager_triggers(alerts, [], triggers, now=_now()) == []
+
+    # SLO budget skips missing slo/percent and sub-threshold event counts.
+    budgets = [
+        {"slo": "", "budget_used_percent": 90},
+        {"slo": "slo-low", "budget_used_percent": 90, "events": 5},
+        {"slo": "slo-ok", "budget_used_percent": 10, "events": 100},
+    ]
+    assert evaluate_slo_budget_triggers(budgets, triggers, now=_now()) == []
+
+    class _ErrorSession:
+        def __init__(self, response: Any = None, *, fail: bool = False) -> None:
+            self._response = response
+            self._fail = fail
+
+        def rest(self, _method: str, _path: str) -> Any:
+            if self._fail:
+                raise GitHubOperationError("boom")
+            return self._response
+
+    failing: Any = _ErrorSession(fail=True)
+    assert evaluate_required_check_triggers(failing, "no-slash", triggers, now=_now()) == []
+    assert evaluate_revert_commit_triggers(failing, "no-slash", triggers, now=_now()) == []
+    assert evaluate_required_check_triggers(failing, _REPO, triggers, now=_now()) == []
+    assert evaluate_revert_commit_triggers(failing, _REPO, triggers, now=_now()) == []
+    assert build_incident_timeline(failing, _REPO, _ENV_REPO, []) == []
+
+    # Non-list / non-dict / non-revert payloads are handled cleanly without crashing.
+    not_a_list: Any = _ErrorSession({"not": "list"})
+    assert evaluate_revert_commit_triggers(not_a_list, _REPO, triggers, now=_now()) == []
+    assert build_incident_timeline(not_a_list, _REPO, _ENV_REPO, []) == []
+    non_dict_entries: Any = _ErrorSession(
+        ["not-a-dict", {"sha": "123", "commit": {"message": "feat: ok"}}]
+    )
+    assert evaluate_revert_commit_triggers(non_dict_entries, _REPO, triggers, now=_now()) == []
+
+
+def test_run_incident_adapter_skips_empty_repo_and_delegates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The registered `incident` row skips empty repos and delegates to `run_incident_job` (#5477)."""
+    from devops_cli.roadmap import incident as incident_mod
+    from devops_cli.roadmap.run import STATUS_LANE_ROWS, JobOutcome
+
+    incident_row = next(row for row in STATUS_LANE_ROWS if row.name == "incident")
+    assert incident_row.runner(repo="") == JobOutcome()
+
+    called: list[tuple[str, str, datetime | None]] = []
+
+    def _fake_run_incident_job(repo: str, *, config: Any, now: datetime | None = None) -> Any:
+        called.append((repo, config.mode, now))
+        return incident_mod.IncidentRunResult(mode=config.mode)
+
+    monkeypatch.setattr(incident_mod, "run_incident_job", _fake_run_incident_job)
+    stamp = _now()
+    outcome = incident_row.runner(repo=_REPO, now=stamp)
+    assert outcome == JobOutcome()
+    assert len(called) == 1
+    assert called[0][0] == _REPO
+    assert called[0][2] == stamp
