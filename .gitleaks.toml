@@ -1,0 +1,13 @@
+title = "devops-cli gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow test files, fixtures, and historical masking/spec documentation holding synthetic tokens"
+paths = [
+  '''^tests/''',
+  '''^openspec/changes/archive/''',
+  '''^openspec/specs/secret-masking/spec\.md$''',
+  '''^src/devops_cli/ai/knowledge_base/it_domains/tools/grafana\.md$''',
+]

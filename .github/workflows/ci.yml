@@ -91,7 +91,7 @@ jobs:
         id: devtools
         uses: ./.github/actions/devtools-commands
         with:
-          commands: tofu osv-scanner trivy kube-linter kubeconform argo
+          commands: tofu osv-scanner trivy kube-linter kubeconform argo gitleaks
 
       - name: Put the tools of the devtools image on PATH
         env:
@@ -103,6 +103,14 @@ jobs:
       # from the devtools image. Renovate moves the pin of this step.
       - name: Run actionlint
         uses: docker://docker.io/kjanat/actionlint:1.17.1@sha256:c0a63b3e5c974c2466ead39404b70e448176beaff8c5ec7af0b2e96191aea661
+
+      - name: Run gitleaks on pull request range
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 2
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gitleaks git --log-opts="${BASE_SHA}..${HEAD_SHA}" --redact --verbose --config .gitleaks.toml
 
       - name: Static Analysis Quality Gate
         timeout-minutes: 3

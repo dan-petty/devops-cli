@@ -165,7 +165,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _devtools("ps", "test:live"),
     # The scanners of the review, which the direct executor runs in the pod of the Job (#3827).
     # Pluto has no `--version` flag: its `version` command prints the version.
-    _devtools("gitleaks", "job"),
+    _devtools("gitleaks", "job", "gate:static", "hook:gitleaks"),
     _devtools("pluto", "job", check=("pluto", "version")),
     _devtools("golangci-lint", "job"),
     _devtools("semgrep", "job"),
