@@ -129,8 +129,8 @@ def test_a_read_of_the_review_supports_no_claim_of_the_planner(stage_repo: Stage
 
 
 def test_stage_comment_groups_tool_calls_by_run_index_and_row(stage_repo: StageRepo) -> None:
-    """Gate retry and review produce sequential run indexes and separate run groups in `_run_report` (#5460)."""
-    from devops_cli.roadmap.stage.stage import _run_report
+    """Gate retry and review produce sequential run indexes and separate run groups in `run_report` (#5460)."""
+    from devops_cli.roadmap.stage.stage import run_report
 
     client = _ScriptedToolbox(
         [
@@ -163,7 +163,7 @@ def test_stage_comment_groups_tool_calls_by_run_index_and_row(stage_repo: StageR
         (2, "plan", "read_file"),
         (3, "review", "grep"),
     ]
-    report = _run_report(combined)
+    report = run_report(combined)
     assert "Run 1 (plan):" in report
     assert "Run 2 (plan):" in report
     assert "Run 3 (review):" in report

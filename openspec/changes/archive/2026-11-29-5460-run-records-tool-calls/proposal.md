@@ -12,7 +12,7 @@ Run records and counters do not split tool calls or tokens by run, step, or path
 ## What Changes
 
 1. Add `run_index: int = 1` and `row: str = "plan"` to `ToolCallRecord`, `run_index: int = 1` and `first_request_input_tokens: int = 0` to `RunTrace`, assign sequential `run_index` in `ToolboxClient.chat_structured` / `RunTrace.combined`, and expose `tool_counts_by_run(...)` on `RunTrace`.
-2. Group `_run_report` in `src/devops_cli/roadmap/stage/stage.py` by `run_index`, naming each group's `row` and numbering calls within each run.
+2. Group `run_report` in `src/devops_cli/roadmap/stage/stage.py` by `run_index`, naming each group's `row` and numbering calls within each run.
 3. Attach per-run `RunTrace` tool counts (no tool arguments) to `log_job_result` for `fix-plan`, `refine`, and `alternatives`, without posting any PR comment in `fix-plan`.
 4. Emit `step start group=<n>` at the start of each implement step, emit path class (`named file`, `test file`, `rule document`, `change folder`, `other`) plus 16-hex HMAC-SHA256 keyed digest (fresh 32-byte `secrets.token_bytes(32)` per run, never logged) for `read_file`/`grep`/`list_files`/`edit_file` in `implement_tool_log.py`, and add closed `LimitClass` (`refusals`, `turns`, `input`, `time`) mapping in `implement_limits.py` logged on `limit_reached` stops.
 5. Emit `AI_TOKENS_TOTAL` with `type="cache_read"` and the request's `row` when `cache_read_tokens > 0` in `src/devops_cli/ai/spend/ledger.py` without changing ledger SQLite columns.

@@ -8,7 +8,7 @@ Each `ToolCallRecord` SHALL store `run_index` (default `1`) and `row` (default `
 - **THEN** tool records carry `run_index` `1`, `2`, and `3` and rows `"plan"`, `"plan"`, and `"review"`
 
 ### Requirement: Stage comment groups by run
-`_run_report` SHALL render one labeled group per `run_index` naming the run's `row`, listing each call only under its run.
+`run_report` SHALL render one labeled group per `run_index` naming the run's `row`, listing each call only under its run.
 
 #### Scenario: Stage comment across two runs
 - **WHEN** a stage trace has calls in run `1` (`plan`) and run `2` (`review`)

@@ -3956,7 +3956,7 @@ def _grouped_run_calls(trace: RunTrace) -> str:
     return texts.stage_comment_calls.format(calls="\n\n".join(sections))
 
 
-def _run_report(trace: RunTrace) -> str:
+def run_report(trace: RunTrace) -> str:
     """The report of the plan runs of an item: the counts, each tool call grouped by run in order,
     and one line of the calls and the empty answers of each tool (#3240, #5460). It is empty for
     an item that was planned with one call, which made no run of the toolbox."""
@@ -4044,7 +4044,7 @@ def _notes(change: StagedChange, moved: Sequence[MovedPath] = ()) -> str:
             names=", ".join(change.comments)
         )
     warnings = _warnings_section(change.warnings)
-    return _moved_section(moved) + _run_report(change.trace) + read + unvalidated + warnings
+    return _moved_section(moved) + run_report(change.trace) + read + unvalidated + warnings
 
 
 def plan_state_text(change: StagedChange, pull: int) -> str:
