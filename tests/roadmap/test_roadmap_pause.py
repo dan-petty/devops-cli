@@ -226,10 +226,11 @@ def test_pause_parsing_and_valkey_edge_cases(
         def unlink(self, key: str) -> None:
             return None
 
+    failing_tier: Any = _FailingTier()
     with pytest.raises(RoadmapRunError, match="Failed to write"):
-        pause_mod.pause_service("2026-11-27T18:00:00Z", now=now, tier=_FailingTier())  # type: ignore[arg-type]
+        pause_mod.pause_service("2026-11-27T18:00:00Z", now=now, tier=failing_tier)
     with pytest.raises(RoadmapRunError, match="Failed to clear"):
-        pause_mod.resume_service(tier=_FailingTier())  # type: ignore[arg-type]
+        pause_mod.resume_service(tier=failing_tier)
 
 
 def test_manual_launch_proceeds_while_paused_and_service_poll_launch_blocks(
