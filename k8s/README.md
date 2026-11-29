@@ -193,6 +193,7 @@ The product rules, the groups that select a `devops_cli_*` series, are in `devop
 | `RepositoryDriftCheckStopped` | CronJob `repos-drift` sent a result in the last 7 days but none in the last 2 days. An error before the reports, such as a refused App token, sends no result. Read the status and the log of its last Job with `kubectl -n devops get jobs -l app.kubernetes.io/name=repos-drift` | — | warning |
 | `ClaudeSpendDailyHigh` | The calls of `claude-sonnet-5-5` cost more than 15 USD in the last 24 hours (#4222). The rule sums the 24 hour increase of `devops_cli_ai_spend_usd_total` of every job, and keeps the spend of a counter that reset. The highest normal day is 5.59 USD, and a failed stage burst costs about 21 USD per hour. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job. Set the threshold again with the data of a month | — | warning |
 | `HostedSpendDailyHigh` | The calls of all hosted models cost more than 25 USD in the last 24 hours (#4222). A local request adds 0 to `devops_cli_ai_spend_usd_total`, so the sum is the hosted spend. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job | — | warning |
+| `OpenRouterReconcileJobFailed` | Daily OpenRouter spend reconciliation Job `{{ $labels.job_name }}` failed (#6165). Check `kubectl -n devops logs job/{{ $labels.job_name }}` | — | warning |
 | `RoadmapServiceIdentityRefused`, `RoadmapServiceGitHubThrottled`, `RoadmapProviderKeySpendLimit` | GitHub refused the identity of the roadmap Service, or throttled its requests, or the provider key behind the LLM gateway reached its spend limit; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service, Alerts | — | critical |
 | `RoadmapServiceJobsFailing` | All jobs of one row of a repository failed in 1 hour, from the recorded series `repo_lane_row:devops_cli_service_jobs_total:increase1h` of the group `roadmap-service-recording` | 30m | warning |
 | `RoadmapServiceLaneStalled`, `RoadmapServiceRestarted`, `RoadmapServiceMemoryNearLimit`, `RoadmapServiceUnavailable`, `RoadmapServiceGitHubRequestsHigh`, `RoadmapServiceModelRequestsHigh`, `RoadmapServiceStateUnkept`, `RoadmapServiceRowSuspended` | The roadmap Service stalls, its pod restarts, uses almost all of its memory limit or is unavailable, its GitHub or model requests in an hour are high, it could not write a state record, or a row stays suspended; `RoadmapServiceGitHubRequestsHigh` and `RoadmapServiceRowSuspended` read the recorded series `service:devops_cli_service_budget_requests_per_limit:ratio` and `repo_row_class:devops_cli_service_job_suspended:max` of the group `roadmap-service-recording`; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service, Alerts | 0–15m | warning |
@@ -263,6 +264,7 @@ Every Secret the stacks read comes from the workstation's OS keyring. `devops k8
 | `devops/devops-cli` | `DEVOPS_CLI_MCP_IMPLEMENT_TOKEN` | keyring `mcp_token` | no | adopt from `devops/mcp-server DEVOPS_CLI_MCP_TOKEN`; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_QDRANT_API_KEY` | keyring `qdrant_read_only_api_key` | yes | adopt from `llm/qdrant-api-key read-only-api-key`; else generate `token_urlsafe(32)` | devops | `deployment/roadmap-service` |
 | `devops/qdrant-api-key` | `api-key` | keyring `qdrant_api_key` | yes | adopt from `llm/qdrant-api-key api-key`; else generate `token_urlsafe(32)` | devops | none |
+| `devops/openrouter-activity` | `DEVOPS_CLI_OPENROUTER_API_KEY` | keyring `openrouter_api_key` | no | adopt from `llm/llm-gateway-secrets openrouter-api-key`; else skip with a warning | devops | none |
 
 - The keyring must be unlocked (`devops devcontainer unlock-keyring`); a locked or missing keyring stops the push before anything is read or written, and stops deploy-stack before it applies anything.
 - A value the keyring lacks but the cluster holds is adopted into the keyring, so a first push changes nothing live. Only values nobody types are generated, and each is stored in the keyring before it is pushed.
@@ -540,6 +542,7 @@ k8s/
 │   ├── cronjob-runner.yaml   # Suspended CronJob devops-cli-runner, the template of the implement job's runner Job
 │   ├── cronjob-stage.yaml    # Suspended CronJob, the template of the stage Job
 │   ├── cronjob-repos-drift.yaml # Nightly drift check of the repository settings
+│   ├── cronjob-openrouter-reconcile.yaml # Daily OpenRouter vs gateway spend reconciliation
 │   ├── cronworkflow-rag-ingest.yaml # CronWorkflow rag-ingest: runs WorkflowTemplate rag-ingest every 3 minutes
 │   ├── workflowtemplate-rag-ingest.yaml # WorkflowTemplate rag-ingest: keeps the RAG index current
 │   ├── cronworkflow-infra-drift.yaml # CronWorkflow infra-drift: runs WorkflowTemplate infra-drift each day
@@ -548,6 +551,7 @@ k8s/
 │   ├── networkpolicy.yaml    # Default-deny perimeter: DNS, the gateway and public HTTPS out; skips the crawl4ai, searxng, renovate, planner run and valkey-roadmap pods. Lets each Argo Workflow pod reach the API server on TCP 6443
 │   ├── networkpolicy-infra.yaml # Lets the infra pods reach the cluster nodes on TCP 22
 │   ├── networkpolicy-rag-ingest.yaml # Lets the rag-ingest pods reach Qdrant on TCP 6333
+│   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090
 │   ├── alerts/
 │   │   └── inbox.yaml        # PrometheusRule of the person causes of the roadmap
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it

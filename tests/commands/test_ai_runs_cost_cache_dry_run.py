@@ -23,6 +23,7 @@ from devops_cli.commands.ai_cost import (
     cost_payback,
     cost_payoff,
     cost_prometheus,
+    cost_reconcile_openrouter,
     cost_report,
     cost_reset,
     cost_roi,
@@ -49,6 +50,11 @@ runner = CliRunner()
 
 REQUEST_PLAN_COMMANDS = [
     ("ai cost update-pricing", cost_update_pricing, ["ai", "cost", "update-pricing", "--dry-run"]),
+    (
+        "ai cost reconcile-openrouter",
+        cost_reconcile_openrouter,
+        ["ai", "cost", "reconcile-openrouter", "--dry-run"],
+    ),
     (
         "ai runs baseline set",
         baseline_set_cmd,

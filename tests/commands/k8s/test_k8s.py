@@ -295,6 +295,7 @@ def test_deploy_stack_dry_run_lists_the_secrets_and_key_names_and_runs_nothing(
             "devops/devops-cli: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY, DEVOPS_CLI_AI_API_KEY, DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET, DEVOPS_CLI_FIRECRAWL_API_KEY, DEVOPS_CLI_VALKEY_PASSWORD, DEVOPS_CLI_MATTERMOST_COMMAND_TOKEN, DEVOPS_CLI_CRAWL4AI_API_TOKEN, DEVOPS_CLI_MCP_STAGE_TOKEN, DEVOPS_CLI_MCP_IMPLEMENT_TOKEN, DEVOPS_CLI_QDRANT_API_KEY (if namespace devops exists)",
             "devops/roadmap-service-llm-key: api-key (if namespace devops exists)",
             "devops/qdrant-api-key: api-key (if namespace devops exists)",
+            "devops/openrouter-activity: DEVOPS_CLI_OPENROUTER_API_KEY (if namespace devops exists)",
         ],
         [],
     )

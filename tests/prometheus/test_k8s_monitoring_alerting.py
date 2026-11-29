@@ -100,6 +100,7 @@ CRAWL4AI_RULE_TESTS = FIXTURES / "prometheus_rules" / "crawl4ai_tests.yaml"
 RESEARCH_RULE_TESTS = FIXTURES / "prometheus_rules" / "research_tests.yaml"
 REPOS_DRIFT_RULE_TESTS = FIXTURES / "prometheus_rules" / "repos_drift_tests.yaml"
 AI_SPEND_RULE_TESTS = FIXTURES / "prometheus_rules" / "ai_spend_tests.yaml"
+OPENROUTER_RECONCILE_RULE_TESTS = FIXTURES / "prometheus_rules" / "openrouter_reconcile_tests.yaml"
 # The SLO groups of #4709: the render of the Sloth specs of k8s/devops/monitoring/slos/, one case
 # file for each.
 SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS = (
@@ -149,6 +150,8 @@ RESEARCH_GROUP = "research"
 REPOS_DRIFT_GROUP = "repos-drift"
 # The rules over the daily USD spend of the hosted models (#4222).
 AI_SPEND_GROUP = "ai-spend"
+# The rule over failed daily OpenRouter spend reconciliation Jobs (#6165).
+OPENROUTER_RECONCILE_GROUP = "openrouter-reconcile"
 # The four SLO groups of #4709, one for each Sloth spec of k8s/devops/monitoring/slos/: the row
 # runs of the roadmap Service, the duration of its runner Jobs and the requests and the latency of
 # the LLM gateway.
@@ -163,6 +166,7 @@ RULE_GROUP_TESTS = (
     (RESEARCH_GROUP, RESEARCH_RULE_TESTS),
     (REPOS_DRIFT_GROUP, REPOS_DRIFT_RULE_TESTS),
     (AI_SPEND_GROUP, AI_SPEND_RULE_TESTS),
+    (OPENROUTER_RECONCILE_GROUP, OPENROUTER_RECONCILE_RULE_TESTS),
     (SLO_ROADMAP_SERVICE_ROUNDS_GROUP, SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS),
     (SLO_RUNNER_JOBS_DURATION_GROUP, SLO_RUNNER_JOBS_DURATION_RULE_TESTS),
     (SLO_LLM_GATEWAY_REQUESTS_GROUP, SLO_LLM_GATEWAY_REQUESTS_RULE_TESTS),
@@ -348,6 +352,7 @@ SERVED_SERIES = frozenset(
         # of the runner image, and the requests and the latency of the LLM gateway.
         "kube_job_status_start_time",
         "kube_job_status_completion_time",
+        "kube_job_status_failed",
         "litellm_proxy_total_requests_metric_total",
         "litellm_proxy_failed_requests_metric_total",
         "litellm_request_total_latency_metric_bucket",
