@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/qdrant-client@1.20.*"
+  - "pkg:pypi/qdrant-client"
 sources:
   - "https://qdrant.tech/documentation/"
   - "https://github.com/qdrant/qdrant-client-python"

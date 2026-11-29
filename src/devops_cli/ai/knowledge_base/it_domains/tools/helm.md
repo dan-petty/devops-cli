@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:helm@4.3.*"
+  - "tool:helm"
 sources:
   - "https://helm.sh/"
   - "https://github.com/helm/helm"

@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:valkey@8.0.*"
+  - "tool:valkey"
 sources:
   - "https://valkey.io/"
   - "https://github.com/valkey-io/valkey"

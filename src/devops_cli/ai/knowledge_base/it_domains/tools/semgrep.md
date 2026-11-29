@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:semgrep@1.179.*"
+  - "tool:semgrep"
 sources:
   - "https://semgrep.dev/"
   - "https://github.com/semgrep/semgrep"

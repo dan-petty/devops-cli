@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:uv@0.9.*"
+  - "tool:uv"
 sources:
   - "https://astral.sh/uv"
   - "https://github.com/astral-sh/uv"

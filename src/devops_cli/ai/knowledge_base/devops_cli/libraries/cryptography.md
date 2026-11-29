@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/cryptography@50.*"
+  - "pkg:pypi/cryptography"
 sources:
   - "https://cryptography.io/"
   - "https://github.com/pyca/cryptography"

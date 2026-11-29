@@ -1,8 +1,8 @@
 ---
 applies_to:
-  - "pkg:pypi/ruff@0.17.*"
-  - "pkg:pypi/mypy@2.4.*"
-  - "pkg:pypi/pytest@9.2.*"
+  - "pkg:pypi/ruff"
+  - "pkg:pypi/mypy"
+  - "pkg:pypi/pytest"
 sources:
   - "https://docs.astral.sh/ruff/"
   - "https://mypy.readthedocs.io/"

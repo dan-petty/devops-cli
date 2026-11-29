@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/tiktoken@0.14.*"
+  - "pkg:pypi/tiktoken"
 sources:
   - "https://github.com/openai/tiktoken"
   - "https://pypi.org/project/tiktoken/"

@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:ollama@0.40.*"
+  - "tool:ollama"
 sources:
   - "https://ollama.com/"
   - "https://github.com/ollama/ollama"

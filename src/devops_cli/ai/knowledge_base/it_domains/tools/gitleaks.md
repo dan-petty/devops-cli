@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:gitleaks@8.30.*"
+  - "tool:gitleaks"
 sources:
   - "https://github.com/gitleaks/gitleaks"
 reviewed: "2026-10-15"

@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/bandit@1.9.*"
+  - "pkg:pypi/bandit"
 sources:
   - "https://bandit.readthedocs.io/"
   - "https://github.com/rhysd/actionlint"

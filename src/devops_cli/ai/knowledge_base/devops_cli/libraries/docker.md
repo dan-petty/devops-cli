@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/docker@7.2.*"
+  - "pkg:pypi/docker"
 sources:
   - "https://docker-py.readthedocs.io/"
   - "https://github.com/docker/docker-py"

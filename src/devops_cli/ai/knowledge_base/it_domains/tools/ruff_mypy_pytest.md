@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/ruff@0.17.*"
+  - "pkg:pypi/ruff"
 sources:
   - "https://astral.sh/ruff"
   - "https://mypy.readthedocs.io/"

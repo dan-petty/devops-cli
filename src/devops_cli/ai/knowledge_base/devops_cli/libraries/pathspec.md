@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/pathspec@1.1.*"
+  - "pkg:pypi/pathspec"
 sources:
   - "https://github.com/cpburnz/python-pathspec"
 reviewed: "2026-10-15"
