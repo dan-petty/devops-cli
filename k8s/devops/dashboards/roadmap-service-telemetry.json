@@ -750,56 +750,6 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Count of chat commands processed across the range, defaulting to 0 when none occurred.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 18,
-        "y": 33
-      },
-      "id": 48,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      },
-      "title": "Chat: chat commands in the range",
-      "type": "stat",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum by (command, result) (increase(devops_cli_service_chat_commands_total{job=~\"$job\"}[$__range])) or vector(0)",
-          "instant": true,
-          "legendFormat": "{{command}} {{result}}",
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
       "description": "Count of unkept state records in the Service, defaulting to 0 when none exist.",
       "fieldConfig": {
         "defaults": {

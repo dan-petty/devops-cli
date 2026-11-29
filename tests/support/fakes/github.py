@@ -136,6 +136,7 @@ def pull_request_payload(
     base_sha: str = "base456",
     base_repo: str = "base/app",
     base_ref: str = "main",
+    merged: bool = False,
 ) -> dict[str, Any]:
     """A pull request as GitHub sends it, cut to the fields devops-cli reads. A `head_repo` of
     None is the head of a pull request whose fork was deleted: GitHub sends `repo` as null."""
@@ -145,7 +146,7 @@ def pull_request_payload(
         "repo": None if head_repo is None else {"full_name": head_repo},
     }
     base = {"sha": base_sha, "ref": base_ref, "repo": {"full_name": base_repo}}
-    return {"title": title, "head": head, "base": base}
+    return {"title": title, "head": head, "base": base, "merged": merged}
 
 
 def pull_request_file_payload(

@@ -64,7 +64,7 @@ def test_collect_context_and_truncation(git_repo: Path) -> None:
     ctx = collect_context(git_repo, sha, body, max_tokens=4000)
     assert (
         "Project Context" in ctx,
-        "ADR 1" in ctx,
+        "ADR 101" in ctx,
         "def hello_world" in ctx,
         "hello_world" in ctx,
     ) == (True, True, True, True)
@@ -439,12 +439,12 @@ def test_stage_trace_gate_refuses_adr_only_in_index(stage_repo: StageRepo) -> No
     from devops_cli.roadmap.stage.stage_paths import StagedTree
     from tests.support.builders import make_stage_proposal
 
-    adr_path = "docs/adr/0001-first.md"
+    adr_path = "docs/adr/0101-first.md"
     stage_repo.track({adr_path: "---\nstatus: accepted\n---\n# First rule\n\nSECRET_ADR_BODY\n"})
     sha = stage_repo.git("rev-parse", "HEAD")
 
     ctx = collect_context(stage_repo.clone, sha, "body", max_tokens=4000)
-    assert ("ADR 0001: First rule" in ctx, "SECRET_ADR_BODY" in ctx) == (True, False)
+    assert ("ADR 0101: First rule" in ctx, "SECRET_ADR_BODY" in ctx) == (True, False)
 
     plan = make_stage_proposal(feasibility=[f"I read `{adr_path}` and followed it."])
     problems = check_proposal(

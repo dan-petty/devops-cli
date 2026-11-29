@@ -387,3 +387,75 @@ def _eval_term(term: str, event: dict[str, str]) -> bool:
     if starts is not None:
         return event[starts["path"]].lower().startswith(starts["prefix"].lower())
     raise AssertionError(f"the condition holds a term the test cannot read: {term}")
+
+
+def test_shared_image_smoke_contract_reports_missing_action_callers_and_docs() -> None:
+    """`image_smoke_contract_problems` passes only when `image-smoke` handles all four targets,
+    `ci.yml` and `release-image.yml` invoke it, and the docs reference it (#1858)."""
+    from tests.gate.tree_checks.image_smoke import (
+        IMAGE_SMOKE_ACTION,
+        image_smoke_contract_problems,
+    )
+
+    good_action = {
+        "runs": {
+            "using": "composite",
+            "steps": [
+                {
+                    "run": (
+                        "case $TARGET in\n"
+                        "  service) ;;\n"
+                        "  runner) ;;\n"
+                        "  mcp-server) ;;\n"
+                        "  uv-seed) ;;\n"
+                        "esac"
+                    )
+                }
+            ],
+        }
+    }
+    good_ci = {
+        "jobs": {
+            "service-image": {
+                "steps": [
+                    {"env": {"IMAGE_CONTENT_PATHS": f"Dockerfile\n{IMAGE_SMOKE_ACTION}\n"}},
+                    {"uses": f"./{IMAGE_SMOKE_ACTION}", "with": {"target": "service"}},
+                ]
+            },
+            "mcp-server-image": {
+                "steps": [
+                    {"env": {"IMAGE_CONTENT_PATHS": f"Dockerfile\n{IMAGE_SMOKE_ACTION}\n"}},
+                    {"uses": f"./{IMAGE_SMOKE_ACTION}", "with": {"target": "mcp-server"}},
+                    {"uses": f"./{IMAGE_SMOKE_ACTION}", "with": {"target": "runner"}},
+                    {"uses": f"./{IMAGE_SMOKE_ACTION}", "with": {"target": "uv-seed"}},
+                ]
+            },
+        }
+    }
+    good_release = {
+        "jobs": {
+            "verify": {
+                "steps": [
+                    {
+                        "uses": f"./{IMAGE_SMOKE_ACTION}",
+                        "with": {
+                            "target": "${{ inputs.image }}",
+                            "image-ref": "ghcr.io/x/y@${{ needs.build.outputs.digest }}",
+                        },
+                    }
+                ]
+            }
+        }
+    }
+    good_docs = [
+        ("RELEASE_CYCLE.md", f"Runs `{IMAGE_SMOKE_ACTION}`."),
+        ("docs/CLUSTER.md", f"Uses `{IMAGE_SMOKE_ACTION}`."),
+    ]
+    assert image_smoke_contract_problems(good_action, good_ci, good_release, good_docs) == []
+
+    bad = image_smoke_contract_problems(
+        None, {"jobs": {}}, {"jobs": {}}, [("RELEASE_CYCLE.md", "")]
+    )
+    assert any("missing composite action" in line for line in bad)
+    assert any("release-image.yml:verify" in line for line in bad)
+    assert any("RELEASE_CYCLE.md" in line for line in bad)

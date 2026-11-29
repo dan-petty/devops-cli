@@ -601,15 +601,6 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
         ),
         (
             "devops/devops-cli",
-            "DEVOPS_CLI_MATTERMOST_COMMAND_TOKEN",
-            "devops",
-            False,
-            None,
-            None,
-            ("deployment/roadmap-service",),
-        ),
-        (
-            "devops/devops-cli",
             "DEVOPS_CLI_CRAWL4AI_API_TOKEN",
             "devops",
             False,
@@ -660,6 +651,15 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             True,
             SecretGenerator(encoding="urlsafe", nbytes=32, prefix=""),
             "llm/qdrant-api-key api-key",
+            (),
+        ),
+        (
+            "devops/openrouter-activity",
+            "DEVOPS_CLI_OPENROUTER_API_KEY",
+            "devops",
+            False,
+            None,
+            "llm/llm-gateway-secrets openrouter-api-key",
             (),
         ),
     ]
@@ -1197,7 +1197,6 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
     planned = [r for r in requests if not r.condition or r.condition in holds]
     stub_keyring.values["service_github_app_webhook_secret"] = "service-secrets-value-0001"
     stub_keyring.values["firecrawl_api_key"] = "firecrawl-secrets-value-0001"
-    stub_keyring.values["mattermost_command_token"] = "mattermost-secrets-value-0001"
     stub_keyring.values["crawl4ai_api_token"] = "crawl4ai-secrets-value-0001"
     stub_keyring.values["mcp_token"] = "mcp-secrets-value-0001"
     result = _push("--only", "llm/qdrant-api-key", "--only", "devops/devops-cli")
@@ -1213,7 +1212,7 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
         [call.argv for call in cluster.calls],
         [f"devops-cli/{key}" for key in stub_keyring.reads],
         [{**i, "data": sorted(i["data"])} for i in applied],
-        ["<>"] * 12,
+        ["<>"] * 11,
     )
 
 

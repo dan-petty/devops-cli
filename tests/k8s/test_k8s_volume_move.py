@@ -11,12 +11,17 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
+from devops_cli.config.defaults import DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS
+from devops_cli.config.settings import KubernetesConfig, Settings, load_settings
+from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.k8s import (
     VolumeMoveError,
     VolumeMoveRefusedError,
@@ -1865,3 +1870,55 @@ def test_dry_run_lists_the_conditional_applicationset_read(process_fake: Process
     apps_index = next(i for i, a in enumerate(argvs) if a[3:5] == ("get", "applications"))
     appset_index = next(i for i, a in enumerate(argvs) if a[3:5] == ("get", "applicationset"))
     assert apps_index < appset_index
+
+
+def test_default_volume_move_copy_timeout_is_the_default_constant() -> None:
+    """`k8s.volume_move_copy_timeout_seconds` defaults to
+    `DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS` (3600 s) (#7532)."""
+    settings = load_settings()
+
+    assert (
+        settings.k8s.volume_move_copy_timeout_seconds
+        == DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS
+        == 3600.0
+    )
+
+
+@pytest.mark.parametrize("bad_timeout", [0, -10])
+def test_zero_or_negative_volume_move_copy_timeout_is_rejected(
+    config: Callable[..., Path], bad_timeout: float
+) -> None:
+    """`k8s.volume_move_copy_timeout_seconds` rejects zero or negative values (#7532)."""
+    with pytest.raises(ValidationError) as model_err:
+        Settings(k8s=KubernetesConfig(volume_move_copy_timeout_seconds=bad_timeout))
+    assert "volume_move_copy_timeout_seconds" in str(model_err.value)
+
+    config(k8s={"volume_move_copy_timeout_seconds": bad_timeout})
+    with pytest.raises(ConfigurationError) as load_err:
+        load_settings()
+
+    assert "volume_move_copy_timeout_seconds" in str(load_err.value)
+
+
+def test_raised_copy_timeout_setting_reaches_the_pv_migrate_run(
+    cluster: Cluster,
+    process_fake: ProcessFake,
+    config: Callable[..., Path],
+    tmp_path: Path,
+) -> None:
+    """Raising `k8s.volume_move_copy_timeout_seconds` passes that bound to `pv-migrate` (#7532)."""
+    config(k8s={"volume_move_copy_timeout_seconds": 7200})
+
+    _move(tmp_path)
+
+    copy_calls = [call for call in process_fake.calls if call.argv[0] == "pv-migrate"]
+    assert len(copy_calls) == 1
+    assert copy_calls[0].timeout == 7200.0
+
+
+def test_volume_move_help_names_the_copy_timeout_setting(cli: Any) -> None:
+    """`devops k8s volume move --help` names `k8s.volume_move_copy_timeout_seconds` (#7532)."""
+    result = cli("k8s", "volume", "move", "--help")
+
+    assert result.exit_code == 0, result.output
+    assert "k8s.volume_move_copy_timeout_seconds" in result.output

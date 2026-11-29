@@ -122,13 +122,13 @@ def _retriever_with(qdrant: Any, embedder: Any) -> SemanticRetriever:
 
 def test_search_applies_hybrid_fusion_by_default(qdrant: Any, embedder: Any) -> None:
     """Search fuses lexical ranking into the dense results unless told otherwise."""
-    results = _retriever_with(qdrant, embedder).search("_set_cached", rerank=False)
+    results = _retriever_with(qdrant, embedder).search("_set_cached")
 
     assert results[0].chunk.id == "exact"
 
 
 def test_search_can_disable_hybrid_fusion(qdrant: Any, embedder: Any) -> None:
     """Purely semantic retrieval remains available."""
-    results = _retriever_with(qdrant, embedder).search("_set_cached", rerank=False, hybrid=False)
+    results = _retriever_with(qdrant, embedder).search("_set_cached", hybrid=False)
 
     assert results[0].chunk.id == "semantic"

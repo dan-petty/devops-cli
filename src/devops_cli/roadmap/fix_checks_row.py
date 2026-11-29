@@ -372,8 +372,8 @@ def conflict_unit_ended(record: JobRecord, pull: int, base: str, head: str, extr
     return unit.outcome not in _CONFLICT_RESOLVED_RESULTS
 
 
-def result_of(log: str, step_job: str = _STEP_JOB) -> str | None:
-    """The `result` of the last result line of `step_job` in `log`, or None."""
+def _result_entry(log: str, step_job: str = _STEP_JOB) -> tuple[str, int | None] | None:
+    """The `(result, tokens)` pair of the last result line of `step_job` in `log`, or None."""
     for line in reversed(log.splitlines()):
         text = line.strip()
         if not text.startswith("{"):
@@ -383,8 +383,20 @@ def result_of(log: str, step_job: str = _STEP_JOB) -> str | None:
         except json.JSONDecodeError:
             continue
         if isinstance(data, dict) and data.get("job") == step_job and data.get("result"):
-            return str(data["result"])
+            raw_tokens = data.get("tokens")
+            tokens = (
+                raw_tokens
+                if isinstance(raw_tokens, int) and not isinstance(raw_tokens, bool)
+                else None
+            )
+            return str(data["result"]), tokens
     return None
+
+
+def result_of(log: str, step_job: str = _STEP_JOB) -> str | None:
+    """The `result` of the last result line of `step_job` in `log`, or None."""
+    entry = _result_entry(log, step_job=step_job)
+    return entry[0] if entry is not None else None
 
 
 def _count(
@@ -438,30 +450,34 @@ class _FixSpec:
     metric: str | None = None
 
 
-def _result_line(api: ClusterJobs, name: str, step_job: str = _STEP_JOB) -> str | None:
-    """The result of the result line of Job `name`. On the phases (#3700), `publish` prints it,
-    and `prepare` prints it when it ended the round itself. A pod with one container holds both."""
+def _result_entry_of_job(
+    api: ClusterJobs, name: str, step_job: str = _STEP_JOB
+) -> tuple[str, int | None] | None:
+    """The `(result, tokens)` of the result line of Job `name`. On the phases (#3700), `publish`
+    prints it, and `prepare` prints it when it ended the round itself."""
     for container in _RESULT_CONTAINERS:
-        found = result_of(_log_tail(api, name, container), step_job=step_job)
+        found = _result_entry(_log_tail(api, name, container), step_job=step_job)
         if found is not None:
             return found
     return None
 
 
-def _outcome(api: ClusterJobs, job: ClusterJob, step_job: str = _STEP_JOB) -> str:
-    """The outcome of the ended Job `job`: the result of its result line, else `deadline` when its
-    deadline ended it, else `error` for a command that exited 1, else `none`. A read of the pod
-    that the API refuses gives no exit."""
-    found = _result_line(api, job.name, step_job=step_job)
+def _outcome_with_tokens(
+    api: ClusterJobs, job: ClusterJob, step_job: str = _STEP_JOB
+) -> tuple[str, int | None]:
+    """The outcome and optional token count of ended Job `job`: the result of its result line, else
+    `deadline` when its deadline ended it, else `error` for a command that exited 1, else `none`
+    (#7151)."""
+    found = _result_entry_of_job(api, job.name, step_job=step_job)
     if found is not None:
         return found
     if job.reason == _DEADLINE_REASON:
-        return OUTCOME_DEADLINE
+        return OUTCOME_DEADLINE, None
     try:
         exit_status = api.pod_end(job.name).exit_status
     except ClusterJobError:
         exit_status = None
-    return OUTCOME_ERROR if exit_status == _ERROR_EXIT else OUTCOME_NONE
+    return (OUTCOME_ERROR if exit_status == _ERROR_EXIT else OUTCOME_NONE), None
 
 
 def _record_unit(
@@ -511,7 +527,7 @@ def _report(
     for job in held:
         if job.state is JobState.RUNNING or OUTCOME_ANNOTATION in job.annotations:
             continue
-        outcome = _outcome(api, job, step_job=step_job)
+        outcome, tokens = _outcome_with_tokens(api, job, step_job=step_job)
         if store is not None:
             _record_unit(store, job, outcome, record_key=record_key, head_index=head_index)
         api.patch_job(job.name, annotations={OUTCOME_ANNOTATION: outcome})
@@ -519,12 +535,15 @@ def _report(
         seconds = (
             round((job.ended - job.started).total_seconds()) if job.ended and job.started else 0
         )
+        counts: dict[str, int] = {"attempt": _attempt(job), "seconds": seconds}
+        if tokens is not None:
+            counts["tokens"] = tokens
         log_job_result(
             job_kind,
             repo,
             int(item) if item.isdecimal() else None,
             outcome,
-            counts={"attempt": _attempt(job), "seconds": seconds},
+            counts=counts,
             names={"end": job.reason or job.state.value},
         )
         _count(repo, outcome, metric=metric)

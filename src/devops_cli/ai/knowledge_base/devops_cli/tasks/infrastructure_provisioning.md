@@ -31,7 +31,7 @@ graph LR
 ```
 
 - **Execution Engine**: `devops tf` detects the tofu or terraform binary automatically.
-- **Path Resolution**: `devops tf deploy-cloud --provider <provider>` runs `tofu init` and `tofu apply` in `tf/examples/<provider>/` of an infra checkout (e.g. `tf/examples/aws`), with `<provider>.tfvars.example` there as the default variable file. The other commands take the folder as an argument.
+- **Path Resolution**: `devops tf deploy-cloud --provider <provider>` runs `tofu init` and `tofu apply` in the provider example folder (for example `<provider>` under the `tf` examples directory of an infra checkout), with `<provider>.tfvars.example` there as the default variable file. The other commands take the folder as an argument.
 - **Telemetry Integration**: Emits OpenTelemetry trace spans with execution duration, resource changes count, and provider metadata.
 
 ---

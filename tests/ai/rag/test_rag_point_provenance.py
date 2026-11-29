@@ -162,7 +162,7 @@ def test_default_search_excludes_changes_archive_and_fixtures(
     indexer.index_workspace(tmp_path, commit="deadbeef1234", force=True)
 
     retriever = SemanticRetriever(qdrant=cast(Any, qdrant), embedder=embedder)
-    results = retriever.search("deployment workflow", top_k=10, hybrid=False, rerank=False)
+    results = retriever.search("deployment workflow", top_k=10, hybrid=False)
     returned_paths = {r.chunk.file_path for r in results}
 
     assert returned_paths == {"docs/guide.md"}

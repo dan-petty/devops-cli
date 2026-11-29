@@ -153,3 +153,46 @@ async def test_mcp_tool_stops_at_timeout_when_command_never_returns(
         "timed out after" in text,
         "uv run devops ci" in text,
     ) == (True, True, True, True)
+
+
+def test_in_process_dispatcher_error_returns_masked_bounded_first_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In-process dispatch errors return `<Class>: <masked_first_line>` capped at 200 chars (#5457)."""
+    from typer.testing import CliRunner
+
+    dispatcher = InProcessDispatcher()
+
+    def _raise(exc: BaseException):
+        def _fake(*_args: object, **_kwargs: object) -> object:
+            raise exc
+
+        return _fake
+
+    monkeypatch.setattr(CliRunner, "invoke", _raise(ValueError("bad path x\nignored second line")))
+    code, msg = dispatcher.dispatch(["devops", "gh", "pr", "view"])
+    assert (code, msg) == (1, "In-process execution error: ValueError: bad path x")
+
+    monkeypatch.setattr(CliRunner, "invoke", _raise(ValueError("")))
+    assert dispatcher.dispatch(["devops", "gh", "pr", "view"]) == (
+        1,
+        "In-process execution error: ValueError",
+    )
+
+    monkeypatch.setattr(CliRunner, "invoke", _raise(ValueError("x" * 300)))
+    _, long_msg = dispatcher.dispatch(["devops", "gh", "pr", "view"])
+    assert long_msg == f"In-process execution error: ValueError: {'x' * 200}"
+
+    fake_token = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+    monkeypatch.setattr(
+        CliRunner,
+        "invoke",
+        _raise(ValueError(f"{'a' * 190}token={fake_token}")),
+    )
+    _, masked_msg = dispatcher.dispatch(["devops", "gh", "pr", "view"])
+    payload = masked_msg.removeprefix("In-process execution error: ValueError: ")
+    assert (len(payload) <= 200, "A1b2C3d4" not in masked_msg, fake_token not in masked_msg) == (
+        True,
+        True,
+        True,
+    )

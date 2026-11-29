@@ -80,7 +80,6 @@ class _Lanes:
     jobs: Mapping[str, str] = field(default_factory=lambda: {STATUS_LANE: "watch"})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     delivery_cache: DeliveryLRUCache = field(default_factory=DeliveryLRUCache)
-    command_token: str | None = None
     scoped: list[tuple[str, str]] = field(default_factory=list)
     triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
 

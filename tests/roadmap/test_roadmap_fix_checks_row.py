@@ -332,8 +332,58 @@ def test_an_ended_job_is_reported_once_with_the_result_of_its_result_line(
         _count("planned") - before,
         len(lines),
         "result=planned" in lines[0],
+        "tokens=" not in lines[0],
         len(_jobs(kube)),
-    ) == ({job["metadata"]["name"]: "planned"}, {}, "planned", 1, 1, True, 1)
+    ) == ({job["metadata"]["name"]: "planned"}, {}, "planned", 1, 1, True, True, 1)
+
+
+def test_an_ended_job_logs_tokens_from_its_result_line(
+    kube: FakeCluster, caplog: pytest.LogCaptureFixture, web: Any
+) -> None:
+    """When the Job result JSON carries `tokens`, `_report` logs `tokens=<n>` on the result line
+    so `eval grades` reads efficiency for `fix_checks` (#7151)."""
+    from devops_cli.roadmap.job_grade import GradeWindow
+    from devops_cli.roadmap.job_grade_report import grade_report
+    from devops_cli.server.json_logs import JsonLogFormatter
+    from tests.support.fakes.loki import LokiFake
+    from tests.support.roadmap_job_grades import LOKI_URL, SERVICE_STREAM
+
+    _round()
+    (job,) = _jobs(kube)
+    _end(job)
+    kube.core.answers["list_namespaced_pod"] = [pod(f"{job['metadata']['name']}-x1", "devops")]
+    repaired_with_tokens = json.dumps(
+        {
+            "job": "fix_checks",
+            "repo": REPO,
+            "pull": 7,
+            "result": "repaired",
+            "tokens": 123,
+        }
+    )
+    kube.core.answers["read_namespaced_pod_log"] = f"{repaired_with_tokens}\n"
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        reported = _round().reported
+
+    records = [r for r in caplog.records if "job=fix_checks" in r.getMessage()]
+    loki = LokiFake()
+    loki.push(SERVICE_STREAM, JsonLogFormatter().format(records[0]))
+    loki.serve(web)
+    grades = grade_report(GradeWindow.D7, None, LOKI_URL)
+    row = next(w for w in grades.workflows if w.job == "fix_checks" and w.repo == REPO)
+
+    assert (
+        reported,
+        len(records),
+        "tokens=123" in records[0].getMessage(),
+        row.efficiency is not None and row.efficiency.tokens_p50,
+    ) == (
+        {job["metadata"]["name"]: "repaired"},
+        1,
+        True,
+        123.0,
+    )
 
 
 @pytest.mark.parametrize("printed_by", ["publish", "prepare"])

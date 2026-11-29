@@ -24,6 +24,7 @@ from devops_cli.roadmap.intake.intake_model import (
     Neighbour,
     ProposalRequest,
 )
+from devops_cli.roadmap.job_result import record_attempt_ai
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.store import (
     GitHubState,
@@ -77,15 +78,26 @@ class FakeModel:
     duplicates: dict[str, str] = field(default_factory=dict)
     proposals: dict[str, dict[str, Any]] = field(default_factory=dict)
     topics: tuple[str, ...] = ()
+    embed_tokens: int = 0
+    propose_tokens: int | dict[str, int] = 0
     embedded: list[str] = field(default_factory=list)
     requests: list[ProposalRequest] = field(default_factory=list)
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         self.embedded.extend(texts)
+        if self.embed_tokens:
+            record_attempt_ai(self.embed_tokens, 0.0)
         return [[1.0, *(float(topic in text) for topic in self.topics)] for text in texts]
 
     def propose(self, request: ProposalRequest) -> ModelProposal:
         self.requests.append(request)
+        tokens = (
+            self.propose_tokens.get(request.title, 0)
+            if isinstance(self.propose_tokens, dict)
+            else self.propose_tokens
+        )
+        if tokens:
+            record_attempt_ai(tokens, 0.0)
         original = self.duplicates.get(request.title)
         duplicate = next((n.number for n in request.shortlist if n.title == original), None)
         shared = {"shared_change": original} if duplicate is not None else {}

@@ -55,7 +55,6 @@ def test_a_model_that_answers_as_the_person_did_agrees_on_every_field(jev: JevFa
     expected = case.expected
     jev.picks = {
         "type": expected.type,
-        "priority": expected.priority,
         "value": LEVEL[expected.value],
         "effort": LEVEL[expected.effort],
     }
@@ -63,7 +62,7 @@ def test_a_model_that_answers_as_the_person_did_agrees_on_every_field(jev: JevFa
     score = evaluate_labels([case], _jev(jev), LABELS_YML)
 
     assert score == LabelScore(
-        cases=1, agreed={"type": 1, "priority": 1, "value": 1, "effort": 1}, failed=()
+        cases=1, agreed={"type": 1, "priority": 0, "value": 1, "effort": 1}, failed=()
     )
 
 
@@ -72,7 +71,7 @@ def test_the_title_is_sent_without_its_commit_prefix_so_the_model_gives_the_type
 ) -> None:
     evaluate_labels(LABEL_CASES[:1], _jev(jev), LABELS_YML)
 
-    assert jev.asked == [["type", "priority", "value", "effort"]]
+    assert jev.asked == [["type", "value", "effort"]]
     assert jev.requests[0]["state"]["title"] == commit_summary(LABEL_CASES[0].candidate.title)
 
 

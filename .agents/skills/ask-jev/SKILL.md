@@ -23,16 +23,16 @@ The two model kinds have separate settings. `ai.model` and `ai.tasks.<task>.mode
 
 Use the command or the MCP tool. Both take the same input.
 
-- Command: `uv run devops ai ask-jev <kind> "<question>"`, with `--json` for typed output.
+- Command: `uv run devops ai ask-jev <kind> "<question>"... --context "<text>"`, with `--json` for typed output.
 - MCP tool: `ai_ask_jev` (read-only) on the `devops-cli` server.
 
 The three kinds:
 
-1. `noul` is a yes/no. The answer is the probability of yes. Example: `uv run devops ai ask-jev noul "Does this change touch only documents?" --context "<text>"`.
-2. `choice` picks one option. Give two or more `--option label=description`. Example: `uv run devops ai ask-jev choice "Which label fits?" --context "<text>" --option bug="A defect" --option idea="A proposal"`.
-3. `score` rates the text on a rubric. Give two or more `--level "<description>"` from level 0 up. Example: `uv run devops ai ask-jev score "How complex is this task?" --context "<text>" --level "Trivial" --level "Normal" --level "Hard"`.
+1. `noul` is a yes/no. The answer is the probability of yes (`0.30` to `0.70` reports `unsure`). Pass one or more `noul` questions in one call to ask about the same `--context` together. Example: `uv run devops ai ask-jev noul "Does this change touch only documents?" --context "<text>"`.
+2. `choice` picks one option (one question per call). Give two or more `--option label=description`. Example: `uv run devops ai ask-jev choice "Which label fits?" --context "<text>" --option bug="A defect" --option idea="A proposal"`.
+3. `score` rates the text on a rubric (one question per call). Give two or more `--level "<description>"` from level 0 up. Example: `uv run devops ai ask-jev score "How complex is this task?" --context "<text>" --level "Trivial" --level "Normal" --level "Hard"`.
 
-`--context` is the text that Jev decides about. With no context, the question is that text. Add `--dry-run` to see the request without a call. The output holds the answer, its probability, the probability of each option and the token count.
+`--context` is required and holds the evidence text that Jev decides about. Never omit `--context`. Add `--dry-run` to see the request without a call. The output holds the answer, its probability, the probability of each option and the token count.
 
 ## When to Ask a Decision Model
 
@@ -57,8 +57,8 @@ A decision model answers typed questions through the `pydantic_ai` `DecisionMode
 
 ## Never Send a Secret
 
-Jev is a hosted model. The text leaves the cluster (SECURITY.md, item 13). Project text and code are fine to send. Never send a secret: a key, a token, a password or a private key. The command refuses an input that holds a secret and an input of more than 16,000 characters.
+Jev is a hosted model. The text leaves the cluster (SECURITY.md, item 13). Project text and code are fine to send. Never send a secret: a key, a token, a password or a private key. The command refuses an input that holds a secret and an input larger than 32,000 UTF-8 bytes.
 
 ## A Jev Answer Is Evidence, Not a Verdict
 
-Read the probability. A probability near 0.5 means that Jev does not know. Check the answer yourself against the files, the command output or the upstream document before you act on it. Do not close an issue, merge a change or skip a check on a Jev answer alone.
+Read the probability. A probability from 0.30 to 0.70 reports `unsure` because Jev does not know. Check the answer yourself against the files, the command output or the upstream document before you act on it. Do not close an issue, merge a change or skip a check on a Jev answer alone.

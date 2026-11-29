@@ -63,7 +63,7 @@ def test_mcp_server_check_passes_when_all_tools_return_data_and_delete_denied(
         {
             "k8s_status": "Nodes: 3 Ready",
             "k8s_pods": "roadmap-service-1  Running",
-            "argo_cd_apps_list": "devops  Synced  Healthy",
+            "argo_cd_applications_list": "devops  Synced  Healthy",
             "grafana_dashboards_list": "devops-cli-telemetry",
         },
         allow_delete_pods=False,
@@ -72,7 +72,12 @@ def test_mcp_server_check_passes_when_all_tools_return_data_and_delete_denied(
     res = cli("k8s", "mcp-server-check")
 
     assert res.exit_code == 0, res.output
-    assert called == ["k8s_status", "k8s_pods", "argo_cd_apps_list", "grafana_dashboards_list"]
+    assert called == [
+        "k8s_status",
+        "k8s_pods",
+        "argo_cd_applications_list",
+        "grafana_dashboards_list",
+    ]
     for tool in called:
         assert tool in res.output
     assert len(auth.requests) == 1
@@ -89,7 +94,7 @@ def test_mcp_server_check_fails_on_settings_error_naming_tool_and_error(
         {
             "k8s_status": "Nodes: 3 Ready",
             "k8s_pods": "roadmap-service-1  Running",
-            "argo_cd_apps_list": "devops  Synced  Healthy",
+            "argo_cd_applications_list": "devops  Synced  Healthy",
             "grafana_dashboards_list": error_text,
         },
     )
@@ -111,7 +116,7 @@ def test_mcp_server_check_fails_when_service_account_can_delete_pods(
         {
             "k8s_status": "Nodes: 3 Ready",
             "k8s_pods": "roadmap-service-1  Running",
-            "argo_cd_apps_list": "devops  Synced  Healthy",
+            "argo_cd_applications_list": "devops  Synced  Healthy",
             "grafana_dashboards_list": "devops-cli-telemetry",
         },
         allow_delete_pods=True,
@@ -134,7 +139,7 @@ def test_mcp_server_check_fails_and_names_verb_and_resource_on_forbidden(
         {
             "k8s_status": 'Forbidden: cannot list resource "nodes"',
             "k8s_pods": "roadmap-service-1  Running",
-            "argo_cd_apps_list": "devops  Synced  Healthy",
+            "argo_cd_applications_list": "devops  Synced  Healthy",
             "grafana_dashboards_list": "devops-cli-telemetry",
         },
     )

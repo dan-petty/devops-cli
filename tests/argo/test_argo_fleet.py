@@ -308,11 +308,11 @@ def test_the_fleet_sync_command_prints_each_target(
     config: Callable[..., Path],
     keyring_store: FakeKeyring,
 ) -> None:
-    """`argo fleet sync` posts one sync request for each cluster and prints the table."""
+    """`argo cd fleet sync` posts one sync request for each cluster and prints the table."""
     _argocd(config, keyring_store, "test-token")
     web.serve(lambda request: httpx2.Response(200, json={}))
 
-    result = cli("argo", "fleet", "sync", "web", "--clusters", "dev,staging")
+    result = cli("argo", "cd", "fleet", "sync", "web", "--clusters", "dev,staging")
 
     assert (result.exit_code, "Fleet Synchronization" in result.output, sorted(web.requested)) == (
         0,
@@ -330,39 +330,31 @@ def test_the_fleet_sync_command_prints_json(
     config: Callable[..., Path],
     keyring_store: FakeKeyring,
 ) -> None:
-    """`argo fleet sync --json` prints the result of the fleet as JSON."""
+    """`argo cd fleet sync --json` prints the result of the fleet as JSON."""
     _argocd(config, keyring_store, "test-token")
     web.serve(lambda request: httpx2.Response(200, json={}))
 
-    result = cli("argo", "fleet", "sync", "web", "--clusters", "dev", "--json")
+    result = cli("argo", "cd", "fleet", "sync", "web", "--clusters", "dev", "--json")
 
     data = json.loads(result.output)
     assert (result.exit_code, data["total_synced"], data["success"]) == (0, 1, True)
 
 
-def test_the_sync_command_with_fleet_syncs_each_named_cluster(
+def test_removed_top_level_argo_sync_command_exits_2(
     cli: Callable[..., Any],
     web: WebFake,
-    config: Callable[..., Path],
-    keyring_store: FakeKeyring,
 ) -> None:
-    """`argo sync --fleet` is `argo fleet sync`: one request per cluster in `--clusters`."""
-    _argocd(config, keyring_store, "test-token")
-    web.serve(lambda request: httpx2.Response(200, json={}))
-
+    """Removed top-level `argo sync` exits 2 with zero requests (#5230)."""
     result = cli("argo", "sync", "web", "--fleet", "--clusters", "dev,staging")
 
-    assert (result.exit_code, sorted(request.url.path for request in web.sent)) == (
-        0,
-        ["/api/v1/applications/web-dev/sync", "/api/v1/applications/web-staging/sync"],
-    )
+    assert (result.exit_code, web.sent) == (2, [])
 
 
 def test_the_fleet_sync_command_sends_nothing_under_dry_run(
     cli: Callable[..., Any], web: WebFake
 ) -> None:
     """With `--dry-run` the command plans the requests and sends none."""
-    result = cli("argo", "fleet", "sync", "web", "--clusters", "dev", "--dry-run")
+    result = cli("argo", "cd", "fleet", "sync", "web", "--clusters", "dev", "--dry-run")
 
     assert (result.exit_code, web.recorded) == (0, [])
 
@@ -698,12 +690,12 @@ def test_rollout_metric_threshold_invalid_operator() -> None:
 
 
 def test_mcp_argo_fleet_sync_tool(mcp_dispatcher: DispatcherFake) -> None:
-    """Verify FastMCP tool argo_fleet_sync."""
-    from devops_cli.ai.mcp.server import argo_fleet_sync
+    """Verify FastMCP tool argo_cd_fleet_sync."""
+    from devops_cli.ai.mcp.server import argo_cd_fleet_sync
 
     mcp_dispatcher.answer('{"success": true}')
 
-    out = argo_fleet_sync(app_name="web", clusters="dev,staging")
+    out = argo_cd_fleet_sync(app_name="web", clusters="dev,staging")
 
     assert ("true" in out, "argo" in mcp_dispatcher.last.argv) == (True, True)
 
@@ -738,4 +730,12 @@ def test_mcp_argo_fleet_status_resource(mcp_dispatcher: DispatcherFake) -> None:
 
     get_argo_fleet_status_resource()
 
-    assert list(mcp_dispatcher.last.argv) == ["uv", "run", "devops", "argo", "cd", "apps", "list"]
+    assert list(mcp_dispatcher.last.argv) == [
+        "uv",
+        "run",
+        "devops",
+        "argo",
+        "cd",
+        "applications",
+        "list",
+    ]

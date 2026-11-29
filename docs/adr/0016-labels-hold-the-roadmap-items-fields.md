@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-28
 decision-makers: [owner]
 issue: 2399
+superseded-by: ["0042"]
 amends: ["0001", "0002", "0003"]
 body-hash: 636447a5addbe8b9201ded32c384431b0e76b382fc435a5aa961c38f95aaab61
 ---
@@ -49,3 +50,4 @@ On 2026-10-28 the owner decided that labels and milestones hold an Item's state,
 This ADR amends [ADR 0001](0001-github-is-the-roadmap-source.md), [ADR 0002](0002-roadmap-jobs-act-as-a-machine-account.md) and [ADR 0003](0003-polling-is-how-the-roadmap-sees-changes.md).
 
 2026-11-22: Amended by the owner decision in #4627, section One label family for each field: the Service removes the labels of a closed issue (#4660).
+2026-11-29: Superseded by ADR 0042.

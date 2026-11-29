@@ -1,0 +1,118 @@
+# Daily reconciliation of LiteLLM gateway OpenRouter spend against OpenRouter Activity API (#6165).
+#
+# Reads `DEVOPS_CLI_OPENROUTER_API_KEY` from the optional Secret `openrouter-activity` via
+# `secretKeyRef`, and queries Prometheus inside `monitoring` over TCP 9090 (permitted by
+# NetworkPolicy `openrouter-reconcile-egress` and `dan-petty/homelab#310`).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openrouter-reconcile
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: openrouter-reconcile
+    app.kubernetes.io/component: ai-spend
+    app.kubernetes.io/part-of: devops-cli-stack
+  annotations:
+    ignore-check.kube-linter.io/job-ttl-seconds-after-finished: >-
+      A Job made with kubectl create job --from=cronjob/openrouter-reconcile keeps the TTL
+      requested by docs/guidelines/kubernetes.md (#6068).
+    ignore-check.kube-linter.io/latest-tag: >-
+      Argo CD Image Updater sets the digest of the image in Application devops (#6068).
+    ignore-check.kube-linter.io/no-liveness-probe: >-
+      A Job runs to its end, and activeDeadlineSeconds stops a Job that hangs (#6068).
+    ignore-check.kube-linter.io/no-readiness-probe: A Job serves no traffic (#6068).
+spec:
+  schedule: "17 1 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: openrouter-reconcile
+        app.kubernetes.io/component: ai-spend
+        app.kubernetes.io/part-of: devops-cli-stack
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: openrouter-reconcile
+            app.kubernetes.io/component: ai-spend
+            app.kubernetes.io/part-of: devops-cli-stack
+        spec:
+          restartPolicy: Never
+          serviceAccountName: devops-cli
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: openrouter-reconcile
+              image: ghcr.io/dan-petty/devops-cli/runner
+              imagePullPolicy: IfNotPresent
+              args:
+                - ai
+                - spend
+                - reconcile-openrouter
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: DEVOPS_CLI_CONFIG
+                  value: /config/devops-cli.yaml
+                - name: DEVOPS_CLI_DATA_DIR
+                  value: /home/devops/.data
+                - name: DEVOPS_CLI_PROMETHEUS_URL
+                  value: http://prometheus-server.monitoring.svc.cluster.local:9090
+                - name: DEVOPS_CLI_OPENROUTER_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: openrouter-activity
+                      key: DEVOPS_CLI_OPENROUTER_API_KEY
+                      optional: true
+                - name: OTEL_SERVICE_NAME
+                  value: openrouter-reconcile
+                - name: OTEL_RESOURCE_ATTRIBUTES
+                  value: service.instance.id=openrouter-reconcile
+                - name: K8S_CONTEXT
+                  value: homelab-k3s
+                - name: POD_NAMESPACE
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.namespace
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: home
+                  mountPath: /home/devops
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: "500m"
+                  memory: 512Mi
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
+            - name: home
+              emptyDir:
+                sizeLimit: 128Mi
+            - name: config
+              configMap:
+                name: devops-cli-config
+                optional: true

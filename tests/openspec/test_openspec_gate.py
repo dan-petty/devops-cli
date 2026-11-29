@@ -15,6 +15,7 @@ import pytest
 
 from devops_cli.config.constants import CONST_OPENSPEC_SCAFFOLD_MARKER, CONST_OPENSPEC_WORKFLOWS
 from devops_cli.exceptions import DependencyError
+from devops_cli.lang import MESSAGES
 from devops_cli.openspec import gate
 from devops_cli.openspec.gate import GateCheck, GateFinding, check_openspec
 from devops_cli.roadmap.stage import stage_change
@@ -204,6 +205,8 @@ def test_the_gate_names_the_version_the_binary_prints(openspec_fake: OpenSpecFak
     prints and runs no other check: the advice to regenerate would write that text back."""
     tree = openspec_fake.tree("empty")
     openspec_fake.version = OLDER_VERSION
+    skill = tree / ".claude/skills/openspec-explore/SKILL.md"
+    skill.write_text(skill.read_text(encoding="utf-8") + "A hand edit.\n", encoding="utf-8")
 
     [finding] = check_openspec(tree)
 
@@ -235,17 +238,39 @@ def test_the_locked_binary_keeps_the_skill_finding(openspec_fake: OpenSpecFake) 
 
 def test_the_gate_reports_a_binary_that_prints_no_version(openspec_fake: OpenSpecFake) -> None:
     """A binary that cannot state its version cannot be shown to be the lock's, so the gate fails
-    instead of judging the skills with it."""
+    with the unreadable detail instead of judging the skills or reporting a mismatch with None."""
     tree = openspec_fake.tree("empty")
     openspec_fake.script(("--version",), 1)
 
     [finding] = check_openspec(tree)
 
-    assert (
-        finding.check,
-        str(openspec_fake.bin_dir / "openspec") in finding.detail,
-        INSTALL_COMMAND in finding.detail,
-    ) == (GateCheck.VERSION, True, True)
+    expected = MESSAGES.openspec.version_unreadable.format(
+        path=openspec_fake.bin_dir / "openspec",
+        locked=_locked_version(),
+        hint=MESSAGES.openspec.missing_hint,
+    )
+    assert finding == GateFinding(GateCheck.VERSION, expected)
+
+
+@pytest.mark.parametrize("stdout", ["1.17.0\n", f"{OLDER_VERSION}\n", "locked"])
+def test_the_gate_treats_a_nonzero_version_exit_with_output_as_unreadable(
+    openspec_fake: OpenSpecFake, stdout: str
+) -> None:
+    """A nonzero exit of `openspec --version` gives no trustworthy version even when stdout holds
+    a version string, so the gate reports the unreadable finding instead of passing or mismatching."""
+    tree = openspec_fake.tree("empty")
+    locked = _locked_version()
+    version_stdout = f"{locked}\n" if stdout == "locked" else stdout
+    openspec_fake.script(("--version",), 1, stdout=version_stdout, stderr="boom\n")
+
+    [finding] = check_openspec(tree)
+
+    expected = MESSAGES.openspec.version_unreadable.format(
+        path=openspec_fake.bin_dir / "openspec",
+        locked=locked,
+        hint=MESSAGES.openspec.missing_hint,
+    )
+    assert finding == GateFinding(GateCheck.VERSION, expected)
 
 
 def test_the_gate_compares_with_the_lockfile_of_the_checkout(openspec_fake: OpenSpecFake) -> None:

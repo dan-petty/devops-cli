@@ -127,6 +127,7 @@ class FixChecksReport:
     rounds: int = 0
     errors: int = 0
     reason: str = ""
+    tokens: int | None = None
 
     def to_json(self) -> str:
         data: dict[str, Any] = {
@@ -143,6 +144,8 @@ class FixChecksReport:
             data["errors"] = self.errors
         if self.reason:
             data["reason"] = self.reason
+        if self.tokens is not None:
+            data["tokens"] = self.tokens
         return json.dumps(data)
 
 
@@ -239,6 +242,7 @@ class Fixed(NamedTuple):
     done: bool
     reason: str = ""
     files: tuple[str, ...] = ()
+    tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -308,7 +312,13 @@ class FixRound:
     errors: int = 0
 
     def report(
-        self, result: FixChecksResult, reason: str, *, head: str = "", rounds: int | None = None
+        self,
+        result: FixChecksResult,
+        reason: str,
+        *,
+        head: str = "",
+        rounds: int | None = None,
+        tokens: int | None = None,
     ) -> FixChecksReport:
         return FixChecksReport(
             repo=self.repo,
@@ -318,6 +328,7 @@ class FixRound:
             rounds=self.rounds if rounds is None else rounds,
             errors=self.errors,
             reason=reason,
+            tokens=tokens,
         )
 
 

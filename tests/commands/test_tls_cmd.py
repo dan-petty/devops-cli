@@ -379,3 +379,65 @@ def test_tls_enable_k8s_runs_the_requests_of_its_plan(
     assert result.exit_code == 0, result.output
     assert [" ".join(call.argv) for call in process_fake.calls] == planned
     assert process_fake.calls[-1].stdin == "kind: Secret\n"
+
+
+def test_tls_enable_k8s_accepts_arn_context_and_reaches_kubectl(
+    tmp_path: Path, cli: Any, process_fake: ProcessFake
+) -> None:
+    """EKS ARN contexts pass validation and reach every `kubectl` call (#4883)."""
+    arn_ctx = "arn:aws:eks:us-east-1:123456789012:cluster/prod"
+    tls_dir = _tls_dir(tmp_path)
+
+    dry_res = cli(["tls", "enable-k8s", "--tls-dir", str(tls_dir), "-c", arn_ctx, "--dry-run"])
+    assert dry_res.exit_code == 0, dry_res.output
+
+    process_fake.answer(
+        lambda call: "--dry-run=client" in call.argv, ProcessAnswer(stdout="kind: Secret\n")
+    )
+    run_res = cli(["tls", "enable-k8s", "--tls-dir", str(tls_dir), "-n", "web", "-c", arn_ctx])
+    assert run_res.exit_code == 0, run_res.output
+    assert len(process_fake.calls) >= 3
+    assert all(arn_ctx in call.argv for call in process_fake.calls)
+
+
+def test_tls_enable_k8s_uses_context_validator_and_refuses_bad_inputs(
+    tmp_path: Path, cli: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`enable_k8s_cmd` validates context via `validate_k8s_context_name` and keeps RFC 1123 namespaces (#4883)."""
+    import devops_cli.commands.tls as tls_mod
+    from devops_cli.core import validation as core_validation
+
+    arn_ctx = "arn:aws:eks:us-east-1:123456789012:cluster/prod"
+    tls_dir = _tls_dir(tmp_path)
+    ctx_calls: list[str] = []
+    name_labels: list[str] = []
+
+    def _track_context(ctx_val: str) -> str:
+        ctx_calls.append(ctx_val)
+        return core_validation.validate_k8s_context_name(ctx_val)
+
+    def _track_name(val: str, kind: str = "resource", *, namespace: bool = False) -> str:
+        name_labels.append(kind)
+        return core_validation.validate_k8s_name(val, kind, namespace=namespace)
+
+    monkeypatch.setattr(tls_mod, "validate_k8s_context_name", _track_context)
+    monkeypatch.setattr(tls_mod, "validate_k8s_name", _track_name)
+
+    ok_res = cli(
+        ["tls", "enable-k8s", "--tls-dir", str(tls_dir), "-n", "web", "-c", arn_ctx, "--dry-run"]
+    )
+    assert ok_res.exit_code == 0, ok_res.output
+    assert ctx_calls == [arn_ctx]
+    assert "context" not in name_labels
+
+    bad_ctx = cli(
+        ["tls", "enable-k8s", "--tls-dir", str(tls_dir), "-c", "prod;whoami", "--dry-run"]
+    )
+    assert bad_ctx.exit_code != 0
+    assert "context" in bad_ctx.output.lower()
+
+    bad_ns = cli(
+        ["tls", "enable-k8s", "--tls-dir", str(tls_dir), "-c", arn_ctx, "-n", "Bad_NS", "--dry-run"]
+    )
+    assert bad_ns.exit_code != 0
+    assert "namespace" in bad_ns.output.lower()

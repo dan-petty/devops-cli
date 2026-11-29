@@ -66,7 +66,7 @@ A run sends these requests for each repository:
 
 ## The image digest is not read
 
-The inbox leaves out an image digest that is not rolled yet. It does not read that digest, because the digest is the state of the cluster: the read asks the Argo CD API, and the inbox reads GitHub only. A pod of the Service holds no cluster token, so it cannot read the digest either. The open item #4832 owns that line. To read the digest now, run `devops argo cd apps status devops`.
+The inbox leaves out an image digest that is not rolled yet. It does not read that digest, because the digest is the state of the cluster: the read asks the Argo CD API, and the inbox reads GitHub only. A pod of the Service holds no cluster token, so it cannot read the digest either. The open item #4832 owns that line. To read the digest now, run `devops argo cd applications get devops`.
 
 ## Where the rules are
 

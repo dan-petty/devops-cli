@@ -26,7 +26,7 @@ tags:
 
 ## 2. General Information & Architecture
 
-**Bandit** is an AST-based static security analyzer designed to find common security issues (CWEs) in Python code. **Actionlint** is a dedicated static linter for GitHub Actions workflow files (`.github/workflows/*.yaml`).
+**Bandit** is an AST-based static security analyzer designed to find common security issues (CWEs) in Python code. **Actionlint** is a dedicated static linter for GitHub Actions workflow files (`.github/workflows/*.yml`).
 
 In `devops-cli`:
 - **Python Security Quality Gate**: `bandit` audits Python source files for insecure cryptographic algorithms, hardcoded passwords, shell injections, unsafe YAML loads, and insecure subprocess invocations.

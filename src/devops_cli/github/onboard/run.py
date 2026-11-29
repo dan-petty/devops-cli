@@ -14,17 +14,21 @@ from typing import TYPE_CHECKING, Any, Final
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.github.onboard.baseline import (
+    LABELS_FILE,
     RELEASE_PLEASE_CONFIG,
     Baseline,
     BaselineUnreadableError,
+    answer_sources,
     check_answer_flags,
     derive_answers,
+    labels_from_yaml,
     read_answers,
     render_answers,
     render_baseline,
     resolve_ref,
 )
 from devops_cli.github.onboard.model import (
+    AnswerEntry,
     OnboardOptions,
     OnboardReport,
     PersonStep,
@@ -116,6 +120,7 @@ class _Run:
         self.baseline: Baseline | None = None
         self.baseline_error: str | None = None
         self.baseline_steps: tuple[PersonStep, ...] = ()
+        self.answer_entries: tuple[AnswerEntry, ...] = ()
         self.kept: tuple[str, ...] = ()
 
     def wanted(self, number: int) -> bool:
@@ -162,15 +167,17 @@ class _Run:
             if options.release_type is None
             else None
         )
-        labels = (
-            tuple(
-                str(item["name"])
-                for item in self.session.paginate(f"/repos/{ctx.repo}/labels")
-                if isinstance(item, dict) and item.get("name")
-            )
-            if not options.scopes
-            else ()
-        )
+        labels: tuple[str, ...] = ()
+        if not options.scopes:
+            labels_text = self.session.client.get_file_at(ctx.repo, LABELS_FILE, ctx.default_branch)
+            if labels_text is not None:
+                labels = labels_from_yaml(labels_text)
+            else:
+                labels = tuple(
+                    str(item["name"])
+                    for item in self.session.paginate(f"/repos/{ctx.repo}/labels")
+                    if isinstance(item, dict) and item.get("name")
+                )
         return derive_answers(config_text, labels)
 
     def read_baseline(self, template: str) -> None:
@@ -186,6 +193,9 @@ class _Run:
             ref = resolve_ref(self.session, template, options, answers)
             derived = self._derive_repo_answers() if answers is None else None
             given = render_answers(answers, options, plan_limited=ctx.plan_limited, derived=derived)
+            self.answer_entries = answer_sources(
+                answers, options, plan_limited=ctx.plan_limited, derived=derived
+            )
             self.baseline = render_baseline(self.session, template, options.repo.name, ref, given)
         except BaselineUnreadableError as exc:
             self.baseline_error = exc.message
@@ -291,6 +301,7 @@ def _report(run: _Run) -> OnboardReport:
         rows=tuple(run.rows[number] for number in sorted(run.rows)),
         kept=run.kept,
         confirm=run.ctx.options.confirm,
+        answers=run.answer_entries,
     )
 
 
@@ -308,6 +319,11 @@ def render_report(report: OnboardReport, *, include_once_only: bool = True) -> s
     """The report as text: the rows, the kept files and labels, then the person steps."""
     ref = report.template_ref or "no template ref"
     lines = [f"# Onboarding of {report.repo} at {ref}"]
+    if report.answers:
+        lines.append("Template answers:")
+        for item in report.answers:
+            shown = item.value or "(empty)"
+            lines.append(f"  - {item.name}: {shown} (source: {item.source})")
     for row in report.rows:
         lines.extend(_row_lines(row))
     if report.kept:

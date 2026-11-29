@@ -114,8 +114,8 @@ def test_fastmcp_tools_registration() -> None:
         "k8s_lint",
         "k8s_validate",
         "k8s_diff_helm",
-        "argo_cd_apps_list",
-        "argo_cd_apps_status",
+        "argo_cd_applications_list",
+        "argo_cd_applications_get",
         # Monitoring & Tracing
         "grafana_dashboards_list",
         "prometheus_query",
@@ -312,9 +312,14 @@ def test_fastmcp_tool_annotations_and_mutating_floor() -> None:
         wrong_floor,
         info_mismatches,
         hints_by_name.get("repos_list"),
+        hints_by_name.get("argo_cd_applications_list"),
+        hints_by_name.get("argo_cd_applications_get"),
         "**Annotations:** `readOnlyHint: false`" in rendered_md,
         "**Annotations:** `readOnlyHint: true`" in rendered_md,
-    ) == ([], [], [], True, True, True)
+    ) == ([], [], [], True, True, True, True, True)
+    desc_by_name = {t.name: (t.description or "") for t in registered}
+    assert desc_by_name["argo_cd_applications_list"].startswith("devops argo cd applications ")
+    assert desc_by_name["argo_cd_applications_get"].startswith("devops argo cd applications ")
 
 
 def test_the_vault_tools_take_no_address() -> None:

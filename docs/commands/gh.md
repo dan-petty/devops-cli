@@ -100,7 +100,7 @@ devops gh metrics [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--limit`, `-l` | `integer` | `10` | Number of recent releases to inspect |
+| `--limit` | `integer` | `10` | Number of recent releases to inspect |
 | `--ci-limit` | `integer` | `50` | Number of recent CI workflow runs to inspect |
 | `--milestone`, `-m` | `string` | - | Filter metrics to a specific milestone |
 | `--repo`, `-R` | `string` | - | Target repository |

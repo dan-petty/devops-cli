@@ -1,6 +1,6 @@
 """Every active change folder under `openspec/changes/` is a plan: named `<issue>-<slug>`, with a
 proposal that states its feasibility and the existing tool considered, a task list, and no field
-that lives on GitHub (#1844, ADR 0010, ADR 0001).
+that lives on GitHub (#1844, ADR 0010, ADR 0042).
 
 `openspec validate --strict` passes a folder of only `.openspec.yaml` and a delta, and the
 readiness check in the switch reads the folder by path alone, so without this test an empty plan
@@ -40,7 +40,7 @@ from tests.support.paths import REPO_ROOT
 
 ARCHIVE_DIR_NAME = "archive"
 PROPOSAL_HEADINGS = ("Feasibility", "Existing Tool Considered")
-# The fields a change folder never carries: they live on GitHub (ADR 0001).
+# The fields a change folder never carries: they live on GitHub (ADR 0042).
 METADATA_FIELD_RE = re.compile(r"\*\*(?:PR|Status|Milestone|Priority)\*\*:")
 TASK_GROUP_RE = re.compile(r"\d+\.\s")
 TASK_ITEM_RE = re.compile(r"\[[ xX]\]\s")

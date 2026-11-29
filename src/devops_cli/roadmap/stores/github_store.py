@@ -1,5 +1,5 @@
 """The GitHub roadmap store: milestones, Items and their labels read and written through `gh`,
-and REST listings read through the GitHub session (ADR 0016).
+and REST listings read through the GitHub session (ADR 0042).
 
 Every gh command goes through an injected runner that defaults to `run_gh`. The REST listings
 (milestones, issues, issue events and comments) are read through the session the store is
@@ -1248,7 +1248,7 @@ class GitHubRoadmapStore(RoadmapStore):
         of the issue, after one read of it. The value joins the job record the issue holds at
         that read, not the one `item` was read with, so two writes from one read both stay
         recorded. A field someone changed since the store read it raises before any write,
-        unless the issue already holds `value` (ADR 0016)."""
+        unless the issue already holds `value` (ADR 0042)."""
         operation = "roadmap.item.set_field"
         require_value(field, value, operation)
         with _JOB_RECORD_LOCK:
@@ -1314,7 +1314,7 @@ class GitHubRoadmapStore(RoadmapStore):
     ) -> None:
         """Set or clear a job's marks in the Item's job record, as its issue holds it now, in
         one `PATCH` of the body after one read of the issue. A field named by `unchanged` that
-        someone changed since the store read it raises before any write (ADR 0016)."""
+        someone changed since the store read it raises before any write (ADR 0042)."""
         operation = "roadmap.item.set_marks"
         with _JOB_RECORD_LOCK:
             issue = self._require_issue(item.number, operation)

@@ -343,7 +343,7 @@ devops ai fetch-page [OPTIONS] <url>
 
 ## `devops ai ask-jev`
 
-**Ask TypeSafe Jev one question and print its answer with the probability and the token count. The kind is choice (pick one option), noul (yes or no) or score (rate against a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text leaves the cluster. Project text and code are fine, but never send a secret: the command refuses an input with a secret and an input that is too large.**
+**Ask TypeSafe Jev one or more questions about a required --context and print each answer with its probability and token count. The kind is choice (pick one option), noul (yes, no or unsure; accepts several questions) or score (rate against a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text leaves the cluster. Project text and code are fine, but never send a secret: the command refuses an input with a secret and an input larger than 32,000 UTF-8 bytes.**
 
 ```bash
 devops ai ask-jev [OPTIONS] <kind> <question>
@@ -354,13 +354,13 @@ devops ai ask-jev [OPTIONS] <kind> <question>
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `<kind>` | `choice (choice|noul|score)` | Yes | The kind of question: choice, noul or score. |
-| `<question>` | `string` | Yes | The question for Jev, in plain words. |
+| `<question>` | `string` | Yes | One question for Jev, or several noul questions in one request, in plain words. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--context`, `-c` | `string` | `` | The text that Jev decides about. When you give none, the question is that text. |
+| `--context`, `-c` | `string` | - | The evidence text that Jev decides about (required). |
 | `--option`, `-o` | `string` | - | An option of a choice question, as label=description. Repeat the option; give two or more. |
 | `--level`, `-l` | `string` | - | A level of a score rubric, from level 0 up. Repeat the option; give two or more. |
 | `--yes` | `string` | `` | What a yes means in a noul question. |
@@ -2188,6 +2188,23 @@ devops ai cost reset [OPTIONS]
 | `--yes`, `-y` | `boolean` | - | Confirm deletion of lifetime spend ledger records. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
+### `devops ai cost reconcile-openrouter`
+
+**Compare daily LiteLLM gateway OpenRouter spend against OpenRouter activity.**
+
+```bash
+devops ai cost reconcile-openrouter [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--day` | `string` | - | UTC date (YYYY-MM-DD) to reconcile. Defaults to yesterday. |
+| `--tolerance` | `float` | `5.0` | Allowed percentage difference before exiting 1. |
+| `--format`, `-f` | `string` | `text` | Output format: text or json. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
 ---
 
 ## `devops ai spend`
@@ -2333,6 +2350,23 @@ devops ai spend reset [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--yes`, `-y` | `boolean` | - | Confirm deletion of lifetime spend ledger records. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops ai spend reconcile-openrouter`
+
+**Compare daily LiteLLM gateway OpenRouter spend against OpenRouter activity.**
+
+```bash
+devops ai spend reconcile-openrouter [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--day` | `string` | - | UTC date (YYYY-MM-DD) to reconcile. Defaults to yesterday. |
+| `--tolerance` | `float` | `5.0` | Allowed percentage difference before exiting 1. |
+| `--format`, `-f` | `string` | `text` | Output format: text or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

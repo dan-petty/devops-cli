@@ -206,25 +206,39 @@ def share(part: int, whole: int) -> float | None:
     return round(part / whole, _DECIMALS) if whole else None
 
 
-def _point_grade(attempts: int, successes: int, first_pass: int | None) -> JobGrade | None:
+def _point_grade(
+    attempts: int,
+    successes: int,
+    first_pass: int | None,
+    *,
+    all_first_pass: bool | None = None,
+) -> JobGrade | None:
     """`100` when every attempt is a first pass, else the floor of the ratio; None with no
     attempt."""
     if attempts == 0:
         return None
-    if first_pass == attempts:
+    if all_first_pass if all_first_pass is not None else first_pass == attempts:
         return JobGrade.CHECK_MEASURE
     return floor_grade(successes / attempts)
 
 
-def measure_grade(*, attempts: int, successes: int, first_pass: int | None) -> GradeMeasure:
+def measure_grade(
+    *,
+    attempts: int,
+    successes: int,
+    first_pass: int | None,
+    ratio_attempts: int | None = None,
+) -> GradeMeasure:
     """The ratio, the interval, the point grade, the grade and the range of one workflow."""
-    interval = wilson_interval(successes, attempts)
-    point = _point_grade(attempts, successes, first_pass)
+    scored = attempts if ratio_attempts is None else ratio_attempts
+    all_first_pass = first_pass == attempts and attempts > 0
+    interval = wilson_interval(successes, scored)
+    point = _point_grade(scored, successes, first_pass, all_first_pass=all_first_pass)
     return GradeMeasure(
         attempts=attempts,
         successes=successes,
         first_pass=first_pass,
-        ratio=share(successes, attempts),
+        ratio=share(successes, scored),
         lower=round(interval[0], _DECIMALS) if interval else None,
         upper=round(interval[1], _DECIMALS) if interval else None,
         point_grade=point,

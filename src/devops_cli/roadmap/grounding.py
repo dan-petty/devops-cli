@@ -1,7 +1,7 @@
 """The item rules a pull request is grounded by: it delivers exactly one roadmap Item (#704, #2442).
 
 A pull request into the default branch closes exactly one open issue of its own repository that
-holds a `priority/*` label, a roadmap Item (ADR 0016), and it adds the archived change folder of
+holds a `priority/*` label, a roadmap Item (ADR 0042), and it adds the archived change folder of
 that issue's change, which `uv run devops openspec archive` writes. Only that archive writes the
 living specs and the archive.
 
@@ -86,7 +86,7 @@ class ClosingIssue(_GraphModel):
         return f"{prefix}#{self.number}"
 
     def is_item(self) -> bool:
-        """Whether the issue is a roadmap Item: it holds a `priority/*` label (ADR 0016)."""
+        """Whether the issue is a roadmap Item: it holds a `priority/*` label (ADR 0042)."""
         from devops_cli.roadmap.stores.store import FIELD_VALUES, ItemField, field_label
 
         priorities = {

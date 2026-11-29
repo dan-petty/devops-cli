@@ -864,6 +864,22 @@ devops roadmap step open [OPTIONS]
 | `--kind`, `-k` | `string` | `plan` | Kind of the pull request (plan or delivery). |
 | `--dry-run` | `boolean` | - | Make no request to GitHub or git, and write no record key. |
 
+### `devops roadmap step pages-health`
+
+**Inspect GitHub Pages deployment health and internal 404 links (#5154).**
+
+```bash
+devops roadmap step pages-health [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.pages_health.mode is on. Without it, the step prints its plan and writes nothing. |
+| `--dry-run` | `boolean` | - | Make no network request and write nothing. |
+
 ### `devops roadmap step ready`
 
 **Mark a draft pull request ready for review after checks pass (#5021).**

@@ -219,16 +219,16 @@ def test_argo_commands_execution(
     ]
 
     with patch.object(time, "sleep", side_effect=KeyboardInterrupt):
-        res_dry_main = runner.invoke(main_app, ["--dry-run", "argo", "cd", "apps", "list"])
+        res_dry_main = runner.invoke(main_app, ["--dry-run", "argo", "cd", "applications", "list"])
         assert res_dry_main.exit_code == 0
 
-        res_list = runner.invoke(argo_app, ["cd", "apps", "list"])
+        res_list = runner.invoke(argo_app, ["cd", "applications", "list"])
         assert res_list.exit_code == 0
 
-        res_status = runner.invoke(argo_app, ["cd", "apps", "status", "guestbook"])
+        res_status = runner.invoke(argo_app, ["cd", "applications", "get", "guestbook"])
         assert res_status.exit_code == 0
 
-        res_sync = runner.invoke(argo_app, ["cd", "apps", "sync", "guestbook"])
+        res_sync = runner.invoke(argo_app, ["cd", "applications", "sync", "guestbook"])
         assert res_sync.exit_code == 0
         assert web.recorded == []
 
@@ -260,7 +260,7 @@ def test_argo_commands_execution(
                 "--dry-run",
                 "argo",
                 "cd",
-                "apps",
+                "applications",
                 "bootstrap-gitops",
                 "--root-app",
                 str(sample_wf),
@@ -276,7 +276,7 @@ def test_argo_commands_execution(
             argo_app,
             [
                 "cd",
-                "apps",
+                "applications",
                 "bootstrap-gitops",
                 "--root-app",
                 str(sample_wf),
@@ -291,7 +291,7 @@ def test_argo_commands_execution(
             argo_app,
             [
                 "cd",
-                "apps",
+                "applications",
                 "bootstrap-gitops",
                 "--root-app",
                 str(tmp_path / "nonexistent.yaml"),
@@ -370,12 +370,12 @@ def test_argo_workflows_submit_wait_exits_1_when_the_workflow_never_finishes(
 
 
 def test_argo_cd_apps_list_and_status_dry_run() -> None:
-    """Verify argo cd apps list and status in dry-run mode."""
+    """Verify argo cd applications list and get in dry-run mode."""
     from devops_cli.dry_run import set_dry_run
 
     set_dry_run(True)
     try:
-        res_list = runner.invoke(argo_app, ["cd", "apps", "list"])
+        res_list = runner.invoke(argo_app, ["cd", "applications", "list"])
         assert res_list.exit_code == 0
         assert "Plan for listing Argo CD applications" in res_list.output
     finally:
@@ -383,7 +383,7 @@ def test_argo_cd_apps_list_and_status_dry_run() -> None:
 
 
 def test_argo_cd_apps_list_and_status_render(web: WebFake, local_argocd: str) -> None:
-    """Verify live rendering for argo cd apps list and status."""
+    """Verify live rendering for argo cd applications list and get."""
     app_data = {
         "metadata": {"name": "sample-app"},
         "spec": {
@@ -397,11 +397,11 @@ def test_argo_cd_apps_list_and_status_render(web: WebFake, local_argocd: str) ->
     }
     _serve_argocd(web, {"items": [app_data]}, app_data)
 
-    res_list = runner.invoke(argo_app, ["cd", "apps", "list"])
+    res_list = runner.invoke(argo_app, ["cd", "applications", "list"])
     assert res_list.exit_code == 0
     assert "sample-app" in res_list.output
 
-    res_status = runner.invoke(argo_app, ["cd", "apps", "status", "sample-app"])
+    res_status = runner.invoke(argo_app, ["cd", "applications", "get", "sample-app"])
     assert res_status.exit_code == 0
     assert "sample-app" in res_status.output
 
@@ -417,7 +417,7 @@ def test_argo_cd_apps_list_shows_first_source_of_multi_source_app(
     }
     _serve_argocd(web, {"items": [single, multi]}, single)
 
-    result = runner.invoke(argo_app, ["cd", "apps", "list"], env={"COLUMNS": "250"})
+    result = runner.invoke(argo_app, ["cd", "applications", "list"], env={"COLUMNS": "250"})
 
     assert result.exit_code == 0
     assert SINGLE_REPO in result.output
@@ -426,18 +426,20 @@ def test_argo_cd_apps_list_shows_first_source_of_multi_source_app(
 
 
 def test_argo_cd_apps_list_help_states_the_repo_rule() -> None:
-    """The help of `apps list` states which source the Repo column shows (#2579)."""
-    result = runner.invoke(argo_app, ["cd", "apps", "list", "--help"], env={"COLUMNS": "250"})
+    """The help of `applications list` states which source the Repo column shows (#2579)."""
+    result = runner.invoke(
+        argo_app, ["cd", "applications", "list", "--help"], env={"COLUMNS": "250"}
+    )
 
     assert result.exit_code == 0
     assert "Repo column shows the first source" in " ".join(result.output.split())
 
 
 def test_argo_cd_apps_list_null_items(web: WebFake, local_argocd: str) -> None:
-    """Verify argo cd apps list handles null items array when zero apps exist (#765)."""
+    """Verify argo cd applications list handles null items array when zero apps exist (#765)."""
     web.respond("GET", f"{local_argocd}/api/v1/applications", 200, {"metadata": {}, "items": None})
 
-    res = runner.invoke(argo_app, ["cd", "apps", "list"])
+    res = runner.invoke(argo_app, ["cd", "applications", "list"])
 
     assert (res.exit_code, "ArgoCD Applications" in res.output) == (0, True)
 
@@ -555,7 +557,7 @@ def test_cd_apps_sync_payload_structure(web: WebFake, local_argocd: str) -> None
     sync_url = f"{local_argocd}/api/v1/applications/guestbook/sync"
     web.respond("POST", sync_url, 200, {})
 
-    res = runner.invoke(argo_app, ["cd", "apps", "sync", "guestbook", "--prune", "--force"])
+    res = runner.invoke(argo_app, ["cd", "applications", "sync", "guestbook", "--prune", "--force"])
 
     assert res.exit_code == 0
     [sent] = web.recorded
@@ -566,10 +568,10 @@ def test_cd_apps_sync_payload_structure(web: WebFake, local_argocd: str) -> None
     )
 
 
-_ARGOCD_COMMANDS = [["list"], ["sync", "web"], ["status", "web"]]
+_ARGOCD_COMMANDS = [["list"], ["sync", "web"], ["get", "web"]]
 
 
-@pytest.mark.parametrize("command", _ARGOCD_COMMANDS, ids=["list", "sync", "status"])
+@pytest.mark.parametrize("command", _ARGOCD_COMMANDS, ids=["list", "sync", "get"])
 def test_a_refused_address_in_the_argocd_token_mint_ends_the_command_with_the_cause(
     cli: Callable[..., Any], web: WebFake, dns: DnsFake, command: list[str]
 ) -> None:
@@ -584,7 +586,7 @@ def test_a_refused_address_in_the_argocd_token_mint_ends_the_command_with_the_ca
     result = cli(
         "argo",
         "cd",
-        "apps",
+        "applications",
         *command,
         env={
             "DEVOPS_CLI_ARGOCD_URL": "http://example.com:8080",
@@ -615,7 +617,7 @@ def test_a_k8s_address_in_the_argocd_url_stops_the_command_before_the_token_mint
     result = cli(
         "argo",
         "cd",
-        "apps",
+        "applications",
         *command,
         env={
             "DEVOPS_CLI_ARGOCD_URL": "k8s://argocd/argocd-server:80",
@@ -677,7 +679,7 @@ def test_sync_replaces_a_refused_token_and_syncs(
     stale_argocd.values["argocd_password"] = "admin-pw"
     log = _refusing_argocd(web)
 
-    result = cli("argo", "cd", "apps", "sync", "web")
+    result = cli("argo", "cd", "applications", "sync", "web")
 
     assert (result.exit_code, "Sync triggered for 'web'." in result.output) == (0, True)
     assert (stale_argocd.values["argocd_token"], log) == (
@@ -692,7 +694,7 @@ def test_sync_with_a_refused_token_and_no_password_tells_how_to_fix_it(
     """Old vs new (#2576): before, the 401 left the command as a traceback."""
     log = _refusing_argocd(web)
 
-    result = cli("argo", "cd", "apps", "sync", "web")
+    result = cli("argo", "cd", "applications", "sync", "web")
 
     assert (
         result.exit_code,
@@ -710,7 +712,7 @@ def test_sync_with_another_error_status_ends_with_the_status(
     stale_argocd.values["argocd_password"] = "admin-pw"
     log = _refusing_argocd(web, status=500)
 
-    result = cli("argo", "cd", "apps", "sync", "web")
+    result = cli("argo", "cd", "applications", "sync", "web")
 
     assert (
         result.exit_code,
@@ -727,7 +729,7 @@ def test_list_replaces_a_refused_token_and_shows_the_applications(
     stale_argocd.values["argocd_password"] = "admin-pw"
     _refusing_argocd(web)
 
-    result = cli("argo", "cd", "apps", "list")
+    result = cli("argo", "cd", "applications", "list")
 
     assert (result.exit_code, "web" in result.output, "Error" in result.output) == (0, True, False)
     assert stale_argocd.values["argocd_token"] == "fresh"
@@ -739,6 +741,6 @@ def test_list_with_a_refused_token_and_no_password_names_the_setting(
     """The error row of the list tells how to set the token; the list keeps its exit status 0."""
     _refusing_argocd(web)
 
-    result = cli("argo", "cd", "apps", "list")
+    result = cli("argo", "cd", "applications", "list")
 
     assert (result.exit_code, "argocd.token" in result.output) == (0, True)

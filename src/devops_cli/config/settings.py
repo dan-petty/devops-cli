@@ -100,6 +100,7 @@ from devops_cli.config.defaults import (
     DEFAULT_INFRA_NODE_READY_TIMEOUT_SECONDS,
     DEFAULT_INFRA_PLAN_MAX_AGE_HOURS,
     DEFAULT_INFRA_SSH_KEY_PREFIX,
+    DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS,
     DEFAULT_LLM_CACHE_ENABLED,
     DEFAULT_LLM_CACHE_MAX_ENTRIES,
     DEFAULT_LLM_CACHE_TTL_SECONDS,
@@ -175,6 +176,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_MODEL_JOBS,
     DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_OPEN_MODE,
+    DEFAULT_ROADMAP_PAGES_HEALTH_MODE,
     DEFAULT_ROADMAP_PROJECT_REVIEW_ALERT_MINUTES,
     DEFAULT_ROADMAP_PROJECT_REVIEW_BUDGET_USED_PERCENT,
     DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_HOURS,
@@ -445,7 +447,7 @@ class ArgoCDConfig(BaseModel):
     root_applications: Annotated[list[str], Variable()] = Field(
         default_factory=lambda: list(DEFAULT_ARGOCD_ROOT_APPLICATIONS),
         min_length=1,
-        description="The Argo CD Applications that sync the other Applications (app of apps), the outer one first. A volume move pauses them before the Applications of the claim, and the last one is the Application that 'devops argo gitops watch' and 'sync' sync when no --app-name is given",
+        description="The Argo CD Applications that sync the other Applications (app of apps), the outer one first. A volume move pauses them before the Applications of the claim, and the last one is the Application that 'devops argo cd gitops watch' and 'sync' sync when no --app-name is given",
     )
 
 
@@ -702,6 +704,13 @@ class KubernetesConfig(BaseModel):
     addressing: str | None = Field(
         default=None,
         description="Default addressing mode for cluster services: nodeport, proxy, or fqdn.",
+    )
+    volume_move_copy_timeout_seconds: Annotated[float, Variable()] = Field(
+        default=DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS,
+        gt=0,
+        description=(
+            "Time bound in seconds for the step 5 pv-migrate copy during 'devops k8s volume move'."
+        ),
     )
 
 
@@ -2323,6 +2332,21 @@ class RoadmapResearchConfig(BaseModel):
     )
 
 
+class RoadmapPagesHealthConfig(BaseModel):
+    """What the step `pages-health` does (#5154)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description=(
+            "Mode of `devops roadmap step pages-health` (`off`, `plan`, or `on`). "
+            "`off` sends no request; `plan` inspects Pages health without writing; "
+            "`on` reconciles finding issues when `--confirm` is passed"
+        ),
+        default=DEFAULT_ROADMAP_PAGES_HEALTH_MODE,
+    )
+
+
 class RoadmapStallConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -2391,6 +2415,7 @@ class RoadmapConfig(BaseModel):
     fix_conflict: RoadmapFixConflictConfig = Field(default_factory=RoadmapFixConflictConfig)
     fix_checks: RoadmapFixChecksConfig = Field(default_factory=RoadmapFixChecksConfig)
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)
+    pages_health: RoadmapPagesHealthConfig = Field(default_factory=RoadmapPagesHealthConfig)
     review: RoadmapReviewConfig = Field(default_factory=RoadmapReviewConfig)
     project_review: RoadmapProjectReviewConfig = Field(default_factory=RoadmapProjectReviewConfig)
     refine: RoadmapRefineConfig = Field(default_factory=RoadmapRefineConfig)
@@ -3570,6 +3595,12 @@ def get_firecrawl_api_key(settings: Settings | None = None) -> str | None:
     """Resolve the Firecrawl web search API key."""
     active_settings = settings or load_settings()
     return _resolve("firecrawl.api_key", active_settings)
+
+
+def get_openrouter_api_key(settings: Settings | None = None) -> str | None:
+    """Resolve the OpenRouter API key."""
+    active_settings = settings or load_settings()
+    return _resolve("openrouter.api_key", active_settings)
 
 
 def get_crawl4ai_api_token(settings: Settings | None = None) -> str | None:

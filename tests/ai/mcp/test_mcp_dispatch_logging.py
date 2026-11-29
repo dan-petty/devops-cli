@@ -47,3 +47,35 @@ def test_a_handler_failure_reports_its_exception_type(caplog) -> None:
         with caplog.at_level(logging.DEBUG):
             code, _ = dispatcher.dispatch(["devops", "workspace", "status"])
     assert ("RuntimeError" in caplog.text, secret not in caplog.text, code) == (True, True, 1)
+
+
+def test_handler_failure_logs_warning_with_tool_and_class_without_message(caplog) -> None:
+    """A handler exception emits one WARNING record naming the tool and exception class (#5457)."""
+    import logging
+    from unittest.mock import patch
+
+    from devops_cli.ai.mcp.dispatcher import InProcessDispatcher
+
+    dispatcher = InProcessDispatcher()
+    with patch("typer.testing.CliRunner.invoke", side_effect=ValueError("bad path x")):
+        with caplog.at_level(logging.WARNING):
+            code, _ = dispatcher.dispatch(["devops", "gh", "pr", "view"])
+
+    warnings = [rec for rec in caplog.records if rec.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    msg = warnings[0].getMessage()
+    assert (code, "gh" in msg, "ValueError" in msg, "bad path x" not in msg) == (
+        1,
+        True,
+        True,
+        True,
+    )
+
+    caplog.clear()
+    with patch("typer.testing.CliRunner.invoke", side_effect=ValueError("secret_x")):
+        with caplog.at_level(logging.WARNING):
+            dispatcher.dispatch(["devops"])
+    fallback_warnings = [rec for rec in caplog.records if rec.levelno == logging.WARNING]
+    assert len(fallback_warnings) == 1
+    assert "unknown" in fallback_warnings[0].getMessage()
+    assert "secret_x" not in fallback_warnings[0].getMessage()

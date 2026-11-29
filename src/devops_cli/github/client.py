@@ -736,6 +736,23 @@ class GitHubClient:
         """
         return self._read_diff(_repo_path(repo, f"compare/{quote(base)}...{quote(head)}"))
 
+    def get_pull_comparison(
+        self, repo: str, number: int, pull: PullRequest
+    ) -> tuple[CompareFiles, bool]:
+        """Return changed files and merge base for `pull`, plus whether the merged PR state was used.
+
+        Try `compare/{base.ref}...{head.sha}` first so open and squash-merged pull requests avoid
+        stale `pulls/{number}/files` results. When `pull.merged` is true and the compare returns
+        zero files (merge-commit or fast-forward merge), read `pulls/{number}/files` with
+        `pull.base.sha` as the merge base (#5397).
+        """
+        base_repo = pull.base.repository or repo
+        compared = self.get_compare_files(base_repo, pull.base.ref, pull.head.sha)
+        if pull.merged and not compared.files:
+            files: list[PullRequestFile] = list(self.get_pull_files(repo, number))
+            return CompareFiles(files=files, truncated=False, merge_base=pull.base.sha), True
+        return compared, False
+
     def get_commit_pulls(self, repo: str, sha: str) -> list[CommitPull]:
         """Every pull request that GitHub associates with the commit `sha`, merged or not.
 

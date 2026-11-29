@@ -172,7 +172,7 @@ def scan_trivy(
     ] = DEFAULT_CURRENT_PATH,
     scan_type: Annotated[
         str,
-        typer.Option("--type", "-t", help=HELP.scan.scan_type),
+        typer.Option("--type", help=HELP.scan.scan_type),
     ] = DEFAULT_TRIVY_SCAN_TYPE,
     severity: Annotated[
         str,
@@ -184,7 +184,7 @@ def scan_trivy(
     ] = False,
     output_format: Annotated[
         str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
+        typer.Option("--format", help=HELP.options.format_type),
     ] = DEFAULT_TABLE_FORMAT,
     json_output: Annotated[
         bool,

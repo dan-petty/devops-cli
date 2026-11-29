@@ -30,7 +30,6 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
-    CONST_SERVICE_METRIC_CHAT_COMMANDS,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
     CONST_SERVICE_METRIC_IDENTITY_REFUSED,
     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
@@ -85,7 +84,6 @@ SERVICE_SERIES: dict[str, InstrumentKind] = {
     CONST_SERVICE_METRIC_BUDGET_HOLDS: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_BUDGET_LIMIT: InstrumentKind.GAUGE,
     CONST_SERVICE_METRIC_BUDGET_SPENT: InstrumentKind.GAUGE,
-    CONST_SERVICE_METRIC_CHAT_COMMANDS: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_IDENTITY_REFUSED: InstrumentKind.GAUGE,
     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES: InstrumentKind.GAUGE,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES: InstrumentKind.COUNTER,
@@ -1023,3 +1021,41 @@ def test_github_rate_limit_gauges_are_declared_and_documented() -> None:
         row = f"| `{name}` | Gauge | `{expected_unit}` |"
         assert row in document
     assert 'devops_cli_github_rate_limit_used{resource="graphql"}' in document
+
+
+def test_prime_counter_emits_zero_before_first_increment(otlp: FakeCollector) -> None:
+    """`prime_counter` exports a zero sample with matching attributes before the first increment (#5210)."""
+    from devops_cli.telemetry.instruments import CI_CHECKS_TOTAL, prime_counter
+
+    first = {"step": "lint", "outcome": "pass"}
+    second = {"step": "format", "outcome": "pass"}
+
+    prime_counter(CI_CHECKS_TOTAL, [first, second])
+    emit(CI_CHECKS_TOTAL, 1.0, first)
+    emit(CI_CHECKS_TOTAL, 1.0, second)
+
+    points = otlp.points(CI_CHECKS_TOTAL.name)
+    for labels in (first, second):
+        matching = [(idx, attrs, val) for idx, (attrs, val) in enumerate(points) if attrs == labels]
+        assert len(matching) == 2
+        assert matching[0][2] == 0.0
+        assert matching[1][2] == 1.0
+        assert matching[0][1] == matching[1][1]
+        assert matching[0][0] < matching[1][0]
+
+
+def test_prime_counter_with_no_label_sets_emits_nothing(otlp: FakeCollector) -> None:
+    """`prime_counter` with no known label sets emits no zero sample (#5210)."""
+    from devops_cli.telemetry.instruments import CI_CHECKS_TOTAL, prime_counter
+
+    prime_counter(CI_CHECKS_TOTAL, [])
+
+    assert otlp.points(CI_CHECKS_TOTAL.name) == []
+
+
+def test_prime_counter_rejects_non_counter_instrument() -> None:
+    """`prime_counter` rejects gauges and histograms with `ValueError` (#5210)."""
+    from devops_cli.telemetry.instruments import prime_counter
+
+    with pytest.raises(ValueError, match="counter"):
+        prime_counter(REVIEW_DURATION, [{"target": "branch"}])

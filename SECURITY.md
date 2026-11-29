@@ -99,6 +99,14 @@ A scanner can name a finding that no update of the pinned package solves yet. Th
 
 **Report.** The pull request comment lists each ignore that the agent added, its expiry and its tracking issue. The final message of the agent says the same.
 
+## Cluster Workload Egress
+
+The table below records outbound network access allowed to workloads outside namespace `devops`:
+
+| Namespace | Destination | Port | Purpose |
+| --- | --- | --- | --- |
+| `trivy-system` | `mirror.gcr.io` and the registries of the scanned images | TCP 443 | Fetch the Trivy vulnerability database and image manifests for `trivy-operator` (#4998) |
+
 ## Dedicated Development Resources and Sandboxes
 
 Dedicated development resources and sandboxes let tests and agent runs work inside controlled boundaries. These resources include the homelab, the devcontainer, project-owned test namespaces and repositories, RuntimeClass `gvisor`, the review sandbox and the planner run Job. Each name refers to its role, with no internal host name or private address.

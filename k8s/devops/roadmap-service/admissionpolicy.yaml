@@ -211,11 +211,12 @@ spec:
         "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE"]))
       message: A stage Job sets only the plain env values of CronJob roadmap-stage and of the Service, and DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY must name the repository of --repo.
       reason: Forbidden
+    # CronJob devops-cli-planner-run sets the 512Mi emptyDir.sizeLimit directly because
+    # Kubernetes CEL drops EmptyDirVolumeSource.sizeLimit (Quantity uses oneOf, #7713).
     - expression: >-
         !has(object.spec.template.spec.volumes) ||
         object.spec.template.spec.volumes.all(v,
-        ((v.name == "tmp" || v.name == "home") && has(v.emptyDir) &&
-        (!variables.planner || has(v.emptyDir.sizeLimit))) ||
+        ((v.name == "tmp" || v.name == "home") && has(v.emptyDir)) ||
         (!variables.stage && !variables.planner &&
         v.name in ["run", "state", "prepare-tmp", "prepare-home", "agent-tmp", "agent-home",
         "publish-tmp", "publish-home"] && has(v.emptyDir)) ||

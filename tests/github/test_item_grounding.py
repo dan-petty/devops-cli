@@ -1,5 +1,5 @@
 """The item rules: a pull request into the default branch delivers exactly one open roadmap Item
-of its repository and archives that issue's change (#704, ADR 0016, #2442).
+of its repository and archives that issue's change (#704, ADR 0042, #2442).
 
 Each rule is a pure predicate over the `Grounding` facts, so every case here is a table row with
 no read of GitHub; `tests/test_merge_readiness.py` covers how readiness reads the facts.

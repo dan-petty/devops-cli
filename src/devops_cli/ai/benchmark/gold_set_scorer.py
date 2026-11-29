@@ -227,7 +227,6 @@ def _is_hit(retriever: SemanticRetriever, collection: str, entry: GoldSetEntry) 
         top_k=_GOLD_SET_K,
         score_threshold=0.0,
         collection=collection,
-        rerank=False,
         hybrid=False,
     )
     return any(result.chunk.file_path == entry.expected_source for result in results)

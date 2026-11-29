@@ -64,7 +64,6 @@ class _Service:
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     jobs: tuple[str, ...] = ("model",)
     delivery_cache: DeliveryLRUCache = field(default_factory=DeliveryLRUCache)
-    command_token: str | None = None
     triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
     cache_at_wake: dict[int, Any] = field(default_factory=dict)
     reads_at_wake: bool = True

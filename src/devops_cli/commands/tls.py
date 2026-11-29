@@ -25,7 +25,7 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.core.cli import new_typer
 from devops_cli.core.process import run_subprocess
-from devops_cli.core.validation import validate_k8s_name
+from devops_cli.core.validation import validate_k8s_context_name, validate_k8s_name
 from devops_cli.crypto.tls_certificates import (
     generate_ca_certificate,
     generate_homelab_tls_bundle,
@@ -447,7 +447,7 @@ def enable_k8s_cmd(
     target_namespaces = namespaces or ["argocd", "monitoring", "llm", "otel", "default"]
 
     if context:
-        validate_k8s_name(context, "context")
+        validate_k8s_context_name(context)
     for ns in target_namespaces:
         validate_k8s_name(ns, "namespace", namespace=True)
 

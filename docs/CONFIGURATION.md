@@ -86,7 +86,7 @@ Argo CD server endpoint, authentication, TLS, and service addressing settings.
 | `url` | `Union` | - | `DEVOPS_CLI_ARGOCD_URL` | ArgoCD service URL |
 | `github_app_id` | `Union` | - | `DEVOPS_CLI_ARGOCD_GITHUB_APP_ID` | ID of the GitHub App that Argo CD's GitHub notifier acts as |
 | `github_app_installation_id` | `Union` | - | `DEVOPS_CLI_ARGOCD_GITHUB_APP_INSTALLATION_ID` | ID of the installation of Argo CD's notifier App on the managed repositories |
-| `root_applications` | `list` | `['bootstrap', 'cluster']` | `DEVOPS_CLI_ARGOCD_ROOT_APPLICATIONS` | The Argo CD Applications that sync the other Applications (app of apps), the outer one first. A volume move pauses them before the Applications of the claim, and the last one is the Application that 'devops argo gitops watch' and 'sync' sync when no --app-name is given |
+| `root_applications` | `list` | `['bootstrap', 'cluster']` | `DEVOPS_CLI_ARGOCD_ROOT_APPLICATIONS` | The Argo CD Applications that sync the other Applications (app of apps), the outer one first. A volume move pauses them before the Applications of the claim, and the last one is the Application that 'devops argo cd gitops watch' and 'sync' sync when no --app-name is given |
 
 ## Renovate Configuration (`renovate`)
 
@@ -198,6 +198,7 @@ Kubernetes context, ingress domain, and service addressing settings.
 | `domain` | `Union` | - | `DEVOPS_CLI_K8S_DOMAIN` | Base domain name for homelab ingress routes and tunnel services (e.g. example.com) |
 | `tunnel_host` | `Union` | - | `DEVOPS_CLI_K8S_TUNNEL_HOST` | Hostname of the Kubernetes API route through the Cloudflare tunnel, which 'devops k8s tunnel start' forwards to a local port (e.g. k8s.example.com) |
 | `addressing` | `Union` | - | - | Default addressing mode for cluster services: nodeport, proxy, or fqdn. |
+| `volume_move_copy_timeout_seconds` | `float` | `3600.0` | `DEVOPS_CLI_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS` | Time bound in seconds for the step 5 pv-migrate copy during 'devops k8s volume move'. |
 
 ## Cloudflare Configuration (`cloudflare`)
 
@@ -331,6 +332,7 @@ roadmap configuration settings.
 | `fix_conflict` | `RoadmapFixConflictConfig` | `interval_minutes=37 backlog_interval_minutes=None backlog_threshold=None mode='plan' tier1_mode='on' soft_cap_rounds=2 hard_cap_rounds=4 token_budget=2000000 max_wait_minutes=360` | - | - |
 | `fix_checks` | `RoadmapFixChecksConfig` | `mode='plan' token_budget=16000000 max_wait_minutes=360` | - | - |
 | `open` | `RoadmapOpenConfig` | `interval_minutes=7 backlog_interval_minutes=None backlog_threshold=None mode='plan'` | - | - |
+| `pages_health` | `RoadmapPagesHealthConfig` | `mode='plan'` | - | - |
 | `review` | `RoadmapReviewConfig` | `toolset='base' mode='plan' rounds=3 token_budget=16000000 infra_wait_hours=6` | - | - |
 | `project_review` | `RoadmapProjectReviewConfig` | `namespaces=['agents', 'argo-workflows', 'argocd', 'cert-manager', 'cloudflared', 'cnpg-system', 'devops', 'gitea', 'llm', 'logging', 'mattermost', 'mattermost-operator', 'monitoring', 'object-store', 'otel'] incident_triggers=RoadmapIncidentTriggersConfig(burn_rate=14.4, burn_rate_hours=1.0, min_events=20, budget_used_percent=50.0, critical_alert_minutes=30.0, revert_on_main=True)` | - | - |
 | `refine` | `RoadmapRefineConfig` | `interval_minutes=7 backlog_interval_minutes=None backlog_threshold=None` | - | - |

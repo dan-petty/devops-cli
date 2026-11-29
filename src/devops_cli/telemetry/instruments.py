@@ -19,7 +19,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
-    from collections.abc import Container
+    from collections.abc import Container, Iterable, Mapping
 
 from devops_cli.config.constants import (
     CONST_METRIC_LABEL_MAX_LENGTH,
@@ -1227,6 +1227,22 @@ def emit(instrument: Instrument, value: float, attributes: dict[str, Any] | None
         )
 
 
+def prime_counter(instrument: Instrument, label_sets: Iterable[Mapping[str, Any]]) -> None:
+    """Emit a zero sample for each known attribute set and flush so ``increase()`` counts the
+    first increment (#5210). Empty ``label_sets`` emits nothing."""
+    if instrument.kind is not InstrumentKind.COUNTER:
+        raise ValueError(f"{instrument.name} is a {instrument.kind.value}, expected counter")
+    sets = [dict(labels) for labels in label_sets]
+    if not sets:
+        return
+    from devops_cli.telemetry.tracer import get_tracer
+
+    tracer = get_tracer()
+    for labels in sets:
+        tracer.increment_counter(instrument.name, 0.0, unit=instrument.unit, attributes=labels)
+    tracer.flush()
+
+
 def bounded_label(value: str) -> str:
     """A label value that a caller set, cut to a safe length and set of characters.
 
@@ -1392,4 +1408,5 @@ __all__ = [
     "bounded_label",
     "bounded_model_label",
     "emit",
+    "prime_counter",
 ]

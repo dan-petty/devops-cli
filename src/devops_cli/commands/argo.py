@@ -78,14 +78,12 @@ gitops_app = new_typer(help="Automated GitOps drift detection and webhook synchr
 app.add_typer(cd_app, name="cd")
 app.add_typer(workflows_app, name="workflows")
 app.add_typer(rollouts_app, name="rollouts")
-app.add_typer(fleet_app, name="fleet")
 cd_app.add_typer(fleet_app, name="fleet")
-app.add_typer(gitops_app, name="gitops")
 cd_app.add_typer(gitops_app, name="gitops")
 
 # A refusal at the connect ends each command with its message and no traceback.
 cd_apps_app = new_typer(help=HELP.argo.cd)
-cd_app.add_typer(cd_apps_app, name="apps")
+cd_app.add_typer(cd_apps_app, name="applications")
 cd_trial_app = new_typer(help=HELP.argo.trial)
 cd_app.add_typer(cd_trial_app, name="trial")
 
@@ -171,7 +169,7 @@ def _argocd(settings: Any) -> ArgoCDEndpoint:
 
 
 # =============================================================================
-# Command: devops argo cd apps list
+# Command: devops argo cd applications list
 # =============================================================================
 
 
@@ -185,7 +183,7 @@ def cd_apps_list(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """List all ArgoCD applications.
+    """devops argo cd applications list: List all ArgoCD applications.
 
     The Repo column shows the first source of an Application with several sources.
     """
@@ -281,11 +279,11 @@ def cd_apps_sync(
 
 
 # =============================================================================
-# Command: devops argo cd apps status
+# Command: devops argo cd applications get
 # =============================================================================
 
 
-@cd_apps_app.command("status")
+@cd_apps_app.command("get")
 @dry_run_class("request-plan")
 def cd_apps_status(
     name: Annotated[str, typer.Argument(help=HELP.argo.app_name)],
@@ -296,7 +294,7 @@ def cd_apps_status(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Show the sync and health of an Argo CD application, and check each image it pins.
+    """devops argo cd applications get: Show the sync and health of an Argo CD application, and check each image it pins.
 
     An image the application pins as `<image>:<tag>@<digest>` in its kustomize images is checked
     against the digest its tag names in the registry now. Without --watch, the command exits 1
@@ -610,7 +608,7 @@ def cd_trial_start(
         return
 
     print_success(f"Trial Application '{app_name}' created in project 'trial'.", prefix=False)
-    print_info(f"Follow with: devops argo cd apps status {app_name}", prefix=False)
+    print_info(f"Follow with: devops argo cd applications get {app_name}", prefix=False)
 
 
 @cd_trial_app.command("end")
@@ -992,76 +990,6 @@ def fleet_sync(
 
     if not result.success:
         raise typer.Exit(1)
-
-
-@app.command("sync")
-@dry_run_class("request-plan")
-def argo_sync_cmd(
-    name: Annotated[str, typer.Argument(help=HELP.argo.app_name)],
-    fleet: Annotated[
-        bool,
-        typer.Option(
-            "--fleet",
-            help="Synchronize application across multi-cluster fleet",
-        ),
-    ] = False,
-    clusters: Annotated[
-        str,
-        typer.Option(
-            "--clusters",
-            "-c",
-            help="Comma-separated list of target cluster names (e.g. dev,staging,prod)",
-        ),
-    ] = "dev,staging,prod",
-    fleet_name: Annotated[
-        str, typer.Option("--fleet-name", help="Fleet identifier group name")
-    ] = "default-fleet",
-    concurrency: Annotated[
-        int,
-        typer.Option(
-            "--concurrency",
-            "-p",
-            help="Maximum concurrent cluster synchronization workers",
-        ),
-    ] = 3,
-    prune: Annotated[bool, typer.Option("--prune", help=HELP.argo.prune)] = False,
-    force: Annotated[bool, typer.Option("--force", help=HELP.options.force)] = False,
-    output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
-    json_output: Annotated[
-        bool, typer.Option("--json", "-j", help=HELP.options.json_output)
-    ] = False,
-    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
-) -> None:
-    """Synchronize an ArgoCD application (or multi-cluster fleet when --fleet is passed)."""
-    if fleet:
-        fleet_sync(
-            app_name=name,
-            clusters=clusters,
-            fleet_name=fleet_name,
-            concurrency=concurrency,
-            prune=prune,
-            force=force,
-            output_format=output_format,
-            json_output=json_output,
-            dry_run=dry_run or is_dry_run(),
-        )
-    else:
-        if dry_run or is_dry_run():
-            from devops_cli.argo.argo_plans import plan_argocd_apps_sync
-
-            planned = plan_argocd_apps_sync(name=name, prune=prune, force=force)
-            resolved = resolve_format(output_format, json_output=json_output)
-            if resolved != CONST_OUTPUT_FORMAT_TABLE:
-                emit_serialized(
-                    {"dry_run": True, "requests": [r.__dict__ for r in planned]}, resolved
-                )
-                return
-            render_request_plan(f"Plan for syncing Argo CD application '{name}'", planned)
-            return
-        cd_apps_sync(name=name, prune=prune, force=force)
 
 
 @rollouts_app.command("promote")

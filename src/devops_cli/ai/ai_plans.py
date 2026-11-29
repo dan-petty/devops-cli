@@ -10,17 +10,16 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from devops_cli.ai.endpoints import resolve_ai_plan_base
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
     CONST_RUNS_INDEX_AUTH_OBJECT,
 )
 from devops_cli.config.defaults import (
     DEFAULT_AI_GATEWAY_SERVICE,
-    DEFAULT_AI_GATEWAY_URL,
     DEFAULT_AI_PREWARM_KEEP_ALIVE,
     DEFAULT_AI_TEST_PROMPT,
     DEFAULT_LLM_NAMESPACE,
-    DEFAULT_QDRANT_URL,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.dry_run.requests import PlannedRequest
@@ -30,14 +29,7 @@ def plan_ai_agents(repo: Path | str = Path("."), template: bool = False) -> list
     """Plan agent instruction file generation requests."""
     if template:
         return []
-    settings = load_settings()
-    provider = settings.ai.provider
-    if provider == "ollama":
-        endpoint = (settings.ai.get_ollama_urls or ["http://localhost:11434"])[0]
-        target = f"{endpoint.rstrip('/')}/api/chat"
-    else:
-        base = settings.ai.api_base_url or "https://api.openai.com/v1"
-        target = f"{base.rstrip('/')}/chat/completions"
+    target = _get_llm_chat_target()
 
     return [
         PlannedRequest(
@@ -62,7 +54,7 @@ def plan_ai_benchmark(
     is_embedding = benchmark_type.strip().lower() in ("embedding", "embed")
     method = "POST"
     if is_embedding and resolved_provider in (CONST_AI_GATEWAY_PROVIDER, "gateway"):
-        gateway_base = (settings.ai.gateway_url or DEFAULT_AI_GATEWAY_URL).rstrip("/")
+        gateway_base = (settings.ai.gateway_url or "<ai.gateway_url>").rstrip("/")
         target_servers = list(servers) if servers else [gateway_base]
         return [
             PlannedRequest(
@@ -75,7 +67,7 @@ def plan_ai_benchmark(
         ]
 
     target_servers = (
-        list(servers) if servers else (settings.ai.get_ollama_urls or ["http://localhost:11434"])
+        list(servers) if servers else (settings.ai.get_ollama_urls or ["<ai.ollama_urls>"])
     )
     requests: list[PlannedRequest] = []
     path = "/api/embeddings" if is_embedding else "/api/chat"
@@ -122,14 +114,8 @@ def plan_ai_chat(
 ) -> list[PlannedRequest]:
     """Plan interactive chat completion request."""
     settings = load_settings()
-    provider = settings.ai.provider
     chosen_model = model or settings.ai.model
-    if provider == "ollama":
-        endpoint = (settings.ai.get_ollama_urls or ["http://localhost:11434"])[0]
-        target = f"{endpoint.rstrip('/')}/api/chat"
-    else:
-        base = settings.ai.api_base_url or "https://api.openai.com/v1"
-        target = f"{base.rstrip('/')}/chat/completions"
+    target = _get_llm_chat_target()
 
     return [
         PlannedRequest(
@@ -200,8 +186,10 @@ def plan_ai_gateway_probe_backend(
 
 def _resolve_gateway_base(gateway_url: str | None) -> str:
     settings = load_settings()
-    raw = gateway_url or settings.ai.gateway_url or DEFAULT_AI_GATEWAY_URL
-    return raw.removesuffix("/v1").rstrip("/")
+    raw = gateway_url or settings.ai.gateway_url
+    if not raw:
+        return "<ai.gateway_url>"
+    return raw.rstrip("/").removesuffix("/v1").rstrip("/")
 
 
 def plan_ai_gateway_routes(gateway_url: str | None = None) -> list[PlannedRequest]:
@@ -243,14 +231,8 @@ def plan_ai_gateway_tune(
 
 def plan_ai_models() -> list[PlannedRequest]:
     """Plan listing available models from configured AI provider."""
-    settings = load_settings()
-    provider = settings.ai.provider
-    if provider == "ollama":
-        endpoint = (settings.ai.get_ollama_urls or ["http://localhost:11434"])[0]
-        target = f"{endpoint.rstrip('/')}/api/tags"
-    else:
-        base = settings.ai.api_base_url or "https://api.openai.com/v1"
-        target = f"{base.rstrip('/')}/models"
+    provider, base = resolve_ai_plan_base()
+    target = f"{base}/api/tags" if provider == "ollama" else f"{base}/models"
 
     return [
         PlannedRequest(
@@ -263,7 +245,7 @@ def plan_ai_models() -> list[PlannedRequest]:
 def plan_ai_preload() -> list[PlannedRequest]:
     """Plan preloading configured model into VRAM across all configured Ollama servers."""
     settings = load_settings()
-    servers = settings.ai.get_ollama_urls or ["http://localhost:11434"]
+    servers = settings.ai.get_ollama_urls or ["<ai.ollama_urls>"]
     model = settings.ai.model
     return [
         PlannedRequest(
@@ -283,9 +265,7 @@ def plan_ai_prewarm(
     """Plan prewarming or evicting models across target Ollama servers."""
     settings = load_settings()
     target_model = model or settings.ai.model
-    target_servers = (
-        list(urls) if urls else (settings.ai.get_ollama_urls or ["http://localhost:11434"])
-    )
+    target_servers = list(urls) if urls else (settings.ai.get_ollama_urls or ["<ai.ollama_urls>"])
     return [
         PlannedRequest(
             method="POST",
@@ -318,16 +298,7 @@ def plan_ai_test(
     url: str | None = None,
 ) -> list[PlannedRequest]:
     """Plan sending a test prompt to verify AI provider connectivity."""
-    settings = load_settings()
-    provider = settings.ai.provider
-    if url:
-        target = f"{url.rstrip('/')}/api/chat"
-    elif provider == "ollama":
-        endpoint = (settings.ai.get_ollama_urls or ["http://localhost:11434"])[0]
-        target = f"{endpoint.rstrip('/')}/api/chat"
-    else:
-        base = settings.ai.api_base_url or "https://api.openai.com/v1"
-        target = f"{base.rstrip('/')}/chat/completions"
+    target = f"{url.rstrip('/')}/api/chat" if url else _get_llm_chat_target()
 
     return [
         PlannedRequest(
@@ -339,29 +310,25 @@ def plan_ai_test(
 
 
 def _get_llm_chat_target() -> str:
-    settings = load_settings()
-    provider = settings.ai.provider
+    provider, base = resolve_ai_plan_base()
     if provider == "ollama":
-        endpoint = (settings.ai.get_ollama_urls or ["http://localhost:11434"])[0]
-        return f"{endpoint.rstrip('/')}/api/chat"
-    base = settings.ai.api_base_url or "https://api.openai.com/v1"
-    return f"{base.rstrip('/')}/chat/completions"
+        return f"{base}/api/chat"
+    if provider == "claude":
+        return f"{base}/v1/messages"
+    return f"{base}/chat/completions"
 
 
 def _get_llm_embedding_target() -> str:
-    settings = load_settings()
-    provider = settings.ai.provider
+    provider, base = resolve_ai_plan_base()
     if provider == "ollama":
-        endpoint = (settings.ai.get_ollama_urls or ["http://localhost:11434"])[0]
-        return f"{endpoint.rstrip('/')}/api/embeddings"
-    base = settings.ai.api_base_url or "https://api.openai.com/v1"
-    return f"{base.rstrip('/')}/embeddings"
+        return f"{base}/api/embeddings"
+    return f"{base}/embeddings"
 
 
 def _get_qdrant_target(path: str) -> str:
     settings = load_settings()
-    base = settings.qdrant.url or DEFAULT_QDRANT_URL
-    return f"{base.rstrip('/')}{path}"
+    base = (settings.qdrant.url or "<qdrant.url>").rstrip("/")
+    return f"{base}{path}"
 
 
 def plan_ai_analyze_path(target: Path | str = ".") -> list[PlannedRequest]:
@@ -877,7 +844,7 @@ def plan_ai_fetch_page(url: str) -> list[PlannedRequest]:
 
 def plan_ai_ask_jev(
     kind: Any,
-    question: str,
+    question: str | Sequence[str],
     *,
     context: str = "",
     options: Sequence[str] = (),

@@ -8,11 +8,15 @@ module.
 from __future__ import annotations
 
 import tomllib
+from collections.abc import Mapping
 from decimal import Decimal
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
+
+from devops_cli.exceptions import ConfigurationError
+from devops_cli.prometheus.slo_rules import SLO_WINDOW_DAYS, load_slo_spec
 
 type Resource = Literal["memory", "cpu"]
 type ProfileType = Literal[
@@ -21,6 +25,20 @@ type ProfileType = Literal[
 
 # The file of the specs.
 SPEC_FILE_NAME: Final = "services.toml"
+_PERCENT: Final = Decimal(100)
+
+
+def _resolve_sloth_path(sloth_path: Path, info: ValidationInfo) -> Path:
+    """Resolve `sloth_path` relative to `spec_dir` context when present, else as given."""
+    if not sloth_path.is_absolute() and isinstance(info.context, Mapping):
+        spec_dir = info.context.get("spec_dir")
+        if isinstance(spec_dir, Path):
+            candidate = spec_dir / sloth_path
+            if candidate.is_file():
+                return candidate
+    if sloth_path.is_file():
+        return sloth_path
+    raise ValueError(f"sloth_spec file not found: {sloth_path}")
 
 
 class ServiceSpec(BaseModel):
@@ -43,6 +61,12 @@ class ServiceSpec(BaseModel):
     )
     # The matcher, added to `requests`, that selects the failed requests.
     errors: str = 'code=~"5.."'
+    # Optional PromQL expressions for non-Traefik services (#5475): when both are set, the error
+    # ratio is `1 - good_events / valid_events`.
+    good_events: str | None = Field(default=None, min_length=1)
+    valid_events: str | None = Field(default=None, min_length=1)
+    # Optional Sloth `prometheus/v1` YAML path supplying `slo_target` and `slo_window_days` (#5475).
+    sloth_spec: Path | None = None
     # The histogram buckets of the latency of the successful requests.
     latency: str = (
         "traefik_service_request_duration_seconds_bucket"
@@ -53,6 +77,34 @@ class ServiceSpec(BaseModel):
     saturation: tuple[Resource, ...] = Field(default=("memory", "cpu"), min_length=1, max_length=2)
     logs: bool = True
     profiles: tuple[ProfileType, ...] = ()
+
+    @model_validator(mode="after")
+    def _validate_sli_and_sloth(self, info: ValidationInfo) -> Self:
+        """Validate `good_events`/`valid_events` pairing and load SLO settings from `sloth_spec`."""
+        if (self.good_events is None) != (self.valid_events is None):
+            raise ValueError("good_events and valid_events must both be set together")
+        if self.sloth_spec is not None:
+            conflicts = sorted(self.model_fields_set & {"slo_target", "slo_window_days"})
+            if conflicts:
+                joined = ", ".join(conflicts)
+                raise ValueError(
+                    f"sloth_spec cannot be set alongside {joined}; "
+                    "the Sloth spec supplies the SLO objective and window"
+                )
+            resolved = _resolve_sloth_path(self.sloth_spec, info)
+            try:
+                slo = load_slo_spec(resolved)
+            except ConfigurationError as error:
+                raise ValueError(str(error)) from error
+            objective_ratio = slo.objective / _PERCENT
+            if not (Decimal(0) < objective_ratio < Decimal(1)):
+                raise ValueError(
+                    f"{resolved}: Sloth objective {slo.objective} produces ratio "
+                    f"{objective_ratio} outside (0, 1)"
+                )
+            object.__setattr__(self, "slo_target", objective_ratio)
+            object.__setattr__(self, "slo_window_days", SLO_WINDOW_DAYS)
+        return self
 
     @property
     def budget(self) -> Decimal:
@@ -68,4 +120,7 @@ class ServiceSpec(BaseModel):
 def load_specs(spec_file: Path) -> list[ServiceSpec]:
     """The specs of the `[[service]]` tables of `spec_file`."""
     document = tomllib.loads(spec_file.read_text(encoding="utf-8"))
-    return [ServiceSpec.model_validate(entry) for entry in document["service"]]
+    return [
+        ServiceSpec.model_validate(entry, context={"spec_dir": spec_file.parent})
+        for entry in document["service"]
+    ]

@@ -110,7 +110,6 @@ def test_a_placement_records_the_answers_of_jev_beside_those_of_the_triage_model
     assert observation.at == AT
     assert {name: tuple(answer) for name, answer in observation.answers.items()} == {
         "type": ("type/bug", 0.9, "type/feature"),
-        "priority": ("P1-High", 0.9, "P2-Medium"),
         "value": ("High", 0.9, "Medium"),
         "effort": ("Low", 0.9, "Low"),
     }
@@ -168,7 +167,7 @@ def test_a_candidate_whose_title_gives_the_type_has_no_type_answer(
     roadmap.run(_model(jev))
 
     answers = ShadowObservation.from_mark(_marks(roadmap, number) or "").answers
-    assert set(answers) == {"priority", "value", "effort"}
+    assert set(answers) == {"value", "effort"}
 
 
 def test_a_jev_error_changes_nothing_records_nothing_and_counts_jev_error(
@@ -187,7 +186,6 @@ def test_a_jev_error_changes_nothing_records_nothing_and_counts_jev_error(
     counts = _counts(otlp)
     assert set(counts) == {
         ("type", "jev_error"),
-        ("priority", "jev_error"),
         ("value", "jev_error"),
         ("effort", "jev_error"),
     }
@@ -211,23 +209,21 @@ def test_a_low_confidence_is_recorded_and_not_used(roadmap: Roadmap, jev: JevFak
     roadmap.run(_model(jev))
 
     answers = ShadowObservation.from_mark(_marks(roadmap, number) or "").answers
-    assert answers["priority"].probability == 0.3
+    assert answers["value"].probability == 0.3
     assert decision.shown == ("type/feature", "P2-Medium", "Medium", "Low")
 
 
 def test_agreement_counts_agree_and_differ_for_each_field(
     roadmap: Roadmap, jev: JevFake, otlp: FakeCollector
 ) -> None:
-    """The triage model says feature, P2, Medium, Low. Jev agrees on the priority and the
-    effort only."""
-    jev.picks = {"type": "type/bug", "priority": "P2-Medium", "value": HIGH, "effort": LOW}
+    """The triage model says feature, P2, Medium, Low. Jev agrees on the effort only."""
+    jev.picks = {"type": "type/bug", "value": HIGH, "effort": LOW}
     roadmap.issue("Cache embeddings")
 
     roadmap.plan(_model(jev))
 
     assert _counts(otlp) == {
         ("type", "differ"): 1,
-        ("priority", "agree"): 1,
         ("value", "differ"): 1,
         ("effort", "agree"): 1,
     }
@@ -344,13 +340,13 @@ def test_shadow_duplicate_check_calls_best_neighbour_and_holds_no_dead_guard() -
     assert "_answer_of" not in source
 
 
-def test_observation_of_raises_shadow_error_on_missing_priority_answer() -> None:
+def test_observation_of_raises_shadow_error_on_missing_value_answer() -> None:
     request = ProposalRequest(
         title="feat: cache", body="body", needs_type=False, shortlist=(), types=()
     )
     response = DecisionResponse(answers={}, model_name="mock")
     triage = ModelProposal(type="type/feature", priority="P2-Medium", value="Medium", effort="Low")
-    with pytest.raises(ShadowError, match="priority"):
+    with pytest.raises(ShadowError, match="value"):
         observation_of(request, response, triage, original=None, at=AT)
 
 

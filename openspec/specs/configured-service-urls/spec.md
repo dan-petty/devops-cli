@@ -238,3 +238,14 @@ The embedding engine MUST send a direct Ollama embedding request to a URL of `ai
 #### Scenario: The embedding Service answers nothing
 - **WHEN** the cluster gives no reachable address for the embedding Service
 - **THEN** the written configuration holds the default of `ai.embedding_ollama_urls` and the command reports the other configured keys.
+
+### Requirement: AI dry-run plans take every service endpoint from configuration
+Every AI, RAG, and gateway dry-run request plan SHALL resolve service targets from configuration, naming unset settings as placeholders (`<ai.ollama_urls>`, `<ai.gateway_url>`, `<qdrant.url>`), and SHALL NOT fall back to hardcoded localhost, OpenAI, or default URLs. `net-localhost-fallback` SHALL also reject list-literal localhost fallbacks.
+
+#### Scenario: AI chat and agent plans without Ollama URLs
+- **WHEN** `ai.provider` is `ollama` and `ai.ollama_urls` is empty
+- **THEN** `plan_ai_chat`, `plan_ai_agents`, and `plan_ai_test` plan `POST <ai.ollama_urls>/api/chat` and `plan_ai_models` plans `GET <ai.ollama_urls>/api/tags`
+
+#### Scenario: Gateway and Qdrant dry-run plans without configured URLs
+- **WHEN** `ai.gateway_url` and `qdrant.url` are unset
+- **THEN** gateway plans use `<ai.gateway_url>` and Qdrant plans use `<qdrant.url>`

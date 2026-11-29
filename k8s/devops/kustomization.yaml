@@ -6,10 +6,12 @@ resources:
 - cronjob-runner.yaml
 - cronjob-stage.yaml
 - cronjob-repos-drift.yaml
+- cronjob-openrouter-reconcile.yaml
 - service-probe.yaml
 - networkpolicy.yaml
 - networkpolicy-rag-ingest.yaml
 - networkpolicy-infra.yaml
+- networkpolicy-openrouter-reconcile.yaml
 - workflowtemplate-rag-ingest.yaml
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-infra-drift.yaml

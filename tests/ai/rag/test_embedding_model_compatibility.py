@@ -10,7 +10,6 @@ import pytest
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.models import CodeChunk, SearchResult
-from devops_cli.ai.rag.reranker import SearchReranker
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from devops_cli.config.constants import CONST_EXIT_FAILURE
 from tests.support.fakes.qdrant import seed_chunk
@@ -90,27 +89,63 @@ def test_two_servers_with_one_label_are_checked_against_their_own_model(
         SemanticRetriever(qdrant=other, embedder=embedder).search("query")
 
 
-def test_the_reranker_sorts_equal_fused_rank_in_cosine_order() -> None:
-    """Two results with one fused rank but cosines 0.9 and 0.4 come out in cosine order."""
+def test_hybrid_query_returns_fusion_order_without_weighted_reranking(
+    qdrant: Any, embedder: Any
+) -> None:
+    """With `hybrid=True`, `SemanticRetriever` returns RRF fused order unchanged (#4965)."""
 
-    def result(chunk_id: str, vector_score: float) -> SearchResult:
+    def make_result(chunk_id: str, vector_score: float, content: str) -> SearchResult:
         chunk = CodeChunk(
             id=chunk_id,
             file_path=f"src/{chunk_id}.py",
             start_line=1,
             end_line=5,
-            content="def calculate(): return 42",
+            content=content,
             language="python",
             doc_type="code",
         )
-        return SearchResult(chunk=chunk, score=0.5, vector_score=vector_score, fused_score=0.5)
+        return SearchResult(chunk=chunk, score=vector_score, vector_score=vector_score)
 
-    reranked = SearchReranker().rerank(
-        "calculate", [result("chunk_low_cosine", 0.4), result("chunk_high_cosine", 0.9)]
+    first = make_result("high_dense", 0.95, "unrelated helper code")
+    second = make_result("exact_symbol", 0.30, "def target_symbol_name(): pass")
+    retriever = SemanticRetriever(
+        qdrant=qdrant, embedder=embedder, default_top_k=2, default_score_threshold=0.0
     )
 
-    assert ([r.chunk.id for r in reranked], [r.vector_score for r in reranked]) == (
-        ["chunk_high_cosine", "chunk_low_cosine"],
-        [0.9, 0.4],
-    )
-    assert (reranked[0].rerank_score or 0.0) > (reranked[1].rerank_score or 0.0)
+    # High cosine score alone vs exact lexical + semantic match: RRF fusion promotes exact_symbol.
+    from devops_cli.ai.rag.retriever import hybrid_search_results
+
+    fused = hybrid_search_results("target_symbol_name", [first, second])
+    ranked = retriever._rank_results(fused, 2, hybrid=True)
+
+    assert [r.chunk.id for r in ranked] == [r.chunk.id for r in fused]
+    assert all(r.rerank_score is None for r in ranked)
+
+
+def test_no_weighted_reranker_or_constants_in_source() -> None:
+    """`SearchReranker` and `DEFAULT_RERANKER_*` / `DEFAULT_RANKER_*` constants are removed (#4965)."""
+    from devops_cli.ai.rag import reranker
+    from devops_cli.config import defaults
+
+    assert not hasattr(reranker, "SearchReranker")
+    assert [
+        name for name in vars(defaults) if name.startswith(("DEFAULT_RERANKER_", "DEFAULT_RANKER_"))
+    ] == []
+
+
+def test_retriever_refuses_rerank_and_keeps_hybrid(qdrant: Any, embedder: Any) -> None:
+    """`SemanticRetriever` rejects removed `rerank`/`reranker` arguments and keeps `hybrid` (#4965)."""
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, default_score_threshold=0.0)
+    seed_chunk(qdrant, embedder, "def a(): pass", embedding_model=embedder.model)
+
+    reranker_kwargs: dict[str, Any] = {"reranker": object()}
+    rerank_kwargs: dict[str, Any] = {"rerank": True}
+    with pytest.raises(TypeError, match=r"unexpected keyword argument 'reranker'"):
+        SemanticRetriever(qdrant=qdrant, embedder=embedder, **reranker_kwargs)
+    with pytest.raises(TypeError, match=r"unexpected keyword argument 'rerank'"):
+        retriever.search("a", **rerank_kwargs)
+    with pytest.raises(TypeError, match=r"unexpected keyword argument 'rerank'"):
+        retriever.retrieve_context("a", **rerank_kwargs)
+
+    results = retriever.search("a", hybrid=True)
+    assert len(results) == 1

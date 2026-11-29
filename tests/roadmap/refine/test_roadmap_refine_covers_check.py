@@ -522,3 +522,38 @@ def test_a_person_reply_on_a_shared_frame_closes_the_linked_covers_question(
         "Ready",
         sorted([first, second]),
     )
+
+
+def test_covers_question_skips_when_item_names_tool_url_or_block_tool_name() -> None:
+    """`covers_question` returns None for a named tool (#4899, #4597) and asks for an unnamed
+    covering tool (#6443)."""
+    from devops_cli.roadmap.alternatives import Verdict
+    from devops_cli.roadmap.refine.refine import RecordedCheck, covers_question
+
+    rumdl_url = "https://github.com/rvben/rumdl"
+    inf_url = "https://github.com/grafana/grafana-infinity-datasource"
+    q_4899 = covers_question(
+        RecordedCheck(Verdict.COVERS, rumdl_url, f"Tool: rvben/rumdl ({rumdl_url}), MIT."),
+        (),
+        title="Lint markdown",
+        body="Pin `rumdl` as a dev dependency.",
+    )
+    q_4597 = covers_question(
+        RecordedCheck(
+            Verdict.COVERS,
+            inf_url,
+            f"Tool: yesoreyeram-infinity-datasource ({inf_url}), Apache-2.0.",
+        ),
+        (),
+        title="Add plugin",
+        body="Install `yesoreyeram-infinity-datasource@1.0.0`.",
+    )
+    q_unnamed = covers_question(
+        RecordedCheck(
+            Verdict.COVERS, inf_url, f"Tool: grafana/grafana-infinity-datasource ({inf_url})."
+        ),
+        (),
+        title="Add widget",
+        body="Render a JSON table in Grafana.",
+    )
+    assert (q_4899, q_4597, q_unnamed is not None) == (None, None, True)

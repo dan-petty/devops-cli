@@ -484,6 +484,16 @@ def is_gate_module(path: PurePosixPath) -> bool:
     )
 
 
+def is_support_file(path: PurePosixPath) -> bool:
+    """Whether `path` is a support file under `tests/`: neither a test module nor a gate check
+    module under `tests/gate/<row>_checks/` (#4908)."""
+    return (
+        path.is_relative_to(CONST_TESTS_ROOT_DIR)
+        and not is_test_file(path)
+        and not is_gate_check(path)
+    )
+
+
 def gate_row_of(path: str) -> str:
     """The gate row that runs the check module at `path`: the name of its package without
     `_checks`, so a module of `tests/gate/k8s_checks/` belongs to the row `k8s`."""
@@ -497,6 +507,7 @@ class ChangedTests(BaseModel):
 
     merge_base: str
     test_files: tuple[str, ...]
+    support_files: tuple[str, ...] = ()
     gate_checks: tuple[str, ...] = ()
     gate_modules: tuple[str, ...] = ()
     source_files: tuple[str, ...] = ()
@@ -603,6 +614,7 @@ def changed_tests(root: Path, base: str, head: str = "HEAD") -> ChangedTests:
     return ChangedTests(
         merge_base=merge_base,
         test_files=tuple(path for path in paths if is_test_file(PurePosixPath(path))),
+        support_files=tuple(path for path in paths if is_support_file(PurePosixPath(path))),
         gate_checks=tuple(path for path in gate_checks if path not in deleted),
         gate_modules=tuple(path for path in paths if is_gate_module(PurePosixPath(path))),
         source_files=tuple(path for path in paths if is_source_code(PurePosixPath(path))),
@@ -629,9 +641,16 @@ def _add_worktree(root: Path, revision: str, dest: Path) -> None:
         )
 
 
-def materialise_base_with_head_tests(root: Path, merge_base: str, head: str, dest: Path) -> None:
+def materialise_base_with_head_tests(
+    root: Path,
+    merge_base: str,
+    head: str,
+    dest: Path,
+    support_files: Sequence[str] = (),
+) -> None:
     """Check out `merge_base` in `dest` as a detached git worktree of `root`, with `head`'s
-    `tests/` overlaid, so a test that runs `git` there works as in the checkout (#2197).
+    `tests/` overlaid, then restore each changed support file to its merge-base version when the
+    merge base holds it (#2197, #4908).
 
     `remove_materialised_base` removes the worktree.
     """
@@ -641,6 +660,11 @@ def materialise_base_with_head_tests(root: Path, merge_base: str, head: str, des
         shutil.copytree(
             root / CONST_TESTS_ROOT_DIR, dest / CONST_TESTS_ROOT_DIR, dirs_exist_ok=True
         )
+    for rel_path in support_files:
+        if (base_content := read_file_at_revision(root, merge_base, rel_path)) is not None:
+            target = dest / rel_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(base_content, encoding="utf-8")
 
 
 def remove_materialised_base(root: Path, dest: Path) -> None:
@@ -713,6 +737,10 @@ TEMP_DIR_PLACEHOLDER = "<temp-dir>"
 CHANGED_TESTS_PLACEHOLDER = "<changed test files>"
 BLOB_PLACEHOLDER = "<blob of the changed test file>"
 GATE_ROW_PLACEHOLDER = "<gate row>"
+CHANGED_SUPPORT_PLACEHOLDER = "<changed support file>"
+SUPPORT_BLOB_PLACEHOLDER = "<blob of the changed support file>"
+SUPPORT_READ = "a changed support file exists"
+EACH_SUPPORT = "for each changed support file"
 GATE_MODULE_PLACEHOLDER = "<changed gate check module>"
 CHANGED_GATE_MODULE_PLACEHOLDER = "<changed gate module>"
 GATE_BLOB_PLACEHOLDER = "<blob of the changed gate check module>"
@@ -835,6 +863,20 @@ def plan_fail_to_pass(base: str, head: str = "HEAD") -> list[PlannedRequest]:
     requests += [
         git(worktree_add_argv(tree, MERGE_BASE_PLACEHOLDER), replay),
         git(archive_argv(tmp / "tests.tar", tests_archive_args(head)), replay),
+        PlannedRequest(
+            method="git",
+            target="ls-tree",
+            argv=tuple(ls_tree_argv(MERGE_BASE_PLACEHOLDER, CHANGED_SUPPORT_PLACEHOLDER)),
+            condition=both(SUPPORT_READ, replay),
+            repeat=EACH_SUPPORT,
+        ),
+        PlannedRequest(
+            method="git",
+            target="cat-file",
+            argv=tuple(cat_file_argv(SUPPORT_BLOB_PLACEHOLDER)),
+            condition=both(SUPPORT_READ, replay, "the merge base holds it"),
+            repeat=EACH_SUPPORT,
+        ),
         PlannedRequest(
             method="pytest",
             target=str(tree),
@@ -1253,7 +1295,13 @@ def run_fail_to_pass(root: Path, *, base: str, head: str = "HEAD") -> FailToPass
         tree_dir = tmp_path / "tree"
         if changed.test_files or rows:
             try:
-                materialise_base_with_head_tests(root, changed.merge_base, head, tree_dir)
+                materialise_base_with_head_tests(
+                    root,
+                    changed.merge_base,
+                    head,
+                    tree_dir,
+                    support_files=changed.support_files,
+                )
                 run, unchanged_failed = _replay_tests(
                     root, changed.merge_base, tree_dir, changed.test_files
                 )

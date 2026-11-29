@@ -590,3 +590,88 @@ def test_rejects_matches_option_subject_and_ignores_links_qualifiers_and_methods
     adr: Adr, tool_names: tuple[str, ...], rejected: bool
 ) -> None:
     assert rejects(adr, *tool_names) is rejected
+
+
+def _in_force_repo_adrs() -> list[Adr]:
+    """Load and filter all ADRs in force from `docs/adr/` (#5049)."""
+    from tests.support.paths import REPO_ROOT
+
+    adrs = [
+        adr_of(path.as_posix(), path.read_text(encoding="utf-8"))
+        for path in sorted((REPO_ROOT / "docs" / "adr").glob("[0-9][0-9][0-9][0-9]-*.md"))
+    ]
+    superseded = {s for item in adrs for s in item.front_matter.supersedes}
+    return [
+        item
+        for item in adrs
+        if item.front_matter.status in (None, AdrStatus.ACCEPTED)
+        and f"{item.number:04d}" not in superseded
+    ]
+
+
+def assert_adr_budget_headroom(adrs: list[Adr], *, cap: int, margin: int = 1000) -> tuple[int, int]:
+    """Fail when `adrs` keep all entries only with less than `margin` tokens under `cap` (#5049)."""
+    total = count_tokens("\n\n".join(item.entry for item in adrs))
+    kept_with_margin = fit_to_budget(adrs, max_tokens=max(0, cap - margin))
+    dropped = [item for item in adrs if item not in kept_with_margin]
+    headroom = cap - total
+    if headroom < margin or dropped:
+        names_dropped = ", ".join(f"ADR {item.number:04d}" for item in dropped) or "none"
+        raise AssertionError(
+            f"ADRs use {total} of {cap} tokens (headroom {headroom} < {margin}); "
+            f"fit_to_budget drops: {names_dropped}"
+        )
+    return total, headroom
+
+
+def _parse_adr_cap_comment(constants_source: str) -> tuple[int, int, int]:
+    """Extract (adr_count, total_tokens, margin_tokens) from the constant comment (#5049)."""
+    import re
+
+    match = re.search(
+        r"# The (?P<count>\d+) ADRs in force of this repository hold (?P<tokens>\d+) tokens[^\n]*?"
+        r"(?P<margin>\d+)-token margin.*?\nCONST_ROADMAP_ADR_DIRECTORY",
+        constants_source,
+        re.DOTALL,
+    )
+    if match is None:
+        raise AssertionError(
+            "CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS comment must state '<N> ADRs in force "
+            "... hold <T> tokens ... <M>-token margin'"
+        )
+    return int(match.group("count")), int(match.group("tokens")), int(match.group("margin"))
+
+
+def test_adrs_in_force_keep_headroom_and_matching_constant_comment() -> None:
+    """`CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` keeps >= 1,000 tokens headroom and accurate comment (#5049)."""
+    from devops_cli.config.constants import CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS
+    from tests.support.paths import REPO_ROOT
+
+    in_force = _in_force_repo_adrs()
+    total, headroom = assert_adr_budget_headroom(
+        in_force, cap=CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS
+    )
+    assert headroom >= 1000
+
+    constants_text = (REPO_ROOT / "src" / "devops_cli" / "config" / "constants.py").read_text(
+        encoding="utf-8"
+    )
+    commented_count, commented_tokens, commented_margin = _parse_adr_cap_comment(constants_text)
+    assert (commented_count, commented_tokens, commented_margin) == (len(in_force), total, 1000)
+
+
+def test_adr_budget_headroom_guard_fails_naming_dropped_adr() -> None:
+    """The headroom helper fails and names dropped ADRs when headroom is below 1,000 tokens (#5049)."""
+    options = "\n".join(f"- **Tool {n}**: chosen." for n in range(120))
+    adrs = list(_entries(2, options))
+    total = count_tokens("\n\n".join(item.entry for item in adrs))
+    with pytest.raises(AssertionError, match=r"ADR 000[12]"):
+        assert_adr_budget_headroom(adrs, cap=total + 900, margin=1000)
+
+
+def test_adr_constant_comment_mismatch_fails_guard() -> None:
+    """Stale count/token comments are rejected by `_parse_adr_cap_comment` (#5049)."""
+    with pytest.raises(AssertionError, match="comment must state"):
+        _parse_adr_cap_comment(
+            "# The 17 ADRs hold about 6,000 tokens.\nCONST_ROADMAP_ADR_DIRECTORY"
+        )

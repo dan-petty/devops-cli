@@ -1355,7 +1355,7 @@ def test_a_round_that_the_stop_of_the_service_ends_counts_as_stopped_and_logs_no
 
 # ── A GraphQL budget refusal holds every repository's rounds (#1400) ──────────
 # The Service takes the reader of the time a failed round names. No roadmap job reads a board
-# any more, so no product reader names one (ADR 0016); these cases give the Service the reader
+# any more, so no product reader names one (ADR 0042); these cases give the Service the reader
 # of a GraphQL budget refusal's reset, and test the pause itself.
 
 REPO_A, REPO_B = "example-org/repo1", "example-org/repo2"

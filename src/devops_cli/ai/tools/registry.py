@@ -102,7 +102,7 @@ def _build_persona_tool_map(mcp_module: Any) -> dict[Persona, list[Any]]:
             tf_lint,
             mcp_module.k8s_status,
             mcp_module.k8s_tempo_info,
-            mcp_module.argo_cd_apps_status,
+            mcp_module.argo_cd_applications_get,
             mcp_module.prometheus_query,
             mcp_module.grafana_dashboards_list,
             mcp_module.tf_plan,

@@ -140,7 +140,9 @@ def version_finding(tool: OpenSpecTool, root: Path) -> GateFinding | None:
                 lockfile=CONST_NPM_LOCKFILE, package=CONST_OPENSPEC_NPM_PACKAGE
             ),
         )
-    printed = version_line(tool.run(VERSION_ARGS, root).stdout)
+    version_run = tool.run(VERSION_ARGS, root)
+    # A failing `--version` run can still leave partial or stale text on stdout (#5373).
+    printed = version_line(version_run.stdout) if version_run.returncode == 0 else None
     path = tool.path
     if printed is None:
         return GateFinding(

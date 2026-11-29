@@ -101,6 +101,7 @@ HELM_REPOS_BY_STACK: dict[str, dict[str, str]] = {
         "cloudnative-pg": "https://cloudnative-pg.github.io/charts",
         "jetstack": "https://charts.jetstack.io",
         "seaweedfs-operator": "https://seaweedfs.github.io/seaweedfs-operator",
+        "aquasecurity": "https://aquasecurity.github.io/helm-charts/",
     },
     "llm": {
         "open-webui": "https://open-webui.github.io/helm-charts",
@@ -233,6 +234,13 @@ HELM_RELEASES_BY_STACK: dict[str, list[StackRelease]] = {
             "chart": "traefik/traefik",
             "namespace": "kube-system",
         },
+        # Continuous image vulnerability scanner for running third-party containers (#4998). Its
+        # chart creates a ServiceMonitor, so it follows `prometheus-operator-crds`.
+        {
+            "name": "trivy-operator",
+            "chart": "aquasecurity/trivy-operator",
+            "namespace": "trivy-system",
+        },
     ],
     "llm": [
         {
@@ -326,11 +334,13 @@ PRODUCT_MANIFESTS_BY_STACK: dict[str, list[Path]] = {
         Path("networkpolicy.yaml"),
         Path("networkpolicy-rag-ingest.yaml"),
         Path("networkpolicy-infra.yaml"),
+        Path("networkpolicy-openrouter-reconcile.yaml"),
         Path("serviceaccount.yaml"),
         Path("cronjob.yaml"),
         Path("cronjob-runner.yaml"),
         Path("cronjob-stage.yaml"),
         Path("cronjob-repos-drift.yaml"),
+        Path("cronjob-openrouter-reconcile.yaml"),
         Path("crawl4ai", "deployment.yaml"),
         Path("crawl4ai", "networkpolicy-client.yaml"),
         Path("crawl4ai", "networkpolicy.yaml"),
