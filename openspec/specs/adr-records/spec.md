@@ -53,3 +53,12 @@ The change SHALL record in `docs/adr/` an accepted ADR amending ADR `0013` (`iss
 
 - **WHEN** `tests/invariants/test_adr_records.py`, `tests/invariants/test_adr_superseded_citations.py`, `tests/roadmap/test_roadmap_adr.py`, and `uv run devops docs check` run
 - **THEN** all checks exit 0, `docs/adr/README.md` lists ADR `0042` superseding `0001` and `0016`, both superseded records carry `status: superseded` and `superseded-by: ["0042"]`, and zero active source or test citations reference ADR `0001`, ADR `0002`, or ADR `0016`
+
+### Requirement: Decision-model record consolidates ADR 0019 and ADR 0020
+
+`docs/adr/0044-the-decision-model-holds-rules-and-a-resolver-chain.md` SHALL supersede `0019` and `0020` in MADR 4 form within length and alternatives-budget limits, restating rules 1-7 (`Jev is never the security boundary`, `prior cut in shadow`, `fail back to the current behavior`, hashed logs, `bars are written before the data`) and linking `docs/roadmap/decision-points.md`.
+
+#### Scenario: Consolidated decision-model ADR validates with catalogue and citation checks
+
+- **WHEN** `tests/invariants/test_adr_records.py`, `tests/invariants/test_adr_superseded_citations.py`, `tests/roadmap/test_roadmap_decision_table.py`, `tests/roadmap/test_roadmap_alternatives.py`, and `uv run devops docs check` run
+- **THEN** all exit 0, `docs/roadmap/decision-points.md` holds every registered point with its bar, no `src/devops_cli/roadmap/` module defines a registered-point cut constant, and zero active source, test, or workflow files cite ADR 0019 or ADR 0020

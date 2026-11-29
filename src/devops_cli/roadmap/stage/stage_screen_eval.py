@@ -1,4 +1,4 @@
-"""The score of the verify screen against the reviewer alone, on the golden set (#4282, ADR 0019).
+"""The score of the verify screen against the reviewer alone, on the golden set (#4282, ADR 0044).
 
 Each row is a case of the golden set with the probabilities that Jev gave for the questions of the
 screen, and what a stored run of the reviewer found there. The cascade runs the reviewer only when

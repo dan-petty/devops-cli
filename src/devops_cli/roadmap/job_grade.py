@@ -9,7 +9,7 @@ The ratio `p` is the successes over the attempts that no infrastructure cut ende
 action of a grade is for the workflow. The grade is `100` when every such attempt is a first pass,
 else the floor of `p`, and `too few` under `MIN_ATTEMPTS` attempts. The Wilson 95% interval of `p`
 (statsmodels) gives the grades that the evidence spans. A job grade is not the band of a decision
-point (ADR 0020).
+point (ADR 0044).
 """
 
 from __future__ import annotations

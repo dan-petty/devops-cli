@@ -163,8 +163,8 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0016](0016-labels-hold-the-roadmap-items-fields.md) | Labels hold the roadmap Item's fields, and no roadmap job reads or writes a project board | superseded | 2026-10-28 | superseded by 0042; amends 0001, 0002, 0003 |
 | [0017](0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md) | Each subscribed webhook event runs the update scoped to it, and the poll reconciles | accepted | 2026-10-28 | supersedes 0003; amended by 0021 |
 | [0018](0018-a-sandboxed-read-only-run-tool-for-the-planner.md) | A sandboxed read-only run tool for the planner | accepted | 2026-11-07 |  |
-| [0019](0019-a-decision-step-asks-jev-short-closed-questions-about-evidence-that-tools-extract.md) | A decision step asks Jev short closed questions about evidence that tools extract | accepted | 2026-11-09 | amended by 0020 |
-| [0020](0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md) | A decision point is a unit of a workflow with a resolver chain, and a rule goes before a decision model | accepted | 2026-11-10 | amends 0019; amended by 0023 |
+| [0019](0019-a-decision-step-asks-jev-short-closed-questions-about-evidence-that-tools-extract.md) | A decision step asks Jev short closed questions about evidence that tools extract | superseded | 2026-11-09 | superseded by 0044; amended by 0020 |
+| [0020](0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md) | A decision point is a unit of a workflow with a resolver chain, and a rule goes before a decision model | superseded | 2026-11-10 | superseded by 0044; amends 0019; amended by 0023 |
 | [0021](0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md) | The roadmap Service is a webhook router, cluster pods run the roadmap jobs, and Valkey holds their shared state | accepted | 2026-11-11 | supersedes 0003; amends 0008, 0009, 0017; amended by 0023 |
 | [0022](0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md) | One repository reference names the objects, labels and keys of each repository | accepted | 2026-11-11 | amended by 0023 |
 | [0023](0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) | The project brain is a derived index in two cache tiers, and two scheduled runs keep it | accepted | 2026-11-11 | amends 0020, 0021, 0022; amended by 0025 |
@@ -188,5 +188,6 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0041](0041-opentofu-holds-the-repository-settings.md) | OpenTofu holds the repository settings that the provider can hold | proposed | 2026-11-28 | amends 0026, 0032 |
 | [0042](0042-issues-labels-and-body-records-hold-roadmap-state.md) | Issues, labels, and body records hold roadmap state | accepted | 2026-11-29 | supersedes 0001, 0016 |
 | [0043](0043-required-checks-and-main-ruleset-gate-merges.md) | Required checks and main ruleset gate merges | accepted | 2026-11-29 | supersedes 0004, 0014 |
+| [0044](0044-the-decision-model-holds-rules-and-a-resolver-chain.md) | The decision model holds rules and a resolver chain | accepted | 2026-11-29 | supersedes 0019, 0020 |
 
 <!-- ADR_INDEX_END -->

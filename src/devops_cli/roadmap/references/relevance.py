@@ -1,4 +1,4 @@
-"""The decision point `brain.reference_relevance` (ADR 0020, ADR 0023 section 7, #4672).
+"""The decision point `brain.reference_relevance` (ADR 0044, ADR 0023 section 7, #4672).
 
 The reference step picks its links with the gates and the rank, which is the fallback of the
 point. The point asks the decision model one closed question about each link that the fallback

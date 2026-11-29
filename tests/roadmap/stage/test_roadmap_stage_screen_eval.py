@@ -1,4 +1,4 @@
-"""The score of the verify screen against the reviewer alone (#4282, ADR 0019): the cascade
+"""The score of the verify screen against the reviewer alone (#4282, ADR 0044): the cascade
 counts the serious defects that a cleared case loses, the oracle bounds the saving, and the
 golden set holds a fixed split."""
 

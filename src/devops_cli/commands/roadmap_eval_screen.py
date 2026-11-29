@@ -1,4 +1,4 @@
-"""`devops roadmap eval screen`: the verify screen against the reviewer alone (#4282, ADR 0019).
+"""`devops roadmap eval screen`: the verify screen against the reviewer alone (#4282, ADR 0044).
 
 The command asks Jev the questions of the screen about each case of the golden set, reads what a
 stored run of the reviewer alone (`devops roadmap eval verify`) found in each case, fits the cuts

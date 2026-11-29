@@ -8,7 +8,7 @@ its final labels, and gives for each field:
 - how often Jev and the triage model agree;
 - how often each one equals the final label, and how often only one of them does;
 - how often Jev equals the final label in each band of its probability, which is the data for
-  the cuts of a later step (ADR 0019 rule 4).
+  the cuts of a later step (ADR 0044 rule 4).
 
 For the duplicate it counts the flags of each model against the issues that GitHub shows closed
 as a duplicate. The report makes no model request.

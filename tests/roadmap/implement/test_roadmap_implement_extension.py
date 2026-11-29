@@ -2,7 +2,7 @@
 
 A step that reaches `roadmap.implement.step_token_budget` gets one extension of a fixed share of the
 budget when the last tool calls of the step hold a successful edit and few refused commands. The
-rule is the resolver of the decision point `implement.extension` (ADR 0020). The table of shapes
+rule is the resolver of the decision point `implement.extension` (ADR 0044). The table of shapes
 comes from pilot 3: the counts in the last 20 tool calls before the stops of 14 days of Job logs.
 
 The model is a pydantic-ai `FunctionModel` from `ModelScript`, which reports 50 input tokens for

@@ -829,7 +829,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "CONST_ROADMAP_DECISION_POINT_MAX_SERIES": (
         "kept",
-        "the bound on devops_cli_decision_point_total series: 92 from ADR 0020 section 7 "
+        "the bound on devops_cli_decision_point_total series: 92 from ADR 0044 section 7 "
         "(60 first catalogue, 24 three brain.* points, 8 resolve.question_class) plus 18 for "
         "implement.extension (#4847); protects the metrics store without cutting runs",
     ),

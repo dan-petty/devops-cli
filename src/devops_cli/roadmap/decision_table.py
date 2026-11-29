@@ -1,4 +1,4 @@
-"""The table of the decision points (ADR 0020): the name and the cuts file of each registered point.
+"""The table of the decision points (ADR 0044): the name and the cuts file of each registered point.
 
 The settings check the keys and the modes of `roadmap.decisions` against this table when they load.
 The table imports no point module, so a config that sets the key makes a command import no

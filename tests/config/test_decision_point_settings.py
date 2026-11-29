@@ -1,4 +1,4 @@
-"""The settings of the decision points (ADR 0020): `ai.decision_model` names the decision model, and
+"""The settings of the decision points (ADR 0044): `ai.decision_model` names the decision model, and
 `roadmap.decisions` holds the mode of each registered point."""
 
 from __future__ import annotations

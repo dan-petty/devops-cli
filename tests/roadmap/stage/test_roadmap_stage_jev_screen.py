@@ -1,5 +1,5 @@
 """The verify screen, the decision point `stage.verify_screen` before the model review of a plan
-(#4282, ADR 0019, ADR 0020): the digest that code builds, the band from fitted cuts, the modes of
+(#4282, ADR 0044): the digest that code builds, the band from fitted cuts, the modes of
 the point, its records, and the fail-open rule."""
 
 from __future__ import annotations

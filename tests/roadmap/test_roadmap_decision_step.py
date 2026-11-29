@@ -1,5 +1,5 @@
-"""The shared parts of a decision step (ADR 0019): the bands that fitted cuts give, the request
-that fails open, and the cuts as data."""
+"""The shared parts of a decision step (ADR 0044): the bands that fitted cuts give, the request
+that fails back, and the cuts as data."""
 
 from __future__ import annotations
 
@@ -126,7 +126,7 @@ def test_a_request_that_is_never_answered_ends_in_timeout_error(jev: JevFake) ->
     assert jev.asked == []
 
 
-def test_a_failed_request_raises_so_the_step_can_fail_open(jev: JevFake) -> None:
+def test_a_failed_request_raises_so_the_step_can_fail_back(jev: JevFake) -> None:
     jev.fail(503)
 
     with pytest.raises(ModelHTTPError, match="503"):
