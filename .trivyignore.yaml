@@ -1,4 +1,9 @@
 misconfigurations:
+  - id: KSV-0125
+    paths:
+      - k8s/devops/crawl4ai/deployment.yaml
+    statement: Upstream pinned crawl4ai image bumped by Renovate (#7800)
+    expired_at: 2026-12-02
   - id: DS-0002
     paths:
       - src/devops_cli/roadmap/implement/harbor/Dockerfile
