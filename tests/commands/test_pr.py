@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ItemField
 from tests.support.copilot_review_payloads import (
     CHANGES_RECOMMENDED,
@@ -1166,3 +1167,33 @@ def test_the_monitor_holds_the_pull_request_to_its_review_gate(
     monitored.api.route("GET", _REVIEWS, github_json(reviews))
     exit_code, output = _monitor(cli, "--timeout", "120", *flags)
     assert (exit_code, says in output) == (code, True), output
+
+
+def test_monitor_failed_check_hint_names_devops_gh(
+    cli: Callable[..., Any], monitored: _GitHub
+) -> None:
+    """`devops pr monitor` prints `MESSAGES.pr.failed_check_log_hint` naming `devops gh`."""
+    _failing(monitored)
+    exit_code, output = _monitor(cli, "--timeout", "120")
+    hint = MESSAGES.pr.failed_check_log_hint.format(run_id="<run_id>")
+    assert exit_code == 1, output
+    assert "Inspect failed job logs via: devops gh run view --log-failed <run_id>" in output
+    assert "Inspect failed job logs via: gh run view" not in output
+    assert hint in output
+
+
+def test_check_readiness_failed_check_hint_names_devops_gh(
+    cli: Callable[..., Any], github: _GitHub
+) -> None:
+    """`devops pr check-readiness` prints `MESSAGES.pr.failed_check_log_hint` naming `devops gh`."""
+    _failing(github)
+    result = cli("pr", "check-readiness", "335", "--repo", _REPO)
+    hint = MESSAGES.pr.failed_check_log_hint.format(run_id="<run_id>")
+    output = " ".join(result.output.split())
+    assert result.exit_code == 1, result.output
+    assert "devops gh run view --log-failed" in output
+    assert hint in output
+    assert not any(
+        line.strip().startswith("Inspect failed job logs via: gh run view")
+        for line in result.output.splitlines()
+    )
