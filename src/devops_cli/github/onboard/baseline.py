@@ -28,7 +28,7 @@ from devops_cli.config.constants import CONST_MAX_ERROR_DETAIL_LENGTH
 from devops_cli.config.yaml_errors import load_yaml, parse_config_yaml
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import DevOpsCLIError
-from devops_cli.github.onboard.model import DOC_COPIER, PersonStep
+from devops_cli.github.onboard.model import DOC_COPIER, AnswerEntry, PersonStep
 from devops_cli.lang import ERRORS
 from devops_cli.security.sanitizer import mask_secrets
 
@@ -41,6 +41,7 @@ RELEASE_PLEASE_CONFIG: Final[str] = "release-please-config.json"
 SETTINGS_FILE: Final[str] = "github/repository.yaml"
 LABELS_FILE: Final[str] = ".github/labels.yml"
 _SCOPE_PREFIX: Final[str] = "scope/"
+_TEMPLATE_SCOPES: Final[frozenset[str]] = frozenset({"ci", "deps", "docs"})
 _SCHEMA_PATH: Final[str] = "templates/github-repository.schema.json"
 _COPIER: Final[str] = "copier"
 # One install that the Copier documents name; it brings the GPL3 filters with the program.
@@ -165,8 +166,23 @@ def _derive_release_type(config_text: str) -> str | None:
     return None
 
 
+def labels_from_yaml(labels_text: str | None) -> tuple[str, ...]:
+    """Label names parsed from `.github/labels.yml`, or an empty tuple if absent or non-list."""
+    if labels_text is None:
+        return ()
+    try:
+        raw = yaml.safe_load(labels_text)
+    except yaml.YAMLError:
+        return ()
+    if not isinstance(raw, list):
+        return ()
+    return tuple(
+        str(entry["name"]) for entry in raw if isinstance(entry, dict) and entry.get("name")
+    )
+
+
 def derive_answers(config_text: str | None, labels: Iterable[str]) -> dict[str, Any]:
-    """Derive Copier answers from `release-please-config.json` and `scope/*` labels (#7406)."""
+    """Derive Copier answers from `release-please-config.json` and `scope/*` labels (#7406, #7309)."""
     derived: dict[str, Any] = {}
     if config_text is not None:
         release_type = _derive_release_type(config_text)
@@ -174,9 +190,11 @@ def derive_answers(config_text: str | None, labels: Iterable[str]) -> dict[str, 
             derived["release_type"] = release_type
     scopes = sorted(
         {
-            name.removeprefix(_SCOPE_PREFIX).strip()
+            scope
             for name in labels
-            if name.startswith(_SCOPE_PREFIX) and name.removeprefix(_SCOPE_PREFIX).strip()
+            if name.startswith(_SCOPE_PREFIX)
+            and (scope := name.removeprefix(_SCOPE_PREFIX).strip())
+            and scope not in _TEMPLATE_SCOPES
         }
     )
     if scopes:
@@ -211,6 +229,42 @@ def render_answers(
     if release_flow and release_type:
         given["release_type"] = release_type
     return given
+
+
+def answer_sources(
+    answers: dict[str, Any] | None,
+    options: OnboardOptions,
+    *,
+    plan_limited: bool,
+    derived: Mapping[str, Any] | None = None,
+) -> tuple[AnswerEntry, ...]:
+    """Pair each rendered Copier answer with its source (`option`, `repository`, or `default`)."""
+    rendered = render_answers(answers, options, plan_limited=plan_limited, derived=derived)
+    if answers is not None:
+        return tuple(
+            AnswerEntry(key, _data_value(value), "repository")
+            for key, value in sorted(rendered.items())
+        )
+    derived_map = derived or {}
+    sources: dict[str, str] = {
+        "scopes": "option"
+        if options.scopes
+        else ("repository" if "scopes" in derived_map else "default"),
+        "release_flow": (
+            "option"
+            if options.release_flow is not None and not (plan_limited and options.release_flow)
+            else "default"
+        ),
+        "release_type": (
+            "option"
+            if options.release_type
+            else ("repository" if derived_map.get("release_type") else "default")
+        ),
+    }
+    return tuple(
+        AnswerEntry(key, _data_value(value), sources.get(key, "default"))
+        for key, value in sorted(rendered.items())
+    )
 
 
 def _data_value(value: Any) -> str:
@@ -332,8 +386,10 @@ __all__ = [
     "AnswerFlagError",
     "Baseline",
     "BaselineUnreadableError",
+    "answer_sources",
     "check_answer_flags",
     "derive_answers",
+    "labels_from_yaml",
     "read_answers",
     "read_repository_settings",
     "render_answers",
