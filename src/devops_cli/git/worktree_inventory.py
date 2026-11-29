@@ -42,7 +42,7 @@ from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.lang import MESSAGES
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
 CONST_REFS_HEADS_PREFIX: Final[str] = "refs/heads/"
 
@@ -240,22 +240,17 @@ def count_dirty_paths(worktree_dir: Path) -> int | None:
     return count
 
 
-def count_ignored_data_files(worktree_dir: Path) -> int | None:
-    """Count the ignored data files of a worktree: the files that `.gitignore` hides and that no
+_IGNORED_FILES_SHOWN: Final[int] = 3
+
+
+def ignored_data_files(worktree_dir: Path) -> tuple[str, ...] | None:
+    """List the ignored data files of a worktree: the files that `.gitignore` hides and that no
     regenerable path of `CONST_WORKTREE_REGENERABLE_PATHSPECS` holds.
 
-    `git status` shows no ignored file, so `count_dirty_paths` counts a worktree that holds only
-    ignored data as clean, and `git worktree remove` deletes that data (#4092). A regenerable path,
-    such as `.venv` or `__pycache__`, is a cache that a command makes again, so it is no data
-    (#6435). `git ls-files --others --ignored --exclude-standard` applies the ignore rules of the
-    worktree and lists each file inside an ignored directory, so it tells `.data/cache` from
-    `.data/agent`; it lists no empty directory. A directory that is gone holds no file, so it
-    counts 0. None means that `git ls-files` failed, so the count is unknown. A warning also
-    makes the count unknown: when git cannot open a directory, it warns, leaves out the files of
-    that directory and still exits 0.
+    None means that `git ls-files` failed or warned, so the file list is unknown.
     """
     if not worktree_dir.is_dir():
-        return 0
+        return ()
     proc = run_subprocess(
         [
             "git",
@@ -281,7 +276,20 @@ def count_ignored_data_files(worktree_dir: Path) -> int | None:
         if isinstance(proc.stdout, bytes)
         else proc.stdout
     )
-    return sum(1 for name in raw.split("\0") if name)
+    return tuple(sorted(name for name in raw.split("\0") if name))
+
+
+def count_ignored_data_files(worktree_dir: Path) -> int | None:
+    """Count the ignored data files of a worktree: the files that `.gitignore` hides and that no
+    regenerable path of `CONST_WORKTREE_REGENERABLE_PATHSPECS` holds (#4092, #6435)."""
+    files = ignored_data_files(worktree_dir)
+    return None if files is None else len(files)
+
+
+def _format_ignored_files(files: Sequence[str]) -> str:
+    shown = ", ".join(files[:_IGNORED_FILES_SHOWN])
+    extra = len(files) - _IGNORED_FILES_SHOWN
+    return f"{shown}, ... (+{extra} more)" if extra > 0 else shown
 
 
 def scope_refusal(entry: WorktreeEntry, *, managed_root: Path) -> str | None:
@@ -291,18 +299,22 @@ def scope_refusal(entry: WorktreeEntry, *, managed_root: Path) -> str | None:
     drift (#6435). The folder comes first: a worktree outside `managed_root` belongs to another
     tool or agent, also when its directory looks missing, because another container or tool can
     still use that directory. Then the data: a worktree that holds an ignored data file
-    (`count_ignored_data_files`) stays, and so does one whose count is unknown. `managed_root` is
-    the resolved managed folder. The rule needs no GitHub read.
+    (`ignored_data_files`) stays and names its offending file(s), and so does one whose list is
+    unknown. `managed_root` is the resolved managed folder. The rule needs no GitHub read.
     """
     messages = MESSAGES.repos
     directory = Path(entry.path)
     if not directory.resolve().is_relative_to(managed_root):
         return messages.worktrees_kept_outside.format(folder=managed_root)
-    count = count_ignored_data_files(directory)
-    if count is None:
+    files = ignored_data_files(directory)
+    if files is None:
         return messages.worktrees_kept_data_unknown
-    if count:
-        return messages.worktrees_kept_data.format(count=count, plural="s" if count != 1 else "")
+    if files:
+        return messages.worktrees_kept_data.format(
+            count=len(files),
+            plural="s" if len(files) != 1 else "",
+            files=_format_ignored_files(files),
+        )
     return None
 
 

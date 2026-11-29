@@ -664,7 +664,7 @@ class RepoMessages:
         "Took over the staged branch {branch} in worktree {path}. Commits by the App: {commits}."
     )
     worktrees_kept_outside: str = "outside the managed folder {folder}"
-    worktrees_kept_data: str = "holds {count} ignored data file{plural}"
+    worktrees_kept_data: str = "holds {count} ignored data file{plural}: {files}"
     worktrees_kept_data_unknown: str = "ignored data files are unknown (git ls-files failed)"
     worktrees_add_kept_line: str = "kept {path}: {reason}"
     worktrees_add_not_reclaimed: str = "Merged worktrees were not reclaimed: {reason}"
