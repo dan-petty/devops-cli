@@ -839,3 +839,69 @@ def test_a_plan_records_its_head_branch_when_the_branch_names_the_item(
     assert [write.key for write in store.job_writes()[writes:]] == (
         ["stage.pr", "stage.branch"] if recorded else ["stage.pr"]
     )
+
+
+def test_refused_reviewer_request_does_not_stop_labels_and_marks(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake
+) -> None:
+    """When GitHub refuses `requested_reviewers`, labels and PR marks still write (#7209)."""
+    from devops_cli.roadmap.steps.open import OpenRequest, OpenStatus, open_or_update
+
+    number = store.seed_issue(
+        title="plan item", body="plan body", fields={ItemField.PRIORITY: "P1-High"}
+    )
+    pr_num = store.seed_pull("placeholder", head_ref="unrelated-branch")
+    branch = f"fix/{number}-close-review-points"
+    github_api.route(
+        "POST",
+        f"/repos/{REPO}/pulls",
+        github_json(
+            {
+                "number": pr_num,
+                "html_url": f"https://github.com/{REPO}/pull/{pr_num}",
+                "user": {"login": "bot"},
+                "requested_reviewers": [],
+            },
+            status=201,
+        ),
+    )
+    github_api.route(
+        "POST",
+        f"/repos/{REPO}/pulls/{pr_num}/requested_reviewers",
+        github_json({"message": "Reviews may only be requested from collaborators."}, status=422),
+    )
+
+    result = open_or_update(
+        OpenRequest(
+            repo=REPO,
+            head=branch,
+            base=BASE,
+            title="fix(roadmap): close review points",
+            body=_plan_body(number),
+            item=number,
+            kind="plan",
+            store=store,
+            lookup_existing=False,
+            reviewers=("dan-petty",),
+        )
+    )
+
+    item = store.item(number)
+    assert item is not None
+    write_keys = [write.key for write in store.job_writes()]
+    label_writes = {
+        (write.operation, write.value)
+        for write in store.job_writes()
+        if write.operation == "label_issue"
+    }
+    assert (
+        result.status,
+        item.job_record.get(StageRecordKey.PR),
+        label_writes,
+        "stage.pr" in write_keys,
+    ) == (
+        OpenStatus.CREATED,
+        str(pr_num),
+        {("label_issue", "type/bug"), ("label_issue", "scope/roadmap")},
+        True,
+    )

@@ -87,9 +87,10 @@ jobs:
         run: |
           number=$(jq -r '.number // empty' <<< "$RELEASE_PR")
           if [ -n "$number" ]; then
-            author=$(jq -r '.user.login // empty' <<< "$RELEASE_PR")
+            pr_json=$(gh api "repos/$REPOSITORY/pulls/$number")
+            author=$(jq -r '.user.login // empty' <<< "$pr_json")
             has_reviewer=$(jq -r --arg r "$REVIEWER" \
-              '[.requested_reviewers[]?.login] | index($r) != null' <<< "$RELEASE_PR")
+              '[.requested_reviewers[]?.login] | index($r) != null' <<< "$pr_json")
             if [ "$author" != "$REVIEWER" ] && [ "$has_reviewer" != "true" ]; then
               gh api "repos/$REPOSITORY/pulls/$number/requested_reviewers" \
                 -X POST -f "reviewers[]=$REVIEWER"

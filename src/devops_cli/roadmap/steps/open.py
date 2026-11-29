@@ -434,7 +434,10 @@ def _handle_new_pull(
         request.reviewers, author=created.author, existing=created.requested_reviewers
     )
     if reviewers:
-        client.request_pull_reviewers(request.repo, created.number, reviewers)
+        try:
+            client.request_pull_reviewers(request.repo, created.number, reviewers)
+        except (GitHubOperationError, GitHubUnauthenticatedError) as exc:
+            logger.warning("Could not request reviewers for PR #%s: %s", created.number, exc)
 
     if request.store and desired_labels:
         try:
