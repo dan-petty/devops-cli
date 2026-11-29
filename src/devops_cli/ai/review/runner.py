@@ -970,14 +970,18 @@ def _prepare_pr_content(
     gh = get_github_session().client
     pull = gh.get_pull(repo, number)
     base_repo = pull.base.repository or repo
-    compared = gh.get_compare_files(base_repo, pull.base.ref, pull.head.sha)
+    compared, from_merged = gh.get_pull_comparison(repo, number, pull)
     if compared.truncated:
         limit_err = MESSAGES.review.pr_compare_at_file_limit.format(
             number=number, limit=CONST_GITHUB_COMPARE_FILES_LIMIT
         )
         print_error(limit_err, prefix=False)
         raise typer.Exit(1)
-    diff = gh.get_compare_diff(base_repo, compared.merge_base, pull.head.sha)
+    diff = (
+        gh.get_pr_diff(repo, number)
+        if from_merged
+        else gh.get_compare_diff(base_repo, compared.merge_base, pull.head.sha)
+    )
     title = f"PR #{number}: {pull.title}"
     head_dir: Path | None = kwargs.get("head_dir")
     base_revision: BaseRevision | None = None
