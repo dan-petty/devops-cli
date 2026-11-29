@@ -1,4 +1,4 @@
-"""Bootstrap Mattermost teams, channels, webhooks, and slash commands in Kubernetes."""
+"""Bootstrap Mattermost teams, channels, and incoming webhooks in Kubernetes."""
 
 from __future__ import annotations
 
@@ -292,51 +292,9 @@ def _ensure_webhooks(
     return alerts_token, deploys_token
 
 
-def _ensure_slash_command(
-    pod_name: str,
-    effective_context: str | None,
-    team: str,
-    creator_id: str,
-) -> str | None:
-    _, cmds_out = _exec_mmctl(pod_name, effective_context, ["command", "list", team, "--json"])
-    commands = _extract_json_payload(cmds_out) or []
-    if isinstance(commands, list):
-        for cmd in commands:
-            if isinstance(cmd, dict) and cmd.get("trigger") == "roadmap":
-                return cmd.get("token")
-
-    print_info("Creating slash command '/roadmap'...")
-    _, cmd_res = _exec_mmctl(
-        pod_name,
-        effective_context,
-        [
-            "command",
-            "create",
-            team,
-            "--title",
-            "Roadmap Service",
-            "--description",
-            "Roadmap status inspection",
-            "--trigger-word",
-            "roadmap",
-            "--url",
-            "http://roadmap-service.devops.svc.cluster.local:8000/webhooks/mattermost",
-            "--creator",
-            creator_id,
-            "--post",
-            "--json",
-        ],
-    )
-    cmd_data = _extract_json_payload(cmd_res)
-    return (
-        str(cmd_data.get("token")) if isinstance(cmd_data, dict) and cmd_data.get("token") else None
-    )
-
-
 def _save_tokens_to_keyring(
     alerts_token: str | None,
     deploys_token: str | None,
-    command_token: str | None,
 ) -> None:
     from devops_cli.config.os_keyring import store_keyring_secret
     from devops_cli.config.settings import _KEYRING_KEYS
@@ -347,9 +305,6 @@ def _save_tokens_to_keyring(
     if deploys_token:
         store_keyring_secret(_KEYRING_KEYS["mattermost.deploys_hook"], deploys_token)
         print_success("Saved 'mattermost.deploys_hook' to OS keyring.")
-    if command_token:
-        store_keyring_secret(_KEYRING_KEYS["mattermost.command_token"], command_token)
-        print_success("Saved 'mattermost.command_token' to OS keyring.")
 
 
 def _push_cluster_secrets(effective_context: str | None, k8s_dir: Path | None) -> None:
@@ -360,7 +315,6 @@ def _push_cluster_secrets(effective_context: str | None, k8s_dir: Path | None) -
         only=[
             "monitoring/alertmanager-mattermost",
             "argocd/argocd-notifications-secret",
-            "devops/devops-cli",
         ],
         context=effective_context,
         k8s_dir=k8s_dir,
@@ -404,7 +358,7 @@ def bootstrap_mattermost(
     ] = False,
     k8s_dir: Annotated[Path | None, typer.Option("--k8s-dir", help=HELP.k8s.k8s_dir)] = None,
 ) -> None:
-    """Bootstrap Mattermost teams, channels, webhooks, and slash commands in Kubernetes."""
+    """Bootstrap Mattermost teams, channels, and incoming webhooks in Kubernetes."""
     if team is None:
         from devops_cli.config.settings import load_settings
 
@@ -448,16 +402,11 @@ def bootstrap_mattermost(
         pod_name, effective_context, team, creator_id, alerts_id, deploys_id
     )
 
-    # 5. Ensure slash command /roadmap exists
-    command_token = _ensure_slash_command(pod_name, effective_context, team, creator_id)
+    # 5. Store tokens in OS keyring
+    _save_tokens_to_keyring(alerts_token, deploys_token)
 
-    # 6. Store tokens in OS keyring
-    _save_tokens_to_keyring(alerts_token, deploys_token, command_token)
-
-    # 7. Push cluster secrets if enabled
+    # 6. Push cluster secrets if enabled
     if push_secrets:
         _push_cluster_secrets(effective_context, k8s_dir)
 
-    print_success(
-        "Mattermost bootstrap complete: team, channels, webhooks, and slash commands configured."
-    )
+    print_success("Mattermost bootstrap complete: team, channels, and webhooks configured.")

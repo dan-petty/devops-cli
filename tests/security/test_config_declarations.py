@@ -357,7 +357,6 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_SERVICE_GITHUB_REQUESTS_PER_HOUR",  # #2755
         "DEVOPS_CLI_MATTERMOST_ALERTS_HOOK",  # #1392
         "DEVOPS_CLI_MATTERMOST_DEPLOYS_HOOK",  # #1393
-        "DEVOPS_CLI_MATTERMOST_COMMAND_TOKEN",  # #1395
         "DEVOPS_CLI_MCP_TOKEN",  # #3219
         "DEVOPS_CLI_MCP_STAGE_TOKEN",  # #3221
         "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN",  # #3221
@@ -430,7 +429,6 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "qdrant.read_only_api_key": "qdrant_read_only_api_key",  # #3823
     "mattermost.alerts_hook": "mattermost_alerts_hook",  # #1392
     "mattermost.deploys_hook": "mattermost_deploys_hook",  # #1393
-    "mattermost.command_token": "mattermost_command_token",  # #1395
     "mcp.token": "mcp_token",  # #3219
     "mcp.stage_token": "mcp_stage_token",  # #3221
     "mcp.implement_token": "mcp_implement_token",  # #3221

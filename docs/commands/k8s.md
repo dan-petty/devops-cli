@@ -182,7 +182,7 @@ devops k8s bootstrap-openwebui [OPTIONS]
 
 ## `devops k8s bootstrap-mattermost`
 
-**Bootstrap Mattermost teams, channels, webhooks, and slash commands in Kubernetes.**
+**Bootstrap Mattermost teams, channels, and incoming webhooks in Kubernetes.**
 
 ```bash
 devops k8s bootstrap-mattermost [OPTIONS]

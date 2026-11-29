@@ -2865,13 +2865,6 @@ class ServeMessages:
         "A round is still in flight after the drain, so the Service does not give back the Lease "
         "{lease}: it ends {seconds} s after its last renewal."
     )
-    # Ephemeral chat replies for Mattermost /roadmap slash command (#1395). Each string is one line.
-    chat_roadmap_status_round: str = "{repo} [{lane}]: {state}, {pending} pending triggers, last round: {start} to {end} UTC ({result})"
-    chat_roadmap_status_no_round: str = (
-        "{repo} [{lane}]: {state}, {pending} pending triggers, no round yet"
-    )
-    chat_roadmap_unknown_repo: str = "Unknown repository {repo}. Known repositories: {repos}."
-    chat_roadmap_usage: str = "Usage: /roadmap [status [<repo>]]"
 
 
 @dataclass(frozen=True)
