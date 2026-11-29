@@ -50,6 +50,7 @@ import weakref
 from collections.abc import Awaitable, Callable, Mapping
 from concurrent.futures import CancelledError
 from contextlib import ExitStack
+from contextvars import ContextVar
 from functools import partial
 from typing import Any, Final
 from urllib.parse import quote
@@ -315,6 +316,11 @@ def lost_connection_wait(
     return wait
 
 
+_OVERRIDE_BEARER_TOKEN: ContextVar[str | None] = ContextVar(
+    "github_request_bearer_token", default=None
+)
+
+
 class SessionGitHubAPI(GitHubAPI):
     """gidgethub's httpx2 adapter, paced, charged and retried on its identity's ledger, and sent
     with the identity's token."""
@@ -352,8 +358,13 @@ class SessionGitHubAPI(GitHubAPI):
             )
             status: int | None = None
             try:
-                token = await anyio.to_thread.run_sync(self._identity.token, abandon_on_cancel=True)
-                sent = {**headers, "authorization": f"token {token}"}
+                override = _OVERRIDE_BEARER_TOKEN.get()
+                if override is not None:
+                    sent = {**headers, "authorization": f"Bearer {override}"}
+                else:
+                    lookup = self._identity.token
+                    token = await anyio.to_thread.run_sync(lookup, abandon_on_cancel=True)
+                    sent = {**headers, "authorization": f"token {token}"}
                 answer = await super()._request(method, url, sent, body)
                 status = answer[0]
             except _LOST_CONNECTION as error:
@@ -430,9 +441,17 @@ class SessionGitHubAPI(GitHubAPI):
         await self.sleep(wait)
         return True
 
-    async def send(self, method: str, path: str, *, accept: str | None, body: Any) -> Any:
+    async def send(
+        self,
+        method: str,
+        path: str,
+        *,
+        accept: str | None,
+        body: Any,
+        token: str | None = None,
+    ) -> Any:
         """One REST request's decoded answer: JSON as Python values, any other body as text."""
-        answer, _ = await self._exchange(method, path, path, accept=accept, body=body)
+        answer, _ = await self._exchange(method, path, path, accept=accept, body=body, token=token)
         return answer
 
     async def page(
@@ -463,10 +482,12 @@ class SessionGitHubAPI(GitHubAPI):
         accept: str | None = None,
         body: Any = None,
         page: int | None = None,
+        token: str | None = None,
     ) -> tuple[Any, str | None]:
         """One request to `url`, on behalf of `path` (and its `page`): the decoded answer and the
         `rel="next"` link GitHub sent with it, or the error the classifier names. A GET's answer
         is a copy of the one stored for its next conditional request."""
+        token_reset = _OVERRIDE_BEARER_TOKEN.set(token) if token is not None else None
         try:
             answer, more, _ = await self._make_request(
                 method,
@@ -485,6 +506,9 @@ class SessionGitHubAPI(GitHubAPI):
             raise
         except (HTTPException, *_UNREAD) as error:
             raise classify_http_error(error, method=method, path=path, page=page) from error
+        finally:
+            if token_reset is not None:
+                _OVERRIDE_BEARER_TOKEN.reset(token_reset)
         return (copy.deepcopy(answer) if method == "GET" else answer), more
 
     def _forget_last_page(self, url: str) -> None:
@@ -529,13 +553,23 @@ class RestTransport:
             self._api = SessionGitHubAPI(client, identity)
             self._close = weakref.finalize(self, resources.pop_all().close)
 
-    def send(self, method: str, path: str, *, accept: str | None = None, body: Any = None) -> Any:
+    def send(
+        self,
+        method: str,
+        path: str,
+        *,
+        accept: str | None = None,
+        body: Any = None,
+        token: str | None = None,
+    ) -> Any:
         """Send one request on the portal's loop and wait for its decoded answer.
 
         A request the transport's close stopped raises `GitHubUnreadError`.
         """
         return self._call(
-            method, path, partial(self._api.send, method, path, accept=accept, body=body)
+            method,
+            path,
+            partial(self._api.send, method, path, accept=accept, body=body, token=token),
         )
 
     def page(

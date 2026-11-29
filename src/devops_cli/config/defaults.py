@@ -1001,6 +1001,10 @@ DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES: int = 13
 # How often the rows `github_status` and `cloudflare_status` read their public status page
 # (#4052). They send no GitHub request, so the setting of the metrics row does not slow them.
 DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES: int = 13
+# How often the status-lane row `redeliver` asks GitHub to resend failed App deliveries (#4560).
+DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES: int = 7
+# Maximum age in days that GitHub keeps App hook deliveries eligible for redelivery (#4560).
+DEFAULT_SERVICE_HOOK_DELIVERY_MAX_AGE_DAYS: int = 3
 # The fewest minutes of hook deliveries that a read of the metrics row counts in the gauge of
 # failed deliveries (#5017). A read counts from its last good read when that is earlier, because
 # the time between two reads is the interval of the row and the wait for the next trigger (#6012).

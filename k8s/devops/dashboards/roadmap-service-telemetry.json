@@ -1202,12 +1202,59 @@
       ]
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Count of unresolved failed GitHub App webhook delivery identities in redeliver.json with no later 2xx attempt.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "drawStyle": "line"
+          },
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 65
+      },
+      "id": 901,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "title": "Webhooks: unresolved failed App deliveries",
+      "type": "timeseries",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(last_over_time(devops_cli_service_webhook_unresolved_deliveries{job=~\"$job\"}[5m]))",
+          "legendFormat": "unresolved",
+          "refId": "A"
+        }
+      ]
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 65
+        "y": 73
       },
       "id": 49,
       "title": "Alternatives Check",
@@ -1233,7 +1280,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 66
+        "y": 74
       },
       "id": 50,
       "options": {
@@ -1281,7 +1328,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 66
+        "y": 74
       },
       "id": 51,
       "options": {
@@ -1329,7 +1376,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 66
+        "y": 74
       },
       "id": 52,
       "options": {
@@ -1377,7 +1424,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 66
+        "y": 74
       },
       "id": 62,
       "options": {
@@ -1411,7 +1458,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 74
+        "y": 82
       },
       "id": 55,
       "title": "Roadmap Job Success",
@@ -1451,7 +1498,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 75
+        "y": 83
       },
       "id": 56,
       "options": {
@@ -1527,7 +1574,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 75
+        "y": 83
       },
       "id": 57,
       "options": {
@@ -1593,7 +1640,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 75
+        "y": 83
       },
       "id": 58,
       "options": {
@@ -1665,7 +1712,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 83
+        "y": 91
       },
       "id": 59,
       "interval": "1d",
@@ -1714,7 +1761,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 91
+        "y": 99
       },
       "id": 73,
       "options": {
@@ -1761,7 +1808,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 91
+        "y": 99
       },
       "id": 74,
       "options": {
@@ -1808,7 +1855,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 91
+        "y": 99
       },
       "id": 75,
       "options": {
@@ -1855,7 +1902,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 99
+        "y": 107
       },
       "id": 76,
       "options": {
@@ -1918,7 +1965,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 99
+        "y": 107
       },
       "id": 77,
       "options": {
@@ -1961,7 +2008,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 99
+        "y": 107
       },
       "id": 78,
       "options": {
@@ -2009,7 +2056,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 107
+        "y": 115
       },
       "id": 79,
       "options": {
@@ -2057,7 +2104,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 107
+        "y": 115
       },
       "id": 80,
       "options": {

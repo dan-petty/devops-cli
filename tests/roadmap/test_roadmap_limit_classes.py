@@ -1015,6 +1015,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "7-day rolling window for finding issue soft-cap checks (#5153)",
     ),
+    "DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES": (
+        "other",
+        "7-minute prime cadence for status-lane redeliver row (#4560)",
+    ),
 }
 
 

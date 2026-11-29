@@ -61,6 +61,7 @@ STATUS_ROW_NAMES = (
     "stage",
     "open",
     "release_comments",
+    "redeliver",
     "github_status",
     "cloudflare_status",
 )
@@ -119,6 +120,18 @@ def test_row_names_of_the_status_reads_need_no_clone_and_use_the_status_page_int
     )
 
 
+def test_redeliver_row_needs_no_clone_is_first_run_due_and_runs_every_seven_minutes() -> None:
+    """The redeliver row needs no clone, runs on first start, and repeats every 7 minutes (#4560)."""
+    from devops_cli.config.defaults import DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES
+
+    row = _row("redeliver")
+    assert (row.needs_clone, row.first_run_due, row.interval) == (
+        False,
+        True,
+        timedelta(minutes=DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES),
+    )
+
+
 def test_source_failed_github_status_read_counts_an_error_for_its_row_only(
     seeded_store: InMemoryRoadmapStore, tmp_path: Path, web: WebFake
 ) -> None:
@@ -154,6 +167,7 @@ def test_source_failed_github_status_read_counts_an_error_for_its_row_only(
             "stage": (1, 0),
             "open": (1, 0),
             "release_comments": (1, 0),
+            "redeliver": (1, 0),
             "github_status": (0, 1),
             "cloudflare_status": (1, 0),
         },
