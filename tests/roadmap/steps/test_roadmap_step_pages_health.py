@@ -466,3 +466,237 @@ def test_missing_lychee_raises_dependency_error_naming_lychee(
         pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
 
     assert "lychee" in str(raised.value).lower()
+
+
+def test_dry_run_off_and_edge_payloads_produce_expected_results(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """Verify dry-run mode=off, malformed workflow/lychee payloads, and Last-Modified fallback (#5154)."""
+    assert pages_health_module is not None
+
+    off_dry = pages_health_module.dry_run_pages_health(REPO, mode="off")
+    assert off_dry.dry_run is True
+    assert "mode=off" in off_dry.result_line
+
+    # Route non-array/empty workflows, invalid YAML, non-YAML file, and Last-Modified fallback
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages",
+        github_json({"status": "built", "html_url": SITE_URL, "build_type": "workflow"}),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/contents/.github/workflows",
+        github_json(
+            [
+                {"name": "README.md", "path": ".github/workflows/README.md", "type": "file"},
+                {"name": "subdir", "path": ".github/workflows/subdir", "type": "dir"},
+                {"name": "broken.yml", "path": ".github/workflows/broken.yml", "type": "file"},
+                {"name": "pages.yml", "path": ".github/workflows/pages.yml", "type": "file"},
+            ]
+        ),
+    )
+    broken_b64 = base64.b64encode(b"::: [invalid yaml").decode("ascii")
+    pages_b64 = base64.b64encode(
+        b"jobs:\n  deploy:\n    steps:\n      - uses: actions/deploy-pages@v4\n"
+    ).decode("ascii")
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/contents/.github/workflows/broken.yml",
+        github_json({"encoding": "base64", "content": broken_b64}),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/contents/.github/workflows/pages.yml",
+        github_json({"encoding": "base64", "content": pages_b64}),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/actions/workflows/pages.yml/runs?per_page=1",
+        github_json({"message": "Not Found"}, status=404),
+    )
+    last_mod_str = "Sun, 29 Nov 2026 11:30:00 GMT"
+    github_api.route(
+        "GET",
+        SITE_URL,
+        httpx2.Response(
+            200,
+            headers={"Last-Modified": last_mod_str},
+            text="<html><head></head><body><a href='docs/page.html'>Page</a></body></html>",
+        ),
+    )
+    github_api.route("GET", f"{SITE_URL}sitemap.xml", httpx2.Response(404, text=""))
+    _allow_lychee(
+        process_fake,
+        fail_map={
+            SITE_URL: [
+                {"url": f"{SITE_URL}docs/page.html", "status": {"code": 500}},
+                {"url": "https://other.example.com/404", "status": {"code": 404}},
+                "not-a-dict",
+            ]
+        },
+    )
+
+    result = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+    assert result.groups == ()
+
+
+def test_legacy_build_passing_and_http_error_return_no_groups(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """Verify passing legacy build and HTTP 502 homepage yield no false findings (#5154)."""
+    assert pages_health_module is not None
+
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages",
+        github_json({"status": "built", "html_url": SITE_URL, "build_type": "legacy"}),
+    )
+    _route_workflows(github_api, {})
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages/builds",
+        github_json([{"status": "built", "conclusion": "success"}]),
+    )
+    github_api.route(
+        "GET",
+        SITE_URL,
+        httpx2.Response(502, text="Bad Gateway"),
+    )
+    github_api.route("GET", f"{SITE_URL}sitemap.xml", httpx2.Response(404, text=""))
+    _allow_lychee(process_fake, fail_map=None)
+
+    res_502 = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+    assert res_502.groups == ()
+
+
+def test_direct_commit_lookup_flags_stale_deploy(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """Verify direct `/commits/{sha}` lookup flags a stale live build (>24h old) (#5154)."""
+    assert pages_health_module is not None
+
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages",
+        github_json({"status": "built", "html_url": SITE_URL, "build_type": "workflow"}),
+    )
+    _route_workflows(
+        github_api,
+        {
+            "pages.yml": (
+                "on:\n  push:\n    paths:\n      - 'docs/**'\n"
+                "jobs:\n  deploy:\n    steps:\n      - uses: actions/deploy-pages@v4\n"
+            )
+        },
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/actions/workflows/pages.yml/runs?per_page=1",
+        github_json({"workflow_runs": []}),
+    )
+    old_iso = (NOW - timedelta(hours=36)).isoformat()
+    recent_iso = (NOW - timedelta(hours=1)).isoformat()
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits?path=docs&per_page=5",
+        github_json([{"sha": "new1111", "commit": {"committer": {"date": recent_iso}}}]),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits/old2222",
+        github_json({"sha": "old2222", "commit": {"author": {"date": old_iso}}}),
+    )
+    _route_clean_site(github_api, live_commit="old2222")
+    _allow_lychee(process_fake, fail_map=None)
+
+    res_stale = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+    assert [g.rule for g in res_stale.groups[0].findings] == ["stale-pages-deploy"]
+
+
+def test_legacy_failure_bad_lychee_stdout_and_transport_errors(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """Verify legacy Pages build failure, Z-suffix timestamps, and bad lychee/network payloads (#5154)."""
+    assert pages_health_module is not None
+
+    # 1. Failing legacy Pages build + non-base64 workflow + Z timestamp + invalid JSON lychee output
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages",
+        github_json(
+            {
+                "status": "errored",
+                "html_url": SITE_URL,
+                "build_type": "legacy",
+                "source": {"branch": "gh-pages", "path": "/"},
+            }
+        ),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/contents/.github/workflows",
+        github_json([{"name": "plain.yml", "path": ".github/workflows/plain.yml", "type": "file"}]),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/contents/.github/workflows/plain.yml",
+        github_json({"encoding": "plain", "content": "on: []\n"}),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages/builds",
+        github_json([{"status": "errored", "conclusion": "failure"}]),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits?sha=gh-pages&per_page=5",
+        github_json([{"sha": "z111", "commit": {"committer": {"date": "2026-11-29T10:00:00Z"}}}]),
+    )
+    github_api.route("GET", SITE_URL, httpx2.ConnectError)
+    github_api.route("GET", f"{SITE_URL}sitemap.xml", httpx2.ConnectError)
+    process_fake.answer("/usr/local/bin/lychee", ProcessAnswer(returncode=0, stdout="not-json"))
+
+    res_legacy = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+    assert [g.key for g in res_legacy.groups] == ["pages:deploy"]
+
+
+def test_builds_404_and_non_dict_lychee_payload_return_empty(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """Verify `/pages/builds` 404 and non-dict lychee JSON yield no findings (#5154)."""
+    assert pages_health_module is not None
+
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages",
+        github_json(
+            {
+                "status": "built",
+                "html_url": SITE_URL,
+                "build_type": "legacy",
+                "source": {"branch": "gh-pages", "path": "/"},
+            }
+        ),
+    )
+    _route_workflows(github_api, {})
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages/builds",
+        github_json({"message": "Not Found"}, status=404),
+    )
+    github_api.route("GET", f"{SITE_URL}sitemap.xml", httpx2.Response(200, text="<urlset/>"))
+    github_api.route(
+        "GET",
+        SITE_URL,
+        httpx2.Response(200, text="<html><body><a href='docs/a.html'>A</a></body></html>"),
+    )
+    process_fake.answer("/usr/local/bin/lychee", ProcessAnswer(returncode=0, stdout="[]"))
+
+    res_list = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+    assert res_list.groups == ()

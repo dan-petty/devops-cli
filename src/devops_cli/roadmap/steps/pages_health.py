@@ -12,6 +12,7 @@ from html.parser import HTMLParser
 from typing import Any, Final
 from urllib.parse import quote, urlencode, urljoin, urlsplit
 
+import httpx2
 import yaml
 
 from devops_cli.config.defaults import RowMode
@@ -296,7 +297,7 @@ def _fetch_live_site(site_url: str, recorded: list[PlannedRequest]) -> _LiveSite
     try:
         with http_client(EgressLevel.PUBLIC) as client:
             resp = client.get(site_url)
-    except OSError:
+    except OSError, httpx2.HTTPError:
         return _LiveSiteSnapshot(build_commit=None, last_modified=None, internal_links=())
     last_modified = _parse_http_datetime(resp.headers.get("Last-Modified"))
     if resp.status_code >= 400:
@@ -331,7 +332,7 @@ def _site_urls_to_check(
     try:
         with http_client(EgressLevel.PUBLIC) as client:
             resp = client.get(sitemap_url)
-    except OSError:
+    except OSError, httpx2.HTTPError:
         return home_snapshot.internal_links
 
     if resp.status_code != 200:

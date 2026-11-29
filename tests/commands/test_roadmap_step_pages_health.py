@@ -65,3 +65,37 @@ def test_pages_health_cli_exits_1_naming_lychee_when_missing(
 
     assert result.exit_code == 1
     assert "lychee" in result.output.lower()
+
+
+def test_pages_health_cli_refuses_dry_run_and_confirm(cli: Cli) -> None:
+    """Verify `--dry-run` with `--confirm` exits 1 without sending requests (#5154)."""
+    result = cli("roadmap", "step", "pages-health", "--repo", "octo/repo", "--dry-run", "--confirm")
+
+    assert result.exit_code == 1
+
+
+def test_pages_health_cli_refuses_invalid_repo(cli: Cli) -> None:
+    """Verify an invalid `--repo` without owner/name exits 1 (#5154)."""
+    result = cli("roadmap", "step", "pages-health", "--repo", "invalid-repo")
+
+    assert result.exit_code == 1
+    assert "owner/name" in result.output
+
+
+def test_pages_health_cli_writes_json_when_pages_absent(
+    cli: Cli,
+    github_api: GitHubApiFake,
+) -> None:
+    """Verify live invocation writes structured JSON when Pages returns 404 (#5154)."""
+    import json
+
+    github_api.route(
+        "GET", "/repos/octo/repo/pages", github_json({"message": "Not Found"}, status=404)
+    )
+
+    result = cli("roadmap", "step", "pages-health", "--repo", "octo/repo")
+
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["repo"] == "octo/repo"
+    assert payload["groups"] == []
