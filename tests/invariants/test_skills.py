@@ -49,3 +49,24 @@ def test_project_brain_skill_names_its_triggers_and_source_requirement() -> None
         "fix the source document, never the brain entry",
     ):
         assert phrase in lower
+
+
+def test_ask_jev_skill_score_levels_describe_situations() -> None:
+    """Each copy of ask-jev/SKILL.md uses situation descriptions rather than degree labels (#5285)."""
+    for root in SKILL_ROOTS:
+        text = (REPO_ROOT / root / "ask-jev/SKILL.md").read_text(encoding="utf-8")
+        assert '--level "Trivial"' not in text
+        assert '--level "Normal"' not in text
+        assert '--level "Hard"' not in text
+        assert '--level "The change touches one module and its tests"' in text
+
+
+def test_ask_jev_skill_links_decision_models_page() -> None:
+    """Each copy of ask-jev/SKILL.md links to the knowledge base decision-model page (#5285)."""
+    for root in SKILL_ROOTS:
+        skill_path = REPO_ROOT / root / "ask-jev/SKILL.md"
+        text = skill_path.read_text(encoding="utf-8")
+        assert "decision_models.md" in text
+        assert (
+            REPO_ROOT / "src/devops_cli/ai/knowledge_base/devops_cli/libraries/decision_models.md"
+        ).name in text
