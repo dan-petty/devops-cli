@@ -1,0 +1,128 @@
+## ADDED Requirements
+
+### Requirement: Review extra pins the chart renderer
+The optional extra `review` SHALL pin `vl-convert-python==1.9.0.post1`, so a run with that extra renders a review page.
+
+#### Scenario: Review extra version
+- **WHEN** The test runs `uv run devops ci lockfile` and `uv run --extra review python -c "import importlib.metadata as m; print(m.version('vl-convert-python'))"`.
+- **THEN** Both commands exit 0, and the second prints `1.9.0.post1`.
+
+### Requirement: Each chart figure is a Vega-Lite spec by fact id
+Each review chart figure SHALL be a Vega-Lite v6 spec file at `charts/<id>.vl.json` whose data values are the value of the fact with that id and whose color domain lists the entities in catalog role order. The spec file SHALL hold no config and no color value, and the renderer SHALL set its config from `vega_config(mode)` when it renders the figure. A figure whose kind is a table view SHALL write no spec file and SHALL hold its values in its table view only.
+
+#### Scenario: Spec of one fact
+- **WHEN** The figure builder builds the spec of a fixture fact whose id is the merged pull request count, at 360 px.
+- **THEN** The spec names the Vega-Lite v6 schema, its data values hold the value of that fact, and it holds no config key and no hex color literal.
+
+#### Scenario: Config of the render
+- **WHEN** The figure builder renders the light and the dark SVG of one fixture chart figure.
+- **THEN** The spec that reaches the renderer carries the light chart config of the design adapter for light and the dark one for dark, and the written spec file still holds no config key.
+
+#### Scenario: Entity roles in the color domain
+- **WHEN** The figure builder builds the spec of two entities that the catalog maps to the first and the second categorical role.
+- **THEN** The color domain lists the first entity first and carries no color range, and the spec text holds no hex color literal.
+
+#### Scenario: No spec file for a table figure
+- **WHEN** The figure builder builds the figure of a fixture fact whose n is 4.
+- **THEN** It gives the table kind, it returns no spec, and the figure keeps its rows for the table view.
+
+#### Scenario: Hex literal scan
+- **WHEN** The review test scans the review template and the spec text of each fixture chart figure for a hex color literal.
+- **THEN** The scan finds no match.
+
+### Requirement: Spec walker refuses a misleading axis
+The spec walker SHALL refuse a bar or area mark whose `scale.zero` is false, and a quantitative axis whose title has no unit.
+
+#### Scenario: Zero false bar
+- **WHEN** The spec walker reads a fixture bar spec whose scale sets zero false.
+- **THEN** It returns a problem that names the mark and the zero setting.
+
+#### Scenario: Unitless axis
+- **WHEN** The spec walker reads a fixture spec whose quantitative x axis title is Latency.
+- **THEN** It returns a problem that names the axis title.
+
+### Requirement: Figure kind by n
+The review SHALL draw a histogram for a sample of more than 200 values, a strip plot for a sample of 5 to 200 values, and a table view with no chart for a sample under 5 values. A fact whose `n` is null SHALL hold its value in the summary table of its section and SHALL NOT get a figure.
+
+#### Scenario: Kind thresholds
+- **WHEN** The figure builder takes the sample sizes 201, 200, 5 and 4.
+- **THEN** It gives a histogram for 201, a strip plot for 200 and 5, and a table view with no chart for 4.
+
+#### Scenario: Fact with no sample size
+- **WHEN** The page builder renders a fixture review data file whose issues-opened fact holds a null n.
+- **THEN** The page holds that value in the summary table of its section, and holds no caption, no SVG and no table view for that fact.
+
+### Requirement: Figure width by kind
+The review SHALL render each chart figure at 360 px, and each time-series, scatter and burn-rate chart at 720 px.
+
+#### Scenario: Width of a narrow and a wide figure
+- **WHEN** The figure builder builds a bar figure and a time-series figure.
+- **THEN** The bar spec width is 360 and the time-series spec width is 720.
+
+### Requirement: SVG keeps its text and its accessible name
+Each rendered SVG SHALL keep its labels and ticks as `<text>` elements, and SHALL hold `role="img"`, one `<title>` and one `<desc>`.
+
+#### Scenario: Text elements
+- **WHEN** The figure builder renders a fixture chart figure for light mode.
+- **THEN** The SVG holds a `<text>` element for the title, the axis titles and the ticks, and no glyph path replaces them.
+
+#### Scenario: Accessible name
+- **WHEN** The figure builder renders a fixture chart figure with a message.
+- **THEN** The SVG root holds `role="img"`, one non-empty `<title>` and one non-empty `<desc>` with the message.
+
+### Requirement: Page shell with viewport and gutter
+The review page SHALL render through the shared report Jinja2 environment with HTML autoescape, one viewport meta tag, a `padding-inline` gutter, the inline token CSS and the inline shared report stylesheet.
+
+#### Scenario: Shell of a page
+- **WHEN** The page builder renders a fixture review data file whose title holds a less-than sign.
+- **THEN** The HTML holds one viewport meta tag, a `padding-inline` declaration, the text of the shared report stylesheet, and the title shows the escaped form of the less-than sign.
+
+### Requirement: Caption and table view per figure
+Every figure SHALL have one numbered caption with its n and its window, and one `<details>` table view of its values.
+
+#### Scenario: Structure of a figure
+- **WHEN** The page builder renders a fixture review data file of each window kind.
+- **THEN** The HTML holds one numbered caption with n and the window and one `<details>` table view for each figure.
+
+### Requirement: Static page with no script or URL
+The review page SHALL hold no `<script>` element and no absolute URL.
+
+#### Scenario: No script and no URL
+- **WHEN** The page builder renders a fixture review data file.
+- **THEN** The HTML holds no `<script>` element and no absolute URL, and each URL-valued attribute is a relative path.
+
+### Requirement: Seven-day page size
+The 7-day review page SHALL be 1,200,000 bytes or less.
+
+#### Scenario: Size of the 7-day page
+- **WHEN** The page builder renders the 7-day fixture review data file.
+- **THEN** The UTF-8 byte size of the HTML is 1,200,000 bytes or less.
+
+### Requirement: Offline rebuild of the page
+`devops roadmap review rebuild <data.json>` SHALL write the page, `summary.md` and one `charts/<id>.vl.json` for each chart figure beside the input file with no network request.
+
+#### Scenario: Rebuild with no request
+- **WHEN** The test runs `uv run devops roadmap review rebuild` on a fixture review data file with the HTTP client set to fail on any request.
+- **THEN** The command exits 0, writes the page, the summary file and one spec file per chart figure beside the input file, and writes no spec file for a figure whose kind is a table view.
+
+### Requirement: Browser check of the page
+The review page SHALL hold no horizontal page scroll at 400 px and 1280 px in light and dark, chart text of 12 px or more, and a visible SVG that follows `prefers-color-scheme` and `data-theme`.
+
+#### Scenario: No horizontal scroll
+- **WHEN** The Playwright check loads the page at 400 px and 1280 px in light and dark, and skips when no Chrome exists.
+- **THEN** Each viewport has a scroll width equal to or less than its client width.
+
+#### Scenario: Chart text size
+- **WHEN** The Playwright check reads the computed font size of each text element in each visible SVG.
+- **THEN** Each computed font size is 12 px or more.
+
+#### Scenario: Mode switch
+- **WHEN** The Playwright check emulates light and dark color schemes and sets the theme attribute to light and dark.
+- **THEN** The visible SVG is the light SVG in light and the dark SVG in dark in each case.
+
+### Requirement: Generated command docs row
+The generated command reference and the roadmap command page SHALL list `devops roadmap review rebuild`.
+
+#### Scenario: Documentation row
+- **WHEN** The test runs `uv run devops roadmap review rebuild --help` and `uv run devops ci docs`.
+- **THEN** Both commands exit 0, and `docs/CLI_REFERENCE.md` and `docs/commands/roadmap.md` list the review rebuild command.
