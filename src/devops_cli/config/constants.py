@@ -3943,11 +3943,11 @@ CONST_ROADMAP_ALTERNATIVES_CLASSIFIER_SEPARATOR: Final[str] = " :: "
 # The longest body, in tokens, that reaches the model with an item: a quarter of a window of 65,536
 # tokens. A larger window gives no larger cap (#3206).
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
-# The ADRs of a repository, as the check reads them (#3505): the directory that holds them, and the
-# most tokens of their titles and options that reach the model with an item, half of the body cap.
-# The 17 ADRs of this repository hold about 6,000 tokens of options.
+# The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
+# and the most tokens of their titles and options that reach the model with an item.
+# The 33 ADRs in force of this repository hold 9675 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
-CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 8192
+CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 10700
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
 # exception, so it has no class of its own.
 CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR: Final[str] = "RefusedReply"
