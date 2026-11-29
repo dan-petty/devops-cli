@@ -18,7 +18,7 @@ from devops_cli.config.constants import CONST_GH_CLI
 from devops_cli.config.env import credential
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions.config import ConfigurationError
-from devops_cli.k8s.cluster_secrets import CLUSTER_SECRETS
+from devops_cli.k8s.cluster_secrets import load_cluster_secrets_table
 from devops_cli.k8s.secret_push import EntryState, PushOptions, plan_push, secret_line
 from tests.support.cluster_secret_fakes import FakeCluster
 from tests.support.fakes.keyring import FakeKeyring
@@ -99,6 +99,7 @@ def test_config_set_requires_a_value_for_a_non_credential_key() -> None:
     assert result.exit_code == 2
 
 
+@pytest.mark.usefixtures("environment_tree")
 def test_generate_the_crawl4ai_token(keyring_store: FakeKeyring) -> None:
     """`--generate` stores a URL-safe 43-character token and prints no part of it."""
     result = runner.invoke(config_app, ["set", "crawl4ai.api_token", "--generate"])
@@ -153,6 +154,7 @@ def test_a_typed_credential_has_no_generator(keyring_store: FakeKeyring) -> None
     ) == (1, {}, [True] * 5)
 
 
+@pytest.mark.usefixtures("environment_tree")
 def test_a_token_is_already_stored(keyring_store: FakeKeyring) -> None:
     """A stored value stays unless `--rotate` is given."""
     keyring_store.values["crawl4ai_api_token"] = "stored-token-value-0001"
@@ -165,6 +167,7 @@ def test_a_token_is_already_stored(keyring_store: FakeKeyring) -> None:
     ) == (1, True, "stored-token-value-0001", {})
 
 
+@pytest.mark.usefixtures("environment_tree")
 def test_rotate_the_token(keyring_store: FakeKeyring) -> None:
     """`--rotate` replaces the stored value with a new one of the declared kind and length."""
     keyring_store.values["crawl4ai_api_token"] = "stored-token-value-0001"
@@ -179,6 +182,7 @@ def test_rotate_the_token(keyring_store: FakeKeyring) -> None:
     ) == (0, True, True, False)
 
 
+@pytest.mark.usefixtures("environment_tree")
 def test_dry_run_of_a_generate(keyring_store: FakeKeyring) -> None:
     """A dry run prints the generator's shape and reads and writes nothing."""
     keyring_store.values["crawl4ai_api_token"] = "stored-token-value-0001"
@@ -223,6 +227,7 @@ def test_rotate_without_generate(keyring_store: FakeKeyring) -> None:
     assert (result.exit_code, "--generate" in result.output, keyring_store.writes) == (2, True, {})
 
 
+@pytest.mark.usefixtures("environment_tree")
 def test_the_plan_reads_a_stored_token(
     keyring_store: FakeKeyring, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -233,7 +238,9 @@ def test_the_plan_reads_a_stored_token(
     process_fake.answer(lambda _call: True, ProcessAnswer(side_effect=cluster))
 
     generated = runner.invoke(config_app, ["set", "crawl4ai.api_token", "--generate"])
-    (row,) = [secret for secret in CLUSTER_SECRETS if secret.ref == "devops/crawl4ai"]
+    (row,) = [
+        secret for secret in load_cluster_secrets_table() if secret.ref == "research/crawl4ai"
+    ]
     plan = plan_push([row], PushOptions(context="test-ctx"))
     (entry,) = plan.secrets[0].entries
     line = secret_line(plan.secrets[0], preview=True)
