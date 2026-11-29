@@ -417,7 +417,7 @@ def bootstrap_mattermost(
         # The push comes last: a tree with no Secret table stops the run before it changes anything.
         from devops_cli.k8s.cluster_secrets import load_cluster_secrets_table
 
-        load_cluster_secrets_table(k8s_dir=k8s_dir)
+        load_cluster_secrets_table(k8s_dir=k8s_dir, write=not (dry_run or is_dry_run()))
 
     if dry_run or is_dry_run():
         from devops_cli.dry_run.requests import render_request_plan

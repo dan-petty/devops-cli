@@ -282,13 +282,13 @@ def _report_sync(result: DashboardSyncResult) -> DashboardSyncOutcome:
     return result.outcome
 
 
-def _default_dashboard_dirs(k8s_dir: Path | None) -> tuple[Path, ...]:
+def _default_dashboard_dirs(k8s_dir: Path | None, *, write: bool = False) -> tuple[Path, ...]:
     """The dashboard folders of a sync or a lint with no folder (#5131): the environment
     dashboards of the tree, which it must hold, then the product dashboards `dashboards` of the
     product base, when the current repository holds the product base."""
     from devops_cli.k8s.environment import resolve_environment, resolve_product_root
 
-    tree = resolve_environment(k8s_dir)
+    tree = resolve_environment(k8s_dir, write=write)
     environment = tree.require(tree.dashboards)
     product = resolve_product_root() / "dashboards"
     return (environment, product) if product.is_dir() else (environment,)
@@ -313,7 +313,11 @@ def dashboards_sync(
     Tries every file, then exits 1 if any failed. A dashboard Grafana holds as provisioned,
     such as one the dashboard sidecar loads from a ConfigMap, is skipped rather than failed.
     """
-    search_dirs = (dir_path,) if dir_path else _default_dashboard_dirs(k8s_dir)
+    search_dirs = (
+        (dir_path,)
+        if dir_path
+        else _default_dashboard_dirs(k8s_dir, write=not (dry_run or is_dry_run()))
+    )
     json_files = [
         path
         for search_dir in search_dirs
