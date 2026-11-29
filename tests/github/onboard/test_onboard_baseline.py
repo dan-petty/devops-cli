@@ -120,3 +120,59 @@ def test_onboard_keeps_defaults_on_empty_repo_and_stops_on_invalid_release_confi
     row2 = next(row for row in report.rows if row.number == 2)
     assert row2.state is RowState.NOT_READABLE
     assert "--release-type" in str(row2.reason)
+
+
+def test_onboard_reads_scopes_from_labels_file_excluding_template_scopes_and_prints_sources(
+    onboard_github: OnboardHarness,
+) -> None:
+    """`onboard` reads `scope/*` from `.github/labels.yml` without template scopes and prints each
+    answer with its source in the plan report (#7309)."""
+    from devops_cli.github.onboard.run import render_report
+
+    labels_yml = (
+        '- name: "scope/ci"\n'
+        '- name: "scope/deps"\n'
+        '- name: "scope/docs"\n'
+        '- name: "scope/infra"\n'
+        '- name: "scope/k8s"\n'
+        '- name: "type/bug"\n'
+    )
+    _commit_files(
+        onboard_github,
+        {
+            ".github/labels.yml": labels_yml,
+            "release-please-config.json": '{"release-type": "python"}\n',
+        },
+    )
+    options = OnboardOptions(repo=RepoRef(REPO), confirm=False, workdir=onboard_github.workdir)
+
+    report = onboard_repository(options, session=get_github_session(), settings=load_settings())
+    text = render_report(report)
+
+    assert onboard_github.calls("scopes=infra,k8s")
+    assert "scopes: infra,k8s (source: repository)" in text
+    assert "release_type: python (source: repository)" in text
+    assert "release_flow: true (source: default)" in text
+
+    override = OnboardOptions(
+        repo=RepoRef(REPO),
+        confirm=False,
+        workdir=onboard_github.workdir,
+        scopes=("api",),
+        release_type="simple",
+        release_flow=False,
+    )
+    override_text = render_report(
+        onboard_repository(override, session=get_github_session(), settings=load_settings())
+    )
+    assert "scopes: api (source: option)" in override_text
+    assert "release_flow: false (source: option)" in override_text
+
+
+def test_labels_from_yaml_handles_absent_invalid_and_non_list_inputs() -> None:
+    """`labels_from_yaml` returns `()` on None, invalid YAML, or non-list mappings (#7309)."""
+    from devops_cli.github.onboard.baseline import labels_from_yaml
+
+    assert labels_from_yaml(None) == ()
+    assert labels_from_yaml("{") == ()
+    assert labels_from_yaml("foo: bar") == ()
