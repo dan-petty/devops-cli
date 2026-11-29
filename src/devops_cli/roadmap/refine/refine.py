@@ -3099,11 +3099,14 @@ def _is_cannot_build(item: Item) -> bool:
     return item.job_record.get(RefineRecordKey.CANNOT_BUILD) == "true"
 
 
-def _is_settled_step(item: Item, step: NextStep | None) -> bool:
-    """Whether `step` waits solely for a body edit without checking comments or causes (#7266)."""
-    return step in (NextStep.EDIT, NextStep.FAILED) or (
-        step is NextStep.PERSON and _is_cannot_build(item)
-    )
+def _settled_step_wait(item: Item, step: NextStep | None) -> WaitingItem | None:
+    """Return the settled wait when `step` waits solely for a body edit (#7266)."""
+    if step is not None and (
+        step in (NextStep.EDIT, NextStep.FAILED)
+        or (step is NextStep.PERSON and _is_cannot_build(item))
+    ):
+        return _settled_wait(item, step)
+    return None
 
 
 def _settled_wait(item: Item, step: NextStep) -> WaitingItem:
@@ -3299,9 +3302,8 @@ def _still_waiting(
     that the commit of the round tracks, which keeps a value that is no path out of the references
     of the wait (#6444)."""
     step = _recorded_step(item)
-    if _is_settled_step(item, step):
-        assert step is not None
-        return _settled_wait(item, step)
+    if (settled := _settled_step_wait(item, step)) is not None:
+        return settled
     details: tuple[str, ...] = ()
     names_cause = step is NextStep.PERSON
     comments: list[IssueComment] | None = None
@@ -4088,9 +4090,14 @@ def _proposal_cycle(
     return held.with_edges(item.number, blockers).cycle_of(item.number)
 
 
-def _coerce_reply(raw: Any) -> RefineReply:
-    """Normalize a structured reply or legacy variant instance into `RefineReply` (#7266)."""
-    return raw if isinstance(raw, RefineReply) else RefineReply.model_validate(raw)
+def _reply_outcome(raw: Any) -> RefinementProposal | CannotBuild:
+    """Return the validated proposal or cannot-build verdict from a structured refine reply (#7266)."""
+    reply = raw if isinstance(raw, RefineReply) else RefineReply.model_validate(raw)
+    if reply.cannot_build is not None:
+        return reply.cannot_build
+    if reply.proposal is not None:
+        return reply.proposal
+    raise ValueError("RefineReply missing both proposal and cannot_build.")
 
 
 def _stop_reason_name(stopped: InvestigationStopped | None, traces: Sequence[Any]) -> str | None:
@@ -4313,7 +4320,7 @@ def refine_one_item(
     )
     with ensure_agent_run_context("refine", item.number, 1):
         alert_urls = _alert_urls(alert, repo)
-        reply = _coerce_reply(
+        outcome = _reply_outcome(
             client.chat_structured(
                 _prompt("roadmap_refine_proposal.md"),
                 json.dumps(request, ensure_ascii=False, indent=1),
@@ -4321,18 +4328,17 @@ def refine_one_item(
                 max_retries=_REPLY_RETURNS,
             )
         )
-        if reply.cannot_build is not None:
+        if isinstance(outcome, CannotBuild):
             return _cannot_build_refined(
                 item,
-                reply.cannot_build,
+                outcome,
                 current_body,
                 allowed_urls=set(alert_urls),
                 read_at=read_at,
                 ctx=ctx,
                 tool_tuples=(),
             )
-        assert reply.proposal is not None
-        raw_proposal = _ensure_alert_key_question(reply.proposal, alert, repo)
+        raw_proposal = _ensure_alert_key_question(outcome, alert, repo)
 
         # Step 3: Validation, and the investigation of what stays open (#2398)
         (
@@ -4676,11 +4682,7 @@ def _investigate(
             )
         )
         return revised
-    reply = _coerce_reply(revised)
-    if reply.cannot_build is not None:
-        return reply.cannot_build
-    assert reply.proposal is not None
-    return reply.proposal
+    return _reply_outcome(revised)
 
 
 def stage_comment_text(body: str) -> str:
