@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.258.1](https://github.com/dan-petty/devops-cli/compare/v0.258.0...v0.258.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **k8s:** pause namespace Argo CD app on --allow-baseline ([#7848](https://github.com/dan-petty/devops-cli/issues/7848)) ([d51f000](https://github.com/dan-petty/devops-cli/commit/d51f00062763f0b3aa4ac1654b964f1e28636170))
+
 ## [0.258.0](https://github.com/dan-petty/devops-cli/compare/v0.257.2...v0.258.0) (2026-11-29)
 
 
