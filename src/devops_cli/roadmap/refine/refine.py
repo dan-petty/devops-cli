@@ -303,7 +303,7 @@ from devops_cli.telemetry.instruments import ROADMAP_REFINE_COMMENTS_CAPPED_TOTA
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.stage.stage import StageClient
-    from devops_cli.security.alert_filer import CodeScanningAlert
+    from devops_cli.security.code_scanning import CodeScanningAlert
 
 logger = logging.getLogger(__name__)
 
@@ -3880,7 +3880,7 @@ def _item_alert(item: Item, body: str, repo: str) -> CodeScanningAlert | None:
     if alert_num is None:
         return None
     from devops_cli.github.session import get_github_session
-    from devops_cli.security.alert_filer import read_alert
+    from devops_cli.security.code_scanning import read_alert
 
     return read_alert(get_github_session(), repo, alert_num)
 
