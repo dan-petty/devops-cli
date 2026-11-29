@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.254.0](https://github.com/dan-petty/devops-cli/compare/v0.253.0...v0.254.0) (2026-11-29)
+
+
+### Features
+
+* **k8s:** move searxng and crawl4ai to research stack ([#7816](https://github.com/dan-petty/devops-cli/issues/7816)) ([cd83121](https://github.com/dan-petty/devops-cli/commit/cd83121737c0ccfa196bad5dcf27d878033cf29a)), closes [#7814](https://github.com/dan-petty/devops-cli/issues/7814)
+
 ## [0.253.0](https://github.com/dan-petty/devops-cli/compare/v0.252.0...v0.253.0) (2026-11-29)
 
 
