@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any, Final
@@ -564,24 +563,11 @@ def status_command(
 # =============================================================================
 
 
-def _graph_rows(config: Any, graph: dict[str, list[str]]) -> list[list[str]]:
-    """Render each declared address with its dependencies and source file."""
-    origin = {r.address: r.source_file for r in config.resources}
-    origin.update({m.address: m.source_file for m in config.modules})
+def _graph_rows(graph: dict[str, list[str]]) -> list[list[str]]:
+    """Render each resource address with its dependency addresses."""
     return [
-        [address, ", ".join(dependencies) or "—", origin.get(address, "—")]
-        for address, dependencies in sorted(graph.items())
+        [address, ", ".join(dependencies) or "—"] for address, dependencies in sorted(graph.items())
     ]
-
-
-def _report_parse_failures(config: Any) -> None:
-    """Surface files that could not be parsed rather than silently omitting them."""
-    if config.failed_files:
-        print_warning(
-            MESSAGES.tf.parse_failures.format(
-                count=len(config.failed_files), files=", ".join(sorted(config.failed_files))
-            )
-        )
 
 
 @app.command("graph")
@@ -597,19 +583,33 @@ def tf_graph(
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
     ] = SerializationFormat.TABLE,
 ) -> None:
-    """Inspect the in-memory resource dependency graph and blast radius."""
+    """Inspect the OpenTofu resource dependency graph and plan-JSON blast radius."""
     from devops_cli.tf.analysis import (
-        build_dependency_graph,
         compute_blast_radius,
-        parse_hcl_directory,
+        is_directory_initialized,
+        read_dot_graph,
+        read_plan_graph,
     )
 
     resolved_format = resolve_format(output_format, json_output=json_output)
     target = validate_dir(directory)
-    config = parse_hcl_directory(target)
-    graph = build_dependency_graph(config)
 
+    if not is_directory_initialized(target):
+        if resource:
+            print_error(
+                MESSAGES.tf.graph_unknown_address.format(address=resource, directory=target.name),
+                prefix=False,
+            )
+            raise typer.Exit(1)
+        if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
+            emit_serialized({"graph": {}, "directory": str(target)}, resolved_format)
+            return
+        print_warning(MESSAGES.tf.state_unavailable)
+        return
+
+    binary = _resolve_tf_binary()
     if resource:
+        graph = read_plan_graph(target, binary=binary)
         if resource not in graph:
             print_error(
                 MESSAGES.tf.graph_unknown_address.format(address=resource, directory=target.name),
@@ -639,29 +639,26 @@ def tf_graph(
         )
         return
 
+    graph = read_dot_graph(target, binary=binary)
     if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
         emit_serialized({"graph": graph, "directory": str(target)}, resolved_format)
         return
 
     if not graph:
         print_info(MESSAGES.tf.graph_no_resources.format(directory=target.name), prefix=False)
-        _report_parse_failures(config)
         return
 
     print_table(
         title=MESSAGES.tf.table_title_graph.format(directory=target.name),
-        columns=[("Address", "cyan"), "Depends On", "Source File"],
-        rows=_graph_rows(config, graph),
+        columns=[("Address", "cyan"), "Depends On"],
+        rows=_graph_rows(graph),
     )
     print_info(
         MESSAGES.tf.graph_summary.format(
-            resources=len(config.resources),
-            modules=len(config.modules),
+            resources=len(graph),
             edges=sum(len(deps) for deps in graph.values()),
-            files=len(config.parsed_files),
         )
     )
-    _report_parse_failures(config)
 
 
 # =============================================================================
@@ -670,26 +667,18 @@ def tf_graph(
 
 
 def _drift_rows(report: Any) -> list[list[str]]:
-    """Render divergence rows for missing, orphaned, and attribute-drifted resources."""
-    rows: list[list[str]] = []
-    for address in report.missing_from_state:
-        rows.append([address, "declared, not in state"])
-    for address in report.orphaned_in_state:
-        rows.append([address, "in state, not declared"])
-    for address in report.drifted:
-        rows.append([address, "attribute changed"])
-    return rows
+    """Render divergence rows for resources reported in `resource_drift`."""
+    return [[address, "attribute changed"] for address in report.drifted]
 
 
-def _emit_state_unavailable(config: Any, resolved_format: str) -> None:
+def _emit_state_unavailable(target: Path, resolved_format: str) -> None:
     """Surface state unavailable warning or serialized empty report."""
     from devops_cli.tf.analysis import detect_drift
 
-    report = detect_drift(config, None)
+    report = detect_drift(None, directory=str(target))
     if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
         emit_serialized(report.model_dump(), resolved_format)
         return
-    _report_parse_failures(config)
     print_warning(MESSAGES.tf.state_unavailable)
 
 
@@ -722,27 +711,23 @@ def _emit_drift_checks(plan_result: Any) -> None:
         )
 
 
-def _emit_plan_error(config: Any, resolved_format: str, plan_error: str) -> None:
+def _emit_plan_error(target: Path, resolved_format: str, plan_error: str) -> None:
     """Emit plan execution failure in serialized or table mode."""
     from devops_cli.models.tf import IaCDriftReport
 
     if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
         error_report = IaCDriftReport(
-            directory=config.directory,
+            directory=str(target),
             state_present=True,
             plan_error=plan_error,
         )
         emit_serialized(error_report.model_dump(), resolved_format)
         return
-    _report_parse_failures(config)
     print_error(plan_error, prefix=False)
 
 
-def _emit_table_drift_report(
-    target: Path, config: Any, report: Any, plan_result: Any, exit_code: int
-) -> None:
+def _emit_table_drift_report(target: Path, report: Any, plan_result: Any, exit_code: int) -> None:
     """Print drift table/status and saved-plan check errors for table format."""
-    _report_parse_failures(config)
     if report.drift_detected:
         print_table(
             title=MESSAGES.tf.table_title_drift.format(directory=target.name),
@@ -751,8 +736,6 @@ def _emit_table_drift_report(
         )
         print_info(
             MESSAGES.tf.drift_summary.format(
-                missing=len(report.missing_from_state),
-                orphaned=len(report.orphaned_in_state),
                 drifted=len(report.drifted),
                 synced=len(report.in_sync),
             )
@@ -775,7 +758,7 @@ def tf_drift(
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
     ] = SerializationFormat.TABLE,
 ) -> None:
-    """Compare declared configuration against recorded state.
+    """Detect live infrastructure drift from OpenTofu state and refresh plan.
 
     Exit codes:
         0: No drift detected and all checks passed.
@@ -785,33 +768,31 @@ def tf_drift(
     from devops_cli.tf.analysis import (
         detect_drift,
         is_directory_initialized,
-        parse_hcl_directory,
         read_plan_drift,
         read_state,
     )
 
     resolved_format = resolve_format(output_format, json_output=json_output)
     target = validate_dir(directory)
-    config = parse_hcl_directory(target)
 
     if not is_directory_initialized(target):
-        _emit_state_unavailable(config, resolved_format)
+        _emit_state_unavailable(target, resolved_format)
         return
 
     binary = _resolve_tf_binary()
     state = read_state(target, binary=binary)
     if state is None:
-        _emit_state_unavailable(config, resolved_format)
+        _emit_state_unavailable(target, resolved_format)
         return
 
     plan_result = read_plan_drift(target, binary=binary)
     if plan_result.plan_returncode not in (0, 2):
-        _emit_plan_error(config, resolved_format, plan_result.plan_error)
+        _emit_plan_error(target, resolved_format, plan_result.plan_error)
         raise typer.Exit(1)
 
     report = detect_drift(
-        config,
         state,
+        directory=str(target),
         drifted_addresses=plan_result.drifted,
         failed_checks=plan_result.failed_checks,
         unknown_checks=plan_result.unknown_checks,
@@ -821,7 +802,7 @@ def tf_drift(
     if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
         emit_serialized(report.model_dump(), resolved_format)
     else:
-        _emit_table_drift_report(target, config, report, plan_result, exit_code)
+        _emit_table_drift_report(target, report, plan_result, exit_code)
 
     if exit_code:
         raise typer.Exit(exit_code)
@@ -1007,84 +988,6 @@ def tf_lint(
         return
 
     print(format_tflint_table(findings, target_dir.name or str(target_dir)))
-
-
-# =============================================================================
-# Command: devops tf notify-plan
-# =============================================================================
-
-_PLAN_ACTION_COUNT = re.compile(r"(?P<count>\d+) to (?P<action>add|change|destroy)\b")
-
-
-def _plan_counts(text: str) -> tuple[int, int, int]:
-    """The adds, changes and destroys of a plan's summary line (#4929).
-
-    Each `N to <action>` segment gives its count, so an import segment and other wording of the
-    line change no count. A plan with no such segment reports zero for each."""
-    counts = {"add": 0, "change": 0, "destroy": 0}
-    for match in _PLAN_ACTION_COUNT.finditer(text):
-        counts[match["action"]] = int(match["count"])
-    return counts["add"], counts["change"], counts["destroy"]
-
-
-@app.command("notify-plan")
-@dry_run_class("no-external-request")
-def tf_notify_plan(
-    plan_file: Annotated[
-        Path,
-        typer.Option(
-            "--plan-file",
-            help=HELP.tf.plan_input_file,
-            exists=True,
-            file_okay=True,
-            dir_okay=False,
-            readable=True,
-        ),
-    ],
-    pr_number: Annotated[
-        int | None,
-        typer.Option("--pr", help=HELP.tf.pr),
-    ] = None,
-    json_output: Annotated[
-        bool,
-        typer.Option("--json", help=HELP.options.json_output),
-    ] = False,
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-) -> None:
-    """Format an OpenTofu plan as a collapsible pull request comment and print it. The command sends no request."""
-    resolved_format = resolve_format(output_format, json_output=json_output)
-    raw_text = plan_file.read_text(encoding="utf-8")
-    adds, changes, destroys = _plan_counts(raw_text)
-
-    comment_body = f"""### 🚀 OpenTofu / Terraform Plan Summary
-**Result:** `+{adds} ~{changes} -{destroys}`
-
-<details><summary>Click to expand execution plan details</summary>
-
-```terraform
-{raw_text}
-```
-
-</details>
-"""
-    if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
-        payload = {
-            "pr": pr_number,
-            "adds": adds,
-            "changes": changes,
-            "destroys": destroys,
-            "comment": comment_body,
-        }
-        emit_serialized(payload, resolved_format)
-        return
-
-    print_success(
-        f"Formatted Terraform plan notification (Adds: {adds}, Changes: {changes}, Destroys: {destroys}):"
-    )
-    write_stdout(comment_body + "\n")
 
 
 # =============================================================================

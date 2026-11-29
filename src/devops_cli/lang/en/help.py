@@ -985,21 +985,14 @@ class TfCommandHelp:
     var_file: str = "Path to variable definitions file."
     out_plan: str = "Write generated plan to file."
     plan_file: str = "Explicit plan file to apply."
-    plan_input_file: str = (
-        "Path to raw plan output or log file. The file is required and must exist."
-    )
-    pr: str = (
-        "Pull request number for the pr field of the JSON or YAML output."
-        " The command sends nothing to the pull request."
-    )
     upgrade_modules: str = "Upgrade modules and plugins."
     reconfigure: str = "Reconfigure backend, ignoring existing state."
     destroy_plan: str = "Generate a plan to destroy all resources."
     check_fmt: str = "Check formatting without writing files."
     recursive_fmt: str = "Format subdirectories recursively."
     no_color: str = "Disable color codes."
-    graph: str = "Inspect the in-memory resource dependency graph and blast radius."
-    drift: str = "Compare declared configuration against recorded state."
+    graph: str = "Inspect the resource dependency graph and blast radius from OpenTofu."
+    drift: str = "Detect live infrastructure drift from OpenTofu state and refresh plan."
     resource_address: str = "Resource address to compute blast radius for, e.g. aws_vpc.main."
     tflint_config: str = "Path to .tflint.hcl config file."
     tflint_dry_run: str = "Simulate TFLint execution."

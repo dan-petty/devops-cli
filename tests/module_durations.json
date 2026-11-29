@@ -470,7 +470,6 @@
   "tests/commands/test_tf.py": 2.9,
   "tests/commands/test_tf_cost.py": 0.6,
   "tests/commands/test_tf_dry_run.py": 2.9,
-  "tests/commands/test_tf_notify_plan.py": 0.4,
   "tests/commands/test_tls_cmd.py": 2.3,
   "tests/commands/test_uv.py": 0.7,
   "tests/commands/test_valkey.py": 6.6,

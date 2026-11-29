@@ -134,7 +134,6 @@ def test_fastmcp_tools_registration() -> None:
         "tf_plan",
         "tf_apply",
         "tf_output",
-        "tf_notify_plan",
         # RAG & Embeddings
         "ai_rag_query",
         "ai_rag_index",

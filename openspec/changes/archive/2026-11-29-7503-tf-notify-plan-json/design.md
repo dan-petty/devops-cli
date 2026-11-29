@@ -1,0 +1,12 @@
+# Design
+
+## Decisions
+1. **Parse `tofu graph` DOT output directly**: `parse_dot_graph(dot_output: str) -> dict[str, list[str]]` parses quoted nodes and `->` edges from `tofu graph`, strips `[root]` prefixes and parenthesized phase suffixes (`(expand)`, `(close)`), ignores OpenTofu meta-nodes (`root`, `meta.*`, `provider[...]`, and `var.*`/`local.*`/`output.*` traversals), and produces a sorted adjacency mapping. No third-party DOT/graph library is added (`AGENTS.md` Rule 3 / existing graph-library decision in #6516).
+2. **Build blast radius from `tofu show -json` `configuration`**: `parse_plan_graph(payload: dict[str, Any] | str) -> dict[str, list[str]]` walks `configuration.root_module` and recursively walks `module_calls.<name>.module`, collecting resource/module addresses and normalizing `expressions.*.references` plus `depends_on` into dependency edges without reading `.tf` files. `blast_radius_from_plan(payload, address)` feeds that graph into `compute_blast_radius`.
+3. **Graceful uninitialized behavior for `tf graph`**: When `.terraform` is absent (`not is_directory_initialized(target)`), `tf graph` warns or returns an empty graph consistently with `tf drift` and `devops --dry-run tf graph` so read-only local invocations on uninitialized directories do not invoke `tofu init` or hit the network. When `--resource` is given on an initialized directory, `read_plan_graph` runs `tofu plan -lock=false -out=<tmp>` followed by `tofu show -json <tmp>` in a temporary directory.
+4. **Simplify `detect_drift` and `IaCDriftReport`**: Drop `IaCConfiguration`, `missing_from_state`, `orphaned_in_state`, and `declared_count`. `detect_drift` accepts `IaCState | dict[str, Any] | str | None` so callers can pass either recorded `IaCState` + `drifted_addresses` (from `read_plan_drift`) or a `tofu show -json` payload directly.
+
+## Rejected alternatives
+- **Keeping `devops tf notify-plan` with a `tofu show -json` count parser**: Dead work once `tfcmt` posts comments (#3644), and #7576 tracks the `devtools` image update separately.
+- **Adding `pydot` or `networkx`**: Unnecessary dependency weight for ~20 lines of DOT edge extraction and BFS traversal already present in `compute_blast_radius`.
+- **Retaining `python-hcl2` in `tf/analysis.py` solely for blast radius**: Duplicates OpenTofu configuration resolution (which also resolves `module_calls` and `depends_on`) and prevents deleting the legacy parser.

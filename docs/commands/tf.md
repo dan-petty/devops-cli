@@ -280,7 +280,7 @@ devops tf status <directory>
 
 ## `devops tf graph`
 
-**Inspect the in-memory resource dependency graph and blast radius.**
+**Inspect the OpenTofu resource dependency graph and plan-JSON blast radius.**
 
 ```bash
 devops tf graph [OPTIONS] <directory>
@@ -304,9 +304,9 @@ devops tf graph [OPTIONS] <directory>
 
 ## `devops tf drift`
 
-**Compare declared configuration against recorded state.**
+**Detect live infrastructure drift from OpenTofu state and refresh plan.**
 
-Compare declared configuration against recorded state.
+Detect live infrastructure drift from OpenTofu state and refresh plan.
 
 Exit codes:
     0: No drift detected and all checks passed.
@@ -376,25 +376,6 @@ devops tf lint [OPTIONS] <directory>
 |---|---|---|---|
 | `--config`, `-c` | `path` | - | Path to .tflint.hcl config file. |
 | `--dry-run` | `boolean` | - | Simulate TFLint execution. |
-| `--json` | `boolean` | - | Output findings or metrics as JSON. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
-
----
-
-## `devops tf notify-plan`
-
-**Format an OpenTofu plan as a collapsible pull request comment and print it. The command sends no request.**
-
-```bash
-devops tf notify-plan [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--plan-file` | `path` | - | Path to raw plan output or log file. The file is required and must exist. |
-| `--pr` | `integer` | - | Pull request number for the pr field of the JSON or YAML output. The command sends nothing to the pull request. |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 

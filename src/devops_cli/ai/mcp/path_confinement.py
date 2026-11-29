@@ -68,7 +68,6 @@ PATH_CONFINEMENTS: Final[Mapping[str, frozenset[str]]] = {
     "scan_uv_audit": frozenset({"directory"}),
     "tf_apply": frozenset({"directory", "plan_file", "var_file"}),
     "tf_cost_breakdown": frozenset({"directory"}),
-    "tf_notify_plan": frozenset({"plan_file"}),
     "tf_output": frozenset({"directory"}),
     "tf_plan": frozenset({"directory", "var_file"}),
     "tls_inspect": frozenset({"cert_path"}),

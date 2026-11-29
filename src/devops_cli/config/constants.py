@@ -453,7 +453,6 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("telemetry", "usage-errors"), 30.0, True, True),
     (("tf", "apply"), 600.0, False, False),
     (("tf", "cost", "breakdown"), 300.0, True, True),
-    (("tf", "notify-plan"), 60.0, True, False),
     (("tf", "output"), 30.0, True, False),
     (("tf", "plan"), 300.0, True, False),
     (("tls", "inspect"), 30.0, True, False),
@@ -2786,9 +2785,7 @@ CONST_FAIL_TO_PASS_GATE_ROW_SCRIPT: Final[str] = (
 # The exit statuses of a gate row run that ran each case: 0 when all pass, 1 when one fails.
 CONST_FAIL_TO_PASS_GATE_ROW_EXIT_STATUSES: Final[frozenset[int]] = frozenset({0, 1})
 
-# ── Terraform / OpenTofu HCL AST Analysis ────────────────────────────────────
-# HCL configuration file extensions recognised by Terraform and OpenTofu.
-CONST_HCL_FILE_EXTENSIONS: Final[tuple[str, ...]] = (".tf",)
+# ── Terraform / OpenTofu State & Graph Analysis ──────────────────────────────
 # Candidate state file names, in the order Terraform and OpenTofu resolve them.
 CONST_TF_STATE_FILE_NAMES: Final[tuple[str, ...]] = (
     "terraform.tfstate",
@@ -2798,22 +2795,13 @@ CONST_TF_STATE_FILE_NAMES: Final[tuple[str, ...]] = (
 # backend: that file records where state lives, not the resources it tracks.
 CONST_TF_BACKEND_CACHE_KEY: Final[str] = "backend"
 
-# Top-level HCL block types. This set is closed and exhaustive: it is fixed by the
-# Terraform and OpenTofu configuration language grammar, not inferred from samples.
-CONST_HCL_BLOCK_RESOURCE: Final[str] = "resource"
-CONST_HCL_BLOCK_DATA: Final[str] = "data"
-CONST_HCL_BLOCK_MODULE: Final[str] = "module"
-CONST_HCL_BLOCK_VARIABLE: Final[str] = "variable"
-CONST_HCL_BLOCK_OUTPUT: Final[str] = "output"
-# Marker key `python-hcl2` injects to distinguish blocks from plain attribute maps.
-CONST_HCL_BLOCK_MARKER: Final[str] = "__is_block__"
-
-# Traversal prefixes that do NOT address another resource, so they create no dependency
-# edge. Closed and exhaustive: these are the named values defined by the configuration
-# language's expression grammar, not an inferred subset.
-CONST_HCL_NON_RESOURCE_NAMESPACES: Final[frozenset[str]] = frozenset(
-    {"var", "local", "each", "count", "path", "self", "terraform"}
+# Traversal prefixes in OpenTofu plan configuration references or DOT nodes that do NOT
+# address a resource or module node, so they create no dependency edge.
+CONST_TF_NON_RESOURCE_NAMESPACES: Final[frozenset[str]] = frozenset(
+    {"var", "local", "output", "each", "count", "path", "self", "terraform"}
 )
+# Meta-node heads emitted by `tofu graph` that are internal execution vertices rather than resources.
+CONST_TF_GRAPH_META_NODES: Final[frozenset[str]] = frozenset({"root"})
 
 # ── Argo CRD Group, Version & Resource Plurals ───────────────────────────────
 # The Argo project serves Applications, ApplicationSets, Rollouts, AnalysisRuns,

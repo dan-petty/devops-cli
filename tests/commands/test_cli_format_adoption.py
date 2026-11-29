@@ -144,7 +144,6 @@ CONST_CLI_VALUE_COMMANDS: Final[frozenset[str]] = frozenset(
         "tf drift",
         "tf graph",
         "tf lint",
-        "tf notify-plan",
         "tf output",
         "vault audit",
     }
@@ -198,6 +197,6 @@ def test_negative_control_detects_missing_format_option() -> None:
 
 
 def test_value_commands_registry_is_non_empty_and_sorted() -> None:
-    """Verify CONST_CLI_VALUE_COMMANDS invariant: 136 registered value commands."""
+    """Verify CONST_CLI_VALUE_COMMANDS invariant: 135 registered value commands."""
     assert isinstance(CONST_CLI_VALUE_COMMANDS, frozenset)
-    assert len(CONST_CLI_VALUE_COMMANDS) == 136
+    assert len(CONST_CLI_VALUE_COMMANDS) == 135

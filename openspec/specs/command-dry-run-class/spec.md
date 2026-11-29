@@ -399,7 +399,7 @@ Under dry run, each command SHALL make zero external requests, execute zero subp
 - **THEN** the command prints planned Infracost execution requests and starts no process
 
 ### Requirement: tf-no-external-request
-Six local OpenTofu commands SHALL carry the `no-external-request` dry-run class: `tf drift`, `tf fmt`, `tf graph`, `tf notify-plan`, `tf status`, and `tf validate`.
+Five local OpenTofu commands SHALL carry the `no-external-request` dry-run class: `tf drift`, `tf fmt`, `tf graph`, `tf status`, and `tf validate`.
 Under `devops --dry-run`, each command SHALL execute locally without external requests.
 Echo-only previews and explicit `--dry-run` options SHALL be removed from read-only commands without a shim.
 

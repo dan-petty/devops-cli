@@ -6686,51 +6686,6 @@
       "type": "object"
     }
   },
-  "tf_notify_plan": {
-    "description": "Format an OpenTofu plan as a collapsible pull request comment and print it. The command sends no request.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "json_output": {
-          "default": false,
-          "description": "Output findings or metrics as JSON.",
-          "type": "boolean"
-        },
-        "output_format": {
-          "default": "table",
-          "description": "Output format type (json, table, yaml, yml).",
-          "enum": [
-            "json",
-            "table",
-            "yaml",
-            "yml"
-          ],
-          "type": "string"
-        },
-        "plan_file": {
-          "description": "Path to raw plan output or log file. The file is required and must exist.",
-          "type": "string"
-        },
-        "pr_number": {
-          "anyOf": [
-            {
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Pull request number for the pr field of the JSON or YAML output. The command sends nothing to the pull request."
-        }
-      },
-      "required": [
-        "plan_file"
-      ],
-      "type": "object"
-    }
-  },
   "tf_output": {
     "description": "Read an output variable from the OpenTofu state.",
     "input_schema": {
