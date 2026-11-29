@@ -133,7 +133,7 @@ from devops_cli.roadmap.implement.implement_broker import (
 )
 from devops_cli.roadmap.implement.implement_comments import StepComments
 from devops_cli.roadmap.implement.implement_disk import end_step
-from devops_cli.roadmap.implement.implement_hooks import commit_stage
+from devops_cli.roadmap.implement.implement_hooks import commit_stage, hook_ids
 from devops_cli.roadmap.implement.implement_limits import (
     BudgetExtension,
     ItemSpend,
@@ -192,10 +192,45 @@ _CHANGE_DOCUMENTS = ("proposal.md", "design.md", "tasks.md")
 _PROMPT = "roadmap_implement_step.md"
 
 
-def step_instructions() -> str:
-    """The instructions of the implement step: the prompt with its tools table, which the caller
-    passes as the context of the prompt (#4633, #6527)."""
-    return load_task_prompt(_PROMPT, tools=tools_table())
+def hooks_sentence(hooks: Path | None = None) -> str:
+    """Render the trusted hook IDs sentence for `roadmap_implement_step.md` (#4645)."""
+    ids = hook_ids(hooks)
+    if not ids:
+        return (
+            "There are no hooks configured at the base commit; "
+            "no pre-commit hook runs on your changed files."
+        )
+    listed = ", ".join(f"`{hook_id}`" for hook_id in ids)
+    return (
+        "The step runs the hooks of the project on your changed files, "
+        f"as git commit runs them in a workstation: {listed}."
+    )
+
+
+def step_checks(preset: ToolchainPreset = DEVOPS_CLI_PRESET) -> str:
+    """Render the preset-dependent static gate instructions for `roadmap_implement_step.md`."""
+    if preset.step_gates != "ruff-mypy":
+        return ""
+    return (
+        " The job formats the changed Python files after your run, so do not run `ruff format`. "
+        "`ruff check` still runs on every changed Python file. `mypy` runs with the options of "
+        "`devops ci` (`--strict`) on the changed files under `src/` only, as the gate does. "
+        "It runs no type check on a test file. If `ruff check` or `mypy` reports an error, "
+        "you get an extra turn with the text of the error."
+    )
+
+
+def step_instructions(
+    hooks: Path | None = None, *, preset: ToolchainPreset = DEVOPS_CLI_PRESET
+) -> str:
+    """The instructions of the implement step: the prompt with its tools table, trusted hook IDs,
+    and preset check description (#4633, #4645, #6527)."""
+    return load_task_prompt(
+        _PROMPT,
+        tools=tools_table(),
+        hooks=hooks_sentence(hooks),
+        step_checks=step_checks(preset),
+    )
 
 
 # The start, in lower case, of the title of each section in which the refine job writes one
@@ -448,6 +483,7 @@ def build_step_inputs(
     earlier: EarlierStop | None = None,
     preset: ToolchainPreset = DEVOPS_CLI_PRESET,
     comments: StepComments | None = None,
+    hooks: Path | None = None,
 ) -> StepInputs:
     """The inputs of group `group` of item `item`, read from the checkout `source`. With `fix`,
     the group is the fix of that failed check and `group` is not read. With `earlier`, the message
@@ -486,7 +522,7 @@ def build_step_inputs(
         _files_section(source, chosen),
     ]
     message = "\n\n".join(section for section in (*head, *tail) if section)
-    instructions = step_instructions()
+    instructions = step_instructions(hooks, preset=preset)
     tokens = count_tokens(instructions) + count_tokens(message)
     limit = window - CONST_ROADMAP_IMPLEMENT_TURN_RESERVE_TOKENS
     fitted = FittedComments()
@@ -2542,6 +2578,7 @@ def run_step(
             earlier=earlier,
             preset=preset,
             comments=comments,
+            hooks=hooks,
         ),
         hooks=hooks,
         recorded_tests=recorded_tests,

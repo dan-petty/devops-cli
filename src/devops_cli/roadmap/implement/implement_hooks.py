@@ -114,6 +114,28 @@ def trusted_config(source: Path, ref: str) -> Path | None:
     return target
 
 
+def hook_ids(config_path: Path | None) -> tuple[str, ...]:
+    """Return trusted pre-commit hook IDs from `config_path`, excluding hooks missing a program."""
+    if config_path is None or not config_path.is_file():
+        return ()
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict) or not isinstance(config.get("repos"), list):
+        return ()
+    skipped = frozenset(hooks_without_programs())
+    found: list[str] = []
+    for repo in config["repos"]:
+        hooks = repo.get("hooks") if isinstance(repo, dict) else None
+        if not isinstance(hooks, list):
+            continue
+        for hook in hooks:
+            if not isinstance(hook, dict) or "id" not in hook:
+                continue
+            hook_id = str(hook["id"])
+            if hook_id not in skipped:
+                found.append(hook_id)
+    return tuple(found)
+
+
 def hook_environment() -> dict[str, str]:
     """The variables of a `pre-commit` child: the directory of the hook environments, in the cache
     directory of the data directory."""
