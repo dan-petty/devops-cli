@@ -22,11 +22,11 @@ slos:
     sli:
       events:
         error_query: >-
-          count((last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}])
+          count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}]))
           - on (job_name)
-          last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}])) >= 3600)
+          max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}]))) >= 3600)
           or vector(0)
         total_query: >-
-          count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}]) > 0)
+          count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}])) > 0)
     alerting:
       name: RunnerJobsDuration
