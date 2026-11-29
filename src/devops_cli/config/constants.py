@@ -1182,6 +1182,7 @@ CONST_K8S_GPU_RESOURCE: Final[str] = "nvidia.com/gpu"
 CONST_K8S_GPU_PRESENT_LABEL: Final[str] = "nvidia.com/gpu.present"
 CONST_K8S_GPU_TOTAL_VRAM_LABEL: Final[str] = "nvidia.com/gpu.total-vram-gib"
 CONST_K8S_GPU_ARCHITECTURE_LABEL: Final[str] = "nvidia.com/gpu.architecture"
+CONST_K8S_GPU_FAMILY_LABEL: Final[str] = "nvidia.com/gpu.family"
 CONST_K8S_GPU_COUNT_LABEL: Final[str] = "nvidia.com/gpu.count"
 # The values of the architecture label, the oldest first (#3501).
 CONST_K8S_GPU_ARCHITECTURES: Final[tuple[str, ...]] = (

@@ -16,6 +16,7 @@ import yaml
 
 from devops_cli.config.constants import (
     CONST_K8S_GPU_ARCHITECTURE_LABEL,
+    CONST_K8S_GPU_FAMILY_LABEL,
     CONST_K8S_GPU_PRESENT_LABEL,
     CONST_K8S_GPU_RESOURCE,
     CONST_K8S_GPU_TOTAL_VRAM_LABEL,
@@ -205,6 +206,27 @@ def test_an_architecture_outside_the_split_tiers_is_named(tmp_path: Path) -> Non
 
     assert (
         any("gpu-arch" in w and "no-such-architecture" in w and "ada" in w for w in warnings),
+        len(warnings),
+    ) == (True, 2)
+
+
+def test_a_gpu_family_label_alone_does_not_satisfy_an_architecture_tier(tmp_path: Path) -> None:
+    """Placement keeps Kubernetes exact label matching: `nvidia.com/gpu.family` alone does not
+    satisfy an `nvidia.com/gpu.architecture` term (#7640)."""
+    tiers = ollama_tiers(_profiles(tmp_path / "ollama-profiles.yaml"))
+    family_only = _node(
+        "gpu-family-only",
+        {
+            CONST_K8S_GPU_TOTAL_VRAM_LABEL: "24Gi",
+            CONST_K8S_GPU_FAMILY_LABEL: "ada",
+        },
+        gpus="1",
+    )
+
+    warnings = placement_warnings([family_only], tiers)
+
+    assert (
+        any("gpu-family-only" in w and "unset" in w and "ada" in w for w in warnings),
         len(warnings),
     ) == (True, 2)
 

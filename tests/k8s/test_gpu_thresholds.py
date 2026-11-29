@@ -10,11 +10,16 @@ import yaml
 from typer.testing import CliRunner
 
 from devops_cli.commands.ai_gateway import app as ai_gateway_app
-from devops_cli.config.constants import CONST_RAG_MAX_CHUNK_TOKENS
+from devops_cli.config.constants import (
+    CONST_K8S_GPU_ARCHITECTURE_LABEL,
+    CONST_K8S_GPU_FAMILY_LABEL,
+    CONST_RAG_MAX_CHUNK_TOKENS,
+)
 from devops_cli.exceptions.k8s import KubernetesDeployError
 from devops_cli.k8s.gpu_thresholds import (
     GpuThresholds,
     TierManifests,
+    _newest_architecture,
     render_tier_manifests,
 )
 
@@ -405,3 +410,31 @@ def test_cli_render_names_the_chat_group_it_refuses_and_writes_nothing(tmp_path:
         "devops-chat" in result.output,
         paths["--profiles"].read_text(encoding="utf-8"),
     ) == (1, True, _PROFILES)
+
+
+def test_newest_architecture_reads_gpu_family_when_architecture_is_absent() -> None:
+    """A template without `nvidia.com/gpu.architecture` falls back to `nvidia.com/gpu.family` (#7640)."""
+    template = yaml.safe_load(_TEMPLATE)
+    expressions = template["spec"]["template"]["spec"]["affinity"]["nodeAffinity"][
+        "requiredDuringSchedulingIgnoredDuringExecution"
+    ]["nodeSelectorTerms"][0]["matchExpressions"]
+    expressions[0]["key"] = CONST_K8S_GPU_FAMILY_LABEL
+    expressions[0]["values"] = ["ampere"]
+
+    assert _newest_architecture(template) == "ampere"
+
+
+def test_newest_architecture_prefers_architecture_over_family_when_both_are_present() -> None:
+    """When both architecture and family expressions exist, architecture wins (#7640)."""
+    template = yaml.safe_load(_TEMPLATE)
+    expressions = template["spec"]["template"]["spec"]["affinity"]["nodeAffinity"][
+        "requiredDuringSchedulingIgnoredDuringExecution"
+    ]["nodeSelectorTerms"][0]["matchExpressions"]
+    expressions[0] = {
+        "key": CONST_K8S_GPU_ARCHITECTURE_LABEL,
+        "operator": "In",
+        "values": ["pascal"],
+    }
+    expressions.append({"key": CONST_K8S_GPU_FAMILY_LABEL, "operator": "In", "values": ["hopper"]})
+
+    assert _newest_architecture(template) == "pascal"
