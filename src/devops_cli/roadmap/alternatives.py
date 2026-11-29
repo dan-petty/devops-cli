@@ -1630,6 +1630,8 @@ def _verdict_check(
             AlternativesReply,
             output_check=checker.check,
             window=task_window("alternatives"),
+            row="alternatives",
+            toolset=TOOLSET_ALTERNATIVES,
         )
     except AICredentialsError:
         raise

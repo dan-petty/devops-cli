@@ -53,6 +53,7 @@ from devops_cli.roadmap.job_grade import (
     EfficiencyWork,
     GradeMeasure,
     GradeWindow,
+    JobGrade,
     grade_policy,
     measure_grade,
     share,
@@ -87,6 +88,8 @@ class GradeQueryKind(StrEnum):
     SECONDS_MAX = "seconds_max"
     SECONDS_SUM = "seconds_sum"
     DRAFTED = "drafted"
+    TOOL_CALLS = "tool_calls"
+    TOOL_ERRORS = "tool_errors"
 
 
 class GradeSignal(StrEnum):
@@ -172,7 +175,13 @@ _COUNT_KINDS: Final = frozenset(
         GradeQueryKind.CLASSES,
         GradeQueryKind.FIRST_PASSES,
         GradeQueryKind.DRAFTED,
+        GradeQueryKind.TOOL_CALLS,
+        GradeQueryKind.TOOL_ERRORS,
     }
+)
+_TOP_FAILING_TOOLS: Final = 3
+_UNDER_EIGHTY_GRADES: Final = frozenset(
+    {JobGrade.DEGRADED, JobGrade.INEFFECTIVE, JobGrade.COIN_FLIP}
 )
 _SERIES_LIMIT_ERROR: Final = "maximum number of series"
 _MIN_SPLIT_SECONDS: Final = 3600
@@ -188,6 +197,33 @@ class ClassCount(BaseModel):
 
     failure_class: str = Field(description="The class of `roadmap/failure.py`, or `none`")
     attempts: int = Field(description="Attempts with no infrastructure cut that it ended")
+
+
+class ToolErrorClassCount(BaseModel):
+    """One closed tool error class and its error count (#5179)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    error_class: str = Field(description="Closed `ToolErrorClass` name")
+    errors: int = Field(description="Tool errors of this class")
+
+
+class ToolErrorRate(BaseModel):
+    """Tool error rate and error class breakdown for one tool (#5179)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    tool: str = Field(description="Tool name")
+    errors: int = Field(description="Total errors attributed to this tool")
+    tool_calls: int = Field(description="Total tool calls in the scope")
+    rate: float | None = Field(description="errors / tool_calls; None when tool_calls is 0")
+    error_classes: list[ToolErrorClassCount] = Field(
+        default_factory=list, description="Error counts grouped by closed error_class"
+    )
+    attempt_classes: list[ClassCount] = Field(
+        default_factory=list,
+        description="Attempt failure classes that occurred with errors on this tool",
+    )
 
 
 class Efficiency(BaseModel):
@@ -220,6 +256,14 @@ class VersionGrade(BaseModel):
     all_attempts: int = Field(description="All attempts, infrastructure cuts included")
     infra_attempts: int = Field(description="Attempts that an infrastructure cut ended")
     infra_share: float | None = Field(description="Infrastructure cuts / all attempts")
+    tool_calls: int = Field(default=0, description="Total tool calls logged for this version")
+    tool_errors: int = Field(default=0, description="Total tool errors logged for this version")
+    tool_error_rate: float | None = Field(
+        default=None, description="tool_errors / tool_calls; None when tool_calls is 0"
+    )
+    tool_rates: list[ToolErrorRate] = Field(
+        default_factory=list, description="Per-tool error rates for this version"
+    )
 
 
 class WindowGrade(BaseModel):
@@ -264,6 +308,18 @@ class WorkflowGrade(BaseModel):
         description="Implement attempts that ended at a delivery that is still a draft, out of the "
         "attempts until it merges, is ready or closes; None for another job, or when the report "
         "read no pull request",
+    )
+    tool_calls: int = Field(default=0, description="Total tool calls logged in the window")
+    tool_errors: int = Field(default=0, description="Total tool errors logged in the window")
+    tool_error_rate: float | None = Field(
+        default=None, description="tool_errors / tool_calls; None when tool_calls is 0"
+    )
+    tool_rates: list[ToolErrorRate] = Field(
+        default_factory=list, description="Tool error rates by tool for this workflow"
+    )
+    top_failing_tools: list[ToolErrorRate] = Field(
+        default_factory=list,
+        description="Top 3 failing tools with error classes and attempt classes when grade < 80",
     )
 
 
@@ -402,6 +458,22 @@ def _query_expr(kind: GradeQueryKind, duration: str, repo: RepoRef | None) -> st
                 f"sum by ({_FIRST_PASS_KEEP}) (count_over_time("
                 f'{lines} | success="true" | infra="false" {counts} '
                 f"| keep {_FIRST_PASS_KEEP} [{duration}]))"
+            )
+        case GradeQueryKind.TOOL_CALLS:
+            keep = f"{_KEY}, version"
+            return (
+                f"sum by ({keep}) (sum_over_time("
+                f'{lines} |~ " tool_calls=[0-9]+ " {_count_label("tool_calls")} '
+                f"| keep {keep}, tool_calls | unwrap tool_calls [{duration}]))"
+            )
+        case GradeQueryKind.TOOL_ERRORS:
+            keep = f"{_KEY}, version, tool_error_top, tool_error_class, failure_class"
+            return (
+                f"sum by ({keep}) (sum_over_time("
+                f'{lines} |~ " tool_errors=[1-9][0-9]* " {_count_label("tool_errors")} '
+                r"| regexp ` tool_error_top=(?P<tool_error_top>\S+)` "
+                r"| regexp ` tool_error_class=(?P<tool_error_class>\S+)` "
+                f"| keep {keep}, tool_errors | unwrap tool_errors [{duration}]))"
             )
         case _:
             count, template = _EFFICIENCY[kind]
@@ -576,6 +648,15 @@ class _Drafted:
 
 
 @dataclass(frozen=True)
+class _ToolErrorEntry:
+    version: str
+    tool: str
+    error_class: str
+    failure_class: str
+    count: int
+
+
+@dataclass(frozen=True)
 class _Answers:
     """The parsed answers of the queries of one report."""
 
@@ -586,6 +667,8 @@ class _Answers:
     first_passes: Counter[_Key]
     efficiency: Mapping[GradeQueryKind, dict[_Key, float]]
     drafted: list[_Drafted]
+    tool_calls: dict[_Key, dict[str, int]]
+    tool_errors: dict[_Key, list[_ToolErrorEntry]]
 
 
 def _drafted(answer: PrometheusQueryResult) -> list[_Drafted]:
@@ -674,9 +757,74 @@ def _forge_counts(counts: _Counts, linked: _Linked) -> _Counts:
     )
 
 
+def _tool_call_totals(answer: PrometheusQueryResult) -> dict[_Key, dict[str, int]]:
+    totals: dict[_Key, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for series in answer.series:
+        totals[_key(series.labels)][series.labels.get("version", "")] += round(
+            _number(series.value)
+        )
+    return totals
+
+
+def _tool_error_rows(answer: PrometheusQueryResult) -> dict[_Key, list[_ToolErrorEntry]]:
+    rows: dict[_Key, list[_ToolErrorEntry]] = defaultdict(list)
+    for series in answer.series:
+        tool = series.labels.get("tool_error_top", "")
+        count = round(_number(series.value))
+        if not tool or tool == "none" or count <= 0:
+            continue
+        rows[_key(series.labels)].append(
+            _ToolErrorEntry(
+                version=series.labels.get("version", ""),
+                tool=tool,
+                error_class=series.labels.get("tool_error_class", "") or "none",
+                failure_class=series.labels.get("failure_class", "") or "none",
+                count=count,
+            )
+        )
+    return rows
+
+
+def _tool_rates_for(total_calls: int, entries: Sequence[_ToolErrorEntry]) -> list[ToolErrorRate]:
+    by_tool: dict[str, list[_ToolErrorEntry]] = defaultdict(list)
+    for entry in entries:
+        by_tool[entry.tool].append(entry)
+    rates: list[ToolErrorRate] = []
+    for tool, tool_entries in by_tool.items():
+        errors = sum(e.count for e in tool_entries)
+        err_cls: Counter[str] = Counter()
+        att_cls: Counter[str] = Counter()
+        for entry in tool_entries:
+            err_cls[entry.error_class] += entry.count
+            att_cls[entry.failure_class] += entry.count
+        non_none_err = {k: v for k, v in err_cls.items() if k != "none"} or dict(err_cls)
+        non_none_att = {k: v for k, v in att_cls.items() if k != "none"} or dict(att_cls)
+        rates.append(
+            ToolErrorRate(
+                tool=tool,
+                errors=errors,
+                tool_calls=total_calls,
+                rate=share(errors, total_calls),
+                error_classes=[
+                    ToolErrorClassCount(error_class=name, errors=cnt)
+                    for name, cnt in sorted(
+                        non_none_err.items(), key=lambda item: (-item[1], item[0])
+                    )
+                ],
+                attempt_classes=[
+                    ClassCount(failure_class=name, attempts=cnt)
+                    for name, cnt in sorted(
+                        non_none_att.items(), key=lambda item: (-item[1], item[0])
+                    )
+                ],
+            )
+        )
+    return sorted(rates, key=lambda item: (-item.errors, item.tool))
+
+
 def _parse(window: GradeWindow, answers: Mapping[str, PrometheusQueryResult]) -> _Answers:
     def answer(kind: GradeQueryKind, at: GradeWindow = window) -> PrometheusQueryResult:
-        return answers[f"{kind}@{at}"]
+        return answers.get(f"{kind}@{at}") or PrometheusQueryResult(status="success", series=[])
 
     return _Answers(
         window=window,
@@ -686,6 +834,32 @@ def _parse(window: GradeWindow, answers: Mapping[str, PrometheusQueryResult]) ->
         first_passes=_first_passes(answer(GradeQueryKind.FIRST_PASSES)),
         efficiency={kind: _by_key(answer(kind)) for kind in _EFFICIENCY},
         drafted=_drafted(answer(GradeQueryKind.DRAFTED)),
+        tool_calls=_tool_call_totals(answer(GradeQueryKind.TOOL_CALLS)),
+        tool_errors=_tool_error_rows(answer(GradeQueryKind.TOOL_ERRORS)),
+    )
+
+
+def _version_grade(
+    version: str,
+    version_counts: _Counts,
+    tool_calls: int,
+    entries: Sequence[_ToolErrorEntry],
+) -> VersionGrade:
+    errors = sum(e.count for e in entries)
+    return VersionGrade(
+        version=version,
+        measure=measure_grade(
+            attempts=version_counts.attempts,
+            successes=version_counts.successes,
+            first_pass=None,
+        ),
+        all_attempts=version_counts.all_attempts,
+        infra_attempts=version_counts.infra,
+        infra_share=share(version_counts.infra, version_counts.all_attempts),
+        tool_calls=tool_calls,
+        tool_errors=errors,
+        tool_error_rate=share(errors, tool_calls),
+        tool_rates=_tool_rates_for(tool_calls, entries),
     )
 
 
@@ -705,6 +879,12 @@ def _workflow(key: _Key, parsed: _Answers, verdicts: VerdictRead | None) -> Work
     )
     policy = grade_policy(measure.grade)
     trend = {at: parsed.counts[at].get(key, _Counts()) for at in TREND_WINDOWS}
+    calls_by_ver = parsed.tool_calls.get(key, {})
+    key_entries = parsed.tool_errors.get(key, [])
+    total_calls = sum(calls_by_ver.values())
+    total_errors = sum(e.count for e in key_entries)
+    tool_rates = _tool_rates_for(total_calls, key_entries)
+    top_failing = tool_rates[:_TOP_FAILING_TOOLS] if measure.grade in _UNDER_EIGHTY_GRADES else []
     return WorkflowGrade(
         job=job,
         repo=repo,
@@ -718,16 +898,11 @@ def _workflow(key: _Key, parsed: _Answers, verdicts: VerdictRead | None) -> Work
         action=policy.action,
         efficiency=_efficiency(key, parsed.efficiency, counts.all_successes, policy.efficiency),
         versions=[
-            VersionGrade(
-                version=version,
-                measure=measure_grade(
-                    attempts=version_counts.attempts,
-                    successes=version_counts.successes,
-                    first_pass=None,
-                ),
-                all_attempts=version_counts.all_attempts,
-                infra_attempts=version_counts.infra,
-                infra_share=share(version_counts.infra, version_counts.all_attempts),
+            _version_grade(
+                version,
+                version_counts,
+                calls_by_ver.get(version, 0),
+                [e for e in key_entries if e.version == version],
             )
             for version, version_counts in sorted(parsed.versions.get(key, {}).items())
             if version_counts.all_attempts >= _MIN_VERSION_ATTEMPTS
@@ -736,6 +911,11 @@ def _workflow(key: _Key, parsed: _Answers, verdicts: VerdictRead | None) -> Work
         signals=_signals(trend),
         verdicts=verdicts.grade(job, repo) if verdicts is not None else None,
         drafts_pending=pending,
+        tool_calls=total_calls,
+        tool_errors=total_errors,
+        tool_error_rate=share(total_errors, total_calls),
+        tool_rates=tool_rates,
+        top_failing_tools=top_failing,
     )
 
 
@@ -1006,6 +1186,21 @@ def _details(row: WorkflowGrade) -> list[str]:
             action=row.action,
         )
     ]
+    if row.tool_rates:
+        rates = ", ".join(
+            f"{item.tool} {_ratio_text(item.rate)} ({item.errors}/{item.tool_calls})"
+            for item in row.tool_rates
+        )
+        lines.append(texts.grades_tool_rates.format(rates=rates))
+    if row.top_failing_tools:
+        parts: list[str] = []
+        for item in row.top_failing_tools:
+            err_cls = ", ".join(f"{c.error_class} {c.errors}" for c in item.error_classes) or "none"
+            att_cls = (
+                ", ".join(f"{c.failure_class} {c.attempts}" for c in item.attempt_classes) or "none"
+            )
+            parts.append(f"{item.tool} {item.errors} ({err_cls}; failure classes: {att_cls})")
+        lines.append(texts.grades_failing_tools.format(tools="; ".join(parts)))
     if row.top_classes:
         classes = ", ".join(f"{item.failure_class} {item.attempts}" for item in row.top_classes)
         lines.append(texts.grades_classes.format(classes=classes))
@@ -1019,19 +1214,27 @@ def _details(row: WorkflowGrade) -> list[str]:
         )
     if row.drafts_pending:
         lines.append(texts.grades_drafts_pending.format(drafts=row.drafts_pending))
-    lines += [
-        texts.grades_version.format(
-            version=version.version,
-            successes=version.measure.successes,
-            attempts=version.measure.attempts,
-            ratio=_ratio_text(version.measure.ratio),
-            interval=_interval_text(version.measure),
-            all_attempts=version.all_attempts,
-            infra=version.infra_attempts,
-            infra_share=_ratio_text(version.infra_share),
+    for version in row.versions:
+        lines.append(
+            texts.grades_version.format(
+                version=version.version,
+                successes=version.measure.successes,
+                attempts=version.measure.attempts,
+                ratio=_ratio_text(version.measure.ratio),
+                interval=_interval_text(version.measure),
+                all_attempts=version.all_attempts,
+                infra=version.infra_attempts,
+                infra_share=_ratio_text(version.infra_share),
+            )
         )
-        for version in row.versions
-    ]
+        if version.tool_rates:
+            vrates = ", ".join(
+                f"{item.tool} {_ratio_text(item.rate)} ({item.errors}/{item.tool_calls})"
+                for item in version.tool_rates
+            )
+            lines.append(
+                texts.grades_version_tool_rates.format(version=version.version, rates=vrates)
+            )
     if row.efficiency is not None:
         lines.append(_efficiency_text(row.efficiency))
     signal_texts = {
@@ -1136,6 +1339,8 @@ __all__ = [
     "GradeReport",
     "GradeSignal",
     "GradeWindow",
+    "ToolErrorClassCount",
+    "ToolErrorRate",
     "VerdictRead",
     "VersionGrade",
     "WindowGrade",

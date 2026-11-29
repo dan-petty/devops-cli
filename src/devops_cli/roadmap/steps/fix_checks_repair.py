@@ -365,6 +365,7 @@ def model_fix(store: ItemReader) -> ModelFixer:
                 ladder=(),
                 recorded_tests=recorded,
                 token_cap=cap,
+                row="fix_checks",
             )
         except RoadmapImplementError as exc:
             return Fixed(done=False, reason=str(exc))

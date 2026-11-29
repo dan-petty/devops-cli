@@ -175,6 +175,31 @@ class RunReport:
     def spend(self) -> str:
         return spend_json(self.earlier, self.outcomes)
 
+    def tool_stats(self) -> str:
+        """JSON summary of attempt tool calls, errors, top failing tool, and its error class."""
+        calls = sum(
+            max(sum(outcome.tool_counts.values()), outcome.tool_calls) for outcome in self.outcomes
+        )
+        errors = sum(outcome.tool_errors for outcome in self.outcomes)
+        by_tool: Counter[str] = Counter()
+        by_class: dict[str, Counter[str]] = {}
+        for outcome in self.outcomes:
+            by_tool.update(outcome.tool_error_counts)
+            for tool, classes in outcome.tool_error_classes.items():
+                by_class.setdefault(tool, Counter()).update(classes)
+        top = (
+            min(by_tool.items(), key=lambda entry: (-entry[1], entry[0]))[0] if by_tool else "none"
+        )
+        top_class = (
+            min(by_class[top].items(), key=lambda entry: (-entry[1], entry[0]))[0]
+            if top != "none" and top in by_class and by_class[top]
+            else "none"
+        )
+        return json.dumps(
+            {"calls": calls, "errors": errors, "top": top, "class": top_class},
+            separators=(",", ":"),
+        )
+
     def repair_rounds(self) -> int:
         return sum(o.repair_rounds for o in self.outcomes)
 
@@ -350,6 +375,7 @@ class RunReport:
             ImplementRecordKey.SHA: sha,
             ImplementRecordKey.PR: str(pull),
             ImplementRecordKey.SPEND: self.spend(),
+            ImplementRecordKey.TOOLS: self.tool_stats(),
             ImplementRecordKey.TRACE: self.trace.encode(),
             ImplementRecordKey.REPAIR_ROUNDS: self.repair_rounds(),
             ImplementRecordKey.CHECKED_SHA: None,
@@ -405,6 +431,7 @@ class RunReport:
             )
             | {
                 ImplementRecordKey.SPEND: self.spend(),
+                ImplementRecordKey.TOOLS: self.tool_stats(),
                 ImplementRecordKey.RESULT: ImplementResult.RETURNED.value,
             },
         )
@@ -490,6 +517,7 @@ class RunReport:
             ImplementRecordKey.CHECK_LOG: check_log or None,
             ImplementRecordKey.CONFLICT: json.dumps(list(conflict)) if conflict else None,
             ImplementRecordKey.SPEND: spend,
+            ImplementRecordKey.TOOLS: self.tool_stats(),
             ImplementRecordKey.TRACE: self.trace.encode(),
             ImplementRecordKey.REPAIR_ROUNDS: self.repair_rounds() + stop.repair_rounds,
         }

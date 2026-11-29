@@ -490,12 +490,13 @@ ROADMAP_TOOL_CALLS_TOTAL = Instrument(
     "devops_cli_roadmap_tool_calls_total",
     InstrumentKind.COUNTER,
     "1",
-    "Tool calls of the roadmap planner and verifier, by tool, row, toolset and outcome. The outcome ok is a "
-    "call that gave its result. The outcome empty is a call that ran and found nothing, such as "
-    "a search with no match. The outcome error is a call that could not run or got no answer. "
-    "The row is the job row of the run: stage for the planner, stage_verify for the verifier. "
-    "Each run adds 0 for every tool of its toolset before its first model request. So a tool "
-    "that no run calls keeps a series",
+    "Tool calls of roadmap agentic workflows, by tool, row, toolset, outcome and error_class. "
+    "The outcome ok is a call that gave its result. The outcome empty is a call that ran and "
+    "found nothing, such as a search with no match. The outcome error is a call that could not "
+    "run or got no answer, and refused is a call stopped by shell policy. The error_class is one "
+    "of the closed set: none, refused, exit_nonzero, timeout, output_cap, invalid_args, "
+    "model_error or cli_usage. Each planner run adds 0 for every tool of its toolset before its "
+    "first model request.",
 )
 ROADMAP_TOOL_ANSWER_CHARS = Instrument(
     "devops_cli_roadmap_tool_answer_chars",

@@ -7065,6 +7065,8 @@ class RoadmapMessages:
     grades_column_trend: str = "OK/n {window}"
     grades_row: str = "{job} {repo}: grade {grade} ({name}). {action}"
     grades_classes: str = "  Failure classes: {classes}."
+    grades_tool_rates: str = "  Tool error rate: {rates}."
+    grades_failing_tools: str = "  Top failing tools: {tools}."
     grades_all_attempts: str = (
         "  All attempts: {attempts}, success ratio {ratio}, infrastructure cuts {infra}."
     )
@@ -7075,6 +7077,7 @@ class RoadmapMessages:
         "  Version {version}: {successes} of {attempts}, p {ratio} {interval}, all attempts "
         "{all_attempts}, infrastructure cuts {infra}, infrastructure share {infra_share}."
     )
+    grades_version_tool_rates: str = "  Version {version} tool error rate: {rates}."
     grades_efficiency: str = (
         "  Efficiency ({work}): tokens per attempt median {tokens_p50}, p90 {tokens_p90}, max "
         "{tokens_max}; tokens per success {tokens_success}; seconds per attempt median "

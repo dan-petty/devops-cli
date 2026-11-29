@@ -26,18 +26,43 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, cast
 
-from pydantic_ai import Agent, RunContext
-from pydantic_ai.capabilities import AbstractCapability, Hooks, LocalWorkspace
+from pydantic import ValidationError
+from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.capabilities import (
+    AbstractCapability,
+    Hooks,
+    LocalWorkspace,
+    RawToolArgs,
+    ValidatedToolArgs,
+    WrapToolExecuteHandler,
+)
+from pydantic_ai.exceptions import (
+    ToolFailed,
+    ToolFailedError,
+    ToolRetryError,
+    UnexpectedModelBehavior,
+)
+from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.models import ModelRequestContext
+from pydantic_ai.tools import ToolDefinition
 from pydantic_ai_harness.coder import Coder
 from pydantic_ai_harness.compaction import ClearToolResults, WarnNearLimits
 from pydantic_ai_harness.require_verification import (
     CompletionUnverifiedEvent,
     RequireVerification,
 )
+from pydantic_ai_harness.shell import SHELL_TOOL_NAMES
+from typer._click.exceptions import UsageError
 
 from devops_cli.exceptions import RoadmapTimeBudgetError
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.agent_run import ToolErrorClass, ToolOutcome
+from devops_cli.roadmap.implement.implement_tool_log import (
+    is_policy_refusal,
+    shell_exit_status,
+)
+from devops_cli.roadmap.tool_metrics import emit_tool_call, error_class_from_exception
+from devops_cli.telemetry.usage_errors import usage_error_sequence
 
 # A command may start with `uv run`, as a person runs it.
 _UV: Final[str] = r"(?:uv\s+run(?:\s+-\S+)*\s+)?"
@@ -80,8 +105,23 @@ def _windowed(window: int) -> Any:
     return visit
 
 
+def _classify_stage_result(
+    result: object, *, is_shell: bool, usage_hit: bool
+) -> tuple[ToolOutcome, ToolErrorClass]:
+    if usage_hit:
+        return ToolOutcome.ERROR, ToolErrorClass.CLI_USAGE
+    if is_shell:
+        status = shell_exit_status(result)
+        if status is None:
+            return ToolOutcome.ERROR, ToolErrorClass.TIMEOUT
+        if status != 0:
+            return ToolOutcome.ERROR, ToolErrorClass.EXIT_NONZERO
+    text = str(result) if result is not None else ""
+    return (ToolOutcome.OK if text.strip() else ToolOutcome.EMPTY), ToolErrorClass.NONE
+
+
 def _hooks(log: StageRunLog, deadline: datetime) -> Hooks[None]:
-    """The listener of the unverified end and the check of the time budget."""
+    """The listener of the unverified end, tool error telemetry, and time budget check."""
     hooks = Hooks[None]()
 
     @hooks.on.event(CompletionUnverifiedEvent)
@@ -98,6 +138,77 @@ def _hooks(log: StageRunLog, deadline: datetime) -> Hooks[None]:
                 MESSAGES.roadmap.stage_agent_budget_spent.format(deadline=deadline.isoformat())
             )
         return request_context
+
+    @hooks.on.tool_validate_error
+    async def on_validate_error(
+        _ctx: RunContext[Any],
+        /,
+        *,
+        call: ToolCallPart,
+        tool_def: ToolDefinition,
+        args: RawToolArgs,
+        error: ValidationError | ModelRetry,
+    ) -> ValidatedToolArgs:
+        emit_tool_call(
+            call.tool_name,
+            row="stage",
+            toolset="coder",
+            outcome=ToolOutcome.ERROR,
+            error_class=ToolErrorClass.INVALID_ARGS,
+        )
+        raise error
+
+    @hooks.on.tool_execute
+    async def on_execute(
+        _ctx: RunContext[Any],
+        /,
+        *,
+        call: ToolCallPart,
+        tool_def: ToolDefinition,
+        args: ValidatedToolArgs,
+        handler: WrapToolExecuteHandler,
+    ) -> Any:
+        usage_before = usage_error_sequence()
+        shell = call.tool_name in SHELL_TOOL_NAMES
+        try:
+            result = await handler(args)
+        except (
+            ToolRetryError,
+            UnexpectedModelBehavior,
+            ToolFailed,
+            ToolFailedError,
+            UsageError,
+        ) as exc:
+            if usage_error_sequence() != usage_before:
+                error_class = ToolErrorClass.CLI_USAGE
+            elif is_policy_refusal(exc):
+                error_class = ToolErrorClass.REFUSED
+            else:
+                error_class = error_class_from_exception(exc)
+            outcome = (
+                ToolOutcome.REFUSED
+                if shell and error_class is ToolErrorClass.REFUSED
+                else ToolOutcome.ERROR
+            )
+            emit_tool_call(
+                call.tool_name,
+                row="stage",
+                toolset="coder",
+                outcome=outcome,
+                error_class=error_class,
+            )
+            raise
+        outcome, error_class = _classify_stage_result(
+            result, is_shell=shell, usage_hit=usage_error_sequence() != usage_before
+        )
+        emit_tool_call(
+            call.tool_name,
+            row="stage",
+            toolset="coder",
+            outcome=outcome,
+            error_class=error_class,
+        )
+        return result
 
     return hooks
 

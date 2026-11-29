@@ -33,7 +33,7 @@ import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Final
@@ -225,13 +225,17 @@ def _item(item: int | None) -> str:
 
 @dataclass
 class AttemptContext:
-    """Tallies efficiency metrics across an attempt of a roadmap job (#5168)."""
+    """Tallies efficiency and tool error metrics across an attempt of a roadmap job (#5168, #5179)."""
 
     start_time: float
     model_calls: int = 0
     tokens: int = 0
     cost_usd_micros: int = 0
     gh_requests: int = 0
+    tool_calls: int = 0
+    tool_errors: int = 0
+    tool_error_counts: dict[str, int] = field(default_factory=dict)
+    tool_class_counts: dict[str, dict[str, int]] = field(default_factory=dict)
 
     @property
     def seconds(self) -> int:
@@ -245,6 +249,30 @@ class AttemptContext:
     def record_gh(self) -> None:
         self.gh_requests += 1
 
+    def record_tool(self, tool: str, *, error_class: str = _NONE) -> None:
+        """Record one tool call and optional non-`none` error class for the active attempt."""
+        self.tool_calls += 1
+        clean_cls = _name(str(error_class))
+        if clean_cls != _NONE:
+            self.tool_errors += 1
+            clean_tool = _name(tool)
+            self.tool_error_counts[clean_tool] = self.tool_error_counts.get(clean_tool, 0) + 1
+            classes = self.tool_class_counts.setdefault(clean_tool, {})
+            classes[clean_cls] = classes.get(clean_cls, 0) + 1
+
+    def tool_error_top(self) -> str:
+        """Name of the tool with the most errors in this attempt, or `none`."""
+        if not self.tool_error_counts:
+            return _NONE
+        return min(self.tool_error_counts.items(), key=lambda entry: (-entry[1], entry[0]))[0]
+
+    def tool_error_class(self) -> str:
+        """Most frequent error class of `tool_error_top`, or `none`."""
+        top = self.tool_error_top()
+        if top == _NONE or top not in self.tool_class_counts:
+            return _NONE
+        return min(self.tool_class_counts[top].items(), key=lambda entry: (-entry[1], entry[0]))[0]
+
     def counts(self) -> dict[str, int]:
         return {
             "model_calls": self.model_calls,
@@ -252,6 +280,14 @@ class AttemptContext:
             "seconds": self.seconds,
             "cost_usd_micros": self.cost_usd_micros,
             "gh_requests": self.gh_requests,
+            "tool_calls": self.tool_calls,
+            "tool_errors": self.tool_errors,
+        }
+
+    def names(self) -> dict[str, str]:
+        return {
+            "tool_error_top": self.tool_error_top(),
+            "tool_error_class": self.tool_error_class(),
         }
 
 
@@ -285,6 +321,13 @@ def record_attempt_gh() -> None:
         ctx.record_gh()
 
 
+def record_attempt_tool(tool: str, *, error_class: str = _NONE) -> None:
+    """Add one tool call to the active attempt context, if one is open (#5179)."""
+    ctx = _ATTEMPT_CONTEXT.get()
+    if ctx is not None:
+        ctx.record_tool(tool, error_class=error_class)
+
+
 def log_job_result(
     job: RoadmapJob,
     repo: str,
@@ -301,11 +344,15 @@ def log_job_result(
     attempt, `names` the other fixed names of the attempt, such as the code of a refused reply,
     and `unit` the pod unit name (`-` when omitted). A count below 0 is written as 0."""
     all_counts: dict[str, int] = {}
+    all_names: dict[str, str] = {}
     ctx = _ATTEMPT_CONTEXT.get()
     if ctx is not None:
         all_counts.update(ctx.counts())
+        all_names.update(ctx.names())
     if counts:
         all_counts.update(counts)
+    if names:
+        all_names.update(names)
 
     success = result in SUCCESS_RESULTS[job]
     first_pass = is_first_pass(job, result, all_counts)
@@ -321,7 +368,7 @@ def log_job_result(
         f"first_pass={str(first_pass).lower()}",
     ]
     fields += [f"{_name(key)}={max(int(value), 0)}" for key, value in all_counts.items()]
-    fields += [f"{_name(key)}={_name(value)}" for key, value in (names or {}).items()]
+    fields += [f"{_name(key)}={_name(value)}" for key, value in all_names.items()]
     fields.append(f"pipeline={PIPELINE_VERSION}")
     fields.append(f"unit={_name(unit) if unit else _TEXT_NONE}")
     fields.append(f"version={__version__}")
@@ -364,4 +411,5 @@ __all__ = [
     "log_job_result",
     "record_attempt_ai",
     "record_attempt_gh",
+    "record_attempt_tool",
 ]

@@ -169,6 +169,9 @@ def test_a_job_whose_runner_returned_the_item_logs_its_tokens_and_clears_the_spe
             ImplementRecordKey.RESULT: "returned",
             ImplementRecordKey.SPEND: json.dumps({"input_tokens": 800, "output_tokens": 200}),
             ImplementRecordKey.SPEND_COUNTED: "400",
+            ImplementRecordKey.TOOLS: json.dumps(
+                {"calls": 7, "errors": 2, "top": "run_command", "class": "exit_nonzero"}
+            ),
         },
     )
     kube.core.answers["read_namespaced_pod_log"] = "The item went back to New.\n"
@@ -177,9 +180,14 @@ def test_a_job_whose_runner_returned_the_item_logs_its_tokens_and_clears_the_spe
         IMPLEMENT_ROW.runner(store=store, repo=STAGE_REPO, clone_path=staged_repo.clone)
 
     record = _held(store, number).job_record
-    assert [(line["result"], line["tokens"]) for line in result_fields(caplog)] == [
-        ("returned", "600")
-    ]
+    fields = result_fields(caplog)
+    assert [(line["result"], line["tokens"]) for line in fields] == [("returned", "600")]
+    assert (
+        fields[0]["tool_calls"],
+        fields[0]["tool_errors"],
+        fields[0]["tool_error_top"],
+        fields[0]["tool_error_class"],
+    ) == ("7", "2", "run_command", "exit_nonzero")
     assert (
         record.get(ImplementRecordKey.SPEND),
         record.get(ImplementRecordKey.SPEND_COUNTED),

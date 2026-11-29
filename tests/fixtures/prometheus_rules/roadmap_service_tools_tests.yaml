@@ -38,6 +38,52 @@ tests:
               summary: "Tool repo_map of the toolset base had no call in 7 days"
               description: "No run of the row stage called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli Telemetry dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
+  - name: RoadmapToolErrorsRise fires on a 3 times rise with 60 calls
+    interval: 1h
+    input_series:
+      # Days 1-7 baseline: 1 error out of 10 calls/hour -> 10% error ratio.
+      # Day 8 (hours 168..192 = last 24h): 60 calls total in 24h (2.5 calls/h), 18 errors (0.75/h) -> 30% ratio (3x rise).
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="ok", error_class="none"}'
+        values: '0+9x168 1512+1.75x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="error", error_class="exit_nonzero"}'
+        values: '0+1x168 168+0.75x25'
+    alert_rule_test:
+      - eval_time: 192h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              row: implement
+              tool: run_command
+            exp_annotations:
+              summary: "Error rate rose for tool run_command in row implement"
+              description: "The 24-hour error ratio of tool run_command in row implement is at least 2 times its 7-day ratio of the day before across at least 50 calls. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
+
+  - name: RoadmapToolErrorsRise stays quiet with 40 calls on a 3 times rise
+    interval: 1h
+    input_series:
+      # Same 30% vs 10% rise, but only 40 calls over the last 24h (< 50 call floor).
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="ok", error_class="none"}'
+        values: '0+9x168 1512+1.1666666667x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="error", error_class="exit_nonzero"}'
+        values: '0+1x168 168+0.5x25'
+    alert_rule_test:
+      - eval_time: 192h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts: []
+
+  - name: RoadmapToolErrorsRise stays quiet when the error ratio does not double
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="ok", error_class="none"}'
+        values: '0+9x193'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="error", error_class="exit_nonzero"}'
+        values: '0+1x193'
+    alert_rule_test:
+      - eval_time: 192h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts: []
+
   - name: A tool with calls of an error outcome only counts as called
     interval: 1h
     input_series:
@@ -154,3 +200,49 @@ tests:
             exp_annotations:
               summary: "Tool repo_map of the toolset base had no call in 7 days"
               description: "No run of the row stage called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli Telemetry dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+
+  - name: RoadmapToolErrorsRise fires on a 3 times rise with 60 calls
+    interval: 1h
+    input_series:
+      # Days 1-7 baseline: 1 error out of 10 calls/hour -> 10% error ratio.
+      # Day 8 (hours 168..192 = last 24h): 60 calls total in 24h (2.5 calls/h), 18 errors (0.75/h) -> 30% ratio (3x rise).
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="ok", error_class="none"}'
+        values: '0+9x168 1512+1.75x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="error", error_class="exit_nonzero"}'
+        values: '0+1x168 168+0.75x25'
+    alert_rule_test:
+      - eval_time: 192h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              row: implement
+              tool: run_command
+            exp_annotations:
+              summary: "Error rate rose for tool run_command in row implement"
+              description: "The 24-hour error ratio of tool run_command in row implement is at least 2 times its 7-day ratio of the day before across at least 50 calls. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
+
+  - name: RoadmapToolErrorsRise stays quiet with 40 calls on a 3 times rise
+    interval: 1h
+    input_series:
+      # Same 30% vs 10% rise, but only 40 calls over the last 24h (< 50 call floor).
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="ok", error_class="none"}'
+        values: '0+9x168 1512+1.1666666667x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="error", error_class="exit_nonzero"}'
+        values: '0+1x168 168+0.5x25'
+    alert_rule_test:
+      - eval_time: 192h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts: []
+
+  - name: RoadmapToolErrorsRise stays quiet when the error ratio does not double
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="ok", error_class="none"}'
+        values: '0+9x193'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-runner", instance="runner-1", row="implement", toolset="coder", tool="run_command", outcome="error", error_class="exit_nonzero"}'
+        values: '0+1x193'
+    alert_rule_test:
+      - eval_time: 192h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts: []

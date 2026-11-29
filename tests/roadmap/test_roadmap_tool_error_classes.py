@@ -1,0 +1,529 @@
+"""Tool call error classes across roadmap workflows, attempt result lines, and grade reports (#5179)."""
+
+from __future__ import annotations
+
+import logging
+import subprocess
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import BaseModel
+from pydantic_ai import Agent, ModelRetry
+from typer._click.exceptions import NoSuchOption
+
+from devops_cli import __version__
+from devops_cli.roadmap.agent_run import ToolErrorClass, ToolOutcome
+from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.implement.implement_tool_log import ToolCallLog
+from devops_cli.roadmap.job_grade import GradeWindow
+from devops_cli.roadmap.job_grade_report import grade_report, render_grade_report
+from devops_cli.roadmap.job_result import (
+    LINE_PREFIX,
+    RoadmapJob,
+    attempt_context,
+    log_job_result,
+    record_attempt_tool,
+)
+from devops_cli.roadmap.refine.refine_investigation import InvestigationTools, investigate
+from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
+from devops_cli.roadmap.stage.stage_change import StageProposal
+from devops_cli.roadmap.stage.stage_toolbox import ToolboxClient
+from devops_cli.roadmap.tool_metrics import emit_tool_call, start_run
+from devops_cli.server.json_logs import JsonLogFormatter
+from devops_cli.telemetry.instruments import ROADMAP_TOOL_CALLS_TOTAL
+from devops_cli.telemetry.usage_errors import record_usage_error
+from tests.support.builders import make_stage_proposal
+from tests.support.fakes.http import WebFake
+from tests.support.fakes.loki import LokiFake
+from tests.support.fakes.otlp import FakeCollector
+from tests.support.model_script import ModelScript, say, tool_call
+from tests.support.roadmap_job_grades import LOKI_URL, SERVICE_STREAM
+from tests.support.roadmap_job_result import result_fields, result_lines
+from tests.support.scripted_model import Script, call
+
+REPO = "example/app"
+
+
+def _init_git_repo(root: Path) -> str:
+    (root / "src").mkdir(parents=True, exist_ok=True)
+    (root / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+    for key, val in (("user.email", "ci@example.com"), ("user.name", "CI")):
+        subprocess.run(["git", "config", key, val], cwd=root, check=True)
+    subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=root, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=root, check=True)
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+class _Answer(BaseModel):
+    summary: str
+
+
+class _InnerClient:
+    def chat_structured(self, *_args: Any, **_kwargs: Any) -> Any:
+        return _Answer(summary="ok")
+
+
+def test_counter_label_set_and_closed_error_classes(otlp: FakeCollector) -> None:
+    """The counter carries row, tool, toolset, outcome, error_class with the closed 8 values."""
+    expected_classes = {
+        "none",
+        "refused",
+        "exit_nonzero",
+        "timeout",
+        "output_cap",
+        "invalid_args",
+        "model_error",
+        "cli_usage",
+    }
+    assert {item.value for item in ToolErrorClass} == expected_classes
+
+    start_run(("read_file",), row="stage", toolset="base")
+    emit_tool_call(
+        "read_file",
+        row="stage",
+        toolset="base",
+        outcome=ToolOutcome.ERROR,
+        error_class=ToolErrorClass.INVALID_ARGS,
+    )
+
+    points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+    assert len(points) == 2
+    for attrs, _ in points:
+        assert set(attrs) == {"row", "tool", "toolset", "outcome", "error_class"}
+        assert attrs["error_class"] in expected_classes
+
+
+def test_refused_shell_call_emits_refused_outcome_and_class(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """A refused shell call in ToolCallLog emits outcome=refused and error_class=refused."""
+
+    def run_command(command: str) -> str:
+        raise ModelRetry(f"Command refused: {command}") from PermissionError("not allowed")
+
+    script = ModelScript(tool_call("run_command", command="rm -rf /"), say("Stopped."))
+    Agent(
+        script.model(),
+        tools=[run_command],
+        capabilities=[ToolCallLog(root=tmp_path, row="implement", toolset="coder").hooks()],
+    ).run_sync("go")
+
+    points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+    assert any(
+        attrs
+        == {
+            "row": "implement",
+            "tool": "run_command",
+            "toolset": "coder",
+            "outcome": "refused",
+            "error_class": "refused",
+        }
+        and val == 1.0
+        for attrs, val in points
+    )
+
+
+def test_nonzero_exit_emits_exit_nonzero_and_logs_exit_status(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], otlp: FakeCollector
+) -> None:
+    """A fake run_command exiting with 2 logs `exit 2` and emits error_class=exit_nonzero."""
+
+    def run_command(command: str) -> str:
+        return "command failed\n[exit code: 2]"
+
+    script = ModelScript(tool_call("run_command", command="pytest -q"), say("Failed."))
+    Agent(
+        script.model(),
+        tools=[run_command],
+        capabilities=[ToolCallLog(root=tmp_path, row="implement", toolset="coder").hooks()],
+    ).run_sync("go")
+
+    err_lines = capsys.readouterr().err.splitlines()
+    assert any("Tool call: run_command" in line and "exit 2" in line for line in err_lines)
+    points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+    assert any(
+        attrs
+        == {
+            "row": "implement",
+            "tool": "run_command",
+            "toolset": "coder",
+            "outcome": "error",
+            "error_class": "exit_nonzero",
+        }
+        and val == 1.0
+        for attrs, val in points
+    )
+
+
+def test_invalid_arguments_counted_in_tool_wrapper(tmp_path: Path, otlp: FakeCollector) -> None:
+    """Invalid planner tool arguments increment error_class=invalid_args via validation hooks."""
+    tools = InvestigationTools(source=tmp_path, sha=_init_git_repo(tmp_path))
+    script = Script(call("read_file", unexpected_field=123), _Answer(summary="done"))
+    investigate(
+        script.model(),
+        "System.",
+        "{}",
+        tools,
+        _Answer,
+        row="stage",
+        toolset="base",
+    )
+
+    points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+    assert any(
+        attrs
+        == {
+            "row": "stage",
+            "tool": "read_file",
+            "toolset": "base",
+            "outcome": "error",
+            "error_class": "invalid_args",
+        }
+        and val >= 1.0
+        for attrs, val in points
+    )
+
+
+def test_usage_error_in_tool_call_emits_cli_usage_class(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
+) -> None:
+    """A devops usage error during a tool call records outcome=error, error_class=cli_usage."""
+    monkeypatch.setenv("DEVOPS_CLI_USER_DATA_ROOT", str(tmp_path / "data"))
+
+    def run_command(command: str) -> str:
+        record_usage_error(NoSuchOption("--bad-flag"))
+        return "Error: No such option: --bad-flag\n[exit code: 2]"
+
+    script = ModelScript(
+        tool_call("run_command", command="devops pr list --bad-flag"), say("Done.")
+    )
+    Agent(
+        script.model(),
+        tools=[run_command],
+        capabilities=[ToolCallLog(root=tmp_path, row="implement", toolset="coder").hooks()],
+    ).run_sync("go")
+
+    points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+    assert any(
+        attrs
+        == {
+            "row": "implement",
+            "tool": "run_command",
+            "toolset": "coder",
+            "outcome": "error",
+            "error_class": "cli_usage",
+        }
+        and val == 1.0
+        for attrs, val in points
+    )
+
+
+def test_attempt_result_line_records_tool_calls_errors_and_top_tool(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """4 tool calls with 3 refused shell calls write tool_calls=4 tool_errors=3 tool_error_top=shell."""
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"), attempt_context():
+        record_attempt_tool("read_file", error_class=ToolErrorClass.NONE)
+        record_attempt_tool("shell", error_class=ToolErrorClass.REFUSED)
+        record_attempt_tool("shell", error_class=ToolErrorClass.REFUSED)
+        record_attempt_tool("shell", error_class=ToolErrorClass.REFUSED)
+        log_job_result(RoadmapJob.IMPLEMENT, REPO, 7, "stopped", failure=FailureClass.PLAN_DEFECT)
+
+    (fields,) = result_fields(caplog)
+    assert fields["tool_calls"] == "4"
+    assert fields["tool_errors"] == "3"
+    assert fields["tool_error_top"] == "shell"
+    assert fields["tool_error_class"] == "refused"
+    lines = result_lines(caplog)
+    assert "tool_calls=4" in lines[0]
+    assert "tool_errors=3" in lines[0]
+    assert "tool_error_top=shell" in lines[0]
+
+
+def test_grade_report_shows_tool_error_rates_and_top_failing_tools_under_80(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Workflow under 80 renders per-tool and per-version error rates, top 3 tools + error classes + attempt failure classes."""
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        for idx in range(1, 21):
+            with attempt_context():
+                for _ in range(5):
+                    record_attempt_tool("read_file", error_class=ToolErrorClass.NONE)
+                log_job_result(
+                    RoadmapJob.IMPLEMENT, REPO, idx, "drafted", counts={"repair_rounds": 0}
+                )
+        for idx in range(21, 26):
+            with attempt_context():
+                record_attempt_tool("shell", error_class=ToolErrorClass.REFUSED)
+                record_attempt_tool("shell", error_class=ToolErrorClass.REFUSED)
+                log_job_result(
+                    RoadmapJob.IMPLEMENT, REPO, idx, "stopped", failure=FailureClass.PLAN_DEFECT
+                )
+        for idx in range(26, 29):
+            with attempt_context():
+                record_attempt_tool("run_command", error_class=ToolErrorClass.EXIT_NONZERO)
+                log_job_result(
+                    RoadmapJob.IMPLEMENT, REPO, idx, "stopped", failure=FailureClass.TYPES
+                )
+        for idx in range(29, 31):
+            with attempt_context():
+                record_attempt_tool("edit_file", error_class=ToolErrorClass.TIMEOUT)
+                log_job_result(
+                    RoadmapJob.IMPLEMENT, REPO, idx, "stopped", failure=FailureClass.TEST
+                )
+
+    loki = LokiFake()
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL)
+    rendered = render_grade_report(report)
+
+    row = next(w for w in report.workflows if w.job == "implement" and w.repo == REPO)
+    assert len(row.top_failing_tools) == 3
+    assert [t.tool for t in row.top_failing_tools] == ["shell", "run_command", "edit_file"]
+    assert __version__ in rendered
+    assert "shell" in rendered
+    assert "refused" in rendered
+    assert "run_command" in rendered
+    assert "exit_nonzero" in rendered
+    assert "edit_file" in rendered
+    assert "timeout" in rendered
+    assert "plan_defect" in rendered
+    assert "types" in rendered
+
+
+def test_workflow_dispatchers_emit_counter_for_refine_fix_plan_and_stage_agent(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """Each workflow giving tools to a model emits devops_cli_roadmap_tool_calls_total for its row."""
+    repo = tmp_path / "repo"
+    sha = _init_git_repo(repo)
+
+    # 1. Refine row
+    investigate(
+        Script(call("list_files", directory="src"), _Answer(summary="ok")).model(),
+        "System.",
+        "{}",
+        InvestigationTools(source=repo, sha=sha),
+        _Answer,
+        row="refine",
+        toolset="refine",
+    )
+    # 2. Fix-plan row
+    ToolboxClient(
+        Script(call("list_files", directory="src"), make_stage_proposal()).model(),
+        _InnerClient(),
+        repo,
+        sha,
+        task="fix_plan",
+    ).chat_structured("System.", "{}", StageProposal, max_retries=1)
+    # 3. Stage agent (coder toolset)
+    stage_agent = build_stage_agent(
+        ModelScript(tool_call("read_file", path="src/a.py"), say("Done.")).model(),
+        repo,
+        home=tmp_path / "home",
+        config=None,
+        instructions="Go",
+        window=8000,
+        deadline=datetime.now(UTC) + timedelta(minutes=5),
+        log=StageRunLog(),
+    )
+    stage_agent.run_sync("go")
+    # 4. Alternatives row
+    investigate(
+        Script(call("list_files", directory="src"), _Answer(summary="ok")).model(),
+        "System.",
+        "{}",
+        InvestigationTools(source=repo, sha=sha),
+        _Answer,
+        row="alternatives",
+        toolset="alternatives",
+    )
+
+    # 5. Fix-checks row
+    def read_file(path: str) -> str:
+        return "ok"
+
+    Agent(
+        ModelScript(tool_call("read_file", path="src/a.py"), say("Done.")).model(),
+        tools=[read_file],
+        capabilities=[ToolCallLog(root=repo, row="fix_checks", toolset="coder").hooks()],
+    ).run_sync("go")
+
+    points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+    rows_seen = {attrs["row"] for attrs, val in points if val > 0}
+    assert {"refine", "fix_plan", "stage", "alternatives", "fix_checks"}.issubset(rows_seen)
+
+
+def test_tool_error_classification_helpers_and_edge_cases(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """Cover timeout/output_cap/model_error/cli_usage classification in helpers, runner, and stage_agent."""
+    from fastmcp import FastMCP
+    from pydantic import ValidationError
+    from pydantic_ai.exceptions import ToolFailedError
+    from pydantic_ai.messages import ToolReturnPart
+    from typer._click.exceptions import MissingParameter, UsageError
+
+    from devops_cli.roadmap.agent_run import RunTrace, ToolCallRecord, classify_tool_answer_error
+    from devops_cli.roadmap.mcp import RoadmapMcpToolset
+    from devops_cli.roadmap.tool_metrics import error_class_from_exception
+
+    assert (
+        classify_tool_answer_error("The path ../x is outside the repository.")
+        == ToolErrorClass.REFUSED
+    )
+    assert classify_tool_answer_error("The command ran out of time.") == ToolErrorClass.TIMEOUT
+    assert (
+        classify_tool_answer_error("The file x is too large to read.") == ToolErrorClass.OUTPUT_CAP
+    )
+    assert (
+        classify_tool_answer_error("The argument x is no commit hash.")
+        == ToolErrorClass.INVALID_ARGS
+    )
+    assert (
+        classify_tool_answer_error("devops usage error: No such option") == ToolErrorClass.CLI_USAGE
+    )
+    assert (
+        classify_tool_answer_error("Model call failed unexpectedly") == ToolErrorClass.MODEL_ERROR
+    )
+    assert classify_tool_answer_error("Command failed cleanly") == ToolErrorClass.EXIT_NONZERO
+
+    assert error_class_from_exception(UsageError("bad")) is ToolErrorClass.CLI_USAGE
+    assert error_class_from_exception(PermissionError("no")) is ToolErrorClass.REFUSED
+    assert error_class_from_exception(TimeoutError("late")) is ToolErrorClass.TIMEOUT
+    assert error_class_from_exception(RuntimeError("x")) is ToolErrorClass.EXIT_NONZERO
+    with pytest.raises(ValidationError, match="summary") as val_err:
+        _Answer.model_validate({})
+    assert error_class_from_exception(val_err.value) is ToolErrorClass.INVALID_ARGS
+
+    # Timeout and ledger-file usage error in ToolCallLog
+    home = tmp_path / "home"
+    ledger_dir = home / ".local" / "share" / "devops-cli"
+    ledger_dir.mkdir(parents=True)
+
+    def run_command(command: str) -> str:
+        if "timeout" in command:
+            return "[Command timed out after 10 seconds.]"
+        if "ledger" in command:
+            (ledger_dir / "usage-errors.jsonl").write_text('{"kind":"other"}\n', encoding="utf-8")
+            return "[exit code: 2]"
+        raise ToolFailedError("boom")
+
+    Agent(
+        ModelScript(
+            tool_call("run_command", command="timeout"),
+            tool_call("run_command", command="ledger"),
+            say("Done."),
+        ).model(),
+        tools=[run_command],
+        capabilities=[
+            ToolCallLog(root=tmp_path, row="implement", toolset="coder", home=home).hooks()
+        ],
+    ).run_sync("go")
+
+    # Stage agent error branches: nonzero exit, invalid args, and usage error
+    repo = tmp_path / "stage_repo"
+    sha = _init_git_repo(repo)
+    stage_agent = build_stage_agent(
+        ModelScript(
+            tool_call("read_file", path="../outside"),
+            tool_call("read_file", unexpected_arg="bad"),
+            say("Done."),
+        ).model(),
+        repo,
+        home=tmp_path / "stage_home",
+        config=None,
+        instructions="Go",
+        window=8000,
+        deadline=datetime.now(UTC) + timedelta(minutes=5),
+        log=StageRunLog(),
+    )
+    stage_agent.run_sync("go")
+
+    # investigate tool_execute catching usage_error_sequence delta and UsageError
+    tools = InvestigationTools(source=repo, sha=sha)
+    trace = RunTrace()
+    investigate(
+        Script(call("search_code", text="x"), _Answer(summary="ok")).model(),
+        "System.",
+        "{}",
+        tools,
+        _Answer,
+        trace=trace,
+    )
+    assert trace.tool_calls[-1].outcome in (ToolOutcome.EMPTY, ToolOutcome.OK)
+
+    # MCP UsageError and ValueError branches via RoadmapMcpToolset
+    from pydantic_ai.models.test import TestModel
+
+    server = FastMCP("usage-test")
+
+    @server.tool
+    def cli_tool() -> str:
+        record_usage_error(MissingParameter(param_type="option"))
+        return "bad option"
+
+    @server.tool
+    def value_tool() -> str:
+        raise ValueError("bad value")
+
+    from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart
+
+    toolset = RoadmapMcpToolset(server, timeout_seconds=5.0)
+    cli_res = Agent(TestModel(call_tools=["cli_tool"]), toolsets=[toolset]).run_sync("go")
+    val_res = Agent(TestModel(call_tools=["value_tool"]), toolsets=[toolset]).run_sync("go")
+    mcp_trace = RunTrace()
+    mcp_trace.absorb(cli_res.all_messages(), tools=toolset.tool_names)
+    mcp_trace.absorb(val_res.all_messages(), tools=toolset.tool_names)
+    assert [c.error_class for c in mcp_trace.tool_calls] == [
+        ToolErrorClass.CLI_USAGE,
+        ToolErrorClass.EXIT_NONZERO,
+    ]
+    explicit_trace = RunTrace()
+    explicit_trace.absorb(
+        [
+            ModelResponse(
+                parts=[
+                    ToolCallPart("read_file", "{}", tool_call_id="c1"),
+                    ToolCallPart("search_code", "{}", tool_call_id="c2"),
+                ]
+            ),
+            ModelRequest(
+                parts=[
+                    ToolReturnPart(
+                        "read_file",
+                        "denied",
+                        tool_call_id="c1",
+                        metadata={"outcome": ToolOutcome.REFUSED},
+                    ),
+                    ToolReturnPart(
+                        "search_code",
+                        "slow",
+                        tool_call_id="c2",
+                        metadata={"outcome": ToolOutcome.ERROR, "error_class": "timeout"},
+                    ),
+                ]
+            ),
+        ],
+        tools={"read_file", "search_code"},
+    )
+    assert [c.error_class for c in explicit_trace.tool_calls] == [
+        ToolErrorClass.REFUSED,
+        ToolErrorClass.TIMEOUT,
+    ]
+    assert ToolCallRecord("x", "{}").error_class is ToolErrorClass.NONE
+
+    points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+    classes_seen = {attrs["error_class"] for attrs, val in points if val > 0}
+    assert {"timeout", "cli_usage", "refused", "invalid_args"}.issubset(classes_seen)
