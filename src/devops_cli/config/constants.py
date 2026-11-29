@@ -2722,6 +2722,8 @@ CONST_GATE_CHECKS_PACKAGE_SUFFIX: Final[str] = "_checks"
 # case. A module that only loses such functions needs no proof (#6456).
 CONST_GATE_CHECK_PREFIX: Final[str] = "check_"
 CONST_PYTHON_PACKAGE_INIT_FILE: Final[str] = "__init__.py"
+# Shared gate runner files directly under `tests/gate/` that own no single CI row (#7315).
+CONST_GATE_SHARED_HARNESS_FILES: Final[frozenset[str]] = frozenset({"runner.py"})
 CONST_GATE_ROW_SCRIPT: Final[str] = (
     "import sys; from tests.gate.{module} import main; sys.exit(main())"
 )
