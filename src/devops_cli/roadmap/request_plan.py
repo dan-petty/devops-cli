@@ -12,7 +12,7 @@ for each page, item or field says so in `repeat`.
 job's operations in the order the job makes them, and intake's plan (`intake_requests`) does the
 same for intake. A store reads the listing of every issue once (#1361), so an operation that
 needs it lists its read under the condition that the run has not made it yet. A field or mark
-write lists the read of its issue, then one `PATCH` of the issue's labels and body (ADR 0016).
+write lists the read of its issue, then one `PATCH` of the issue's labels and body (ADR 0042).
 No request reaches a project board.
 """
 

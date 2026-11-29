@@ -1,7 +1,8 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-01
 decision-makers: [owner]
+superseded-by: ["0042"]
 amended-by: ["0012", "0016"]
 body-hash: 31269ae64e3feaa0b0fba33edddfcaaaf7feec6c63a6acbbbab4dd82092a5ccf
 ---
@@ -27,3 +28,4 @@ Amended on 2026-10-28 by [ADR 0016](0016-labels-hold-the-roadmap-items-fields.md
 Amended on 2026-10-22 by [ADR 0012](0012-releases-are-derived-by-release-please-from-trunk-and-milestones-are-planning-buckets.md). A milestone is a planning bucket, not a release. The roadmap command renders `docs/ROADMAP.md` from GitHub, and no release writes it. The change takes effect after v0.2.39, in the order of the Cutover section of ADR 0012.
 
 2026-11-12: Fact out of date: labels hold the Item fields, not board fields; a milestone is not a release; no command renders `docs/ROADMAP.md` (#1952).
+2026-11-29: Superseded by ADR 0042.

@@ -1,5 +1,5 @@
 """The package declares the workflow labels, and `.github/labels.yml` declares the labels of the
-repository only (ADR 0016, #2910, #4652).
+repository only (ADR 0042, #2910, #4652).
 
 A job that writes a label GitHub does not know creates it with a default color. The package list
 keeps the color and the description of each label that the roadmap code reads or writes, and

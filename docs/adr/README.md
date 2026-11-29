@@ -145,7 +145,7 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 
 | Record | Title | Status | Date | Links |
 | :--- | :--- | :--- | :--- | :--- |
-| [0001](0001-github-is-the-roadmap-source.md) | GitHub is the roadmap's source of truth | accepted | 2026-10-01 | amended by 0012, 0016 |
+| [0001](0001-github-is-the-roadmap-source.md) | GitHub is the roadmap's source of truth | superseded | 2026-10-01 | superseded by 0042; amended by 0012, 0016 |
 | [0002](0002-roadmap-jobs-act-as-a-machine-account.md) | Roadmap jobs act as a machine account with a classic token | superseded | 2026-10-01 | superseded by 0015; amended by 0016 |
 | [0003](0003-polling-is-how-the-roadmap-sees-changes.md) | Polling is how the roadmap sees changes; webhooks only cut latency | superseded | 2026-10-01 | superseded by 0017, 0021; amended by 0016 |
 | [0004](0004-ci-is-the-authoritative-gate.md) | CI is the authoritative quality gate for merges into release and main | accepted | 2026-10-06 | amended by 0012, 0014 |
@@ -160,7 +160,7 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0013](0013-releases-use-release-please-as-it-ships-and-agents-stay-out.md) | Releases use release-please as it ships, and agents stay out of them | accepted | 2026-10-23 | supersedes 0012; amended by 0040 |
 | [0014](0014-required-checks-gate-the-merge-and-the-pre-push-hook-runs-the-fast-static-checks.md) | The required checks of `main` gate the merge, and the pre-push hook runs only the fast static checks | accepted | 2026-10-24 | amends 0004 |
 | [0015](0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md) | Roadmap jobs act as a GitHub App on the personal account | accepted | 2026-10-28 | supersedes 0002 |
-| [0016](0016-labels-hold-the-roadmap-items-fields.md) | Labels hold the roadmap Item's fields, and no roadmap job reads or writes a project board | accepted | 2026-10-28 | amends 0001, 0002, 0003 |
+| [0016](0016-labels-hold-the-roadmap-items-fields.md) | Labels hold the roadmap Item's fields, and no roadmap job reads or writes a project board | superseded | 2026-10-28 | superseded by 0042; amends 0001, 0002, 0003 |
 | [0017](0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md) | Each subscribed webhook event runs the update scoped to it, and the poll reconciles | accepted | 2026-10-28 | supersedes 0003; amended by 0021 |
 | [0018](0018-a-sandboxed-read-only-run-tool-for-the-planner.md) | A sandboxed read-only run tool for the planner | accepted | 2026-11-07 |  |
 | [0019](0019-a-decision-step-asks-jev-short-closed-questions-about-evidence-that-tools-extract.md) | A decision step asks Jev short closed questions about evidence that tools extract | accepted | 2026-11-09 | amended by 0020 |
@@ -186,5 +186,6 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0039](0039-homepage-is-the-cluster-start-page.md) | Homepage is the cluster start page | accepted | 2026-11-25 |  |
 | [0040](0040-renovate-pins-product-refs-to-release-tags.md) | Renovate pins product refs to release tags after cutover | accepted | 2026-11-25 | amends 0013 |
 | [0041](0041-opentofu-holds-the-repository-settings.md) | OpenTofu holds the repository settings that the provider can hold | proposed | 2026-11-28 | amends 0026, 0032 |
+| [0042](0042-issues-labels-and-body-records-hold-roadmap-state.md) | Issues, labels, and body records hold roadmap state | accepted | 2026-11-29 | supersedes 0001, 0016 |
 
 <!-- ADR_INDEX_END -->

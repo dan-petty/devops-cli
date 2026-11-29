@@ -2001,7 +2001,7 @@ CONST_GH_ISSUE_EVENT_CHANGE_KINDS: Final[dict[str, str]] = {
 }
 CONST_GH_ISSUE_STATE_REASON_REOPENED: Final[str] = "reopened"
 """GitHub's `state_reason` on an issue someone reopened, which it keeps while the issue is open.
-No roadmap job reopens an issue, so it marks a person's reopen (ADR 0016)."""
+No roadmap job reopens an issue, so it marks a person's reopen (ADR 0042)."""
 
 # ── Exception Details ─────────────────────────────────────────────────────────
 CONST_MAX_ERROR_DETAIL_LENGTH = 256
@@ -3710,8 +3710,8 @@ CONST_FRONTIER_MODEL_PREFIXES: Final[tuple[str, ...]] = (
     "deepseek-reasoner",
 )
 
-# ── Roadmap on GitHub (ADR 0001, ADR 0016) ────────────────────────────────────
-# The hidden block at the end of an issue body that holds its job record (ADR 0016).
+# ── Roadmap on GitHub (ADR 0042) ────────────────────────────────────
+# The hidden block at the end of an issue body that holds its job record (ADR 0042).
 CONST_ROADMAP_RECORD_MARKER: Final[str] = "devops-roadmap-record"
 CONST_ROADMAP_REFINE_START_MARKER: Final[str] = "<!-- devops-roadmap-refine:start -->"
 CONST_ROADMAP_REFINE_END_MARKER: Final[str] = "<!-- devops-roadmap-refine:end -->"
@@ -4362,7 +4362,7 @@ CONST_ROADMAP_WEBHOOK_EVENTS: Final[frozenset[str]] = frozenset(
 )
 CONST_PROJECT_TEMPLATE_PATH: Final[str] = ".github/project-template.json"
 CONST_ROADMAP_EPIC_LABEL: Final[str] = "type/epic"
-# An Item's Status values, in the order of their labels' family (`status/new`, ...; ADR 0016).
+# An Item's Status values, in the order of their labels' family (`status/new`, ...; ADR 0042).
 # A closed issue is done, so no label holds Done.
 CONST_ROADMAP_STATUS_NEW: Final[str] = "New"
 CONST_ROADMAP_STATUS_READY: Final[str] = "Ready"
@@ -4410,7 +4410,7 @@ CONST_ROADMAP_PLANNED_LIMIT_PRIORITIES: Final[tuple[str, ...]] = (
     CONST_ROADMAP_P1_PRIORITY,
 )
 CONST_ROADMAP_CRITICAL_FIX_LABELS: Final[frozenset[str]] = frozenset({"type/bug", "type/security"})
-# An Item's Owner values, in the order of their labels' family (`owner/service`, ...; ADR 0016,
+# An Item's Owner values, in the order of their labels' family (`owner/service`, ...; ADR 0042,
 # #2910). The Service claims an Item for the Job it creates, an agent and a person claim by hand.
 CONST_ROADMAP_OWNER_SERVICE: Final[str] = "Service"
 CONST_ROADMAP_OWNER_AGENT: Final[str] = "Agent"

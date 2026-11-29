@@ -5,7 +5,7 @@ run is a new process, so the conditional answers of the GitHub session (#1692) a
 start; the Service sends each page again in each intake round, and a 304 answer passes the rate
 limiter too. With a snapshot, a run reads only the issues and pull requests that GitHub changed
 since the snapshot's watermark, through the `since` parameter of the REST listing, and keeps the
-parsed record of every other issue. GitHub stays the source of truth (ADR 0001): the snapshot is a
+parsed record of every other issue. GitHub stays the source of truth (ADR 0042): the snapshot is a
 copy of the listing that any run can drop and read again in full.
 
 A run reads the whole listing when no snapshot is kept, when the snapshot cannot be read, when

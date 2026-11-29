@@ -10,7 +10,7 @@ the label with the family replace of the store (`set_field`) only when it differ
 issue again after the write. A label that another writer changed in between raises
 `RoadmapStatusLostError`, so a lost write is never silent. When the label is equal, it writes only
 the marks and the body of its caller. The store refuses either write with `RoadmapItemChangedError`
-when someone changed the Status since the caller read the item (ADR 0016, #5114). A dry run
+when someone changed the Status since the caller read the item (ADR 0042, #5114). A dry run
 returns the would-be write and sends no request. Every job writes the Status through it: the rows `stage`, `stage_ready` and
 `implement`, the runner Job (In Progress, In Review and Blocked), the Job report and the clear rules
 of a stop, refine, repair, intake, `devops roadmap return`, the claim of
@@ -28,7 +28,7 @@ Blocked is never written by the sweep: a person, the runner Job or the tools of 
 those, and the Service must not turn them back.
 
 **What a closed issue holds.** A closed issue is done, so it holds no `status/*` and no `owner/*`
-label (ADR 0016). `clear_closed_issues` removes them: each round of the row `implement` calls it, and
+label (ADR 0042). `clear_closed_issues` removes them: each round of the row `implement` calls it, and
 the trigger of an `issues.closed` delivery makes that row due (#4660). It sends one label removal
 for each such label and keeps every other label. It reads the issue again first, so an issue that a
 person reopened since the listing keeps its labels. No file in the repository takes part.
@@ -76,7 +76,7 @@ logger = logging.getLogger(__name__)
 
 # The Statuses that the Service writes from: no other Status is ever replaced.
 _WRITTEN_FROM = frozenset({CONST_ROADMAP_STATUS_READY, CONST_ROADMAP_STATUS_PLANNED})
-# The label families that a closed issue does not hold (ADR 0016).
+# The label families that a closed issue does not hold (ADR 0042).
 _CLOSED_CLEARS: Final[tuple[str, ...]] = (
     family_prefix(ItemField.STATUS),
     family_prefix(ItemField.OWNER),
@@ -153,7 +153,7 @@ def write_status(
     raises `RoadmapStatusLostError`. When the label is equal, `marks` and `body` are written
     alone, with no read after the write. Both writes raise `RoadmapItemChangedError` and write
     nothing when someone changed the Status since `item` was read: the caller decided on that
-    read (ADR 0016, #5114). A dry run sends no request and returns the would-be write."""
+    read (ADR 0042, #5114). A dry run sends no request and returns the would-be write."""
     done = StatusWrite(item.number, item.status, derive_status(facts), dry_run=dry_run)
     if dry_run:
         return done

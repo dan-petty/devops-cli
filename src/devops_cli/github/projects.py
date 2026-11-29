@@ -2,7 +2,7 @@
 
 Neither `devops gh project sync` nor `devops gh project reconcile` adds a card: a person, or the
 board's own workflows, add them, and a pull request gets no card, its progress showing on its
-issue's (#892). No roadmap job reads or writes a board: labels hold an Item's fields (ADR 0016).
+issue's (#892). No roadmap job reads or writes a board: labels hold an Item's fields (ADR 0042).
 """
 
 from __future__ import annotations

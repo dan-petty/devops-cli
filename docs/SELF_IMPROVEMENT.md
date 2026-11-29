@@ -165,7 +165,7 @@ feedback loop that changes what it does once the defects are gone:
    the problem returns guards it. A rule goes into the document that owns its subject only when
    no check is possible; [`AGENTS.md`](../AGENTS.md) routes each subject to its document.
    The roadmap lives on GitHub, never in a document
-   ([ADR 0001](adr/0001-github-is-the-roadmap-source.md)).
+   ([ADR 0042](adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)).
 
 ---
 

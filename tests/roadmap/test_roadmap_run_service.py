@@ -41,7 +41,7 @@ def service_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures("service_settings")
 def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
     """`devops serve --service` passes one job for each row to create_service_app, with no
-    reader of a round pause: no roadmap read has a budget refusal that names one (ADR 0016).
+    reader of a round pause: no roadmap read has a budget refusal that names one (ADR 0042).
     The app holds one `LaneSpec` for each job: the rows of the lane and its own clone
     `lanes/<lane>` (#1532, #5553, #3885). The start removes the clone of an earlier lane."""
     retired = service_state_dir() / REPO / "model-clone"
