@@ -238,6 +238,7 @@ class AlternativesRecordKey(StrEnum):
     VERDICT = "alternatives.verdict"
     TOOL = "alternatives.tool"
     TOOL_ID = "alternatives.tool_id"
+    TOOL_NAME = "alternatives.tool_name"
     ADR_HASH = "alternatives.adr_hash"
     FAILED_AT = "alternatives.failed_at"
     FAILED_ERROR = "alternatives.failed_error"
