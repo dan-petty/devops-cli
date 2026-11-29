@@ -663,3 +663,40 @@ def test_sloth_spec_rejects_duplicate_slo_target_or_window_days(tmp_path: Path) 
         _spec(sloth_spec=str(sloth_file), slo_target="0.99")
     with pytest.raises(ValidationError, match="slo_window_days"):
         _spec(sloth_spec=str(sloth_file), slo_window_days=30)
+
+
+def test_sloth_spec_direct_path_and_validation_errors(tmp_path: Path) -> None:
+    """Direct `sloth_spec` loading works without TOML context, and missing, malformed, or
+    out-of-range Sloth specs fail validation (#5475)."""
+    valid_sloth = tmp_path / "valid.yaml"
+    valid_sloth.write_text(
+        'version: "prometheus/v1"\n'
+        "service: shop-cart\n"
+        "slos:\n"
+        "  - name: availability\n"
+        "    objective: 99\n"
+        "    description: Availability\n"
+        "    sli:\n"
+        "      events:\n"
+        '        error_query: "err[{{.window}}]"\n'
+        '        total_query: "tot[{{.window}}]"\n',
+        encoding="utf-8",
+    )
+    direct = _spec(sloth_spec=str(valid_sloth))
+    assert (direct.slo_target, direct.slo_window_days) == (Decimal("0.99"), 28)
+
+    with pytest.raises(ValidationError, match="sloth_spec file not found"):
+        _spec(sloth_spec=str(tmp_path / "missing.yaml"))
+
+    malformed = tmp_path / "malformed.yaml"
+    malformed.write_text("service: shop-cart\n", encoding="utf-8")
+    with pytest.raises(ValidationError, match="slos"):
+        _spec(sloth_spec=str(malformed))
+
+    bad_obj = tmp_path / "bad_objective.yaml"
+    bad_obj.write_text(
+        valid_sloth.read_text(encoding="utf-8").replace("objective: 99", "objective: 100"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValidationError, match="outside \\(0, 1\\)"):
+        _spec(sloth_spec=str(bad_obj))
