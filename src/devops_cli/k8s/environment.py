@@ -21,6 +21,7 @@ from devops_cli.project.profile import PROJECT_FILE, resolve_profile
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
+    from devops_cli.k8s.app_sources import SourceTrees
 
 _GIT: Final[str] = ".git"
 _APPLICATION_DIRS: Final[tuple[Path, ...]] = (Path("argocd/apps"), Path("argocd/bootstrap"))
@@ -135,6 +136,38 @@ class EnvironmentTree:
             raise ConfigurationError(
                 ERRORS.k8s.environment_applications_missing.format(
                     root=self.root, folders=folders, option=OPTION
+                ),
+                key="kubernetes.dir",
+            )
+
+    def require_value_files(self, trees: SourceTrees) -> None:
+        """Refuse an environment tree whose Application chart sources name an absent Helm values
+        file inside the tree root (#7316).
+
+        Values files outside `self.root` or on non-origin `$ref` sources are skipped offline.
+
+        Raises:
+            ConfigurationError: one or more in-tree Helm values files do not exist.
+        """
+        from devops_cli.k8s.app_sources import chart_sources
+
+        tree_root = self.root.resolve()
+        missing: list[str] = []
+        for chart in chart_sources(self.application_dirs).values():
+            for value_file in chart.value_files:
+                candidate = trees.origin_value_file(value_file, chart.refs)
+                if candidate is None:
+                    continue
+                resolved = candidate.resolve()
+                if not resolved.is_relative_to(tree_root) or resolved.exists():
+                    continue
+                display = str(self.root / resolved.relative_to(tree_root))
+                if display not in missing:
+                    missing.append(display)
+        if missing:
+            raise ConfigurationError(
+                ERRORS.k8s.environment_value_files_missing.format(
+                    root=self.root, paths=", ".join(missing), option=OPTION
                 ),
                 key="kubernetes.dir",
             )

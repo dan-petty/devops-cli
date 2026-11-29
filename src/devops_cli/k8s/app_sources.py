@@ -143,6 +143,24 @@ class SourceTrees:
         tree = self.tree(str(source.get("repoURL") or ""), source_revision(source))
         return tree.root / match["path"]
 
+    def origin_value_file(
+        self, value_file: str, refs: Mapping[str, Mapping[str, Any]]
+    ) -> Path | None:
+        """The path under `self.local` that `value_file` names, or None for another repository.
+
+        Only a plain path or a `$<ref>/<path>` whose source is `self.origin` resolves here so the
+        caller checks in-tree files offline without fetching another repository (#7316).
+        """
+        match = _REF_VALUE_FILE.match(value_file)
+        if match is None:
+            return self.local / value_file
+        source = refs.get(match["ref"])
+        if source is None:
+            return None
+        if normalize_git_url(str(source.get("repoURL") or "")) != self.origin:
+            return None
+        return self.local / match["path"]
+
 
 def application_sources(doc: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The sources of an Application: `spec.sources`, else the one `spec.source`."""

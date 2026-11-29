@@ -245,6 +245,11 @@ class K8sErrorMessages:
         "infra.repos the checkout of the infra repo that holds them, or, if the command has the "
         "option {option}, give the Kubernetes folder of that repo with it."
     )
+    environment_value_files_missing: str = (
+        "The environment tree {root} has no Helm values file(s): {paths}. Add to infra.repos "
+        "the checkout of the infra repo that holds them, or, if the command has the option "
+        "{option}, give the Kubernetes folder of that repo with it."
+    )
     environment_root_ambiguous: str = (
         "Two or more infra repos give an environment tree: {roots}. Keep one of them in "
         "infra.repos, or, if the command has the option {option}, give the one to read with it."
