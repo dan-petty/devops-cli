@@ -1499,6 +1499,8 @@ class OTelTelemetryClient:
         """Collect buffered SDK metrics and queue one OTLP /v1/metrics export."""
         if self._metric_reader is None or not self.enabled:
             return
+        if self._meter_provider is not None:
+            self._meter_provider.force_flush()
         metrics_data = self._metric_reader.get_metrics_data()
         if metrics_data is not None and metrics_data.resource_metrics:
             payload = _encode_sdk_metrics_data(metrics_data)

@@ -16,6 +16,7 @@ run and flushes one OTLP `/v1/metrics` batch when the command finishes (`shutdow
 A command that runs longer, such as the command of a Job pod, also flushes every
 60 s from its first metric on (`OTEL_METRIC_EXPORT_INTERVAL` sets the interval in milliseconds).
 SIGTERM flushes once more before the process stops as it did with no handler (#5916).
+A CLI usage error also flushes active tracer metrics before exiting with code 2 (#5220).
 `devops serve --service` is one long process, so it also flushes when each lane batch
 ends. One flush runs at a time, so the deltas reach the collector in the order they
 were collected.

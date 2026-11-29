@@ -18,8 +18,10 @@ from syrupy.assertion import SnapshotAssertion
 from devops_cli import __version__
 from devops_cli.ai.mcp.dispatcher import InProcessDispatcher
 from devops_cli.lang import MESSAGES
+from devops_cli.telemetry.exporter import OtlpSignal
+from devops_cli.telemetry.instruments import TELEMETRY_TESTS_TOTAL, emit
 from tests.support.agent_markers import agent_marker_names
-from tests.support.fakes.otlp import FakeCollector, plain_attributes
+from tests.support.fakes.otlp import FakeCollector, metric_points, plain_attributes
 
 _LEDGER = "usage-errors.jsonl"
 _COUNTER = "devops_cli_usage_error_total"
@@ -280,3 +282,25 @@ def test_a_ledger_that_cannot_be_written_gives_one_warning_and_keeps_the_exit_co
     result = cli("gh", "prr", "list")
 
     assert (result.exit_code, result.output.count(warning)) == (2, 1)
+
+
+def test_usage_error_flushes_counter_before_exit_without_external_flush(
+    cli: Callable[..., Any], ledger: Ledger, otlp: FakeCollector
+) -> None:
+    """A root usage error exports `devops_cli_usage_error_total` before exit code 2 without keeping
+    metrics buffered until test teardown, while leaving the MeterProvider open (#5220)."""
+    result = cli("prr", "list")
+    assert result.exit_code == 2
+    assert metric_points(otlp.received(OtlpSignal.METRICS), _COUNTER) == [
+        ({"kind": "unknown_command", "command_path": "", "caller": "person"}, 1.0)
+    ]
+
+    # Subsequent usage errors and normal metrics continue recording without MeterProvider shutdown.
+    second = cli("--not-a-root-flag")
+    assert second.exit_code == 2
+    assert metric_points(otlp.received(OtlpSignal.METRICS), _COUNTER) == [
+        ({"kind": "unknown_command", "command_path": "", "caller": "person"}, 1.0),
+        ({"kind": "unknown_option", "command_path": "", "caller": "person"}, 1.0),
+    ]
+    emit(TELEMETRY_TESTS_TOTAL, 1.0, {"source": "post_usage_error"})
+    assert otlp.points(TELEMETRY_TESTS_TOTAL.name) == [({"source": "post_usage_error"}, 1.0)]
