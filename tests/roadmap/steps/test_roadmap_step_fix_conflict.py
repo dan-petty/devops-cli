@@ -801,6 +801,18 @@ def _write_into_clone(pull: _Pull, checkout: Path, written: str | None) -> None:
         hook.chmod(0o755)
 
 
+def _archive_change(cwd: Path, number: int) -> Path:
+    """Move `openspec/changes/<number>-test-cap` into the test archive destination idempotently."""
+    changes = cwd / "openspec" / "changes"
+    active = changes / f"{number}-test-cap"
+    destination = changes / "archive" / f"2026-11-21-{number}-test-cap"
+    if destination.exists():
+        shutil.rmtree(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(active, destination)
+    return destination
+
+
 def _with_pull_request_code(
     monkeypatch: pytest.MonkeyPatch,
     pull: _Pull,
@@ -817,9 +829,7 @@ def _with_pull_request_code(
     ran: list[list[str]] = []
 
     def archive(cwd: Path) -> None:
-        changes = cwd / "openspec" / "changes"
-        active = changes / f"{pull.number}-test-cap"
-        shutil.move(active, changes / "archive" / f"2026-11-21-{pull.number}-test-cap")
+        _archive_change(cwd, pull.number)
 
     def run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if cmd[0] == BIN_UV:
@@ -1586,3 +1596,24 @@ def test_a_claim_after_a_stop_of_the_agent_keeps_the_stop(
     )
     assert item.job_record.get(FixConflictRecordKey.RESULT) == FixConflictResult.STOPPED.value
     assert pull.pushed() == pull.head
+
+
+def test_archive_double_removes_existing_destination_before_move(tmp_path: Path) -> None:
+    """Archiving the same pull number twice removes the existing archive destination first (#7338)."""
+    changes = tmp_path / "openspec" / "changes"
+    active = changes / "42-test-cap"
+    archive_dir = changes / "archive" / "2026-11-21-42-test-cap"
+    archive_dir.mkdir(parents=True)
+    (archive_dir / "tasks.md").write_text("- [x] stale\n", encoding="utf-8")
+
+    active.mkdir(parents=True)
+    (active / "tasks.md").write_text("- [x] first\n", encoding="utf-8")
+    first = _archive_change(tmp_path, 42)
+    assert first == archive_dir
+    assert (first / "tasks.md").read_text(encoding="utf-8") == "- [x] first\n"
+
+    active.mkdir(parents=True)
+    (active / "tasks.md").write_text("- [x] second\n", encoding="utf-8")
+    second = _archive_change(tmp_path, 42)
+    assert second == archive_dir
+    assert (second / "tasks.md").read_text(encoding="utf-8") == "- [x] second\n"
