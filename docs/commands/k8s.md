@@ -813,7 +813,7 @@ devops k8s stream-logs [OPTIONS] <pod_query>
 |---|---|---|---|
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--container`, `-c` | `string` | - | Specific container name within the pod. |
-| `--tail`, `-t` | `integer` | `100` | Number of historical log lines to stream. |
+| `--tail` | `integer` | `100` | Number of historical log lines to stream. |
 | `--follow`, `-f` / `--no-follow` | `boolean` | - | Continuously stream live log output. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
