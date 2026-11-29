@@ -170,11 +170,19 @@ Row 8 SHALL create each workflow label of the package and each label of `.github
 - **THEN** the run creates the missing labels, lists the differing label as kept and sends no PATCH of a label
 
 ### Requirement: The template pull request adds the missing files
-Row 9 SHALL compare each rendered file and each agent file of `devops ai agents --template` with the default branch. It SHALL add only the files that the repository lacks, on the branch `ci/repository-template`, in one commit of the Git data API, and SHALL open a draft pull request. A file that the repository holds with other text SHALL be kept. It SHALL wait for the check runs of the head: a failed check SHALL fail the row, and a wait past its limit SHALL be `waiting`.
+Row 9 SHALL write every baseline file that the default branch lacks or holds with other text on `ci/repository-template` in one commit, open the draft pull request whenever any file is missing or differs, and return no kept file path (`()`). It SHALL wait for the head check runs, failing on a failed check or returning `waiting` past the timeout.
 
 #### Scenario: A repository with its own pre-commit file
 - **WHEN** the repository holds `.pre-commit-config.yaml` with other text and `--confirm` runs
-- **THEN** the tree of the commit does not hold that file, and the row lists it as kept
+- **THEN** the tree of the commit writes the rendered baseline `.pre-commit-config.yaml` over that file, and the row returns no kept file path
+
+#### Scenario: Repository holds a labels file with another header
+- **WHEN** the repository holds `.github/labels.yml` with another header and `--confirm` runs
+- **THEN** row 9 writes `.github/labels.yml` with the rendered baseline text on `ci/repository-template` and returns no kept file path
+
+#### Scenario: Kept file alone opens the template pull request
+- **WHEN** the repository holds every template file with other text, lacks no template file, and has no open template pull request
+- **THEN** `--confirm` creates `ci/repository-template`, writes the rendered baseline files, and opens draft pull request `ci: add the files of the repository template`
 
 #### Scenario: Checks that do not end
 - **WHEN** the check runs of the head stay `in_progress` past the wait
@@ -706,3 +714,10 @@ Row 3 SHALL treat HTTP `403` and `404` responses on `empty_answer=False` toggles
 #### Scenario: Vulnerability alerts returns 404 when disabled
 - **WHEN** the fake GitHub returns `404` for `vulnerability-alerts` and `--plan` runs
 - **THEN** row 3 is `pending` with change `vulnerability_alerts: true`
+
+### Requirement: Clean Copier update after onboarding replaces kept files
+After the template pull request merges, running `copier update --skip-answered --defaults --vcs-ref <next-tag> --conflict inline` on a repository that previously held `.github/labels.yml` with other text SHALL leave no unmerged paths and no conflict markers in `.github/labels.yml`.
+
+#### Scenario: Copier update of a repository that held its own labels header
+- **WHEN** onboarding writes rendered v1 files (`.github/labels.yml` and `.copier-answers.yml`) and `copier update` advances to template tag `v2.0.0`
+- **THEN** `git status --porcelain` lists no unmerged path and `.github/labels.yml` contains no `<<<<<<<`, `=======`, or `>>>>>>>` markers

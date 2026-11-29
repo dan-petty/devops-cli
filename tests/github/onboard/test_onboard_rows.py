@@ -175,7 +175,7 @@ def test_a_plan_with_an_invalid_openspec_row_reports_drift(
 
     assert _row(report, 16).state is RowState.INVALID
     counts = drift_counts(report)
-    assert counts.drift == 1
+    assert counts.drift == 3
     assert counts.not_readable == 0
     assert counts.state is DriftState.DRIFT
 
@@ -623,8 +623,8 @@ def test_a_repository_file_with_other_text_is_kept(onboard_github: OnboardHarnes
 
     report = _run(onboard_github, confirm=True, only=frozenset({9}))
 
-    assert "file .pre-commit-config.yaml" in report.kept
-    assert state.commits[state.refs[TEMPLATE_BRANCH]][".pre-commit-config.yaml"] == "repos: [own]\n"
+    assert not [item for item in report.kept if item.startswith("file ")]
+    assert state.commits[state.refs[TEMPLATE_BRANCH]][".pre-commit-config.yaml"] != "repos: [own]\n"
 
 
 def test_an_unreadable_store_informs_only(onboard_github: OnboardHarness, config: Any) -> None:
@@ -1632,3 +1632,44 @@ def test_security_toggle_server_error_makes_row_3_not_readable(
     report = _run(onboard_github, only=frozenset({3}))
 
     assert _row(report, 3).state is RowState.NOT_READABLE
+
+
+def test_template_row_writes_rendered_text_over_kept_file(onboard_github: OnboardHarness) -> None:
+    """`template_row` writes rendered template text over a differing repository file and returns no kept path (#7411)."""
+    state = onboard_github.state
+    state.commits["c0"] = {
+        **state.commits["c0"],
+        ".github/labels.yml": "# own header\n- name: type/bug\n",
+    }
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert not [item for item in report.kept if item.startswith("file ")]
+    labels_on_branch = state.commits[state.refs[TEMPLATE_BRANCH]][".github/labels.yml"]
+    assert labels_on_branch != "# own header\n- name: type/bug\n"
+    assert "scope/ci" in labels_on_branch
+
+
+def test_kept_file_alone_opens_template_pull_request(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """Holding every template file with other text and no missing file still opens the template PR (#7411)."""
+    _onboarded(onboard_github, config)
+    state = onboard_github.state
+    state.pulls.clear()
+    state.refs.pop(TEMPLATE_BRANCH, None)
+    main_head = state.refs["main"]
+    original = state.commits[main_head][".github/labels.yml"]
+    state.commits[main_head] = {
+        **state.commits[main_head],
+        ".github/labels.yml": "# custom header\n" + original,
+    }
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert len(state.pulls) == 1
+    assert state.pulls[0]["title"] == "ci: add the files of the repository template"
+    assert state.pulls[0]["draft"] is True
+    assert state.commits[state.refs[TEMPLATE_BRANCH]][".github/labels.yml"] == original
+    assert not [item for item in report.kept if item.startswith("file ")]

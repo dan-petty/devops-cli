@@ -101,7 +101,7 @@ def test_missing_dependencies_create_labels_draft_pr_and_issue_keeping_agents_an
     issue_writes = [w for w in writes if w == f"POST /repos/{REPO}/issues"]
 
     assert CONST_OPENSPEC_CONFIG_PATH in result.missing_dependencies
-    assert "AGENTS.md" in result.kept_files
+    assert result.kept_files == ()
     assert label_writes
     assert len(pulls) == 1
     assert pulls[0]["draft"] is True
@@ -114,7 +114,7 @@ def test_missing_dependencies_create_labels_draft_pr_and_issue_keeping_agents_an
     assert not any(w.startswith(f"PATCH /repos/{REPO}") and "/issues/" not in w for w in writes)
     assert not any("rulesets" in w and w.startswith(("POST", "PUT", "PATCH")) for w in writes)
     assert not onboard_github.state.graphql
-    assert not any(
+    assert any(
         entry["path"] == "AGENTS.md"
         for tree_req in _post_json(onboard_github, "/git/trees")
         for entry in tree_req["tree"]
