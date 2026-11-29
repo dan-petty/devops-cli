@@ -19,6 +19,8 @@ on:
   schedule:
     - cron: "32 15 * * 0"
 
+permissions: {}
+
 # A newer push to a pull request cancels the analysis of the old head. A push to main and the
 # schedule each take a group of their own run, so every commit of main is analysed: in a shared
 # group, a newer run cancels a pending one even when cancel-in-progress is false (#4651).

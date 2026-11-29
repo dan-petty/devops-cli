@@ -22,6 +22,8 @@ on:
         type: boolean
         default: false
 
+permissions: {}
+
 concurrency:
   group: cleanup-devcontainer-${{ github.repository }}
   cancel-in-progress: false

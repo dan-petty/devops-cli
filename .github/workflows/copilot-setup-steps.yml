@@ -22,6 +22,8 @@ on:
       - .github/actions/devtools-commands/**
       - .devcontainer/Dockerfile
 
+permissions: {}
+
 env:
   # No tool the job runs reports usage; OpenSpec's own opt-outs are named so that a runner without
   # `CI=true` stops them too.
