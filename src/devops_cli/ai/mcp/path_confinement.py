@@ -38,7 +38,6 @@ PATH_CONFINEMENTS: Final[Mapping[str, frozenset[str]]] = {
     "gh_pages_verify": frozenset({"root_dir"}),
     "gh_project_audit": frozenset({"template_file"}),
     "gh_project_status": frozenset({"template_file"}),
-    "gh_project_sync": frozenset({"template_file"}),
     "gh_views_audit": frozenset({"template_file"}),
     "gh_views_spec": frozenset({"template_file"}),
     "gh_views_sync": frozenset({"template_file"}),

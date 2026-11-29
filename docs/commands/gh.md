@@ -262,7 +262,7 @@ devops gh milestones edit [OPTIONS] <name>
 
 ## `devops gh project`
 
-**Manage the GitHub Projects v2 board: its template, fields, views and card fields.**
+**Manage the GitHub Projects v2 board: its template, fields, and views.**
 
 ```bash
 devops gh project COMMAND [ARGS]...
@@ -281,41 +281,6 @@ devops gh project status [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--template`, `-t` | `path` | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-
-### `devops gh project sync`
-
-**Find or create the project board from its template, link it, create the fields it lacks, and reconcile Status and Priority on the cards already on it. Sync adds no issue or pull request to the board, and a pull request's progress shows on its issue's card. No roadmap job reads the board: labels hold an item's fields. Exits 1 when reconcile stops early.**
-
-```bash
-devops gh project sync [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--template`, `-t` | `path` | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-| `--repo`, `-R` | `string` | - | Target repository |
-| `--dry-run` / `--no-dry-run` | `boolean` | - | Make no request and describe what a sync does. |
-| `--reconcile-fields` / `--no-reconcile-fields` | `boolean` | `True` | Also reconcile Status and Priority on the cards already on the board, from issue and pull request state and labels. |
-
-### `devops gh project reconcile`
-
-**Reconcile Status and Priority on the cards already on the board, listing each change and its source; the board owns Status, and reconcile never writes Milestone, Value or Effort or adds a card. A planned value the board's field has no option for is refused before any write. A run that stops early (mutation budget, GraphQL quota or a failed write) says why and how many planned changes remain, and exits 1. Running it again continues from there: after the reset when the quota stopped it, and once the cause is fixed when a write failed.**
-
-```bash
-devops gh project reconcile [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--project-number`, `-n` | `integer` | - | GitHub Projects v2 board number |
-| `--state`, `-s` | `string` | `all` | Filter issue/PR states (open, closed, all) |
-| `--repo`, `-R` | `string` | - | Target repository |
-| `--dry-run` | `boolean` | - | Make no request, reads included, and list the requests a run makes. |
-| `--plan` | `boolean` | - | Read the board and the repository and list the changes a run makes, making none. |
 
 ### `devops gh project link`
 

@@ -1,0 +1,13 @@
+# Default empty environment overrides for devops-cli workloads. Consumer overlays (such as
+# dan-petty/homelab k8s/argocd/apps/devops.yaml) patch data.overrides.yaml with cluster-specific
+# service repositories, GitHub App identifiers, and runtime tuning.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: devops-cli-config-overrides
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli
+    app.kubernetes.io/part-of: devops-cli-stack
+data:
+  overrides.yaml: "{}\n"

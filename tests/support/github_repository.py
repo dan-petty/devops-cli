@@ -287,8 +287,8 @@ class RepositoryState:
     rulesets_forbidden: bool = False
     payload: dict[str, Any] = field(default_factory=dict)
     vulnerability_alerts: bool = False
-    private_reporting: bool = False
-    immutable_releases: bool = False
+    private_reporting: bool | int = False
+    immutable_releases: bool | int = False
     code_scanning: dict[str, Any] = field(default_factory=lambda: {"state": "not-configured"})
     workflow_permissions: dict[str, Any] = field(
         default_factory=lambda: {
@@ -530,6 +530,8 @@ class RepositoryState:
 
             def read(*_: Any, attribute: str = attribute, empty: bool = empty) -> httpx2.Response:
                 on = getattr(self, attribute)
+                if not empty and isinstance(on, int) and not isinstance(on, bool):
+                    return github_json({"message": "Not available"}, status=on)
                 if empty:
                     return (
                         httpx2.Response(204)
@@ -949,6 +951,80 @@ def onboard_app_key() -> str:
     ).decode()
 
 
+def _gh_check_item(run: dict[str, Any]) -> dict[str, str]:
+    """Convert a test `check_runs` record into a `gh pr checks --json` payload item."""
+    state_and_bucket = {
+        "success": ("SUCCESS", "pass"),
+        "skipped": ("SKIPPED", "skipping"),
+        "neutral": ("NEUTRAL", "skipping"),
+        "cancelled": ("CANCELLED", "cancel"),
+    }
+    if run.get("status") != "completed":
+        state_str, bucket = "IN_PROGRESS", "pending"
+    else:
+        conclusion = str(run.get("conclusion") or "failure")
+        state_str, bucket = state_and_bucket.get(conclusion, ("FAILURE", "fail"))
+    return {
+        "name": str(run.get("name") or "unknown"),
+        "state": state_str,
+        "bucket": bucket,
+        "workflow": "",
+        "link": "",
+    }
+
+
+def _register_gh_pr_handlers(processes: ProcessFake, state: RepositoryState) -> None:
+    """Register `gh pr checks` and `gh pr merge` process answers backed by `state`."""
+    from devops_cli.github.check_verdict import latest_run_of_each_check
+
+    def _pr_checks_watch(_call: ProcessCall) -> ProcessAnswer:
+        runs = latest_run_of_each_check(state.check_runs)
+        failed = any(
+            r.get("status") == "completed"
+            and r.get("conclusion") not in {"success", "neutral", "skipped"}
+            for r in runs
+        )
+        return ProcessAnswer(returncode=1 if failed else 0, stdout="")
+
+    def _pr_checks_json(_call: ProcessCall) -> ProcessAnswer:
+        if state.push_during_checks and TEMPLATE_BRANCH in state.refs:
+            state.push_during_checks = False
+            state.commits["pushed"] = dict(state.commits[state.refs[TEMPLATE_BRANCH]])
+            state.refs[TEMPLATE_BRANCH] = "pushed"
+        if not state.check_runs:
+            return ProcessAnswer(
+                returncode=1,
+                stderr=f"no checks reported on the '{TEMPLATE_BRANCH}' branch\n",
+            )
+        items = [_gh_check_item(run) for run in latest_run_of_each_check(state.check_runs)]
+        return ProcessAnswer(returncode=0, stdout=json.dumps(items))
+
+    def _pr_merge(call: ProcessCall) -> ProcessAnswer:
+        pull = state.pulls[int(call.argv[3]) - 1]
+        expected = (
+            call.argv[call.argv.index("--match-head-commit") + 1]
+            if "--match-head-commit" in call.argv
+            else None
+        )
+        if expected is not None and expected != state.refs.get(pull["head"]["ref"]):
+            return ProcessAnswer(returncode=1, stderr="Head branch was modified.")
+        if state.merge_state in {"CLEAN", "HAS_HOOKS", "UNSTABLE"}:
+            state.merge_template_pull()
+        else:
+            pull["auto_merge"] = {"merge_method": "squash"}
+        return ProcessAnswer(returncode=0, stdout="")
+
+    processes.answer(
+        lambda call: call.argv[:3] == ("gh", "pr", "checks") and "--watch" in call.argv,
+        _pr_checks_watch,
+    )
+    processes.answer(
+        lambda call: call.argv[:3] == ("gh", "pr", "checks") and "--json" in call.argv,
+        _pr_checks_json,
+    )
+    processes.answer(lambda call: call.argv[:3] == ("gh", "pr", "merge"), _pr_merge)
+
+
 @pytest.fixture
 def onboard_github(
     github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
@@ -999,6 +1075,7 @@ def onboard_github(
         lambda call: call.argv[:2] == ("git", "rev-parse"),
         ProcessAnswer(stdout=f"{CHECKOUT_HEAD}\n"),
     )
+    _register_gh_pr_handlers(processes, state)
     keyring_store.values["service_github_app_private_key"] = onboard_app_key
     keyring_store.values["github_release_app_private_key"] = RELEASE_KEY
     config(

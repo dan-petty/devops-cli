@@ -2401,33 +2401,24 @@ def _stdin_payloads(cluster: _Cluster) -> list[str]:
     return [given or "" for cmd, given in cluster.calls if cmd == _APPLY_STDIN]
 
 
-def test_deploy_stack_on_argo_cd_applies_the_config_maps_and_patches_no_application(
+def _configmap_payloads(cluster: _Cluster) -> list[dict[str, Any]]:
+    """Rendered ConfigMap manifests sent via `kubectl apply -f -`."""
+    docs = [yaml.safe_load(payload) for payload in _stdin_payloads(cluster)]
+    return [doc for doc in docs if doc and doc.get("kind") == "ConfigMap"]
+
+
+def test_deploy_stack_on_argo_cd_skips_config_maps_and_patches_no_application(
     isolate_devops_cli_config: Path, make_cluster: ClusterFactory
 ) -> None:
-    """The ConfigMap and its credential-free copy come from the active config (#4147), and no
-    Application gets a host override (#7257)."""
+    """Argo CD syncs checked-in ConfigMaps (`devops-cli-config*`), so deploy-stack skips imperative
+    ConfigMap writes and Application host overrides (#7257, #7821)."""
     _configure_service(isolate_devops_cli_config)
     cluster = make_cluster()
     res = _deploy(cluster, "--stack", "devops", "--domain", _DOMAIN)
-    config_map, sandbox = (yaml.safe_load(payload) for payload in _stdin_payloads(cluster)[:2])
-    service = yaml.safe_load(config_map["data"]["devops-cli.yaml"])["service"]
-    history_patch = next(
-        cmd
-        for cmd in cluster.writes()
-        if cmd[1:4] == ["patch", "configmap", "devops-cli-config-changes"]
-    )
-    assert (
-        res.exit_code,
-        cluster.writes(),
-        config_map["metadata"]["name"],
-        sandbox["metadata"]["name"],
-        (service["repos"], service["github_app"]["slug"]),
-    ) == (
+    assert (res.exit_code, cluster.writes(), "Argo CD manages the cluster" in res.output) == (
         0,
-        [_APPLY_STDIN, _APPLY_STDIN, _APPLY_STDIN, history_patch],
-        "devops-cli-config",
-        "devops-cli-config-sandbox",
-        (["owner/repo"], "devops-roadmap"),
+        [],
+        True,
     )
 
 
@@ -2572,7 +2563,7 @@ def test_deploy_stack_reports_post_helm_apply_failure_when_crd_not_installed(
     assert applied_post_helm == []
 
 
-def test_deploy_stack_on_argo_cd_pushes_secrets_before_writing(
+def test_deploy_stack_on_argo_cd_pushes_secrets_and_skips_manifest_writes(
     isolate_devops_cli_config: Path, make_cluster: ClusterFactory, keyring_store: FakeKeyring
 ) -> None:
     _configure_service(isolate_devops_cli_config)
@@ -2593,7 +2584,7 @@ def test_deploy_stack_on_argo_cd_pushes_secrets_before_writing(
     ) == (
         0,
         True,
-        ["<push>", "apply", "apply", "apply", "patch"],
+        ["<push>"],
     )
 
 
@@ -2601,13 +2592,13 @@ def test_deploy_stack_fails_when_the_cluster_refuses_the_config_map(
     isolate_devops_cli_config: Path, make_cluster: ClusterFactory
 ) -> None:
     _configure_service(isolate_devops_cli_config)
-    cluster = make_cluster(fail="apply")
+    cluster = make_cluster(argo=False, fail="-")
     res = _deploy(cluster, "--stack", "devops", "--domain", _DOMAIN)
     assert (
         res.exit_code,
-        cluster.writes(),
+        _APPLY_STDIN in cluster.writes(),
         "Failed to apply ConfigMap devops-cli-config" in res.output,
-    ) == (1, [_APPLY_STDIN], True)
+    ) == (1, True, True)
 
 
 def test_deploy_stack_devops_on_argo_cd_needs_no_domain(
@@ -2618,8 +2609,11 @@ def test_deploy_stack_devops_on_argo_cd_needs_no_domain(
     _configure_service(isolate_devops_cli_config)
     cluster = make_cluster()
     res = _deploy(cluster, "--stack", "devops")
-    patched = [cmd[2] for cmd in cluster.writes() if cmd[1] == "patch"]
-    assert (res.exit_code, patched) == (0, ["configmap"])
+    assert (res.exit_code, cluster.writes(), "Argo CD manages the cluster" in res.output) == (
+        0,
+        [],
+        True,
+    )
 
 
 def test_deploy_stack_without_service_repositories_writes_nothing_and_names_the_setting(
@@ -2630,29 +2624,32 @@ def test_deploy_stack_without_service_repositories_writes_nothing_and_names_the_
     assert (res.exit_code, cluster.calls, "service.repos" in res.output) == (1, [], True)
 
 
-def test_deploy_stack_on_a_native_cluster_applies_the_rendered_config_map_and_no_file_of_it(
+def test_deploy_stack_on_a_native_cluster_applies_the_manifests_then_renders_the_config_maps(
     isolate_devops_cli_config: Path, make_cluster: ClusterFactory
 ) -> None:
     _configure_service(isolate_devops_cli_config)
     cluster = make_cluster(argo=False)
     res = _deploy(cluster, "--stack", "devops", "--domain", _DOMAIN)
     applied = cluster.writes()
-    config_map, sandbox = (yaml.safe_load(payload) for payload in _stdin_payloads(cluster)[:2])
-    # The ConfigMaps `devops-cli-config` and `devops-cli-config-sandbox` have no file: they are
-    # rendered and sent on stdin, and no command applies their template.
+    config_map, sandbox = _configmap_payloads(cluster)[:2]
+    cm_indices = [
+        i
+        for i, (cmd, payload) in enumerate(cluster.calls)
+        if cmd == _APPLY_STDIN and (yaml.safe_load(payload or "") or {}).get("kind") == "ConfigMap"
+    ]
+    # Checked-in manifests (`kubectl apply -k` and `-f`) apply before rendered `devops-cli-config`
+    # and `devops-cli-config-sandbox` on native clusters so local active config overrides win.
     assert (
         res.exit_code,
         applied[0][:3],
-        applied[1],
-        applied[2],
+        cm_indices[0] > 0,
         config_map["metadata"]["name"],
         sandbox["metadata"]["name"],
         [cmd for cmd in applied if any("configmap.example" in part for part in cmd)],
     ) == (
         0,
         ["kubectl", "apply", "-k"],
-        _APPLY_STDIN,
-        _APPLY_STDIN,
+        True,
         "devops-cli-config",
         "devops-cli-config-sandbox",
         [],
@@ -2667,8 +2664,7 @@ def test_deploy_stack_applies_the_credential_free_sandbox_config_map(
     _configure_service(isolate_devops_cli_config)
     cluster = make_cluster(argo=False)
     res = _deploy(cluster, "--stack", "devops", "--domain", _DOMAIN)
-    payloads = _stdin_payloads(cluster)
-    config_map, sandbox = (yaml.safe_load(payload) for payload in payloads[:2])
+    config_map, sandbox = _configmap_payloads(cluster)[:2]
     inner = yaml.safe_load(sandbox["data"]["devops-cli.yaml"])
     assert (
         res.exit_code,
@@ -3141,8 +3137,7 @@ def test_deploy_stack_creates_empty_history_configmap_before_patching_when_absen
     res = _deploy(cluster, "--stack", "devops", "--domain", _DOMAIN, "--reason", "#5221")
 
     assert res.exit_code == 0
-    payloads = [yaml.safe_load(p) for p in _stdin_payloads(cluster)]
-    applied_cm, _sandbox, empty_history = payloads[:3]
+    applied_cm, _sandbox, empty_history = _configmap_payloads(cluster)[:3]
     assert applied_cm["metadata"]["annotations"]["roadmap.devops-cli/change-reason"] == "#5221"
     assert (
         "service.repos"
@@ -3156,7 +3151,7 @@ def test_deploy_stack_creates_empty_history_configmap_before_patching_when_absen
 
     writes = cluster.writes()
     stdin_apply_indices = [i for i, cmd in enumerate(writes) if cmd == _APPLY_STDIN]
-    history_apply_idx = stdin_apply_indices[2]
+    history_apply_idx = stdin_apply_indices[-1]
     history_patch_idx = next(
         i
         for i, cmd in enumerate(writes)
@@ -3173,7 +3168,7 @@ def test_deploy_stack_writes_no_annotation_history_or_log_when_configmap_data_ma
     first_cluster = make_cluster(argo=False)
     first_res = _deploy(first_cluster, "--stack", "devops", "--domain", _DOMAIN)
     assert first_res.exit_code == 0
-    live_data = yaml.safe_load(_stdin_payloads(first_cluster)[0])["data"]
+    live_data = _configmap_payloads(first_cluster)[0]["data"]
 
     second_cluster = make_cluster(argo=False, configmaps={"devops-cli-config": live_data})
     sent: list[dict[str, Any]] = []
@@ -3186,7 +3181,7 @@ def test_deploy_stack_writes_no_annotation_history_or_log_when_configmap_data_ma
         logger.removeHandler(handler)
 
     assert second_res.exit_code == 0
-    applied_cm = yaml.safe_load(_stdin_payloads(second_cluster)[0])
+    applied_cm = _configmap_payloads(second_cluster)[0]
     assert "annotations" not in applied_cm["metadata"]
     assert not any(
         len(cmd) > 3 and cmd[3] == "devops-cli-config-changes" for cmd in second_cluster.writes()
@@ -3215,13 +3210,13 @@ def test_deploy_stack_skips_history_patch_and_log_when_kubectl_apply_fails(
     assert sent == []
 
 
-def test_deploy_stack_argo_cd_emits_configmap_changed_and_patches_history(
+def test_deploy_stack_native_emits_configmap_changed_and_patches_history(
     isolate_devops_cli_config: Path, make_cluster: ClusterFactory
 ) -> None:
-    """Argo CD deployments also patch `devops-cli-config-changes` and emit `configmap_changed`."""
+    """Native cluster deployments patch `devops-cli-config-changes` and emit `configmap_changed`."""
     _configure_service(isolate_devops_cli_config)
     cluster = make_cluster(
-        argo=True,
+        argo=False,
         configmaps={
             "devops-cli-config": {"devops-cli.yaml": "service:\n  repos:\n    - old/repo\n"},
             "devops-cli-config-changes": {},

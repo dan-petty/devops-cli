@@ -374,7 +374,7 @@ and draft readiness. |
 |  | `devops gh metrics [OPTIONS]` | Display comprehensive project metrics including release frequency, PRs, commits, CI pass rates, milestones, and roadmap Items. |
 |  | `devops gh label COMMAND [ARGS]...` | Manage declarative repository labels and audit PR taxonomy. |
 |  | `devops gh milestones COMMAND [ARGS]...` | Manage the roadmap's milestones, the planning buckets, and track their progress. |
-|  | `devops gh project COMMAND [ARGS]...` | Manage the GitHub Projects v2 board: its template, fields, views and card fields. |
+|  | `devops gh project COMMAND [ARGS]...` | Manage the GitHub Projects v2 board: its template, fields, and views. |
 |  | `devops gh views COMMAND [ARGS]...` | Inspect standardized GitHub Projects v2 views. |
 |  | `devops gh pages COMMAND [ARGS]...` | Inspect the GitHub Pages site status and check the local Zensical settings. |
 |  | `devops gh issue COMMAND [ARGS]...` | Manage GitHub Issues, track milestones, and enforce taxonomy standards. |

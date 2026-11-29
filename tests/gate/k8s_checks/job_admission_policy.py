@@ -311,7 +311,12 @@ def _add_volume(volume: dict[str, Any]) -> Mutation:
 
 def _rename_config_map(job: dict[str, Any]) -> None:
     config = next(volume for volume in _pod(job)["volumes"] if volume["name"] == "config")
-    config["configMap"]["name"] = "other"
+    config["projected"]["sources"][0]["configMap"]["name"] = "other"
+
+
+def _rename_override_config_map(job: dict[str, Any]) -> None:
+    config = next(volume for volume in _pod(job)["volumes"] if volume["name"] == "config")
+    config["projected"]["sources"][1]["configMap"]["name"] = "other"
 
 
 def _host_path_for_tmp(job: dict[str, Any]) -> None:
@@ -351,6 +356,7 @@ def check_the_job_from_the_runner_template_passes_in_every_image_form() -> None:
         pytest.param(_add_volume({"name": "x", "secret": {"secretName": "x"}}), "volumes", id="s"),
         pytest.param(_add_volume({"name": "x", "emptyDir": {}}), "volumes", id="unnamed-volume"),
         pytest.param(_rename_config_map, "volumes", id="other-config-map"),
+        pytest.param(_rename_override_config_map, "volumes", id="other-override-config-map"),
         pytest.param(_host_path_for_tmp, "volumes", id="tmp-from-host"),
         pytest.param(_set_pod(hostNetwork=True), "host namespace", id="host-network"),
         pytest.param(_set_pod(hostPID=True), "host namespace", id="host-pid"),
@@ -878,6 +884,11 @@ def check_the_stage_job_from_the_template_passes_in_every_image_form() -> None:
             id="token-for-another-repository",
         ),
         pytest.param(_set_plain_env(TOKEN_REPOSITORY_ENV, None), "plain env", id="no-token-repo"),
+        pytest.param(
+            _set_plain_env("DEVOPS_CLI_CONFIG_OVERRIDE", "/run/roadmap/overrides.yaml"),
+            "plain env",
+            id="other-config-override",
+        ),
         pytest.param(_set_resources(cpu="2"), "size", id="other-cpu"),
         pytest.param(_set_resources(limit="4Gi"), "size", id="other-memory-limit"),
         pytest.param(_set_component(None), "label", id="no-component"),

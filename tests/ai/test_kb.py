@@ -384,3 +384,98 @@ def test_bundled_kb_pages_hold_no_exact_minor_range_or_equality_pin() -> None:
                 offending.append(f"{rel}: {spec}")
 
     assert offending == []
+
+
+def test_decision_models_page_exists() -> None:
+    """The knowledge base holds the decision-model rules manual (#5285)."""
+    page = get_knowledge_base_dir() / "devops_cli" / "libraries" / "decision_models.md"
+    assert page.is_file()
+    text = page.read_text(encoding="utf-8")
+    assert "decision model" in text.lower()
+    fm, _body, err = parse_manual_front_matter(text)
+    assert err is None, f"{page}: {err}"
+    assert fm is not None
+    assert load_kb_article("devops_cli/libraries/decision_models.md") is not None
+
+
+def test_knowledge_base_readme_lists_decision_models_page() -> None:
+    """The knowledge base README lists decision_models.md in devops_cli/libraries/ (#5285)."""
+    readme = (get_knowledge_base_dir() / "README.md").read_text(encoding="utf-8")
+    libs_section = readme.split("### CLI Operational Task References")[0]
+    assert "devops_cli/libraries/decision_models.md" in libs_section
+    assert "decision model" in libs_section.lower()
+
+
+def test_decision_models_page_has_six_sourced_sections() -> None:
+    """The decision-model page states all six rule groups and cites a source URL per section (#5285)."""
+    page = get_knowledge_base_dir() / "devops_cli" / "libraries" / "decision_models.md"
+    text = page.read_text(encoding="utf-8")
+    expected_sections = (
+        ("Question Design", "noul.md"),
+        ("Thresholds", "confidence"),
+        ("Window", "32,000"),
+        ("Option Order", "choice.md"),
+        ("Score Levels", "score.md"),
+        ("Several Questions", "jev-tutorial.md"),
+    )
+    sections: dict[str, str] = {}
+    current_heading = ""
+    current_lines: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("## "):
+            if current_heading:
+                sections[current_heading] = "\n".join(current_lines)
+            current_heading = line[3:].strip()
+            current_lines = []
+        elif current_heading:
+            current_lines.append(line)
+    if current_heading:
+        sections[current_heading] = "\n".join(current_lines)
+
+    for prefix, required_token in expected_sections:
+        body = next(
+            (content for heading, content in sections.items() if prefix.lower() in heading.lower()),
+            None,
+        )
+        assert body is not None, f"Missing section matching {prefix!r}"
+        assert "https://" in body, f"Section {prefix!r} must cite a https:// source URL"
+        assert required_token.lower() in body.lower(), (
+            f"Section {prefix!r} missing expected reference {required_token!r}"
+        )
+
+
+def test_decision_models_page_relative_links_resolve() -> None:
+    """Every relative markdown link in decision_models.md resolves to an existing repository file (#5285)."""
+    import re
+
+    from tests.support.paths import REPO_ROOT
+
+    page = (
+        REPO_ROOT
+        / "src"
+        / "devops_cli"
+        / "ai"
+        / "knowledge_base"
+        / "devops_cli"
+        / "libraries"
+        / "decision_models.md"
+    )
+    text = page.read_text(encoding="utf-8")
+    broken: list[str] = []
+    for match in re.finditer(r"\[[^\]]+\]\(([^)]+)\)", text):
+        target = match.group(1).strip()
+        if target.startswith(("http://", "https://", "#")):
+            continue
+        rel_path = target.split("#", 1)[0]
+        resolved = (page.parent / rel_path).resolve()
+        if not resolved.exists():
+            broken.append(target)
+    assert broken == []
+
+
+def test_pydantic_ai_page_links_decision_models_page() -> None:
+    """pydantic_ai.md links to decision_models.md (#5285)."""
+    text = (get_knowledge_base_dir() / "devops_cli" / "libraries" / "pydantic_ai.md").read_text(
+        encoding="utf-8"
+    )
+    assert "decision_models.md" in text

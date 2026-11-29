@@ -83,7 +83,6 @@ from devops_cli.github.pages import (
     verify_pages_configuration,
 )
 from devops_cli.github.projects import (
-    ReconcileResult,
     audit_project_drift,
     audit_project_requests,
     audit_remote_project_views,
@@ -96,7 +95,6 @@ from devops_cli.github.projects import (
     project_list_requests,
     project_template_path,
     project_workflows_requests,
-    sync_remote_project,
     sync_remote_project_views,
     sync_views_requests,
 )
@@ -578,59 +576,6 @@ def status_project(
     )
 
 
-@project_app.command("sync", help=HELP.gh.project_sync)
-@dry_run_class("request-plan")
-def sync_project(
-    template_file: Annotated[
-        Path | None,
-        typer.Option("--template", "-t", help=HELP.gh.project_template_file),
-    ] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run/--no-dry-run", help=HELP.gh.project_sync_dry_run),
-    ] = False,
-    reconcile_fields: Annotated[
-        bool,
-        typer.Option(
-            "--reconcile-fields/--no-reconcile-fields",
-            help=HELP.gh.reconcile_fields,
-        ),
-    ] = True,
-) -> None:
-    """Find or create the template's board, link it, create its missing fields and reconcile Status and Priority on its cards."""
-    target_repo = repo or _resolve_repo()
-    owner = target_repo.split("/")[0] if "/" in target_repo else "@me"
-    template = load_project_template(template_file)
-    res = sync_remote_project(
-        owner=owner,
-        repo=target_repo,
-        template=template,
-        dry_run=dry_run or is_dry_run(),
-        reconcile_fields=reconcile_fields,
-    )
-    texts = MESSAGES.project
-    if res.dry_run:
-        heading = "\n\n".join(
-            [
-                f"devops gh project sync for {target_repo}",
-                f"[DRY RUN] No request was made. {MESSAGES.roadmap.plan_dry_run}",
-            ]
-        )
-        render_request_plan(heading, res.requests, texts.dry_run_notes, described=True)
-        return
-    print_success(
-        texts.sync_done.format(
-            title=res.project_title,
-            number=res.project_number,
-            linked=texts.sync_linked.format(repo=target_repo) if res.linked else "",
-            fields=", ".join(res.fields_provisioned) or texts.sync_fields_current,
-        )
-    )
-    if res.reconcile is not None:
-        _report_reconcile(res.reconcile, target_repo)
-
-
 def _resolve_project_number(owner: str, target_repo: str, project_number: int | None) -> int:
     """Return the board number given, or the template board's, never a guessed one."""
     if project_number:
@@ -646,80 +591,6 @@ def _resolve_project_number(owner: str, target_repo: str, project_number: int | 
         )
         raise typer.Exit(1)
     return number
-
-
-def _report_reconcile(result: ReconcileResult, repo: str) -> None:
-    """Print a reconcile run: its request plan, or its changes, summary and stop; exit 1 when
-    it stopped before making every planned change."""
-    texts = MESSAGES.project
-    if result.mode == "dry-run":
-        heading = "\n\n".join(
-            [texts.dry_run_title.format(repo=repo), MESSAGES.roadmap.plan_dry_run]
-        )
-        render_request_plan(heading, result.requests, texts.dry_run_notes, described=True)
-        return
-    if result.shown:
-        # Board options and label names are remote text, printed as written.
-        print(
-            texts.changes_title.format(number=result.project_number),
-            columns=["Item", "Field", "Old", "New", "Source"],
-            rows=[[c.item, c.field, c.old or "(unset)", c.new, c.source] for c in result.shown],
-            safe=True,
-        )
-    stop = result.stop_line()
-    if stop is None:
-        print_success(result.summary())
-        return
-    # A failed write's stop line carries gh's error, which is remote text.
-    print_error(stop, safe=True)
-    raise typer.Exit(1)
-
-
-@project_app.command("reconcile", help=HELP.gh.project_reconcile)
-@dry_run_class("request-plan")
-def reconcile_project_cmd(
-    project_number: Annotated[
-        int | None,
-        typer.Option("--project-number", "-n", help="GitHub Projects v2 board number"),
-    ] = None,
-    state: Annotated[
-        str,
-        typer.Option("--state", "-s", help="Filter issue/PR states (open, closed, all)"),
-    ] = "all",
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.gh.project_reconcile_dry_run),
-    ] = False,
-    plan_only: Annotated[
-        bool,
-        typer.Option("--plan", help=HELP.gh.project_reconcile_plan),
-    ] = False,
-) -> None:
-    """Reconcile Status and Priority on the board's cards, listing every change and its source."""
-    from devops_cli.github import projects
-
-    if dry_run and plan_only:
-        print_error(MESSAGES.roadmap.plan_modes_exclusive.format(modes="--dry-run and --plan"))
-        raise typer.Exit(1)
-    target_repo = repo or _resolve_repo()
-    owner = target_repo.split("/")[0] if "/" in target_repo else "@me"
-    if dry_run or is_dry_run():
-        template = None if project_number else projects.load_project_template()
-        planned = projects.reconcile_dry_run(
-            owner, target_repo, project_number, state=state, template=template, writes=not plan_only
-        )
-        _report_reconcile(planned, target_repo)
-        return
-    proj_num = _resolve_project_number(owner, target_repo, project_number)
-    result = projects.reconcile_project_custom_fields(
-        owner=owner,
-        repo=target_repo,
-        project_number=proj_num,
-        mode="plan" if plan_only else "write",
-        state=state,
-    )
-    _report_reconcile(result, target_repo)
 
 
 @project_app.command("link", help=HELP.gh.project_link)

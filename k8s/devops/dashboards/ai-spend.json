@@ -1127,7 +1127,7 @@
   "templating": {
     "list": [
       {
-        "description": "The hosted price of one local token in USD, by operation and token type, written as USD per million tokens: the price of `qwen3.8:27b` for chat and of `qwen/qwen3-embedding-8b` for embeddings. These are `ai.reference_model` and `ai.reference_embedding_model` of the Service, with their prices from `price_overrides` in k8s/devops/configmap.example.yaml (#4241), so the dashboard and the spend reports of the Service use the same prices. The savings queries multiply the local tokens by it, and put it in with the raw format, so Grafana does not escape its quotes. tests/prometheus/test_k8s_monitoring_dashboards.py fails when a price differs from the price that the spend reports give the reference models of the template.",
+        "description": "The hosted price of one local token in USD, by operation and token type, written as USD per million tokens: the price of `qwen3.8:27b` for chat and of `qwen/qwen3-embedding-8b` for embeddings. These are `ai.reference_model` and `ai.reference_embedding_model` of the Service, with their prices from `price_overrides` in k8s/devops/configmap.yaml (#4241), so the dashboard and the spend reports of the Service use the same prices. The savings queries multiply the local tokens by it, and put it in with the raw format, so Grafana does not escape its quotes. tests/prometheus/test_k8s_monitoring_dashboards.py fails when a price differs from the price that the spend reports give the reference models of the template.",
         "hide": 2,
         "label": "Reference price (USD per token)",
         "name": "reference_price_usd_per_token",

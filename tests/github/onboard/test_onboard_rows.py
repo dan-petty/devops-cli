@@ -108,11 +108,11 @@ def test_a_second_confirmed_run_on_a_new_repository_writes_nothing(
         16: RowState.WAITING,
     }, render_report(first)
     assert first.failing is False
-    assert harness.state.graphql == [
-        "markPullRequestReadyForReview",
-        "mergeStateStatus",
-        "enablePullRequestAutoMerge",
-    ]
+    assert harness.state.graphql == ["markPullRequestReadyForReview"]
+    assert any(
+        call.argv[:3] == ("gh", "pr", "merge") and "--auto" in call.argv and "--squash" in call.argv
+        for call in harness.processes.calls
+    )
     assert harness.state.rulesets[0]["rules"][2]["parameters"]["required_status_checks"] == [
         {"context": CHECK_NAME}
     ]
@@ -570,11 +570,20 @@ def test_a_pull_request_with_nothing_to_wait_for_merges(onboard_github: OnboardH
 
     _run(onboard_github, confirm=True)
 
-    assert onboard_github.state.graphql == [
-        "markPullRequestReadyForReview",
-        "mergeStateStatus",
-        "mergePullRequest",
+    assert onboard_github.state.graphql == ["markPullRequestReadyForReview"]
+    merge_calls = onboard_github.calls("merge")
+    assert len(merge_calls) == 1
+    assert list(merge_calls[0].argv[:8]) == [
+        "gh",
+        "pr",
+        "merge",
+        "1",
+        "--repo",
+        REPO,
+        "--auto",
+        "--squash",
     ]
+    assert "--match-head-commit" in merge_calls[0].argv
     assert onboard_github.state.refs["main"] == "merged"
 
 
@@ -1431,7 +1440,6 @@ def test_row_10_reports_check_entry_integration_id_diff_without_dumping_rules(
     assert CHECK_NAME in joined
     assert f"integration_id: {_ACTIONS}" in joined
     assert not any(line.startswith("ruleset main: rules:") for line in row.changes), row.changes
-    assert not any("required checks" in line for line in row.changes), row.changes
 
 
 def test_row_10_reports_duplicate_live_check_entries_without_dumping_rules(
@@ -1452,3 +1460,175 @@ def test_row_10_reports_duplicate_live_check_entries_without_dumping_rules(
     assert CHECK_NAME in joined
     assert "duplicate" in joined.lower()
     assert not any(line.startswith("ruleset main: rules:") for line in row.changes), row.changes
+
+
+def test_row_9_watches_then_reads_every_check_without_required_flag(
+    onboard_github: OnboardHarness,
+) -> None:
+    """Row 9 waits with `gh pr checks --watch --interval 15` then reads JSON without `--required` (#7512)."""
+    _run(onboard_github, confirm=True)
+
+    check_calls = [
+        call.argv
+        for call in onboard_github.processes.calls
+        if call.argv[:3] == ("gh", "pr", "checks")
+    ]
+    assert len(check_calls) >= 2
+    watch_idx = next(i for i, argv in enumerate(check_calls) if "--watch" in argv)
+    json_idx = next(i for i, argv in enumerate(check_calls) if "--json" in argv)
+    assert watch_idx < json_idx
+    assert "--interval" in check_calls[watch_idx]
+    assert "15" in check_calls[watch_idx]
+    assert "--required" not in check_calls[watch_idx]
+    assert "--required" not in check_calls[json_idx]
+
+
+def test_row_9_fails_on_non_required_check_bucket_fail(
+    onboard_github: OnboardHarness,
+) -> None:
+    """A failed non-required check bucket fails row 9 naming the check and skips `gh pr merge` (#7512)."""
+    onboard_github.state.check_runs = [
+        {"name": "Trivy", "status": "completed", "conclusion": "failure"}
+    ]
+
+    report = _run(onboard_github, confirm=True)
+
+    assert _row(report, 9).state is RowState.FAILED
+    assert "Trivy" in str(_row(report, 9).reason)
+    assert onboard_github.calls("merge") == []
+
+
+@pytest.mark.parametrize("mode", ["no-checks-reported", "watch-timeout-124"])
+def test_row_9_waits_on_no_checks_or_watch_timeout(
+    onboard_github: OnboardHarness,
+    mode: str,
+) -> None:
+    """`no checks reported` and watch exit 124 leave row 9 waiting without calling `gh pr merge` (#7512)."""
+    if mode == "no-checks-reported":
+        onboard_github.state.check_runs = []
+    else:
+        onboard_github.processes.answer(
+            lambda call: call.argv[:3] == ("gh", "pr", "checks") and "--watch" in call.argv,
+            ProcessAnswer(
+                returncode=124,
+                stderr="GitHub API command timed out after 900.0 seconds",
+            ),
+        )
+
+    report = _run(onboard_github, confirm=True)
+
+    assert _row(report, 9).state is RowState.WAITING
+    assert onboard_github.calls("merge") == []
+
+
+def test_plan_records_pull_merge_without_running_gh_pr_merge(
+    onboard_github: OnboardHarness,
+) -> None:
+    """`--plan` records `RUN gh pr merge <n>` in writes without starting `gh pr merge` (#7512)."""
+    from devops_cli.config.settings import load_settings
+    from devops_cli.github.onboard.model import OnboardOptions
+    from devops_cli.github.onboard.routes import RouteWriter
+    from devops_cli.github.onboard.run import onboard_repository
+    from devops_cli.github.repo_ref import RepoRef
+    from devops_cli.github.session import get_github_session
+
+    _run(onboard_github, confirm=True, only=frozenset({9}))
+    onboard_github.processes.calls.clear()
+    recorded: list[str] = []
+    orig_run = RouteWriter.run
+
+    def capture_run(self: RouteWriter, key: str, action: Any, *, target: str | None = None) -> Any:
+        out = orig_run(self, key, action, target=target)
+        recorded.extend(self.recorded)
+        return out
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(RouteWriter, "run", capture_run)
+        options = OnboardOptions(repo=RepoRef(REPO), confirm=False, workdir=onboard_github.workdir)
+        onboard_repository(options, session=get_github_session(), settings=load_settings())
+
+    assert "RUN gh pr merge 1" in recorded
+    assert onboard_github.calls("merge") == []
+
+
+def test_legacy_check_poll_and_graphql_merge_symbols_removed() -> None:
+    """`template_pr` drops `_read_checks`, `_wait_for_checks`, and GraphQL merge mutations (#7512)."""
+    from pathlib import Path
+
+    from devops_cli.github.onboard import template_pr
+
+    for symbol in (
+        "_read_checks",
+        "_wait_for_checks",
+        "_AUTO_MERGE_MUTATION",
+        "_MERGE_MUTATION",
+        "_MERGE_STATE_QUERY",
+        "_MERGEABLE_NOW",
+    ):
+        assert not hasattr(template_pr, symbol)
+
+    source = Path(template_pr.__file__).read_text(encoding="utf-8")
+    assert "enablePullRequestAutoMerge" not in source
+    assert "mergePullRequest" not in source
+
+
+@pytest.mark.parametrize(
+    ("attribute", "key", "status"),
+    [
+        ("private_reporting", "private_vulnerability_reporting", 404),
+        ("immutable_releases", "immutable_releases", 403),
+    ],
+    ids=["pvr-404", "immutable-releases-403"],
+)
+def test_unavailable_security_toggle_is_not_available_not_drift(
+    onboard_github: OnboardHarness,
+    config: Any,
+    attribute: str,
+    key: str,
+    status: int,
+) -> None:
+    """An unavailable empty_answer=False toggle (403/404) is not available, not drift (#7789)."""
+    _onboarded(onboard_github, config)
+    setattr(onboard_github.state, attribute, status)
+
+    planned = _run(onboard_github, only=frozenset({3}))
+    row = _row(planned, 3)
+
+    assert (row.state, row.changes, row.reason) == (
+        P,
+        (),
+        f"not available on this plan: {key}",
+    ), render_report(planned)
+    assert planned.failing is False
+    assert drift_counts(planned).drift == 0
+
+    confirmed = _run(onboard_github, confirm=True, only=frozenset({3}))
+    assert _row(confirmed, 3).state is P
+    assert onboard_github.writes() == []
+
+
+def test_disabled_vulnerability_alerts_404_still_reports_pending(
+    onboard_github: OnboardHarness,
+    config: Any,
+) -> None:
+    """vulnerability_alerts returns 404 when disabled and must remain pending drift (#7789)."""
+    _onboarded(onboard_github, config)
+    onboard_github.state.vulnerability_alerts = False
+
+    report = _run(onboard_github, only=frozenset({3}))
+    row = _row(report, 3)
+
+    assert (row.state, row.changes) == (RowState.PENDING, ("vulnerability_alerts: true",))
+
+
+def test_security_toggle_server_error_makes_row_3_not_readable(
+    onboard_github: OnboardHarness,
+    config: Any,
+) -> None:
+    """A non-403/404 error on a toggle GET is not treated as unavailable or disabled (#7789)."""
+    _onboarded(onboard_github, config)
+    onboard_github.state.private_reporting = 500
+
+    report = _run(onboard_github, only=frozenset({3}))
+
+    assert _row(report, 3).state is RowState.NOT_READABLE

@@ -70,9 +70,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`gh_pages_verify`](#gh_pages_verify) | `true` | Verify that zensical.toml has the settings of the docs site and that docs/ holds Markdown pages. |
 | [`gh_project_audit`](#gh_project_audit) | `true` | Audit the project board's views against the template. |
 | [`gh_project_list`](#gh_project_list) | `true` | List available GitHub Projects v2 boards for user or organization. |
-| [`gh_project_reconcile`](#gh_project_reconcile) | `false` | Reconcile Status and Priority on the cards already on the board, listing each change and its source; the board owns Status, and reconcile never writes Milestone, Value or Effort or adds a card. A planned value the board's field has no option for is refused before any write. A run that stops early (mutation budget, GraphQL quota or a failed write) says why and how many planned changes remain, and exits 1. Running it again continues from there: after the reset when the quota stopped it, and once the cause is fixed when a write failed. |
 | [`gh_project_status`](#gh_project_status) | `true` | Inspect the declarative GitHub Projects v2 template structure and views. |
-| [`gh_project_sync`](#gh_project_sync) | `false` | Find or create the project board from its template, link it, create the fields it lacks, and reconcile Status and Priority on the cards already on it. Sync adds no issue or pull request to the board, and a pull request's progress shows on its issue's card. No roadmap job reads the board: labels hold an item's fields. Exits 1 when reconcile stops early. |
 | [`gh_rate_limit`](#gh_rate_limit) | `true` | Display GitHub REST and GraphQL API rate limits, quotas, and reset countdowns. |
 | [`gh_run_list`](#gh_run_list) | `true` | List recent workflow runs for the repository or branch. |
 | [`gh_run_view`](#gh_run_view) | `true` | View details and failure logs of a specific workflow run. |
@@ -1147,22 +1145,6 @@ List available GitHub Projects v2 boards for user or organization.
 | `owner` | `string` | No | - | Target user or organization |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
-### `gh_project_reconcile`
-
-Reconcile Status and Priority on the cards already on the board, listing each change and its source; the board owns Status, and reconcile never writes Milestone, Value or Effort or adds a card. A planned value the board's field has no option for is refused before any write. A run that stops early (mutation budget, GraphQL quota or a failed write) says why and how many planned changes remain, and exits 1. Running it again continues from there: after the reset when the quota stopped it, and once the cause is fixed when a write failed.
-
-**Annotations:** `readOnlyHint: false`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `project_number` | `integer` | No | - | GitHub Projects v2 board number |
-| `state` | `string` | No | `all` | Filter issue/PR states (open, closed, all) |
-| `repo` | `string` | No | - | Target repository |
-| `dry_run` | `boolean` | No | `False` | Make no request, reads included, and list the requests a run makes. |
-| `plan_only` | `boolean` | No | `False` | Read the board and the repository and list the changes a run makes, making none. |
-
 ### `gh_project_status`
 
 Inspect the declarative GitHub Projects v2 template structure and views.
@@ -1174,21 +1156,6 @@ Inspect the declarative GitHub Projects v2 template structure and views.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `template_file` | `string` | No | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-
-### `gh_project_sync`
-
-Find or create the project board from its template, link it, create the fields it lacks, and reconcile Status and Priority on the cards already on it. Sync adds no issue or pull request to the board, and a pull request's progress shows on its issue's card. No roadmap job reads the board: labels hold an item's fields. Exits 1 when reconcile stops early.
-
-**Annotations:** `readOnlyHint: false`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `template_file` | `string` | No | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-| `repo` | `string` | No | - | Target repository |
-| `dry_run` | `boolean` | No | `False` | Make no request and describe what a sync does. |
-| `reconcile_fields` | `boolean` | No | `True` | Also reconcile Status and Priority on the cards already on the board, from issue and pull request state and labels. |
 
 ### `gh_rate_limit`
 

@@ -188,6 +188,7 @@ CONST_SETTINGS_SECTION_METADATA: Final[dict[str, tuple[str, str]]] = {
     ),
 }
 CONST_PROJECT_CONFIG_ENV = "DEVOPS_CLI_CONFIG"  # absolute path overrides CWD lookup
+CONST_CONFIG_OVERRIDE_ENV: Final[str] = "DEVOPS_CLI_CONFIG_OVERRIDE"
 # A configuration file is only eligible for caching once it has been still for this
 # long. The kernel stamps files from a coarse clock, so a file rewritten moments after
 # it was parsed can carry the identical modification time and size as the copy already
@@ -371,9 +372,7 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("gh", "pages", "verify"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "project", "audit"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "project", "list"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
-    (("gh", "project", "reconcile"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
     (("gh", "project", "status"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
-    (("gh", "project", "sync"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
     (("gh", "rate-limit"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "run", "list"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "run", "view"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
@@ -1252,7 +1251,7 @@ CONST_K8S_CONFIGMAP_HISTORY_RETENTION_SECONDS: Final[int] = 30 * 24 * 60 * 60
 CONST_K8S_ANNOTATION_CONFIG_TEMPLATE_COMMIT: Final[str] = (
     "roadmap.devops-cli/config-template-commit"
 )
-"""Annotation recording the git commit hash of `configmap.example.yaml` on changed applies."""
+"""Annotation recording the git commit hash of `configmap.yaml` on changed applies."""
 CONST_K8S_ANNOTATION_DATA_SHA256: Final[str] = "roadmap.devops-cli/data-sha256"
 """Annotation recording the SHA-256 hex digest of the applied `devops-cli-config` data."""
 CONST_K8S_ANNOTATION_CHANGED_SETTINGS: Final[str] = "roadmap.devops-cli/changed-settings"

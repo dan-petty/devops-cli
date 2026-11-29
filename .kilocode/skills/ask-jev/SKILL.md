@@ -25,12 +25,13 @@ Use the command or the MCP tool. Both take the same input.
 
 - Command: `uv run devops ai ask-jev <kind> "<question>"... --context "<text>"`, with `--json` for typed output.
 - MCP tool: `ai_ask_jev` (read-only) on the `devops-cli` server.
+- Question design and threshold rules: [src/devops_cli/ai/knowledge_base/devops_cli/libraries/decision_models.md](../../../src/devops_cli/ai/knowledge_base/devops_cli/libraries/decision_models.md).
 
 The three kinds:
 
 1. `noul` is a yes/no. The answer is the probability of yes (`0.30` to `0.70` reports `unsure`). Pass one or more `noul` questions in one call to ask about the same `--context` together. Example: `uv run devops ai ask-jev noul "Does this change touch only documents?" --context "<text>"`.
 2. `choice` picks one option (one question per call). Give two or more `--option label=description`. Example: `uv run devops ai ask-jev choice "Which label fits?" --context "<text>" --option bug="A defect" --option idea="A proposal"`.
-3. `score` rates the text on a rubric (one question per call). Give two or more `--level "<description>"` from level 0 up. Example: `uv run devops ai ask-jev score "How complex is this task?" --context "<text>" --level "Trivial" --level "Normal" --level "Hard"`.
+3. `score` rates the text on a rubric (one question per call). Give two or more `--level "<description>"` from level 0 up. Example: `uv run devops ai ask-jev score "How complex is this task?" --context "<text>" --level "The change touches one module and its tests" --level "The change touches several modules" --level "The change adds a new subsystem"`.
 
 `--context` is required and holds the evidence text that Jev decides about. Never omit `--context`. Add `--dry-run` to see the request without a call. The output holds the answer, its probability, the probability of each option and the token count.
 

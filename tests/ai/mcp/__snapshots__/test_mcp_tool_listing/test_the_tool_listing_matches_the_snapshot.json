@@ -2998,102 +2998,11 @@
       "type": "object"
     }
   },
-  "gh_project_reconcile": {
-    "description": "Reconcile Status and Priority on the cards already on the board, listing each change and its source; the board owns Status, and reconcile never writes Milestone, Value or Effort or adds a card. A planned value the board's field has no option for is refused before any write. A run that stops early (mutation budget, GraphQL quota or a failed write) says why and how many planned changes remain, and exits 1. Running it again continues from there: after the reset when the quota stopped it, and once the cause is fixed when a write failed.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "dry_run": {
-          "default": false,
-          "description": "Make no request, reads included, and list the requests a run makes.",
-          "type": "boolean"
-        },
-        "plan_only": {
-          "default": false,
-          "description": "Read the board and the repository and list the changes a run makes, making none.",
-          "type": "boolean"
-        },
-        "project_number": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "GitHub Projects v2 board number"
-        },
-        "repo": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Target repository"
-        },
-        "state": {
-          "default": "all",
-          "description": "Filter issue/PR states (open, closed, all)",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    }
-  },
   "gh_project_status": {
     "description": "Inspect the declarative GitHub Projects v2 template structure and views.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
-        "template_file": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Path to the project template JSON; defaults to .github/project-template.json at the repository root."
-        }
-      },
-      "type": "object"
-    }
-  },
-  "gh_project_sync": {
-    "description": "Find or create the project board from its template, link it, create the fields it lacks, and reconcile Status and Priority on the cards already on it. Sync adds no issue or pull request to the board, and a pull request's progress shows on its issue's card. No roadmap job reads the board: labels hold an item's fields. Exits 1 when reconcile stops early.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "dry_run": {
-          "default": false,
-          "description": "Make no request and describe what a sync does.",
-          "type": "boolean"
-        },
-        "reconcile_fields": {
-          "default": true,
-          "description": "Also reconcile Status and Priority on the cards already on the board, from issue and pull request state and labels.",
-          "type": "boolean"
-        },
-        "repo": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Target repository"
-        },
         "template_file": {
           "anyOf": [
             {

@@ -354,7 +354,7 @@ gitGraph
   - **GitHub-Sourced Roadmap (ADR 0042)**: Issues are roadmap items, milestones are planning buckets (`devops gh milestones`, `devops gh issue edit`), and labels hold Status, Priority, Value, and Effort (ADR 0042).
   - **Standardized Projects v2 & Issues Views (`https://github.com/dan-petty/devops-cli/projects` & `https://github.com/dan-petty/devops-cli/issues/views`)**:
     - Four standardized views (*Sprint Kanban*, *Roadmap Timeline*, *Triage & Quality Table*, *Value vs Effort Priority Matrix*) track lifecycles (`New` -> `Ready` -> `In Progress` -> `In Review` -> `Done`, or `Blocked`).
-    - Audit via `devops gh views list` / `spec` / `audit`, sync via `devops gh views sync` and `devops gh project sync`, and link via `devops gh project link <number>`.
+    - Audit via `devops gh views list` / `spec` / `audit`, sync via `devops gh views sync`, and link via `devops gh project link <number>`.
 - **Human-in-the-Loop Merging**: AI agents prepare PRs, monitor remote CI, and remediate failures. Only a person merges a pull request ([`AGENTS.md`](../AGENTS.md)).
 - **Human Review Round (`tuicr`)**: When a person reviews a diff in `tuicr` and leaves `issue`, `question`, or `nit` comments (`.devops/tuicr.config.toml`):
   1. Find the active session with `tuicr review list --repo <worktree>` (`"active": true`; ask the user if zero or multiple are active).

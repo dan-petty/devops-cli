@@ -307,12 +307,17 @@ def repository_row(writer: RouteWriter, ctx: RowContext, baseline: Baseline) -> 
     )
 
 
-def _enabled(session: GitHubSession, path: str, *, empty_answer: bool) -> bool:
-    """Whether a feature is on: a 204 (`empty_answer`) or `enabled: true`, and off on 404."""
+def _enabled(session: GitHubSession, path: str, *, empty_answer: bool) -> bool | None:
+    """Whether a feature is on: a 204 (`empty_answer`) or `enabled: true`, off on 404 when
+    `empty_answer` is true, and None when `empty_answer` is false and GitHub answers 403 or 404."""
     try:
         answer = session.rest("GET", path)
     except GitHubNotFoundError:
-        return False
+        return False if empty_answer else None
+    except DevOpsCLIError as exc:
+        if not empty_answer and _status(exc) == HTTPStatus.FORBIDDEN:
+            return None
+        raise
     if empty_answer:
         return True
     return bool(isinstance(answer, dict) and answer.get("enabled"))
@@ -381,7 +386,10 @@ def security_row(
         if key not in settings:
             continue
         wanted = bool(settings[key])
-        if _enabled(session, f"{base}/{suffix}", empty_answer=empty_answer) != wanted:
+        live = _enabled(session, f"{base}/{suffix}", empty_answer=empty_answer)
+        if live is None:
+            unavailable.append(key)
+        elif live != wanted:
             writer.rest(on if wanted else off, f"{base}/{suffix}")
             changes.append(f"{key}: {str(wanted).lower()}")
     for key, suffix, route in (

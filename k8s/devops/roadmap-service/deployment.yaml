@@ -138,6 +138,8 @@ spec:
                   optional: true
             - name: DEVOPS_CLI_CONFIG
               value: /config/devops-cli.yaml
+            - name: DEVOPS_CLI_CONFIG_OVERRIDE
+              value: /config/overrides.yaml
             - name: DEVOPS_CLI_DATA_DIR
               value: /home/devops/.data
             - name: OTEL_SERVICE_NAME
@@ -218,8 +220,12 @@ spec:
           persistentVolumeClaim:
             claimName: roadmap-service-home
         - name: config
-          configMap:
-            name: devops-cli-config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides
         # A token for the Kubernetes API, which the kubelet renews, and the cluster CA. The
         # client reads the token file again each minute.
         - name: kube-api-access

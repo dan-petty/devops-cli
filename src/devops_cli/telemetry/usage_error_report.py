@@ -6,7 +6,7 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
@@ -61,6 +61,7 @@ class ProposalClass(StrEnum):
 
     RESOLVED = "resolved"
     HINTED = "hinted"
+    PASSTHROUGH_CANDIDATE = "passthrough_candidate"
     ALIAS_CANDIDATE = "alias_candidate"
     FLAG_CANDIDATE = "flag_candidate"
     FEATURE_CANDIDATE = "feature_candidate"
@@ -330,6 +331,73 @@ def _hint_pairs() -> set[tuple[str, str]]:
     return {(entry.command_path, entry.typed) for entry in load_usage_hints()}
 
 
+def _passthrough_config() -> tuple[dict[str, tuple[str, ...]], frozenset[str]]:
+    from devops_cli.core import passthrough
+
+    paths = {
+        tool_path: tuple(entry.devops_paths) for tool_path, entry in passthrough.REGISTRY.items()
+    }
+    return paths, frozenset(passthrough.NEVER_WRAPPED)
+
+
+def _strip_gh_prefix(tool_path: str) -> str:
+    return tool_path.removeprefix("gh ") if tool_path.startswith("gh ") else tool_path
+
+
+def _is_never_wrapped(
+    cmd_words: tuple[str, ...],
+    name: str,
+    matched_tool: str,
+    never_wrapped: frozenset[str],
+) -> bool:
+    if _strip_gh_prefix(matched_tool) in never_wrapped or matched_tool in never_wrapped:
+        return True
+    if cmd_words and cmd_words[0] == "gh":
+        typed_gh_words = (*cmd_words[1:], *name.split())
+        for verb in never_wrapped:
+            verb_words = tuple(verb.split())
+            if verb_words and typed_gh_words[: len(verb_words)] == verb_words:
+                return True
+    return False
+
+
+def _matched_passthrough_tool(
+    cmd_words: tuple[str, ...],
+    passthrough_paths: Mapping[str, Iterable[str]],
+) -> str | None:
+    if not cmd_words:
+        return None
+    best: tuple[int, str] | None = None
+    for tool_path, devops_paths in passthrough_paths.items():
+        for devops_path in devops_paths:
+            words = tuple(devops_path.split())
+            if words and words[0] == "devops":
+                words = words[1:]
+            if len(words) >= len(cmd_words) and words[: len(cmd_words)] == cmd_words:
+                candidate = (len(words), tool_path)
+                if best is None or candidate > best:
+                    best = candidate
+    return None if best is None else best[1]
+
+
+def _is_passthrough_candidate(
+    kind: UsageErrorKind,
+    command_path: str,
+    name: str | None,
+    passthrough_paths: Mapping[str, Iterable[str]],
+    never_wrapped: frozenset[str],
+) -> bool:
+    if kind != UsageErrorKind.UNKNOWN_COMMAND:
+        return False
+    if not name or name == VALUE_PLACEHOLDER:
+        return False
+    cmd_words = tuple(command_path.split())
+    matched_tool = _matched_passthrough_tool(cmd_words, passthrough_paths)
+    if matched_tool is None:
+        return False
+    return not _is_never_wrapped(cmd_words, name, matched_tool, never_wrapped)
+
+
 def _classify_group(
     kind: UsageErrorKind,
     command_path: str,
@@ -337,11 +405,15 @@ def _classify_group(
     best_suggestion: str | None,
     hinted_any: bool,
     hint_pairs: set[tuple[str, str]],
+    passthrough_paths: Mapping[str, Iterable[str]],
+    never_wrapped: frozenset[str],
 ) -> ProposalClass:
     if _is_resolved_now(kind, command_path, name):
         return ProposalClass.RESOLVED
     if hinted_any or (name is not None and (command_path, name) in hint_pairs):
         return ProposalClass.HINTED
+    if _is_passthrough_candidate(kind, command_path, name, passthrough_paths, never_wrapped):
+        return ProposalClass.PASSTHROUGH_CANDIDATE
     if best_suggestion:
         return ProposalClass.ALIAS_CANDIDATE
     if kind == UsageErrorKind.UNKNOWN_OPTION:
@@ -407,6 +479,7 @@ def build_usage_error_report(
     min_days: int | None = None,
     now: datetime | None = None,
     base_ledger_path: Path | None = None,
+    passthrough_paths: Mapping[str, Iterable[str]] | None = None,
 ) -> UsageErrorReport:
     """Stream ledger backups or query Loki once, filter the window, and rank usage-error groups."""
     if limit < 0:
@@ -435,6 +508,8 @@ def build_usage_error_report(
         caller_filter=caller,
     )
     hint_pairs = _hint_pairs() if groups else set()
+    registry_paths, never_wrapped = _passthrough_config()
+    active_paths = registry_paths if passthrough_paths is None else passthrough_paths
 
     ordered_keys = sorted(
         groups.items(),
@@ -445,7 +520,14 @@ def build_usage_error_report(
     for (kind, command_path, name), acc in ordered_keys[:limit]:
         best_suggestion = _most_frequent_suggestion(acc.suggestions)
         proposal_class = _classify_group(
-            kind, command_path, name, best_suggestion, acc.hinted_any, hint_pairs
+            kind,
+            command_path,
+            name,
+            best_suggestion,
+            acc.hinted_any,
+            hint_pairs,
+            active_paths,
+            never_wrapped,
         )
         distinct_days = len(acc.days)
         rows.append(
