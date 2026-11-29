@@ -9,27 +9,14 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from devops_cli.ai.endpoints import resolve_ai_endpoint
+from devops_cli.ai.endpoints import resolve_ai_plan_base
 from devops_cli.config.settings import load_settings
 from devops_cli.dry_run.requests import PlannedRequest
-from devops_cli.exceptions import ConfigurationError
 
 
 def _resolved_base(task: str | None) -> tuple[str, str]:
-    """The provider and base URL of the configured AI endpoint, as the review run resolves them.
-
-    When a setting is not set, the base URL is that setting as a placeholder, such as
-    `<ai.gateway_url>`, so the plan names it. The review run stops with the same
-    `ConfigurationError` (#1165, #5345).
-    """
-    settings = load_settings()
-    cfg = settings.ai.for_task(task) if task else settings.ai
-    provider = (cfg.provider or "").lower()
-    try:
-        endpoint = resolve_ai_endpoint(cfg, settings=settings)
-    except ConfigurationError as exc:
-        return provider, f"<{exc.key or 'ai.provider'}>"
-    return endpoint.provider, endpoint.primary_url
+    """The provider and base URL of the configured AI endpoint, as the review run resolves them."""
+    return resolve_ai_plan_base(task)
 
 
 def _get_review_llm_target() -> str:
