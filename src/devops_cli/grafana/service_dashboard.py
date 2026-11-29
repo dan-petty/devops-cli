@@ -212,9 +212,18 @@ class _Queries:
     def _sum(self, function: str, selector: str, window: str) -> str:
         return f"sum({function}({selector}[{window}]))"
 
+    @staticmethod
+    def _with_window(expr: str, window: str) -> str:
+        """Substitute any Sloth window placeholder in `expr` with `window`."""
+        return expr.replace("{{.window}}", window)
+
     def error_ratio(self, window: str, function: str = "increase") -> str:
         """The share of the requests that failed in `window`. With requests and no failed
         request, the failed count is the zero of the requests, not a constant."""
+        if self._spec.good_events is not None and self._spec.valid_events is not None:
+            good = self._with_window(self._spec.good_events, window)
+            valid = self._with_window(self._spec.valid_events, window)
+            return f"(1 - ({good}) / ({valid}))"
         total = self._sum(function, self._spec.requests, window)
         failed = self._sum(function, self._failed, window)
         return f"({failed} or {total} * 0) / {total}"
@@ -235,6 +244,8 @@ class _Queries:
         return f"histogram_quantile({quantile}, sum by (le) (rate({self._spec.latency}[{_STEP}])))"
 
     def traffic(self) -> str:
+        if self._spec.valid_events is not None and "requests" not in self._spec.model_fields_set:
+            return self._with_window(self._spec.valid_events, _STEP)
         return self._sum("rate", self._spec.requests, _STEP)
 
     def resource_series(self, kind: str, resource: str) -> str:
@@ -427,12 +438,22 @@ def _slo_tiles(spec: ServiceSpec, queries: _Queries, ids: _Ids) -> Iterator[Buil
     days = spec.slo_window_days
     budget_warn_sli = 1 - (1 - _BUDGET_WARN) * spec.budget
     page = _page_rate(spec, *_PAGE_WINDOWS[0][1:])
+    slo_source = (
+        str(spec.sloth_spec)
+        if spec.sloth_spec is not None
+        else "k8s/monitoring/dashboards/services.toml"
+    )
+    failure_rule = (
+        "Good events and valid events define the failing share."
+        if spec.good_events is not None
+        else f"A failed request has a code that matches {spec.errors}."
+    )
     yield _tile(
         _Tile(
             title=f"SLO: target over {days} days",
             description=(
                 f"The share of the requests that must succeed over the last {days} days. "
-                "The owner of the service sets it in k8s/monitoring/dashboards/services.toml."
+                f"The owner of the service sets it in {slo_source}."
             ),
             expr=f"vector({_number(spec.slo_target)})",
             unit="percentunit",
@@ -445,7 +466,7 @@ def _slo_tiles(spec: ServiceSpec, queries: _Queries, ids: _Ids) -> Iterator[Buil
             title="SLI: successful requests",
             description=(
                 f"The share of the requests of the last {days} days that did not fail. "
-                f"A failed request has a code that matches {spec.errors}. Red: under the SLO. "
+                f"{failure_rule} Red: under the SLO. "
                 f"Orange: less than {_percent(_BUDGET_WARN)} of the error budget is left."
             ),
             expr=queries.sli(),
@@ -615,7 +636,8 @@ def _golden_signals(spec: ServiceSpec, queries: _Queries) -> tuple[_Chart, ...]:
         _Chart(
             title="Errors: share of failed requests",
             description=(
-                f"The share of the requests that failed: a code that matches {spec.errors}. "
+                "The share of the requests that failed: "
+                f"{'good events and valid events define the failing share' if spec.good_events is not None else f'a code that matches {spec.errors}'}. "
                 f"Over the SLO line the service spends its budget faster than 1x."
             ),
             unit="percentunit",

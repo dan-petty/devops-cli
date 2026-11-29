@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -23,12 +24,13 @@ from devops_cli.design import THEME_MODES, tokens
 from devops_cli.grafana.service_dashboard import (
     GRAFANA_COLOR_NAMES,
     ServiceSpec,
+    burn_rate_rules,
     burn_rate_rules_yaml,
     dashboard_text,
     main,
     service_dashboard,
 )
-from devops_cli.grafana.service_specs import SPEC_FILE_NAME
+from devops_cli.grafana.service_specs import SPEC_FILE_NAME, load_specs
 from tests.support.design_tokens import DESIGN_SPEC, GRAFANA_BACKGROUNDS
 from tests.support.paths import REPO_ROOT
 
@@ -546,3 +548,118 @@ def test_the_build_writes_the_dashboard_of_each_spec_next_to_the_spec_file(tmp_p
         dashboard_text(_spec(slo_target="0.995", profiles=())),
         burn_rate_rules_yaml(_spec(slo_target="0.995", profiles=())),
     )
+
+
+def test_good_and_valid_events_replace_traefik_requests_in_slo_and_burn_rate() -> None:
+    """When `good_events` and `valid_events` are set, the SLI, budget, burn-rate rules, errors,
+    and traffic queries use them and hold no Traefik request metric (#5475)."""
+    good = (
+        "sum(increase(litellm_proxy_total_requests_metric_total[{{.window}}]))"
+        " - sum(increase(litellm_proxy_failed_requests_metric_total[{{.window}}]))"
+    )
+    valid = "sum(increase(litellm_proxy_total_requests_metric_total[{{.window}}]))"
+    spec = _spec(good_events=good, valid_events=valid, slo_target="0.995", slo_window_days=28)
+
+    dashboard = service_dashboard(spec)
+    rules = {rule["record"]: rule["expr"] for rule in burn_rate_rules(spec)["groups"][0]["rules"]}
+    sli_expr = _by_title(dashboard, "SLI: successful requests")["targets"][0]["expr"]
+    budget_tile_expr = _by_title(dashboard, "Error budget: left over 28 days")["targets"][0]["expr"]
+    burn_tile_expr = _by_title(dashboard, "Burn rate: last hour")["targets"][0]["expr"]
+    errors_expr = _by_title(dashboard, "Errors: share of failed requests")["targets"][0]["expr"]
+    traffic_expr = _by_title(dashboard, "Traffic: requests per second")["targets"][0]["expr"]
+
+    for expr in (
+        sli_expr,
+        budget_tile_expr,
+        burn_tile_expr,
+        errors_expr,
+        traffic_expr,
+        *rules.values(),
+    ):
+        assert "traefik_service_requests_total" not in expr
+        assert "litellm_proxy_total_requests_metric_total" in expr
+
+    assert "1 - (" in sli_expr
+    assert "litellm_proxy_failed_requests_metric_total[28d]" in sli_expr
+    assert "litellm_proxy_failed_requests_metric_total[1h]" in burn_tile_expr
+    assert "litellm_proxy_failed_requests_metric_total[1h]" in rules["slo:shop_cart_burn_rate:1h"]
+    assert "litellm_proxy_failed_requests_metric_total[6h]" in rules["slo:shop_cart_burn_rate:6h"]
+    assert (
+        "litellm_proxy_failed_requests_metric_total[28d]" in rules["slo:shop_cart_budget_left:28d"]
+    )
+
+
+def test_setting_only_one_of_good_and_valid_events_is_rejected() -> None:
+    """`good_events` and `valid_events` form one pair and cannot be set individually (#5475)."""
+    with pytest.raises(ValidationError, match="must both be set"):
+        _spec(good_events="good_total")
+    with pytest.raises(ValidationError, match="must both be set"):
+        _spec(valid_events="valid_total")
+
+
+def test_sloth_spec_loads_objective_and_window_into_dashboard(tmp_path: Path) -> None:
+    """When `sloth_spec` is set, `ServiceSpec` and `load_specs` take objective and window from it
+    (#5475)."""
+    sloth_file = tmp_path / "llm-gateway-requests.yaml"
+    sloth_file.write_text(
+        'version: "prometheus/v1"\n'
+        "service: llm-gateway\n"
+        "slos:\n"
+        "  - name: requests\n"
+        "    objective: 99.5\n"
+        "    description: Gateway requests\n"
+        "    sli:\n"
+        "      events:\n"
+        '        error_query: "sum(increase(err_total[{{.window}}]))"\n'
+        '        total_query: "sum(increase(tot_total[{{.window}}]))"\n',
+        encoding="utf-8",
+    )
+    spec_file = tmp_path / SPEC_FILE_NAME
+    spec_file.write_text(
+        "[[service]]\n"
+        'uid = "llm-gateway"\n'
+        'title = "Gateway: SLO and golden signals"\n'
+        'description = "The SLO of the gateway."\n'
+        'namespace = "llm"\n'
+        'workload = "llm-gateway"\n'
+        f'sloth_spec = "{sloth_file.name}"\n',
+        encoding="utf-8",
+    )
+
+    (loaded,) = load_specs(spec_file)
+    dashboard = service_dashboard(loaded)
+    burn = _by_title(dashboard, "Burn rate: 1 h and 6 h windows")
+
+    assert (loaded.slo_target, loaded.slo_window_days) == (Decimal("0.995"), 28)
+    assert (
+        dashboard["panels"][0]["title"],
+        _by_title(dashboard, "SLO: target over 28 days")["targets"][0]["expr"],
+        [expr for expr, _color, _fill in _reference_lines(burn)],
+    ) == (
+        "Service level objective: 99.5\u00a0% over 28 days",
+        "vector(0.995)",
+        ["vector(13.44)", "vector(5.6)", "vector(1)"],
+    )
+
+
+def test_sloth_spec_rejects_duplicate_slo_target_or_window_days(tmp_path: Path) -> None:
+    """Setting `slo_target` or `slo_window_days` alongside `sloth_spec` is rejected (#5475)."""
+    sloth_file = tmp_path / "service-slo.yaml"
+    sloth_file.write_text(
+        'version: "prometheus/v1"\n'
+        "service: shop-cart\n"
+        "slos:\n"
+        "  - name: availability\n"
+        "    objective: 99\n"
+        "    description: Availability\n"
+        "    sli:\n"
+        "      events:\n"
+        '        error_query: "err[{{.window}}]"\n'
+        '        total_query: "tot[{{.window}}]"\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValidationError, match="slo_target"):
+        _spec(sloth_spec=str(sloth_file), slo_target="0.99")
+    with pytest.raises(ValidationError, match="slo_window_days"):
+        _spec(sloth_spec=str(sloth_file), slo_window_days=30)
