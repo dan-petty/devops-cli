@@ -27,21 +27,24 @@ from pydantic import ValidationError as MalformedPayloadError
 
 from devops_cli.config.constants import (
     CONST_GH_CLI,
+    CONST_GIT_NAME_STATUS_CHANGE_TYPES,
     CONST_GITHUB_COMPARE_FILES_LIMIT,
     CONST_MAX_ERROR_DETAIL_LENGTH,
     CONST_OPENSPEC_CHANGES_DIR,
     CONST_PR_CLOSING_ISSUE_LABELS_PAGE,
     CONST_PR_CLOSING_ISSUES_PAGE,
+    CONST_PR_FILE_REMOVED_STATUS,
 )
 from devops_cli.core.repo import find_repo_root
 from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.git.operations import list_changed_files
 from devops_cli.github.check_verdict import (
     CheckBucket,
     CheckVerdictSummary,
     read_pr_checks,
     read_required_check_names,
 )
-from devops_cli.github.client import PullRequestFile
+from devops_cli.github.client import CompareFiles, PullRequestFile
 from devops_cli.github.error_classifier import gh_http_status
 from devops_cli.github.pr_threads import (
     GhRun,
@@ -53,6 +56,7 @@ from devops_cli.github.pr_threads import (
 from devops_cli.github.rate_limiter import run_gh
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.lang import MESSAGES
+from devops_cli.models.git import ChangedFile
 from devops_cli.roadmap.grounding import (
     ChangedFilesRead,
     ClosingIssue,
@@ -379,8 +383,46 @@ def _gh_failure(res: Any) -> str:
     ]
 
 
+def _to_pull_request_file(entry: ChangedFile) -> PullRequestFile:
+    """Convert a local diff entry into GitHub's `PullRequestFile` vocabulary (#7321)."""
+    status = (
+        CONST_PR_FILE_REMOVED_STATUS
+        if entry.change_type == CONST_GIT_NAME_STATUS_CHANGE_TYPES["D"]
+        else entry.change_type
+    )
+    return PullRequestFile(
+        filename=entry.path,
+        status=status,
+        previous_filename=entry.old_path,
+    )
+
+
+def complete_compare_files(
+    compared: CompareFiles, head: str, *, repo_root: Path | None = None
+) -> CompareFiles:
+    """Complete a compare answer at `CONST_GITHUB_COMPARE_FILES_LIMIT` with the local three-dot
+    diff at the compare's merge base, keeping `compared` when the local diff lists no file (#7321).
+    """
+    if not compared.truncated or not compared.merge_base or not head:
+        return compared
+    local = list_changed_files(repo_root or find_repo_root(), compared.merge_base, head)
+    if not local:
+        return compared
+    return CompareFiles(
+        files=[_to_pull_request_file(entry) for entry in local],
+        truncated=False,
+        merge_base=compared.merge_base,
+    )
+
+
 def read_changed_files(
-    owner: str, repo_name: str, base: str, head: str, *, session: GitHubSession | None = None
+    owner: str,
+    repo_name: str,
+    base: str,
+    head: str,
+    *,
+    session: GitHubSession | None = None,
+    repo_root: Path | None = None,
 ) -> ChangedFilesRead:
     """Read the files a pull request changes, keeping a failure for the caller.
 
@@ -389,12 +431,14 @@ def read_changed_files(
     payload's `base.sha` is not used: GitHub does not move it when a merge commit moves the merge
     base, and the pull request's own file list keeps that stale base too (#2530). GitHub keeps the
     head commit of a fork's pull request in the base repository, so `head` is a commit sha for a
-    fork too.
+    fork too. When the compare answer holds `CONST_GITHUB_COMPARE_FILES_LIMIT` files, it is
+    completed from the local three-dot diff at the compare's merge base (#7321).
     """
     try:
         client = (session or get_github_session()).client
         compared = client.get_compare_files(f"{owner}/{repo_name}", base, head)
-        return ChangedFilesRead(compared.files, compared.truncated)
+        completed = complete_compare_files(compared, head, repo_root=repo_root)
+        return ChangedFilesRead(completed.files, completed.truncated)
     except GitHubOperationError as exc:
         return ChangedFilesRead([], truncated=False, error=str(exc))
 
@@ -707,13 +751,14 @@ def assess_merge_readiness(
     _judge_draft(verdict, pr_data, pr_num, reads.options.allow_draft)
     head_sha = str(pr_data.get("head", {}).get("sha") or "")
     base = _branch_ref(pr_data, "base")
-    changed = read_changed_files(owner, repo_name, base, head_sha, session=session)
+    root = review_root or find_repo_root()
+    changed = read_changed_files(owner, repo_name, base, head_sha, session=session, repo_root=root)
     _judge_checks(verdict, head_sha, pr_num, owner, repo_name, base, reads)
     _judge_threads(verdict, pr_num, owner, repo_name, reads)
     _judge_stage_eval(verdict, pr_data, pr_num, changed)
     _judge_grounding(verdict, pr_data, pr_num, owner, repo_name, changed, runner)
     if changed.files and not changed.truncated:
-        advisory = perimeter_advisory(changed.files, review_root or find_repo_root())
+        advisory = perimeter_advisory(changed.files, root)
         if advisory is not None:
             verdict.advisories.append(advisory)
     return verdict.frozen()
