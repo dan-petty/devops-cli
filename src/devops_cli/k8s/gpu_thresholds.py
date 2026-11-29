@@ -275,7 +275,7 @@ def _embedding_route(daemonset: dict[str, Any], model: str, *, order: int) -> di
             "num_ctx": CONST_RAG_MAX_CHUNK_TOKENS,
             "order": order,
         },
-        "model_info": {"mode": "embedding"},
+        "model_info": {"id": str(metadata["name"]), "mode": "embedding"},
     }
 
 

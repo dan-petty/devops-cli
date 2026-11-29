@@ -385,3 +385,99 @@ def test_cli_gateway_render_apply_idempotent(tmp_path: Path) -> None:
     )
 
     assert (result2.exit_code, "up to date" in result2.output.lower()) == (0, True)
+
+
+def test_embedding_model_info_id_sets_service_name_from_api_base(tmp_path: Path) -> None:
+    """Verify gateway rendering sets model_info.id to the service host on Ollama embedding deployments."""
+    config_text = """model_list:
+  - model_name: qwen3-embedding:0.6b
+    litellm_params:
+      model: ollama/qwen3-embedding:0.6b
+      api_base: http://ollama-24gib-embed-gpu0.llm.svc.cluster.local:11434
+      num_ctx: 8192
+      order: 1
+    model_info:
+      mode: embedding
+  - model_name: qwen3-embedding:0.6b
+    litellm_params:
+      model: ollama/qwen3-embedding:0.6b
+      api_base: http://ollama-24gib-embed-gpu1.llm.svc.cluster.local:11434
+      num_ctx: 8192
+      order: 1
+    model_info:
+      id: stale-id
+      mode: embedding
+  - model_name: hosted-embed
+    litellm_params:
+      model: openai/text-embedding-3-small
+      api_base: https://api.openai.com/v1
+    model_info:
+      mode: embedding
+  # BEGIN rendered by devops ai gateway render from gpu-thresholds.yaml
+  # END rendered by devops ai gateway render from gpu-thresholds.yaml
+"""
+    rendered = render_gateway_config(config_text, {})
+    rendered_models = yaml.safe_load(rendered)["model_list"]
+    embed_ids = [
+        m["model_info"].get("id")
+        for m in rendered_models
+        if m["model_name"] == "qwen3-embedding:0.6b"
+    ]
+    hosted = next(m for m in rendered_models if m["model_name"] == "hosted-embed")
+
+    template_two_gpu = yaml.safe_load(SAMPLE_TIER_TEMPLATE_YAML)
+    template_two_gpu["metadata"]["name"] = "ollama-48gib"
+    template_two_gpu["metadata"]["labels"]["llm.devops.io/vram-gib"] = "48gib"
+    template_two_gpu["metadata"]["labels"]["llm.devops.io/total-vram-gib"] = "48"
+    template_two_gpu["metadata"]["annotations"]["llm.devops.io/gpu-count"] = "2"
+    template_two_gpu["spec"]["template"]["metadata"]["labels"]["llm.devops.io/vram-gib"] = "48gib"
+
+    config_cli = tmp_path / "config.yaml"
+    config_cli.write_text(SAMPLE_CONFIG_YAML, encoding="utf-8")
+    profiles_cli = tmp_path / "profiles.yaml"
+    profiles_cli.write_text(SAMPLE_PROFILES_YAML, encoding="utf-8")
+    services_cli = tmp_path / "services.yaml"
+    services_cli.write_text(SAMPLE_SERVICES_YAML, encoding="utf-8")
+    thresholds = tmp_path / "gpu-thresholds.yaml"
+    thresholds.write_text("embedding_only: pascal\nper_gpu: pascal\n", encoding="utf-8")
+    templates = tmp_path / "tier-templates"
+    templates.mkdir()
+    (templates / "ollama-48gib.yaml").write_text(
+        yaml.safe_dump(template_two_gpu, sort_keys=False), encoding="utf-8"
+    )
+
+    cli_result = runner.invoke(
+        ai_gateway_app,
+        [
+            "render",
+            "--apply",
+            "--config",
+            str(config_cli),
+            "--profiles",
+            str(profiles_cli),
+            "--services",
+            str(services_cli),
+            "--thresholds",
+            str(thresholds),
+            "--tier-templates",
+            str(templates),
+        ],
+    )
+    cli_models = yaml.safe_load(config_cli.read_text(encoding="utf-8"))["model_list"]
+    cli_embed_ids = [
+        m.get("model_info", {}).get("id")
+        for m in cli_models
+        if m.get("model_info", {}).get("mode") == "embedding"
+    ]
+
+    assert (
+        embed_ids,
+        "id" in hosted["model_info"],
+        cli_result.exit_code,
+        cli_embed_ids,
+    ) == (
+        ["ollama-24gib-embed-gpu0", "ollama-24gib-embed-gpu1"],
+        False,
+        0,
+        ["ollama-24gib-embed-gpu0", "ollama-24gib-embed-gpu1"],
+    )

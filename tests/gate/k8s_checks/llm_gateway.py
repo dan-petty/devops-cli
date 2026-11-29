@@ -43,3 +43,21 @@ def check_no_dashboard_query_uses_the_dropped_labels() -> None:
     ]
 
     assert offenders == [], f"a query of {DASHBOARD.name} names a dropped label: {offenders}"
+
+
+def check_local_savings_by_backend_panel_falls_back_to_model_id() -> None:
+    """Local savings by backend server labels bars from api_base, falling back to model_id (#5932)."""
+    dashboard = json.loads(DASHBOARD.read_text(encoding="utf-8"))
+    panels = [
+        panel
+        for panel in dashboard.get("panels", [])
+        if panel.get("title") == "Local savings by backend server: USD per hour"
+    ]
+    assert len(panels) == 1
+    expr = panels[0]["targets"][0]["expr"]
+
+    assert (
+        '"api_base"' in expr,
+        '"backend", "$1", "model_id"' in expr,
+        '"litellm_model_name"' in expr,
+    ) == (True, True, False)
