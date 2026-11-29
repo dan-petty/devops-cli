@@ -10,8 +10,6 @@ from typing import Any
 import pytest
 
 from devops_cli.ai.ai_plans import (
-    _get_llm_chat_target,
-    _get_llm_embedding_target,
     plan_ai_agents,
     plan_ai_analyze_path,
     plan_ai_ask_jev,
@@ -47,8 +45,6 @@ def test_ollama_unset_plans_emit_placeholder_without_localhost(
     """AI plans emit `<ai.ollama_urls>` placeholders instead of localhost when ollama_urls is empty."""
     config(ai={"provider": "ollama", "ollama_urls": []})
 
-    assert _get_llm_chat_target() == "<ai.ollama_urls>/api/chat"
-    assert _get_llm_embedding_target() == "<ai.ollama_urls>/api/embeddings"
     assert plan_ai_chat()[0].target == "<ai.ollama_urls>/api/chat"
     assert plan_ai_agents()[0].target == "<ai.ollama_urls>/api/chat"
     assert plan_ai_test()[0].target == "<ai.ollama_urls>/api/chat"
@@ -95,11 +91,10 @@ def test_provider_plan_targets_use_resolved_endpoint(
     """Non-Ollama providers resolve targets via resolve_ai_plan_base rather than OpenAI fallback."""
     config(ai=ai)
 
-    assert _get_llm_chat_target() == expected_chat
-    assert _get_llm_embedding_target() == expected_embed
     assert plan_ai_chat()[0].target == expected_chat
     assert plan_ai_agents()[0].target == expected_chat
     assert plan_ai_test()[0].target == expected_chat
+    assert plan_ai_analyze_path()[0].target == expected_embed
     assert plan_ai_models()[0].target == expected_models
 
 
@@ -112,7 +107,10 @@ def test_gateway_and_qdrant_plans_emit_placeholders_when_unset(
     assert plan_ai_gateway_status()[0].target == "<ai.gateway_url>/health"
     assert plan_ai_gateway_routes()[0].target == "<ai.gateway_url>/model/info"
     assert plan_ai_gateway_tune()[0].target == "<ai.gateway_url>/chat/completions"
-    assert plan_ai_ask_jev("binary", "status?")[0].target == "<ai.gateway_url>/v1/systemone"
+    assert (
+        plan_ai_ask_jev("binary", "status?", context="gateway health status")[0].target
+        == "<ai.gateway_url>/v1/systemone"
+    )
     assert (
         plan_ai_benchmark(benchmark_type="embedding")[0].target == "<ai.gateway_url>/v1/embeddings"
     )
