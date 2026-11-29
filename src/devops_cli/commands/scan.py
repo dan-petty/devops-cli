@@ -34,7 +34,6 @@ from devops_cli.dry_run.state import is_dry_run
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.tools import ToolExecutionError
 from devops_cli.lang import HELP, MESSAGES
-from devops_cli.models.vulnerability import VulnerabilityRemediationResult
 from devops_cli.output import (
     SEV_COLOR_MAP,
     format_json,
@@ -62,7 +61,6 @@ from devops_cli.security.sarif import SarifError, read_sarif, write_sarif
 from devops_cli.security.sbom import run_trivy_sbom
 from devops_cli.security.scan_plans import (
     plan_scan_alerts,
-    plan_scan_fix,
     plan_scan_report,
     plan_semgrep_scan,
     plan_trivy_scan,
@@ -73,11 +71,6 @@ from devops_cli.security.semgrep_registry import (
     cached_ruleset,
     is_registry_id,
     warn_of_old_cache,
-)
-from devops_cli.security.suppression import (
-    SuppressionPolicy,
-    SuppressionPolicyError,
-    load_policy,
 )
 from devops_cli.security.trivy import run_trivy_scan
 from devops_cli.security.zizmor import ZizmorFinding, run_zizmor
@@ -582,123 +575,6 @@ def scan_aibom(
     return
 
 
-@app.command("fix")
-@dry_run_class("request-plan")
-def scan_fix(
-    target: Annotated[
-        Path,
-        typer.Argument(
-            help="Target project directory containing lockfile or dependencies",
-            exists=False,
-        ),
-    ] = DEFAULT_CURRENT_PATH,
-    package: Annotated[
-        str | None,
-        typer.Option("--package", "-p", help="Specific vulnerable package to remediate"),
-    ] = None,
-    min_severity: Annotated[
-        str,
-        typer.Option(
-            "--min-severity", "-s", help="Minimum vulnerability severity (LOW|MEDIUM|HIGH|CRITICAL)"
-        ),
-    ] = "HIGH",
-    apply: Annotated[
-        bool,
-        typer.Option("--apply", help="Apply lockfile upgrades directly"),
-    ] = False,
-    create_branch: Annotated[
-        bool,
-        typer.Option("--create-branch", "-b", help="Create a git topic branch for the remediation"),
-    ] = False,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-    json_output: Annotated[
-        bool,
-        typer.Option("--json", help=HELP.options.json_output),
-    ] = False,
-) -> None:
-    """Remediate vulnerable dependencies via lockfile upgrades and optional git branch creation."""
-    target_abs = target.resolve() if target.exists() else target
-
-    if dry_run or is_dry_run():
-        plans = plan_scan_fix(
-            target=target_abs,
-            package=package,
-            min_severity=min_severity,
-            apply=apply,
-            create_branch=create_branch,
-        )
-        if json_output:
-            remediation_result = VulnerabilityRemediationResult(
-                target_path=str(target_abs),
-                summary="Planned vulnerability remediations in dry run",
-                dry_run=True,
-                requests=[asdict(req) for req in plans],
-            )
-            write_stdout(remediation_result.model_dump_json(indent=2))
-        else:
-            render_request_plan(f"Dependency vulnerability remediation in {target_abs}", plans)
-        return
-
-    from devops_cli.security.dependency_remediator import DependencyRemediator
-
-    remediator = DependencyRemediator(target_dir=target_abs)
-    result = remediator.scan_and_plan(package_filter=package, min_severity=min_severity)
-
-    columns: list[str | tuple[str, str]] = [
-        ("Package", "bold"),
-        "Current",
-        "Fixed",
-        "CVE",
-        "Severity",
-        "Status",
-    ]
-    rows: list[list[str]] = [
-        [
-            a.package,
-            a.current_version or "-",
-            a.fixed_version or "latest",
-            a.cve_id or "-",
-            a.severity,
-            a.status,
-        ]
-        for a in result.actions
-    ]
-
-    if not apply:
-        print_table("Planned Dependency Vulnerability Remediations", columns=columns, rows=rows)
-        print_muted(
-            "Run with --apply to execute lockfile updates, or --create-branch to isolate on a git branch."
-        )
-        return None
-
-    # Apply remediations
-    exec_result = remediator.remediate(result.actions, create_branch=create_branch)
-    res_columns: list[str | tuple[str, str]] = [
-        ("Package", "bold"),
-        "Fixed",
-        "CVE",
-        "Status",
-        "Message",
-    ]
-    res_rows: list[list[str]] = [
-        [
-            a.package,
-            a.fixed_version or "latest",
-            a.cve_id or "-",
-            a.status,
-            a.error_message or "✓ Applied",
-        ]
-        for a in exec_result.actions
-    ]
-    print_table("Remediation Execution Results", columns=res_columns, rows=res_rows)
-    if exec_result.branch_name:
-        print_success(f"Changes staged on git branch '{exec_result.branch_name}'")
-    return None
-
-
 def _render_report_table(report: ScanReport) -> None:
     """Render correlated findings, most severe and most corroborated first."""
     if not report.clusters:
@@ -736,44 +612,6 @@ def _render_report_table(report: ScanReport) -> None:
     print_muted(summary)
     if report.duplicates_removed:
         print_muted(f"{report.duplicates_removed} duplicate finding(s) collapsed.")
-    if report.suppressed:
-        print_muted(f"{len(report.suppressed)} finding(s) hidden by the suppression policy.")
-
-
-def _render_suppressed(report: ScanReport) -> None:
-    """List what the policy hid and which rule hid it."""
-    if not report.suppressed:
-        return
-    columns: list[str | tuple[str, str]] = [("Severity", "bold"), "Location", "Rule", "Reason"]
-    rows = [
-        [finding.severity, finding.location or "-", rule.rule, rule.reason or "-"]
-        for finding, rule in report.suppressed
-    ]
-    print_table("Suppressed Findings", columns, rows)
-
-
-def _warn_expired(report: ScanReport) -> None:
-    """Surface lapsed suppressions, which are no longer hiding anything."""
-    for rule in report.expired_suppressions:
-        print_muted(
-            f"Suppression for '{rule.rule}' expired on {rule.expires}; "
-            f"its findings are being reported again ({rule.source})."
-        )
-
-
-def _load_policy_or_exit(policy_path: Path | None) -> SuppressionPolicy | None:
-    """Load a suppression policy, failing loudly rather than scanning without it.
-
-    Continuing with no policy after being handed one would report findings the operator
-    believes are accepted, training them to ignore the output.
-    """
-    if policy_path is None:
-        return None
-    try:
-        return load_policy(policy_path)
-    except SuppressionPolicyError as exc:
-        print_error(str(exc))
-        raise typer.Exit(2) from exc
 
 
 def _warn_missing_scanners(report: ScanReport) -> None:
@@ -818,7 +656,6 @@ def _collect_injection_findings(target_abs: Path) -> list[Finding]:
 def _render_injection_report(
     report: ScanReport,
     resolved: str,
-    show_suppressed: bool,
     sarif: Path | None,
 ) -> None:
     """Render injection scan report in either serialized or table format."""
@@ -830,9 +667,6 @@ def _render_injection_report(
         print_success(MESSAGES.scan.injection_passed)
     else:
         _render_report_table(report)
-    _warn_expired(report)
-    if show_suppressed:
-        _render_suppressed(report)
     if sarif is not None:
         print_success(f"SARIF document written to {sarif}")
 
@@ -861,14 +695,6 @@ def scan_injection(
         str | None,
         typer.Option("--min-severity", help=HELP.scan.min_severity),
     ] = None,
-    suppress: Annotated[
-        Path | None,
-        typer.Option("--suppress", help=HELP.scan.suppression_policy),
-    ] = None,
-    show_suppressed: Annotated[
-        bool,
-        typer.Option("--show-suppressed", help=HELP.scan.show_suppressed),
-    ] = False,
     fail_on: Annotated[
         str | None,
         typer.Option("--fail-on", help=HELP.scan.fail_on),
@@ -884,7 +710,6 @@ def scan_injection(
 ) -> None:
     """Scan target files for prompt-injection smuggling vectors and canary tokens."""
     target_abs = target.resolve() if target.exists() else target
-    policy = _load_policy_or_exit(suppress)
 
     resolved = resolve_format(output_format, json_output=json_output)
     if resolved == CONST_OUTPUT_FORMAT_TABLE:
@@ -894,14 +719,13 @@ def scan_injection(
     report = build_report(
         {"injection": raw_findings},
         target_abs,
-        policy=policy,
         min_severity=min_severity,
     )
 
     if sarif is not None:
         write_sarif(report.findings, sarif, report.outcomes)
 
-    _render_injection_report(report, resolved, show_suppressed, sarif)
+    _render_injection_report(report, resolved, sarif)
     _check_injection_exit(report, fail_on)
     return None
 
@@ -996,14 +820,6 @@ def scan_report(
         str | None,
         typer.Option("--min-severity", help=HELP.scan.min_severity),
     ] = None,
-    suppress: Annotated[
-        Path | None,
-        typer.Option("--suppress", help=HELP.scan.suppression_policy),
-    ] = None,
-    show_suppressed: Annotated[
-        bool,
-        typer.Option("--show-suppressed", help=HELP.scan.show_suppressed),
-    ] = False,
     fail_on: Annotated[
         str | None,
         typer.Option("--fail-on", help=HELP.scan.fail_on),
@@ -1023,7 +839,6 @@ def scan_report(
 ) -> None:
     """Run every registered scanner and report deduplicated, correlated findings."""
     target_abs = target.resolve() if target.exists() else target
-    policy = _load_policy_or_exit(suppress)
     selected, explicit_scanners = _resolve_selected_scanners(
         global_scanner_registry, scanners, skip
     )
@@ -1033,7 +848,7 @@ def scan_report(
         return
 
     results = global_scanner_registry.scan_all(target_abs, names=selected)
-    report = build_report(results, target_abs, policy=policy, min_severity=min_severity)
+    report = build_report(results, target_abs, min_severity=min_severity)
 
     if sarif is not None:
         write_sarif(report.findings, sarif, report.outcomes)
@@ -1043,10 +858,7 @@ def scan_report(
         emit_serialized(report.as_dict(), resolved)
     else:
         _render_report_table(report)
-        _warn_expired(report)
         _warn_missing_scanners(report)
-        if show_suppressed:
-            _render_suppressed(report)
         if sarif is not None:
             print_success(f"SARIF document written to {sarif}")
 
@@ -1069,14 +881,6 @@ def scan_sarif(
         str | None,
         typer.Option("--min-severity", help=HELP.scan.min_severity),
     ] = None,
-    suppress: Annotated[
-        Path | None,
-        typer.Option("--suppress", help=HELP.scan.suppression_policy),
-    ] = None,
-    show_suppressed: Annotated[
-        bool,
-        typer.Option("--show-suppressed", help=HELP.scan.show_suppressed),
-    ] = False,
     fail_on: Annotated[
         str | None,
         typer.Option("--fail-on", help=HELP.scan.fail_on),
@@ -1091,23 +895,19 @@ def scan_sarif(
     ] = False,
 ) -> None:
     """Ingest a SARIF document from any tool and report it in the unified taxonomy."""
-    policy = _load_policy_or_exit(suppress)
     try:
         findings = read_sarif(document)
     except SarifError as exc:
         print_error(str(exc))
         raise typer.Exit(2) from exc
 
-    report = report_from_findings(findings, str(document), policy=policy, min_severity=min_severity)
+    report = report_from_findings(findings, str(document), min_severity=min_severity)
 
     resolved = resolve_format(output_format, json_output=json_output)
     if resolved != CONST_OUTPUT_FORMAT_TABLE:
         emit_serialized(report.as_dict(), resolved)
     else:
         _render_report_table(report)
-        _warn_expired(report)
-        if show_suppressed:
-            _render_suppressed(report)
 
     if fail_on and report.exceeds(fail_on):
         raise typer.Exit(1)

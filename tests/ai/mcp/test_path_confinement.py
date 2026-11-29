@@ -48,7 +48,6 @@ _CENSUS: tuple[tuple[str, str], ...] = (
     ("tf_plan", "out"),
     ("roadmap_refine", "source"),
     ("scan_injection", "sarif"),
-    ("scan_injection", "suppress"),
     ("scan_sast", "config"),
 )
 
@@ -61,7 +60,6 @@ _CONFINED: tuple[tuple[tuple[str, ...], str, dict[str, Any]], ...] = (
     (("sandbox", "deploy"), "workspace", {}),
     (("k8s", "diff-helm"), "values", {"release_name": "web"}),
     (("roadmap", "refine"), "source", {}),
-    (("scan", "injection"), "suppress", {}),
     (("scan", "sast"), "config", {}),
 )
 

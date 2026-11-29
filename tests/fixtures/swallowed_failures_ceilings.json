@@ -94,7 +94,6 @@
   "src/devops_cli/sandbox/logs.py": 1,
   "src/devops_cli/sandbox/metrics.py": 1,
   "src/devops_cli/security/base.py": 4,
-  "src/devops_cli/security/dependency_remediator.py": 1,
   "src/devops_cli/security/kubeconform.py": 2,
   "src/devops_cli/security/kubelinter.py": 1,
   "src/devops_cli/security/registry.py": 1,

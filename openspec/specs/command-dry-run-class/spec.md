@@ -408,7 +408,7 @@ Echo-only previews and explicit `--dry-run` options SHALL be removed from read-o
 - **THEN** the command renders local dependency graph data without echo-only preview
 
 ### Requirement: scan-request-plans
-Five commands in `scan` SHALL carry the `request-plan` dry-run class: `scan` (callback), `scan trivy`, `scan fix`, `scan report`, and `scan sast`.
+Four commands in `scan` SHALL carry the `request-plan` dry-run class: `scan` (callback), `scan trivy`, `scan report`, and `scan sast`.
 Under dry run, each command SHALL make zero external requests, execute zero subprocesses, and output its planned requests.
 
 #### Scenario: Dry run on scan trivy
@@ -425,7 +425,7 @@ Under dry run, each command SHALL make zero external requests, execute zero subp
 
 #### Scenario: Dry run on scan fix
 - **WHEN** user executes `devops scan fix --dry-run`
-- **THEN** the command prints planned OSV query and remediation requests and starts no process
+- **THEN** the CLI exits non-zero as an unknown subcommand because `devops scan fix` was removed (#7505)
 
 ### Requirement: scan-no-external-request
 Seven local scan commands SHALL carry the `no-external-request` dry-run class: `scan aibom`, `scan complexity`, `scan injection`, `scan sarif`, `scan sbom`, `scan secrets`, and `scan workflows`.

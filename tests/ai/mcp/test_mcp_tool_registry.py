@@ -144,7 +144,6 @@ def test_fastmcp_tools_registration() -> None:
         "security_intel_package",
         "security_intel_network",
         "scan_uv_audit",
-        "scan_fix",
         "scan_trivy",
         "scan_secrets",
         "scan_sast",

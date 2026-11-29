@@ -229,7 +229,7 @@ Start the work on an issue with `devops repos worktrees add <issue> --type <type
 
 `devops repos worktrees prune` shows a preview unless `--confirm` is given. It removes only a clean, unlocked worktree under `.data/agent/worktrees` that holds no ignored data file, that is not the current directory, and whose tip is the head of a merged pull request. It keeps a worktree outside that folder, also a record whose directory is missing, because another container or tool can still use that directory. An ignored data file is a file that `.gitignore` hides, but not a regenerable cache or build output such as `.venv`, `__pycache__`, `.pytest_cache`, `dist` or `.data/cache`. `CONST_WORKTREE_REGENERABLE_PATHSPECS` lists these paths. Prune and the reclaim of `devops repos worktrees add` use one rule, so they keep the same worktrees for the same reason. `--force` removes every worktree but the main worktree and the worktree that holds the current directory.
 
-The rule covers the branches that you push to this repository. GitHub makes the branches of bots (`release-please--*` and `renovate/*`), and nobody commits on them locally. `devops branches jira` and `devops scan fix` name branches of other repositories.
+The rule covers the branches that you push to this repository. GitHub makes the branches of bots (`release-please--*` and `renovate/*`), and nobody commits on them locally. `devops branches jira` names branches of other repositories.
 
 ---
 

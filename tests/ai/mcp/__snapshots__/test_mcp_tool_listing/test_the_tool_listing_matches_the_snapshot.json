@@ -5787,57 +5787,6 @@
       "type": "object"
     }
   },
-  "scan_fix": {
-    "description": "Remediate vulnerable dependencies via lockfile upgrades and optional git branch creation.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "apply": {
-          "default": false,
-          "description": "Apply lockfile upgrades directly",
-          "type": "boolean"
-        },
-        "create_branch": {
-          "default": false,
-          "description": "Create a git topic branch for the remediation",
-          "type": "boolean"
-        },
-        "dry_run": {
-          "default": false,
-          "description": "Preview execution plan without mutating external state.",
-          "type": "boolean"
-        },
-        "json_output": {
-          "default": false,
-          "description": "Output findings or metrics as JSON.",
-          "type": "boolean"
-        },
-        "min_severity": {
-          "default": "HIGH",
-          "description": "Minimum vulnerability severity (LOW|MEDIUM|HIGH|CRITICAL)",
-          "type": "string"
-        },
-        "package": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Specific vulnerable package to remediate"
-        },
-        "target": {
-          "default": ".",
-          "description": "Target project directory containing lockfile or dependencies",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    }
-  },
   "scan_injection": {
     "description": "Scan target files for prompt-injection smuggling vectors and canary tokens.",
     "input_schema": {
@@ -5853,7 +5802,7 @@
             }
           ],
           "default": null,
-          "description": "Exit non-zero when a finding at or above this severity survives suppression."
+          "description": "Exit non-zero when a finding at or above this severity is reported."
         },
         "json_output": {
           "default": false,
@@ -5876,23 +5825,6 @@
           "default": "table",
           "description": "Output format type (table, json, yaml, markdown).",
           "type": "string"
-        },
-        "show_suppressed": {
-          "default": false,
-          "description": "List findings hidden by the suppression policy and the rule that hid them.",
-          "type": "boolean"
-        },
-        "suppress": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Suppression policy file; inherited policies are resolved via 'extends'."
         },
         "target": {
           "default": ".",

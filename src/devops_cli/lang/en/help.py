@@ -2813,16 +2813,10 @@ class ScanCommandHelp:
     sarif_output: str = "Write findings to this path as a SARIF 2.1.0 document."
     sarif_import: str = "SARIF document to ingest, from this or any other SARIF-emitting tool."
     min_severity: str = "Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO)."
-    suppression_policy: str = (
-        "Suppression policy file; inherited policies are resolved via 'extends'."
-    )
-    show_suppressed: str = (
-        "List findings hidden by the suppression policy and the rule that hid them."
-    )
     target_injection: str = (
         "Target file or directory to scan for prompt-injection smuggling vectors."
     )
-    fail_on: str = "Exit non-zero when a finding at or above this severity survives suppression."
+    fail_on: str = "Exit non-zero when a finding at or above this severity is reported."
     alerts: str = (
         "File one issue for each open Trivy-config code scanning alert group that has none."
     )

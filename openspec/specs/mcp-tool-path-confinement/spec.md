@@ -84,10 +84,10 @@ The path-parameter audit SHALL find a published parameter that holds a path by i
 
 #### Scenario: The published catalogue
 - **WHEN** The audit reads every tool that the server publishes.
-- **THEN** Every published path parameter has an entry in `PATH_CONFINEMENTS` or `NOT_A_FILE_PATH`, among them `ai_harness_offload.repo`, `ai_read.repo`, `docker_sandbox.workspace`, `sandbox_deploy.workspace`, `k8s_diff_helm.values`, `roadmap_refine.source` and `scan_injection.suppress`.
+- **THEN** Every published path parameter has an entry in `PATH_CONFINEMENTS` or `NOT_A_FILE_PATH`, among them `ai_harness_offload.repo`, `ai_read.repo`, `docker_sandbox.workspace`, `sandbox_deploy.workspace`, `k8s_diff_helm.values`, and `roadmap_refine.source`.
 
 ### Requirement: A kept path option refuses a value outside the work tree
-The tools `ai_harness_offload`, `ai_read`, `docker_sandbox`, `sandbox_deploy`, `k8s_diff_helm`, `roadmap_refine`, `scan_injection` and `scan_sast` SHALL confine the options `repo`, `repo`, `workspace`, `workspace`, `values`, `source`, `suppress` and `config` respectively under the work tree of the server process. Each tool SHALL refuse a value that escapes the tree with a validation error that names the option, before any command starts.
+The tools `ai_harness_offload`, `ai_read`, `docker_sandbox`, `sandbox_deploy`, `k8s_diff_helm`, `roadmap_refine` and `scan_sast` SHALL confine the options `repo`, `repo`, `workspace`, `workspace`, `values`, `source` and `config` respectively under the work tree of the server process. Each tool SHALL refuse a value that escapes the tree with a validation error that names the option, before any command starts.
 
 #### Scenario: A traversal value
 - **WHEN** A caller gives `../../etc/passwd` to one of these options.
@@ -131,12 +131,12 @@ The tool `review_export_feedback` SHALL publish no `output` option. The command 
 - **THEN** The options include `--output`.
 
 ### Requirement: The runtime path check keeps its keywords
-`validate_path_parameter` SHALL refuse a `..` value for each parameter whose name holds a word of `_PATH_PARAM_KEYWORDS`. It SHALL read none of the names `repo`, `workspace`, `values`, `source`, `suppress` and `config` as a path name.
+`validate_path_parameter` SHALL refuse a `..` value for each parameter whose name holds a word of `_PATH_PARAM_KEYWORDS`. It SHALL read none of the names `repo`, `workspace`, `values`, `source` and `config` as a path name.
 
 #### Scenario: A keyword name
 - **WHEN** `validate_path_parameter` gets the value `../x` for a parameter named `my_` and one of the keywords.
 - **THEN** It raises a security error.
 
 #### Scenario: A name with no keyword
-- **WHEN** `validate_path_parameter` gets the value `../x` for `repo`, `workspace`, `values`, `source`, `suppress` or `config`.
+- **WHEN** `validate_path_parameter` gets the value `../x` for `repo`, `workspace`, `values`, `source` or `config`.
 - **THEN** It raises nothing.

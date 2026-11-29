@@ -45,7 +45,7 @@ The system SHALL generate high-entropy canary markers and audit response text fo
 - **THEN** an EGR005 finding is produced with critical severity
 
 ### Requirement: CLI scan injection command execution
-The system SHALL provide a `devops scan injection` command that scans targets, applies suppression policies, generates SARIF reports, and enforces severity failure thresholds.
+The system SHALL provide a `devops scan injection` command that scans targets, generates SARIF reports, and enforces severity failure thresholds.
 
 #### Scenario: Running scan injection with SARIF output
 - **WHEN** `devops scan injection` is executed with `--sarif`
