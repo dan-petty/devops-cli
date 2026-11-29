@@ -74,7 +74,7 @@ actionlint -format '{{json .}}'
 
 ## 6. General Standards & Reference Guidelines
 
-- **File Location**: Store workflows exclusively under `.github/workflows/*.yml` or `.github/workflows/*.yaml`.
+- **File Location**: Store workflows exclusively under `.github/workflows/*.yml`.
 - **Exit Code**: Exit code `0` on clean workflows; exit code `1` when syntax or shellcheck errors are found.
 
 ---
