@@ -126,7 +126,7 @@ from devops_cli.exceptions import GitHubNotAnIssueError, ServiceStoppingError
 from devops_cli.git.branch_form import parse_branch
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.agent_run import bounded_text
+from devops_cli.roadmap.agent_run import bounded_text, ensure_agent_run_context
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.clone_git import branch_authors, checkout_at, default_branch, git
@@ -1468,13 +1468,14 @@ def run_fix_plan(
             verifier = ToolboxModel(get_task_model(_REVIEW_TASK))
         base = target.status.base_ref or default_branch(source, operation=_GIT_OPERATION)
         try:
-            done = _attempt(
-                _Attempt(store, repo, source, target, base, budget),
-                now,
-                model=model,
-                verifier=verifier,
-                screen=screen,
-            )
+            with ensure_agent_run_context("fix_plan", target.item.number, 1):
+                done = _attempt(
+                    _Attempt(store, repo, source, target, base, budget),
+                    now,
+                    model=model,
+                    verifier=verifier,
+                    screen=screen,
+                )
         except GitHubNotAnIssueError as gone:
             gone.require_issue(target.item.number)
             seen_left.add(target.item.number)

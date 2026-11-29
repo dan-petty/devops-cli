@@ -77,6 +77,7 @@ from devops_cli.exceptions.tools import DependencyError, ToolExecutionError
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.gate import GateCheck, check_openspec
 from devops_cli.openspec.scaffold import scaffold_design, scaffold_proposal, scaffold_tasks
+from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of, sigterm_raises
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.item_comments import HeldComment, held_comments
@@ -749,7 +750,11 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     )
     end = StageEnd.ENDED
     try:
-        with sigterm_raises(), capture_run_messages() as messages:
+        with (
+            sigterm_raises(),
+            capture_run_messages() as messages,
+            ensure_agent_run_context("stage", inputs.item, 1),
+        ):
             try:
                 agent.run_sync(
                     _request(inputs, listing), usage_limits=UsageLimits(request_limit=None)

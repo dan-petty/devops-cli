@@ -3477,6 +3477,8 @@ CONST_AI_PROVIDER_IDS: Final[tuple[str, ...]] = (
 )
 # Response header in which the LiteLLM gateway names the backend (api_base) that served a call.
 CONST_AI_GATEWAY_SERVED_BY_HEADER: Final[str] = "x-litellm-model-api-base"
+# Request header read by LiteLLM and mapped to `metadata.session_id` to group one agent run (#5437).
+CONST_AI_GATEWAY_TRACE_HEADER: Final[str] = "x-litellm-trace-id"
 CONST_CAPABILITY_PROBE_NAMES: Final[tuple[str, ...]] = (
     "json_adherence",
     "tool_choice",

@@ -48,6 +48,18 @@ from devops_cli.ai.client.models import (
     spend_limit_error,
     spent_key_error,
 )
+from devops_cli.ai.client.run_context import (
+    agent_run_context as agent_run_context,
+)
+from devops_cli.ai.client.run_context import (
+    build_run_id as build_run_id,
+)
+from devops_cli.ai.client.run_context import (
+    current_run_id as current_run_id,
+)
+from devops_cli.ai.client.run_context import (
+    ensure_agent_run_context as ensure_agent_run_context,
+)
 from devops_cli.ai.schema_reflection import ViolationText
 from devops_cli.ai.spend import model_answer_labels, track_request_spend
 from devops_cli.config.constants import (
@@ -897,14 +909,18 @@ __all__ = [
     "ToolErrorClass",
     "ToolOutcome",
     "TraceFacts",
+    "agent_run_context",
     "argument_json",
     "body_error_text",
     "bounded_text",
+    "build_run_id",
     "classify_tool_answer_error",
     "completed_call_records",
     "completed_messages",
+    "current_run_id",
     "drain_events",
     "empty_answer",
+    "ensure_agent_run_context",
     "error_answer",
     "messages_from_calls",
     "model_call_error",

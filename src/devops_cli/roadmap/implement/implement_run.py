@@ -85,6 +85,7 @@ from devops_cli.github.rate_limiter import set_request_gate
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.project import uses_openspec
 from devops_cli.output import print_muted
+from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.failure import (
     FailureAction,
@@ -1455,7 +1456,8 @@ def apply_implement(
     for target in plan.selected:
         item = target.item
         try:
-            how = implement_round(store, plan.repo, target, tools)
+            with ensure_agent_run_context("implement", item.number, 1):
+                how = implement_round(store, plan.repo, target, tools)
         except AICredentialsError, GitHubUnauthenticatedError, ServiceStoppingError:
             raise
         except (DevOpsCLIError, AIClientError) as exc:

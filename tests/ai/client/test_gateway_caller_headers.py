@@ -10,6 +10,7 @@ at the HTTP edge.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import httpx2
@@ -18,7 +19,11 @@ from pydantic_ai import Agent
 
 from devops_cli import __version__
 from devops_cli.ai.client import LLMClient
+from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.client.network import gateway_caller_headers
+from devops_cli.ai.client.run_context import agent_run_context, build_run_id, current_run_id
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine
+from devops_cli.config.constants import CONST_AI_GATEWAY_TRACE_HEADER
 from devops_cli.config.settings import AIConfig, Settings
 from devops_cli.http.entry import request_headers
 from tests.support.fakes.http import WebFake
@@ -149,3 +154,97 @@ def test_a_pydantic_ai_agent_call_to_the_gateway_names_devops_cli_and_its_servic
 def test_the_request_headers_name_this_release_of_devops_cli_as_the_user_agent() -> None:
     """The user agent is the installed release, not a release named in the code."""
     assert request_headers()["User-Agent"] == USER_AGENT
+
+
+_RUN_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*-[0-9]+-[0-9]+-[0-9a-f]{8}$")
+
+
+def test_agent_run_context_sets_and_resets_run_id() -> None:
+    """Entering `agent_run_context` populates `current_run_id()` and resetting leaves None."""
+    assert current_run_id() is None
+    with agent_run_context("stage", 5437, 1) as run_id:
+        assert current_run_id() == run_id
+        assert _RUN_ID_PATTERN.match(run_id)
+        assert len(run_id) <= 64
+        assert "@" not in run_id
+    assert current_run_id() is None
+
+
+@pytest.mark.parametrize(
+    "job",
+    [
+        "refine@example.com",
+        "stage-" + ("x" * 70) + "@example.com",
+        "   ",
+    ],
+)
+def test_build_run_id_sanitizes_job_and_caps_at_64_chars(job: str) -> None:
+    """Run ids keep `<job>-<item>-<attempt>-<8 hex>`, drop `@`, and stay <= 64 characters."""
+    run_id = build_run_id(job, 5437, 2)
+    assert _RUN_ID_PATTERN.match(run_id)
+    assert len(run_id) <= 64
+    assert "@" not in run_id
+
+
+def test_gateway_caller_headers_reflect_active_run_context() -> None:
+    """`CONST_AI_GATEWAY_TRACE_HEADER` names `x-litellm-trace-id` and tracks active context."""
+    assert CONST_AI_GATEWAY_TRACE_HEADER == "x-litellm-trace-id"
+    assert CONST_AI_GATEWAY_TRACE_HEADER not in gateway_caller_headers()
+    with agent_run_context("refine", 5437, 1, run_id="refine-5437-1-0123abcd"):
+        assert gateway_caller_headers()[CONST_AI_GATEWAY_TRACE_HEADER] == "refine-5437-1-0123abcd"
+    assert CONST_AI_GATEWAY_TRACE_HEADER not in gateway_caller_headers()
+
+
+def test_llm_client_and_build_agent_send_one_trace_id_per_run_and_none_outside(
+    monkeypatch: pytest.MonkeyPatch, web: WebFake, spend_ledger: Any
+) -> None:
+    """Both `LLMClient` and `build_agent` send one `x-litellm-trace-id` across calls of a run, a
+    new id on a second run, and no trace header outside a run even when reusing the same client."""
+    from devops_cli.ai import pydantic_ai_bridge
+
+    del spend_ledger
+    monkeypatch.setattr(pydantic_ai_bridge, "get_ai_api_key", lambda _settings: "sk-gateway")
+    web.serve(
+        lambda request: (
+            _chat_reply(request)
+            if json.loads(request.content or b"{}").get("stream")
+            else _completion(request)
+        )
+    )
+    client = LLMClient(
+        AIConfig(provider="gateway", gateway_url=GATEWAY_URL, model="devops-chat"),
+        api_key="sk-gateway",
+        cache_enabled=False,
+    )
+    settings = Settings()
+    settings.ai.provider = "gateway"
+    settings.ai.gateway_url = GATEWAY_URL
+
+    # Outside any run: neither stack sends x-litellm-trace-id
+    client.chat("You are terse.", "Reply with OK.", use_cache=False)
+    build_agent("devops-chat", settings=settings).run_sync("Reply with OK.")
+
+    # Inside run 1: both stacks share run 1's trace id
+    with agent_run_context("stage", 5437, 1) as run_one:
+        client.chat("You are terse.", "Reply with OK.", use_cache=False)
+        build_agent("devops-chat", settings=settings).run_sync("Reply with OK.")
+
+    # Outside after run 1: reused LLMClient sends no stale trace header
+    client.chat("You are terse.", "Reply with OK.", use_cache=False)
+
+    # Inside run 2: both stacks share a distinct run 2 trace id
+    with agent_run_context("stage", 5437, 2) as run_two:
+        client.chat("You are terse.", "Reply with OK.", use_cache=False)
+        build_agent("devops-chat", settings=settings).run_sync("Reply with OK.")
+
+    chat_requests = [req for req in web.sent if req.url.path.endswith("/chat/completions")]
+    assert [req.headers.get(CONST_AI_GATEWAY_TRACE_HEADER) for req in chat_requests] == [
+        None,
+        None,
+        run_one,
+        run_one,
+        None,
+        run_two,
+        run_two,
+    ]
+    assert run_one != run_two

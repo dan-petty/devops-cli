@@ -45,8 +45,10 @@ from devops_cli.ai.client.network import (
     stream_usage,
     uses_gateway_slots,
 )
+from devops_cli.ai.client.run_context import current_run_id
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
+    CONST_AI_GATEWAY_TRACE_HEADER,
     CONST_OPENAI_FINISH_REASONS,
     CONST_URL_GITHUB_COPILOT_API_BASE,
 )
@@ -85,8 +87,17 @@ class OpenAICompatProviderMixin(BaseLLMProviderMixin):
             base_url = None
 
         # A call to the gateway names devops-cli and its service as the caller, in place of the
-        # SDK's own User-Agent (#1668).
-        caller = gateway_caller_headers() if self._config.provider == "gateway" else None
+        # SDK's own User-Agent (#1668). Keep per-run trace ids in per-request `extra_headers` so
+        # reused cached clients reflect the active run context (#5437).
+        caller = (
+            {
+                key: value
+                for key, value in gateway_caller_headers().items()
+                if key != CONST_AI_GATEWAY_TRACE_HEADER
+            }
+            if self._config.provider == CONST_AI_GATEWAY_PROVIDER
+            else None
+        )
         client = openai.OpenAI(
             base_url=base_url,
             api_key=self._api_key or "none",
@@ -186,6 +197,18 @@ class OpenAICompatProviderMixin(BaseLLMProviderMixin):
             if chosen.seed is not None:
                 params["seed"] = int(chosen.seed)
 
+    def _request_extra_headers(self) -> dict[str, Any]:
+        """Build per-request headers: trace context, active run id for the gateway, and auth omission."""
+        extra_headers: dict[str, Any] = inject_trace_context({})
+        if self._config.provider == CONST_AI_GATEWAY_PROVIDER:
+            if run_id := current_run_id():
+                extra_headers[CONST_AI_GATEWAY_TRACE_HEADER] = run_id
+        if not self._api_key:
+            import openai
+
+            extra_headers["Authorization"] = openai.omit
+        return extra_headers
+
     def _prepare_params(
         self,
         system: str,
@@ -195,11 +218,7 @@ class OpenAICompatProviderMixin(BaseLLMProviderMixin):
         enable_thinking: bool = True,
         sampling: CallSampling | None = None,
     ) -> dict[str, Any]:
-        extra_headers: dict[str, Any] = inject_trace_context({})
-        if not self._api_key:
-            import openai
-
-            extra_headers["Authorization"] = openai.omit
+        extra_headers = self._request_extra_headers()
         params: dict[str, Any] = {
             "model": self._config.model,
             "messages": [
@@ -413,13 +432,10 @@ class OpenAICompatProviderMixin(BaseLLMProviderMixin):
     def _openai_models(self) -> list[str]:
         import openai
 
-        extra_headers: dict[str, Any] = inject_trace_context({})
-        if not self._api_key:
-            extra_headers["Authorization"] = openai.omit
         try:
             with self._openai_client().models.with_streaming_response.list(
                 timeout=self._request_timeout(),
-                extra_headers=extra_headers,
+                extra_headers=self._request_extra_headers(),
             ) as response:
                 body = _read_limited_body(
                     response.http_response, network.DEFAULT_AI_MAX_RESPONSE_BYTES

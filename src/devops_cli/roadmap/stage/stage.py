@@ -167,7 +167,13 @@ from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.project import uses_openspec
 from devops_cli.openspec.tool import OpenSpecTool, isolated_openspec
-from devops_cli.roadmap.agent_run import RunTrace, ToolCallRecord, TraceFacts, body_error_text
+from devops_cli.roadmap.agent_run import (
+    RunTrace,
+    ToolCallRecord,
+    TraceFacts,
+    body_error_text,
+    ensure_agent_run_context,
+)
 from devops_cli.roadmap.body_hash import body_hashes, hash_text, without_alternatives
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.clone_git import branch_authors, default_branch, git
@@ -3092,8 +3098,9 @@ def _plan_each(
         result: StagedChange | OverBudget | Blocked | FalsePremise | StageFailure
         started = clock.monotonic()
         try:
-            checked = None if time_premise is None else time_premise(target)
-            result = planner.plan(target) if checked is None else checked
+            with ensure_agent_run_context("stage", target.item.number, 1):
+                checked = None if time_premise is None else time_premise(target)
+                result = planner.plan(target) if checked is None else checked
         except AICredentialsError:
             raise
         except ITEM_ERRORS as exc:
