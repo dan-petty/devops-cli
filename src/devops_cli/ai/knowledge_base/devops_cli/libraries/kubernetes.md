@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/kubernetes@37.0.*"
+  - "pkg:pypi/kubernetes"
 sources:
   - "https://github.com/kubernetes-client/python"
 reviewed: "2026-11-23"

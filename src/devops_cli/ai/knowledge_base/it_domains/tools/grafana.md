@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:grafana@11.5.*"
+  - "tool:grafana"
 sources:
   - "https://grafana.com/docs/"
   - "https://github.com/grafana/grafana"

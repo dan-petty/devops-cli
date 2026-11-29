@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:prometheus@3.2.*"
+  - "tool:prometheus"
 sources:
   - "https://prometheus.io/"
   - "https://github.com/prometheus/prometheus"

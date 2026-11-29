@@ -15,11 +15,15 @@ import tree_sitter
 import tree_sitter_markdown
 
 from devops_cli.ai.kb import (
+    KbFrontMatter,
     get_knowledge_base_dir,
     get_knowledge_base_stats,
     kb_metadata_problems,
     list_knowledge_base_articles,
     load_kb_article,
+    load_matched_kb_manuals,
+    parse_manual_front_matter,
+    reset_uv_lock_cache,
 )
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 
@@ -224,3 +228,159 @@ def test_kb_metadata_problems_reports_missing_dir_unreadable_file_and_bad_front_
     assert len(problems) == 2
     assert any(p.startswith("no_meta.md:") for p in problems)
     assert any(p == "unreadable.md: failed to read (permission denied)" for p in problems)
+
+
+def _write_fake_kb_page(kb_dir: Path, rel: str, applies_to: list[str]) -> None:
+    page = kb_dir / rel
+    page.parent.mkdir(parents=True, exist_ok=True)
+    specs = "\n".join(f'  - "{spec}"' for spec in applies_to)
+    page.write_text(
+        textwrap.dedent(
+            f"""\
+            ---
+            applies_to:
+            {specs}
+            sources:
+              - "https://example.com/guide"
+            reviewed: "2026-11-29"
+            ---
+            # Example
+            """
+        ),
+        encoding="utf-8",
+    )
+
+
+def _write_uv_lock(work_dir: Path, packages: dict[str, str]) -> None:
+    blocks = [
+        f'[[package]]\nname = "{name}"\nversion = "{ver}"\n' for name, ver in packages.items()
+    ]
+    (work_dir / "uv.lock").write_text("\n".join(blocks), encoding="utf-8")
+
+
+def test_kb_front_matter_accepts_version_free_entries_and_rejects_malformed() -> None:
+    """Version-free `pkg:`, `tool:`, and `k8s` entries pass schema validation (#7232)."""
+    from pydantic import ValidationError
+
+    fm = KbFrontMatter(
+        applies_to=("pkg:pypi/requests", "tool:ruff", "k8s", "k8s>=1.30"),
+        sources=("https://example.com/guide",),
+        reviewed="2026-11-29",
+    )
+    assert fm.applies_to == ("pkg:pypi/requests", "tool:ruff", "k8s", "k8s>=1.30")
+
+    parsed, _body, err = parse_manual_front_matter(
+        "---\n"
+        "applies_to:\n"
+        '  - "pkg:pypi/requests"\n'
+        "sources:\n"
+        '  - "https://example.com/guide"\n'
+        'reviewed: "2026-11-29"\n'
+        "---\n# Requests\n"
+    )
+    assert err is None
+    assert parsed is not None
+    assert parsed.applies_to == ("pkg:pypi/requests",)
+
+    for bad in ("pkg:pypi/", "tool:", "pkg:requests", "pkg:pypi/requests@", "tool:ruff@", "other"):
+        with pytest.raises(ValidationError, match="invalid applies_to specifier syntax"):
+            KbFrontMatter(
+                applies_to=(bad,),
+                sources=("https://example.com/guide",),
+                reviewed="2026-11-29",
+            )
+
+
+def test_bare_package_matches_across_lock_updates_and_drifts_when_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Version-free `pkg:` entries stay matched across lock updates unless missing (#7232)."""
+    kb_dir = tmp_path / "kb"
+    _write_fake_kb_page(kb_dir, "devops_cli/libraries/requests.md", ["pkg:pypi/requests"])
+    monkeypatch.chdir(tmp_path)
+
+    try:
+        _write_uv_lock(tmp_path, {"requests": "2.31.0"})
+        reset_uv_lock_cache()
+        matched_1, drift_1 = load_matched_kb_manuals(kb_dir=kb_dir)
+        assert [m.path for m in matched_1] == ["devops_cli/libraries/requests.md"]
+        assert drift_1 == []
+
+        _write_uv_lock(tmp_path, {"requests": "2.32.0"})
+        reset_uv_lock_cache()
+        matched_2, drift_2 = load_matched_kb_manuals(kb_dir=kb_dir)
+        assert [m.path for m in matched_2] == ["devops_cli/libraries/requests.md"]
+        assert drift_2 == []
+
+        _write_uv_lock(tmp_path, {"httpx2": "2.16.0"})
+        reset_uv_lock_cache()
+        matched_3, drift_3 = load_matched_kb_manuals(kb_dir=kb_dir)
+        assert matched_3 == []
+        assert len(drift_3) == 1
+        assert "not found in locked inventory" in drift_3[0].reason
+    finally:
+        reset_uv_lock_cache()
+
+
+def test_floor_package_spec_matches_at_or_above_floor_and_drifts_below(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Packages stating a floor/ceiling keep drift checking against `uv.lock` (#7232)."""
+    kb_dir = tmp_path / "kb"
+    _write_fake_kb_page(kb_dir, "devops_cli/libraries/requests.md", ["pkg:pypi/requests@>=2.0"])
+    monkeypatch.chdir(tmp_path)
+
+    try:
+        _write_uv_lock(tmp_path, {"requests": "2.31.0"})
+        reset_uv_lock_cache()
+        matched_ok, drift_ok = load_matched_kb_manuals(kb_dir=kb_dir)
+        assert [m.path for m in matched_ok] == ["devops_cli/libraries/requests.md"]
+        assert drift_ok == []
+
+        _write_uv_lock(tmp_path, {"requests": "1.9.0"})
+        reset_uv_lock_cache()
+        matched_low, drift_low = load_matched_kb_manuals(kb_dir=kb_dir)
+        assert matched_low == []
+        assert len(drift_low) == 1
+        assert ">=2.0" in drift_low[0].reason
+        assert "1.9.0" in drift_low[0].reason
+    finally:
+        reset_uv_lock_cache()
+
+
+def test_bare_tool_and_k8s_specifiers_match(tmp_path: Path) -> None:
+    """Version-free `tool:` and `k8s` entries match without hardcoded minor ranges (#7232)."""
+    kb_dir = tmp_path / "kb"
+    _write_fake_kb_page(kb_dir, "it_domains/tools/ruff.md", ["tool:ruff"])
+    _write_fake_kb_page(kb_dir, "it_domains/tools/kubectl.md", ["k8s"])
+    _write_fake_kb_page(kb_dir, "it_domains/tools/kubectl_floor.md", ["k8s>=1.30"])
+
+    matched, drift = load_matched_kb_manuals(
+        kb_dir=kb_dir,
+        tool_versions={"ruff": "0.17.0"},
+        kubernetes_version="v1.31.0",
+    )
+    assert sorted(m.path for m in matched) == [
+        "it_domains/tools/kubectl.md",
+        "it_domains/tools/kubectl_floor.md",
+        "it_domains/tools/ruff.md",
+    ]
+    assert drift == []
+
+
+def test_bundled_kb_pages_hold_no_exact_minor_range_or_equality_pin() -> None:
+    """Bundled KB pages must not pin exact `.*` minor wildcards or `==` versions (#7232)."""
+    kb_dir = get_knowledge_base_dir()
+    offending: list[str] = []
+    for article in sorted(kb_dir.rglob("*.md")):
+        if article.name == "README.md":
+            continue
+        fm, _body, err = parse_manual_front_matter(article.read_text(encoding="utf-8"))
+        assert err is None, f"{article}: {err}"
+        assert fm is not None, f"{article}: missing front-matter"
+        rel = article.relative_to(kb_dir).as_posix()
+        for spec in fm.applies_to:
+            if spec.endswith(".*") or "==" in spec:
+                offending.append(f"{rel}: {spec}")
+
+    assert offending == []

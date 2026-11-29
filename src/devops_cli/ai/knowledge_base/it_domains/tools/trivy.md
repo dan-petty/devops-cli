@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:trivy@0.75.*"
+  - "tool:trivy"
 sources:
   - "https://trivy.dev/"
   - "https://github.com/aquasecurity/trivy"

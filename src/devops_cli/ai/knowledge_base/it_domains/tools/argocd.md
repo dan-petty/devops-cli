@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:argocd@3.5.*"
+  - "tool:argocd"
 sources:
   - "https://argo-cd.readthedocs.io/"
   - "https://github.com/argoproj/argo-cd"

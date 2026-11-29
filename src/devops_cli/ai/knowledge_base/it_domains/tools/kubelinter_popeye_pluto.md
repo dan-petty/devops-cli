@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:kube-linter@0.8.*"
+  - "tool:kube-linter"
 sources:
   - "https://github.com/stackrox/kube-linter"
   - "https://github.com/derailed/popeye"

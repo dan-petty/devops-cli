@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:actionlint@1.7.*"
+  - "tool:actionlint"
 sources:
   - "https://github.com/rhysd/actionlint"
   - "https://github.com/rhysd/actionlint/releases"

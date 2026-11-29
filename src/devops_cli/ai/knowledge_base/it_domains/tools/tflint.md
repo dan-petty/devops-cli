@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:tflint@0.65.*"
+  - "tool:tflint"
 sources:
   - "https://github.com/terraform-linters/tflint"
 reviewed: "2026-10-29"

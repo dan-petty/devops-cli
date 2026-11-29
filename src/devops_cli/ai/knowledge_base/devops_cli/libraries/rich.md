@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/rich@15.*"
+  - "pkg:pypi/rich"
 sources:
   - "https://rich.readthedocs.io/"
   - "https://github.com/Textualize/rich"

@@ -167,12 +167,20 @@ def _is_valid_spec_syntax(spec: str) -> bool:
         return len(clean) > 6 and any(
             clean[6:].startswith(op) for op in (">=", "<=", "==", "!=", "~=", ">", "<", "@")
         )
-    if clean.startswith("tool:") and "@" in clean:
-        return len(clean.split("@", 1)[0]) > 5
-    if clean.startswith("pkg:") and "@" in clean and "/" in clean:
-        return len(clean.split("@", 1)[0]) > 4
+    if clean.startswith("tool:"):
+        name_part, sep, ver_part = clean[5:].partition("@")
+        return bool(name_part.strip()) and (not sep or bool(ver_part.strip()))
+    if clean.startswith("pkg:"):
+        pkg_path, sep, ver_part = clean[4:].partition("@")
+        eco, slash, name = pkg_path.partition("/")
+        return bool(slash and eco.strip() and name.strip()) and (not sep or bool(ver_part.strip()))
     if clean.startswith("k8s"):
-        return "@" in clean or len(clean) > 3
+        rest = clean[3:]
+        if not rest:
+            return True
+        if rest.startswith("@"):
+            return bool(rest[1:].strip())
+        return any(rest.startswith(op) for op in (">=", "<=", "==", "!=", "~=", ">", "<"))
     return False
 
 
@@ -330,13 +338,12 @@ def _match_python_spec(spec: str, python_pin: str, language_floor: str) -> tuple
 
 
 def _match_tool_spec(spec: str, tool_versions: Mapping[str, str]) -> tuple[bool, str]:
-    """Whether the manual applies to the tool: it drifts only when the version of the installed
-    tool, as the record of its run names it, is outside its range. A tool with no known version,
-    such as one that did not run or a native binary, matches by its name (#4363)."""
-    body = spec[5:]
-    if "@" not in body:
-        return False, f"malformed tool specifier: {spec}"
-    name, pattern = body.split("@", 1)
+    """Whether the manual applies to the tool: it drifts only when the entry states a version
+    range and the version of the installed tool is outside that range (#4363, #7232)."""
+    name, sep, pattern = spec[5:].partition("@")
+    name = name.strip()
+    if not sep:
+        return True, ""
     norm_name = name.lower().replace("_", "-")
     tv = tool_versions.get(norm_name) or tool_versions.get(name.lower())
     if not tv:
@@ -387,10 +394,7 @@ def _match_package_spec(
     locked_packages: Mapping[str, Sequence[str]],
     cdx_inventory: Mapping[str, Any],
 ) -> tuple[bool, str]:
-    body = spec[4:]
-    if "@" not in body or "/" not in body:
-        return False, f"malformed pkg specifier: {spec}"
-    pkg_path, pattern = body.split("@", 1)
+    pkg_path, sep, pattern = spec[4:].partition("@")
     name = pkg_path.split("/")[-1].lower().replace("_", "-")
     full_purl = f"pkg:{pkg_path.lower()}"
 
@@ -399,6 +403,8 @@ def _match_package_spec(
     )
     if not candidate_versions:
         return False, f"pkg:{pkg_path} not found in locked inventory"
+    if not sep:
+        return True, ""
 
     for pv in candidate_versions:
         if _version_matches_pattern(pv, pattern):
@@ -411,6 +417,8 @@ def _match_k8s_spec(spec: str, kubernetes_version: str | None) -> tuple[bool, st
     pattern = pattern.lstrip("@").strip()
     if not kubernetes_version:
         return False, "kubernetes_version not configured in review"
+    if not pattern:
+        return True, ""
     kv = kubernetes_version.lstrip("v").strip()
     if _version_matches_pattern(kv, pattern):
         return True, ""

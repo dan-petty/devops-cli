@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:gh@2.*"
+  - "tool:gh"
 sources:
   - "https://cli.github.com/"
   - "https://github.com/cli/cli"

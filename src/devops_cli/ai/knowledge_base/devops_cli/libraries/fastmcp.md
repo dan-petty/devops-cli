@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/fastmcp@4.2.*"
+  - "pkg:pypi/fastmcp"
 sources:
   - "https://github.com/jlowin/fastmcp"
   - "https://modelcontextprotocol.io/"

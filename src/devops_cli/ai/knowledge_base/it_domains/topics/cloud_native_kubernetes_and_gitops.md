@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "k8s@1.31.*"
+  - "k8s"
 sources:
   - "https://kubernetes.io/"
   - "https://argo-cd.readthedocs.io/"

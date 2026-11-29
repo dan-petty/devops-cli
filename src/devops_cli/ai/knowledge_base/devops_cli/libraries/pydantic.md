@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/pydantic@2.*"
+  - "pkg:pypi/pydantic"
 sources:
   - "https://docs.pydantic.dev/latest/"
   - "https://github.com/pydantic/pydantic"

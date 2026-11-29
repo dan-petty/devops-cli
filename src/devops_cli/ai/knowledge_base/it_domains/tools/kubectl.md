@@ -1,7 +1,7 @@
 ---
 applies_to:
-  - "tool:kubectl@1.37.*"
-  - "k8s@1.31.*"
+  - "tool:kubectl"
+  - "k8s"
 sources:
   - "https://kubernetes.io/docs/reference/kubectl/"
   - "https://github.com/kubernetes/kubectl"

@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/keyring@25.7.*"
+  - "pkg:pypi/keyring"
 sources:
   - "https://keyring.readthedocs.io/"
   - "https://github.com/jaraco/keyring"

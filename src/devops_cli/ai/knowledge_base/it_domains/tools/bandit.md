@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:bandit@1.9.*"
+  - "tool:bandit"
 sources:
   - "https://bandit.readthedocs.io/"
   - "https://github.com/PyCQA/bandit"
