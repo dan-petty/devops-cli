@@ -91,6 +91,7 @@ def test_each_workflow_and_repository_gets_one_row(web: WebFake) -> None:
         ("fix_conflict", None),
         ("retitle", None),
         ("review", None),
+        ("jev", None),
     ]
 
 

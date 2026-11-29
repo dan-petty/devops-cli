@@ -65,6 +65,7 @@ from devops_cli.roadmap.decision_step import (
     band_of,
     decide_all,
     failure_class,
+    log_jev_decision,
     probabilities_of,
 )
 from devops_cli.security.sanitizer import mask_secrets
@@ -301,7 +302,7 @@ class ResolverChain[T]:
         answers: dict[str, float] = {}
         try:
             state = self.point.evidence(given)
-            resolved = self._resolve(state, answers)
+            resolved = self._resolve(state, answers, subject=subject)
         except FAILED as exc:
             logger.warning(self._failure_line(subject, exc))
             resolved = self._failed(exc)
@@ -320,7 +321,7 @@ class ResolverChain[T]:
         answers: dict[str, float] = {}
         try:
             state = self.point.evidence(given)
-            resolved = await self._aresolve(state, answers)
+            resolved = await self._aresolve(state, answers, subject=subject)
         except FAILED as exc:
             logger.warning(self._failure_line(subject, exc))
             resolved = self._failed(exc)
@@ -400,37 +401,57 @@ class ResolverChain[T]:
                     )
         return self.point.request(state)
 
-    def _resolve(self, state: dict[str, Any], answers: dict[str, float]) -> _Resolved:
+    def _finish_model_attempt(
+        self, response: DecisionResponse, answers: dict[str, float], subject: object
+    ) -> _Resolved:
+        resolved = self._after_response(response, answers)
+        band_name = resolved.band.value if resolved.band is not None else NO_BAND
+        log_jev_decision(self.point.name, item=subject, answer=band_name)
+        return resolved
+
+    def _resolve(
+        self, state: dict[str, Any], answers: dict[str, float], *, subject: object = None
+    ) -> _Resolved:
         """Evaluate guards, then rule, then decision model on the blocking portal."""
         if (blocked := self._failed_guard(state)) is not None:
             return blocked
         if (started := self._started(state)) is not None:
             return started
         req = self._prepare_model_call(state)
-        (response,) = decide_all(
-            [req],
-            model=self._model,
-            model_name=self._model_name,
-            settings=self._settings,
-            timeout=self.point.timeout,
-        )
-        return self._after_response(response, answers)
+        try:
+            (response,) = decide_all(
+                [req],
+                model=self._model,
+                model_name=self._model_name,
+                settings=self._settings,
+                timeout=self.point.timeout,
+            )
+            return self._finish_model_attempt(response, answers, subject)
+        except BaseException as exc:
+            log_jev_decision(self.point.name, item=subject, error=exc)
+            raise
 
-    async def _aresolve(self, state: dict[str, Any], answers: dict[str, float]) -> _Resolved:
+    async def _aresolve(
+        self, state: dict[str, Any], answers: dict[str, float], *, subject: object = None
+    ) -> _Resolved:
         """Evaluate guards, then rule, then decision model on the caller's event loop."""
         if (blocked := self._failed_guard(state)) is not None:
             return blocked
         if (started := self._started(state)) is not None:
             return started
         req = self._prepare_model_call(state)
-        (response,) = await adecide_all(
-            [req],
-            model=self._model,
-            model_name=self._model_name,
-            settings=self._settings,
-            timeout=self.point.timeout,
-        )
-        return self._after_response(response, answers)
+        try:
+            (response,) = await adecide_all(
+                [req],
+                model=self._model,
+                model_name=self._model_name,
+                settings=self._settings,
+                timeout=self.point.timeout,
+            )
+            return self._finish_model_attempt(response, answers, subject)
+        except BaseException as exc:
+            log_jev_decision(self.point.name, item=subject, error=exc)
+            raise
 
     def _check_cuts_model(self) -> None:
         """Refuse the cuts of another model than the model in use, before any request goes to that
