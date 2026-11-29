@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.256.0](https://github.com/dan-petty/devops-cli/compare/v0.255.1...v0.256.0) (2026-11-29)
+
+
+### Features
+
+* **k8s:** parameterize checked-in devops-cli configmaps ([#7827](https://github.com/dan-petty/devops-cli/issues/7827)) ([272275e](https://github.com/dan-petty/devops-cli/commit/272275efe8191f4bc11583a8d3fb7df80fde4ed5))
+* **k8s:** parameterize checked-in devops-cli configmaps ([#7827](https://github.com/dan-petty/devops-cli/issues/7827)) ([08762aa](https://github.com/dan-petty/devops-cli/commit/08762aa97c8781a939bf0ab021cf7f2818febb46))
+
+
+### Code Refactoring
+
+* **github:** remove the board sync and reconcile commands ([#7832](https://github.com/dan-petty/devops-cli/issues/7832)) ([a8369c1](https://github.com/dan-petty/devops-cli/commit/a8369c1c8a656d64b9c6314fead8ac29a66aae8e))
+* **repos:** wait for and merge the onboard template PR with gh ([#7828](https://github.com/dan-petty/devops-cli/issues/7828)) ([56c3050](https://github.com/dan-petty/devops-cli/commit/56c3050e63290334853dd2916bf572660657cd4f))
+
 ## [0.255.1](https://github.com/dan-petty/devops-cli/compare/v0.255.0...v0.255.1) (2026-11-29)
 
 
