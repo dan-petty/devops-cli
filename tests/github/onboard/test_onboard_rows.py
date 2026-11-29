@@ -1673,3 +1673,34 @@ def test_kept_file_alone_opens_template_pull_request(
     assert state.pulls[0]["draft"] is True
     assert state.commits[state.refs[TEMPLATE_BRANCH]][".github/labels.yml"] == original
     assert not [item for item in report.kept if item.startswith("file ")]
+
+
+def test_template_row_without_default_branch_commit_is_not_readable(
+    onboard_github: OnboardHarness,
+) -> None:
+    """`template_row` returns NOT_READABLE when the default branch has no commit (#7411)."""
+    onboard_github.state.refs.pop("main", None)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    row = next(item for item in report.rows if item.number == 9)
+    assert row.state == RowState.NOT_READABLE
+    assert "has no commit on main" in (row.reason or "")
+
+
+def test_template_row_dry_run_with_existing_pull_is_pending(
+    onboard_github: OnboardHarness,
+) -> None:
+    """Dry-run `template_row` with an existing open PR and pending diffs returns PENDING (#7411)."""
+    _run(onboard_github, confirm=True, only=frozenset({9}))
+    state = onboard_github.state
+    state.commits[state.refs[TEMPLATE_BRANCH]] = {
+        **state.commits[state.refs[TEMPLATE_BRANCH]],
+        ".github/labels.yml": "# stale content\n",
+    }
+
+    report = _run(onboard_github, confirm=False, only=frozenset({9}))
+
+    row = next(item for item in report.rows if item.number == 9)
+    assert row.state == RowState.PENDING
+    assert row.changes
