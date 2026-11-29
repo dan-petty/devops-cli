@@ -115,3 +115,54 @@ def test_a_setting_for_a_hosted_group_wins_over_the_built_in_price(tmp_path: Pat
     )
 
     assert (cost.cost_usd, cost.pricing_source) == (1.0, "settings:ai.price_overrides")
+
+
+@pytest.mark.parametrize(
+    ("model", "served_model", "expected_usd"),
+    [
+        (
+            "qwen3.8-flash",
+            "openrouter/qwen/qwen3.8-flash",
+            round(0.4 * 0.15 + 0.6 * 0.016 + 0.47, 8),
+        ),
+        (
+            "qwen3.8-max-0902",
+            "openrouter/qwen/qwen3.8-max-0902",
+            round(0.4 * 2.0 + 0.6 * 0.25 + 6.0, 8),
+        ),
+    ],
+)
+def test_qwen_trial_groups_use_built_in_list_prices(
+    tmp_path: Path, model: str, served_model: str, expected_usd: float
+) -> None:
+    """Both Qwen trial groups resolve built-in OpenRouter list rates with cached input (#5568)."""
+    registry = PricingRegistry(data_dir=tmp_path)
+
+    cost = registry.calculate_request_cost(
+        model,
+        1_000_000,
+        1_000_000,
+        cache_read_tokens=600_000,
+        served_model=served_model,
+        **_GATEWAY_CALL,
+    )
+
+    assert (round(cost.cost_usd, 8), cost.pricing_source) == (
+        expected_usd,
+        "builtin:hosted_group_prices",
+    )
+
+
+def test_auto_code_trial_group_has_no_fixed_price(tmp_path: Path) -> None:
+    """`auto-code` omits a fixed price so LiteLLM records billed cost per call (#5568)."""
+    registry = PricingRegistry(data_dir=tmp_path)
+
+    cost = registry.calculate_request_cost(
+        "auto-code",
+        1_000_000,
+        1_000_000,
+        served_model="openrouter/openrouter/auto-code",
+        **_GATEWAY_CALL,
+    )
+
+    assert (cost.cost_usd, cost.pricing_source) == (0.0, "unknown")

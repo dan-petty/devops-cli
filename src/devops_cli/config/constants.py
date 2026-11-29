@@ -3419,11 +3419,17 @@ CONST_AI_GATEWAY_HOSTED_MODELS: Final[tuple[str, ...]] = (
     "claude-haiku-5-5",
     "deepseek-v4.1-flash-1017",
     "deepseek-v4.1-flash",
+    "qwen3.8-flash",
+    "qwen3.8-max-0902",
+    "auto-code",
     "gemini/gemini-3.8-flash",
     "anthropic/claude-sonnet-5-5",
     "anthropic/claude-haiku-5-5",
     "openrouter/deepseek/deepseek-v4.1-flash-1017",
     "openrouter/deepseek/deepseek-v4.1-flash",
+    "openrouter/qwen/qwen3.8-flash",
+    "openrouter/qwen/qwen3.8-max-0902",
+    "openrouter/openrouter/auto-code",
 )
 # TypeSafe Jev 1.14 System One decision model constants (https://docs.typesafe.ai/cookbooks).
 CONST_AI_JEV_MODEL: Final[str] = "typesafe/jev-1.14"
