@@ -89,6 +89,7 @@ from devops_cli.roadmap.agent_run import (
     StopReason,
     ToolErrorClass,
     bounded_text,
+    completed_messages,
     cut_answer,
     drain_events,
     empty_answer,
@@ -130,12 +131,110 @@ CAP_LINES: Final[str] = "lines"
 CAP_CHARS: Final[str] = "chars"
 
 
+# Each formatted match line in `search_code` is cut to at most this many characters (#5462).
+SEARCH_LINE_CHARS: Final[int] = 200
+_SEARCH_DOC_SUFFIXES: Final[frozenset[str]] = frozenset({".md", ".rst", ".txt"})
+_ARCHIVE_EXCLUDE_PATHSPEC: Final[str] = ":(exclude)openspec/changes/archive"
+
+
 def repository_path(text: str) -> str | None:
     """`text` as a path inside the repository, "" for its top, or None for a path outside it."""
     path = PurePosixPath(text.strip() or ".")
     if path.is_absolute() or ".." in path.parts:
         return None
     return "" if str(path) == "." else str(path)
+
+
+def _search_pathspecs(path: str) -> tuple[str, ...] | None:
+    """Validated git pathspecs for `search_code`, or None if `path` leaves the repository."""
+    raw = path.strip()
+    if not raw:
+        return (_ARCHIVE_EXCLUDE_PATHSPEC,)
+    has_glob = raw.startswith(":(glob)")
+    inner = raw.removeprefix(":(glob)") if has_glob else raw
+    if inner.startswith(":("):
+        return None
+    clean = repository_path(inner)
+    if clean is None:
+        return None
+    if not clean:
+        return (_ARCHIVE_EXCLUDE_PATHSPEC,)
+    if has_glob or "**" in clean:
+        return (f":(glob){clean}",)
+    return (clean,)
+
+
+def _match_relpath(line: str) -> str:
+    """Repository path prefix of a formatted `path:line:content` match line."""
+    relpath, _, _ = line.partition(":")
+    return relpath
+
+
+def _cut_search_line(line: str) -> str:
+    """Trim one formatted match line to `SEARCH_LINE_CHARS` characters."""
+    if len(line) <= SEARCH_LINE_CHARS:
+        return line
+    return f"{line[: SEARCH_LINE_CHARS - 3]}..."
+
+
+def _order_and_cut_matches(lines: list[str]) -> list[str]:
+    """Order code matches before `.md`/`.rst`/`.txt` documents and cut each line to 200 chars."""
+    code: list[str] = []
+    docs: list[str] = []
+    for line in lines:
+        bucket = (
+            docs
+            if PurePosixPath(_match_relpath(line)).suffix.lower() in _SEARCH_DOC_SUFFIXES
+            else code
+        )
+        bucket.append(_cut_search_line(line))
+    return [*code, *docs]
+
+
+def _top_directory(relpath: str) -> str | None:
+    """First directory component of `relpath`, or None for files at the repository root."""
+    if "/" not in relpath:
+        return None
+    return relpath.split("/", 1)[0]
+
+
+def _pack_left_out(pairs: list[tuple[str, int]]) -> str:
+    """Format `left out: dir n, ...` without exceeding `SEARCH_LINE_CHARS`."""
+    prefix = "left out: "
+    parts: list[str] = []
+    used = len(prefix)
+    for name, count in pairs:
+        token = f"{name} {count}"
+        added = len(token) + (2 if parts else 0)
+        if used + added > SEARCH_LINE_CHARS:
+            break
+        parts.append(token)
+        used += added
+    return f"{prefix}{', '.join(parts)}" if parts else ""
+
+
+def _left_out_summary(kept_lines: list[str], count_stdout: bytes, sha: str) -> str | None:
+    """Compute exact per-top-directory left-out counts from `git grep --count` output."""
+    totals: dict[str, int] = {}
+    for entry in count_stdout.decode("utf-8", errors="replace").splitlines():
+        relpath, _, count_text = entry.removeprefix(f"{sha}:").rpartition(":")
+        top = _top_directory(relpath)
+        if top is not None and count_text.isdigit():
+            totals[top] = totals.get(top, 0) + int(count_text)
+    kept: dict[str, int] = {}
+    for line in kept_lines:
+        top = _top_directory(_match_relpath(line))
+        if top is not None:
+            kept[top] = kept.get(top, 0) + 1
+    pairs = [
+        (name, total - kept.get(name, 0))
+        for name, total in totals.items()
+        if total - kept.get(name, 0) > 0
+    ]
+    if not pairs:
+        return None
+    pairs.sort(key=lambda item: (-item[1], item[0]))
+    return _pack_left_out(pairs) or None
 
 
 def cut_with_cap(
@@ -286,14 +385,26 @@ class InvestigationTools(ResearchToolset):
             return GIT_TIMED_OUT, b""
         return proc.returncode, cast(bytes | None, proc.stdout) or b""
 
-    def search_code(self, text: str) -> ToolReturn:
+    def search_code(self, text: str, path: str = "") -> ToolReturn:
         """Search the files of the repository for a text, in any case.
-        Each match is one line, as `path:line:content`.
+        Each match is one line, as `path:line:content` (cut to 200 characters), with code lines
+        ordered before documents. By default `openspec/changes/archive` is left out; set `path`
+        to search the archive or one folder. A cut answer ends with `left out` counts by folder.
 
         Args:
             text: The text to find. It is a plain text, not a regular expression.
+            path: Optional repository directory or glob pathspec, such as `src` or
+                `openspec/changes/archive`. Leave empty to exclude `openspec/changes/archive`.
         """
-        self.searched.append(f"search_code {text!r}")
+        if "\x00" in path:
+            return error_answer(f"The path {path} is outside the repository.")
+        pathspecs = _search_pathspecs(path)
+        if pathspecs is None:
+            return error_answer(f"The path {path} is outside the repository.")
+        suffix = f" path={path.strip()!r}" if path.strip() else ""
+        self.searched.append(f"search_code {text!r}{suffix}")
+        if "\x00" in text:
+            return empty_answer("No match.")
         code, out = self._git(
             "grep",
             "-n",
@@ -305,13 +416,26 @@ class InvestigationTools(ResearchToolset):
             text,
             self.sha,
             "--",
+            *pathspecs,
         )
         if code == GIT_TIMED_OUT:
             return error_answer("The search ran out of time. Search for a less common text.")
         decoded = out.decode("utf-8", errors="replace").splitlines()
-        lines = [line.removeprefix(f"{self.sha}:") for line in decoded]
+        raw_lines = [line.removeprefix(f"{self.sha}:") for line in decoded]
+        if code != 0 or not raw_lines:
+            return empty_answer("No match.")
+        lines = _order_and_cut_matches(raw_lines)
         answer, cap = cut_with_cap(lines)
-        return cut_answer(answer, cap) if code == 0 and lines else empty_answer("No match.")
+        if cap is None:
+            return cut_answer(answer, cap)
+        count_code, count_out = self._git(
+            "grep", "-I", "-F", "-i", "--count", "-e", text, self.sha, "--", *pathspecs
+        )
+        if count_code == 0:
+            summary = _left_out_summary(answer.splitlines()[:-1], count_out, self.sha)
+            if summary:
+                answer = f"{answer}\n{summary}"
+        return cut_answer(answer, cap)
 
     def list_files(self, directory: str = "") -> ToolReturn:
         """List the files and directories in one directory of the repository.
@@ -730,6 +854,8 @@ def investigate[T: BaseModel](
     window: int | None = None,
     row: str | None = None,
     toolset: str | None = None,
+    message_history: Sequence[ModelMessage] | None = None,
+    include_call_index: bool = False,
 ) -> T | InvestigationStopped:
     """Run one investigation and return its reply, or `InvestigationStopped` when the run ends
     with none.
@@ -790,7 +916,12 @@ def investigate[T: BaseModel](
     finished = False
     with capture_run_messages() as messages:
         try:
-            result = agent.run_sync(request, usage_limits=limits, event_stream_handler=drain_events)
+            result = agent.run_sync(
+                None if message_history else request,
+                message_history=list(message_history) if message_history else None,
+                usage_limits=limits,
+                event_stream_handler=drain_events,
+            )
             finished = True
         except (UsageLimitExceeded, UnexpectedModelBehavior) as stopped:
             finished = True
@@ -807,14 +938,19 @@ def investigate[T: BaseModel](
             )
         except ModelAPIError as exc:
             # Raised outside this handler, so a logged traceback holds no reply text.
-            error = model_call_error(exc, "The investigation's")
+            call_index = None
+            if include_call_index:
+                clean = completed_messages(messages, finished=False)
+                call_index = sum(isinstance(msg, ModelResponse) for msg in clean) + 1
+            error = model_call_error(exc, "The investigation's", call_index=call_index)
         else:
             return cast(T, result.output)
         finally:
             if active_trace is not None:
+                recorded = completed_messages(messages, finished=finished)
                 all_tools = tool_names | _toolset_names(toolsets)
                 active_trace.absorb(
-                    messages,
+                    recorded,
                     tools=all_tools,
                     offered=offered,
                     limit=limits_hit[0] if limits_hit else None,

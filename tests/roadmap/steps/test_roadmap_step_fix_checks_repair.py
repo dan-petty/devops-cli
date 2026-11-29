@@ -400,6 +400,8 @@ def test_a_failed_check_whose_log_names_a_file_of_the_plan_is_repaired_and_pushe
         new_head,
         "Tier 2 model repaired check",
     )
+    assert report.tokens is not None
+    assert report.tokens > 0
     assert repo.origin_git("rev-parse", f"{new_head}~1") == head
     assert len(script.seen) == 3
     held = store.item(1)

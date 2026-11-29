@@ -4,7 +4,7 @@
 
 This folder holds `k8s/devops/`, the product base that devops-cli ships. This document tells what the cluster commands of devops-cli do, and the decisions about the product base. The [Kubernetes guideline](../docs/guidelines/kubernetes.md) sets the performance targets of a cluster and the method to tune the requests, the limits, the placement and the runtimes.
 
-A command that reads the environment tree (`deploy-stack`, `teardown-stack`, `push-secrets`, `bootstrap-mattermost`, `catalog`, `image-pins` and `lint` with no target, `ollama prune`, `devops grafana dashboards` and `devops ai gateway render`) takes its root from `--k8s-dir`, else from the project profile fact `kubernetes.dir` of the repository of the current folder, else from the one entry of `infra.repos` whose checkout gives `kubernetes.dir`. This repository declares no `kubernetes.dir`. So from a checkout of devops-cli, give `--k8s-dir <homelab-checkout>/k8s`, or add the checkout of dan-petty/homelab to `infra.repos`. `devops k8s bootstrap` takes the tree as `--dir`. `devops k8s check-deprecated`, `devops argo cd apps bootstrap-gitops`, `devops argo gitops drift` and `watch`, and `devops config set <key> --generate` for a key of the environment have no `--k8s-dir`: they read the tree of `infra.repos`, or the path of their own argument or option (the target, `--root-app`, `--path`). Keep that checkout at the current `main`. A command that needs a path that the tree does not hold fails, and its message names the path. `deploy-stack` and `teardown-stack` read the product base from `--product-dir`, else from `k8s/devops` of the repository of the current folder. A path in the environment tree is relative to its root, such as `llm/gateway/config.yaml`.
+A command that reads the environment tree (`deploy-stack`, `teardown-stack`, `push-secrets`, `bootstrap-mattermost`, `catalog`, `image-pins` and `lint` with no target, `ollama prune`, `devops grafana dashboards` and `devops ai gateway render`) takes its root from `--k8s-dir`, else from the project profile fact `kubernetes.dir` of the repository of the current folder, else from the one entry of `infra.repos` whose checkout gives `kubernetes.dir`. This repository declares no `kubernetes.dir`. So from a checkout of devops-cli, give `--k8s-dir <homelab-checkout>/k8s`, or add the checkout of dan-petty/homelab to `infra.repos`. `devops k8s bootstrap` takes the tree as `--dir`. `devops k8s check-deprecated`, `devops argo cd applications bootstrap-gitops`, `devops argo cd gitops drift` and `watch`, and `devops config set <key> --generate` for a key of the environment have no `--k8s-dir`: they read the tree of `infra.repos`, or the path of their own argument or option (the target, `--root-app`, `--path`). Keep that checkout at the current `main`. A command that needs a path that the tree does not hold fails, and its message names the path. `deploy-stack` and `teardown-stack` read the product base from `--product-dir`, else from `k8s/devops` of the repository of the current folder. A path in the environment tree is relative to its root, such as `llm/gateway/config.yaml`.
 
 ## Stacks Overview
 
@@ -115,7 +115,7 @@ The move does these steps, and prints each one:
 3. It scales the workloads that mount the claim to zero. It finds them from the volumes of the pod specs, not from labels. It leaves out a pod that has ended (phase `Succeeded` or `Failed`), such as a pod that the shutdown of its node ended: it holds no volume, and a scale to zero does not delete it.
 4. It copies the old claim to `<claim>-move` with `pv-migrate --strategies clusterip` (#7498). pv-migrate installs its chart as one Helm release, operation `volume-move-<8 hex digits>`: an sshd pod that mounts the old claim read-only, on the old node, and an rsync Job that mounts `<claim>-move` and pulls the data over SSH through a ClusterIP Service. The values on stdin put the rsync pod on the target node (`nodeSelector`), so local-path binds the new volume there, and give the sshd pod the tolerations of the workload pod and of a cordon. pv-migrate makes an allow-all NetworkPolicy for each of its pods, so a namespace that refuses traffic by default lets the copy pass. rsync (`-a`) keeps the modes, the times and the symbolic links, checks each file that it sends, and tries again up to 10 times. It copies a hard link as a separate file and writes a sparse file in full, so give a larger `--size` when the data then does not fit. pv-migrate refuses a claim that a running pod mounts, and removes its release at the end, also when it fails. Then the move reads the new volume of `<claim>-move`.
 5. It sets the two volumes to `Retain`, and ends each sync operation of a paused Application that still runs (step 1).
-6. It saves the old claim as a JSON file in `k8s/volume-move/` under the data directory, deletes the pods of the claim that have ended (the claim protection counts them, so the delete of the claim would wait for them), and deletes the old claim. This is the point of no return.
+6. It saves the old claim as a JSON file in `<data-dir>/k8s/volume-move/`, deletes the pods of the claim that have ended (the claim protection counts them, so the delete of the claim would wait for them), and deletes the old claim. This is the point of no return.
 7. It deletes `<claim>-move`, reserves its volume for the claim name (`claimRef`), and makes the claim again from the saved one, with `spec.volumeName` and the class of the new volume. It leaves out the annotation `kubectl.kubernetes.io/last-applied-configuration`, and puts the saved value back after the create. `kubectl create` writes the whole new object, `volumeName` included, into that annotation when the manifest has it. Argo CD then tries to remove `volumeName`, and the API server refuses the change (`spec is immutable after creation`).
 8. It scales the workloads back, makes sure that their pods run on the target node (with a class change, that they run on a node that the scheduler selects), and turns on automated sync again: the Application, `cluster`, then `bootstrap`.
 
@@ -193,6 +193,7 @@ The product rules, the groups that select a `devops_cli_*` series, are in `devop
 | `RepositoryDriftCheckStopped` | CronJob `repos-drift` sent a result in the last 7 days but none in the last 2 days. An error before the reports, such as a refused App token, sends no result. Read the status and the log of its last Job with `kubectl -n devops get jobs -l app.kubernetes.io/name=repos-drift` | — | warning |
 | `ClaudeSpendDailyHigh` | The calls of `claude-sonnet-5-5` cost more than 15 USD in the last 24 hours (#4222). The rule sums the 24 hour increase of `devops_cli_ai_spend_usd_total` of every job, and keeps the spend of a counter that reset. The highest normal day is 5.59 USD, and a failed stage burst costs about 21 USD per hour. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job. Set the threshold again with the data of a month | — | warning |
 | `HostedSpendDailyHigh` | The calls of all hosted models cost more than 25 USD in the last 24 hours (#4222). A local request adds 0 to `devops_cli_ai_spend_usd_total`, so the sum is the hosted spend. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job | — | warning |
+| `OpenRouterReconcileJobFailed` | Daily OpenRouter spend reconciliation Job `{{ $labels.job_name }}` failed (#6165). Check `kubectl -n devops logs job/{{ $labels.job_name }}` | — | warning |
 | `RoadmapServiceIdentityRefused`, `RoadmapServiceGitHubThrottled`, `RoadmapProviderKeySpendLimit` | GitHub refused the identity of the roadmap Service, or throttled its requests, or the provider key behind the LLM gateway reached its spend limit; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service, Alerts | — | critical |
 | `RoadmapServiceJobsFailing` | All jobs of one row of a repository failed in 1 hour, from the recorded series `repo_lane_row:devops_cli_service_jobs_total:increase1h` of the group `roadmap-service-recording` | 30m | warning |
 | `RoadmapServiceLaneStalled`, `RoadmapServiceRestarted`, `RoadmapServiceMemoryNearLimit`, `RoadmapServiceUnavailable`, `RoadmapServiceGitHubRequestsHigh`, `RoadmapServiceModelRequestsHigh`, `RoadmapServiceStateUnkept`, `RoadmapServiceRowSuspended` | The roadmap Service stalls, its pod restarts, uses almost all of its memory limit or is unavailable, its GitHub or model requests in an hour are high, it could not write a state record, or a row stays suspended; `RoadmapServiceGitHubRequestsHigh` and `RoadmapServiceRowSuspended` read the recorded series `service:devops_cli_service_budget_requests_per_limit:ratio` and `repo_row_class:devops_cli_service_job_suspended:max` of the group `roadmap-service-recording`; see [docs/CLUSTER.md](../docs/CLUSTER.md#alerts), Roadmap service, Alerts | 0–15m | warning |
@@ -257,12 +258,12 @@ Every Secret the stacks read comes from the workstation's OS keyring. `devops k8
 | `devops/devops-cli` | `DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET` | keyring `service_github_app_webhook_secret` | no | adopt the live value; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_FIRECRAWL_API_KEY` | keyring `firecrawl_api_key` | no | adopt the live value; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_VALKEY_PASSWORD` | keyring `valkey_devops_password` | yes | adopt from `llm/valkey-devops-auth password`; else generate 64 hex | devops | `deployment/roadmap-service` |
-| `devops/devops-cli` | `DEVOPS_CLI_MATTERMOST_COMMAND_TOKEN` | keyring `mattermost_command_token` | no | adopt the live value; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_CRAWL4AI_API_TOKEN` | keyring `crawl4ai_api_token` | no | adopt from `devops/crawl4ai CRAWL4AI_API_TOKEN`; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_MCP_STAGE_TOKEN` | keyring `mcp_token` | no | adopt from `devops/mcp-server DEVOPS_CLI_MCP_TOKEN`; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_MCP_IMPLEMENT_TOKEN` | keyring `mcp_token` | no | adopt from `devops/mcp-server DEVOPS_CLI_MCP_TOKEN`; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_QDRANT_API_KEY` | keyring `qdrant_read_only_api_key` | yes | adopt from `llm/qdrant-api-key read-only-api-key`; else generate `token_urlsafe(32)` | devops | `deployment/roadmap-service` |
 | `devops/qdrant-api-key` | `api-key` | keyring `qdrant_api_key` | yes | adopt from `llm/qdrant-api-key api-key`; else generate `token_urlsafe(32)` | devops | none |
+| `devops/openrouter-activity` | `DEVOPS_CLI_OPENROUTER_API_KEY` | keyring `openrouter_api_key` | no | adopt from `llm/llm-gateway-secrets openrouter-api-key`; else skip with a warning | devops | none |
 
 - The keyring must be unlocked (`devops devcontainer unlock-keyring`); a locked or missing keyring stops the push before anything is read or written, and stops deploy-stack before it applies anything.
 - A value the keyring lacks but the cluster holds is adopted into the keyring, so a first push changes nothing live. Only values nobody types are generated, and each is stored in the keyring before it is pushed.
@@ -277,7 +278,6 @@ Every Secret the stacks read comes from the workstation's OS keyring. `devops k8
 - `devops/renovate` holds the GitHub App `dan-petty-renovate` that self-hosted Renovate acts as ([Renovate](../docs/CLUSTER.md#renovate)). Its keys are the variables of `renovate.github_app_id`, `renovate.github_app_installation_id` and `renovate.github_app_private_key`, so the init container `token` of CronJob `renovate` reads them with `envFrom`, and no other container reads the Secret. Store the values with `devops config set renovate.github_app_id <app-id>`, `devops config set renovate.github_app_installation_id <installation-id>` and `devops config set renovate.github_app_private_key --from-file <key.pem>`, then run `devops k8s push-secrets --only devops/renovate --plan` and `devops k8s push-secrets --only devops/renovate`. Each run reads the Secret at its start, so no workload restarts, and the `homelab` project of Argo CD ignores the pushed Secret as an orphan. Renovate is an optional feature: a push with no Renovate settings skips the three keys and writes no Secret, and the `token` container then names the settings that are not set and stops the run. Push it to one cluster only: two clusters that run Renovate as the same App push to the same branches.
 - `devops/infra-ssh-key` holds the private key of the infra SSH key in its key `id_ed25519` ([Infra drift](../docs/CLUSTER.md#infra-drift)). WorkflowTemplate `infra-drift` mounts the Secret read-only at `/secrets/ssh`, and Ansible reads the key as `ANSIBLE_SSH_PRIVATE_KEY_FILE`. The pod does not start without the Secret. The keyring value, `infra_ssh_private_key`, is the managed credential `infra.ssh_private_key`. Store it with `devops config set infra.ssh_private_key --from-file <key-file>`. The file is the newest `<prefix>-id_ed25519-<YYYYMMDD>` file of `ssh.key_dir`, where `<prefix>` is the `ssh_key_prefix` of the entries of `infra.repos`. Do not use `keyring set`: it removes the last newline of the input from a pipe, and OpenSSH refuses a private key without that newline. Then run `devops k8s push-secrets --only devops/infra-ssh-key --plan` and `devops k8s push-secrets --only devops/infra-ssh-key`. Each Workflow pod mounts the Secret at its start, so no workload restarts. A push with no keyring value and no live value skips the Secret with a warning, and it writes the other Secrets of the stack. When the infra SSH key changes, store the new key and push with `--rotate`.
 - `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` is the private key of GitHub App `devops-cli-service`, which the roadmap Service and the cluster Jobs act as ([ADR 0015](../docs/adr/0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md)). Store it with `devops config set service.github_app.private_key --from-file <key.pem>`. A pod whose environment holds the key acts as the App: it mints an installation token, mints a new one before the token expires, and gives the current token to each gh and git child as GH_TOKEN. A workstation keeps the key only in the keyring, so a workstation run keeps the gh login of its person.
-- `DEVOPS_CLI_MATTERMOST_COMMAND_TOKEN` holds the authentication token that verifies `/roadmap` slash command requests from Mattermost to the Service's webhook router. Store the token with `devops config set mattermost.command_token`, then push with `devops k8s push-secrets --only devops/devops-cli`.
 - `devops` rows are pushed wherever namespace `devops` exists, also by every deploy-stack run. `devops k8s deploy-stack --no-push-secrets` skips the push on a cluster without a keyring.
 - `gitea` rows are pushed by `push-secrets` with no `--stack` or with `--stack gitea`, and by `deploy-stack --stack gitea` or `all`. Where namespace `gitea` exists, these pushes need the Gitea admin password in the keyring. A deploy of another stack never reads it.
 - `chat` rows are pushed by `push-secrets` with no `--stack` or with `--stack chat`, and by `deploy-stack --stack chat` or `all`. The database password is generated or adopted, and `DB_CONNECTION_STRING` is derived from it.
@@ -367,14 +367,14 @@ A trial deploys transient workloads into a fenced cluster namespace from a Gitea
   ```
 - **Lifecycle**:
   - Start: `uv run devops argo cd trial start --branch <branch> --path <path>` validates the branch and path on Gitea, creates Namespace `trial-<name>`, and applies Application `trial-<name>`.
-  - Follow: `uv run devops argo cd apps status trial-<name>` monitors synchronization and health.
+  - Follow: `uv run devops argo cd applications get trial-<name>` monitors synchronization and health.
   - End: `uv run devops argo cd trial end <name>` deletes Application `trial-<name>`, waits for resources to be removed, and deletes Namespace `trial-<name>`.
 - **Network policies**: A trial namespace has no NetworkPolicy by default. A trial must supply its own NetworkPolicy if network isolation is needed.
 - **Mainline safety**: Every Application of the environment reads GitHub, not Gitea. If Gitea degrades or fails, production GitOps continues without interruption.
 
 ## Mattermost
 
-Mattermost runs under Argo CD from the environment tree, and `k8s/README.md` of dan-petty/homelab (Mattermost) gives its rollout and its operations. After the first sign-up, run `uv run devops k8s bootstrap-mattermost --admin-user <user> --context <context> --k8s-dir <homelab-checkout>/k8s`. It creates the team (`--team`, default the setting `mattermost.team`), the channels `alerts` and `deploys`, an incoming webhook for each channel that is locked to its channel (#1390), and the slash command `/roadmap`. It saves the tokens in the keyring and pushes the Secrets.
+Mattermost runs under Argo CD from the environment tree, and `k8s/README.md` of dan-petty/homelab (Mattermost) gives its rollout and its operations. After the first sign-up, run `uv run devops k8s bootstrap-mattermost --admin-user <user> --context <context> --k8s-dir <homelab-checkout>/k8s`. It creates the team (`--team`, default the setting `mattermost.team`), the channels `alerts` and `deploys`, and an incoming webhook for each channel that is locked to its channel (#1390). It saves the webhook tokens in the keyring and pushes the Secrets.
 
 ## Teardown
 
@@ -455,7 +455,7 @@ On a cluster that Argo CD manages, the hosts are patches of the Applications. `k
 1. The Applications track `main`. A pull request here that adds, removes, renames or reorders an Ingress, an IngressRoute or a host in `k8s/devops`, or that adds or changes a value there that holds the placeholder domain, needs a change of the patch in the infra repo. Merge the two close together: until both are in, the Application shows the ComparisonError `testing value <pointer> failed` and its live Ingresses stay as they were. When a pull request changes `k8s/devops/configmap.example.yaml`, run `devops k8s deploy-stack --stack devops` after the merge, because the ConfigMap follows only deploy-stack.
 2. Merge. Argo CD builds `main`.
 3. The service image changes only with a release. When the release pull request merges, the `Release` workflow's run on `main` builds the service image and pushes it by digest, smoke-tests, scans and attests that digest, then tags it with the release tag and `latest` ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)). Within one poll of `latest` moving, Image Updater puts the `devops` Application on the new digest ([docs/CLUSTER.md](../docs/CLUSTER.md#service-image-updates), Service Image Updates), and roadmap-service rolls with a surge release, so its old pod takes the webhooks until the new pod is ready. Until then both workloads keep the previous release's digest: the merge's own sync changes no image, and nothing is committed. A person who re-runs a failed publish job moves both tags when it passes, and Image Updater rolls the workloads onto the new digest.
-4. Check: `devops argo cd apps status devops` and `devops argo cd apps status ingress` are Synced and Healthy and exit 0. For `devops`, the command also reads the digest that `service:latest` names in GHCR and exits 1 when the Application's `spec.source.kustomize.images` pins another one, so ImageUpdater `devops` stopped updating ([docs/CLUSTER.md](../docs/CLUSTER.md#service-image-updates), Service Image Updates). `kubectl get ingress,ingressroute -A -o yaml | grep example.com` prints nothing, and `kubectl -n devops get configmap devops-cli-config -o yaml` holds the configured repositories and the template values of `main` (gateway URL, models, context windows).
+4. Check: `devops argo cd applications get devops` and `devops argo cd applications get ingress` are Synced and Healthy and exit 0. For `devops`, the command also reads the digest that `service:latest` names in GHCR and exits 1 when the Application's `spec.source.kustomize.images` pins another one, so ImageUpdater `devops` stopped updating ([docs/CLUSTER.md](../docs/CLUSTER.md#service-image-updates), Service Image Updates). `kubectl get ingress,ingressroute -A -o yaml | grep example.com` prints nothing, and `kubectl -n devops get configmap devops-cli-config -o yaml` holds the configured repositories and the template values of `main` (gateway URL, models, context windows).
 
 ### Bootstrap & Adoption
 
@@ -463,7 +463,7 @@ To bootstrap GitOps on a running cluster, use the bootstrap file of a checkout o
 
 ```bash
 git -C <homelab-checkout> pull --ff-only origin main
-devops argo cd apps bootstrap-gitops --root-app <homelab-checkout>/k8s/argocd/bootstrap/bootstrap.yaml
+devops argo cd applications bootstrap-gitops --root-app <homelab-checkout>/k8s/argocd/bootstrap/bootstrap.yaml
 
 # From a checkout of main of this repository:
 # Once the Applications devops and ingress exist, set the homelab hosts and ConfigMap
@@ -471,8 +471,8 @@ kubectl -n argocd get application devops ingress
 devops k8s deploy-stack --stack devops --k8s-dir <homelab-checkout>/k8s
 
 # Once the Applications have synced, retire the Helm release records of the charts they adopted
-devops argo cd apps retire-helm-records            # the plan: it reads only
-devops argo cd apps retire-helm-records --confirm
+devops argo cd applications retire-helm-records            # the plan: it reads only
+devops argo cd applications retire-helm-records --confirm
 ```
 
 A chart that `helm upgrade --install` deployed before Argo CD adopted it keeps its Helm release records: Secrets labelled `owner=helm`, such as `sh.helm.release.v1.prometheus.v48`. Argo CD only renders a chart with `helm template`, so `helm list` still shows the release as `deployed`, and `helm rollback` or `helm uninstall` would act on objects that Argo CD owns. `retire-helm-records` deletes the records of a release when an Application renders it and Argo CD applied each of its top-level objects: the object carries the Application's tracking id, or names the field manager `argocd-controller` (Argo CD writes no tracking id on a CustomResourceDefinition). Every object stays. For a release that does not qualify, the plan names each object that Argo CD did not apply; sync that Application, then run the command again. A record with an owner reference, such as those of the Alloy operator, stays. Argo CD shows a record that is left over as an orphaned resource.
@@ -487,13 +487,13 @@ Inspect and manage GitOps state using native `devops argo` commands:
 
 ```bash
 # List all managed Applications and their sync/health statuses
-devops argo cd apps list
+devops argo cd applications list
 
 # Check detailed status of an Application
-devops argo cd apps status <app-name>
+devops argo cd applications get <app-name>
 
 # Manually trigger reconciliation / sync for an Application
-devops argo cd apps sync <app-name>
+devops argo cd applications sync <app-name>
 ```
 
 ### Pausing an Application
@@ -540,6 +540,7 @@ k8s/
 │   ├── cronjob-runner.yaml   # Suspended CronJob devops-cli-runner, the template of the implement job's runner Job
 │   ├── cronjob-stage.yaml    # Suspended CronJob, the template of the stage Job
 │   ├── cronjob-repos-drift.yaml # Nightly drift check of the repository settings
+│   ├── cronjob-openrouter-reconcile.yaml # Daily OpenRouter vs gateway spend reconciliation
 │   ├── cronworkflow-rag-ingest.yaml # CronWorkflow rag-ingest: runs WorkflowTemplate rag-ingest every 3 minutes
 │   ├── workflowtemplate-rag-ingest.yaml # WorkflowTemplate rag-ingest: keeps the RAG index current
 │   ├── cronworkflow-infra-drift.yaml # CronWorkflow infra-drift: runs WorkflowTemplate infra-drift each day
@@ -548,6 +549,7 @@ k8s/
 │   ├── networkpolicy.yaml    # Default-deny perimeter: DNS, the gateway and public HTTPS out; skips the crawl4ai, searxng, renovate, planner run and valkey-roadmap pods. Lets each Argo Workflow pod reach the API server on TCP 6443
 │   ├── networkpolicy-infra.yaml # Lets the infra pods reach the cluster nodes on TCP 22
 │   ├── networkpolicy-rag-ingest.yaml # Lets the rag-ingest pods reach Qdrant on TCP 6333
+│   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090
 │   ├── alerts/
 │   │   └── inbox.yaml        # PrometheusRule of the person causes of the roadmap
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it

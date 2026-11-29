@@ -1178,6 +1178,19 @@ def check_the_planner_job_from_the_template_passes() -> None:
     assert _refusals(_planner_job()) == []
 
 
+def check_a_planner_job_without_emptydir_sizelimit_passes() -> None:
+    """The planner template sets `512Mi` on `tmp` and `home`; Kubernetes CEL drops
+    `EmptyDirVolumeSource.sizeLimit` because `Quantity` uses `oneOf` (#7713)."""
+    job = _planner_job()
+    for volume in _pod(job)["volumes"]:
+        if volume["name"] in ("tmp", "home"):
+            volume["emptyDir"].pop("sizeLimit", None)
+
+    validations = _object("ValidatingAdmissionPolicy", POLICY_NAME)["spec"]["validations"]
+    assert all("sizeLimit" not in rule["expression"] for rule in validations)
+    assert _refusals(job) == []
+
+
 def _selects(selector: dict[str, Any], labels: dict[str, str]) -> bool:
     """True when the label selector `selector` selects a pod with `labels`."""
     expressions = {

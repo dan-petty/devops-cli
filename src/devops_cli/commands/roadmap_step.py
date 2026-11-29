@@ -13,6 +13,7 @@ from devops_cli.commands.roadmap_step_fix_plan import fix_plan_cmd
 from devops_cli.commands.roadmap_step_infra_apply import infra_apply_cmd
 from devops_cli.commands.roadmap_step_infra_plan import infra_plan_cmd
 from devops_cli.commands.roadmap_step_open import open_cmd
+from devops_cli.commands.roadmap_step_pages_health import pages_health_cmd
 from devops_cli.commands.roadmap_step_ready import ready_cmd
 from devops_cli.commands.roadmap_step_review import review_cmd
 from devops_cli.commands.roadmap_step_watch import watch_cmd
@@ -26,6 +27,7 @@ step_app.command("fix-plan", help=HELP.roadmap.step_fix_plan)(fix_plan_cmd)
 step_app.command("infra-apply", help=HELP.roadmap.step_infra_apply)(infra_apply_cmd)
 step_app.command("infra-plan", help=HELP.roadmap.step_infra_plan)(infra_plan_cmd)
 step_app.command("open", help=HELP.roadmap.step_open)(open_cmd)
+step_app.command("pages-health", help=HELP.roadmap.step_pages_health)(pages_health_cmd)
 step_app.command("ready", help=HELP.roadmap.step_ready)(ready_cmd)
 step_app.command("review", help=HELP.roadmap.step_review)(review_cmd)
 step_app.command("watch", help=HELP.roadmap.step_watch)(watch_cmd)

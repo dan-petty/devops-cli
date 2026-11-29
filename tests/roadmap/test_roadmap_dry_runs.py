@@ -351,7 +351,7 @@ def test_a_comment_plans_the_read_of_the_comments_of_a_job_then_the_post() -> No
 
 def test_a_field_write_plans_one_read_of_its_issue_and_one_patch() -> None:
     """A field or mark write lists the read of its issue, then one `PATCH` of the issue's labels
-    and body, its stdin the JSON that `gh api --input -` sends (ADR 0016)."""
+    and body, its stdin the JSON that `gh api --input -` sends (ADR 0042)."""
     store = StoreRequests(REPO)
     plans = {
         "set_field": store.set_field("#7", "Value"),
@@ -451,7 +451,7 @@ def test_an_alternatives_plan_lists_the_comment_for_a_first_or_changed_check() -
 
 def test_no_roadmap_plan_lists_a_request_to_a_project_board() -> None:
     """Every job's plan: intake, a refine round, a refine of one item and a return. No request
-    is a `gh project` command, names `projectV2` or reads `.github/roadmap.toml` (ADR 0016)."""
+    is a `gh project` command, names `projectV2` or reads `.github/roadmap.toml` (ADR 0042)."""
     from devops_cli.roadmap.intake.intake import dry_run_intake
     from devops_cli.roadmap.request_plan import refine_requests
     from devops_cli.roadmap.return_item import dry_run_return

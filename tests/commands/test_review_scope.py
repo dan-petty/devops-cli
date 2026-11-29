@@ -595,3 +595,98 @@ def test_a_base_revision_file_read_failure_records_a_coverage_gap(
         "Base revision:" in gomod_gaps.get("go.mod", ""),
         "HTTP 500" in gomod_gaps.get("go.mod", ""),
     ) == (True, True, True)
+
+
+def test_merged_pr_with_empty_compare_reads_pulls_files_diff_and_base_sha(
+    tmp_path: Path, github_api: GitHubApiFake
+) -> None:
+    """When a merged PR's compare is empty, `_prepare_pr_content` reads `pulls/{n}/files`,
+    `pulls/{n}` diff, and `base.sha` (#5397)."""
+    pull = pull_request_payload(base_sha="mergedbase789", head_sha="abc123", merged=True)
+    merged_diff = (
+        "diff --git a/one.py b/one.py\n@@ -1 +1 @@\n-a = 1\n+a = 2\n"
+        "diff --git a/two.py b/two.py\n@@ -1 +1 @@\n-b = 1\n+b = 2\n"
+    )
+    route_pull_request(
+        github_api,
+        "base/app",
+        7,
+        pull,
+        files=[pull_request_file_payload("one.py"), pull_request_file_payload("two.py")],
+        diff=merged_diff,
+    )
+    route_compare_files(github_api, "base/app", "main", "abc123", merge_base="abc123")
+    route_compare_diff(github_api, "base/app", "abc123", "abc123", "")
+    for name in ("one.py", "two.py"):
+        route_file(github_api, "fork/app", name, "abc123", f"head {name}\n")
+        route_file(github_api, "base/app", name, "mergedbase789", f"base {name}\n")
+
+    pages, _title, _pull, _repo, base_revision = _prepare_pr_content(
+        7, "base/app", head_dir=tmp_path
+    )
+
+    assert base_revision is not None
+    assert (
+        [name for page in pages for name in diff_file_names(page)],
+        base_revision.changes,
+        base_revision.revision,
+        base_revision.read("one.py"),
+        "GET https://api.github.com/repos/base/app/pulls/7/files?per_page=100"
+        in github_api.requested,
+        (
+            "GET",
+            "/repos/base/app/pulls/7",
+            "application/vnd.github.diff",
+        )
+        in [(r.method, r.url.path, r.headers.get("accept")) for r in github_api.sent],
+    ) == (
+        ["one.py", "two.py"],
+        (
+            ChangedFile(change_type="modified", path="one.py"),
+            ChangedFile(change_type="modified", path="two.py"),
+        ),
+        "mergedbase789",
+        "base one.py\n",
+        True,
+        True,
+    )
+
+
+def test_squash_merged_and_open_pr_keep_compare_without_reading_pull_files(
+    tmp_path: Path, github_api: GitHubApiFake
+) -> None:
+    """A squash-merged PR with compare files and an open PR stay on compare (#5397)."""
+    merged_squash = pull_request_payload(base_sha="stale000", head_sha="sq111", merged=True)
+    route_pull_request(
+        github_api,
+        "base/app",
+        8,
+        merged_squash,
+        files=[pull_request_file_payload("stale.py")],
+        diff="diff --git a/stale.py b/stale.py\n+stale\n",
+    )
+    route_pull_request_changes(
+        github_api,
+        merged_squash,
+        pull_request_file_payload("one.py"),
+        pull_request_file_payload("two.py"),
+        merge_base=_MERGE_BASE,
+        diff=("diff --git a/one.py b/one.py\n+one\ndiff --git a/two.py b/two.py\n+two\n"),
+    )
+    route_file(github_api, "fork/app", "one.py", "sq111", "one\n")
+    route_file(github_api, "fork/app", "two.py", "sq111", "two\n")
+
+    squash_pages, *_ = _prepare_pr_content(8, "base/app", head_dir=tmp_path / "sq")
+    assert [name for page in squash_pages for name in diff_file_names(page)] == ["one.py", "two.py"]
+    assert all("/files" not in req for req in github_api.requested)
+
+    open_pull = pull_request_payload(base_sha="openbase", head_sha="op222", merged=False)
+    route_pull_request(github_api, "base/app", 9, open_pull)
+    route_compare_files(github_api, "base/app", "main", "op222", merge_base="op222")
+    route_compare_diff(github_api, "base/app", "op222", "op222", "")
+    _prepare_pr_content(9, "base/app", head_dir=tmp_path / "open")
+    assert all("/files" not in req for req in github_api.requested)
+    assert (
+        "GET https://api.github.com/repos/base/app/compare/main...op222?per_page=1"
+        in github_api.requested
+    )

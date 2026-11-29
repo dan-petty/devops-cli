@@ -1,4 +1,4 @@
-"""The claim of a roadmap Item (#2910, ADR 0016): who works on it now.
+"""The claim of a roadmap Item (#2910, ADR 0042): who works on it now.
 
 One label of the family `owner/service`, `owner/agent`, `owner/human` claims an Item, and an
 Item has at most one. Any actor may claim a free Item. A claim of an Item that another owner
@@ -8,7 +8,7 @@ clears the label, whoever holds it. No job releases the claim of an agent or a p
 
 The label is the Owner field of the store, so a claim is a field write: it replaces the family,
 the job record names the owner it set, and the write raises `RoadmapItemChangedError` when
-someone changed the owner after the read (ADR 0016). A person who adds an `owner/*` label on
+someone changed the owner after the read (ADR 0042). A person who adds an `owner/*` label on
 GitHub by hand is also a claim, and it wins over the label that a job set.
 
 `plan_claim` and `apply_claim` serve `devops roadmap claim` and `devops roadmap release`. The
@@ -80,7 +80,7 @@ _SERVICE_LABEL: Final[str] = field_label(ItemField.OWNER, CONST_ROADMAP_OWNER_SE
 def claim_labels(labels: Iterable[str]) -> tuple[str, ...]:
     """The labels of `labels` that claim an item or a pull request against the Service: each
     label of the Owner family but the Service's own `owner/service`, in any case. The Service's
-    claim holds nothing against its jobs (ADR 0016, ADR 0021 section 8)."""
+    claim holds nothing against its jobs (ADR 0042, ADR 0021 section 8)."""
     return tuple(
         label
         for label in labels

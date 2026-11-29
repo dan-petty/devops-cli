@@ -139,9 +139,13 @@ tests:
         values: '0+1250000x768'
       - series: 'litellm_output_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="ollama_chat", model="qwen3.8:27b", model_id="background", requested_model="devops-background"}'
         values: '0+12500x768'
-      - series: 'litellm_input_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="ollama", model="qwen3-embedding:0.6b", model_id="embed", requested_model="qwen3-embedding:0.6b"}'
-        values: '0+6250000x768'
-      - series: 'litellm_output_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="ollama", model="qwen3-embedding:0.6b", model_id="embed", requested_model="qwen3-embedding:0.6b"}'
+      - series: 'litellm_input_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="ollama", model="qwen3-embedding:0.6b", model_id="ollama-24gib-embed-gpu0", requested_model="qwen3-embedding:0.6b"}'
+        values: '0+3125000x768'
+      - series: 'litellm_output_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="ollama", model="qwen3-embedding:0.6b", model_id="ollama-24gib-embed-gpu0", requested_model="qwen3-embedding:0.6b"}'
+        values: '0+0x768'
+      - series: 'litellm_input_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="ollama", model="qwen3-embedding:0.6b", model_id="ollama-24gib-embed-gpu1", requested_model="qwen3-embedding:0.6b"}'
+        values: '0+3125000x768'
+      - series: 'litellm_output_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="ollama", model="qwen3-embedding:0.6b", model_id="ollama-24gib-embed-gpu1", requested_model="qwen3-embedding:0.6b"}'
         values: '0+0x768'
       - series: 'litellm_input_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="openrouter", model="deepseek/deepseek-v4.1-flash-1017:floor", model_id="deepseek", requested_model="deepseek-v4.1-flash-1017"}'
         values: '0+1000000x768'
@@ -153,7 +157,9 @@ tests:
         values: '0+1x768'
       - series: 'litellm_deployment_total_requests_total{job="llm-gateway", api_base="http://ollama-64gib-standard.llm.svc.cluster.local:11434/api/chat", api_provider="ollama_chat", litellm_model_name="qwen3.8:27b", model_id="background"}'
         values: '0+1x768'
-      - series: 'litellm_deployment_total_requests_total{job="llm-gateway", api_provider="ollama", litellm_model_name="qwen3-embedding:0.6b", model_id="embed"}'
+      - series: 'litellm_deployment_total_requests_total{job="llm-gateway", api_provider="ollama", litellm_model_name="qwen3-embedding:0.6b", model_id="ollama-24gib-embed-gpu0"}'
+        values: '0+1x768'
+      - series: 'litellm_deployment_total_requests_total{job="llm-gateway", api_provider="ollama", litellm_model_name="qwen3-embedding:0.6b", model_id="ollama-24gib-embed-gpu1"}'
         values: '0+1x768'
       - series: 'litellm_deployment_total_requests_total{job="llm-gateway", api_base="https://openrouter.ai/api/v1/chat/completions", api_provider="openrouter", litellm_model_name="deepseek/deepseek-v4.1-flash-1017:floor", model_id="deepseek"}'
         values: '0+1x768'
@@ -223,16 +229,18 @@ tests:
           - labels: '{}'
             value: 48
       # The bar of each Kubernetes service in one hour: the two groups on ollama-64gib-standard
-      # add up to one bar, and the embedding deployment takes the name of its model.
+      # add up to one bar, and each embedding deployment takes its model_id when api_base is empty.
       - panel: 'Local savings by backend server: USD per hour'
         ref_id: A
         variables: {__interval: 1h}
-        expr: 'sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama", model_id!=""}[$__interval]), "backend", "$1", "litellm_model_name", "(.+)")))) > 0'
+        expr: 'sum by (backend) (label_replace(label_replace(label_replace(sum by (api_provider, model_id) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama"}[$__interval])), "type", "prompt", "", "") or label_replace(sum by (api_provider, model_id) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama"}[$__interval])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama") * on (operation, type) group_left () (${reference_price_usd_per_token:raw}) * on (model_id) group_left (backend) (group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama", model_id!="", api_base!=""}[$__interval]), "backend", "$1", "api_base", "https?://([^.:/]+).*")) or on (model_id) group by (model_id, backend) (label_replace(increase(litellm_deployment_total_requests_total{api_provider=~"ollama_chat|ollama", model_id!=""}[$__interval]), "backend", "$1", "model_id", "(.+)")))) > 0'
         eval_time: 192h
         exp_samples:
           - labels: '{backend="ollama-48gib-fast"}'
             value: 1
           - labels: '{backend="ollama-64gib-standard"}'
             value: 0.75
-          - labels: '{backend="qwen3-embedding:0.6b"}'
-            value: 0.25
+          - labels: '{backend="ollama-24gib-embed-gpu0"}'
+            value: 0.125
+          - labels: '{backend="ollama-24gib-embed-gpu1"}'
+            value: 0.125

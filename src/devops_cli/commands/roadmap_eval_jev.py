@@ -103,7 +103,7 @@ def _report_shadow(repo: str | None, *, dry_run: bool) -> None:
     """Print the report of the shadow records: it reads GitHub and makes no model request."""
     from devops_cli.core.repo import find_repo_root, get_repo_origin_name
     from devops_cli.roadmap import jev_shadow_report
-    from devops_cli.roadmap.stores.store import get_roadmap_store
+    from devops_cli.roadmap.stores.store import GitHubState, IntakeRecordKey, get_roadmap_store
 
     target = repo or get_repo_origin_name(find_repo_root(Path.cwd()))
     if not target or "/" not in target:
@@ -113,4 +113,22 @@ def _report_shadow(repo: str | None, *, dry_run: bool) -> None:
         write_stdout(MESSAGES.roadmap.jev_shadow_dry_run.format(repo=target) + "\n")
         return
     issues = get_roadmap_store(target).issues()
-    write_stdout(jev_shadow_report.render_report(jev_shadow_report.report_of(issues)))
+    has_closed_shadow = any(
+        not each.pull_request
+        and each.state is GitHubState.CLOSED
+        and bool(each.job_record.get(IntakeRecordKey.JEV_SHADOW))
+        for each in issues
+    )
+    client: jev_shadow_report.ClosingPullCompareClient | None = None
+    if has_closed_shadow:
+        from devops_cli.github.session import get_github_session
+
+        client = get_github_session().client
+    loaded = (
+        jev_shadow_report.load_effort_signal_edges()
+        if jev_shadow_report.EFFORT_SIGNAL_EDGES.is_file()
+        else None
+    )
+    edges = loaded if loaded is not None and loaded.cases > 0 else None
+    report = jev_shadow_report.report_of(issues, repo=target, client=client, edges=edges)
+    write_stdout(jev_shadow_report.render_report(report))

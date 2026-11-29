@@ -25,6 +25,7 @@ from devops_cli.config.constants import (
     CONST_K8S_GPU_ARCHITECTURE_LABEL,
     CONST_K8S_GPU_ARCHITECTURES,
     CONST_K8S_GPU_COUNT_LABEL,
+    CONST_K8S_GPU_FAMILY_LABEL,
     CONST_K8S_GPU_RESOURCE,
     CONST_RAG_MAX_CHUNK_TOKENS,
 )
@@ -113,22 +114,25 @@ def load_tier_templates(directory: Path) -> list[dict[str, Any]]:
         ) from exc
 
 
+def _architecture_values(required: list[dict[str, Any]], key: str) -> list[str]:
+    """Values of match expressions for `key` across `required` node selector terms."""
+    return [
+        str(value)
+        for term in required
+        for expression in term["matchExpressions"]
+        if expression["key"] == key
+        for value in expression["values"]
+    ]
+
+
 def _newest_architecture(template: dict[str, Any]) -> str:
     """The newest GPU architecture that the required node affinity of the template accepts."""
     affinity = template["spec"]["template"]["spec"]["affinity"]["nodeAffinity"]
     required = affinity["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
-    return str(
-        max(
-            (
-                value
-                for term in required
-                for expression in term["matchExpressions"]
-                if expression["key"] == CONST_K8S_GPU_ARCHITECTURE_LABEL
-                for value in expression["values"]
-            ),
-            key=CONST_K8S_GPU_ARCHITECTURES.index,
-        )
-    )
+    values = _architecture_values(
+        required, CONST_K8S_GPU_ARCHITECTURE_LABEL
+    ) or _architecture_values(required, CONST_K8S_GPU_FAMILY_LABEL)
+    return max(values, key=CONST_K8S_GPU_ARCHITECTURES.index)
 
 
 def _at_or_below(template: dict[str, Any], threshold: str) -> bool:
@@ -275,7 +279,7 @@ def _embedding_route(daemonset: dict[str, Any], model: str, *, order: int) -> di
             "num_ctx": CONST_RAG_MAX_CHUNK_TOKENS,
             "order": order,
         },
-        "model_info": {"mode": "embedding"},
+        "model_info": {"id": str(metadata["name"]), "mode": "embedding"},
     }
 
 

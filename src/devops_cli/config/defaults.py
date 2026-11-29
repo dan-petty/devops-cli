@@ -458,9 +458,6 @@ DEFAULT_TIKTOKEN_FALLBACK_CACHE_DIRS: tuple[str, ...] = (
     "/usr/local/share/tiktoken",
 )
 DEFAULT_TRUNCATION_SUFFIX: str = "\n...[truncated due to context budget]"
-DEFAULT_RERANKER_VECTOR_WEIGHT: float = 0.5
-DEFAULT_RERANKER_LEXICAL_WEIGHT: float = 0.2
-DEFAULT_RERANKER_INTENT_BOOST: float = 0.1
 DEFAULT_RAG_MAX_CHARS: int = 32000
 DEFAULT_RAG_INVESTIGATION_MAX_CHARS: int = 24000
 DEFAULT_RAG_INVESTIGATION_MAX_QUERY_CHARS: int = 2048  # Longer lookup queries are cut
@@ -574,8 +571,6 @@ DEFAULT_TABLE_FORMAT: str = "table"
 DEFAULT_MAX_RETRIES: int = 3
 DEFAULT_EMBEDDING_BATCH_SIZE: int = 64
 DEFAULT_RAG_MAX_CHUNKS_PER_FILE: int = 20
-DEFAULT_RERANKER_DECLARATION_BONUS: float = 0.2
-DEFAULT_RERANKER_SYMBOL_BONUS: float = 0.1
 DEFAULT_FILE_FORMAT_AUTO: Literal["text", "bytes", "json", "yaml", "yml", "auto"] = "auto"
 DEFAULT_CURRENT_PATH: Path = Path(".")
 # The directory `devops scan workflows` audits: GitHub Actions workflows and composite actions.
@@ -1311,6 +1306,7 @@ DEFAULT_ROADMAP_SKIP_AUTHORS: Final[tuple[str, ...]] = (f"{CONST_RENOVATE_GITHUB
 # 3 reviews (owner, 2026-11-16: "Repeat 2 or 3 times"), and one review may use as many new tokens
 # as the model fix of fix-checks (owner direction of 2026-11-16: a generous token limit).
 DEFAULT_ROADMAP_REVIEW_MODE: RowMode = "plan"
+DEFAULT_ROADMAP_PAGES_HEALTH_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_REVIEW_ROUNDS: int = 3
 DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET: int = 16_000_000
 # The hours that the step review waits on a head whose only failed checks are of CI

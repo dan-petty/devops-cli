@@ -197,6 +197,17 @@ When `GET /model/info` answers, `devops ai gateway status` SHALL authenticate wi
 - **WHEN** a threshold names an architecture that the label does not have
 - **THEN** the load fails and names the value
 
+### Requirement: GPU family label fallback for threshold selection
+`_newest_architecture` SHALL read `nvidia.com/gpu.architecture` from DaemonSet `nodeSelectorTerms` first, and SHALL fall back to `nvidia.com/gpu.family` only when the template holds no `nvidia.com/gpu.architecture` expression.
+
+#### Scenario: A tier uses the GPU family label as fallback
+- **WHEN** a tier template holds `nvidia.com/gpu.family` with `ampere` and no `nvidia.com/gpu.architecture` expression
+- **THEN** the threshold reader returns `ampere`
+
+#### Scenario: A tier holds both architecture and family labels
+- **WHEN** a tier template holds both `nvidia.com/gpu.architecture` and `nvidia.com/gpu.family` with different values
+- **THEN** the threshold reader returns the `nvidia.com/gpu.architecture` value
+
 ### Requirement: A render writes only the rendered regions
 `devops ai gateway render` SHALL write only the regions between the `rendered` lines of the profiles, the services and the gateway config of the tree. Without `--apply`, it SHALL show the diff and write no file.
 
@@ -207,3 +218,10 @@ When `GET /model/info` answers, `devops ai gateway status` SHALL authenticate wi
 #### Scenario: A lower threshold
 - **WHEN** an output of a higher threshold is rendered with a lower one
 - **THEN** the output equals a render of the lower threshold from empty regions
+
+### Requirement: Embedding deployment id
+The gateway render SHALL set `model_info.id` to the service name on each Ollama embedding deployment.
+
+#### Scenario: Render names each embedding deployment
+- **WHEN** `uv run pytest tests/ai/test_ai_gateway_render.py -k embedding_model_info_id` runs
+- **THEN** The test passes and each rendered embedding deployment has a `model_info.id` equal to the service name of its `api_base` host.

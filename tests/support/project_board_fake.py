@@ -4,7 +4,7 @@
 that shape) and answers `RoadmapBoardBudget` and `RoadmapBoardItems` as GraphQL would: archived
 items left out, `is:open` honoured from each item's `content.state`, a page at a time by cursor,
 each answer carrying `rateLimit` with the points it cost and the points left. No roadmap job
-reads a board (ADR 0016).
+reads a board (ADR 0042).
 """
 
 from __future__ import annotations

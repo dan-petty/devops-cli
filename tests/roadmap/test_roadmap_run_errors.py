@@ -209,7 +209,7 @@ def test_a_service_round_needs_no_roadmap_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A repository with no roadmap file runs its round: service_job opens the store of the
-    batch's repository and reads no file (ADR 0016)."""
+    batch's repository and reads no file (ADR 0042)."""
     monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path))
     batch = TriggerBatch(repo="example/repo", counts={OPENED: 1}, first_at=NOW, last_at=NOW)
     ran: list[str] = []

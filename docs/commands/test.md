@@ -24,7 +24,7 @@ devops test run [OPTIONS] <target>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--changed`, `-c` | `boolean` | - | Run only tests related to files modified in git working tree or current branch. |
+| `--changed` | `boolean` | - | Run only tests related to files modified in git working tree or current branch. |
 | `--cov` | `boolean` | - | Run with code coverage analysis. |
 | `--fail-fast`, `-x` | `boolean` | - | Stop immediately on the first test failure. |
 | `--verbose`, `-v` | `boolean` | - | Enable verbose pytest output (-vv). |
@@ -54,7 +54,7 @@ devops test load [OPTIONS] <script_path>
 |---|---|---|---|
 | `--vus`, `-u` | `integer` | `10` | Number of concurrent virtual users (VUs). |
 | `--duration`, `-d` | `string` | `30s` | Test execution duration (e.g. 30s, 1m). |
-| `--summary-export`, `-s` | `path` | - | Path to export JSON summary metrics. |
+| `--summary-export` | `path` | - | Path to export JSON summary metrics. |
 | `--dry-run` | `boolean` | - | Simulate test execution. |
 
 ---

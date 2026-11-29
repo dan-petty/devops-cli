@@ -22,6 +22,7 @@ _SKIPPED = (
     "openspec/changes/archive",
     "CHANGELOG.md",
     "docs/adr",
+    "tests/fixtures",
     "tests/docs/test_docs_adr_records.py",
     "tests/roadmap/test_roadmap_adr.py",
 )

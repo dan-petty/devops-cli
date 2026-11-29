@@ -8,7 +8,7 @@ rule:
   any:
     - all:
         - kind: boolean_operator
-        - regex: '\bor\s+["'']https?://(localhost|127\.0\.0\.1|::1)'
+        - regex: '\bor\s+(\[\s*)?["'']https?://(localhost|127\.0\.0\.1|::1)'
     - all:
         - kind: call
         - regex: '\.get\([^,]+,\s*["'']https?://(localhost|127\.0\.0\.1|::1)'

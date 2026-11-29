@@ -6,7 +6,7 @@ inbox lists what waits for a person, eval scores a job on a golden set, review g
 of a version range or a period, and step runs one step of a job by hand.
 
 Every command opens the roadmap store of the repository: labels and milestones hold the Items
-and their fields, and no command reads or writes a project board (ADR 0016). Intake reads
+and their fields, and no command reads or writes a project board (ADR 0042). Intake reads
 `.github/labels.yml` at `--ref`. `intake`, `refine`, `stage`, `implement`, `return`, `claim` and
 `release` write GitHub state only with `--confirm`; `stage` and `implement` also write git, only to
 the staged branch of an item and never to the default branch. `implement --confirm` runs steps only

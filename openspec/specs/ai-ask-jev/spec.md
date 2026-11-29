@@ -6,7 +6,7 @@ The command `devops ai ask-jev` and the MCP tool `ai_ask_jev` send one typed que
 ## Requirements
 
 ### Requirement: The command asks one question and prints the typed answer
-`devops ai ask-jev <kind> <question>` SHALL send one System One request with one question of the kind `choice`, `noul` or `score`, and SHALL print the answer, its probability, the probability of each option or level, and the token count. With `--json` it SHALL print the typed result as JSON.
+`devops ai ask-jev <kind> <question>... --context <text>` SHALL require non-empty `--context` as state, use `CONST_AI_JEV_ASK_TIMEOUT_SECONDS` (10 s) in `ModelSettings`, report `unsure` for `noul` probabilities in `[0.30, 0.70]`, and accept multiple `noul` questions in one request (`choice` and `score` take one question). With `--json`, it SHALL emit a JSON object for one question or an array for several.
 
 #### Scenario: A choice
 - **WHEN** Jev answers a choice question with the option `bug` at probability 0.91
@@ -16,8 +16,20 @@ The command `devops ai ask-jev` and the MCP tool `ai_ask_jev` send one typed que
 - **WHEN** the command runs with `--json` and Jev answers 0.83
 - **THEN** the output is JSON with the answer `yes` and the probability 0.83
 
+#### Scenario: Missing context is refused
+- **WHEN** `devops ai ask-jev noul "Is it safe?"` runs without `--context`
+- **THEN** the command exits with code 2 and sends no request
+
+#### Scenario: Probability band prints unsure
+- **WHEN** `noul` probabilities are `0.55`, `0.75`, and `0.25`
+- **THEN** the answers are `unsure`, `yes`, and `no` respectively, each with its probability
+
+#### Scenario: Multi-question noul and timeout
+- **WHEN** `devops ai ask-jev noul "Q1" "Q2" --context "<text>"` runs
+- **THEN** one request containing both questions is sent with 10 s timeout settings and both answers print in order
+
 ### Requirement: The command refuses an input that Jev must not get
-The command SHALL exit non-zero, name the rule, quote no input and send no request when the question is empty, when an option or level does not belong to the kind, when the number of options or levels is out of bounds, when the input is larger than `CONST_AI_JEV_ASK_MAX_INPUT_CHARS` characters, or when the input holds a secret.
+The command SHALL exit non-zero, name the rule, quote no input and send no request when a question or context is empty, when an option or level does not belong to the kind, when the number of options or levels is out of bounds, when the combined UTF-8 byte length exceeds `CONST_AI_JEV_ASK_MAX_INPUT_BYTES` (`32_000`), or when the input holds a secret.
 
 #### Scenario: A secret in the input
 - **WHEN** the question holds a GitHub token
@@ -26,6 +38,10 @@ The command SHALL exit non-zero, name the rule, quote no input and send no reque
 #### Scenario: An input that is too large
 - **WHEN** the question is longer than the bound
 - **THEN** the exit code is not 0 and the gateway gets no request
+
+#### Scenario: Multibyte input over the UTF-8 byte budget
+- **WHEN** state and questions contain fewer than 16,000 characters but exceed 32,000 UTF-8 bytes
+- **THEN** the command refuses the request with the byte count and sends no request
 
 ### Requirement: A failed call exits non-zero
 The command SHALL exit non-zero, and print neither the key nor the input, when the gateway answers an error, does not answer, or answers a reply that does not match the question.
@@ -42,11 +58,11 @@ The command SHALL exit non-zero, and print neither the key nor the input, when t
 - **THEN** the output holds `POST` and the `/v1/systemone` address and the placeholder for the key, and the gateway gets no request
 
 ### Requirement: The MCP tool is generated from the command and is read-only
-The server SHALL publish the tool `ai_ask_jev` with `readOnlyHint` true, in the `ai` domain. Its schema SHALL hold no `format` or `json` property, and its input SHALL meet the same bounds as the command.
+The server SHALL publish the tool `ai_ask_jev` with `readOnlyHint` true, in the `ai` domain. Its schema SHALL hold no `format` or `json` property, SHALL require `context`, `kind`, and `question`, and its input SHALL meet the same bounds as the command.
 
 #### Scenario: The tool schema
 - **WHEN** a client lists the tools
-- **THEN** `ai_ask_jev` is read-only and its schema names the properties `kind`, `question`, `context`, `option`, `level`, `yes`, `no` and `dry_run`
+- **THEN** `ai_ask_jev` is read-only and its schema names the properties `kind`, `question`, `context`, `option`, `level`, `yes`, `no` and `dry_run` with `context`, `kind`, and `question` required
 
 ### Requirement: The skill tells an agent when to ask Jev
 The skill `ask-jev` SHALL name the command and the tool, say when to ask and when not to ask, say that a secret never goes to Jev, and say that a Jev answer is evidence and not a verdict. It SHALL exist with the same text in `.claude/skills`, `.agents/skills` and `.kilocode/skills`.

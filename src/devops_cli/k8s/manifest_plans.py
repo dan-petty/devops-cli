@@ -131,7 +131,7 @@ def plan_k8s_bootstrap_mattermost(
     context: str | None = None,
     push_secrets: bool = True,
 ) -> list[PlannedRequest]:
-    """Plan Mattermost team, channels, webhooks, and slash command bootstrapping via pod discovery and exec."""
+    """Plan Mattermost team, channels, and webhooks bootstrapping via pod discovery and exec."""
     ctx_args = ["--context", context] if context else []
     pod_cmd = [
         BIN_KUBECTL,
@@ -168,7 +168,7 @@ def plan_k8s_bootstrap_mattermost(
             method="kubectl",
             target="exec",
             argv=tuple(exec_cmd),
-            condition=f"team {team} or one of its channels, webhooks or slash commands is missing",
+            condition=f"team {team} or one of its channels or webhooks is missing",
         ),
     ]
     if push_secrets:
@@ -177,7 +177,7 @@ def plan_k8s_bootstrap_mattermost(
             "k8s",
             "push-secrets",
             "--only",
-            "monitoring/alertmanager-mattermost,argocd/argocd-notifications-secret,devops/devops-cli",
+            "monitoring/alertmanager-mattermost,argocd/argocd-notifications-secret",
             *ctx_args,
         ]
         requests.append(

@@ -2,9 +2,9 @@
 
 All 20 review commands (and their 20 ai review aliases) are classified under the owner's dry-run
 rule (#412):
-- 13 commands with external requests carry 'request-plan' and render planned requests in dry run.
-- 1 mutating local command ('review export-feedback') carries 'no-external-request' and previews
-  without writing state.
+- 12 commands with external requests carry 'request-plan' and render planned requests in dry run.
+- 2 mutating local commands ('review export-feedback', 'review corpus generate') carry
+  'no-external-request' and preview without writing state.
 - 6 read-only/local inspection commands carry 'no-external-request' and run normally under dry run.
 """
 
@@ -89,11 +89,6 @@ REQUEST_PLAN_COMMANDS: list[tuple[str, Any, list[str]]] = [
     ("review benchmark", cmd_benchmark, ["review", "benchmark", "src/", "--dry-run"]),
     ("review branch", cmd_branch, ["review", "branch", "main", "--dry-run"]),
     (
-        "review corpus generate",
-        cmd_corpus_generate,
-        ["review", "corpus", "generate", "src/", "--dry-run"],
-    ),
-    (
         "review corpus score",
         cmd_corpus_score,
         ["review", "corpus", "score", "tests/fixtures", "--dry-run"],
@@ -120,11 +115,6 @@ REQUEST_PLAN_COMMANDS: list[tuple[str, Any, list[str]]] = [
     ("review templates sweep", cmd_templates_check, ["review", "templates", "sweep", "--dry-run"]),
     ("ai review benchmark", cmd_benchmark, ["ai", "review", "benchmark", "src/", "--dry-run"]),
     ("ai review branch", cmd_branch, ["ai", "review", "branch", "main", "--dry-run"]),
-    (
-        "ai review corpus generate",
-        cmd_corpus_generate,
-        ["ai", "review", "corpus", "generate", "src/", "--dry-run"],
-    ),
     (
         "ai review corpus score",
         cmd_corpus_score,
@@ -170,11 +160,21 @@ REQUEST_PLAN_COMMANDS: list[tuple[str, Any, list[str]]] = [
 
 NO_EXTERNAL_REQUEST_COMMANDS: list[tuple[str, Any, list[str]]] = [
     ("review (callback)", review_main, ["--dry-run", "review", "--explain"]),
+    (
+        "review corpus generate",
+        cmd_corpus_generate,
+        ["review", "corpus", "generate", "src/", "--dry-run"],
+    ),
     ("review rules test", cmd_rules_test, ["--dry-run", "review", "rules", "test"]),
     ("review samples list", cmd_samples_list, ["--dry-run", "review", "samples", "list"]),
     ("review stats", cmd_review_stats, ["--dry-run", "review", "stats"]),
     ("review templates list", cmd_templates_list, ["--dry-run", "review", "templates", "list"]),
     ("ai review (callback)", review_main, ["--dry-run", "ai", "review", "--explain"]),
+    (
+        "ai review corpus generate",
+        cmd_corpus_generate,
+        ["ai", "review", "corpus", "generate", "src/", "--dry-run"],
+    ),
     ("ai review rules test", cmd_rules_test, ["--dry-run", "ai", "review", "rules", "test"]),
     ("ai review samples list", cmd_samples_list, ["--dry-run", "ai", "review", "samples", "list"]),
     ("ai review stats", cmd_review_stats, ["--dry-run", "ai", "review", "stats"]),
@@ -188,7 +188,7 @@ NO_EXTERNAL_REQUEST_COMMANDS: list[tuple[str, Any, list[str]]] = [
 ALL_20_CALLBACKS: list[tuple[str, Any, str]] = [
     ("benchmark", cmd_benchmark, "request-plan"),
     ("branch", cmd_branch, "request-plan"),
-    ("corpus generate", cmd_corpus_generate, "request-plan"),
+    ("corpus generate", cmd_corpus_generate, "no-external-request"),
     ("corpus score", cmd_corpus_score, "request-plan"),
     ("findings", cmd_list_findings, "request-plan"),
     ("intake", cmd_intake, "request-plan"),
@@ -308,3 +308,30 @@ def test_rules_test_has_no_dry_run_option() -> None:
     result = runner.invoke(review_app, ["rules", "test", "--dry-run"])
     assert result.exit_code != 0
     assert "No such option: --dry-run" in result.output
+
+
+def test_review_corpus_generate_dry_run_previews_locally_and_writes_nothing(
+    tmp_path: Path,
+) -> None:
+    """`review corpus generate` and its `ai review` alias preview target files without requests or writes (#5396)."""
+    import devops_cli.review.review_plans as review_plans
+
+    src_dir = tmp_path / "sample_src"
+    src_dir.mkdir()
+    (src_dir / "mod.py").write_text("x = 1\n", encoding="utf-8")
+    out_dir = tmp_path / "corpus_out"
+
+    for argv in (
+        ["review", "corpus", "generate", str(src_dir), "--out", str(out_dir), "--dry-run"],
+        ["ai", "review", "corpus", "generate", str(src_dir), "--out", str(out_dir), "--dry-run"],
+    ):
+        result = runner.invoke(app, argv)
+        assert result.exit_code == 0, result.output
+        assert str(out_dir) in result.output
+        assert "mod.py" in result.output
+        assert "POST" not in result.output
+        assert "embeddings" not in result.output
+        assert not out_dir.exists()
+
+    assert not hasattr(review_plans, "plan_review_corpus_generate")
+    assert not hasattr(review_plans, "_get_review_embedding_target")

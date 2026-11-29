@@ -221,7 +221,7 @@ from devops_cli.exceptions.roadmap import (
 )
 from devops_cli.exceptions.security import SecurityError
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.adr import Adr, adr_of
+from devops_cli.roadmap.adr import Adr, adr_of, item_names_tool
 from devops_cli.roadmap.ask_tools import research_ask
 from devops_cli.roadmap.body_hash import (
     ISSUE_REF_RE,
@@ -676,10 +676,28 @@ def recorded_check(item: Item, body: str) -> RecordedCheck | None:
     return RecordedCheck(verdict, tool, block.strip())
 
 
+def _block_tool_name(block: str) -> str:
+    """The tool name before ` (` on the `Tool:` line of `block`, or empty string."""
+    for line in block.splitlines():
+        if line.startswith("Tool:") and " (" in line:
+            return line.removeprefix("Tool:").split(" (", 1)[0].strip()
+    return ""
+
+
 def _covering_tool(item: Item) -> str | None:
     """The URL of the tool that the item's recorded check found to cover it, or None."""
     check = recorded_check(item, item.body)
-    return check.tool if check is not None and check.verdict is Verdict.COVERS else None
+    if check is None or check.verdict is not Verdict.COVERS or check.tool is None:
+        return None
+    if item_names_tool(
+        item.title,
+        item.body,
+        check.tool,
+        _block_tool_name(check.block),
+        item.job_record.get(AlternativesRecordKey.TOOL_NAME) or "",
+    ):
+        return None
+    return check.tool
 
 
 def _needs_second_look(item: Item) -> bool:
@@ -761,12 +779,20 @@ def covers_question(
     *,
     frame_comments: Sequence[IssueComment] = (),
     actor: str | None = None,
+    title: str = "",
+    body: str = "",
+    tool_name: str = "",
 ) -> CoversQuestion | None:
-    """The question that a `covers` check puts to a person, or None for any other check. It is
-    answered when a comment of a person follows the job's latest comment, any comment of a person
-    when the job left none, or when a trusted person replies after the shared frame on the linked
-    frame item (#6602): a comment of a roadmap job, bot, or `actor` is no answer."""
+    """The question that a `covers` check puts to a person, or None for any other check or when
+    the item already names the covering tool (#6443). It is answered when a comment of a person
+    follows the job's latest comment, any comment of a person when the job left none, or when a
+    trusted person replies after the shared frame on the linked frame item (#6602): a comment of
+    a roadmap job, bot, or `actor` is no answer."""
     if check is None or check.verdict is not Verdict.COVERS or not check.tool:
+        return None
+    if (title or body) and item_names_tool(
+        title, body, check.tool, _block_tool_name(check.block), tool_name
+    ):
         return None
     question = MESSAGES.roadmap.refine_alternatives_question.format(url=check.tool)
     after_check = replies_after_marker(comments, CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER)
@@ -4062,7 +4088,15 @@ def refine_one_item(
         if frame_number is not None and frame_number != item.number
         else ()
     )
-    covers = covers_question(check, comments, frame_comments=frame_comments, actor=actor)
+    covers = covers_question(
+        check,
+        comments,
+        frame_comments=frame_comments,
+        actor=actor,
+        title=item.title,
+        body=current_body,
+        tool_name=item.job_record.get(AlternativesRecordKey.TOOL_NAME) or "",
+    )
     answer = owner_answer_of(
         store,
         item,
@@ -4954,7 +4988,7 @@ def _apply_refined(store: RoadmapStore, r: RefinedItem, *, repo: str) -> RefineA
     marks = _refine_marks(r, deferred, body_hashes(body)[1])
 
     # Status change & marks: a Ready item refine finds not ready goes back to New (#1515), unless
-    # a person set the label (#2951, ADR 0016).
+    # a person set the label (#2951, ADR 0042).
     readied = 0
     if r.is_ready:
         write_status(store, r.item, StatusFacts(), marks=marks, body=body)
@@ -5078,7 +5112,7 @@ class RefineWriter:
     Service then ends the round and loses at most the item in progress, and the next round takes
     the items that are not yet written. A write that fails is logged and counted, and the next
     item still runs. An item that changed since the read is no failure: refine does not write it
-    (ADR 0016), logs no result line for it, as an alternatives check does, and the next round
+    (ADR 0042), logs no result line for it, as an alternatives check does, and the next round
     reads it again (#5299). Rejected GitHub credentials and the stop of the Service end the round.
     """
 

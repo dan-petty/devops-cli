@@ -538,12 +538,9 @@ def analyze_pr(  # noqa: C901
         raise typer.Exit(1)
 
     pull = session.client.get_pull(repo_name, pr_number)
-    # The files of the compare of the base branch and the head commit, which a squash merge
-    # applies: the pulls files endpoint keeps a stale base after a merge commit moves the merge
-    # base (#5346).
-    compared = session.client.get_compare_files(
-        pull.base.repository or repo_name, pull.base.ref, pull.head.sha
-    )
+    # Use the compare of the base branch and head first (preserving squash-merge scope), and fall
+    # back to `pulls/{number}/files` when a merged PR's head is already on the base branch (#5397).
+    compared, _ = session.client.get_pull_comparison(repo_name, pr_number, pull)
     if compared.truncated:
         print_warning(
             MESSAGES.analyze.pr_compare_at_file_limit.format(

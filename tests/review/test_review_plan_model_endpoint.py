@@ -12,10 +12,9 @@ from typing import Any
 import pytest
 
 from devops_cli.dry_run.requests import PlannedRequest
-from devops_cli.review.review_plans import plan_review_corpus_generate, plan_review_path
+from devops_cli.review.review_plans import plan_review_path
 
 REVIEW_BODY = '{"model": "<review-model>", "target": "src", "pattern": "*"}'
-CORPUS_BODY = '{"input": "<corpus-source-files>", "sources": "src"}'
 
 
 @pytest.mark.parametrize(
@@ -69,13 +68,4 @@ def test_review_plan_posts_to_the_configured_model_endpoint(
 
     assert plan_review_path(targets=["src"]) == [
         PlannedRequest(method="POST", target=target, stdin=REVIEW_BODY)
-    ]
-
-
-def test_corpus_plan_names_the_unset_ollama_setting(config: Callable[..., Path]) -> None:
-    """The corpus generate plan names `ai.ollama_urls` when no Ollama URL is set."""
-    config(ai={"provider": "ollama", "ollama_urls": []})
-
-    assert plan_review_corpus_generate(sources=["src"]) == [
-        PlannedRequest(method="POST", target="<ai.ollama_urls>/api/embeddings", stdin=CORPUS_BODY)
     ]

@@ -2414,7 +2414,7 @@ def _refuse_filtered_snapshot(emit_telemetry: bool, limit: int, milestone: str |
 def project_metrics_cmd(
     limit: Annotated[
         int,
-        typer.Option("--limit", "-l", help="Number of recent releases to inspect"),
+        typer.Option("--limit", help="Number of recent releases to inspect"),
     ] = DEFAULT_PROJECT_METRICS_RELEASE_LIMIT,
     ci_limit: Annotated[
         int,

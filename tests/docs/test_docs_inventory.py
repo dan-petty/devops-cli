@@ -174,6 +174,15 @@ def test_the_generated_class_is_what_the_generator_writes() -> None:
     ) == ([], CONST_DOCS_CLASS_HAND_WRITTEN)
 
 
+def test_job_success_refine_judge_row_names_held_verdict() -> None:
+    """The `refine_judge` row of `docs/roadmap/job-success.md` names a verdict that holds (#5905)."""
+    page = (REPO_ROOT / "docs" / "roadmap" / "job-success.md").read_text(encoding="utf-8")
+    row = next(line for line in page.splitlines() if line.startswith("| `refine_judge` |"))
+    intended_result = row.split("|")[4].strip()
+
+    assert "verdict that holds" in intended_result.casefold()
+
+
 def test_every_hand_written_document_names_only_real_commands() -> None:
     """Verify every `devops` command line in a hand-written or prompt document, the knowledge
     base included, resolves statically against the live command tree."""
@@ -372,3 +381,8 @@ def test_explicit_classes_compiles_one_pattern_and_matches_once_per_class(
     assert match_calls <= len(tree_files) * len(custom_inventory)
     assert explicit_classes("shared/both.md") == ["class_a", "class_b"]
     assert document_class("shared/both.md") == "class_a"
+
+
+def test_homelab_repo_switch_is_classified_as_record() -> None:
+    """`docs/HOMELAB_REPO_SWITCH.md` records a past switch so the record class owns it (#4904)."""
+    assert document_class("docs/HOMELAB_REPO_SWITCH.md") == CONST_DOCS_CLASS_RECORD

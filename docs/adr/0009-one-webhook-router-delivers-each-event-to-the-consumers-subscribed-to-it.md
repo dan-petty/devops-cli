@@ -45,3 +45,5 @@ The roadmap Service had one webhook route, built for one sender and one consumer
 Amended on 2026-11-11 by [ADR 0021](0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md). The delivery target of the roadmap consumer creates a unit of work or sets a due mark, and the router records a delivery id only after the create succeeds or gets 409. The Mattermost provider goes away.
 
 2026-11-12: Fact out of date: the roadmap consumer takes only `issues` events since #1952, and `roadmap-service` runs 1 replica, not 0 (#5225).
+
+2026-11-29: Fact out of date: the Mattermost webhook provider and its /roadmap command are removed (#5257).

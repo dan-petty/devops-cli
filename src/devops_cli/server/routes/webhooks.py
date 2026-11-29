@@ -7,18 +7,14 @@ import hashlib
 import hmac
 import inspect
 import logging
-import secrets
-import shlex
 import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from cachetools import LRUCache
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
-from fastapi.security.utils import get_authorization_scheme_param
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from devops_cli.config.constants import (
@@ -31,15 +27,9 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PRIORITY_LABEL_PREFIX,
     CONST_ROADMAP_TRUSTED_AUTHORS,
     CONST_ROADMAP_WEBHOOK_EVENTS,
-    CONST_SERVICE_CHAT_COMMAND_ROADMAP,
-    CONST_SERVICE_CHAT_RESULT_ERROR,
-    CONST_SERVICE_CHAT_RESULT_STATUS,
-    CONST_SERVICE_CHAT_RESULT_UNKNOWN_REPO,
-    CONST_SERVICE_CHAT_RESULT_USAGE,
     CONST_SERVICE_DELIVERY_LRU_CAPACITY,
     CONST_SERVICE_EVENT_OTHER,
     CONST_SERVICE_MAX_BODY_BYTES,
-    CONST_SERVICE_METRIC_CHAT_COMMANDS,
     CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
@@ -104,24 +94,6 @@ class HmacSha256(BaseModel):
         return hmac.compare_digest(received.encode("utf-8"), computed.encode("utf-8"))
 
 
-class AuthorizationToken(BaseModel):
-    """Verifies a request carries an Authorization header matching `scheme` and the configured
-    token, compared in constant time (#1395)."""
-
-    model_config = ConfigDict(frozen=True)
-
-    scheme: str
-
-    def verify(self, auth_header: str | None, expected_token: str | None) -> bool:
-        """Whether `auth_header` carries `self.scheme` and matches `expected_token` in constant time."""
-        if not auth_header or not expected_token:
-            return False
-        scheme, token = get_authorization_scheme_param(auth_header)
-        if scheme.lower() != self.scheme.lower() or not token:
-            return False
-        return secrets.compare_digest(token, expected_token)
-
-
 class WebhookProvider(BaseModel):
     """What the router knows of one sender: how its requests prove who sent them, where their
     event name and delivery id are, the payload model its bodies validate into, the event that
@@ -131,13 +103,12 @@ class WebhookProvider(BaseModel):
 
     name: WebhookProviderName
     exposure: WebhookExposure
-    verifier: HmacSha256 | AuthorizationToken
+    verifier: HmacSha256
     event_header: str = ""
     delivery_header: str = ""
     ping_event: str = ""
     payload_model: type[GitHubWebhookPayload] | None = None
     content_type: str = "application/json"
-    responder: Callable[[Request, Any, bytes], Awaitable[Response | dict[str, Any]]] | None = None
 
     @property
     def path(self) -> str:
@@ -205,93 +176,6 @@ class WebhookConsumer(BaseModel):
     refusal: Callable[[GitHubWebhookPayload], str | None] = _takes_every_payload
 
 
-def _format_lane_status(status: Any) -> str:
-    state = "running" if status.active else "idle"
-    if status.last_round is not None:
-        start_str = status.last_round.start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        end_str = status.last_round.end.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        return MESSAGES.serve.chat_roadmap_status_round.format(
-            repo=status.repo,
-            lane=status.lane,
-            state=state,
-            pending=status.pending_triggers,
-            start=start_str,
-            end=end_str,
-            result=status.last_round.result,
-        )
-    return MESSAGES.serve.chat_roadmap_status_no_round.format(
-        repo=status.repo,
-        lane=status.lane,
-        state=state,
-        pending=status.pending_triggers,
-    )
-
-
-def _count_chat_command(result: str) -> None:
-    """Count one `/roadmap` chat command under its `result` (#1395, #3495)."""
-    GLOBAL_METRICS.increment_counter(
-        CONST_SERVICE_METRIC_CHAT_COMMANDS,
-        labels={"command": CONST_SERVICE_CHAT_COMMAND_ROADMAP, "result": result},
-    )
-
-
-async def mattermost_roadmap_responder(
-    request: Request,
-    service_manager: ServiceManager,
-    body: bytes,
-) -> dict[str, Any]:
-    """Execute the /roadmap chat command synchronously and return an ephemeral response (#1395)."""
-    request._body = body
-    form = await request.form()
-    raw_text = str(form.get("text", "")).strip()
-
-    try:
-        args = shlex.split(raw_text)
-    except ValueError:
-        _count_chat_command(CONST_SERVICE_CHAT_RESULT_USAGE)
-        return {
-            "response_type": "ephemeral",
-            "text": MESSAGES.serve.chat_roadmap_usage,
-        }
-
-    try:
-        if not args or args == ["status"]:
-            statuses = service_manager.lane_statuses()
-            lines = [_format_lane_status(s) for s in statuses]
-            _count_chat_command(CONST_SERVICE_CHAT_RESULT_STATUS)
-            return {"response_type": "ephemeral", "text": "\n".join(lines)}
-
-        if len(args) == 2 and args[0] == "status":
-            target_repo = args[1]
-            if target_repo not in service_manager.managed_repos:
-                known = ", ".join(service_manager.config.repos)
-                _count_chat_command(CONST_SERVICE_CHAT_RESULT_UNKNOWN_REPO)
-                return {
-                    "response_type": "ephemeral",
-                    "text": MESSAGES.serve.chat_roadmap_unknown_repo.format(
-                        repo=target_repo, repos=known
-                    ),
-                }
-
-            statuses = service_manager.lane_statuses(target_repo)
-            lines = [_format_lane_status(s) for s in statuses]
-            _count_chat_command(CONST_SERVICE_CHAT_RESULT_STATUS)
-            return {"response_type": "ephemeral", "text": "\n".join(lines)}
-
-        _count_chat_command(CONST_SERVICE_CHAT_RESULT_USAGE)
-        return {
-            "response_type": "ephemeral",
-            "text": MESSAGES.serve.chat_roadmap_usage,
-        }
-    except Exception as exc:
-        logger.error("Error executing /roadmap chat command: %s", exc, exc_info=True)
-        _count_chat_command(CONST_SERVICE_CHAT_RESULT_ERROR)
-        return {
-            "response_type": "ephemeral",
-            "text": f"Error executing roadmap command: {exc}",
-        }
-
-
 WEBHOOK_PROVIDERS: Final[Mapping[WebhookProviderName, WebhookProvider]] = {
     WebhookProviderName.GITHUB: WebhookProvider(
         name=WebhookProviderName.GITHUB,
@@ -303,13 +187,6 @@ WEBHOOK_PROVIDERS: Final[Mapping[WebhookProviderName, WebhookProvider]] = {
         delivery_header=CONST_GH_WEBHOOK_DELIVERY_HEADER,
         ping_event=CONST_SERVICE_PING_EVENT,
         payload_model=GitHubWebhookPayload,
-    ),
-    WebhookProviderName.MATTERMOST: WebhookProvider(
-        name=WebhookProviderName.MATTERMOST,
-        exposure=WebhookExposure.CLUSTER,
-        verifier=AuthorizationToken(scheme="Token"),
-        content_type="application/x-www-form-urlencoded",
-        responder=mattermost_roadmap_responder,
     ),
 }
 
@@ -707,7 +584,6 @@ def _refuse_content_type(request: Request, provider: WebhookProvider) -> _Reply 
 def _refuse_verifier(
     request: Request,
     provider: WebhookProvider,
-    service_manager: ServiceManager,
     delivery: _Delivery,
 ) -> _Reply | None:
     if isinstance(provider.verifier, HmacSha256):
@@ -715,29 +591,6 @@ def _refuse_verifier(
             return _rejected(400, "missing event or delivery header")
         if not request.headers.get(provider.verifier.header):
             return _rejected(401, "missing signature")
-    elif isinstance(provider.verifier, AuthorizationToken):
-        auth_header = request.headers.get("authorization")
-        if not auth_header:
-            return _rejected(401, "missing authorization header")
-        scheme, token = get_authorization_scheme_param(auth_header)
-        if scheme.lower() != provider.verifier.scheme.lower() or not token:
-            logger.warning(
-                "Refused %s webhook delivery: invalid authorization header scheme or missing token.",
-                provider.name,
-            )
-            return _rejected(401, "invalid authorization")
-        expected_token = service_manager.command_token
-        if not expected_token:
-            logger.warning(
-                "Refused %s webhook delivery: setting mattermost.command_token is not configured.",
-                provider.name,
-            )
-            return _rejected(401, "unauthorized")
-        if not secrets.compare_digest(token, expected_token):
-            logger.warning(
-                "Refused %s webhook delivery: invalid authorization token.", provider.name
-            )
-            return _rejected(401, "invalid token")
     return None
 
 
@@ -754,7 +607,7 @@ def _refuse_before_reading(
         return _rejected(503, "service is draining")
     if ct_reply := _refuse_content_type(request, provider):
         return ct_reply
-    if verifier_reply := _refuse_verifier(request, provider, service_manager, delivery):
+    if verifier_reply := _refuse_verifier(request, provider, delivery):
         return verifier_reply
     if _declares_more_than_the_cap(request.headers.get("content-length", "")):
         return _rejected(413, "payload too large")
@@ -776,7 +629,7 @@ def _authenticated_payload(
 ) -> GitHubWebhookPayload | _Reply:
     """The body's typed payload once its signature matches the App webhook secret and its
     repository (when present) is managed, or 401/400/403."""
-    verifier = cast(HmacSha256, provider.verifier)
+    verifier = provider.verifier
     payload_model = cast(type[GitHubWebhookPayload], provider.payload_model)
     signature = request.headers.get(verifier.header)
     if not verifier.verify(body, signature, service_manager.webhook_secret):
@@ -942,16 +795,6 @@ def _receiver(
         if reply is not None:
             delivery.conclude(reply.outcome)
             return JSONResponse(status_code=reply.status, content=reply.body)
-
-        if provider.responder is not None:
-            body = await _read_capped_body(request)
-            if body is None:
-                reply = _rejected(413, "payload too large")
-                delivery.conclude(reply.outcome)
-                return JSONResponse(status_code=reply.status, content=reply.body)
-            result = await provider.responder(request, service_manager, body)
-            delivery.conclude(CONST_SERVICE_OUTCOME_ACCEPTED)
-            return JSONResponse(status_code=200, content=result)
 
         reply = await _read_and_route(request, provider, service_manager, taking, delivery)
         delivery.conclude(reply.outcome)

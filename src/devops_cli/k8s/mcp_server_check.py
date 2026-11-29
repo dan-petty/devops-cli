@@ -22,7 +22,7 @@ PLANNING_MCP_PATH: Final = "/planning/mcp"
 CHECKED_TOOLS: Final[tuple[str, ...]] = (
     "k8s_status",
     "k8s_pods",
-    "argo_cd_apps_list",
+    "argo_cd_applications_list",
     "grafana_dashboards_list",
 )
 

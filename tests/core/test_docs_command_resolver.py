@@ -49,8 +49,12 @@ STACK = ArgvPlaceholder(expression="stack", single_token=True)
             ),
         ),
         (
-            ["argo", "cd", "apps", "list", "--json"],
-            _finding(CommandReferenceDefect.UNKNOWN_OPTION, "devops argo cd apps list", "--json"),
+            ["argo", "cd", "applications", "list", "--json"],
+            _finding(
+                CommandReferenceDefect.UNKNOWN_OPTION,
+                "devops argo cd applications list",
+                "--json",
+            ),
         ),
         (
             ["k8s", "audit", "stray"],
@@ -98,7 +102,7 @@ def test_a_defective_command_line_is_named_where_it_breaks(
 @pytest.mark.parametrize(
     "tokens",
     [
-        ["argo", "cd", "apps", "list"],
+        ["argo", "cd", "applications", "list"],
         ["scan", "complexity", TARGET, "--max-complexity", NUMBER],
         ["ai", "benchmark", "--models", TARGET, "--dry-run"],
         ["ai", "benchmark", "--type", "embedding", "--samples", NUMBER],

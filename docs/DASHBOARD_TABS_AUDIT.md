@@ -39,11 +39,11 @@ The `fetch_docker_status` provider queries the local Docker socket on every refr
 
 ## Telemetry
 
-The open tool is Grafana with committed dashboards. `k8s/argocd/apps/grafana.yaml` pins the chart version.
+The open tool is Grafana with committed dashboards. `grafana.yaml` in `dan-petty/homelab` pins the chart version.
 
 ### Gap Analysis
 
-The product dashboards are in `k8s/devops/dashboards/`, and the dashboards of the cluster are in `k8s/monitoring/dashboards/`. The `TelemetryPanel` renders CPU and memory summaries in the terminal. Grafana dashboards cover every metric with rich graphs and query interfaces. Grafana does not render inside the terminal console.
+The product dashboards are in `k8s/devops/dashboards/`, and the dashboards of the cluster are in `dan-petty/homelab`. The `TelemetryPanel` renders CPU and memory summaries in the terminal. Grafana dashboards cover every metric with rich graphs and query interfaces. Grafana does not render inside the terminal console.
 
 ### Deleted Code
 
@@ -54,7 +54,7 @@ Replacing the Telemetry tab deletes the following lines:
 
 ### Configuration and Pin
 
-`k8s/argocd/apps/grafana.yaml` pins the Grafana Helm chart. The values file resides at `k8s/monitoring/grafana-values.yaml`.
+`grafana.yaml` in `dan-petty/homelab` pins the Grafana Helm chart. The values file resides at `grafana-values.yaml`.
 
 ### Request Cost
 

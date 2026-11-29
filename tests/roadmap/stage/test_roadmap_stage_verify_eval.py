@@ -44,6 +44,7 @@ from devops_cli.roadmap.stage.stage_verify_eval import (
     matched_defects,
     planned_verify_calls,
     render_verify,
+    resumed_outcomes,
     verify_json,
 )
 from tests.support.builders import make_stage_proposal
@@ -977,3 +978,113 @@ def test_the_replay_of_the_case_of_3225_returns_the_plan_for_its_conflict(
     request = json.loads(script.prompt())
     assert statement in request["requirements"]
     assert score.cases[0].returning == 1
+
+
+def _read_reset_error() -> Any:
+    from pydantic_ai.exceptions import ModelConnectionError
+
+    err = ModelConnectionError("m-1", "Connection reset by peer", phase="read")
+    err.__cause__ = ConnectionResetError(104, "Connection reset by peer")
+    return err
+
+
+def test_verify_eval_report_records_completed_model_calls(
+    tmp_path: Path,
+    cases: list[StageCase],
+    stage_repo: StageRepo,
+) -> None:
+    """Completed model calls before a read failure are saved with call_index and result (#5527)."""
+    case = _case(cases, stage_repo, "bad", (_defect(DefectType.OTHER),))
+    script = Script(call("read_file", path="src/devops_cli/sample.py"), _read_reset_error())
+    report_path = tmp_path / "report.json"
+
+    score = evaluate_cases(
+        "m-1",
+        [case],
+        _client(ModelFake()),
+        stage_repo.clone,
+        toolbox=ToolboxModel(script.model()),
+        store=lambda ended: report_path.write_text(
+            verify_json(ended, gateway="http://gateway.example.com", taken="2026-11-29T00:00:00Z"),
+            encoding="utf-8",
+        ),
+    )
+
+    assert score.failed == 1
+    case_entry = _read(report_path)["cases"][0]
+    assert len(case_entry["calls"]) == 1
+    assert case_entry["calls"][0]["call_index"] == 1
+    assert case_entry["calls"][0]["result"]["parts"][0]["tool_name"] == "read_file"
+
+
+def test_verify_eval_resume_starts_at_first_unrecorded_model_call(
+    tmp_path: Path,
+    cases: list[StageCase],
+    stage_repo: StageRepo,
+) -> None:
+    """Resuming a failed case starts at the first unrecorded model call without re-sending call 1 (#5527)."""
+    case = _case(cases, stage_repo, "bad", (_defect(DefectType.OTHER),))
+    initial_script = Script(call("read_file", path="src/devops_cli/sample.py"), _read_reset_error())
+    report_path = tmp_path / "report.json"
+
+    first_score = evaluate_cases(
+        "m-1",
+        [case],
+        _client(ModelFake()),
+        stage_repo.clone,
+        toolbox=ToolboxModel(initial_script.model()),
+        store=lambda ended: report_path.write_text(
+            verify_json(ended, gateway="http://gateway.example.com", taken="2026-11-29T00:00:00Z"),
+            encoding="utf-8",
+        ),
+    )
+    assert first_score.failed == 1
+
+    resume_script = Script(Verification(findings=[_finding(DefectType.OTHER)]))
+    resumed = evaluate_cases(
+        "m-1",
+        [case],
+        _client(ModelFake()),
+        stage_repo.clone,
+        toolbox=ToolboxModel(resume_script.model()),
+        done=resumed_outcomes(report_path, "m-1"),
+        store=lambda ended: report_path.write_text(
+            verify_json(ended, gateway="http://gateway.example.com", taken="2026-11-29T00:00:00Z"),
+            encoding="utf-8",
+        ),
+    )
+
+    assert resumed.failed == 0
+    assert len(resume_script.seen) == 1
+    assert len(resume_script.seen[0]) == 3
+    assert any(
+        isinstance(part.content, str) and SAMPLE_QUOTE in part.content
+        for part in resume_script.seen[0][-1].parts
+    )
+    report = _read(report_path)
+    assert (report["failed"], report["found"]) == (0, 1)
+    assert [entry["call_index"] for entry in report["cases"][0]["calls"]] == [1, 2]
+
+
+def test_verify_eval_read_reset_names_phase_cause_and_call_index(
+    cases: list[StageCase], stage_repo: StageRepo
+) -> None:
+    """A read-phase connection reset on call 3 names ModelConnectionError, phase read, ConnectionResetError, and call 3 (#5527)."""
+    case = _case(cases, stage_repo, "bad", (_defect(DefectType.OTHER),))
+    script = Script(
+        call("read_file", path="src/devops_cli/sample.py"),
+        call("search_code", text="def"),
+        _read_reset_error(),
+    )
+
+    score = evaluate_cases(
+        "m-1",
+        [case],
+        _client(ModelFake()),
+        stage_repo.clone,
+        toolbox=ToolboxModel(script.model()),
+    )
+
+    error = score.cases[0].error
+    for expected in ("ModelConnectionError", "phase read", "ConnectionResetError", "call 3"):
+        assert expected in error

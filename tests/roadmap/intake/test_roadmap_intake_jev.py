@@ -52,7 +52,7 @@ def _counts(otlp: FakeCollector) -> dict[tuple[str, str], float]:
 def test_jev_gives_the_fields_of_a_proposal_and_the_triage_model_is_not_asked(
     roadmap: Roadmap, jev: JevFake
 ) -> None:
-    jev.picks = {"type": "type/bug", "priority": "P1-High", "value": HIGH, "effort": LOW}
+    jev.picks = {"type": "type/bug", "value": HIGH, "effort": LOW}
     roadmap.issue("Cache embeddings")
     base = FakeModel()
 
@@ -60,10 +60,10 @@ def test_jev_gives_the_fields_of_a_proposal_and_the_triage_model_is_not_asked(
 
     assert (decision.outcome, decision.shown, base.requests) == (
         Outcome.PLACE,
-        ("type/bug", "P1-High", "High", "Low"),
+        ("type/bug", "P2-Medium", "High", "Low"),
         [],
     )
-    assert jev.asked == [["type", "priority", "value", "effort"]]
+    assert jev.asked == [["type", "value", "effort"]]
 
 
 def test_jev_is_not_asked_for_a_type_when_the_title_gives_one(
@@ -73,7 +73,7 @@ def test_jev_is_not_asked_for_a_type_when_the_title_gives_one(
 
     roadmap.plan(_model(jev))
 
-    assert jev.asked == [["priority", "value", "effort"]]
+    assert jev.asked == [["value", "effort"]]
 
 
 def test_jev_asks_one_noul_question_for_each_nearest_item(roadmap: Roadmap, jev: JevFake) -> None:
@@ -84,7 +84,6 @@ def test_jev_asks_one_noul_question_for_each_nearest_item(roadmap: Roadmap, jev:
 
     assert jev.asked[-1] == [
         "type",
-        "priority",
         "value",
         "effort",
         f"duplicate_of_{first}",
@@ -196,9 +195,9 @@ def test_the_counter_holds_one_series_for_each_field_and_outcome(
     counts = _counts(otlp)
 
     assert {outcome for _, outcome in counts} == {"jev", "fallback"}
-    assert {field for field, _ in counts} <= {"type", "priority", "value", "effort", "duplicate"}
-    assert counts[("priority", "jev")] > 0
-    assert counts[("priority", "fallback")] > 0
+    assert {field for field, _ in counts} <= {"type", "value", "effort", "duplicate"}
+    assert counts[("effort", "jev")] > 0
+    assert counts[("effort", "fallback")] > 0
 
 
 def test_a_candidate_with_no_neighbour_asks_no_duplicate_question_and_counts_none(
@@ -223,7 +222,7 @@ def test_the_setting_off_builds_the_triage_model_and_on_builds_jev(
 
 
 def test_the_reply_of_jev_has_the_shape_of_the_triage_reply(jev: JevFake) -> None:
-    jev.picks = {"type": "type/bug", "priority": "P2-Medium", "value": 1, "effort": 1}
+    jev.picks = {"type": "type/bug", "value": 1, "effort": 1}
     request = ProposalRequest(
         title="Cache embeddings",
         body="The embedder runs twice.",
@@ -236,7 +235,7 @@ def test_the_reply_of_jev_has_the_shape_of_the_triage_reply(jev: JevFake) -> Non
     assert isinstance(proposal, ModelProposal)
     assert (proposal.type, proposal.priority, proposal.value, proposal.effort) == (
         "type/bug",
-        "P2-Medium",
+        "",
         "Medium",
         "Medium",
     )
@@ -254,9 +253,11 @@ def test_a_model_that_owns_its_http_client_decides_one_request_after_another(
 
     first, second = model.propose(request), model.propose(request)
 
-    assert (first.priority, second.priority, len(jev.requests)) == (
-        "P0-Critical",
-        "P0-Critical",
+    assert (first.priority, first.effort, second.priority, second.effort, len(jev.requests)) == (
+        "",
+        "Low",
+        "",
+        "Low",
         2,
     )
 
@@ -275,9 +276,11 @@ def test_a_model_the_gateway_settings_build_decides_one_request_after_another(
 
     first, second = model.propose(request), model.propose(request)
 
-    assert (first.priority, second.priority, len(jev.requests)) == (
-        "P0-Critical",
-        "P0-Critical",
+    assert (first.priority, first.effort, second.priority, second.effort, len(jev.requests)) == (
+        "",
+        "Low",
+        "",
+        "Low",
         2,
     )
 
@@ -290,4 +293,47 @@ def test_the_least_confidence_is_a_parameter_of_the_model(jev: JevFake) -> None:
         request
     )
 
-    assert proposal.priority == "P0-Critical"
+    assert (proposal.priority, proposal.effort) == ("", "Medium")
+
+
+def test_value_and_effort_rubrics_send_situation_text_alone_and_single_dimension_value_high(
+    jev: JevFake,
+) -> None:
+    from pydantic import ValidationError
+
+    from devops_cli.config.constants import (
+        CONST_ROADMAP_JEV_EFFORT_LEVELS,
+        CONST_ROADMAP_JEV_VALUE_LEVELS,
+    )
+    from devops_cli.roadmap.intake.intake_jev import asked_fields, level_name
+    from devops_cli.roadmap.intake.intake_model import proposal_schema
+
+    request = ProposalRequest(
+        title="feat: cache", body="body", shortlist=(), types=("type/feature",), needs_type=False
+    )
+    _model(jev).answers(request)
+    questions = jev.requests[0]["questions"]
+
+    assert [f.value for f in asked_fields(request)] == ["value", "effort"]
+    assert "priority" not in questions
+    for name in ("value", "effort"):
+        criteria = questions[name]["criteria"]
+        assert not any(c.startswith(("Low: ", "Medium: ", "High: ")) for c in criteria)
+    value_high = dict(CONST_ROADMAP_JEV_VALUE_LEVELS)["High"]
+    assert "or removes a recurring cost or risk" not in value_high
+    assert CONST_ROADMAP_JEV_EFFORT_LEVELS[0][0] == "Low"
+
+    empty_prio = ModelProposal(type="type/feature", value="Medium", effort="Low")
+    assert empty_prio.priority == ""
+    triage_schema = proposal_schema(("type/feature",))
+    with pytest.raises(ValidationError, match="priority"):
+        triage_schema.model_validate({"type": "type/feature", "value": "Medium", "effort": "Low"})
+    from pydantic_ai.models.decision import ScoreAnswer
+
+    assert (
+        level_name(
+            ScoreAnswer(score=2.0, confidence=0.9, probabilities={"High": 0.9}),
+            CONST_ROADMAP_JEV_VALUE_LEVELS,
+        )
+        == "High"
+    )

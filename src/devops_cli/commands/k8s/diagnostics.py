@@ -146,7 +146,7 @@ def stream_logs_cmd(
     ] = None,
     tail: Annotated[
         int,
-        typer.Option("--tail", "-t", help=HELP.k8s.tail_lines),
+        typer.Option("--tail", help=HELP.k8s.tail_lines),
     ] = 100,
     follow: Annotated[
         bool,

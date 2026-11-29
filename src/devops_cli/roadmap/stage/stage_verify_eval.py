@@ -21,7 +21,7 @@ starts.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -37,7 +37,13 @@ from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.tool import OpenSpecTool
-from devops_cli.roadmap.agent_run import RunTrace, StopReason
+from devops_cli.roadmap.agent_run import (
+    CallRecord,
+    RunTrace,
+    StopReason,
+    completed_call_records,
+    messages_from_calls,
+)
 from devops_cli.roadmap.clone_git import checkout_at
 from devops_cli.roadmap.refine.refine_investigation import task_window
 from devops_cli.roadmap.stage.stage import StageClient, openspec_tool
@@ -106,6 +112,7 @@ class CaseOutcome:
     returning: int = 0
     error: str = ""
     reason: StopReason | None = None
+    calls: tuple[CallRecord, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -213,7 +220,13 @@ def verify_score(
     )
 
 
-def _not_run(case: StageCase, error: str = "", *, reason: StopReason | None = None) -> CaseOutcome:
+def _not_run(
+    case: StageCase,
+    error: str = "",
+    *,
+    reason: StopReason | None = None,
+    calls: tuple[CallRecord, ...] = (),
+) -> CaseOutcome:
     """The outcome of a case whose call failed with `error` and the typed `reason` of its stop, or
     that did not run."""
     return CaseOutcome(
@@ -223,6 +236,7 @@ def _not_run(case: StageCase, error: str = "", *, reason: StopReason | None = No
         0,
         error=error or _NOT_RUN,
         reason=reason,
+        calls=calls,
     )
 
 
@@ -255,6 +269,9 @@ def evaluate_cases(
     and again when each case ends, so a stop of the run keeps them (#4344). A case that ran after
     the credentials were rejected is not stored."""
     ended = {outcome.name: outcome for outcome in done if not outcome.error}
+    prior_calls = {
+        outcome.name: outcome.calls for outcome in done if outcome.error and outcome.calls
+    }
 
     def keep(outcome: CaseOutcome | None = None) -> None:
         if outcome is not None:
@@ -265,8 +282,25 @@ def evaluate_cases(
 
     keep()
     with openspec_tool() as tool:
-        _run_cases(pending_cases(cases, ended.values()), client, repository, toolbox, tool, keep)
+        _run_cases(
+            pending_cases(cases, ended.values()),
+            client,
+            repository,
+            toolbox,
+            tool,
+            keep,
+            prior_calls=prior_calls,
+        )
     return verify_score(model, cases, ended.values(), left_out=left_out)
+
+
+def _case_calls(
+    traces: Sequence[RunTrace], fallback: tuple[CallRecord, ...]
+) -> tuple[CallRecord, ...]:
+    """Completed model calls captured in `traces`, falling back to `fallback` when none ran."""
+    if traces and traces[-1].messages:
+        return completed_call_records(traces[-1].messages)
+    return fallback
 
 
 def _run_cases(
@@ -276,6 +310,8 @@ def _run_cases(
     toolbox: ToolboxModel,
     tool: OpenSpecTool | None,
     ended: Callable[[CaseOutcome], None],
+    *,
+    prior_calls: Mapping[str, tuple[CallRecord, ...]] | None = None,
 ) -> None:
     """Run the pass on `cases`, with `tool` for the specs that `read_spec` reads, and give the
     outcome of each case to `ended` when the case ends."""
@@ -286,12 +322,15 @@ def _run_cases(
     rejected: list[AICredentialsError] = []
     # The typed reason of the stop of each case whose review ended with no findings (#3717).
     stops: dict[str, StopReason] = {}
+    calls_by_case: dict[str, tuple[CallRecord, ...]] = {}
+    prior_by_case = prior_calls or {}
 
     def task(name: str) -> CaseVerification:
         if rejected:
             raise rejected[0]
         case = by_name[name]
         traces: list[RunTrace] = []
+        prior = prior_by_case.get(case.name, ())
         try:
             with checkout_at(repository, case.base_commit, operation=_OPERATION) as source:
                 given = VerificationInput.of(
@@ -311,6 +350,7 @@ def _run_cases(
                     window=task_window(_TASK),
                     openspec=tool,
                     traces=traces,
+                    history=messages_from_calls(prior),
                 )
                 findings, read = review(reviewer, given)
         except AICredentialsError as exc:
@@ -319,6 +359,8 @@ def _run_cases(
         finally:
             if (reason := _stop_reason(traces)) is not None:
                 stops[case.name] = reason
+            if recorded := _case_calls(traces, prior):
+                calls_by_case[case.name] = recorded
         return CaseVerification(tuple(findings), len(open_findings(findings, read)))
 
     class Store(CaseLifecycle[str, CaseVerification, StageCase]):
@@ -332,7 +374,14 @@ def _run_cases(
             | None,
         ) -> None:
             if result is not None and not rejected:
-                ended(_outcome(by_name[result.name], result, reason=stops.get(result.name)))
+                ended(
+                    _outcome(
+                        by_name[result.name],
+                        result,
+                        reason=stops.get(result.name),
+                        calls=calls_by_case.get(result.name, ()),
+                    )
+                )
 
     dataset: Dataset[str, CaseVerification, StageCase] = Dataset(
         name=_DATASET_NAME,
@@ -355,12 +404,13 @@ def _outcome(
     | ReportCaseFailure[str, CaseVerification, StageCase],
     *,
     reason: StopReason | None = None,
+    calls: tuple[CallRecord, ...] = (),
 ) -> CaseOutcome:
     """The outcome of `case` from the result of its run, with the typed `reason` of a stop."""
     from pydantic_evals.reporting import ReportCaseFailure
 
     if isinstance(result, ReportCaseFailure):
-        return _not_run(case, result.error_message, reason=reason)
+        return _not_run(case, result.error_message, reason=reason, calls=calls)
     output = result.output
     return CaseOutcome(
         case.name,
@@ -369,6 +419,7 @@ def _outcome(
         len(matched_defects(case.defects, output.findings)),
         output.findings,
         output.returning,
+        calls=calls,
     )
 
 
@@ -523,6 +574,7 @@ def verify_json(score: VerifyScore, *, gateway: str, taken: str) -> str:
                 "returning": case.returning,
                 "error": case.error,
                 "reason": case.reason,
+                "calls": [call.model_dump(mode="json") for call in case.calls],
                 "findings": [finding.model_dump(mode="json") for finding in case.findings],
             }
             for case in score.cases

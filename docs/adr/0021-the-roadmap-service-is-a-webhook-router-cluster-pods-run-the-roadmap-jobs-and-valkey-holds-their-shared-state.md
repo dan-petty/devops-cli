@@ -344,3 +344,5 @@ The naming record of #4533 owns the object names, the labels, the Valkey key for
 2026-11-21: Fact out of date: section 8, row `fix-conflict`, Before the push. Only `openspec validate --specs --strict` runs; the step runs no scoped checks (#6618).
 
 2026-11-25: Fact out of date: section 2 and section 8 (`fix-plan`) now use `verdict/fix-plan`, with `verdict/mergeable`, `verdict/discard-plan`, `verdict/issue-changed`, `verdict/fix-implementation` and `verdict/discard-implementation`, replacing `plan/needs-fix` (#5984).
+
+2026-11-29: Fact out of date: #5257, not #4575, deletes the Mattermost provider and its /roadmap command (#5257).

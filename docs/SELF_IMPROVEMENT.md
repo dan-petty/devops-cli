@@ -165,7 +165,7 @@ feedback loop that changes what it does once the defects are gone:
    the problem returns guards it. A rule goes into the document that owns its subject only when
    no check is possible; [`AGENTS.md`](../AGENTS.md) routes each subject to its document.
    The roadmap lives on GitHub, never in a document
-   ([ADR 0001](adr/0001-github-is-the-roadmap-source.md)).
+   ([ADR 0042](adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)).
 
 ---
 
@@ -683,9 +683,9 @@ models; the gate never runs it.
    with a known-negative run from each checkout, where every finding is a false positive:
    `devops review benchmark CHANGELOG.md openspec -n 3`.
 
-The prompt digest covers `ai/tasks/` and `ai/personas/`, not `.devops/review.md`, so the
+The prompt digest covers `ai/tasks/` and `ai/personas/`, not the `.devops` conventions file (`review.md`), so the
 conventions swap in steps 3 and 4 is part of measuring B, not an option. To isolate the prompt
-change instead, run both arms under B's `.devops/review.md`; to isolate the conventions, run B
+change instead, run both arms under B's `review.md`; to isolate the conventions, run B
 under each file. Score every arm with explicit `--session` ids.
 
 #### Scoring recall on known findings (#1015)
@@ -708,7 +708,7 @@ evidence. The gate calls no model, so it cannot score recall; a person runs this
 
 1. **Setup.** Arm A is the commit to compare against (`38517a8`, #951's prompts, for #1015) and
    arm B the change. T, at the set's revision, holds the files both arms review and the
-   `.devops/review.md` both read. Pin the models with one shared `DEVOPS_CLI_CONFIG`, as in step 1
+   `.devops` `review.md` both read. Pin the models with one shared `DEVOPS_CLI_CONFIG`, as in step 1
    above. The revision is on `release/v0.2.25`, which is squash-merged into `main`, so a clone
    made after that branch is gone has to fetch it by its id.
 

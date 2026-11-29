@@ -1714,19 +1714,23 @@ class DocGenerator:
         output_dir: Path,
         docs: dict[str, str] | None = None,
         check_argv: bool | None = None,
+        check_paths: bool | None = None,
     ) -> tuple[bool, list[str]]:
-        """Verify on-disk docs match the generated docs and every devops argv in src and in
-        markdown resolves."""
+        """Verify on-disk docs match generated docs and every devops argv and path resolves."""
         from devops_cli.docs.markdown_argv_collector import check_documented_argv
+        from devops_cli.docs.path_collector import check_documented_paths
         from devops_cli.docs.source_argv_collector import check_source_argv
 
         doc_set = docs if docs is not None else self.generate_all_docs(output_dir)
         should_check_argv = (docs is None) if check_argv is None else check_argv
+        should_check_paths = (docs is None) if check_paths is None else check_paths
 
         errors: list[str] = []
         if should_check_argv:
             errors.extend(check_source_argv())
             errors.extend(check_documented_argv(self.root_dir))
+        if should_check_paths:
+            errors.extend(check_documented_paths(self.root_dir))
 
         for rel_path, expected_content in doc_set.items():
             target_path = output_dir / rel_path

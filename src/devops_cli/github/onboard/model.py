@@ -122,6 +122,15 @@ class OnboardOptions:
 
 
 @dataclass(frozen=True)
+class AnswerEntry:
+    """One Copier template answer and where its value came from (`option`, `repository`, or `default`)."""
+
+    name: str
+    value: str
+    source: str
+
+
+@dataclass(frozen=True)
 class OnboardReport:
     """The rows of one run, in number order, the template ref that the baseline came from, and the
     labels that differ and stay."""
@@ -131,6 +140,7 @@ class OnboardReport:
     rows: tuple[Row, ...]
     kept: tuple[str, ...] = ()
     confirm: bool = False
+    answers: tuple[AnswerEntry, ...] = ()
 
     @property
     def failing(self) -> bool:

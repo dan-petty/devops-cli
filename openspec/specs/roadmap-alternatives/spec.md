@@ -108,7 +108,7 @@ The job SHALL refuse a reply whose `sources` or `tool_url` cite a URL that no to
 - **THEN** the run writes no check, and then fails with an error that names each item and its reason
 
 ### Requirement: A check writes a comment, a block and a record
-With `--confirm`, a check SHALL replace the block `devops-roadmap-alternatives:start` to `:end` in the body, or add it at the end, and record `alternatives.checked_at`, `alternatives.body_hash`, `alternatives.verdict` and `alternatives.tool` in the job record. The block SHALL hold the current result of the check. The comment, when the check posts one, SHALL hold the event of a change of the result. The check SHALL NOT change a label and SHALL NOT close the issue.
+With `--confirm`, a check SHALL replace the block `devops-roadmap-alternatives:start` to `:end` in the body (or add it at the end), write `reply.tool_name` in the `Tool:` line when set, and record `checked_at`, `body_hash`, `verdict`, `tool`, and `tool_name` under `alternatives`. The block SHALL hold the check result, and the comment (when posted) the result-change event. The check SHALL NOT change labels or close the issue.
 
 #### Scenario: A marker with no partner
 - **WHEN** the body holds the start marker of the block as an HTML block on a line of its own with no end marker, or the end marker as an HTML block with no start marker before it
@@ -524,7 +524,7 @@ If the job cannot confirm the ADR of a reply, it SHALL drop the number, keep the
 - **THEN** the check has the verdict `none`
 
 ### Requirement: The model proposes in-use and the job confirms it
-The reply MAY hold the key `in_use`. The job SHALL give the check the verdict `in-use` when four things hold. The reply has `in_use` true. Its verdict is `covers` or `partly`. No ADR gave `rejected`. The title or the body of the item names the tool. The job SHALL read the body outside the block of the check and outside the refine section. The check SHALL hold the tool and a line that says that the item already names it.
+The reply MAY hold `in_use`, and `src/devops_cli/ai/tasks/roadmap_alternatives.md` SHALL state that `in_use` covers tools named as the proposed solution. The job SHALL set `in-use` via `item_names_tool` when the verdict is `covers` or `partly`, no ADR rejected the tool, and either the text names the tool URL/`reply.tool_name` or `in_use` is true with inventory matching. The job SHALL ignore its block and refine section, and name the tool in the check.
 
 #### Scenario: The body names the tool
 - **WHEN** the reply gives `covers` for `https://github.com/example/scanner` with `in_use` true, and the body says "Run example/scanner on each file."
@@ -548,11 +548,11 @@ The reply MAY hold the key `in_use`. The job SHALL give the check the verdict `i
 - **AND** a body that says "Run `just` for the build." gives the verdict `in-use`
 
 ### Requirement: The job drops an in-use flag that the text does not back
-The job SHALL NOT give `in-use` from the text of the item when `in_use` is false. If `in_use` is true and the title and the body name no tool of the reply, the job SHALL drop the flag. It SHALL keep the verdict of the reply and write the check, unless the inventory holds the tool.
+The job SHALL give `in-use` via `item_names_tool` when `title` or `_person_text(body)` names the tool URL repository/package name or `reply.tool_name`, even when `in_use` is false. If `in_use` is true and the title and the body name no tool of the reply, the job SHALL drop the flag, keep the verdict of the reply, and write the check, unless the inventory holds the tool.
 
 #### Scenario: The model gives no flag
-- **WHEN** the body names the tool, the reply holds no `in_use`, and the inventory does not hold the tool
-- **THEN** the check keeps the verdict `covers`
+- **WHEN** the body names the tool, the reply holds `in_use` false, and the inventory does not hold the tool
+- **THEN** the check gets the verdict `in-use` via `item_names_tool`, while unnamed tools keep `covers`
 
 #### Scenario: The text does not name the tool
 - **WHEN** the reply holds `in_use` true, the title and the body name no tool of the reply, and the inventory does not hold the tool

@@ -86,6 +86,7 @@ from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_alternatives import apply_alternatives
 from tests.support.scripted_model import Script, call
 
@@ -1534,18 +1535,94 @@ def test_a_tool_that_the_title_names_and_the_model_flags_gives_the_verdict_in_us
     assert [check.verdict for check in plan.checks] == [Verdict.IN_USE]
 
 
-def test_a_tool_that_the_item_names_keeps_its_verdict_when_the_model_does_not_flag_it(
+def test_a_tool_that_the_item_names_gives_in_use_even_when_the_model_sets_in_use_false(
     store: InMemoryRoadmapStore, web_key: None
 ) -> None:
+    """When the item text names the tool, `_verdict_of` returns `in-use` even with `in_use=False` (#6443)."""
     number = _item(store, body="Run example/scanner on each file of the directory.")
 
     plan = _plan(store, _search_then_read_then(_covers()))
     apply_alternatives(store, plan)
 
-    assert ([check.verdict for check in plan.checks], _question(store, number) is not None) == (
-        [Verdict.COVERS],
+    assert ([check.verdict for check in plan.checks], _question(store, number) is None) == (
+        [Verdict.IN_USE],
         True,
     )
+
+
+def test_named_tool_replays_tool_name_record_and_shared_refine_skip(
+    store: InMemoryRoadmapStore, web_key: None
+) -> None:
+    """Replays of #4899 and #4597: `_verdict_of` and `covers_question` agree, and `tool_name` is
+    written to the Tool line and `alternatives.tool_name` (#6443)."""
+    rumdl_url = "https://github.com/rvben/rumdl"
+    rumdl_tool = alternatives.CheckedTool(
+        "rvben/rumdl", rumdl_url, "MIT", NOW, True, "github.com/rvben/rumdl"
+    )
+    item_4899 = store.item(
+        _item(store, title="Lint markdown", body="Pin `rumdl` as a dev dependency.")
+    )
+    assert item_4899 is not None
+    assert alternatives._verdict_of(
+        item_4899,
+        _covers(tool_url=rumdl_url, in_use=False),
+        rumdl_tool,
+        (),
+        None,
+    ) == (Verdict.IN_USE, None, False)
+    assert (
+        covers_question(
+            RecordedCheck(Verdict.COVERS, rumdl_url, f"Tool: rvben/rumdl ({rumdl_url}), MIT."),
+            (),
+            title=item_4899.title,
+            body=item_4899.body,
+        )
+        is None
+    )
+
+    inf_url = "https://github.com/grafana/grafana-infinity-datasource"
+    store.seed_repository(_facts("grafana/grafana-infinity-datasource"))
+    n_unnamed = _item(store, title="Add widget", body="Add a JSON panel to Grafana.")
+    reply_inf = _covers(
+        tool_url=inf_url,
+        tool_name="yesoreyeram-infinity-datasource",
+        in_use=False,
+        sources=[SEARCH_URL],
+    )
+    plan_unnamed = _plan(
+        store,
+        _search_then_read("grafana/grafana-infinity-datasource", reply_inf),
+        item_number=n_unnamed,
+    )
+    apply_alternatives(store, plan_unnamed)
+
+    inf_item_named = store.item(
+        _item(store, title="Add plugin", body="Add `yesoreyeram-infinity-datasource@<version>`.")
+    )
+    assert inf_item_named is not None
+    inf_tool = alternatives.CheckedTool(
+        "grafana/grafana-infinity-datasource",
+        inf_url,
+        "Apache-2.0",
+        NOW,
+        True,
+        "github.com/grafana/grafana-infinity-datasource",
+    )
+    assert alternatives._verdict_of(inf_item_named, reply_inf, inf_tool, (), None) == (
+        Verdict.IN_USE,
+        None,
+        False,
+    )
+    assert (
+        [c.verdict for c in plan_unnamed.checks],
+        "Tool: yesoreyeram-infinity-datasource (" in _block(store, n_unnamed),
+        _recorded(store, n_unnamed, alternatives.AlternativesRecordKey.TOOL_NAME),
+    ) == ([Verdict.COVERS], True, "yesoreyeram-infinity-datasource")
+
+    prompt_text = (
+        REPO_ROOT / "src" / "devops_cli" / "ai" / "tasks" / "roadmap_alternatives.md"
+    ).read_text(encoding="utf-8")
+    assert "proposed solution" in prompt_text
 
 
 def test_a_flag_that_the_item_does_not_back_is_dropped_and_the_verdict_stays(
@@ -2047,7 +2124,12 @@ def test_no_content_line_of_the_comment_is_in_the_block_of_the_same_check(
     evidence of the run. One check builds both, and no line of the comment other than the marker
     is a line of the block (#6195)."""
     _adr(store, 8, "Argo Workflows runs the jobs", "- **example/scanner**: rejected.")
-    number = _item(store, body="Run example/scanner on each file of the directory.")
+    body = (
+        "Run example/scanner on each file of the directory."
+        if verdict is Verdict.IN_USE
+        else "Scan each file of the directory."
+    )
+    number = _item(store, body=body)
     store.set_marks(
         _require(store, number),
         {AlternativesRecordKey.VERDICT: "none", AlternativesRecordKey.TOOL: None},

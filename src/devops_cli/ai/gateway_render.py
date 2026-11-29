@@ -13,6 +13,10 @@ import yaml
 _WEIGHT_LINE_RE: Final[re.Pattern[str]] = re.compile(r"^\s*weight:\s*\d+\s*$")
 _MAX_TOKENS_LINE_RE: Final[re.Pattern[str]] = re.compile(r"^(\s*max_input_tokens:\s*)(\d+)(\s*)$")
 _API_BASE_RE: Final[re.Pattern[str]] = re.compile(r"api_base:\s*https?://([^.]+)\.")
+_OLLAMA_EMBED_MODEL_RE: Final[re.Pattern[str]] = re.compile(r"^\s*model:\s*['\"]?ollama/")
+_EMBED_MODE_RE: Final[re.Pattern[str]] = re.compile(r"^\s*mode:\s*['\"]?embedding['\"]?\s*$")
+_MODEL_INFO_HEADER_RE: Final[re.Pattern[str]] = re.compile(r"^(\s*)model_info:\s*$")
+_MODEL_INFO_ID_RE: Final[re.Pattern[str]] = re.compile(r"^(\s*id:\s*)(\S+)(\s*)$")
 # The LiteLLM config file llm/gateway/config.yaml of the environment tree: its sections are
 # top-level keys, and each model_list entry starts at an indent of two.
 _SECTION_HEADER_RE: Final[re.Pattern[str]] = re.compile(r"^[a-zA-Z0-9_-]+:")
@@ -94,14 +98,49 @@ def service_context_lengths(content: str, tier_lengths: dict[str, int]) -> dict[
     return service_lengths
 
 
-def _process_deployment_block(block_lines: list[str], service_lengths: dict[str, int]) -> list[str]:
-    """Process a single deployment entry: remove weight and update max_input_tokens."""
-    svc = None
+def _deployment_service(block_lines: list[str]) -> str | None:
+    """Extract the backend service host from a deployment's api_base line."""
     for line in block_lines:
         match = _API_BASE_RE.search(line)
         if match:
-            svc = match.group(1)
-            break
+            return match.group(1)
+    return None
+
+
+def _is_ollama_embedding(block_lines: list[str]) -> bool:
+    """Return True when a deployment block routes an Ollama embedding model."""
+    return any(_OLLAMA_EMBED_MODEL_RE.match(line) for line in block_lines) and any(
+        _EMBED_MODE_RE.match(line) for line in block_lines
+    )
+
+
+def _align_model_info_id(lines: list[str], svc: str) -> list[str]:
+    """Set or insert model_info.id to match svc within a deployment block."""
+    has_id = False
+    aligned: list[str] = []
+    header_indent = ""
+    insert_at: int | None = None
+    for line in lines:
+        if insert_at is None:
+            header_match = _MODEL_INFO_HEADER_RE.match(line)
+            if header_match:
+                header_indent = header_match.group(1)
+                insert_at = len(aligned) + 1
+        else:
+            id_match = _MODEL_INFO_ID_RE.match(line)
+            if id_match:
+                prefix, _, suffix = id_match.groups()
+                line = f"{prefix}{svc}{suffix}"
+                has_id = True
+        aligned.append(line)
+    if insert_at is not None and not has_id:
+        aligned.insert(insert_at, f"{header_indent}  id: {svc}\n")
+    return aligned
+
+
+def _process_deployment_block(block_lines: list[str], service_lengths: dict[str, int]) -> list[str]:
+    """Process a single deployment entry: drop weight, align tokens, and name embedding ids."""
+    svc = _deployment_service(block_lines)
 
     result: list[str] = []
     for line in block_lines:
@@ -113,6 +152,8 @@ def _process_deployment_block(block_lines: list[str], service_lengths: dict[str,
             result.append(f"{prefix}{service_lengths[svc]}{suffix}")
             continue
         result.append(line)
+    if svc and _is_ollama_embedding(result):
+        return _align_model_info_id(result, svc)
     return result
 
 

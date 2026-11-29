@@ -8,7 +8,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 
 | Tool Name | `readOnlyHint` | Description |
 |---|---|---|
-| [`ai_ask_jev`](#ai_ask_jev) | `true` | Ask TypeSafe Jev one question and print its answer with the probability and the token count. The kind is choice (pick one option), noul (yes or no) or score (rate against a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text leaves the cluster. Project text and code are fine, but never send a secret: the command refuses an input with a secret and an input that is too large. |
+| [`ai_ask_jev`](#ai_ask_jev) | `true` | Ask TypeSafe Jev one or more questions about a required --context and print each answer with its probability and token count. The kind is choice (pick one option), noul (yes, no or unsure; accepts several questions) or score (rate against a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text leaves the cluster. Project text and code are fine, but never send a secret: the command refuses an input with a secret and an input larger than 32,000 UTF-8 bytes. |
 | [`ai_ast_graph`](#ai_ast_graph) | `true` | Synthesize whole-repository symbol dependency and reference graph. |
 | [`ai_ast_parse`](#ai_ast_parse) | `true` | Parse source file concrete syntax tree and extract structural symbols. |
 | [`ai_benchmark`](#ai_benchmark) | `true` | Benchmark, evaluate, and peer-grade candidate AI models across engineering tasks. |
@@ -36,9 +36,9 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`ai_repomap`](#ai_repomap) | `true` | Generate compact whole-repository AST symbol and relationship map. |
 | [`ai_resume`](#ai_resume) | `false` | Clear the constellation quiesce or failover flag. |
 | [`ai_test_gen`](#ai_test_gen) | `true` | Generate failing pytest unit test scaffolds for functions or source files. |
-| [`argo_cd_apps_list`](#argo_cd_apps_list) | `true` | List all ArgoCD applications.  The Repo column shows the first source of an Application with several sources. |
-| [`argo_cd_apps_status`](#argo_cd_apps_status) | `true` | Show the sync and health of an Argo CD application, and check each image it pins.  An image the application pins as `<image>:<tag>@<digest>` in its kustomize images is checked against the digest its tag names in the registry now. Without --watch, the command exits 1 when the status cannot be read, a tag names another digest, or a registry gives no digest. |
-| [`argo_fleet_sync`](#argo_fleet_sync) | `false` | Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency. |
+| [`argo_cd_applications_get`](#argo_cd_applications_get) | `true` | devops argo cd applications get: Show the sync and health of an Argo CD application, and check each image it pins.  An image the application pins as `<image>:<tag>@<digest>` in its kustomize images is checked against the digest its tag names in the registry now. Without --watch, the command exits 1 when the status cannot be read, a tag names another digest, or a registry gives no digest. |
+| [`argo_cd_applications_list`](#argo_cd_applications_list) | `true` | devops argo cd applications list: List all ArgoCD applications.  The Repo column shows the first source of an Application with several sources. |
+| [`argo_cd_fleet_sync`](#argo_cd_fleet_sync) | `false` | Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency. |
 | [`argo_rollouts_analyze`](#argo_rollouts_analyze) | `false` | Evaluate metric rollback gates and trigger automated rollback on threshold violation. |
 | [`branches_list`](#branches_list) | `true` | List branches across all repos. |
 | [`ci`](#ci) | `false` | Run tests, linting, formatting, and type-checks. A run that selects test, security or typecheck first waits for a free gate slot, so the gates of parallel agents take turns. ci.gate_slots sets how many run at once. |
@@ -163,7 +163,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 
 ### `ai_ask_jev`
 
-Ask TypeSafe Jev one question and print its answer with the probability and the token count. The kind is choice (pick one option), noul (yes or no) or score (rate against a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text leaves the cluster. Project text and code are fine, but never send a secret: the command refuses an input with a secret and an input that is too large.
+Ask TypeSafe Jev one or more questions about a required --context and print each answer with its probability and token count. The kind is choice (pick one option), noul (yes, no or unsure; accepts several questions) or score (rate against a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text leaves the cluster. Project text and code are fine, but never send a secret: the command refuses an input with a secret and an input larger than 32,000 UTF-8 bytes.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -172,8 +172,8 @@ Ask TypeSafe Jev one question and print its answer with the probability and the 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `kind` | `string (choice, noul, score)` | Yes | - | The kind of question: choice, noul or score. |
-| `question` | `string` | Yes | - | The question for Jev, in plain words. |
-| `context` | `string` | No | `` | The text that Jev decides about. When you give none, the question is that text. |
+| `question` | `array[string]` | Yes | - | One question for Jev, or several noul questions in one request, in plain words. |
+| `context` | `string` | Yes | - | The evidence text that Jev decides about (required). |
 | `option` | `array[string]` | No | - | An option of a choice question, as label=description. Repeat the option; give two or more. |
 | `level` | `array[string]` | No | - | A level of a score rubric, from level 0 up. Repeat the option; give two or more. |
 | `yes` | `string` | No | `` | What a yes means in a noul question. |
@@ -596,25 +596,9 @@ Generate failing pytest unit test scaffolds for functions or source files.
 | `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
-### `argo_cd_apps_list`
+### `argo_cd_applications_get`
 
-List all ArgoCD applications.
-
-The Repo column shows the first source of an Application with several sources.
-
-**Annotations:** `readOnlyHint: true`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `watch` | `boolean` | No | `False` | Watch application status changes live. |
-| `interval` | `number` | No | `3.0` | Auto-refresh polling interval in seconds. |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
-### `argo_cd_apps_status`
-
-Show the sync and health of an Argo CD application, and check each image it pins.
+devops argo cd applications get: Show the sync and health of an Argo CD application, and check each image it pins.
 
 An image the application pins as `<image>:<tag>@<digest>` in its kustomize images is checked
 against the digest its tag names in the registry now. Without --watch, the command exits 1
@@ -631,7 +615,23 @@ when the status cannot be read, a tag names another digest, or a registry gives 
 | `interval` | `number` | No | `3.0` | Auto-refresh polling interval in seconds. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
-### `argo_fleet_sync`
+### `argo_cd_applications_list`
+
+devops argo cd applications list: List all ArgoCD applications.
+
+The Repo column shows the first source of an Application with several sources.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `watch` | `boolean` | No | `False` | Watch application status changes live. |
+| `interval` | `number` | No | `3.0` | Auto-refresh polling interval in seconds. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
+### `argo_cd_fleet_sync`
 
 Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency.
 

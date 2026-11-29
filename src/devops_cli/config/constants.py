@@ -332,9 +332,9 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("ai", "repomap"), 60.0, True, False),
     (("ai", "resume"), 60.0, False, False),
     (("ai", "test-gen"), 300.0, True, False),
-    (("argo", "cd", "apps", "list"), 30.0, True, False),
-    (("argo", "cd", "apps", "status"), 30.0, True, False),
-    (("argo", "fleet", "sync"), 300.0, False, True),
+    (("argo", "cd", "applications", "list"), 30.0, True, False),
+    (("argo", "cd", "applications", "get"), 30.0, True, False),
+    (("argo", "cd", "fleet", "sync"), 300.0, False, True),
     (("argo", "rollouts", "analyze"), 300.0, False, True),
     (("branches", "list"), 60.0, True, False),
     # `--fix` is on by default and rewrites files (#3235).
@@ -513,6 +513,7 @@ CONST_DOCS_INVENTORY: Final[dict[str, tuple[str, ...]]] = {
         "openspec/specs/**/*.md",
     ),
     CONST_DOCS_CLASS_RECORD: (
+        "docs/HOMELAB_REPO_SWITCH.md",
         "docs/adr/[0-9]*.md",
         "docs/agent/archive/**/*.md",
         "openspec/changes/**/*.md",
@@ -1182,6 +1183,7 @@ CONST_K8S_GPU_RESOURCE: Final[str] = "nvidia.com/gpu"
 CONST_K8S_GPU_PRESENT_LABEL: Final[str] = "nvidia.com/gpu.present"
 CONST_K8S_GPU_TOTAL_VRAM_LABEL: Final[str] = "nvidia.com/gpu.total-vram-gib"
 CONST_K8S_GPU_ARCHITECTURE_LABEL: Final[str] = "nvidia.com/gpu.architecture"
+CONST_K8S_GPU_FAMILY_LABEL: Final[str] = "nvidia.com/gpu.family"
 CONST_K8S_GPU_COUNT_LABEL: Final[str] = "nvidia.com/gpu.count"
 # The values of the architecture label, the oldest first (#3501).
 CONST_K8S_GPU_ARCHITECTURES: Final[tuple[str, ...]] = (
@@ -1806,10 +1808,9 @@ CONST_SERVICE_STATUS_RELEASE_REFUSED: Final[str] = "ignored_release_refused"
 
 class WebhookProviderName(StrEnum):
     """The providers whose webhooks the Service receives, each at `POST /webhooks/<provider>`
-    (#1386). A sender gets a member once a consumer or a responder acts on its events."""
+    (#1386). A sender gets a member once a consumer acts on its events."""
 
     GITHUB = "github"
-    MATTERMOST = "mattermost"
 
 
 class WebhookExposure(StrEnum):
@@ -1911,15 +1912,6 @@ CONST_SERVICE_METRIC_IMPLEMENT_TOKENS: Final[str] = "devops_cli_service_implemen
 CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES: Final[str] = (
     "devops_cli_service_implement_consecutive_failures"
 )
-# Counts chat commands handled through the webhook router by `command` and `result` (#1395).
-CONST_SERVICE_METRIC_CHAT_COMMANDS: Final[str] = "devops_cli_service_chat_commands_total"
-# The `command` label of the chat command that the webhook router counts, and its `result` values:
-# each one exists at zero from the start, so the constants serve the route and its priming (#3495).
-CONST_SERVICE_CHAT_COMMAND_ROADMAP: Final[str] = "/roadmap"
-CONST_SERVICE_CHAT_RESULT_USAGE: Final[str] = "usage"
-CONST_SERVICE_CHAT_RESULT_STATUS: Final[str] = "status"
-CONST_SERVICE_CHAT_RESULT_UNKNOWN_REPO: Final[str] = "unknown_repo"
-CONST_SERVICE_CHAT_RESULT_ERROR: Final[str] = "error"
 # The Service's window for its GitHub request budget (#2161).
 CONST_SERVICE_BUDGET_WINDOW_SECONDS: Final[int] = 3600
 # The stop of the Service in two bounded phases (#4485). On SIGTERM no round, row or item
@@ -2001,7 +1993,7 @@ CONST_GH_ISSUE_EVENT_CHANGE_KINDS: Final[dict[str, str]] = {
 }
 CONST_GH_ISSUE_STATE_REASON_REOPENED: Final[str] = "reopened"
 """GitHub's `state_reason` on an issue someone reopened, which it keeps while the issue is open.
-No roadmap job reopens an issue, so it marks a person's reopen (ADR 0016)."""
+No roadmap job reopens an issue, so it marks a person's reopen (ADR 0042)."""
 
 # ── Exception Details ─────────────────────────────────────────────────────────
 CONST_MAX_ERROR_DETAIL_LENGTH = 256
@@ -3414,10 +3406,13 @@ CONST_AI_JEV_SYSTEM_ONE_PREFIXES: Final[frozenset[str]] = frozenset({"system-one
 # Versioned TypeSafe Jev model target names with no provider prefix, such as `typesafe/jev-1.14`.
 # Unversioned router names such as `typesafe/jev-router` write text and are refused (#6361).
 CONST_AI_JEV_MODEL_TARGET_RE: Final[re.Pattern[str]] = re.compile(r"^(?:typesafe/)?jev-\d")
-# `devops ai ask-jev` and the MCP tool `ai_ask_jev` (#4306): the bounds of one request. The bounds
-# keep a request small: the command refuses a larger input before it sends anything. The model
-# profile of Jev allows at most 255 options and 10 levels.
-CONST_AI_JEV_ASK_MAX_INPUT_CHARS: Final[int] = 16_000
+# `devops ai ask-jev` and the MCP tool `ai_ask_jev` (#4306, #5284): the bounds of one request.
+# The byte budget keeps the state and questions below the ~32,000-byte System One long-context
+# threshold; the noul thresholds classify [0.30, 0.70] as unsure; the timeout bounds wait time.
+CONST_AI_JEV_ASK_MAX_INPUT_BYTES: Final[int] = 32_000
+CONST_AI_JEV_ASK_NOUL_LOW_THRESHOLD: Final[float] = 0.30
+CONST_AI_JEV_ASK_NOUL_HIGH_THRESHOLD: Final[float] = 0.70
+CONST_AI_JEV_ASK_TIMEOUT_SECONDS: Final[float] = 10.0
 CONST_AI_JEV_ASK_MAX_OPTIONS: Final[int] = 32
 CONST_AI_JEV_ASK_MIN_OPTIONS: Final[int] = 2
 CONST_AI_JEV_ASK_MAX_LEVELS: Final[int] = 10
@@ -3710,8 +3705,8 @@ CONST_FRONTIER_MODEL_PREFIXES: Final[tuple[str, ...]] = (
     "deepseek-reasoner",
 )
 
-# ── Roadmap on GitHub (ADR 0001, ADR 0016) ────────────────────────────────────
-# The hidden block at the end of an issue body that holds its job record (ADR 0016).
+# ── Roadmap on GitHub (ADR 0042) ────────────────────────────────────
+# The hidden block at the end of an issue body that holds its job record (ADR 0042).
 CONST_ROADMAP_RECORD_MARKER: Final[str] = "devops-roadmap-record"
 CONST_ROADMAP_REFINE_START_MARKER: Final[str] = "<!-- devops-roadmap-refine:start -->"
 CONST_ROADMAP_REFINE_END_MARKER: Final[str] = "<!-- devops-roadmap-refine:end -->"
@@ -3943,11 +3938,11 @@ CONST_ROADMAP_ALTERNATIVES_CLASSIFIER_SEPARATOR: Final[str] = " :: "
 # The longest body, in tokens, that reaches the model with an item: a quarter of a window of 65,536
 # tokens. A larger window gives no larger cap (#3206).
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
-# The ADRs of a repository, as the check reads them (#3505): the directory that holds them, and the
-# most tokens of their titles and options that reach the model with an item, half of the body cap.
-# The 17 ADRs of this repository hold about 6,000 tokens of options.
+# The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
+# and the most tokens of their titles and options that reach the model with an item.
+# The 33 ADRs in force of this repository hold 9675 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
-CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 8192
+CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 10700
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
 # exception, so it has no class of its own.
 CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR: Final[str] = "RefusedReply"
@@ -4362,7 +4357,7 @@ CONST_ROADMAP_WEBHOOK_EVENTS: Final[frozenset[str]] = frozenset(
 )
 CONST_PROJECT_TEMPLATE_PATH: Final[str] = ".github/project-template.json"
 CONST_ROADMAP_EPIC_LABEL: Final[str] = "type/epic"
-# An Item's Status values, in the order of their labels' family (`status/new`, ...; ADR 0016).
+# An Item's Status values, in the order of their labels' family (`status/new`, ...; ADR 0042).
 # A closed issue is done, so no label holds Done.
 CONST_ROADMAP_STATUS_NEW: Final[str] = "New"
 CONST_ROADMAP_STATUS_READY: Final[str] = "Ready"
@@ -4410,7 +4405,7 @@ CONST_ROADMAP_PLANNED_LIMIT_PRIORITIES: Final[tuple[str, ...]] = (
     CONST_ROADMAP_P1_PRIORITY,
 )
 CONST_ROADMAP_CRITICAL_FIX_LABELS: Final[frozenset[str]] = frozenset({"type/bug", "type/security"})
-# An Item's Owner values, in the order of their labels' family (`owner/service`, ...; ADR 0016,
+# An Item's Owner values, in the order of their labels' family (`owner/service`, ...; ADR 0042,
 # #2910). The Service claims an Item for the Job it creates, an agent and a person claim by hand.
 CONST_ROADMAP_OWNER_SERVICE: Final[str] = "Service"
 CONST_ROADMAP_OWNER_AGENT: Final[str] = "Agent"
@@ -4635,7 +4630,7 @@ CONST_ROADMAP_JEV_PRIORITY_CRITERIA: Final[dict[str, str]] = {
 CONST_ROADMAP_JEV_VALUE_LEVELS: Final[tuple[tuple[str, str], ...]] = (
     ("Low", "Few users or maintainers notice the change."),
     ("Medium", "The change helps a group of users or maintainers in their normal work."),
-    ("High", "The change helps most users or removes a recurring cost or risk of the project."),
+    ("High", "The change helps most users."),
 )
 CONST_ROADMAP_JEV_EFFORT_LEVELS: Final[tuple[tuple[str, str], ...]] = (
     ("Low", "One module or one document, with a small test."),
@@ -5736,8 +5731,13 @@ CONST_OSV_CONFIG_FILE_NAMES: Final[tuple[str, ...]] = ("osv-scanner.toml",)
 CONST_TRIVY_CACHE_DIR_ENV: Final[str] = "TRIVY_CACHE_DIR"
 CONST_TRIVY_CACHE_DIR_NAME: Final[str] = "trivy"
 CONST_TRIVY_CONFIG_SCAN_TYPE: Final[str] = "config"
-# Skip root and nested virtual environments in `trivy config` so third-party packages are ignored.
-CONST_TRIVY_CONFIG_SKIP_DIRS: Final[tuple[str, ...]] = (".venv", "**/.venv")
+# Skip virtualenvs, node_modules, and test fixtures in `trivy config` (#7559, #5790).
+CONST_TRIVY_CONFIG_SKIP_DIRS: Final[tuple[str, ...]] = (
+    ".venv",
+    "**/.venv",
+    "**/node_modules",
+    "tests/fixtures",
+)
 # The ignore file of the IaC scan: an entry holds the path, the `statement` and `expired_at` of one
 # finding, and Trivy reads it only when it is named with `--ignorefile` (#4401).
 CONST_TRIVY_CONFIG_IGNORE_FILE: Final[str] = ".trivyignore.yaml"

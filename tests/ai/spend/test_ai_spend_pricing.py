@@ -1060,18 +1060,25 @@ def test_a_hosted_group_that_nothing_prices_warns_with_the_command_that_sets_a_p
 
 def _settings_loads_of(call: Callable[[], object]) -> int:
     """The number of times `call` runs `load_settings`, counted by a profile hook, so the test
-    patches no devops-cli name (#1420)."""
+    patches no devops-cli name (#1420). Under mutmut, the trampoline wrapper shares one code
+    object across every wrapped function, so read the underlying original and mutant code
+    objects from `x_load_settings__mutmut_mutants` (#6476)."""
     import sys
     import threading
 
     from devops_cli.config import settings as settings_module
 
-    code = settings_module.load_settings.__code__
+    mutants = getattr(settings_module, "x_load_settings__mutmut_mutants", None)
+    codes = (
+        {fn.__code__ for fn in mutants.values()}
+        if isinstance(mutants, dict)
+        else {settings_module.load_settings.__code__}
+    )
     loads = 0
 
     def count(frame: object, event: str, _arg: object) -> None:
         nonlocal loads
-        if event == "call" and getattr(frame, "f_code", None) is code:
+        if event == "call" and getattr(frame, "f_code", None) in codes:
             loads += 1
 
     previous = sys.getprofile()
@@ -1132,6 +1139,45 @@ def test_a_priced_request_loads_the_settings_at_most_once(
         "two hosted servers": 1,
         "local provider": 0,
     }
+
+
+def test_settings_loads_of_ignores_shared_mutmut_stats_trampoline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under `MUTANT_UNDER_TEST=stats`, mutmut wraps functions with one shared trampoline
+    wrapper; `_settings_loads_of` still counts only `load_settings` calls (#6476)."""
+    from mutmut.mutation import trampoline as mutmut_trampoline
+
+    from devops_cli.config import settings as settings_module
+
+    orig_load = settings_module.load_settings
+
+    def x_load_settings__mutmut_orig() -> object:
+        return orig_load()
+
+    x_load_settings__mutmut_orig.__module__ = settings_module.__name__
+    load_mutants = {"_mutmut_orig": x_load_settings__mutmut_orig}
+    wrapped_load = mutmut_trampoline.wrap_in_trampoline(load_mutants)(x_load_settings__mutmut_orig)
+
+    def x__helper__mutmut_orig() -> None:
+        return None
+
+    helper_mutants = {"_mutmut_orig": x__helper__mutmut_orig}
+    wrapped_helper = mutmut_trampoline.wrap_in_trampoline(helper_mutants)(x__helper__mutmut_orig)
+
+    monkeypatch.setenv("MUTANT_UNDER_TEST", "stats")
+    monkeypatch.setattr(mutmut_trampoline, "record_trampoline_hit", lambda *_a, **_k: None)
+    monkeypatch.setattr(settings_module, "load_settings", wrapped_load)
+    monkeypatch.setattr(
+        settings_module, "x_load_settings__mutmut_mutants", load_mutants, raising=False
+    )
+
+    def _invoke() -> None:
+        wrapped_helper()
+        wrapped_helper()
+        settings_module.load_settings()
+
+    assert _settings_loads_of(_invoke) == 1
 
 
 def test_no_configured_host_is_local_when_the_settings_cannot_load(

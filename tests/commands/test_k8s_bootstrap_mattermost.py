@@ -88,8 +88,6 @@ _FULL_FLOW_TABLE = [
     ),
     ("webhook list", "[]"),
     ("webhook create-incoming", json.dumps({"id": "hook_token_abc"})),
-    ("command list", "[]"),
-    ("command create", json.dumps({"token": "cmd_token_xyz"})),
     ("apply", "secret/configured"),
 ]
 
@@ -110,13 +108,11 @@ def test_bootstrap_mattermost_full_flow(
     monkeypatch: pytest.MonkeyPatch,
     environment_repo: Path,
 ) -> None:
-    """Verify full onboarding execution: team, channels, webhooks, command, keyring, push."""
+    """Verify full onboarding execution: team, channels, webhooks, keyring, push."""
     monkeypatch.setenv("DEVOPS_CLI_ARGOCD_GITHUB_APP_ID", "123456")
     monkeypatch.setenv("DEVOPS_CLI_ARGOCD_GITHUB_APP_INSTALLATION_ID", "7890123")
     keyring_store.values.update(
         {
-            "service_github_app_private_key": "app-key",
-            "llm_gateway_master_key": "sk-test-master-key",
             "argocd_github_app_private_key": "argocd-key",
         }
     )
@@ -130,7 +126,8 @@ def test_bootstrap_mattermost_full_flow(
     # Check keyring values
     assert keyring_store.values.get("mattermost_alerts_hook") == "hook_token_abc"
     assert keyring_store.values.get("mattermost_deploys_hook") == "hook_token_abc"
-    assert keyring_store.values.get("mattermost_command_token") == "cmd_token_xyz"
+    assert "mattermost_command_token" not in keyring_store.values
+    assert not any("command" in c.argv for c in process_fake.calls)
 
     # Check secret push applied secrets
     assert any(c.argv[:2] == ("kubectl", "apply") for c in process_fake.calls)
@@ -163,11 +160,9 @@ def _handle_missing_resources_cmd(cmd: list[str]) -> str:
         ("team create", json.dumps({"id": "team_created_123", "name": "homelab"})),
         ("channel create", json.dumps({"id": "channel_created_456"})),
         ("webhook create-incoming", json.dumps({"id": "hook_token_abc"})),
-        ("command create", json.dumps({"token": "cmd_token_xyz"})),
         ("team list", "[]"),
         ("channel list", "[]"),
         ("webhook list", "[]"),
-        ("command list", "[]"),
     ]
     for key, val in table:
         if key in cmd_str:
@@ -207,7 +202,6 @@ def _handle_existing_resources_cmd(cmd: list[str]) -> str:
                 ]
             ),
         ),
-        ("command list", json.dumps([{"trigger": "roadmap", "token": "existing_cmd_token"}])),
     ]
     for key, val in table:
         if key in cmd_str:
@@ -234,7 +228,7 @@ def test_bootstrap_mattermost_creates_missing_team_and_channels(
 def test_bootstrap_mattermost_reuses_existing_resources(
     process_fake: ProcessFake, keyring_store: FakeKeyring
 ) -> None:
-    """Verify idempotency when webhooks and slash commands already exist."""
+    """Verify idempotency when webhooks already exist and no slash command is created."""
 
     def _handler(call: ProcessCall) -> ProcessAnswer:
         return ProcessAnswer(returncode=0, stdout=_handle_existing_resources_cmd(list(call.argv)))
@@ -244,7 +238,8 @@ def test_bootstrap_mattermost_reuses_existing_resources(
     assert res.exit_code == 0
     assert keyring_store.values.get("mattermost_alerts_hook") == "existing_alert_token"
     assert keyring_store.values.get("mattermost_deploys_hook") == "existing_deploy_token"
-    assert keyring_store.values.get("mattermost_command_token") == "existing_cmd_token"
+    assert "mattermost_command_token" not in keyring_store.values
+    assert not any("command" in c.argv for c in process_fake.calls)
 
 
 def test_first_running_pod_skips_ended_pods() -> None:

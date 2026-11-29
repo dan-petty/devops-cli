@@ -1622,20 +1622,24 @@ def test_fail_to_pass_dry_run_lists_the_replay_and_starts_nothing(
     ]
     assert lines[12] == "git worktree add --quiet --detach '<temp-dir>/tree' '<merge-base>'"
     assert lines[13] == "git archive --format=tar '--output=<temp-dir>/tests.tar' HEAD -- tests"
-    assert " -m pytest " in lines[14]
-    assert lines[14].endswith("'<changed test files>'")
+    assert lines[14:16] == [
+        "git --literal-pathspecs ls-tree -z --full-tree '<merge-base>' -- '<changed support file>'",
+        "git cat-file blob '<blob of the changed support file>'",
+    ]
+    assert " -m pytest " in lines[16]
+    assert lines[16].endswith("'<changed test files>'")
     gate_row = shlex.join(fail_to_pass.gate_row_argv("<gate row>"))
-    assert lines[15:] == [
+    assert lines[17:] == [
         "git --literal-pathspecs ls-tree -z --full-tree '<merge-base>' -- '<changed test files>'",
         "git cat-file blob '<blob of the changed test file>'",
         gate_row,
         "git worktree remove --force '<temp-dir>/tree'",
         "git worktree prune",
-        lines[20],
+        lines[22],
         gate_row,
     ]
-    assert " -m pytest " in lines[20]
-    assert lines[20].endswith("'<unchanged test files>'")
+    assert " -m pytest " in lines[22]
+    assert lines[22].endswith("'<unchanged test files>'")
     reads, mod_conditions, conditions = (
         (line.split("  [", 1)[1] for line in _plan_lines(result.output)[start:end])
         for start, end in ((5, 7), (7, 12), (12, None))
@@ -1664,12 +1668,13 @@ def test_fail_to_pass_dry_run_lists_the_replay_and_starts_nothing(
         " exists]"
     )
     gate = "only if a changed gate check exists]  [repeated for each row of a changed gate check]"
-    assert [conditions[index] for index in (0, 1, 6, 7)] == [replay] * 4
+    assert [conditions[index] for index in (0, 1, 8, 9)] == [replay] * 4
+    assert all("a changed support file exists" in c for c in conditions[2:4])
     assert all(
-        condition.startswith("only if a changed test file exists") for condition in conditions[2:5]
+        condition.startswith("only if a changed test file exists") for condition in conditions[4:7]
     )
-    assert conditions[8] == "only if a test that failed or errored on base is unchanged]"
-    assert [conditions[5], conditions[9]] == [gate, gate]
+    assert conditions[10] == "only if a test that failed or errored on base is unchanged]"
+    assert [conditions[7], conditions[11]] == [gate, gate]
 
 
 def test_fail_to_pass_dry_run_of_a_head_lists_the_fallback_diff(
@@ -1720,10 +1725,21 @@ def test_fail_to_pass_dry_run_of_a_head_lists_the_fallback_diff(
 @pytest.mark.parametrize(
     ("changed", "skipped"),
     [
-        ("tests/test_x.py", ("a changed gate check exists", "a module of tests/gate/")),
+        (
+            "tests/test_x.py",
+            (
+                "a changed gate check exists",
+                "a changed support file exists",
+                "a module of tests/gate/",
+            ),
+        ),
         (
             "tests/gate/k8s_checks/x.py",
-            ("a changed test file exists", "a module of tests/gate/ changes"),
+            (
+                "a changed test file exists",
+                "a changed support file exists",
+                "a module of tests/gate/ changes",
+            ),
         ),
     ],
     ids=["test-file", "gate-check"],
@@ -2611,3 +2627,93 @@ def test_gate_row_of_module_matches_get_check_specs() -> None:
         is not None
     }
     assert actual == expected
+
+
+def test_changed_support_files_restore_base_and_preserve_expected_head_and_deleted_files(
+    tmp_path: Path, replay_state: _FailToPassState
+) -> None:
+    """Changed support files (including tests/conftest.py and gate __init__.py) restore their
+    merge-base content when base holds them, while test/check/new-support files keep head and
+    deleted support files stay at base (#4908)."""
+    (tmp_path / ".git").mkdir(parents=True, exist_ok=True)
+    head_files = {
+        "src/mod.py": "VALUE = 2\n",
+        "tests/test_mod.py": "def test_v():\n    assert 2 == 2\n",
+        "tests/conftest.py": "HEAD_CONF\n",
+        "tests/support/base_replay.py": "HEAD_SUP\n",
+        "tests/support/new_helper.py": "NEW_HELPER\n",
+        "tests/gate/k8s_checks/__init__.py": "HEAD_INIT\n",
+        "tests/gate/k8s_checks/check_one.py": "HEAD_GATE\n",
+    }
+    for rel, content in head_files.items():
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    replay_state.base_files = {"src/mod.py": "VALUE = 1\n"}
+    replay_state.base_tests = {
+        "tests/conftest.py": "BASE_CONF\n",
+        "tests/support/base_replay.py": "BASE_SUP\n",
+        "tests/support/old_helper.py": "OLD_HELPER\n",
+        "tests/gate/k8s_checks/__init__.py": "BASE_INIT\n",
+        "tests/gate/k8s_checks/check_one.py": "BASE_GATE\n",
+    }
+    replay_state.changed_source_files = ("src/mod.py",)
+    replay_state.changed_test_files = (
+        "tests/test_mod.py",
+        "tests/conftest.py",
+        "tests/support/base_replay.py",
+        "tests/support/new_helper.py",
+        "tests/gate/k8s_checks/__init__.py",
+        "tests/gate/k8s_checks/check_one.py",
+    )
+    replay_state.deleted_files = ("tests/support/old_helper.py",)
+
+    changed = fail_to_pass.changed_tests(tmp_path, "main", "HEAD")
+    dest = tmp_path / "materialised"
+    materialise_base_with_head_tests(
+        tmp_path, changed.merge_base, "HEAD", dest, support_files=changed.support_files
+    )
+
+    assert (
+        changed.support_files,
+        (dest / "tests" / "conftest.py").read_text(encoding="utf-8"),
+        (dest / "tests" / "support" / "base_replay.py").read_text(encoding="utf-8"),
+        (dest / "tests" / "gate" / "k8s_checks" / "__init__.py").read_text(encoding="utf-8"),
+        (dest / "tests" / "support" / "new_helper.py").read_text(encoding="utf-8"),
+        (dest / "tests" / "support" / "old_helper.py").read_text(encoding="utf-8"),
+        (dest / "tests" / "test_mod.py").read_text(encoding="utf-8"),
+        (dest / "tests" / "gate" / "k8s_checks" / "check_one.py").read_text(encoding="utf-8"),
+    ) == (
+        (
+            "tests/conftest.py",
+            "tests/gate/k8s_checks/__init__.py",
+            "tests/support/base_replay.py",
+            "tests/support/new_helper.py",
+        ),
+        "BASE_CONF\n",
+        "BASE_SUP\n",
+        "BASE_INIT\n",
+        "NEW_HELPER\n",
+        "OLD_HELPER\n",
+        "def test_v():\n    assert 2 == 2\n",
+        "HEAD_GATE\n",
+    )
+
+
+def test_fail_to_pass_dry_run_lists_base_support_file_reads(
+    cli: Any, process_fake: ProcessFake
+) -> None:
+    """The dry run lists `ls-tree` and `cat-file` reads for changed support files with no process (#4908)."""
+    result = cli(["ci", "fail-to-pass", "--base", "main", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    assert process_fake.calls == []
+    support_reads = [
+        line for line in _plan_lines(result.output) if "a changed support file exists" in line
+    ]
+    assert (
+        len(support_reads),
+        any("ls-tree" in line and "<changed support file>" in line for line in support_reads),
+        any("cat-file" in line and "the merge base holds it" in line for line in support_reads),
+    ) == (2, True, True)

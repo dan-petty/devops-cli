@@ -52,6 +52,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_MAX_REPLIES,
     CONST_ROADMAP_REFINE_MAX_REPLY_TOKENS,
     CONST_ROADMAP_REFINE_MAX_SEARCH_QUERIES,
+    CONST_ROADMAP_REFINE_TOOL_MAX_LINES,
     CONST_ROADMAP_RUN_ERROR_CHARS,
 )
 from devops_cli.github.request_scope import request_scope
@@ -1430,3 +1431,84 @@ def test_plan_refine_records_stop_diagnostics_in_failure_and_warning_log(
     assert "tool=<text>" in failure.error
     assert "parts=[tool-call]" in failure.error
     assert "tool=<text>" in caplog.text
+
+
+def test_search_code_puts_code_first_skips_archive_cuts_lines_and_counts_left_out(
+    git_repo: Path,
+) -> None:
+    """Default `search_code` excludes archive, orders code before docs, cuts at 200 chars, and
+    reports exact left-out counts by top directory when truncated (#5462)."""
+    (git_repo / "openspec" / "changes" / "archive" / "2026-01-01-old").mkdir(parents=True)
+    (git_repo / "openspec" / "changes" / "archive" / "2026-01-01-old" / "note.md").write_text(
+        "needle archive line\n", encoding="utf-8"
+    )
+    (git_repo / "CHANGELOG.md").write_text(f"needle {'x' * 260}\n", encoding="utf-8")
+    (git_repo / "docs").mkdir(parents=True, exist_ok=True)
+    (git_repo / "docs" / "guide.md").write_text("needle doc\n" * 5, encoding="utf-8")
+    (git_repo / "src" / "hit.py").write_text("needle = 1\n", encoding="utf-8")
+    _git(git_repo, "add", "-A")
+    _git(git_repo, "commit", "-q", "-m", "small mixed search fixture")
+
+    small_tools = InvestigationTools(source=git_repo, sha=inspect_checkout(git_repo, REPO))
+    small_lines = small_tools.search_code("needle").return_value.splitlines()
+
+    assert all("openspec/changes/archive" not in line for line in small_lines)
+    assert all(len(line) <= 200 for line in small_lines)
+    src_index = next(i for i, line in enumerate(small_lines) if line.startswith("src/hit.py:"))
+    changelog_index = next(
+        i for i, line in enumerate(small_lines) if line.startswith("CHANGELOG.md:")
+    )
+    assert src_index < changelog_index
+
+    many_src = CONST_ROADMAP_REFINE_TOOL_MAX_LINES + 10
+    (git_repo / "src" / "hit.py").write_text(
+        "".join("needle = 1\n" for _ in range(many_src)), encoding="utf-8"
+    )
+    (git_repo / "tests").mkdir(parents=True, exist_ok=True)
+    (git_repo / "tests" / "test_hit.py").write_text(
+        "".join("needle = 2\n" for _ in range(40)), encoding="utf-8"
+    )
+    _git(git_repo, "add", "-A")
+    _git(git_repo, "commit", "-q", "-m", "large mixed search fixture")
+
+    cut_tools = InvestigationTools(source=git_repo, sha=inspect_checkout(git_repo, REPO))
+    cut_lines = cut_tools.search_code("needle").return_value.splitlines()
+
+    assert all("openspec/changes/archive" not in line for line in cut_lines)
+    assert all(len(line) <= 200 for line in cut_lines)
+    assert cut_lines[-1].startswith("left out:")
+    assert "src 10" in cut_lines[-1]
+    assert "tests 40" in cut_lines[-1]
+    assert "docs 5" in cut_lines[-1]
+
+
+def test_search_code_path_filters_archive_subdir_and_rejects_outside_paths(
+    git_repo: Path,
+) -> None:
+    """`search_code(..., path=...)` searches archive or subdirectories and refuses invalid paths."""
+    archive_dir = git_repo / "openspec" / "changes" / "archive" / "2026-01-01-old"
+    archive_dir.mkdir(parents=True)
+    (archive_dir / "note.md").write_text("needle in archive\n", encoding="utf-8")
+    (git_repo / "tests").mkdir(parents=True, exist_ok=True)
+    (git_repo / "tests" / "test_hit.py").write_text("needle in tests\n", encoding="utf-8")
+    _git(git_repo, "add", "-A")
+    _git(git_repo, "commit", "-q", "-m", "archive path fixture")
+    tools = InvestigationTools(source=git_repo, sha=inspect_checkout(git_repo, REPO))
+
+    archive_res = tools.search_code("needle", path="openspec/changes/archive")
+    tests_res = tools.search_code("needle", path="tests")
+    outside_parent = tools.search_code("needle", path="../outside")
+    outside_abs = tools.search_code("needle", path="/etc/passwd")
+    desc = next(t for t in tools.tools() if t.name == "search_code").tool_def.description or ""
+
+    assert archive_res == ok_answer(
+        "openspec/changes/archive/2026-01-01-old/note.md:1:needle in archive"
+    )
+    assert tests_res == ok_answer("tests/test_hit.py:1:needle in tests")
+    assert outside_parent == error_answer("The path ../outside is outside the repository.")
+    assert outside_abs == error_answer("The path /etc/passwd is outside the repository.")
+    assert ("openspec/changes/archive" in desc, "path" in desc, "left out" in desc) == (
+        True,
+        True,
+        True,
+    )

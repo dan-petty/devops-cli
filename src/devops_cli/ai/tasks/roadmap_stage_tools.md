@@ -4,7 +4,7 @@ The tools:
 
 - `list_files`: lists the files and directories in one directory.
 - `read_file`: reads a file, or a range of its lines, with the line numbers.
-- `search_code`: finds a text in all files of the commit.
+- `search_code`: finds a text in files of the commit, puts code lines before documents, skips `openspec/changes/archive` unless `path` is set, cuts lines at 200 characters, and ends a cut answer with `left out` counts by directory.
 - `git_log`: lists the newest commits that changed a path.
 - `git_show`: shows one commit from `git_log`, with its message and its diff.
 - `file_symbols`: lists the classes, functions and methods of one source file, with their lines.

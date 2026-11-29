@@ -12,7 +12,7 @@ evidence are no part of the hash, since two items can give different reasons for
 
 The frame starts with the marker of the job that posts it, so the cap on the comments of that job
 counts it and `comment_repeat` reads it as the job's own comment. The open frame is the marker of a
-question that waits, so no status label is added (ADR 0016).
+question that waits, so no status label is added (ADR 0042).
 """
 
 from __future__ import annotations

@@ -91,7 +91,6 @@ class _Service:
     managed_repos: tuple[str, ...] = (REPO,)
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     delivery_cache: DeliveryLRUCache = field(default_factory=DeliveryLRUCache)
-    command_token: str | None = None
     triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
     scoped: list[tuple[str, str]] = field(default_factory=list)
     updates: list[Callable[[], None]] = field(default_factory=list)

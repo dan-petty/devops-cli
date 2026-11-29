@@ -54,7 +54,6 @@ from devops_cli.output.serialization import emit_serialized, normalize_format, r
 from devops_cli.review.review_plans import (
     plan_review_benchmark,
     plan_review_branch,
-    plan_review_corpus_generate,
     plan_review_corpus_score,
     plan_review_findings,
     plan_review_path,
@@ -2015,7 +2014,7 @@ def _corpus_sources(sources: list[Path], pattern: str) -> list[tuple[Path, str]]
 
 
 @corpus_app.command("generate")
-@dry_run_class("request-plan")
+@dry_run_class("no-external-request")
 def corpus_generate(
     sources: Annotated[list[Path], typer.Argument(help=HELP.review.corpus_source)],
     out: Annotated[
@@ -2040,12 +2039,6 @@ def corpus_generate(
     ] = False,
 ) -> None:
     """Copy source files with one known defect injected into each, and record where."""
-    if dry_run or is_dry_run():
-        render_request_plan(
-            "Plan for generating review corpus",
-            plan_review_corpus_generate(sources=sources, out=out),
-        )
-        return
     try:
         templates = select_templates(template)
     except ValueError as exc:
@@ -2053,13 +2046,29 @@ def corpus_generate(
         raise typer.Exit(1) from exc
     names = [source.resolve().name for source in sources]
     corpus_dir = out or ReviewSessionStore.root() / CORPORA_DIRNAME / (f"{'-'.join(names)}-{seed}")
-    if corpus_dir.exists() and any(corpus_dir.iterdir()):
-        print_error(f"{corpus_dir} already exists; choose another --seed or --out.")
-        raise typer.Exit(1)
     if len(set(names)) < len(names):
         print_error(
             f"Sources must have distinct names, since each is a folder of the corpus: {names}"
         )
+        raise typer.Exit(1)
+    if dry_run or is_dry_run():
+        planned_files = [
+            corpus_dir / CORPUS_FILES_DIR / rel for _src, rel in _corpus_sources(sources, pattern)
+        ]
+        notes = [
+            f"Output folder: {corpus_dir}",
+            f"Manifest: {corpus_dir / 'corpus.json'}",
+            *(f"File: {target}" for target in planned_files),
+            "External requests: 0",
+        ]
+        render_request_plan(
+            "Plan for generating review corpus (no external requests)",
+            [],
+            notes=notes,
+        )
+        return
+    if corpus_dir.exists() and any(corpus_dir.iterdir()):
+        print_error(f"{corpus_dir} already exists; choose another --seed or --out.")
         raise typer.Exit(1)
     corpus = generate_corpus(
         _corpus_sources(sources, pattern),

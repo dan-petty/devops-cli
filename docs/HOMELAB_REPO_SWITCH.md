@@ -154,17 +154,17 @@ Do these steps:
 2. Preview the apply. The dry run makes no request.
 
    ```bash
-   uv run devops argo cd apps bootstrap-gitops --root-app <temp-dir>/bootstrap.yaml --dry-run
+   uv run devops argo cd applications bootstrap-gitops --root-app <temp-dir>/bootstrap.yaml --dry-run
    ```
 
 3. Record the time as `<switch-time>` with `date -u +%Y-%m-%dT%H:%M:%SZ`.
 4. Apply the bootstrap file. The command creates the live `bootstrap`, or merge-patches it when it exists.
 
    ```bash
-   uv run devops argo cd apps bootstrap-gitops --root-app <temp-dir>/bootstrap.yaml
+   uv run devops argo cd applications bootstrap-gitops --root-app <temp-dir>/bootstrap.yaml
    ```
 
-5. `bootstrap` syncs `cluster` from homelab, and `cluster` applies each of its child Applications. Wait until `uv run devops argo cd apps status bootstrap` and `uv run devops argo cd apps status cluster` show Synced.
+5. `bootstrap` syncs `cluster` from homelab, and `cluster` applies each of its child Applications. Wait until `uv run devops argo cd applications get bootstrap` and `uv run devops argo cd applications get cluster` show Synced.
 
 Check:
 

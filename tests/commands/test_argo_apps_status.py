@@ -49,7 +49,7 @@ def test_status_exits_1_when_the_registry_moved_a_pinned_tag(
     web.respond("GET", APPLICATION, 200, _application([f"{IMAGE}:latest@{PINNED}"]))
     web.serve(RegistryFake({f"{IMAGE}:latest": MOVED}))
 
-    result = cli("argo", "cd", "apps", "status", "devops")
+    result = cli("argo", "cd", "applications", "get", "devops")
 
     assert result.exit_code == 1
     assert (
@@ -65,7 +65,7 @@ def test_status_exits_0_when_each_pin_is_the_digest_of_its_tag(
     web.respond("GET", APPLICATION, 200, _application([f"{IMAGE}:latest@{PINNED}"]))
     web.serve(RegistryFake({f"{IMAGE}:latest": PINNED}))
 
-    result = cli("argo", "cd", "apps", "status", "devops")
+    result = cli("argo", "cd", "applications", "get", "devops")
 
     assert result.exit_code == 0
     assert f"{IMAGE}:latest at sha256:aaaaaaaaaaaa" in result.output
@@ -77,7 +77,7 @@ def test_status_of_an_application_with_no_pins_reads_only_argo_cd(
     """With no pinned image, the command sends no registry request."""
     web.respond("GET", APPLICATION, 200, _application(None))
 
-    result = cli("argo", "cd", "apps", "status", "devops")
+    result = cli("argo", "cd", "applications", "get", "devops")
 
     assert result.exit_code == 0
     assert web.requested == [APPLICATION]
@@ -90,7 +90,7 @@ def test_status_exits_1_when_the_registry_gives_no_digest(
     web.respond("GET", APPLICATION, 200, _application([f"{IMAGE}:latest@{PINNED}"]))
     web.serve(RegistryFake({}, anonymous=False))
 
-    result = cli("argo", "cd", "apps", "status", "devops")
+    result = cli("argo", "cd", "applications", "get", "devops")
 
     assert result.exit_code == 1
     assert "gives no anonymous pull token" in result.output
@@ -102,7 +102,7 @@ def test_status_exits_1_when_argo_cd_refuses_the_read(
     """A status that shows an error exits 1, so a script can tell it from a healthy status."""
     web.respond("GET", APPLICATION, 401, {"error": "invalid session"})
 
-    result = cli("argo", "cd", "apps", "status", "devops")
+    result = cli("argo", "cd", "applications", "get", "devops")
 
     assert result.exit_code == 1
     assert "401" in result.output
@@ -110,7 +110,7 @@ def test_status_exits_1_when_argo_cd_refuses_the_read(
 
 def test_status_dry_run_sends_no_request(cli: Callable[..., Any], web: WebFake) -> None:
     """`--dry-run` names the action and reads neither Argo CD nor a registry."""
-    result = cli("argo", "cd", "apps", "status", "devops", "--dry-run")
+    result = cli("argo", "cd", "applications", "get", "devops", "--dry-run")
 
     assert result.exit_code == 0
     assert "Plan for Argo CD application 'devops' status" in result.output
@@ -141,7 +141,7 @@ def test_status_replaces_a_refused_token_and_shows_the_application(
     keyring_store.values["argocd_password"] = "admin-pw"
     _refusing_argocd(web)
 
-    result = cli("argo", "cd", "apps", "status", "devops")
+    result = cli("argo", "cd", "applications", "get", "devops")
 
     assert (result.exit_code, "Healthy" in result.output) == (0, True)
     assert keyring_store.values["argocd_token"] == "fresh"
@@ -153,7 +153,7 @@ def test_status_with_a_refused_token_and_no_password_names_the_setting(
     """The panel tells how to set the token, and the status exits 1."""
     _refusing_argocd(web)
 
-    result = cli("argo", "cd", "apps", "status", "devops")
+    result = cli("argo", "cd", "applications", "get", "devops")
 
     assert (
         result.exit_code,
