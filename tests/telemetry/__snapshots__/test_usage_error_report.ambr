@@ -8,16 +8,16 @@
         'mcp',
         'person',
       ]),
-      'command_path': 'gh',
+      'command_path': 'pr',
       'count': 7,
       'distinct_days': 4,
       'first_date': '2026-11-21',
       'is_proposal': True,
       'kind': 'unknown_command',
       'last_date': '2026-11-24',
-      'name': 'prr',
+      'name': 'stts',
       'proposal_class': 'alias_candidate',
-      'suggestion': 'pr',
+      'suggestion': 'status',
     }),
     dict({
       'callers': list([
@@ -162,7 +162,7 @@
   '''
                                              CLI Usage Error Ranking (ledger: 40 records, 10 groups)                                           
    Group                                  Count  Days  Callers                 First       Last        Suggestion  Class              Proposal 
-   unknown_command: gh prr                7      4     agent, ci, mcp, person  2026-11-21  2026-11-24  pr          alias_candidate    yes      
+   unknown_command: pr stts               7      4     agent, ci, mcp, person  2026-11-21  2026-11-24  status      alias_candidate    yes      
    unknown_command: roadmap show          6      3     agent, person           2026-11-21  2026-11-23              hinted             yes      
    unknown_option: gh issue view --bogus  6      3     agent                   2026-11-21  2026-11-24              flag_candidate     yes      
    unknown_command: gh pr list            5      2     agent                   2026-11-26  2026-11-27              resolved           no       

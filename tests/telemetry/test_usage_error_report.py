@@ -58,19 +58,19 @@ def _entry(
 def _forty_line_ledger() -> list[str]:
     """Forty records spanning all six proposal classes and threshold cases."""
     lines: list[str] = []
-    # 7 records across 4 days -> alias_candidate (most frequent suggestion "pr"), is_proposal=True.
+    # 7 records across 4 days -> alias_candidate (most frequent suggestion "status"), is_proposal=True.
     alias_specs = [
-        ("2026-11-21T10:00:00Z", "pr", "agent", "claude_code"),
-        ("2026-11-21T11:00:00Z", "pr", "agent", "claude_code"),
-        ("2026-11-22T10:00:00Z", "prs", "agent", "opencode"),
-        ("2026-11-23T10:00:00Z", "pr", "ci", None),
-        ("2026-11-24T10:00:00Z", "pr", "person", None),
-        ("2026-11-24T12:00:00Z", "pr", "mcp", None),
-        ("2026-11-24T13:00:00Z", "pr", "agent", "gemini_cli"),
+        ("2026-11-21T10:00:00Z", "status", "agent", "claude_code"),
+        ("2026-11-21T11:00:00Z", "status", "agent", "claude_code"),
+        ("2026-11-22T10:00:00Z", "stat", "agent", "opencode"),
+        ("2026-11-23T10:00:00Z", "status", "ci", None),
+        ("2026-11-24T10:00:00Z", "status", "person", None),
+        ("2026-11-24T12:00:00Z", "status", "mcp", None),
+        ("2026-11-24T13:00:00Z", "status", "agent", "gemini_cli"),
     ]
     for at, sugg, caller, tool in alias_specs:
         lines.append(
-            _entry(at, "unknown_command", "gh", "prr", sugg, caller=caller, agent_tool=tool)
+            _entry(at, "unknown_command", "pr", "stts", sugg, caller=caller, agent_tool=tool)
         )
 
     # 6 records across 3 days -> hinted via usage_hints.yaml, is_proposal=True.
@@ -638,3 +638,149 @@ def test_loki_logfmt_iso_timestamp_and_non_matching_entries_filtered(
     assert [(r["name"], r["proposal_class"]) for r in rows] == [
         ("--unknown", ProposalClass.HINTED.value)
     ]
+
+
+def test_unknown_command_under_registry_group_gets_passthrough_candidate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unknown command under a group in passthrough_paths classifies as passthrough_candidate (#6598)."""
+    lines = [
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "openspec", "status")
+        for idx, day in enumerate((1, 1, 2, 2, 3))
+    ]
+    _write_ledger(tmp_path, monkeypatch, lines)
+
+    report = build_usage_error_report(
+        since=_WINDOW_SINCE,
+        until=_WINDOW_UNTIL,
+        passthrough_paths={"openspec": ("devops openspec",)},
+    )
+    assert len(report.rows) == 1
+    row = report.rows[0]
+    assert row.proposal_class == ProposalClass.PASSTHROUGH_CANDIDATE
+    assert row.is_proposal is True
+
+
+def test_hinted_precedes_passthrough_candidate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hinted unknown command under a matching group classifies as hinted, not passthrough (#6598)."""
+    lines = [
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "gh pr", "merge", hinted=True)
+        for idx, day in enumerate((1, 1, 2, 2, 3))
+    ]
+    _write_ledger(tmp_path, monkeypatch, lines)
+
+    report = build_usage_error_report(
+        since=_WINDOW_SINCE,
+        until=_WINDOW_UNTIL,
+        passthrough_paths={"gh pr merge": ("devops gh pr merge",)},
+    )
+    assert len(report.rows) == 1
+    assert report.rows[0].proposal_class == ProposalClass.HINTED
+
+
+def test_never_wrapped_commands_never_get_passthrough_candidate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Commands matching NEVER_WRAPPED verbs never classify as passthrough_candidate (#6598)."""
+    commands = [
+        ("gh pr", "merge"),
+        ("gh", "auth"),
+        ("gh secret", "set"),
+        ("gh repo", "delete"),
+        ("gh", "release"),
+    ]
+    lines = [
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", cmd_path, name)
+        for cmd_path, name in commands
+        for idx, day in enumerate((1, 1, 2, 2, 3))
+    ]
+    _write_ledger(tmp_path, monkeypatch, lines)
+
+    report = build_usage_error_report(
+        since=_WINDOW_SINCE,
+        until=_WINDOW_UNTIL,
+        passthrough_paths={
+            "gh pr merge": ("devops gh pr merge",),
+            "gh auth": ("devops gh auth",),
+            "gh secret set": ("devops gh secret set",),
+            "gh repo delete": ("devops gh repo delete",),
+            "gh release": ("devops gh release",),
+        },
+    )
+    assert len(report.rows) == 5
+    assert all(row.proposal_class != ProposalClass.PASSTHROUGH_CANDIDATE for row in report.rows)
+
+
+def test_never_wrapped_is_read_at_call_time(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Updating devops_cli.core.passthrough.NEVER_WRAPPED takes effect without module reload (#6598)."""
+    from devops_cli.core import passthrough
+
+    lines = [
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "gh run", "zzz")
+        for idx, day in enumerate((1, 1, 2, 2, 3))
+    ]
+    _write_ledger(tmp_path, monkeypatch, lines)
+
+    before = build_usage_error_report(since=_WINDOW_SINCE, until=_WINDOW_UNTIL)
+    assert len(before.rows) == 1
+    assert before.rows[0].proposal_class == ProposalClass.PASSTHROUGH_CANDIDATE
+
+    monkeypatch.setattr(
+        passthrough, "NEVER_WRAPPED", frozenset({*passthrough.NEVER_WRAPPED, "run list"})
+    )
+
+    report = build_usage_error_report(since=_WINDOW_SINCE, until=_WINDOW_UNTIL)
+    assert len(report.rows) == 1
+    assert report.rows[0].proposal_class == ProposalClass.FEATURE_CANDIDATE
+
+
+def test_unknown_option_under_registry_group_gets_flag_candidate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unknown_option under a registry group classifies as flag_candidate, not passthrough (#6598)."""
+    lines = [
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_option", "openspec", "--dry-runn")
+        for idx, day in enumerate((1, 1, 2, 2, 3))
+    ]
+    _write_ledger(tmp_path, monkeypatch, lines)
+
+    report = build_usage_error_report(
+        since=_WINDOW_SINCE,
+        until=_WINDOW_UNTIL,
+        passthrough_paths={"openspec": ("devops openspec",)},
+    )
+    assert len(report.rows) == 1
+    assert report.rows[0].proposal_class == ProposalClass.FLAG_CANDIDATE
+
+
+def test_passthrough_candidate_below_threshold_sets_is_proposal_false(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Four errors on three days get passthrough_candidate with is_proposal=False under 5/3 defaults (#6598)."""
+    lines = [
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "openspec", "status")
+        for idx, day in enumerate((1, 1, 2, 3))
+    ]
+    _write_ledger(tmp_path, monkeypatch, lines)
+
+    report = build_usage_error_report(
+        since=_WINDOW_SINCE,
+        until=_WINDOW_UNTIL,
+        passthrough_paths={"openspec": ("devops openspec",)},
+        min_count=5,
+        min_days=3,
+    )
+    assert len(report.rows) == 1
+    row = report.rows[0]
+    assert row.proposal_class == ProposalClass.PASSTHROUGH_CANDIDATE
+    assert row.is_proposal is False
