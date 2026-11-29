@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.255.0](https://github.com/dan-petty/devops-cli/compare/v0.254.0...v0.255.0) (2026-11-29)
+
+
+### Features
+
+* **k8s:** check an environment tree with product code ([#7817](https://github.com/dan-petty/devops-cli/issues/7817)) ([d191366](https://github.com/dan-petty/devops-cli/commit/d19136686470abf4d58fb8350a57062d8086cd60)), closes [#7387](https://github.com/dan-petty/devops-cli/issues/7387)
+
+
+### Code Refactoring
+
+* **gh:** replace the gh api page reprint and cache with gh ([#7818](https://github.com/dan-petty/devops-cli/issues/7818)) ([5008418](https://github.com/dan-petty/devops-cli/commit/5008418c907fbb62e3ba354068d33a4ebf585c22))
+
 ## [0.254.0](https://github.com/dan-petty/devops-cli/compare/v0.253.0...v0.254.0) (2026-11-29)
 
 
