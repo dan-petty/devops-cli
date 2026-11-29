@@ -176,6 +176,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_MODEL_JOBS,
     DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_OPEN_MODE,
+    DEFAULT_ROADMAP_PAGES_HEALTH_MODE,
     DEFAULT_ROADMAP_PROJECT_REVIEW_ALERT_MINUTES,
     DEFAULT_ROADMAP_PROJECT_REVIEW_BUDGET_USED_PERCENT,
     DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_HOURS,
@@ -2331,6 +2332,21 @@ class RoadmapResearchConfig(BaseModel):
     )
 
 
+class RoadmapPagesHealthConfig(BaseModel):
+    """What the step `pages-health` does (#5154)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description=(
+            "Mode of `devops roadmap step pages-health` (`off`, `plan`, or `on`). "
+            "`off` sends no request; `plan` inspects Pages health without writing; "
+            "`on` reconciles finding issues when `--confirm` is passed"
+        ),
+        default=DEFAULT_ROADMAP_PAGES_HEALTH_MODE,
+    )
+
+
 class RoadmapStallConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -2399,6 +2415,7 @@ class RoadmapConfig(BaseModel):
     fix_conflict: RoadmapFixConflictConfig = Field(default_factory=RoadmapFixConflictConfig)
     fix_checks: RoadmapFixChecksConfig = Field(default_factory=RoadmapFixChecksConfig)
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)
+    pages_health: RoadmapPagesHealthConfig = Field(default_factory=RoadmapPagesHealthConfig)
     review: RoadmapReviewConfig = Field(default_factory=RoadmapReviewConfig)
     project_review: RoadmapProjectReviewConfig = Field(default_factory=RoadmapProjectReviewConfig)
     refine: RoadmapRefineConfig = Field(default_factory=RoadmapRefineConfig)
