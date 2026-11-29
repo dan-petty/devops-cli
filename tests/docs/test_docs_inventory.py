@@ -372,3 +372,8 @@ def test_explicit_classes_compiles_one_pattern_and_matches_once_per_class(
     assert match_calls <= len(tree_files) * len(custom_inventory)
     assert explicit_classes("shared/both.md") == ["class_a", "class_b"]
     assert document_class("shared/both.md") == "class_a"
+
+
+def test_homelab_repo_switch_is_classified_as_record() -> None:
+    """`docs/HOMELAB_REPO_SWITCH.md` records a past switch so the record class owns it (#4904)."""
+    assert document_class("docs/HOMELAB_REPO_SWITCH.md") == CONST_DOCS_CLASS_RECORD

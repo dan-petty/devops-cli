@@ -513,6 +513,7 @@ CONST_DOCS_INVENTORY: Final[dict[str, tuple[str, ...]]] = {
         "openspec/specs/**/*.md",
     ),
     CONST_DOCS_CLASS_RECORD: (
+        "docs/HOMELAB_REPO_SWITCH.md",
         "docs/adr/[0-9]*.md",
         "docs/agent/archive/**/*.md",
         "openspec/changes/**/*.md",
