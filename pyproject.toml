@@ -340,8 +340,6 @@ pytest_add_cli_args_test_selection = [
     "--deselect=tests/ai/test_ai_gateway_tune.py::TestBench::test_gateway_bench_imports_only_standard_library",
     # mutmut trampolines wrap methods and fail runtime protocol checks.
     "--deselect=tests/commands/test_valkey.py::TestValkeyClientDestination::test_valkey_protocol_is_satisfied_by_valkey_client",
-    # mutmut's trampoline wraps load_settings, multiplying call counts under MUTANT_UNDER_TEST=stats.
-    "--deselect=tests/ai/spend/test_ai_spend_pricing.py::test_a_priced_request_loads_the_settings_at_most_once",
     # git tracking of the checkout
     "--deselect=tests/ai/test_run_store.py::test_a_record_names_its_setup_and_subject_by_content",
     "--deselect=tests/ai/client/test_url_credential_masking.py::test_no_forbidden_constructs_remain",
