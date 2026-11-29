@@ -66,12 +66,29 @@ def test_each_write_of_a_confirmed_run_is_a_route(onboard_github: OnboardHarness
         for call in onboard_github.processes.calls
         if call.argv[:4] == ("gh", "api", "-X", "PUT")
     ]
+    writes += [
+        ("RUN", f"gh pr merge {call.argv[3]}")
+        for call in onboard_github.processes.calls
+        if call.argv[:3] == ("gh", "pr", "merge")
+    ]
     assert writes
     assert [write for write in writes if not any(route.matches(*write) for route in ROUTES)] == []
     assert mutations
     assert [
         name for name in mutations if not any(name in route.mutations for route in ROUTES)
     ] == []
+
+
+def test_routes_hold_pull_merge_and_no_graphql_merge_mutations() -> None:
+    """`ROUTES` replaces `pull-auto-merge` with `pull-merge` while keeping `pull-ready` (#7512)."""
+    by_key = {route.key: route for route in ROUTES}
+    assert "pull-auto-merge" not in by_key
+    assert "pull-merge" in by_key
+    assert by_key["pull-merge"].matches("RUN", "gh pr merge 42")
+    assert "markPullRequestReadyForReview" in by_key["pull-ready"].mutations
+    all_mutations = {m for route in ROUTES for m in route.mutations}
+    assert "enablePullRequestAutoMerge" not in all_mutations
+    assert "mergePullRequest" not in all_mutations
 
 
 def test_the_writer_refuses_a_write_outside_its_route(onboard_github: OnboardHarness) -> None:
