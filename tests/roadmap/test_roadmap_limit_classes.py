@@ -1126,3 +1126,12 @@ def test_the_texts_of_a_stop_fit_one_comment_of_65536_characters() -> None:
 
 def test_the_body_of_a_refined_item_is_the_body_that_github_holds() -> None:
     assert constants.CONST_ROADMAP_REFINE_MAX_BODY_CHARS == 65536
+
+
+def test_alternatives_max_adr_tokens_stays_within_planner_window_eighth() -> None:
+    """`CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` stays within an eighth of the planner window (#5049)."""
+    cap = constants.CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS
+    ceiling = DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW // 8
+    assert cap <= ceiling, (
+        f"CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS ({cap}) exceeds class ceiling ({ceiling})"
+    )
