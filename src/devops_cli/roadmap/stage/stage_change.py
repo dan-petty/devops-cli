@@ -217,11 +217,6 @@ _SELF_ACCEPTANCE_MARKS: Final[tuple[str, ...]] = (
     "content_problems",
     "no problem",
 )
-# A task group that changes a planner prompt must list and verify the prompt-rule test (#3347).
-PROMPT_PREFIX: Final[str] = "src/devops_cli/ai/tasks/roadmap_stage_"
-PROMPT_SUFFIX: Final[str] = ".md"
-PROMPT_RULE_TEST: Final[str] = "tests/roadmap/stage/test_roadmap_stage_prompt_rules.py"
-_LEGACY_PROMPT_RULE_TEST: Final[str] = "tests/roadmap/test_roadmap_stage_prompt_rules.py"
 
 
 class SecurityTriggerPaths(tuple[str, ...]):
@@ -1660,39 +1655,6 @@ def _self_acceptance_problems(proposal: StageProposal) -> list[str]:
     return [MESSAGES.roadmap.stage_problem_self_acceptance.format(path=_PLAN_CHECK_FILE)]
 
 
-def _prompt_rule_test_cited(paths: Sequence[str]) -> bool:
-    """Whether `paths` cites the prompt-rule test or its historical path."""
-    return any(
-        p in (PROMPT_RULE_TEST, _LEGACY_PROMPT_RULE_TEST)
-        or p.endswith("test_roadmap_stage_prompt_rules.py")
-        for p in paths
-    )
-
-
-def _prompt_rule_problems(proposal: StageProposal) -> list[str]:
-    """What is wrong with a plan that changes a planner prompt and cites no prompt-rule test
-    (#3347). A task group that changes a `roadmap_stage_*.md` prompt must list the prompt-rule
-    test in `reads` or `changes`, and its `verify` command must name that test."""
-    texts = MESSAGES.roadmap
-    problems: list[str] = []
-    for group in proposal.groups:
-        prompts = [
-            p for p in group.changes if p.startswith(PROMPT_PREFIX) and p.endswith(PROMPT_SUFFIX)
-        ]
-        for prompt in prompts:
-            has_test = _prompt_rule_test_cited(group.reads) or _prompt_rule_test_cited(
-                group.changes
-            )
-            verifies_test = bool(
-                group.verify and ("test_roadmap_stage_prompt_rules.py" in group.verify)
-            )
-            if not (has_test and verifies_test):
-                problems.append(
-                    texts.stage_problem_prompt_rule.format(path=prompt, test=PROMPT_RULE_TEST)
-                )
-    return problems
-
-
 def _plan_tasks(proposal: StageProposal) -> list[tuple[int, int, str]]:
     """The number of the group, the number of the task in it and the normalized work text of the
     task, for each task of `proposal`, in the order of `tasks.md`."""
@@ -2261,7 +2223,6 @@ def content_problems(proposal: StageProposal, probes: Sequence[str] = ()) -> lis
     problems.extend(_message_file_problems(proposal))
     problems.extend(_duplicate_task_problems(proposal))
     problems.extend(_self_acceptance_problems(proposal))
-    problems.extend(_prompt_rule_problems(proposal))
     problems.extend(_test_only_group_problems(proposal))
     problems.extend(_security_problems(proposal))
     problems.extend(_rejected_problems(proposal))

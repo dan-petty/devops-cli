@@ -1,7 +1,7 @@
 # roadmap-stage/self-rules Specification
 
 ## Purpose
-The rules for a plan that changes the stage job itself: the self-acceptance test of a plan check, the eval replay task, the prompt-rule test, and the gate quote rule.
+The rules for a plan that changes the stage job itself: the self-acceptance test of a plan check, the eval replay task, and the gate quote rule.
 
 ## Requirements
 
@@ -80,39 +80,6 @@ The stage job SHALL refuse a plan that changes the stage prompt `src/devops_cli/
 #### Scenario: Unrelated source change
 - **WHEN** A plan changes only `src/devops_cli/roadmap/stage/stage.py`.
 - **THEN** `check_proposal` returns no problem for the eval rule.
-
-### Requirement: A prompt change lists the prompt-rule test
-A task group that changes a path of the form `src/devops_cli/ai/tasks/roadmap_stage_*.md` SHALL list `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py` in its `reads` or its `changes`, and `check_proposal` SHALL refuse a group that lists it in neither.
-
-#### Scenario: A prompt change omits the prompt-rule test
-- **WHEN** a group changes `src/devops_cli/ai/tasks/roadmap_stage_change.md` and lists `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py` in neither `reads` nor `changes`
-- **THEN** `check_proposal` returns one problem that names the prompt path and `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py`
-
-#### Scenario: A prompt change reads the prompt-rule test
-- **WHEN** a group changes `src/devops_cli/ai/tasks/roadmap_stage_change.md`, lists `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py` in `reads`, and gives `uv run devops ci test tests/roadmap/stage/test_roadmap_stage_prompt_rules.py` as `verify`
-- **THEN** `check_proposal` returns no problem about the prompt-rule test
-
-#### Scenario: A change of another file is not refused
-- **WHEN** a group changes `src/devops_cli/roadmap/stage/stage_change.py` and no group changes a `roadmap_stage_*.md` prompt
-- **THEN** `check_proposal` returns no problem about the prompt-rule test
-
-### Requirement: A prompt change verifies the prompt-rule test
-A task group that changes a path of the form `src/devops_cli/ai/tasks/roadmap_stage_*.md` SHALL give a `verify` command that names `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py`. A group that gives `process` in place of `verify` SHALL get one problem that names the prompt path and the test path.
-
-#### Scenario: A prompt change verifies another command
-- **WHEN** a group changes `src/devops_cli/ai/tasks/roadmap_stage_split.md`, lists `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py` in `reads`, and gives `uv run devops ci docs` as `verify`
-- **THEN** `check_proposal` returns one problem that names the prompt path and `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py`
-
-#### Scenario: A prompt change gives a process
-- **WHEN** a group changes `src/devops_cli/ai/tasks/roadmap_stage_change.md`, lists `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py` in `changes`, and gives `process` with `verify` as `null`
-- **THEN** `check_proposal` returns one problem that names the prompt path and the prompt-rule test path
-
-### Requirement: The stage prompts name the prompt-rule test
-Each prompt of the form `src/devops_cli/ai/tasks/roadmap_stage_*.md` SHALL state that a group which changes a prompt lists `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py` and gives it as `verify`.
-
-#### Scenario: The prompt-rule test pins the sentence
-- **WHEN** `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py` reads `roadmap_stage_change.md` and `roadmap_stage_split.md`
-- **THEN** each prompt holds a sentence that names `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py`
 
 ### Requirement: A plan that names a defect type member passes
 `check_proposal` MUST NOT return a problem for a plan that names a `DefectType` member, including a member that the plan adds.
@@ -219,3 +186,31 @@ The stage prompt SHALL name the live command for a prompt change and the replay 
 #### Scenario: Live run with a limit
 - **WHEN** a test calls `select_cases(cases, (), 2)` over a set of more than two cases.
 - **THEN** the result holds the first two cases.
+
+### Requirement: Stage check accepts a prompt change with no sentence test
+The stage proposal check SHALL accept a plan that changes a `roadmap_stage_*.md` prompt and lists no prompt sentence test.
+
+#### Scenario: Prompt change with a replay proof
+- **WHEN** a test builds a `StageProposal` that changes `src/devops_cli/ai/tasks/roadmap_stage_split.md` and names `uv run devops roadmap eval stage --replay` as its `verify`
+- **THEN** `content_problems` returns no problem that names `tests/roadmap/stage/test_roadmap_stage_prompt_rules.py` or `PROMPT_RULE_TEST`
+
+### Requirement: Prompt rule test constants removed
+The stage change module SHALL define no `PROMPT_RULE_TEST` constant and no `_LEGACY_PROMPT_RULE_TEST` constant.
+
+#### Scenario: Stage module has no prompt rule constant
+- **WHEN** a test imports `devops_cli.roadmap.stage.stage_change`
+- **THEN** the module has no attribute `PROMPT_RULE_TEST` and no attribute `_LEGACY_PROMPT_RULE_TEST`
+
+### Requirement: Planner prompts name a replay or contract proof
+The two stage planner prompts SHALL name a replay or evaluation run or a contract test as the proof for a prompt change and SHALL name no prompt sentence test.
+
+#### Scenario: Prompt rule text removed from the planner prompts
+- **WHEN** `rg -n 'PROMPT_RULE_TEST|test_roadmap_stage_prompt_rules' src/devops_cli/ai/tasks/roadmap_stage_change.md src/devops_cli/ai/tasks/roadmap_stage_split.md` and `rg -n 'devops roadmap eval|contract test' src/devops_cli/ai/tasks/roadmap_stage_change.md src/devops_cli/ai/tasks/roadmap_stage_split.md` run
+- **THEN** the first command exits 1 with no match and the second exits 0 with a match in both files
+
+### Requirement: Self-rules spec removes the prompt sentence test
+The `roadmap-stage/self-rules` spec SHALL hold no requirement that a plan which changes a stage prompt list the prompt sentence test.
+
+#### Scenario: Self-rules spec passes OpenSpec validation
+- **WHEN** `uv run devops ci --check --only openspec` runs and `rg -n 'prompt sentence test|PROMPT_RULE_TEST' openspec/specs/roadmap-stage/self-rules/spec.md` runs
+- **THEN** OpenSpec validation exits 0 and `rg` finds no requirement asking for a prompt sentence test
