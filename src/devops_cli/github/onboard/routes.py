@@ -362,6 +362,7 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (5, "GET /repos/{repo}/environments/{environment}"),
     (5, "GET /repos/{repo}/environments/{environment}/deployment-branch-policies"),
     (5, "GET /repos/{repo}/environments/{environment}/variables/{variable}"),
+    (5, "GET /repos/{template}/environments/{environment}/variables/{variable}"),
     (6, "GET /repos/{repo}/environments/{environment}/secrets/{secret}"),
     (6, "GET /repos/{repo}/environments/{environment}/secrets/public-key"),
     (7, "GET /repos/{repo}/installation (JWT of each configured App)"),

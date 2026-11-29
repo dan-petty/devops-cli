@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from devops_cli.github.client import GitHubClient
+    from devops_cli.github.onboard.model import OnboardOptions
 
 import typer
 
@@ -1061,6 +1064,54 @@ def _onboard_targets(repo: str | None, *, all_repos: bool, confirm: bool) -> lis
     return [repo]
 
 
+def _run_onboard_targets(
+    targets: list[str],
+    options_for: Callable[[str], OnboardOptions],
+    *,
+    all_repos: bool,
+) -> bool:
+    """Run onboarding for `targets`, consolidate once-only steps, and return whether any failed."""
+    from devops_cli.github.onboard.drift import DriftCounts, drift_counts, record_drift
+    from devops_cli.github.onboard.model import OnboardReport
+    from devops_cli.github.onboard.run import (
+        onboard_repository,
+        render_once_only_steps,
+        render_report,
+    )
+    from devops_cli.github.session import get_github_session
+
+    settings = load_settings()
+    session = get_github_session()
+    failing = False
+    drift: list[DriftCounts] = []
+    reports: list[OnboardReport] = []
+    multi = len(targets) > 1
+    for target in targets:
+        report = onboard_repository(options_for(target), session=session, settings=settings)
+        reports.append(report)
+        write_stdout(render_report(report, include_once_only=not multi) + "\n")
+        failing = failing or report.failing
+        if all_repos:
+            drift.append(drift_counts(report))
+            record_drift(drift[-1])
+    if multi:
+        once_only = render_once_only_steps(reports)
+        if once_only:
+            write_stdout("\n" + once_only + "\n")
+    for counts in drift:
+        state = counts.state.value.replace("_", " ")
+        write_stdout(
+            MESSAGES.repos.onboard_drift_line.format(
+                repo=counts.repo,
+                state=state,
+                drift=counts.drift,
+                not_readable=counts.not_readable,
+            )
+            + "\n"
+        )
+    return failing
+
+
 @app.command("onboard", help=HELP.repos.onboard)
 @dry_run_class("request-plan")
 @trace_span("repos.onboard")
@@ -1112,11 +1163,9 @@ def onboard(
     `--plan` (the default) reads only, `--dry-run` sends no request, and `--confirm` writes only
     the differences. The output ends with the steps that only a person can do.
     """
-    from devops_cli.github.onboard.drift import DriftCounts, drift_counts, record_drift
     from devops_cli.github.onboard.model import OnboardOptions
-    from devops_cli.github.onboard.run import onboard_repository, planned_requests, render_report
+    from devops_cli.github.onboard.run import planned_requests
     from devops_cli.github.repo_ref import RepoRef
-    from devops_cli.github.session import get_github_session
 
     if sum((plan, dry_run, confirm)) > 1:
         raise typer.BadParameter(MESSAGES.repos.onboard_modes_exclusive)
@@ -1152,27 +1201,5 @@ def onboard(
             render_request_plan(texts.onboard_plan_reads, reads)
             render_request_plan(texts.onboard_plan_writes, writes, [texts.onboard_plan_note])
         return
-    settings = load_settings()
-    session = get_github_session()
-    failing = False
-    drift: list[DriftCounts] = []
-    for target in targets:
-        report = onboard_repository(options_for(target), session=session, settings=settings)
-        write_stdout(render_report(report) + "\n")
-        failing = failing or report.failing
-        if all_repos:
-            drift.append(drift_counts(report))
-            record_drift(drift[-1])
-    for counts in drift:
-        state = counts.state.value.replace("_", " ")
-        write_stdout(
-            MESSAGES.repos.onboard_drift_line.format(
-                repo=counts.repo,
-                state=state,
-                drift=counts.drift,
-                not_readable=counts.not_readable,
-            )
-            + "\n"
-        )
-    if failing:
+    if _run_onboard_targets(targets, options_for, all_repos=all_repos):
         raise typer.Exit(1)

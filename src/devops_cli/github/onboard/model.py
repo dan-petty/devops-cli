@@ -41,6 +41,7 @@ class PersonStep:
 
     text: str
     document: str
+    once_only: bool = False
 
 
 # The documents of the person steps (design of #6773, "What stays with a person").
