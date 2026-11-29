@@ -28,6 +28,7 @@ from devops_cli.roadmap.failure import (
     classify_failure,
 )
 from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES
+from devops_cli.roadmap.stores.store import FixChecksResult
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +129,8 @@ class WatchState:
     claimed: bool = False
     conflict_repairs: bool = False
     conflict_ended: bool = False
+    review_head: str = ""
+    fix_checks_result: str = ""
 
     @property
     def bot(self) -> bool:
@@ -316,6 +319,22 @@ def ready_held(labels: Sequence[str]) -> bool:
     """Whether a verdict label other than `verdict/mergeable` holds the ready mark of a green
     pull request: the review step or another check sent the work back (#6024)."""
     return any(name in VERDICT_LABEL_NAMES and name != _MERGEABLE_LABEL for name in labels)
+
+
+def review_due(state: WatchState) -> bool:
+    """Whether the review step is due for an open bot pull request (#6011)."""
+    if state.has_live_unit or not state.bot:
+        return False
+    v = verdict(state)
+    if v is None or v.verdict is not PRVerdict.READY:
+        return False
+    if state.draft and state.fix_checks_result != FixChecksResult.REPAIRED.value:
+        return False
+    if any(name in VERDICT_LABEL_NAMES for name in state.labels):
+        return False
+    if state.review_head and state.head_sha and state.review_head == state.head_sha:
+        return False
+    return True
 
 
 def _failed_steps(state: WatchState) -> tuple[DueStep, ...]:
