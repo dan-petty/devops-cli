@@ -72,3 +72,24 @@ def test_gh_run_list_mcp_allowlist_has_arity_caps_and_owned_subset() -> None:
         assert rule.arity >= 0
         assert rule.cap is not None
         assert rule.cap > 0
+
+
+def test_gh_issue_write_entries_and_graphql_porcelain() -> None:
+    """All four `gh issue` write commands are registered as `write` with GraphQL porcelain (#5226)."""
+    from devops_cli.config.constants import CONST_GH_GRAPHQL_PORCELAIN_COMMANDS
+
+    for verb in ("create", "edit", "close", "reopen"):
+        key = f"gh issue {verb}"
+        assert key in REGISTRY
+        entry = REGISTRY[key]
+        assert entry.mode == "write"
+        assert entry.runner is run_gh
+        assert f"devops gh issue {verb}" in entry.devops_paths
+        assert entry.run_cost > 0
+        assert entry.timeout > 0
+        for option, rule in entry.mcp_allowlist.items():
+            assert option in entry.owned_options
+            assert rule.arity >= 0
+            assert rule.cap is not None
+            assert rule.cap > 0
+        assert ("issue", verb) in CONST_GH_GRAPHQL_PORCELAIN_COMMANDS

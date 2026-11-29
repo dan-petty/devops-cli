@@ -52,6 +52,35 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "allowed": frozenset({"number", "body", "repo", "dry_run"}),
         "required": frozenset({"body"}),
     },
+    # Issue writes stay narrow: no body_file, project, recover, editor, or web (#5226).
+    ("gh", "issue", "create"): {
+        "allowed": frozenset(
+            {"title", "body", "assignee", "milestone", "label", "repo", "dry_run"}
+        ),
+        "required": frozenset(),
+    },
+    ("gh", "issue", "edit"): {
+        "allowed": frozenset(
+            {
+                "number",
+                "title",
+                "body",
+                "milestone",
+                "remove_milestone",
+                "add_label",
+                "remove_label",
+                "add_assignee",
+                "remove_assignee",
+                "repo",
+                "dry_run",
+            }
+        ),
+        "required": frozenset({"number"}),
+    },
+    ("gh", "issue", "close"): {
+        "allowed": frozenset({"number", "reason", "comment", "repo", "dry_run"}),
+        "required": frozenset({"number"}),
+    },
     # Read-only pass-through flags; `-w/--web` omitted and `-L` capped at 100 (#4848).
     ("gh", "issue", "view"): {
         "allowed": frozenset(

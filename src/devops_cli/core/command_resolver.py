@@ -19,10 +19,11 @@ a Typer upgrade that changes the walk fails them instead of resolving everything
 from __future__ import annotations
 
 from collections.abc import Sequence
-from enum import StrEnum
+from enum import Enum, StrEnum
 from functools import cache
 from importlib import import_module
-from typing import Any
+from types import UnionType
+from typing import Any, Literal, Union, get_args, get_origin
 
 import typer
 from pydantic import BaseModel, ConfigDict
@@ -58,6 +59,7 @@ class CommandReferenceDefect(StrEnum):
 
     UNKNOWN_COMMAND = "unknown_command"
     UNKNOWN_OPTION = "unknown_option"
+    INVALID_CHOICE = "invalid_choice"
     UNEXPECTED_ARGUMENT = "unexpected_argument"
     MISSING_REQUIRED = "missing_required"
 
@@ -76,6 +78,7 @@ class CommandReferenceFinding(BaseModel):
         template = {
             CommandReferenceDefect.UNKNOWN_COMMAND: MESSAGES.docs.argv_unknown_command,
             CommandReferenceDefect.UNKNOWN_OPTION: MESSAGES.docs.argv_unknown_option,
+            CommandReferenceDefect.INVALID_CHOICE: MESSAGES.docs.argv_invalid_choice,
             CommandReferenceDefect.UNEXPECTED_ARGUMENT: MESSAGES.docs.argv_unexpected_argument,
             CommandReferenceDefect.MISSING_REQUIRED: MESSAGES.docs.argv_missing_required,
         }[self.defect]
@@ -267,9 +270,65 @@ def _parse(
     except typer.TyperException as error:
         if hasattr(error, "option_name"):
             return None, _unknown_option(error, path)
+    invalid_choice = _invalid_choice(command, name, args, parent, path, tokens)
+    if invalid_choice is not None:
+        return None, invalid_choice
     missing = _missing_required(command, name, args, parent, path)
     context = command.make_context(name, args, parent=parent, resilient_parsing=True)
     return context, missing or _unexpected_argument(context, path, tokens)
+
+
+def _choice_values(parameter: Any) -> set[str] | None:
+    """Finite choice strings allowed by a Click Choice or Typer Enum/Literal annotation."""
+    param_type = getattr(parameter, "type", None)
+    if param_type is not None and hasattr(param_type, "choices"):
+        return {str(c) for c in param_type.choices}
+    ann = getattr(parameter, "annotation", None) or getattr(
+        getattr(parameter, "type_descriptor", None), "annotation", None
+    )
+    if ann is None:
+        return None
+    origin = get_origin(ann)
+    if origin in (Union, UnionType):
+        parts = [a for a in get_args(ann) if a is not type(None)]
+        ann = parts[0] if len(parts) == 1 else ann
+        origin = get_origin(ann)
+    if origin is Literal:
+        return {str(a) for a in get_args(ann)}
+    if isinstance(ann, type) and issubclass(ann, Enum):
+        return {str(m.value) for m in ann}
+    return None
+
+
+def _invalid_choice(
+    command: Any,
+    name: str,
+    args: list[str],
+    parent: Any,
+    path: str,
+    tokens: Sequence[ArgvToken],
+) -> CommandReferenceFinding | None:
+    """Return an INVALID_CHOICE finding when a parsed literal option value violates choices."""
+    placeholder_vals = {str(t) for t in tokens if isinstance(t, ArgvPlaceholder)}
+    probe = command.make_context(name, [], parent=parent, resilient_parsing=True)
+    opts, _, _ = command.make_parser(probe).parse_args(list(args))
+    for parameter in command.get_params(probe):
+        choices = _choice_values(parameter)
+        if not choices or parameter.name not in opts:
+            continue
+        raw = opts[parameter.name]
+        values = raw if isinstance(raw, (list, tuple)) else [raw]
+        for val in values:
+            if val is None:
+                continue
+            text = str(val)
+            if text not in placeholder_vals and text not in choices:
+                return _found(
+                    CommandReferenceDefect.INVALID_CHOICE,
+                    path,
+                    f"{_parameter_token(parameter)} {text}",
+                )
+    return None
 
 
 def _gives_action_option(command: Any, name: str, args: list[str], parent: Any) -> bool:

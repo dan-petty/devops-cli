@@ -150,12 +150,16 @@ def test_survey_json_dry_run_output(
 def test_dry_run_plans_match_dispatched_arguments() -> None:
     """Criterion 4: request plans match the argument builders that real runs dispatch."""
     from devops_cli.github.issues import (
-        create_issue_args,
-        create_issue_requests,
-        issues_edit_args,
-        issues_edit_requests,
+        issue_close_args,
+        issue_create_args,
+        issue_edit_args,
+        issue_reopen_args,
         issues_list_args,
         issues_list_requests,
+        plan_issue_close,
+        plan_issue_create,
+        plan_issue_edit,
+        plan_issue_reopen,
     )
     from devops_cli.github.run_view import (
         run_view_args,
@@ -164,20 +168,28 @@ def test_dry_run_plans_match_dispatched_arguments() -> None:
         runs_view_requests,
     )
 
-    # 1. issues create
-    c_args = create_issue_args("owner/repo", "Issue Title", "body text")
-    c_plan = create_issue_requests("owner/repo", "Issue Title", "body text")
-    assert list(c_plan[0].argv) == ["gh", *c_args]
+    # 1. issue create
+    c_args = issue_create_args(title="Issue Title", body="body text", repo="owner/repo")
+    c_plan = plan_issue_create(title="Issue Title", body="body text", repo="owner/repo")
+    assert list(c_plan[0].argv) == c_args
 
     # 2. issues list
     l_args = issues_list_args("owner/repo", limit=15)
     l_plan = issues_list_requests("owner/repo", limit=15)
     assert list(l_plan[0].argv) == ["gh", *l_args]
 
-    # 3. issues edit
-    e_args = issues_edit_args("owner", "repo", 42)
-    e_plan = issues_edit_requests("owner/repo", 42, {"title": "Updated"})
-    assert list(e_plan[0].argv) == ["gh", *e_args]
+    # 3. issue edit, close, reopen
+    e_args = issue_edit_args(42, title="Updated", repo="owner/repo")
+    e_plan = plan_issue_edit(42, title="Updated", repo="owner/repo")
+    assert list(e_plan[0].argv) == e_args
+
+    cl_args = issue_close_args(42, reason="not planned", comment="Dup", repo="owner/repo")
+    cl_plan = plan_issue_close(42, reason="not planned", comment="Dup", repo="owner/repo")
+    assert list(cl_plan[0].argv) == cl_args
+
+    ro_args = issue_reopen_args(42, comment="Reopened", repo="owner/repo")
+    ro_plan = plan_issue_reopen(42, comment="Reopened", repo="owner/repo")
+    assert list(ro_plan[0].argv) == ro_args
 
     # 4. runs list
     rl_args = runs_list_args(limit=5, repo="owner/repo")
@@ -228,7 +240,7 @@ def test_additional_branch_coverage_for_dry_run_commands(
     assert res_m.exit_code == 0
     assert "Plan for editing milestone" in res_m.output
 
-    # 3. Issues edit with milestone, labels, and clear_milestone
+    # 3. Issue edit with milestone, labels, and --remove-milestone, plus close/reopen
     res_ie = cli(
         "gh",
         "issue",
@@ -245,20 +257,48 @@ def test_additional_branch_coverage_for_dry_run_commands(
         "owner/repo",
     )
     assert res_ie.exit_code == 0
-    assert "Plan for editing issue" in res_ie.output
+    assert "Planned requests for devops gh issue edit 42" in res_ie.output
 
     res_ie_clear = cli(
         "gh",
         "issue",
         "edit",
         "42",
-        "--clear-milestone",
+        "--remove-milestone",
         "--dry-run",
         "-R",
         "owner/repo",
     )
     assert res_ie_clear.exit_code == 0
-    assert "Plan for editing issue" in res_ie_clear.output
+    assert "Planned requests for devops gh issue edit 42" in res_ie_clear.output
+
+    res_close = cli(
+        "gh",
+        "issue",
+        "close",
+        "42",
+        "-r",
+        "not planned",
+        "--dry-run",
+        "-R",
+        "owner/repo",
+    )
+    assert res_close.exit_code == 0
+    assert "Planned requests for devops gh issue close 42" in res_close.output
+
+    res_reopen = cli(
+        "gh",
+        "issue",
+        "reopen",
+        "42",
+        "-c",
+        "Back again",
+        "--dry-run",
+        "-R",
+        "owner/repo",
+    )
+    assert res_reopen.exit_code == 0
+    assert "Planned requests for devops gh issue reopen 42" in res_reopen.output
 
     # 4. Runs list with branch
     res_rl = cli("gh", "run", "list", "--branch", "feature-x", "--dry-run", "-R", "owner/repo")

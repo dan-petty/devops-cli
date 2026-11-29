@@ -181,6 +181,30 @@ def test_an_option_missing_its_value_is_not_an_extra_argument() -> None:
     assert resolve_devops_argv(["scan", "sast", ".", "--config"]) is None
 
 
+def test_invalid_choice_finding_and_placeholder_tolerance() -> None:
+    """Resolver flags invalid literal choices and skips unresolved placeholders (#5226)."""
+    finding = resolve_devops_argv(["gh", "issue", "close", "1", "--reason", "not-planned"])
+    assert finding is not None
+    assert finding.defect is CommandReferenceDefect.INVALID_CHOICE
+    assert "--reason" in finding.token
+    assert "not-planned" in finding.token
+    assert "not-planned" in finding.describe()
+
+    placeholder_num = resolve_devops_argv(
+        ["gh", "issue", "close", ArgvPlaceholder(expression="number"), "--reason", "not-planned"]
+    )
+    assert placeholder_num is not None
+    assert placeholder_num.defect is CommandReferenceDefect.INVALID_CHOICE
+
+    assert resolve_devops_argv(["gh", "issue", "close", "1", "-r", "not planned"]) is None
+    assert (
+        resolve_devops_argv(
+            ["gh", "issue", "close", "1", "-r", ArgvPlaceholder(expression="reason")]
+        )
+        is None
+    )
+
+
 @pytest.mark.parametrize(
     "tokens",
     [
@@ -240,6 +264,7 @@ def test_a_finding_describes_itself() -> None:
     ] == [
         "unknown command 'x' under 'devops scan'",
         "unknown option 'x' for 'devops scan'",
+        "invalid choice 'x' for 'devops scan'",
         "unexpected extra argument 'x' for 'devops scan'",
         "missing required parameter 'x' for 'devops scan'",
     ]

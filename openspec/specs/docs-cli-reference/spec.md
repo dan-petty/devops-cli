@@ -156,3 +156,10 @@ The generator SHALL write the `docs/index.md` index block through one function `
 #### Scenario: The given directory holds the JSON document
 - **WHEN** A test runs `uv run devops docs generate --format json --output-dir <tmp>`
 - **THEN** One JSON file is under `<tmp>` and no file is under `docs/`.
+
+### Requirement: Command resolver detects invalid option choices
+`resolve_devops_argv` (`src/devops_cli/core/command_resolver.py`) SHALL emit a `CommandReferenceDefect.INVALID_CHOICE` finding naming both the option flag and invalid literal choice value when a documented command passes a literal value outside an option's finite choice or `Enum` set, while ignoring `ArgvPlaceholder` tokens. Repository documents and workflow skills MUST pass `uv run devops docs check` with zero references to removed close or edit flags.
+
+#### Scenario: Documented close command with invalid choice is rejected
+- **WHEN** `resolve_devops_argv` resolves `["gh", "issue", "close", "1", "--reason", "not-planned"]`
+- **THEN** it returns a `CommandReferenceDefect.INVALID_CHOICE` finding whose token and description name `--reason` and `not-planned`, while `["gh", "issue", "close", "1", "-r", "not planned"]` returns `None`

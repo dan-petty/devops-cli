@@ -1572,32 +1572,33 @@ class GHCommandHelp:
     issue_app: str = "Manage GitHub Issues, track milestones, and enforce taxonomy standards."
     issue_list: str = "List repository issues with search, JSON, jq, and limit options."
     issue_view: str = "View one issue with comments, JSON, jq, or Go template options."
-    issue_create: str = "Create a new issue with title, body or body file, milestone, and labels."
+    issue_create: str = (
+        "Create a new issue with title, body or body file, assignees, milestone, labels, and "
+        "projects."
+    )
     issue_triage: str = (
         "Audit open issues for mandatory taxonomy labels, count open issues by label, and report "
         "those with no priority/* label as awaiting intake."
     )
     issue_status: str = "Show status of relevant issues via gh issue status."
-    issue_edit: str = "Edit an existing issue title, body, state, milestone, or taxonomy labels."
+    issue_edit: str = (
+        "Edit an existing issue title, body or body file, milestone, labels, and assignees via gh."
+    )
+    issue_reopen: str = "Reopen a closed issue via gh issue reopen."
+    issue_reopen_number: str = "Number of the issue to reopen."
+    issue_reopen_comment: str = "Optional comment to post when reopening the issue."
     issue_comment: str = "Post a comment on a GitHub issue."
     issue_comment_number: str = "Number of the issue to comment on."
     issue_comment_body: str = "Comment text to post."
     issue_comment_body_file: str = "Read comment text from a file (or - for stdin)."
     issue_close: str = (
-        "Close an open issue with its reason, completed or not planned. With --comment-file, the "
-        "command posts the comment first, then closes the issue, so a failed close leaves the "
-        "comment. It refuses a pull request and an issue that is already closed, because GitHub "
-        "ignores a reason unless the state changes."
+        "Close an issue via gh issue close with reason 'completed' or 'not planned' and optional -c "
+        "comment. Refuses duplicate closing forms (#5226)."
     )
     issue_close_number: str = "Number of the issue to close."
-    issue_close_reason: str = (
-        "Why the issue closes: completed, or not-planned for a rejected or superseded issue."
-    )
-    issue_close_comment_file: str = (
-        "File with the comment to post before the close, such as the evidence for a not-planned close. "
-        "Give - to read it from standard input."
-    )
-    issue_close_dry_run: str = "Make no request: print the requests a run makes, in order."
+    issue_close_reason: str = "Why the issue closes: 'completed' (default) or 'not planned'."
+    issue_close_comment: str = "Optional closing comment text passed to gh issue close -c."
+    issue_close_dry_run: str = "Make no request: print the planned gh invocation."
     branch_protection_app: str = (
         "Manage classic branch protection policies; does not cover rulesets."
     )

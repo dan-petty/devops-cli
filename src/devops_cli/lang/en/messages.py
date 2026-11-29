@@ -1321,6 +1321,7 @@ class DocsMessages:
     argv_unknown_option: str = "unknown option '{token}' for '{command_path}'"
     argv_unexpected_argument: str = "unexpected extra argument '{token}' for '{command_path}'"
     argv_missing_required: str = "missing required parameter '{token}' for '{command_path}'"
+    argv_invalid_choice: str = "invalid choice '{token}' for '{command_path}'"
     unsupported_format: str = (
         "Unsupported documentation format: {format}. Supported: markdown, json"
     )
@@ -7511,17 +7512,6 @@ class RoadmapMessages:
 
 
 @dataclass(frozen=True)
-class IssueMessages:
-    """Messages of `devops gh issue`."""
-
-    close_dry_run_title: str = "# devops gh issue close for {repo}"
-    closed: str = "Closed #{number} as {reason}."
-    close_empty_comment: str = (
-        "The comment is empty. Give a file with the comment text, or no --comment-file."
-    )
-
-
-@dataclass(frozen=True)
 class GhMetricsMessages:
     """Messages of `devops gh metrics`."""
 
@@ -7818,7 +7808,6 @@ class LanguageCatalog:
     test: TestMessages = field(default_factory=TestMessages)
     roadmap: RoadmapMessages = field(default_factory=RoadmapMessages)
     project: ProjectMessages = field(default_factory=ProjectMessages)
-    issues: IssueMessages = field(default_factory=IssueMessages)
     gh_metrics: GhMetricsMessages = field(default_factory=GhMetricsMessages)
     gh_app_token: GhAppTokenMessages = field(default_factory=GhAppTokenMessages)
     gh_secret: GhSecretMessages = field(default_factory=GhSecretMessages)

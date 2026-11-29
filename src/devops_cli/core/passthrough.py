@@ -114,6 +114,91 @@ _GH_RUN_LIST_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
     "--jq": McpOptionRule(arity=1, max_length=512, description="jq filter expression."),
 }
 
+_WRITE_REFUSED_OPTIONS: Final[dict[str, str]] = {
+    "--hostname": "Custom GitHub Enterprise hosts are refused to prevent unintended egress.",
+    "--web": "Interactive browser launches are refused in automated and wrapper execution.",
+    "-e": "Interactive editors are refused in automated execution.",
+    "--editor": "Interactive editors are refused in automated execution.",
+    "--recover": "Interactive recovery state is omitted from pass-through writes.",
+}
+
+_GH_ISSUE_CREATE_OWNED: Final[dict[str, OwnedOption]] = {
+    "--title": OwnedOption(flags=("-t", "--title"), description="Issue title."),
+    "--body": OwnedOption(flags=("-b", "--body"), description="Issue body text."),
+    "--body-file": OwnedOption(flags=("-F", "--body-file"), description="Read body from file."),
+    "--assignee": OwnedOption(flags=("-a", "--assignee"), description="Assignees by login."),
+    "--label": OwnedOption(flags=("-l", "--label"), description="Taxonomy labels."),
+    "--milestone": OwnedOption(flags=("-m", "--milestone"), description="Milestone title or name."),
+    "--project": OwnedOption(flags=("-p", "--project"), description="Linked project titles."),
+    "--repo": OwnedOption(flags=("-R", "--repo"), description="Target OWNER/REPO repository."),
+}
+
+_GH_ISSUE_CREATE_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
+    "--title": McpOptionRule(arity=1, max_length=256, description="Issue title."),
+    "--body": McpOptionRule(arity=1, max_length=65536, description="Issue body text."),
+    "--assignee": McpOptionRule(arity=1, max_length=200, description="Assignee login."),
+    "--label": McpOptionRule(arity=1, max_length=200, description="Taxonomy label."),
+    "--milestone": McpOptionRule(arity=1, max_length=200, description="Milestone name."),
+    "--repo": McpOptionRule(arity=1, max_length=200, description="Target OWNER/REPO."),
+}
+
+_GH_ISSUE_EDIT_OWNED: Final[dict[str, OwnedOption]] = {
+    "--title": OwnedOption(flags=("-t", "--title"), description="Updated issue title."),
+    "--body": OwnedOption(flags=("-b", "--body"), description="Updated issue body."),
+    "--body-file": OwnedOption(flags=("-F", "--body-file"), description="Read body from file."),
+    "--milestone": OwnedOption(flags=("-m", "--milestone"), description="Milestone title or name."),
+    "--remove-milestone": OwnedOption(
+        flags=("--remove-milestone",), description="Remove milestone linkage."
+    ),
+    "--add-label": OwnedOption(flags=("--add-label",), description="Add labels by name."),
+    "--remove-label": OwnedOption(flags=("--remove-label",), description="Remove labels by name."),
+    "--add-assignee": OwnedOption(flags=("--add-assignee",), description="Add assignee logins."),
+    "--remove-assignee": OwnedOption(
+        flags=("--remove-assignee",), description="Remove assignee logins."
+    ),
+    "--repo": OwnedOption(flags=("-R", "--repo"), description="Target OWNER/REPO repository."),
+}
+
+_GH_ISSUE_EDIT_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
+    "--title": McpOptionRule(arity=1, max_length=256, description="Updated issue title."),
+    "--body": McpOptionRule(arity=1, max_length=65536, description="Updated issue body."),
+    "--milestone": McpOptionRule(arity=1, max_length=200, description="Milestone name."),
+    "--remove-milestone": McpOptionRule(
+        arity=0, max_value=1, description="Remove linked milestone."
+    ),
+    "--add-label": McpOptionRule(arity=1, max_length=200, description="Add label."),
+    "--remove-label": McpOptionRule(arity=1, max_length=200, description="Remove label."),
+    "--add-assignee": McpOptionRule(arity=1, max_length=200, description="Add assignee."),
+    "--remove-assignee": McpOptionRule(arity=1, max_length=200, description="Remove assignee."),
+    "--repo": McpOptionRule(arity=1, max_length=200, description="Target OWNER/REPO."),
+}
+
+_GH_ISSUE_CLOSE_OWNED: Final[dict[str, OwnedOption]] = {
+    "--reason": OwnedOption(flags=("-r", "--reason"), description="Close reason."),
+    "--comment": OwnedOption(flags=("-c", "--comment"), description="Closing comment text."),
+    "--repo": OwnedOption(flags=("-R", "--repo"), description="Target OWNER/REPO repository."),
+}
+
+_GH_ISSUE_CLOSE_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
+    "--reason": McpOptionRule(arity=1, max_length=32, description="Close reason."),
+    "--comment": McpOptionRule(arity=1, max_length=65536, description="Closing comment."),
+    "--repo": McpOptionRule(arity=1, max_length=200, description="Target OWNER/REPO."),
+}
+
+_GH_ISSUE_REOPEN_OWNED: Final[dict[str, OwnedOption]] = {
+    "--comment": OwnedOption(flags=("-c", "--comment"), description="Reopening comment text."),
+    "--repo": OwnedOption(flags=("-R", "--repo"), description="Target OWNER/REPO repository."),
+}
+
+_GH_ISSUE_REOPEN_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
+    "--comment": McpOptionRule(arity=1, max_length=65536, description="Reopening comment."),
+    "--repo": McpOptionRule(arity=1, max_length=200, description="Target OWNER/REPO."),
+}
+
+_WRITE_PAGE_RULE: Final[PageRule] = PageRule(
+    flags=(), default_limit=1, max_limit=1, items_per_unit=1
+)
+
 REGISTRY: Final[dict[str, PassthroughEntry]] = {
     "gh run list": PassthroughEntry(
         devops_paths=("devops gh run list",),
@@ -132,6 +217,53 @@ REGISTRY: Final[dict[str, PassthroughEntry]] = {
             max_limit=100,
             items_per_unit=100,
         ),
+        timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    ),
+    "gh issue create": PassthroughEntry(
+        devops_paths=("devops gh issue create",),
+        runner=run_gh,
+        mode="write",
+        owned_options=_GH_ISSUE_CREATE_OWNED,
+        refused_options=_WRITE_REFUSED_OPTIONS,
+        mcp_allowlist=_GH_ISSUE_CREATE_MCP_ALLOWLIST,
+        run_cost=1,
+        page_rule=_WRITE_PAGE_RULE,
+        timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    ),
+    "gh issue edit": PassthroughEntry(
+        devops_paths=("devops gh issue edit",),
+        runner=run_gh,
+        mode="write",
+        owned_options=_GH_ISSUE_EDIT_OWNED,
+        refused_options=_WRITE_REFUSED_OPTIONS,
+        mcp_allowlist=_GH_ISSUE_EDIT_MCP_ALLOWLIST,
+        run_cost=1,
+        page_rule=_WRITE_PAGE_RULE,
+        timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    ),
+    "gh issue close": PassthroughEntry(
+        devops_paths=("devops gh issue close",),
+        runner=run_gh,
+        mode="write",
+        owned_options=_GH_ISSUE_CLOSE_OWNED,
+        refused_options={
+            **_WRITE_REFUSED_OPTIONS,
+            "--duplicate-of": "Duplicate resolution is reserved for a person (#2223).",
+        },
+        mcp_allowlist=_GH_ISSUE_CLOSE_MCP_ALLOWLIST,
+        run_cost=1,
+        page_rule=_WRITE_PAGE_RULE,
+        timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    ),
+    "gh issue reopen": PassthroughEntry(
+        devops_paths=("devops gh issue reopen",),
+        runner=run_gh,
+        mode="write",
+        owned_options=_GH_ISSUE_REOPEN_OWNED,
+        refused_options=_WRITE_REFUSED_OPTIONS,
+        mcp_allowlist=_GH_ISSUE_REOPEN_MCP_ALLOWLIST,
+        run_cost=1,
+        page_rule=_WRITE_PAGE_RULE,
         timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
     ),
 }

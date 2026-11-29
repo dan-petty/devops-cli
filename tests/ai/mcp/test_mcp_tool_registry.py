@@ -368,3 +368,45 @@ def test_gh_issue_view_and_list_refuse_web_and_oversized_limit(
         assert called == []
 
     asyncio.run(check())
+
+
+def test_gh_issue_write_tools_omit_file_and_interactive_options(
+    monkeypatch: Any,
+) -> None:
+    """`gh_issue_create`, `edit`, and `close` stay write tools without file/project/editor/web."""
+    import inspect
+
+    import pytest
+    from fastmcp import Client
+    from fastmcp.exceptions import ToolError
+
+    from devops_cli.ai.mcp import server
+    from devops_cli.ai.mcp.path_confinement import PATH_CONFINEMENTS
+
+    called: list[Any] = []
+
+    def _stub_run_mcp_cmd(*args: Any, **_kwargs: Any) -> str:
+        called.append(args)
+        return ""
+
+    monkeypatch.setattr(server, "_run_mcp_cmd", _stub_run_mcp_cmd)
+
+    omitted = {"body_file", "comment_file", "project", "recover", "editor", "web"}
+    for name in ("gh_issue_create", "gh_issue_edit", "gh_issue_close"):
+        params = set(inspect.signature(getattr(server, name)).parameters)
+        assert params.isdisjoint(omitted), f"{name} unexpectedly exposes {params & omitted}"
+
+    assert "gh_issue_close" not in PATH_CONFINEMENTS
+    assert "gh_issue_create" not in PATH_CONFINEMENTS
+
+    async def check() -> None:
+        tools = {t.name: t for t in await mcp._list_tools()}
+        for name in ("gh_issue_create", "gh_issue_edit", "gh_issue_close"):
+            assert tools[name].annotations is not None
+            assert tools[name].annotations.read_only_hint is False
+        async with Client(mcp) as client:
+            with pytest.raises(ToolError, match="Allowed parameters"):
+                await client.call_tool("gh_issue_create", {"title": "T", "body_file": "body.md"})
+        assert called == []
+
+    asyncio.run(check())
