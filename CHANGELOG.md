@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.251.0](https://github.com/dan-petty/devops-cli/compare/v0.250.0...v0.251.0) (2026-11-29)
+
+
+### Features
+
+* **github:** support org create and MIT license in onboard ([#7780](https://github.com/dan-petty/devops-cli/issues/7780)) ([ae80082](https://github.com/dan-petty/devops-cli/commit/ae80082b16f1154a0e8095c44b46d24af2d4e821))
+* **k8s:** alert on gateway group with no first token ([#7771](https://github.com/dan-petty/devops-cli/issues/7771)) ([94b081e](https://github.com/dan-petty/devops-cli/commit/94b081eeb4b58b98ffcd23aa2078ee8a23f05ac7))
+* **k8s:** refuse fixed-tag images with no digest ([#7775](https://github.com/dan-petty/devops-cli/issues/7775)) ([52d208e](https://github.com/dan-petty/devops-cli/commit/52d208e7a91ae5fe14801d412fe951772d9e21ef)), closes [#6067](https://github.com/dan-petty/devops-cli/issues/6067)
+* **k8s:** render Helm chart sources in k8s lint ([#7777](https://github.com/dan-petty/devops-cli/issues/7777)) ([d15c179](https://github.com/dan-petty/devops-cli/commit/d15c179690c86d4002d8998d7c1e14a325a5b274)), closes [#6106](https://github.com/dan-petty/devops-cli/issues/6106)
+* **roadmap:** grade stage by the plans that build ([#7770](https://github.com/dan-petty/devops-cli/issues/7770)) ([1655a37](https://github.com/dan-petty/devops-cli/commit/1655a37f6581c7bcf47651d91c418397320227b8)), closes [#5603](https://github.com/dan-petty/devops-cli/issues/5603)
+* **roadmap:** report review-due pull requests in watch ([#7774](https://github.com/dan-petty/devops-cli/issues/7774)) ([1495327](https://github.com/dan-petty/devops-cli/commit/14953270f853860b95950989d4d60c858c3624fe)), closes [#6011](https://github.com/dan-petty/devops-cli/issues/6011)
+* **security:** record Go review canary for golangci-lint v2 ([#7776](https://github.com/dan-petty/devops-cli/issues/7776)) ([cb0e51a](https://github.com/dan-petty/devops-cli/commit/cb0e51aae883e15fafec20922465c8f9941d1da2))
+
+
+### Bug Fixes
+
+* **security:** judge KSV-0013 in cronjob-openrouter-reconcile.yaml ([#7779](https://github.com/dan-petty/devops-cli/issues/7779)) ([5640d86](https://github.com/dan-petty/devops-cli/commit/5640d86f2b0dba883f4c70d6fad8da5e303657e2))
+
+
+### Code Refactoring
+
+* **adr:** consolidate decision model in ADR 0044 ([#7773](https://github.com/dan-petty/devops-cli/issues/7773)) ([bdc0fa8](https://github.com/dan-petty/devops-cli/commit/bdc0fa8112653238afb57ba25afe0e81f4158b01))
+
 ## [0.250.0](https://github.com/dan-petty/devops-cli/compare/v0.249.0...v0.250.0) (2026-11-29)
 
 
