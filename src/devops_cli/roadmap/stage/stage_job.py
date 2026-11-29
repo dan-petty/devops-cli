@@ -87,6 +87,7 @@ from devops_cli.core.process import acts_as_github_app
 from devops_cli.exceptions import DevOpsCLIError, RoadmapStageError, RoadmapTimeBudgetError
 from devops_cli.github.rate_limiter import set_request_gate
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of, sigterm_raises
 from devops_cli.roadmap.claim import service_release
 from devops_cli.roadmap.failure import (
@@ -482,7 +483,7 @@ def run_stage_job(
         return deadline_end(store, repo, item, settings.job, budget, None, now, known=known)
     time_budget = TimeBudget.start(seconds, BUDGET_SETTING)
     try:
-        with sigterm_raises():
+        with sigterm_raises(), ensure_agent_run_context("stage", item, 1):
             clone = Path(source) if source is not None else _clone(repo)
             writer = StageWriter(store, clone, now=now)
             plan = plan_stage(

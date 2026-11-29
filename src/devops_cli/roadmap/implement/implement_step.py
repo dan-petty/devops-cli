@@ -106,6 +106,7 @@ from devops_cli.roadmap.agent_run import (
     body_error_text,
     bounded_text,
     drain_events,
+    ensure_agent_run_context,
     model_call_error,
     record_run_spend,
 )
@@ -2564,28 +2565,29 @@ def run_step(
     done = False
     broker: StepBroker | None = None
     try:
-        broker = start_step_broker(budget)
-        outcome = _attempt(
-            source,
-            model,
-            window,
-            inputs,
-            item,
-            start,
-            log,
-            tiers=_ladder_tiers(step_class, ladder),
-            model_for_tier=model_for_tier,
-            tier_health=tier_health or _gateway_tier_health,
-            limits=budget,
-            usage_limits=usage_limits or step_usage_limits(log.limits),
-            trace=trace,
-            mcp_toolset=mcp_toolset,
-            tools=tools,
-            conversation=conversation,
-        )
-        outcome = outcome.model_copy(update={"comments": inputs.comments.used})
-        done = outcome.status is StepStatus.DONE
-        return _with_shell_spend(outcome, broker)
+        with ensure_agent_run_context(row, item, group):
+            broker = start_step_broker(budget)
+            outcome = _attempt(
+                source,
+                model,
+                window,
+                inputs,
+                item,
+                start,
+                log,
+                tiers=_ladder_tiers(step_class, ladder),
+                model_for_tier=model_for_tier,
+                tier_health=tier_health or _gateway_tier_health,
+                limits=budget,
+                usage_limits=usage_limits or step_usage_limits(log.limits),
+                trace=trace,
+                mcp_toolset=mcp_toolset,
+                tools=tools,
+                conversation=conversation,
+            )
+            outcome = outcome.model_copy(update={"comments": inputs.comments.used})
+            done = outcome.status is StepStatus.DONE
+            return _with_shell_spend(outcome, broker)
     finally:
         stop_step_broker(broker)
         if not done:

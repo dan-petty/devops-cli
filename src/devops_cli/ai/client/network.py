@@ -17,10 +17,12 @@ from urllib.parse import urlparse
 import httpx2
 
 from devops_cli.ai.client.models import AIClientError, RequestPriority
+from devops_cli.ai.client.run_context import current_run_id
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
     CONST_AI_GATEWAY_SERVED_BY_HEADER,
     CONST_AI_GATEWAY_SERVED_MODEL_HEADER,
+    CONST_AI_GATEWAY_TRACE_HEADER,
     CONST_OTEL_SERVICE_NAME,
 )
 from devops_cli.config.defaults import (
@@ -63,18 +65,28 @@ _GATEWAY_END_USER_HEADER = "x-litellm-end-user-id"
 
 
 def gateway_caller_headers() -> dict[str, str]:
-    """What each call to the LLM gateway says about its caller (#1668).
+    """What each call to the LLM gateway says about its caller (#1668, #5437).
 
     Every caller sends the gateway's one key, so the gateway tells callers apart by these: the
-    process's OTel service name as the end user, from a closed set that the workloads set, and
-    devops-cli and its release as the user agent.
+    process's OTel service name as the end user, from a closed set that the workloads set,
+    devops-cli and its release as the user agent, and the active agent run id as `x-litellm-trace-id`.
     """
     # A process that sets OTEL_SERVICE_NAME to an empty value sends no caller; the gateway then
     # counts its calls as None (#3578).
-    return {
+    headers = {
         "User-Agent": user_agent(),
         _GATEWAY_END_USER_HEADER: otel_service_name() or CONST_OTEL_SERVICE_NAME,
     }
+    if run_id := current_run_id():
+        headers[CONST_AI_GATEWAY_TRACE_HEADER] = run_id
+    return headers
+
+
+def apply_gateway_caller_headers(request: httpx2.Request) -> None:
+    """Apply gateway caller headers onto `request` and clear any trace header outside a run."""
+    request.headers.update(gateway_caller_headers())
+    if not current_run_id():
+        request.headers.pop(CONST_AI_GATEWAY_TRACE_HEADER, None)
 
 
 async def name_gateway_caller(request: httpx2.Request) -> None:
@@ -83,7 +95,7 @@ async def name_gateway_caller(request: httpx2.Request) -> None:
     pydantic-ai sets its own User-Agent on each request, so only a hook that runs after it can
     name devops-cli.
     """
-    request.headers.update(gateway_caller_headers())
+    apply_gateway_caller_headers(request)
 
 
 # Every chat request the process sends to the gateway holds one of these, so the requests in

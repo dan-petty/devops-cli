@@ -294,6 +294,10 @@ uv run keyring del devops-cli crawl4ai_api_token                  # or: drop it,
 ```
 To rotate a generated value, store a new one at a hidden prompt with `uv run keyring set devops-cli <keyring key>`, then push with `--rotate`.
 
+## LLM Gateway
+
+Gateway model requests send `x-litellm-end-user-id` for caller attribution and, inside an automated agent run, send `x-litellm-trace-id` with a per-run id of the form `<job>-<item>-<attempt>-<8 hex>` (at most 64 characters and free of `@`) so LiteLLM groups every call of that run under one session.
+
 ## Agent sessions
 
 Agents may apply manifests, restart workloads, and exercise workloads in the lab cluster (secrets and hardware stay with the owner; see [ADR 0038](../docs/adr/0038-owner-decisions-on-what-agents-may-do.md#decision-1)). `agents/` of the environment tree defines one read-only identity for agent sessions that need read-only access: namespace `agents`, ServiceAccount `devops-agent` with no mounted token, and its binding to ClusterRole `view`. It is not the limit of agent access. `k8s/README.md` of dan-petty/homelab (Agent sessions) gives the details.

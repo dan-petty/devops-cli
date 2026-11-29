@@ -222,6 +222,7 @@ from devops_cli.exceptions.roadmap import (
 from devops_cli.exceptions.security import SecurityError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.adr import Adr, adr_of, item_names_tool
+from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.ask_tools import research_ask
 from devops_cli.roadmap.body_hash import (
     ISSUE_REF_RE,
@@ -4109,119 +4110,126 @@ def refine_one_item(
     request = _proposal_request(
         item, current_body, comments, returned, check, covers, answer, store, ctx, alert, repo
     )
-    raw_proposal = _ensure_alert_key_question(
-        client.chat_structured(
-            _prompt("roadmap_refine_proposal.md"),
-            json.dumps(request, ensure_ascii=False, indent=1),
-            RefinementProposal,
-            max_retries=_REPLY_RETURNS,
-        ),
-        alert,
-        repo,
-    )
-
-    # Step 3: Validation, and the investigation of what stays open (#2398)
-    alert_urls = _alert_urls(alert, repo)
-    allowed_urls: set[str] = set(alert_urls)
-    proposal, open_questions = validate_proposal(
-        raw_proposal, current_body, allowed_urls, source, sha, store, covers
-    )
-    pages = (
-        PageFetch(TOOLSET_REFINE, named=named_urls(item.title, current_body)) if web.fetch else None
-    )
-    tools = InvestigationTools(
-        source=source,
-        sha=sha,
-        web=web.on,
-        pages=pages,
-        research=research_ask(pages, TOOLSET_REFINE),
-    )
-    stopped: InvestigationStopped | None = None
-    traces: list[Any] = []
-    if needs_investigation(proposal, open_questions):
-        revised = _investigate(
-            item,
+    with ensure_agent_run_context("refine", item.number, 1):
+        raw_proposal = _ensure_alert_key_question(
+            client.chat_structured(
+                _prompt("roadmap_refine_proposal.md"),
+                json.dumps(request, ensure_ascii=False, indent=1),
+                RefinementProposal,
+                max_retries=_REPLY_RETURNS,
+            ),
+            alert,
             repo,
-            request,
-            raw_proposal,
+        )
+
+        # Step 3: Validation, and the investigation of what stays open (#2398)
+        alert_urls = _alert_urls(alert, repo)
+        allowed_urls: set[str] = set(alert_urls)
+        proposal, open_questions = validate_proposal(
+            raw_proposal, current_body, allowed_urls, source, sha, store, covers
+        )
+        pages = (
+            PageFetch(TOOLSET_REFINE, named=named_urls(item.title, current_body))
+            if web.fetch
+            else None
+        )
+        tools = InvestigationTools(
+            source=source,
+            sha=sha,
+            web=web.on,
+            pages=pages,
+            research=research_ask(pages, TOOLSET_REFINE),
+        )
+        stopped: InvestigationStopped | None = None
+        traces: list[Any] = []
+        if needs_investigation(proposal, open_questions):
+            revised = _investigate(
+                item,
+                repo,
+                request,
+                raw_proposal,
+                proposal,
+                open_questions,
+                tools,
+                investigator,
+                traces=traces,
+            )
+            if isinstance(revised, InvestigationStopped):
+                stopped = revised
+            else:
+                allowed_urls = tools.allowed_urls | alert_urls
+                proposal, open_questions = validate_proposal(
+                    revised, current_body, allowed_urls, source, sha, store, covers
+                )
+        from devops_cli.roadmap.agent_run import tool_counts_by_run
+
+        tool_tuples = tuple(
+            (run_idx, tuple(sorted(counts.items())))
+            for run_idx, counts in sorted(tool_counts_by_run(traces).items())
+        )
+        unmatched = title_dependencies(current_body, store.items()).unmatched
+        failure = _job_failure(proposal, open_questions, stopped, tools.searched, unmatched)
+        if failure is not None:
+            return replace(
+                _failed_round(item, proposal, open_questions, current_body, failure),
+                tool_calls=tool_tuples,
+            )
+        tree = graph.tree if graph is not None else ItemTree(store.items)
+        open_nums = (
+            open_numbers
+            if open_numbers is not None
+            else (
+                graph.open_numbers
+                if graph is not None
+                else {it.number for it in store.open_items()}
+            )
+        )
+        blockers = _open_dependencies(open_nums, proposal, item, tree)
+        cycle = _proposal_cycle(store, item, blockers, tree, graph)
+        proposal_ready = check_ready(proposal, open_questions, blockers, cycle=cycle)
+        # Refine gates Ready on the alternatives check's verdict (#2951): an item with no check stays
+        # New and waits for the row, unless the check is off for the repository.
+        gate = alternatives_gate(check, on=web.on)
+        is_ready = proposal_ready and gate
+        waiting_for_alternatives = proposal_ready and not gate
+        judge: JudgeVerdict | None = None
+        findings: tuple[str, ...] = ()
+        if is_ready and is_bot_filed(item):
+            from devops_cli.roadmap.refine.refine_judge import judge as review
+
+            judge, findings = review(
+                verifier,
+                item,
+                current_body,
+                proposal,
+                source,
+                unchanged=is_unchanged(item, current_body),
+                repo=repo,
+                alert=alert,
+            )
+            is_ready = judge is JudgeVerdict.APPROVED
+        needs_split = not proposal.fits_one_pr
+        step, model_details, blocked_by = next_step_of(
             proposal,
             open_questions,
-            tools,
-            investigator,
-            traces=traces,
+            blockers,
+            is_ready=is_ready,
+            waiting_for_alternatives=waiting_for_alternatives,
+            cycle=cycle,
         )
-        if isinstance(revised, InvestigationStopped):
-            stopped = revised
-        else:
-            allowed_urls = tools.allowed_urls | alert_urls
-            proposal, open_questions = validate_proposal(
-                revised, current_body, allowed_urls, source, sha, store, covers
-            )
-    from devops_cli.roadmap.agent_run import tool_counts_by_run
-
-    tool_tuples = tuple(
-        (run_idx, tuple(sorted(counts.items())))
-        for run_idx, counts in sorted(tool_counts_by_run(traces).items())
-    )
-    unmatched = title_dependencies(current_body, store.items()).unmatched
-    failure = _job_failure(proposal, open_questions, stopped, tools.searched, unmatched)
-    if failure is not None:
-        return replace(
-            _failed_round(item, proposal, open_questions, current_body, failure),
-            tool_calls=tool_tuples,
+        refusal: JobFailure | None = None
+        tries = 0
+        if findings:
+            # The review refused the item: a job failure, so the next round refines it again with the
+            # findings, and no comment asks a person (#4798).
+            refusal = _refusal(findings)
+            tries, step = _tries_on(item, body_hashes(current_body)[0])
+            model_details, blocked_by = (), ()
+        deferred, refused = (
+            _plan_deferrals(store, item, proposal, repo=repo, model=intake_model, urls=allowed_urls)
+            if is_ready
+            else ((), None)
         )
-    tree = graph.tree if graph is not None else ItemTree(store.items)
-    open_nums = (
-        open_numbers
-        if open_numbers is not None
-        else (graph.open_numbers if graph is not None else {it.number for it in store.open_items()})
-    )
-    blockers = _open_dependencies(open_nums, proposal, item, tree)
-    cycle = _proposal_cycle(store, item, blockers, tree, graph)
-    proposal_ready = check_ready(proposal, open_questions, blockers, cycle=cycle)
-    # Refine gates Ready on the alternatives check's verdict (#2951): an item with no check stays
-    # New and waits for the row, unless the check is off for the repository.
-    gate = alternatives_gate(check, on=web.on)
-    is_ready = proposal_ready and gate
-    waiting_for_alternatives = proposal_ready and not gate
-    judge: JudgeVerdict | None = None
-    findings: tuple[str, ...] = ()
-    if is_ready and is_bot_filed(item):
-        from devops_cli.roadmap.refine.refine_judge import judge as review
-
-        judge, findings = review(
-            verifier,
-            item,
-            current_body,
-            proposal,
-            source,
-            unchanged=is_unchanged(item, current_body),
-            repo=repo,
-            alert=alert,
-        )
-        is_ready = judge is JudgeVerdict.APPROVED
-    needs_split = not proposal.fits_one_pr
-    step, model_details, blocked_by = next_step_of(
-        proposal,
-        open_questions,
-        blockers,
-        is_ready=is_ready,
-        waiting_for_alternatives=waiting_for_alternatives,
-        cycle=cycle,
-    )
-    refusal: JobFailure | None = None
-    tries = 0
-    if findings:
-        # The review refused the item: a job failure, so the next round refines it again with the
-        # findings, and no comment asks a person (#4798).
-        refusal = _refusal(findings)
-        tries, step = _tries_on(item, body_hashes(current_body)[0])
-        model_details, blocked_by = (), ()
-    deferred, refused = (
-        _plan_deferrals(store, item, proposal, repo=repo, model=intake_model, urls=allowed_urls)
-        if is_ready
-        else ((), None)
-    )
     if refused is not None:
         is_ready, step, model_details = False, NextStep.PERSON, (refused,)
     # The details hold the model's text, which the report shows as the points of the next step:
