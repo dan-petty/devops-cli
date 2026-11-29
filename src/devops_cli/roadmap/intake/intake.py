@@ -164,7 +164,7 @@ from devops_cli.roadmap.intake.intake_model import (
 )
 from devops_cli.roadmap.intake.intake_requests import Spend, planned_requests
 from devops_cli.roadmap.intake.timing import IntakeTiming
-from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.nearest import embedding_text, nearest
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
 from devops_cli.roadmap.status_sync import StatusFacts, derive_status
@@ -380,6 +380,7 @@ class IntakeDecision:
     parent: int | None = None
     shadow: str | None = None
     fallbacks: int = 0
+    tokens: int = 0
 
     @property
     def has_writes(self) -> bool:
@@ -1204,6 +1205,26 @@ def _rejected(named: int | None) -> tuple[str, ...]:
     return (MESSAGES.roadmap.intake_note_duplicate_rejected.format(number=named),)
 
 
+def _share_tokens(total: int, checked: Sequence[bool]) -> list[int]:
+    """Split `total` batch tokens evenly across checked candidates, giving any remainder to the
+    first checked candidate and `0` to unchecked ones (#7150)."""
+    count = sum(checked)
+    if count == 0:
+        return [0] * len(checked)
+    each, remainder = divmod(total, count)
+    first = True
+    shares: list[int] = []
+    for is_checked in checked:
+        if not is_checked:
+            shares.append(0)
+        elif first:
+            shares.append(each + remainder)
+            first = False
+        else:
+            shares.append(each)
+    return shares
+
+
 @dataclass
 class _Planner:
     """Decides each candidate in turn; one it places joins the comparison set. With
@@ -1234,13 +1255,15 @@ class _Planner:
                 checked.append(is_checked)
         if not kept_subjects:
             return
-        own = self._embed(kept_subjects, checked)
-        for subject, vector in zip(kept_subjects, own, strict=True):
+        own, embed_shares = self._embed(kept_subjects, checked)
+        for subject, vector, embed_tokens in zip(kept_subjects, own, embed_shares, strict=True):
             try:
-                decision = self._decide(subject, vector)
+                with attempt_context() as triage_ctx:
+                    decision = self._decide(subject, vector)
             except GitHubNotAnIssueError as gone:
                 gone.require_issue(subject.number)
                 continue
+            decision = replace(decision, tokens=embed_tokens + triage_ctx.tokens)
             joins = decision.outcome is Outcome.PLACE and not subject.sub_issues
             if joins and vector is not None:
                 self.entries.append(_Entry(subject.number, subject.title, subject.body, "open"))
@@ -1249,21 +1272,24 @@ class _Planner:
 
     def _embed(
         self, subjects: Sequence[Subject], checked: Sequence[bool]
-    ) -> list[list[float] | None]:
+    ) -> tuple[list[list[float] | None], list[int]]:
         """Embed the comparison set and the checked candidates in one call, or nothing at all."""
         if not any(checked):
-            return [None] * len(subjects)
+            return [None] * len(subjects), [0] * len(subjects)
         with self.run.timing.phase("parse", self.run.repo):
             self.entries = _comparison(self.run, agent_candidates=self.agent_candidates)
             texts = [entry.text for entry in self.entries]
             texts += [
                 subject.text for subject, check in zip(subjects, checked, strict=True) if check
             ]
-        with self.run.timing.phase("embed", self.run.repo):
+        with self.run.timing.phase("embed", self.run.repo), attempt_context() as embed_ctx:
             vectors = self.run.model.embed(texts)
         self.vectors = vectors[: len(self.entries)]
         own = iter(vectors[len(self.entries) :])
-        return [next(own) if check else None for check in checked]
+        return (
+            [next(own) if check else None for check in checked],
+            _share_tokens(embed_ctx.tokens, checked),
+        )
 
     def _shortlist(self, vector: list[float] | None, apart: Collection[int]) -> list[_Entry]:
         """The comparison entries other than those `apart` names, nearest first, at most
@@ -1576,6 +1602,7 @@ def _count_candidate(
     *,
     logged: bool = True,
     fallbacks: int = 0,
+    tokens: int = 0,
 ) -> None:
     """Count the result of one candidate, and log its result line (#4845) unless `logged` is
     False."""
@@ -1587,7 +1614,7 @@ def _count_candidate(
             number,
             result.value,
             failure=failure,
-            counts={"fallbacks": fallbacks},
+            counts={"fallbacks": fallbacks, "tokens": tokens},
         )
 
 
@@ -1637,7 +1664,11 @@ def _record_failed_candidate(
     failure = _failed_placement(decision.subject, exc, filed_number=filed_num)
     failed.append(failure)
     _count_candidate(
-        repo, CandidateResult.FAILED, filed_num or decision.subject.number, failure.failure_class
+        repo,
+        CandidateResult.FAILED,
+        filed_num or decision.subject.number,
+        failure.failure_class,
+        tokens=decision.tokens,
     )
 
 
@@ -1662,7 +1693,13 @@ def _reconcile_changed_candidate(
                 filed=() if target_num is None else (target_num,),
             )
         )
-        _count_candidate(repo, CandidateResult.PLACED, target_num, fallbacks=decision.fallbacks)
+        _count_candidate(
+            repo,
+            CandidateResult.PLACED,
+            target_num,
+            fallbacks=decision.fallbacks,
+            tokens=decision.tokens,
+        )
         return
     if number is None and filed_here:
         extra_filed.append(filed_here[0])
@@ -1741,6 +1778,7 @@ def apply_intake(
                 _written_result(decision),
                 filed,
                 fallbacks=decision.fallbacks,
+                tokens=decision.tokens,
             )
     return IntakeApplied(
         placed=sum(each.placed for each in written),
