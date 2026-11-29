@@ -334,7 +334,7 @@ ROADMAP_COMMENT_REPEATS_REFUSED_TOTAL = Instrument(
     "Comments of a roadmap job that the store did not post, by row: the same text, with its "
     "commits, digests and run IDs left out, is in the job's trailing run of comments on the item "
     "and is less than 7 days old. The label row names the job: retitle, refine, alternatives, "
-    "intake, stage or implement, so the counter has at most 6 series",
+    "intake, stage, implement, fix_plan, review or resolve, so the counter has at most 9 series",
 )
 ROADMAP_RECORD_REPAIRS_TOTAL = Instrument(
     "devops_cli_roadmap_record_repairs_total",
