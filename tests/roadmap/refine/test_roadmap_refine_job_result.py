@@ -241,11 +241,41 @@ def test_each_review_of_an_item_of_a_bot_logs_its_verdict_and_its_open_findings(
     with caplog.at_level(logging.INFO):
         REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
 
-    assert [
-        (line["job"], line["result"], line.get("findings")) for line in result_fields(caplog)
-    ] == [
+    lines = result_fields(caplog)
+    assert [(line["job"], line["result"], line.get("findings")) for line in lines] == [
         ("refine_judge", verdict, str(len(findings))),
         ("refine", step, None),
     ]
-    assert [line["success"] for line in result_fields(caplog)] == [success, success]
-    assert {line["item"] for line in result_fields(caplog)} == {f"#{number}"}
+    assert [line["success"] for line in lines] == [success, success]
+    assert {line["item"] for line in lines} == {f"#{number}"}
+    assert len(lines[0]["body_hash"]) == 64
+
+
+def test_refine_judge_result_line_records_proposal_body_hash(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`log_judge_result` records `body_hash` equal to the SHA-256 of the proposal body (#5905)."""
+    from hashlib import sha256
+
+    from devops_cli.roadmap.refine.refine_judge import log_judge_result
+    from devops_cli.roadmap.stores.store import JudgeVerdict
+
+    proposal_body = "## Problem statement\nFix the retry loop.\n"
+
+    with caplog.at_level(logging.INFO):
+        log_judge_result(
+            "acme/widgets",
+            5905,
+            JudgeVerdict.APPROVED,
+            round_num=1,
+            findings=0,
+            proposal_body=proposal_body,
+        )
+
+    lines = [
+        line
+        for line in result_fields(caplog)
+        if line["job"] == "refine_judge" and line["item"] == "#5905"
+    ]
+    assert len(lines) == 1
+    assert lines[0]["body_hash"] == sha256(proposal_body.strip().encode("utf-8")).hexdigest()

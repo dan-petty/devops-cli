@@ -7106,6 +7106,10 @@ class RoadmapMessages:
         "requests of the bot."
     )
     grades_verdicts_error: str = "verdicts not read: {reason}"
+    grades_judge_verdicts: str = (
+        "  Judge verdicts: approved={approved}, refused={refused} "
+        "(held {held}, not held {not_held}, open {open})."
+    )
     grades_verdicts_title: str = (
         "Verdicts of the pull requests that {bot} opened in the {window} window. The first "
         "verdict of each pull request counts, and needs fix scores {partial}. A share counts the "

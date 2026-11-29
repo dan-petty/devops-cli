@@ -38,7 +38,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -59,6 +59,13 @@ from devops_cli.roadmap.job_grade import (
     share,
 )
 from devops_cli.roadmap.job_result import FIRST_PASS_LIMITS, LINE_PREFIX, CountLimit, RoadmapJob
+from devops_cli.roadmap.judge_verdict import (
+    JudgeOutcomeRead,
+    JudgeVerdictSummary,
+    read_judge_outcomes,
+    resolve_judge_outcomes,
+    summarize_judge_verdicts,
+)
 from devops_cli.roadmap.pr_verdict import (
     KIND_JOBS,
     BotPull,
@@ -71,6 +78,9 @@ from devops_cli.roadmap.pr_verdict import (
     read_bot_pulls,
     verdict_search,
 )
+
+if TYPE_CHECKING:
+    from devops_cli.roadmap.pr_verdict import GraphQLReads
 
 
 class GradeQueryKind(StrEnum):
@@ -320,6 +330,10 @@ class WorkflowGrade(BaseModel):
     top_failing_tools: list[ToolErrorRate] = Field(
         default_factory=list,
         description="Top 3 failing tools with error classes and attempt classes when grade < 80",
+    )
+    judge_verdicts: JudgeVerdictSummary | None = Field(
+        default=None,
+        description="Resolved verdict summary for `refine_judge`, or None",
     )
 
 
@@ -863,20 +877,59 @@ def _version_grade(
     )
 
 
-def _workflow(key: _Key, parsed: _Answers, verdicts: VerdictRead | None) -> WorkflowGrade:
+def _judge_row_grade(
+    repo: str | None,
+    counts: _Counts,
+    first_pass: int | None,
+    judge_outcomes: JudgeOutcomeRead | None,
+) -> tuple[GradeMeasure, JudgeVerdictSummary | None]:
+    """Compute held-verdict measure and summary for `refine_judge` when outcomes were read."""
+    if judge_outcomes is None:
+        measure = measure_grade(
+            attempts=counts.attempts, successes=counts.successes, first_pass=first_pass
+        )
+        return measure, None
+    target_repo = (repo or "").casefold()
+    records = [rec for rec in judge_outcomes.records if (rec.repo or "").casefold() == target_repo]
+    if not records:
+        measure = measure_grade(
+            attempts=counts.attempts, successes=counts.successes, first_pass=first_pass
+        )
+        return measure, None
+    events = [ev for ev in judge_outcomes.label_events if (ev.repo or "").casefold() == target_repo]
+    summary = summarize_judge_verdicts(resolve_judge_outcomes(records, events))
+    measure = measure_grade(
+        attempts=counts.attempts or len(records),
+        successes=summary.held,
+        first_pass=first_pass,
+        ratio_attempts=summary.held + summary.not_held,
+    )
+    return measure, summary
+
+
+def _workflow(
+    key: _Key,
+    parsed: _Answers,
+    verdicts: VerdictRead | None,
+    judge_outcomes: JudgeOutcomeRead | None = None,
+) -> WorkflowGrade:
     job, repo = key
     counts = parsed.counts[parsed.window].get(key, _Counts())
     first_pass = parsed.first_passes[key] if _first_pass_limits(job) else None
     pending: int | None = None
+    judge_summary: JudgeVerdictSummary | None = None
     if job == RoadmapJob.IMPLEMENT and verdicts is not None:
         linked = _link(parsed.drafted, repo, verdicts)
         counts = _forge_counts(counts, linked)
         pending = linked.pending
         if first_pass is not None:
             first_pass += linked.first_successes - linked.first_lines
-    measure = measure_grade(
-        attempts=counts.attempts, successes=counts.successes, first_pass=first_pass
-    )
+    if job == RoadmapJob.REFINE_JUDGE:
+        measure, judge_summary = _judge_row_grade(repo, counts, first_pass, judge_outcomes)
+    else:
+        measure = measure_grade(
+            attempts=counts.attempts, successes=counts.successes, first_pass=first_pass
+        )
     policy = grade_policy(measure.grade)
     trend = {at: parsed.counts[at].get(key, _Counts()) for at in TREND_WINDOWS}
     calls_by_ver = parsed.tool_calls.get(key, {})
@@ -916,6 +969,7 @@ def _workflow(key: _Key, parsed: _Answers, verdicts: VerdictRead | None) -> Work
         tool_error_rate=share(total_errors, total_calls),
         tool_rates=tool_rates,
         top_failing_tools=top_failing,
+        judge_verdicts=judge_summary,
     )
 
 
@@ -925,7 +979,12 @@ def _job_order(job: str) -> tuple[int, str]:
     return (jobs.index(RoadmapJob(job)), job) if job in RoadmapJob else (len(jobs), job)
 
 
-def _row_keys(parsed: _Answers, repo: RepoRef | None, verdicts: VerdictRead | None) -> list[_Key]:
+def _row_keys(
+    parsed: _Answers,
+    repo: RepoRef | None,
+    verdicts: VerdictRead | None,
+    judge_outcomes: JudgeOutcomeRead | None = None,
+) -> list[_Key]:
     """Each workflow and repository with a line in a window or a bot pull request, and one row
     with no repository (or with `--repo`) for each job that has neither. A repository that Loki
     and GitHub spell in another case gives one row, with the spelling of Loki."""
@@ -936,6 +995,13 @@ def _row_keys(parsed: _Answers, repo: RepoRef | None, verdicts: VerdictRead | No
             (job, name)
             for job, name in verdicts.keys()
             if (job, (name or "").casefold()) not in spelled
+        }
+    if judge_outcomes is not None:
+        spelled = {(job, (name or "").casefold()) for job, name in seen}
+        seen |= {
+            (RoadmapJob.REFINE_JUDGE.value, rec.repo)
+            for rec in judge_outcomes.records
+            if (RoadmapJob.REFINE_JUDGE.value, (rec.repo or "").casefold()) not in spelled
         }
     jobs = {job for job, _ in seen}
     empty = repo.display if repo is not None else None
@@ -951,15 +1017,17 @@ def build_grade_report(
     verdicts: VerdictRead | None = None,
     *,
     verdict_error: str | None = None,
+    judge_outcomes: JudgeOutcomeRead | None = None,
 ) -> GradeReport:
     """The report from the answer of each planned query, by the key of the query, and the
     verdicts of the bot pull requests when the report read them."""
     parsed = _parse(window, answers)
+    keys = _row_keys(parsed, repo, verdicts, judge_outcomes)
     return GradeReport(
         window=window,
         repo=repo.display if repo is not None else None,
         loki_url=loki_url,
-        workflows=[_workflow(key, parsed, verdicts) for key in _row_keys(parsed, repo, verdicts)],
+        workflows=[_workflow(key, parsed, verdicts, judge_outcomes) for key in keys],
         verdict_bot=verdicts.bot if verdicts is not None else None,
         verdict_partial_score=verdicts.partial_score if verdicts is not None else None,
         verdict_error=verdict_error,
@@ -1085,8 +1153,21 @@ def _query_all(
     return answers
 
 
+def _has_judge_attempts(window: GradeWindow, answers: Mapping[str, PrometheusQueryResult]) -> bool:
+    parsed = _parse(window, answers)
+    return any(
+        job == RoadmapJob.REFINE_JUDGE and counts.all_attempts > 0
+        for (job, _), counts in parsed.counts[window].items()
+    )
+
+
 def grade_report(
-    window: GradeWindow, repo: RepoRef | None, loki_url: str, *, now: datetime | None = None
+    window: GradeWindow,
+    repo: RepoRef | None,
+    loki_url: str,
+    *,
+    now: datetime | None = None,
+    reads: GraphQLReads | None = None,
 ) -> GradeReport:
     """Send the planned queries to Loki, read the verdicts of the bot pull requests from GitHub
     when a bot is set, and build the report."""
@@ -1101,6 +1182,21 @@ def grade_report(
             verdicts = _read_verdicts(search, at - window.span)
         except GitHubUnreadError as exc:
             verdict_error = str(exc)
+    judge_outcomes: JudgeOutcomeRead | None = None
+    if _has_judge_attempts(window, answers):
+        try:
+            judge_outcomes = read_judge_outcomes(
+                window.span,
+                repo,
+                loki_url,
+                end=at,
+                selector=RESULT_LINE_SELECTOR,
+                line_prefix=LINE_PREFIX,
+                reads=reads,
+            )
+        except GitHubUnreadError as exc:
+            if verdict_error is None:
+                verdict_error = str(exc)
     return build_grade_report(
         window,
         repo,
@@ -1108,6 +1204,7 @@ def grade_report(
         answers,
         verdicts,
         verdict_error=verdict_error,
+        judge_outcomes=judge_outcomes,
     )
 
 
@@ -1175,6 +1272,29 @@ def _efficiency_text(efficiency: Efficiency) -> str:
     )
 
 
+def _version_detail_lines(version: VersionGrade) -> list[str]:
+    texts = MESSAGES.roadmap
+    lines = [
+        texts.grades_version.format(
+            version=version.version,
+            successes=version.measure.successes,
+            attempts=version.measure.attempts,
+            ratio=_ratio_text(version.measure.ratio),
+            interval=_interval_text(version.measure),
+            all_attempts=version.all_attempts,
+            infra=version.infra_attempts,
+            infra_share=_ratio_text(version.infra_share),
+        )
+    ]
+    if version.tool_rates:
+        vrates = ", ".join(
+            f"{item.tool} {_ratio_text(item.rate)} ({item.errors}/{item.tool_calls})"
+            for item in version.tool_rates
+        )
+        lines.append(texts.grades_version_tool_rates.format(version=version.version, rates=vrates))
+    return lines
+
+
 def _details(row: WorkflowGrade) -> list[str]:
     texts = MESSAGES.roadmap
     lines = [
@@ -1214,27 +1334,18 @@ def _details(row: WorkflowGrade) -> list[str]:
         )
     if row.drafts_pending:
         lines.append(texts.grades_drafts_pending.format(drafts=row.drafts_pending))
-    for version in row.versions:
+    if row.judge_verdicts is not None:
         lines.append(
-            texts.grades_version.format(
-                version=version.version,
-                successes=version.measure.successes,
-                attempts=version.measure.attempts,
-                ratio=_ratio_text(version.measure.ratio),
-                interval=_interval_text(version.measure),
-                all_attempts=version.all_attempts,
-                infra=version.infra_attempts,
-                infra_share=_ratio_text(version.infra_share),
+            texts.grades_judge_verdicts.format(
+                approved=row.judge_verdicts.approved,
+                refused=row.judge_verdicts.refused,
+                held=row.judge_verdicts.held,
+                not_held=row.judge_verdicts.not_held,
+                open=row.judge_verdicts.open,
             )
         )
-        if version.tool_rates:
-            vrates = ", ".join(
-                f"{item.tool} {_ratio_text(item.rate)} ({item.errors}/{item.tool_calls})"
-                for item in version.tool_rates
-            )
-            lines.append(
-                texts.grades_version_tool_rates.format(version=version.version, rates=vrates)
-            )
+    for version in row.versions:
+        lines.extend(_version_detail_lines(version))
     if row.efficiency is not None:
         lines.append(_efficiency_text(row.efficiency))
     signal_texts = {
@@ -1275,7 +1386,11 @@ def render_grade_report(report: GradeReport) -> str:
         *_table([header, *(_cells(row) for row in report.workflows)]),
     ]
     for row in report.workflows:
-        if row.all_attempts or any(trend.all_attempts for trend in row.trend):
+        if (
+            row.all_attempts
+            or any(trend.all_attempts for trend in row.trend)
+            or row.judge_verdicts is not None
+        ):
             lines += ["", *_details(row)]
     lines += _verdict_lines(report)
     return "\n".join(lines) + "\n"
