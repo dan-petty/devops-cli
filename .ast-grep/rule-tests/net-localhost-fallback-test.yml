@@ -5,6 +5,7 @@ valid:
   - 'val = getattr(settings, "url", None)'
   - 'bind = "http://127.0.0.1:8000"'
 invalid:
+  - 'urls = cfg.ollama_urls or ["http://localhost:11434"]'
   - 'url = endpoint or "http://localhost:11434"'
   - 'addr = cfg.get("url", "http://127.0.0.1:8200")'
   - 'val = getattr(settings, "url", "http://localhost:6333")'

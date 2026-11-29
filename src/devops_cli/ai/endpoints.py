@@ -136,6 +136,24 @@ def resolve_ai_endpoint(
     return _resolve_cloud_or_custom_endpoint(provider, cfg)
 
 
+def resolve_ai_plan_base(task: str | None = None) -> tuple[str, str]:
+    """Return ``(provider, base_url_or_placeholder)`` for dry-run request plans (#5345, #5395).
+
+    When a required setting is unset, the returned URL is a setting placeholder such as
+    ``<ai.gateway_url>`` so dry runs make zero requests while naming the setting to configure.
+    """
+    from devops_cli.config.settings import load_settings
+
+    settings = load_settings()
+    cfg = settings.ai.for_task(task) if task else settings.ai
+    provider = (cfg.provider or "").lower()
+    try:
+        endpoint = resolve_ai_endpoint(cfg, settings=settings)
+    except ConfigurationError as exc:
+        return provider, f"<{exc.key or 'ai.provider'}>"
+    return endpoint.provider, endpoint.primary_url
+
+
 def resolve_prewarm_urls(
     url: str | None,
     all_nodes: bool,
