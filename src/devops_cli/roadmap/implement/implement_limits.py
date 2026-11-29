@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol, TypeGuard
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import Hooks
+from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.models.decision import NoulQuestion
@@ -79,14 +80,60 @@ __all__ = [
     "IMPLEMENT_EXTENSION",
     "BudgetExtension",
     "ItemSpend",
+    "LimitClass",
     "ProgressDigest",
     "StepBudget",
     "TokenCap",
     "TokenCounts",
     "extends",
+    "limit_class_for",
+    "limit_class_if_limit",
     "limit_hooks",
     "new_tokens",
 ]
+
+
+class LimitClass(StrEnum):
+    """Closed limit classes logged on `limit_reached` stops (#5460)."""
+
+    REFUSALS = "refusals"
+    TURNS = "turns"
+    INPUT = "input"
+    TIME = "time"
+
+
+def limit_class_for(stopped: BaseException | str) -> LimitClass:
+    """Map a limit stop exception or reason string to its closed `LimitClass` (#5460)."""
+    if isinstance(stopped, UsageLimitExceeded):
+        return LimitClass.TURNS
+    if isinstance(stopped, LimitReached):
+        return limit_class_for(stopped.message)
+    if isinstance(stopped, UnexpectedModelBehavior):
+        msg = stopped.message.casefold()
+        if "refusal" in msg or "refused" in msg or "exceeded max retries" in msg:
+            return LimitClass.REFUSALS
+        raise ValueError(f"Unknown model stop reason: {stopped.message!r}")
+    if isinstance(stopped, BaseException):
+        raise ValueError(f"Unknown limit stop type: {type(stopped).__name__}")
+    text = stopped.casefold()
+    if any(word in text for word in ("time_limit", "seconds", "time")):
+        return LimitClass.TIME
+    if any(word in text for word in ("token_budget", "token", "cap", "input")):
+        return LimitClass.INPUT
+    if any(word in text for word in ("request_limit", "tool_calls_limit", "turns")):
+        return LimitClass.TURNS
+    if any(word in text for word in ("refusal", "refused", "max retries")):
+        return LimitClass.REFUSALS
+    raise ValueError(f"Unknown limit reason: {stopped!r}")
+
+
+def limit_class_if_limit(stopped: BaseException) -> LimitClass | None:
+    """Return `LimitClass` when `stopped` is a limit/refusal stop, else `None`."""
+    try:
+        return limit_class_for(stopped)
+    except ValueError:
+        return None
+
 
 _SETTINGS = "roadmap.implement"
 _STEP_BUDGET = f"{_SETTINGS}.step_token_budget"

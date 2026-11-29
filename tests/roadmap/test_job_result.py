@@ -165,3 +165,31 @@ def test_fix_plan_counts_only_a_pushed_repair_as_success() -> None:
         SUCCESS_RESULTS[RoadmapJob.FIX_PLAN]
     ) == set()
     assert SUCCESS_RESULTS[RoadmapJob.FIX_PLAN] <= results
+
+
+def test_result_line_serializes_per_run_tool_counts_without_arguments(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Fix-plan, refine, and alternatives result lines serialize `tool_calls` by run index and tool name without arguments (#5460)."""
+    import json
+
+    from tests.support.roadmap_job_result import result_fields
+
+    with caplog.at_level(logging.INFO):
+        for job in (RoadmapJob.FIX_PLAN, RoadmapJob.REFINE, RoadmapJob.ALTERNATIVES):
+            log_job_result(
+                job,
+                "owner/repo",
+                42,
+                "revised"
+                if job is RoadmapJob.FIX_PLAN
+                else ("ready" if job is RoadmapJob.REFINE else "none"),
+                tool_counts_by_run={1: {"read_file": 2, "grep": 1}, 2: {"read_file": 1}},
+            )
+
+    fields_list = result_fields(caplog)
+    assert len(fields_list) == 3
+    for fields in fields_list:
+        parsed = json.loads(fields["tool_calls"])
+        assert parsed == {"1": {"grep": 1, "read_file": 2}, "2": {"read_file": 1}}
+        assert "SECRET_ARG" not in str(fields)

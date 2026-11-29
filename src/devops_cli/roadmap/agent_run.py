@@ -7,7 +7,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import AsyncIterable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Final, cast
 from urllib.parse import urlsplit
@@ -404,6 +404,8 @@ class ToolCallRecord:
     matches: tuple[str, ...] = ()
     cut: str | None = None
     error_class: ToolErrorClass = ToolErrorClass.NONE
+    run_index: int = 1
+    row: str = "plan"
 
 
 @dataclass
@@ -438,6 +440,8 @@ class RunTrace:
     stop_detail: str = ""
     error_classes_by_call_id: dict[str, ToolErrorClass] = field(default_factory=dict)
     messages: list[ModelMessage] = field(default_factory=list)
+    run_index: int = 1
+    first_request_input_tokens: int = 0
 
     def record_error_class(self, tool_call_id: str | None, error_class: ToolErrorClass) -> None:
         """Record the error class observed directly in a tool hook for `tool_call_id` (#5179)."""
@@ -448,14 +452,23 @@ class RunTrace:
     def combined(cls, traces: Iterable[RunTrace]) -> RunTrace:
         """One trace for all `traces`, in order: their tool calls and offers joined and their counts
         summed. The violations, the limit and the stop are those of the last trace that had any."""
+        trace_list = list(traces)
+        has_explicit_index = any(trace.run_index != 1 for trace in trace_list)
         total = cls()
-        for trace in traces:
-            total.tool_calls.extend(trace.tool_calls)
+        for seq_index, trace in enumerate(trace_list, start=1):
+            run_idx = trace.run_index if has_explicit_index else seq_index
+            for call in trace.tool_calls:
+                call_idx = call.run_index if call.run_index != 1 else run_idx
+                call_row = trace.row or call.row
+                total.tool_calls.append(replace(call, run_index=call_idx, row=call_row))
             total.offered.extend(trace.offered)
             total.tool_answers.extend(trace.tool_answers)
             total.requests += trace.requests
             total.input_tokens += trace.input_tokens
             total.output_tokens += trace.output_tokens
+            total.first_request_input_tokens = (
+                total.first_request_input_tokens or trace.first_request_input_tokens
+            )
             total.violations = trace.violations or total.violations
             total.violation_texts = trace.violation_texts or total.violation_texts
             total.last_input_tokens = trace.last_input_tokens or total.last_input_tokens
@@ -510,12 +523,19 @@ class RunTrace:
         tools: Collection[str],
         answers: Mapping[str, ToolReturnPart],
     ) -> None:
+        if self.requests == 0:
+            self.first_request_input_tokens = (
+                reply.usage.input_tokens
+                + getattr(reply.usage, "cache_read_tokens", 0)
+                + getattr(reply.usage, "cache_write_tokens", 0)
+            )
         self.requests += 1
         self.last_input_tokens = reply.usage.input_tokens
         self.finish_reason = reply.finish_reason or ""
         self.answered = reply.model_name or ""
         self.input_tokens += reply.usage.input_tokens
         self.output_tokens += reply.usage.output_tokens
+        row = self.row or "plan"
         for part in reply.parts:
             if isinstance(part, ToolCallPart) and part.tool_name in tools:
                 argument = bounded_text(argument_json(part))
@@ -537,6 +557,8 @@ class RunTrace:
                         matches=_match_lines(part.tool_name, answer),
                         cut=cut,
                         error_class=error_class,
+                        run_index=self.run_index,
+                        row=row,
                     )
                 )
 
@@ -844,6 +866,26 @@ def messages_from_calls(calls: Sequence[CallRecord]) -> list[ModelMessage]:
     return history
 
 
+def tool_counts_by_run(source: RunTrace | Iterable[RunTrace]) -> dict[int, dict[str, int]]:
+    """Return tool-call counts grouped by run index and sorted tool name without arguments (#5460)."""
+    grouped: dict[int, Counter[str]] = {}
+    if isinstance(source, RunTrace):
+        for record in source.tool_calls:
+            grouped.setdefault(record.run_index, Counter())[record.name] += 1
+    else:
+        traces = list(source)
+        has_explicit = any(trace.run_index != 1 for trace in traces)
+        for seq_index, trace in enumerate(traces, start=1):
+            run_idx = trace.run_index if has_explicit else seq_index
+            for record in trace.tool_calls:
+                key = record.run_index if record.run_index != 1 else run_idx
+                grouped.setdefault(key, Counter())[record.name] += 1
+    return {
+        run_idx: {name: counts[name] for name in sorted(counts)}
+        for run_idx, counts in sorted(grouped.items())
+    }
+
+
 __all__ = [
     "TOOL_ERROR_CLASSES",
     "CallRecord",
@@ -870,4 +912,5 @@ __all__ = [
     "record_run_spend",
     "run_error_message",
     "stop_cause",
+    "tool_counts_by_run",
 ]

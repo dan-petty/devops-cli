@@ -479,6 +479,7 @@ def _step_spend(outcome: StepOutcome) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "step": _outcome_label(outcome),
         "first_request_tokens": outcome.first_request_tokens,
+        "first_request_input_tokens": outcome.first_request_input_tokens,
         "requests": outcome.requests,
         "input_tokens": outcome.input_tokens,
         "output_tokens": outcome.output_tokens,

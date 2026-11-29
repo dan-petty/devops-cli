@@ -428,3 +428,72 @@ def test_a_tool_that_is_no_shell_has_no_exit_status() -> None:
 
     (event,) = _of(trace, TraceEventKind.TOOL)
     assert "status" not in event.fields
+
+
+def test_path_class_digest_step_start_and_first_request_input_tokens(
+    store: InMemoryRoadmapStore,
+    checkout: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """File tool logs classify paths closedly, use per-run HMAC digests without leaks, log `step start group=<n>`, and record `first_request_input_tokens` (#5460)."""
+    import logging
+
+    from devops_cli.roadmap.implement.implement_tool_log import classify_path
+
+    classes = [
+        classify_path(p)
+        for p in (
+            "src/app.py",
+            "tests/test_app.py",
+            "AGENTS.md",
+            "openspec/changes/5460-run-records/tasks.md",
+            "src/",
+        )
+    ]
+    assert [str(c) for c in classes] == [
+        "named file",
+        "test file",
+        "rule document",
+        "change folder",
+        "other",
+    ]
+
+    def read_file(path: str) -> str:
+        return f"PRIVATE_FILE {path}"
+
+    logged_by_run: list[list[str]] = []
+    for _ in range(2):
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            log = ToolCallLog()
+            Agent(
+                ModelScript(tool_call("read_file", path="src/app.py"), say("Done.")).model(),
+                tools=[read_file],
+                capabilities=[log.hooks()],
+            ).run_sync("PRIVATE_PROMPT")
+        path_lines = [
+            rec.getMessage() for rec in caplog.records if "path_class=" in rec.getMessage()
+        ]
+        assert len(path_lines) == 1
+        assert "path_class=named file," in path_lines[0]
+        assert "src/app.py" not in path_lines[0]
+        assert "PRIVATE_FILE" not in path_lines[0]
+        assert "PRIVATE_PROMPT" not in path_lines[0]
+        logged_by_run.append(path_lines)
+
+    assert logged_by_run[0][0] != logged_by_run[1][0]
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        trace = ImplementTrace(step="group 1")
+        outcome = _step(
+            store,
+            checkout,
+            ModelScript(tool_call("read_file", path="src/sample.py"), say("Done.")),
+            trace,
+        )
+    step_lines = [
+        rec.getMessage() for rec in caplog.records if rec.getMessage().startswith("step start")
+    ]
+    assert step_lines == ["step start group=1"]
+    assert outcome.first_request_input_tokens >= outcome.first_request_tokens > 0

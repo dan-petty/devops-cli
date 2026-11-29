@@ -327,6 +327,7 @@ class FixPlanAttempt:
     stop: FixPlanStop | None = None
     reason: str = ""
     unreadable: int | None = None
+    tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1168,6 +1169,7 @@ def _report(repo: str, done: FixPlanAttempt) -> None:
         for key, value in (("stop", done.stop), ("step", done.step))
         if value is not None
     }
+    tool_counts_map = {run_idx: dict(tool_pairs) for run_idx, tool_pairs in done.tool_calls} or None
     log_job_result(
         RoadmapJob.FIX_PLAN,
         repo,
@@ -1176,6 +1178,7 @@ def _report(repo: str, done: FixPlanAttempt) -> None:
         failure=done.failure,
         counts=counts,
         names=names,
+        tool_counts_by_run=tool_counts_map,
     )
     emit(ROADMAP_FIX_PLAN_TOTAL, 1, {"repo": repo, "result": done.result.value})
 
@@ -1366,9 +1369,15 @@ def _attempt(
         kill = kill_of(attempt.budget, killed)
         _killed(attempt, len(listed), kill)
         raise AttemptKilled(kill) from killed
+    from devops_cli.roadmap.agent_run import tool_counts_by_run
+
     done = _settle(attempt, proposal, listed, revision, plan_source)
     counts = revision.attempt.counts() if revision.attempt is not None else {}
-    done = replace(done, counts=tuple(counts.items()), comment=len(listed))
+    tool_map = tool_counts_by_run(revision.traces)
+    tool_tuples = tuple(
+        (run_idx, tuple(sorted(tools.items()))) for run_idx, tools in sorted(tool_map.items())
+    )
+    done = replace(done, counts=tuple(counts.items()), comment=len(listed), tool_calls=tool_tuples)
     store.set_marks(store.item(number) or target.item, _result_marks(target, done))
     _report(attempt.repo, done)
     return done

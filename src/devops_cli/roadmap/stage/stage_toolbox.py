@@ -212,7 +212,7 @@ class ToolboxClient:
         metric_row = FIX_PLAN_ROW if self._task in _FIX_PLAN_TASKS else row
         # A plan run and a review run have their own call budgets (#4346).
         self._tools.begin_run(self._notices[schema])
-        trace = RunTrace(row=row)
+        trace = RunTrace(row=row, run_index=len(self.traces) + 1)
         self.traces.append(trace)
         start_run(self._tool_names, row=metric_row, toolset=self._toolset)
         finished = False

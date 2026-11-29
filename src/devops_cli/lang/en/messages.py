@@ -3656,9 +3656,14 @@ class RoadmapMessages:
     )
     runner_tools_ready: str = "All {count} runner tools are on PATH and run."
     implement_tool_line: str = "Tool call: {tool}, {outcome}."
+    implement_tool_line_path: str = (
+        "Tool call: {tool}, path_class={path_class}, path_digest={digest}, {outcome}."
+    )
     implement_phase_left_out: str = "The run left item #{item} out: {reason}"
     implement_tool_line_program: str = "Tool call: {tool}, program {program}, {outcome}."
     implement_tool_started: str = "Tool call: {tool}, started: {command}"
+    implement_step_start: str = "step start group={group}"
+    implement_limit_reached_line: str = "limit_reached limit_class={limit_class}"
     implement_disk_use: str = (
         "Disk use of the worktree and the home at the end of step {step}: {total}. Largest "
         "folders: {folders}."
@@ -4783,6 +4788,7 @@ class RoadmapMessages:
         "{input_tokens} input tokens and {output_tokens} output tokens. {calls}"
     )
     stage_comment_calls: str = "The tool calls, in order:\n\n{calls}"
+    stage_comment_run_group: str = "Run {run_index} ({row}):\n\n{calls}"
     # A run with no tool call states that the run offered tools and the model chose none. A run
     # whose window ends its tools before the least calls fails the item (#3880).
     stage_comment_no_calls: str = (

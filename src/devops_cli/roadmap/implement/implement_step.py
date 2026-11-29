@@ -20,6 +20,7 @@ the step started (#6559). A step writes nothing to GitHub.
 
 from __future__ import annotations
 
+import logging
 import re
 import shlex
 import shutil
@@ -138,6 +139,7 @@ from devops_cli.roadmap.implement.implement_limits import (
     ItemSpend,
     StepBudget,
     TokenCap,
+    limit_class_if_limit,
     limit_hooks,
 )
 from devops_cli.roadmap.implement.implement_output_cap import output_cap_hooks
@@ -651,7 +653,9 @@ class StepOutcome(BaseModel):
     tier_spend: dict[str, TierSpend] = {}
     failure_class: FailureClass | None = None
     first_request_tokens: int = 0
+    first_request_input_tokens: int = 0
     largest_request_tokens: int = 0
+    limit_class: str = ""
     dry_run: bool = False
     planned_requests: tuple[str, ...] = ()
     fail_to_pass: BaseReplay | None = None
@@ -845,7 +849,9 @@ class _Run:
     provider_error: bool = False
     failure_class: FailureClass | None = None
     first_request_tokens: int = 0
+    first_request_input_tokens: int = 0
     largest_request_tokens: int = 0
+    limit_class: str = ""
 
     def then(self, later: _Run) -> _Run:
         """This turn followed by `later`, which continued its conversation: the end and the last
@@ -859,12 +865,16 @@ class _Run:
             output_tokens=self.output_tokens + later.output_tokens,
             cache_read_tokens=self.cache_read_tokens + later.cache_read_tokens,
             first_request_tokens=self.first_request_tokens or later.first_request_tokens,
+            first_request_input_tokens=(
+                self.first_request_input_tokens or later.first_request_input_tokens
+            ),
             tool_calls=self.tool_calls + later.tool_calls,
             conversation=later.conversation,
             resend=later.resend,
             provider_error=self.provider_error or later.provider_error,
             failure_class=later.failure_class,
             largest_request_tokens=max(self.largest_request_tokens, later.largest_request_tokens),
+            limit_class=later.limit_class or self.limit_class,
         )
 
 
@@ -1037,6 +1047,7 @@ def _run_turn(
     error: AICredentialsError | None = None
     provider_error = False
     typed: FailureClass | None = None
+    limit_cls_name = ""
     started = time.monotonic()
     with capture_run_messages() as messages:
         try:
@@ -1053,8 +1064,17 @@ def _run_turn(
                 cut.append(stopped.response)
                 typed = FailureClass.OUTPUT_CAP
                 _record_output_cap_tools(log, stopped.response)
-            elif isinstance(stopped, LimitReached):
-                typed = FailureClass.LIMIT_REACHED
+            else:
+                if isinstance(stopped, LimitReached):
+                    typed = FailureClass.LIMIT_REACHED
+                if (limit_cls := limit_class_if_limit(stopped)) is not None:
+                    limit_cls_name = limit_cls.value
+                    logging.getLogger(__name__).info(
+                        "%s",
+                        MESSAGES.roadmap.implement_limit_reached_line.format(
+                            limit_class=limit_cls_name
+                        ),
+                    )
         except ModelAPIError as exc:
             refused = model_call_error(exc, "The step's")
             if isinstance(refused, AICredentialsError):
@@ -1071,6 +1091,13 @@ def _run_turn(
                 _trace_replies(log.trace, replies, log.replied)
     if error is not None:
         raise error
+    first_input = (
+        replies[0].usage.input_tokens
+        + getattr(replies[0].usage, "cache_read_tokens", 0)
+        + getattr(replies[0].usage, "cache_write_tokens", 0)
+        if replies
+        else 0
+    )
     return _Run(
         reason=reason,
         last_message=last,
@@ -1079,12 +1106,14 @@ def _run_turn(
         output_tokens=sum(reply.usage.output_tokens for reply in replies),
         cache_read_tokens=sum(reply.usage.cache_read_tokens for reply in replies),
         first_request_tokens=replies[0].usage.input_tokens if replies else 0,
+        first_request_input_tokens=first_input,
         tool_calls=_tool_calls(replies),
         conversation=kept,
         resend=resend,
         provider_error=provider_error,
         failure_class=_run_class(reason, typed),
         largest_request_tokens=max((reply.usage.input_tokens for reply in replies), default=0),
+        limit_class=limit_cls_name,
     )
 
 
@@ -2269,7 +2298,7 @@ def _attempt(
     message = inputs.message
     rounds_spent = False
     tool_calls = 0
-    first_request = largest_request = 0
+    first_request = first_request_input = largest_request = 0
     total = TierSpend()
     spent: dict[str, TierSpend] = {}
     tried: list[str] = []
@@ -2299,6 +2328,7 @@ def _attempt(
             log.parser_failures = 0
             run = _run_agent(agent, tier_model, log, message, seed, usage_limits=usage_limits)
             first_request = first_request or run.first_request_tokens
+            first_request_input = first_request_input or run.first_request_input_tokens
             failure = (
                 _Failure(run.reason, klass=run.failure_class)
                 if run.reason
@@ -2362,7 +2392,9 @@ def _attempt(
         cache_read_tokens=total.cache_read_tokens,
         output_tokens=total.output_tokens,
         first_request_tokens=first_request,
+        first_request_input_tokens=first_request_input,
         largest_request_tokens=largest_request,
+        limit_class=run.limit_class,
         removed=tuple(log.removed),
         repair_rounds=rounds,
         tier=tried[-1] if tried else "",
@@ -2518,6 +2550,9 @@ def run_step(
     if model is None and model_for_tier is None:
         raise RoadmapImplementError(MESSAGES.roadmap.implement_no_model)
     _require_clean(source)
+    logging.getLogger(__name__).info(
+        "%s", MESSAGES.roadmap.implement_step_start.format(group=group)
+    )
     start = _git_output(source, "rev-parse", "HEAD").strip()
     log = ToolCallLog(source, trace=trace, row=row)
     budget = StepBudget(

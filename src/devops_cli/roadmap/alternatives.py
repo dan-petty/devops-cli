@@ -656,6 +656,7 @@ class Check:
     references_found: int = 0
     brain_used: tuple[str, ...] = ()
     tool_name: str | None = None
+    tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -678,6 +679,7 @@ class CheckFailure:
     band: Band | None = None
     searches: int = 0
     returns: int = 0
+    tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1629,6 +1631,9 @@ def _verdict_check(
     earlier_code = item.job_record.get(AlternativesRecordKey.FAILED_REASON)
     checker = _OutputChecker(tools, chain, item.number, earlier_code)
 
+    from devops_cli.roadmap.agent_run import RunTrace, tool_counts_by_run
+
+    trace = RunTrace(row="alternatives", run_index=1)
     try:
         reply = investigate(
             model,
@@ -1638,8 +1643,10 @@ def _verdict_check(
             AlternativesReply,
             output_check=checker.check,
             window=task_window("alternatives"),
+            trace=trace,
             row="alternatives",
             toolset=TOOLSET_ALTERNATIVES,
+            record_metrics=True,
         )
     except AICredentialsError:
         raise
@@ -1659,30 +1666,44 @@ def _verdict_check(
             failure_class_of(exc),
             searches=len(tools.searches),
             returns=checker.returns,
+            tool_calls=tuple(
+                (run_idx, tuple(sorted(counts.items())))
+                for run_idx, counts in sorted(tool_counts_by_run([trace]).items())
+            ),
         )
+    tool_tuples = tuple(
+        (run_idx, tuple(sorted(counts.items())))
+        for run_idx, counts in sorted(tool_counts_by_run([trace]).items())
+    )
     if isinstance(reply, InvestigationStopped):
-        return _stopped_failure(
-            item,
-            reply,
-            now,
-            chain,
-            earlier_code,
-            searches=len(tools.searches),
-            returns=checker.returns,
+        return replace(
+            _stopped_failure(
+                item,
+                reply,
+                now,
+                chain,
+                earlier_code,
+                searches=len(tools.searches),
+                returns=checker.returns,
+            ),
+            tool_calls=tool_tuples,
         )
     try:
-        return validate_reply(
-            item,
-            reply,
-            tools,
-            now,
-            adrs,
-            inventory=inventory,
-            returns=checker.returns,
-            chain=chain,
-            band=checker.last_band if checker.returns == 0 else None,
-            repo=repo,
-            brain_used=digest.used,
+        return replace(
+            validate_reply(
+                item,
+                reply,
+                tools,
+                now,
+                adrs,
+                inventory=inventory,
+                returns=checker.returns,
+                chain=chain,
+                band=checker.last_band if checker.returns == 0 else None,
+                repo=repo,
+                brain_used=digest.used,
+            ),
+            tool_calls=tool_tuples,
         )
     except (httpx2.HTTPError, ValidationError) as exc:
         logger.warning(
@@ -1698,6 +1719,7 @@ def _verdict_check(
             now,
             searches=len(tools.searches),
             returns=checker.returns,
+            tool_calls=tool_tuples,
         )
 
 
@@ -1976,6 +1998,7 @@ class AlternativesWriter:
             )
             references = outcome.references_found
         names["reason"] = reason
+        tool_map = {run_idx: dict(pairs) for run_idx, pairs in outcome.tool_calls} or None
         log_job_result(
             RoadmapJob.ALTERNATIVES,
             self._repo,
@@ -1984,6 +2007,7 @@ class AlternativesWriter:
             failure=failure,
             counts={"searches": searches, "returns": returns, "references": references},
             names=names,
+            tool_counts_by_run=tool_map,
         )
 
 

@@ -247,7 +247,15 @@ def test_a_step_over_its_time_limit_makes_no_further_request_and_names_the_setti
     config: Callable[..., Path],
 ) -> None:
     # The deadline of a model call is not above the step limit (#5965).
-    config(roadmap={"implement": {"step_time_limit_seconds": 60, "request_timeout_seconds": 30}})
+    config(
+        roadmap={
+            "implement": {
+                "step_token_budget": 100_000,
+                "step_time_limit_seconds": 60,
+                "request_timeout_seconds": 30,
+            }
+        }
+    )
     clock = Clock()
     script = ModelScript(READ, say("Done."), effects={1: clock.advance(61)})
 
@@ -314,7 +322,15 @@ def test_a_repair_turn_makes_no_request_when_the_step_has_spent_its_time(
     config: Callable[..., Path],
 ) -> None:
     # The deadline of a model call is not above the step limit (#5965).
-    config(roadmap={"implement": {"step_time_limit_seconds": 60, "request_timeout_seconds": 30}})
+    config(
+        roadmap={
+            "implement": {
+                "step_token_budget": 100_000,
+                "step_time_limit_seconds": 60,
+                "request_timeout_seconds": 30,
+            }
+        }
+    )
     clock = Clock()
     implement_programs.answer(
         lambda call: command_text(call).startswith("uv run ruff check"),
@@ -399,3 +415,90 @@ def test_soft_cap_implement_extension_guards_stop_in_order_when_point_is_in_rule
     looping.add(50)
     assert looping.spent() is not None
     assert looping.extension is None
+
+
+def test_limit_class_mapping_covers_four_classes_and_rejects_unknown() -> None:
+    """`limit_class_for` maps refusals, turns, input, and time cleanly and rejects unknown reasons (#5460)."""
+    from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
+
+    from devops_cli.exceptions.ai_pydantic import LimitReached
+    from devops_cli.roadmap.implement.implement_limits import LimitClass, limit_class_for
+
+    assert (
+        limit_class_for(
+            LimitReached("The step spent its budget `roadmap.implement.step_token_budget=50`.")
+        )
+        is LimitClass.INPUT
+    )
+    assert (
+        limit_class_for(
+            LimitReached(
+                "The step spent its budget `roadmap.implement.step_time_limit_seconds=60`."
+            )
+        )
+        is LimitClass.TIME
+    )
+    assert (
+        limit_class_for(UsageLimitExceeded("The next request would exceed the request_limit of 5"))
+        is LimitClass.TURNS
+    )
+    assert (
+        limit_class_for(UnexpectedModelBehavior("Tool exceeded max retries count of 3"))
+        is LimitClass.REFUSALS
+    )
+    with pytest.raises(ValueError, match="Unknown limit"):
+        limit_class_for(ValueError("unknown stop cause"))
+
+
+def test_step_stop_logs_limit_reached_with_limit_class_and_no_content(
+    implement_store: InMemoryRoadmapStore,
+    implement_checkout: Path,
+    implement_programs: ProcessFake,
+    config: Callable[..., Path],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Stopping at a token or time limit logs `limit_reached limit_class=<cls>` without leaking content (#5460)."""
+    import logging
+
+    config(roadmap={"implement": {"step_token_budget": 50}})
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        run_step(
+            implement_store,
+            item=1,
+            group=1,
+            source=implement_checkout,
+            model=ModelScript(READ, say("PRIVATE_PROMPT")).model(),
+            window=WINDOW,
+        )
+    limit_lines = [
+        rec.getMessage() for rec in caplog.records if rec.getMessage().startswith("limit_reached")
+    ]
+    assert limit_lines == ["limit_reached limit_class=input"]
+    assert "PRIVATE_PROMPT" not in limit_lines[0]
+
+    config(
+        roadmap={
+            "implement": {
+                "step_token_budget": 100_000,
+                "step_time_limit_seconds": 60,
+                "request_timeout_seconds": 30,
+            }
+        }
+    )
+    clock = Clock()
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        run_step(
+            implement_store,
+            item=1,
+            group=1,
+            source=implement_checkout,
+            model=ModelScript(READ, say("Done."), effects={1: clock.advance(61)}).model(),
+            window=WINDOW,
+            spend=ItemSpend(clock=clock),
+        )
+    time_lines = [
+        rec.getMessage() for rec in caplog.records if rec.getMessage().startswith("limit_reached")
+    ]
+    assert time_lines == ["limit_reached limit_class=time"]

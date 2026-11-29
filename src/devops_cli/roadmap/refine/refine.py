@@ -523,6 +523,7 @@ class RefinedItem:
     read_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     context_before: int = 0
     context_after: int = 0
+    tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -576,6 +577,7 @@ class RefineFailure:
     violations: int = 0
     item_caused: bool = False
     placeholder: bool = False
+    tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
 
     @classmethod
     def of(cls, item: Item, exc: AIClientError) -> RefineFailure:
@@ -4135,9 +4137,18 @@ def refine_one_item(
         research=research_ask(pages, TOOLSET_REFINE),
     )
     stopped: InvestigationStopped | None = None
+    traces: list[Any] = []
     if needs_investigation(proposal, open_questions):
         revised = _investigate(
-            item, repo, request, raw_proposal, proposal, open_questions, tools, investigator
+            item,
+            repo,
+            request,
+            raw_proposal,
+            proposal,
+            open_questions,
+            tools,
+            investigator,
+            traces=traces,
         )
         if isinstance(revised, InvestigationStopped):
             stopped = revised
@@ -4146,10 +4157,19 @@ def refine_one_item(
             proposal, open_questions = validate_proposal(
                 revised, current_body, allowed_urls, source, sha, store, covers
             )
+    from devops_cli.roadmap.agent_run import tool_counts_by_run
+
+    tool_tuples = tuple(
+        (run_idx, tuple(sorted(counts.items())))
+        for run_idx, counts in sorted(tool_counts_by_run(traces).items())
+    )
     unmatched = title_dependencies(current_body, store.items()).unmatched
     failure = _job_failure(proposal, open_questions, stopped, tools.searched, unmatched)
     if failure is not None:
-        return _failed_round(item, proposal, open_questions, current_body, failure)
+        return replace(
+            _failed_round(item, proposal, open_questions, current_body, failure),
+            tool_calls=tool_tuples,
+        )
     tree = graph.tree if graph is not None else ItemTree(store.items)
     open_nums = (
         open_numbers
@@ -4301,6 +4321,7 @@ def refine_one_item(
         read_at=read_at,
         context_before=getattr(ctx, "before", 0),
         context_after=getattr(ctx, "after", 0),
+        tool_calls=tool_tuples,
     )
 
 
@@ -4392,6 +4413,8 @@ def _investigate(
     open_questions: Sequence[str],
     tools: InvestigationTools,
     investigator: Any,
+    *,
+    traces: list[Any] | None = None,
 ) -> RefinementProposal | InvestigationStopped:
     """The proposal the investigation returns for `item`, or the stop when it ends with none.
 
@@ -4400,6 +4423,8 @@ def _investigate(
     each decision with no verified source (#2398). The warning for a stop names `repo` and the
     reason, with no text of the model (#2562). The caller reads the stop (#3632).
     """
+    from devops_cli.roadmap.agent_run import RunTrace
+
     unsourced = [
         f"{qa.question} {_DECISION_WITHOUT_SOURCE}"
         for qa in proposal.key_questions
@@ -4411,6 +4436,9 @@ def _investigate(
         "web_search": tools.web,
         "page_fetch": tools.pages is not None,
     }
+    trace = RunTrace(row="refine", run_index=(len(traces) + 1) if traces is not None else 1)
+    if traces is not None:
+        traces.append(trace)
     revised = investigate(
         investigator or get_task_model("refine"),
         _prompt("roadmap_refine_investigation.md"),
@@ -4418,8 +4446,10 @@ def _investigate(
         tools,
         RefinementProposal,
         window=task_window("refine"),
+        trace=trace,
         row="refine",
         toolset=TOOLSET_REFINE,
+        record_metrics=True,
     )
     if isinstance(revised, InvestigationStopped):
         logger.warning(
@@ -5095,6 +5125,7 @@ def _log_attempt(
     if isinstance(result, RefinedItem):
         counts["context_before"] = result.context_before
         counts["context_after"] = result.context_after
+    tool_map = {run_idx: dict(pairs) for run_idx, pairs in result.tool_calls} or None
     log_job_result(
         RoadmapJob.REFINE,
         repo,
@@ -5103,6 +5134,7 @@ def _log_attempt(
         failure=failure,
         counts=counts,
         names=names,
+        tool_counts_by_run=tool_map,
     )
 
 

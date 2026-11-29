@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from devops_cli.ai.spend.ledger import SpendLedger, track_request_spend
+from tests.support.fakes.otlp import FakeCollector
 
 # The ledger table before the cache token columns existed.
 _SCHEMA_BEFORE_CACHE_TOKENS = """
@@ -130,3 +131,33 @@ def test_a_claude_gateway_call_costs_its_cache_reads_and_writes_at_the_cache_rat
         (record.cost_usd, record.pricing_source) if record else None,
         _cache_rows(spend_ledger.db_path),
     ) == ((pytest.approx(cost), "genai_prices:anthropic"), [(model, prompt, read, written)])
+
+
+def test_track_request_spend_emits_cache_read_counter_with_row_label(
+    spend_ledger: SpendLedger,
+    otlp: FakeCollector,
+) -> None:
+    """A request with `cache_read_tokens` emits `devops_cli_ai_tokens_total{type='cache_read'}` with its row (#5460)."""
+    from devops_cli.github.request_scope import request_scope
+    from devops_cli.telemetry.instruments import AI_TOKENS_TOTAL
+
+    with request_scope(row="stage"):
+        track_request_spend(
+            provider="gateway",
+            model="claude-haiku-5-5",
+            server="llm.example.com",
+            prompt_tokens=100,
+            completion_tokens=10,
+            cache_read_tokens=40,
+            cache_write_tokens=5,
+            ledger=spend_ledger,
+        )
+
+    points = otlp.points(AI_TOKENS_TOTAL.name)
+    cache_read_points = [
+        (labels, val) for labels, val in points if labels.get("type") == "cache_read"
+    ]
+    assert cache_read_points
+    labels, value = cache_read_points[0]
+    assert labels["row"] == "stage"
+    assert value == 40.0

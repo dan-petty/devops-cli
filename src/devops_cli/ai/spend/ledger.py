@@ -1085,6 +1085,8 @@ def track_request_spend(
     tokens = source | {"local": str(pricing_source == CONST_PRICING_SOURCE_LOCAL).lower()}
     emit(AI_TOKENS_TOTAL, prompt_tokens, tokens | {"type": "prompt"})
     emit(AI_TOKENS_TOTAL, completion_tokens, tokens | {"type": "completion"})
+    if cache_read_tokens > 0:
+        emit(AI_TOKENS_TOTAL, cache_read_tokens, tokens | {"type": "cache_read"})
     if reasoning_tokens > 0:
         emit(AI_TOKENS_TOTAL, reasoning_tokens, tokens | {"type": "reasoning"})
     if cached:
