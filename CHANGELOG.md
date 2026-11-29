@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.243.1](https://github.com/dan-petty/devops-cli/compare/v0.243.0...v0.243.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **k8s:** stop telling a person to label a GPU node ([#7677](https://github.com/dan-petty/devops-cli/issues/7677)) ([9993f19](https://github.com/dan-petty/devops-cli/commit/9993f198eed01677674cec6f6b053603f709b7c3))
+* **k8s:** warn and refuse on stale environment checkout ([#7678](https://github.com/dan-petty/devops-cli/issues/7678)) ([4d0f4fa](https://github.com/dan-petty/devops-cli/commit/4d0f4faafb057821dc2280e627b8e0b7f256b4dc))
+* **repos:** read client ID from template and group once-only steps ([#7672](https://github.com/dan-petty/devops-cli/issues/7672)) ([e365e5d](https://github.com/dan-petty/devops-cli/commit/e365e5dbe342361ffe2f6848f5a0f0e6c06b59b6))
+
+
+### Code Refactoring
+
+* **security:** delete scan suppression and devops scan fix ([#7674](https://github.com/dan-petty/devops-cli/issues/7674)) ([aaee5f9](https://github.com/dan-petty/devops-cli/commit/aaee5f94304749bcebc6ec99144926482669d7ff))
+
 ## [0.243.0](https://github.com/dan-petty/devops-cli/compare/v0.242.0...v0.243.0) (2026-11-29)
 
 
