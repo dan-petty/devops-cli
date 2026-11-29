@@ -50,6 +50,7 @@ from devops_cli.config.settings import (
     get_active_config_path,
     is_config_key,
     load_settings,
+    override_config_path,
     remove_config_key,
     save_settings,
     similar_config_keys,
@@ -818,7 +819,7 @@ def audit_keys_cmd(
     backend_priority = backend.priority
 
     scanned_files = [
-        *(path for path in config_layer_paths() if path is not None),
+        *(path for path in (*config_layer_paths(), override_config_path()) if path is not None),
         Path.cwd() / "config.yaml",
         Path.cwd() / ".devops" / "config.yaml",
     ]

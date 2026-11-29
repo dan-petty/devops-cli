@@ -325,7 +325,7 @@ def check_a_test_that_reads_a_config_file_through_a_helper_is_found() -> None:
             "def _data(path):\n"
             "    return (REPO_ROOT / path).read_text()\n"
             "def test_template():\n"
-            "    assert _data('k8s/devops/configmap.example.yaml')\n"
+            "    assert _data('k8s/devops/configmap.yaml')\n"
             "def test_docs():\n"
             "    assert (REPO_ROOT / 'docs' / 'TESTING.md').read_text()\n"
             "def test_document_of_a_config_folder():\n"

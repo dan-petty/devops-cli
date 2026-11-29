@@ -165,10 +165,11 @@ def test_render_devops_configmap_with_poll() -> None:
 
 
 def test_render_active_devops_configmap_produces_valid_yaml(tmp_path: Path) -> None:
-    """Verify render_active_devops_configmap renders content in memory without creating files."""
+    """Verify render_active_devops_configmap renders content in memory without modifying files."""
     devops_dir = tmp_path / "devops"
     devops_dir.mkdir(parents=True)
-    (devops_dir / "configmap.example.yaml").write_text(SAMPLE_TEMPLATE, encoding="utf-8")
+    template_path = devops_dir / "configmap.yaml"
+    template_path.write_text(SAMPLE_TEMPLATE, encoding="utf-8")
 
     settings = Settings(
         service=ServiceConfig(
@@ -181,13 +182,13 @@ def test_render_active_devops_configmap_produces_valid_yaml(tmp_path: Path) -> N
     rendered = render_active_devops_configmap(devops_dir, settings=settings)
     inner = yaml.safe_load(yaml.safe_load(rendered)["data"]["devops-cli.yaml"])
 
-    assert (inner["service"], (devops_dir / "configmap.yaml").exists()) == (
+    assert (inner["service"], template_path.read_text(encoding="utf-8") == SAMPLE_TEMPLATE) == (
         {
             "repos": ["active/repo"],
             "github_app": {"app_id": 1001, "installation_id": 42, "slug": "devops-roadmap"},
             "poll_interval_seconds": 150,
         },
-        False,
+        True,
     )
 
 
@@ -195,7 +196,7 @@ def _rendered_service(tmp_path: Path, service: ServiceConfig) -> dict[str, objec
     """The `service` section of the ConfigMap that the active settings render."""
     devops_dir = tmp_path / "devops"
     devops_dir.mkdir(parents=True)
-    (devops_dir / "configmap.example.yaml").write_text(SAMPLE_TEMPLATE, encoding="utf-8")
+    (devops_dir / "configmap.yaml").write_text(SAMPLE_TEMPLATE, encoding="utf-8")
     rendered = render_active_devops_configmap(devops_dir, settings=Settings(service=service))
     inner = yaml.safe_load(yaml.safe_load(rendered)["data"]["devops-cli.yaml"])
     section: dict[str, object] = inner["service"]
@@ -251,7 +252,7 @@ def test_a_token_repository_of_the_active_config_is_not_rendered_into_the_servic
     Service makes names one repository, through its own environment (#2667)."""
     devops_dir = tmp_path / "devops"
     devops_dir.mkdir(parents=True)
-    (devops_dir / "configmap.example.yaml").write_text(SAMPLE_TEMPLATE, encoding="utf-8")
+    (devops_dir / "configmap.yaml").write_text(SAMPLE_TEMPLATE, encoding="utf-8")
     scoped = APP.model_copy(update={"token_repository": "active/repo"})
     settings = Settings(service=ServiceConfig(repos=["active/repo"], github_app=scoped))
 
@@ -267,16 +268,14 @@ def test_a_token_repository_of_the_active_config_is_not_rendered_into_the_servic
 
 def test_render_active_devops_configmap_missing_template_raises(tmp_path: Path) -> None:
     """Verify render_active_devops_configmap raises FileNotFoundError when template is missing."""
-    with pytest.raises(
-        FileNotFoundError, match=r"Ensure k8s/devops/configmap\.example\.yaml exists"
-    ):
+    with pytest.raises(FileNotFoundError, match=r"Ensure k8s/devops/configmap\.yaml exists"):
         render_active_devops_configmap(tmp_path)
 
 
 def _template_dir(tmp_path: Path) -> Path:
     devops_dir = tmp_path / "devops"
     devops_dir.mkdir(parents=True)
-    (devops_dir / "configmap.example.yaml").write_text(SAMPLE_TEMPLATE, encoding="utf-8")
+    (devops_dir / "configmap.yaml").write_text(SAMPLE_TEMPLATE, encoding="utf-8")
     return devops_dir
 
 
@@ -341,7 +340,7 @@ def _sandbox_manifest(
     """The sandbox ConfigMap that `render` gives for the active settings and `template`."""
     devops_dir = tmp_path / "devops"
     devops_dir.mkdir(parents=True)
-    (devops_dir / "configmap.example.yaml").write_text(template, encoding="utf-8")
+    (devops_dir / "configmap.yaml").write_text(template, encoding="utf-8")
     settings = Settings(service=ServiceConfig(repos=["active/repo"], github_app=APP))
     manifest: dict[str, Any] = yaml.safe_load(render(devops_dir, settings))
     return manifest
@@ -622,7 +621,7 @@ def test_read_devops_configmap_template_commit_reads_git_checkout_and_handles_no
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
     """Template commit lookup queries git with `local_read=True` and returns empty outside git."""
-    template = tmp_path / "configmap.example.yaml"
+    template = tmp_path / "configmap.yaml"
     template.write_text(SAMPLE_TEMPLATE, encoding="utf-8")
 
     process_fake.answer(

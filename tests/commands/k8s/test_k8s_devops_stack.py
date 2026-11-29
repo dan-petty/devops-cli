@@ -67,7 +67,7 @@ def test_deploy_stack_devops_dry_run(
             "roadmap-service" in result.output,
             "cronjob.yaml" in result.output,
             "networkpolicy-research.yaml" in result.output,
-        ) == (0, False, True, True, True)
+        ) == (0, True, True, True, True)
     finally:
         set_dry_run(False)
 
