@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 from devops_cli.config.constants import (
@@ -29,6 +29,7 @@ from devops_cli.exceptions.git import GitHubFileNotFoundError
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
 from devops_cli.github.client import GitHubClient, PullRequestFile, PullStatus
+from devops_cli.github.merge_readiness import complete_compare_files
 from devops_cli.github.run_view import fetch_workflow_run_view
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
@@ -322,12 +323,14 @@ def read_draft(
     declared: bool = False,
     store: RoadmapStore | None = None,
     client: GitHubClient | None = None,
+    repo_root: Path | None = None,
 ) -> Draft:
     """Read a draft pull request and its context for draft_readiness.
 
     An implement pull request's files are the compare of its base branch and its head commit,
     which is the diff a squash merge applies (#2530). A compare answer that holds GitHub's limit
-    of files can hide the change folder, so the change is not looked for in it.
+    of files is completed with the local three-dot diff at the compare's merge base (#7321); when
+    that diff lists no file, `files_truncated` remains True so the change folder is not looked for.
     """
     if client is None:
         client = get_github_session().client
@@ -336,7 +339,11 @@ def read_draft(
 
     # The compare is the merge-base diff of the draft, and the changed files decide the eval-score
     # rule for every kind (#4005).
-    compared = client.get_compare_files(repo, pull.base_ref, pull.head_sha)
+    compared = complete_compare_files(
+        client.get_compare_files(repo, pull.base_ref, pull.head_sha),
+        pull.head_sha,
+        repo_root=repo_root,
+    )
     files = tuple(compared.files)
     issue = issue_of_branch(pull.head_ref)
     if issue is None:

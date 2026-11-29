@@ -639,6 +639,62 @@ def test_pr_ready_marks_complete_implement_pull_request(
     assert _readied(draft)
 
 
+def test_pr_ready_and_check_readiness_complete_compare_above_300_files(
+    cli: Callable[..., Any], draft: _GitHub, roadmap_store: InMemoryRoadmapStore
+) -> None:
+    """When GitHub's compare hits 300 files, both `check-readiness` and `pr ready` complete the
+    file list from the local three-dot diff so a 503-file PR is judged (#7321)."""
+    for i in range(1, 7):
+        roadmap_store.seed_issue(f"issue {i}")
+    roadmap_store.seed_issue(
+        "Issue 7",
+        body=with_record("", encode_job_record({}, {ImplementRecordKey.PR: "335"})),
+        fields={ItemField.PRIORITY: "P2-Medium"},
+    )
+    body = (
+        "Check the readiness of the pull request against the form of its body.\n\n"
+        "Closes #7\nChange: `openspec/changes/archive/2026-10-23-7-x/`"
+    )
+    closing = {
+        "data": {
+            "repository": {
+                "pullRequest": {
+                    "closingIssuesReferences": {
+                        "totalCount": 1,
+                        "nodes": [{**_ISSUE_704, "number": 7}],
+                    }
+                }
+            }
+        }
+    }
+    draft.answer("closingIssuesReferences", ProcessAnswer(stdout=json.dumps(closing)))
+    _set_draft_pull(
+        draft,
+        body=body,
+        head={
+            "ref": "fix/7-x",
+            "sha": _HEAD,
+            "repo": {"full_name": _REPO, "default_branch": "main"},
+        },
+    )
+    archived_tasks_path = "openspec/changes/archive/2026-10-23-7-x/tasks.md"
+    draft.files(*[{"filename": f"src/m{n}.py", "status": "modified"} for n in range(300)])
+    route_file(draft.api, _REPO, archived_tasks_path, _HEAD, _TASKS_TICKED)
+    diff_stdout = (
+        "\0".join([*[f"M\0src/m{n}.py" for n in range(502)], f"A\0{archived_tasks_path}"]) + "\0"
+    )
+    draft.gh.answer(
+        lambda call: call.argv[:3] == ("git", "diff", "--name-status"),
+        ProcessAnswer(stdout=diff_stdout),
+    )
+
+    check_code, check_output = _readiness(cli, "--allow-draft")
+    ready_code, ready_output = _ready(cli)
+    assert (check_code, ready_code, _readied(draft)) == (0, 0, True), (
+        f"check:\n{check_output}\nready:\n{ready_output}"
+    )
+
+
 def test_pr_ready_refused_item_read_stops_unless_forced(
     cli: Callable[..., Any], draft: _GitHub, unreadable_github_roadmap: Any
 ) -> None:

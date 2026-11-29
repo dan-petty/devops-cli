@@ -870,6 +870,109 @@ def test_a_plan_whose_compare_answer_is_at_the_file_limit_keeps_its_body_rules(
     ) == (2, 1, 1, 0), verdict.blockers
 
 
+def test_readiness_completes_compare_at_limit_with_local_three_dot_diff(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """When GitHub's compare hits the 300-file limit, readiness completes the list via the local
+    three-dot diff at the compare's merge base instead of hitting pulls/{n}/files (#7321)."""
+    github.files(*_AT_THE_LIMIT)
+    diff_entries = [f"M\0src/m{n}.py" for n in range(502)]
+    diff_entries.append(f"A\0{_ARCHIVE_704['filename']}")
+    stdout = "\0".join(diff_entries) + "\0"
+    github.gh.answer(
+        lambda call: call.argv[:3] == ("git", "diff", "--name-status"),
+        ProcessAnswer(stdout=stdout),
+    )
+
+    verdict = _assess(tmp_path)
+
+    git_calls = [call.argv for call in github.gh.calls if call.argv[:2] == ("git", "diff")]
+    assert (
+        verdict.is_ready,
+        verdict.blockers,
+        [request for request in github.api.requested if request.endswith(f"pulls/{_PR}/files")],
+        git_calls,
+    ) == (
+        True,
+        (),
+        [],
+        [
+            (
+                "git",
+                "diff",
+                "--name-status",
+                "-z",
+                "--find-renames",
+                f"{_MERGE_BASE}...{_HEAD}",
+                "--",
+            )
+        ],
+    )
+
+
+def test_readiness_keeps_truncation_blocker_when_local_three_dot_diff_fails(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """When the compare hits 300 files and local git diff fails with no output, keep the 300-file
+    truncation blocker instead of reporting a missing change folder (#7321)."""
+    github.files(*_AT_THE_LIMIT)
+    github.gh.answer(
+        lambda call: call.argv[:3] == ("git", "diff", "--name-status"),
+        ProcessAnswer(returncode=128, stdout="", stderr="fatal: bad object"),
+    )
+
+    verdict = _assess(tmp_path)
+
+    assert (
+        len(verdict.blockers),
+        [blocker.kind for blocker in verdict.blocking],
+        ["300 files" in blocker for blocker in verdict.blockers],
+        ["adds no openspec/changes/archive/" in blocker for blocker in verdict.blockers],
+    ) == (1, [BlockerKind.GROUNDING], [True], [False]), verdict.blockers
+
+
+def test_local_diff_completion_maps_deleted_to_removed_and_keeps_rename_previous_filename(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """Local diff completion maps git `D` -> `removed` and retains rename `old_path` (#7321)."""
+    github.files(*_AT_THE_LIMIT)
+    diff_stdout = (
+        "\0".join(
+            [
+                "D\0openspec/changes/704-x/proposal.md",
+                f"A\0{_ARCHIVE_704['filename']}",
+                "R100\0src/before.py\0src/after.py",
+                *[f"M\0src/m{n}.py" for n in range(300)],
+            ]
+        )
+        + "\0"
+    )
+    github.gh.answer(
+        lambda call: call.argv[:3] == ("git", "diff", "--name-status"),
+        ProcessAnswer(stdout=diff_stdout),
+    )
+
+    verdict = _assess(tmp_path)
+
+    assert verdict.grounding is not None
+    files = verdict.grounding.changed.files
+    assert (
+        verdict.is_ready,
+        verdict.blockers,
+        files[0],
+        files[1],
+        files[2],
+    ) == (
+        True,
+        (),
+        PullRequestFile(filename="openspec/changes/704-x/proposal.md", status="removed"),
+        PullRequestFile(filename=str(_ARCHIVE_704["filename"]), status="added"),
+        PullRequestFile(
+            filename="src/after.py", status="renamed", previous_filename="src/before.py"
+        ),
+    )
+
+
 def test_one_compare_answer_holds_more_files_than_a_page_of_the_pulls_files(
     github: _GitHub,
 ) -> None:
