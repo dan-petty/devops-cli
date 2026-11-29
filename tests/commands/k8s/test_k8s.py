@@ -488,6 +488,12 @@ def test_deploy_stack_gives_the_prometheus_chart_the_values_files_of_its_applica
     rules of the product base (#5292), in the order of its Application (#6680), at the version
     that the Application pins (#6060)."""
     env = _pinned_tree(tmp_path / "env")
+    for rel in (
+        Path("monitoring/prometheus-values.yaml"),
+        Path("devops/monitoring/prometheus-rules-values.yaml"),
+    ):
+        (env / rel).parent.mkdir(parents=True, exist_ok=True)
+        (env / rel).write_text("", encoding="utf-8")
     _write_chart_application(
         env / "argocd" / "apps",
         "prometheus",
@@ -522,6 +528,8 @@ def test_deploy_stack_gives_a_chart_the_values_files_of_its_application_in_their
     gives them to the chart (#6680). The dry run fetches nothing: it lists the fetch of the
     repository of the template at the revision of its source."""
     env = tmp_path / "env"
+    (env / "logging").mkdir(parents=True, exist_ok=True)
+    (env / "logging" / "loki-values.yaml").write_text("", encoding="utf-8")
     infra = {"repoURL": "https://example.com/infra.git", "targetRevision": "v1.0.0", "ref": "infra"}
     _write_chart_application(
         env / "argocd" / "apps",
@@ -1032,6 +1040,41 @@ def test_deploy_stack_stops_on_a_path_source_that_leaves_the_repository(
         [(res.exit_code, "../outside" in res.output) for res in results],
         calls_starting(process_fake, "kubectl", "kustomize"),
     ) == ([(1, True), (1, True)], [])
+
+
+def test_deploy_and_teardown_stop_before_cluster_when_values_file_is_missing(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """Dry runs and real runs of deploy-stack and teardown-stack stop with ConfigurationError
+    naming every missing in-tree values file before touching kubectl, helm, or external git (#7316)."""
+    env = _pinned_tree(tmp_path / "env")
+    _write_chart_application(
+        env / "argocd" / "apps",
+        "prometheus",
+        ["$values/env/monitoring/missing-prom.yaml"],
+        _VALUES_SOURCE,
+    )
+    _write_chart_application(
+        env / "argocd" / "apps",
+        "grafana",
+        ["$values/env/monitoring/missing-grafana.yaml"],
+        _VALUES_SOURCE,
+    )
+
+    for dry_flag in (["--dry-run"], []):
+        for command in ("deploy-stack", "teardown-stack"):
+            res = cli("k8s", command, "--stack", "infra", "--k8s-dir", str(env), *dry_flag)
+            collapsed = " ".join(res.output.split())
+            assert (
+                res.exit_code,
+                "monitoring/missing-prom.yaml" in collapsed,
+                "monitoring/missing-grafana.yaml" in collapsed,
+            ) == (1, True, True), res.output
+
+    assert (
+        calls_starting(process_fake, "kubectl", "helm"),
+        [c.argv for c in process_fake.calls if c.argv[:2] in {("git", "init"), ("git", "fetch")}],
+    ) == ([], [])
 
 
 # A namespaced object and an object of the cluster scope, the build of a second path source.

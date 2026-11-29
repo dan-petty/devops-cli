@@ -1735,6 +1735,7 @@ def deploy_stack(
     # A dry run fetches nothing: the trees record each fetch (#6680).
     with tempfile.TemporaryDirectory(prefix="devops-deploy-stack-") as workdir:
         trees = _source_trees(env, Path(workdir), dry_run=dry_run or is_dry_run())
+        env.require_value_files(trees)
         all_releases, all_manifests, all_kustomizations, all_post_helm = _collect_deploy_targets(
             selected_stacks, env, product, trees
         )
@@ -1968,13 +1969,14 @@ def teardown_stack(
 
     selected_stacks = net._resolve_stacks(stack)
     env, product = _stack_roots(k8s_dir, product_dir, selected_stacks)
-    all_uninstalls, all_post_helm_deletes, all_manifest_deletes = _collect_teardown_targets(
-        selected_stacks, env, product
-    )
     # A build is text, so the fetched sources need not stay after the builds. A dry run fetches
     # nothing (#6681).
     with tempfile.TemporaryDirectory(prefix="devops-teardown-stack-") as workdir:
         trees = _source_trees(env, Path(workdir), dry_run=dry_run or is_dry_run())
+        env.require_value_files(trees)
+        all_uninstalls, all_post_helm_deletes, all_manifest_deletes = _collect_teardown_targets(
+            selected_stacks, env, product
+        )
         all_build_deletes = _path_builds(selected_stacks, env, trees)[::-1]
         source_fetches = trees.planned
 
