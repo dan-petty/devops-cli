@@ -1246,3 +1246,36 @@ def test_search_web_handles_empty_query_and_search_exceptions(
     failed = research.search_web("valid term")
     assert failed.metadata == ToolOutcome.ERROR
     assert "search failed" in failed.return_value.lower()
+
+
+def test_stage_search_code_shares_order_archive_filter_line_cut_and_description(
+    repo: Path,
+) -> None:
+    """`StageTools.search_code` shares `InvestigationTools` behavior and tool description (#5462)."""
+    _commit(
+        repo,
+        "search-code-order",
+        {
+            "openspec/changes/archive/old/spec.md": "needle archive\n",
+            "CHANGELOG.md": f"needle {'y' * 250}\n",
+            "docs/readme.txt": "needle doc\n" * 3,
+            "src/mod.py": "needle = 1\n" * (CONST_ROADMAP_REFINE_TOOL_MAX_LINES + 5),
+        },
+    )
+    fresh = StageTools(source=repo, sha=_git(repo, "rev-parse", "HEAD"))
+
+    result_lines = fresh.search_code("needle").return_value.splitlines()
+    archive_result = fresh.search_code("needle", path="openspec/changes/archive")
+    search_tool = next(tool for tool in fresh.tools() if tool.name == "search_code")
+    desc = (search_tool.tool_def.description or "").lower()
+
+    assert all("openspec/changes/archive" not in line for line in result_lines)
+    assert all(len(line) <= 200 for line in result_lines)
+    assert result_lines[0].startswith("src/mod.py:")
+    assert result_lines[-1].startswith("left out:")
+    assert "src 5" in result_lines[-1]
+    assert "docs 3" in result_lines[-1]
+    assert archive_result == ok_answer("openspec/changes/archive/old/spec.md:1:needle archive")
+    assert "openspec/changes/archive" in desc
+    assert "path" in desc
+    assert "left out" in desc
