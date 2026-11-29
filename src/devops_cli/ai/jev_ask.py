@@ -1,17 +1,18 @@
-"""Ask TypeSafe Jev (`typesafe/jev-1.14`) one question and return a typed answer (#4306).
+"""Ask TypeSafe Jev (`typesafe/jev-1.14`) closed questions about evidence and return typed answers (#4306, #5284).
 
-`devops ai ask-jev` and the MCP tool `ai_ask_jev` call `ask_jev`. One request holds one question
-of one kind, the kinds of the System One decision model:
+`devops ai ask-jev` and the MCP tool `ai_ask_jev` call `ask_jev`. Requests require explicit
+`--context` evidence and use one of the System One decision-model kinds:
 
-- `choice` picks one of the options. The answer is the option and its probability.
-- `noul` is a yes/no question. The answer is the probability of yes.
-- `score` rates the text against a rubric of ordered levels. The answer is a score from 0 to the
-  last level.
+- `choice` picks one of the options (single question). The answer is the option and its probability.
+- `noul` is a yes/no question (supports multiple questions in one request). Probabilities inside
+  [0.30, 0.70] report `unsure`.
+- `score` rates the text against a rubric of ordered levels (single question).
 
 A Jev answer is evidence for a person or an agent to check, not a verdict. The module is a
 boundary, because an agent chooses its input:
 
-- It refuses an input larger than `CONST_AI_JEV_ASK_MAX_INPUT_CHARS` before any request.
+- It refuses a call with missing or whitespace-only `context` before any request.
+- It refuses an input larger than `CONST_AI_JEV_ASK_MAX_INPUT_BYTES` UTF-8 bytes before any request.
 - It refuses an input that holds a secret, because the request leaves the cluster to the hosted
   model (SECURITY.md, item 13). Project text and code may go to Jev; a secret never does.
 - An error and an answer hold neither the key of the gateway nor the text of the input.
@@ -21,7 +22,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Sequence
-from typing import Any, cast
+from typing import Any, cast, overload
 
 from pydantic import JsonValue
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UserError
@@ -40,13 +41,15 @@ from pydantic_ai.models.decision import (
 from devops_cli.ai.jev import create_jev_model, decide_with_jev
 from devops_cli.ai.jev_ask_models import JevAnswer, JevAskKind
 from devops_cli.config.constants import (
-    CONST_AI_JEV_ASK_MAX_INPUT_CHARS,
+    CONST_AI_JEV_ASK_MAX_INPUT_BYTES,
     CONST_AI_JEV_ASK_MAX_LEVELS,
     CONST_AI_JEV_ASK_MAX_OPTIONS,
     CONST_AI_JEV_ASK_MIN_LEVELS,
     CONST_AI_JEV_ASK_MIN_OPTIONS,
+    CONST_AI_JEV_ASK_NOUL_HIGH_THRESHOLD,
+    CONST_AI_JEV_ASK_NOUL_LOW_THRESHOLD,
     CONST_AI_JEV_ASK_OPTION_SEPARATOR,
-    CONST_AI_JEV_DEFAULT_BOOLEAN_THRESHOLD,
+    CONST_AI_JEV_ASK_TIMEOUT_SECONDS,
     CONST_AI_JEV_MODEL,
 )
 from devops_cli.config.settings import Settings, load_settings
@@ -58,8 +61,22 @@ from devops_cli.security.sanitizer import mask_secrets
 
 __all__ = ["ask_jev", "build_jev_request", "jev_request_body"]
 
-# The name of the one question in a request.
+# The name of a single question in a request; multi-question noul calls use answer_1..answer_n.
 _QUESTION_NAME = "answer"
+
+
+def _normalize_questions(question: str | Sequence[str]) -> list[str]:
+    """Normalize a single question string or sequence into a non-empty list of strings."""
+    return [question] if isinstance(question, str) else list(question)
+
+
+def _noul_label(probability: float) -> str:
+    """Classify a `noul` probability into `yes`, `no`, or `unsure` (#5284)."""
+    if probability > CONST_AI_JEV_ASK_NOUL_HIGH_THRESHOLD:
+        return "yes"
+    if probability < CONST_AI_JEV_ASK_NOUL_LOW_THRESHOLD:
+        return "no"
+    return "unsure"
 
 
 def _parse_options(options: Sequence[str]) -> dict[str, JsonValue]:
@@ -115,14 +132,14 @@ def _check_kind_inputs(
 
 
 def _check_text(texts: Sequence[str]) -> None:
-    """Refuse an input that is larger than the bound or that holds a secret.
+    """Refuse an input that exceeds the UTF-8 byte budget or holds a secret.
 
     The messages name the rule and never quote the input, which can be a secret.
     """
-    size = sum(len(text) for text in texts)
-    if size > CONST_AI_JEV_ASK_MAX_INPUT_CHARS:
+    size = sum(len(text.encode("utf-8")) for text in texts)
+    if size > CONST_AI_JEV_ASK_MAX_INPUT_BYTES:
         raise ValidationError(
-            MESSAGES.ai.ask_jev_too_large.format(size=size, limit=CONST_AI_JEV_ASK_MAX_INPUT_CHARS),
+            MESSAGES.ai.ask_jev_too_large.format(size=size, limit=CONST_AI_JEV_ASK_MAX_INPUT_BYTES),
             field="question",
         )
     if any(mask_secrets(text) != text for text in texts):
@@ -131,7 +148,7 @@ def _check_text(texts: Sequence[str]) -> None:
 
 def build_jev_request(
     kind: JevAskKind,
-    question: str,
+    question: str | Sequence[str],
     *,
     context: str = "",
     options: Sequence[str] = (),
@@ -139,26 +156,35 @@ def build_jev_request(
     yes: str = "",
     no: str = "",
 ) -> DecisionRequest:
-    """Build the one request, and refuse an input that Jev must not get.
-
-    `context` is the text that Jev decides about; with none, the question is that text. `options`
-    are `label=description` strings for `choice`, `levels` are the descriptions of a `score` rubric
-    from level 0 up, and `yes` and `no` describe the two outcomes of a `noul` question.
-    """
-    if not question.strip():
+    """Build the DecisionRequest, refusing missing context, invalid inputs, byte overflow, or secrets."""
+    questions = _normalize_questions(question)
+    if not questions or any(not item.strip() for item in questions):
         raise ValidationError(MESSAGES.ai.ask_jev_empty_question, field="question")
+    if not context.strip():
+        raise ValidationError(MESSAGES.ai.ask_jev_empty_context, field="context")
+    if len(questions) > 1 and kind is not JevAskKind.NOUL:
+        raise ValidationError(
+            MESSAGES.ai.ask_jev_single_question_kind.format(kind=kind.value), field="question"
+        )
     _check_kind_inputs(kind, options, levels, yes, no)
-    _check_text([question, context, *options, *levels, yes, no])
-    state = context if context.strip() else question
+    _check_text([*questions, context, *options, *levels, yes, no])
+    if len(questions) > 1:
+        criteria = NoulCriteria(true=yes or None, false=no or None) if yes or no else None
+        payload: dict[str, DecisionQuestion] = {
+            f"{_QUESTION_NAME}_{idx}": NoulQuestion(instructions=item, criteria=criteria)
+            for idx, item in enumerate(questions, start=1)
+        }
+        return DecisionRequest(state=context, questions=payload)
+    item = questions[0]
     asked: DecisionQuestion
     if kind is JevAskKind.CHOICE:
-        asked = ChoiceQuestion(instructions=question, criteria=_parse_options(options))
+        asked = ChoiceQuestion(instructions=item, criteria=_parse_options(options))
     elif kind is JevAskKind.SCORE:
-        asked = ScoreQuestion(instructions=question, criteria=list(levels))
+        asked = ScoreQuestion(instructions=item, criteria=list(levels))
     else:
         criteria = NoulCriteria(true=yes or None, false=no or None) if yes or no else None
-        asked = NoulQuestion(instructions=question, criteria=criteria)
-    return DecisionRequest(state=state, questions={_QUESTION_NAME: asked})
+        asked = NoulQuestion(instructions=item, criteria=criteria)
+    return DecisionRequest(state=context, questions={_QUESTION_NAME: asked})
 
 
 def jev_request_body(request: DecisionRequest) -> dict[str, Any]:
@@ -206,13 +232,14 @@ def _typed_answer(
     yes_no = cast(NoulAnswer, raw)
     return JevAnswer(
         kind=kind,
-        answer="yes" if yes_no.noul >= CONST_AI_JEV_DEFAULT_BOOLEAN_THRESHOLD else "no",
+        answer=_noul_label(yes_no.noul),
         probability=yes_no.noul,
         probabilities={"yes": yes_no.noul, "no": round(1.0 - yes_no.noul, 6)},
         **usage,
     )
 
 
+@overload
 def ask_jev(
     kind: JevAskKind,
     question: str,
@@ -223,28 +250,63 @@ def ask_jev(
     yes: str = "",
     no: str = "",
     settings: Settings | None = None,
-) -> JevAnswer:
-    """Send one question to Jev and return the typed answer.
+) -> JevAnswer: ...
 
-    Raises ValidationError before any request when the input is empty, out of bounds or holds a
-    secret, and ModelGatewayUnreachableError when the gateway or Jev does not answer.
+
+@overload
+def ask_jev(
+    kind: JevAskKind,
+    question: Sequence[str],
+    *,
+    context: str = "",
+    options: Sequence[str] = (),
+    levels: Sequence[str] = (),
+    yes: str = "",
+    no: str = "",
+    settings: Settings | None = None,
+) -> JevAnswer | list[JevAnswer]: ...
+
+
+def ask_jev(
+    kind: JevAskKind,
+    question: str | Sequence[str],
+    *,
+    context: str = "",
+    options: Sequence[str] = (),
+    levels: Sequence[str] = (),
+    yes: str = "",
+    no: str = "",
+    settings: Settings | None = None,
+) -> JevAnswer | list[JevAnswer]:
+    """Send one or more questions about `context` to Jev and return typed answer(s).
+
+    Raises ValidationError before any request when context is missing, inputs exceed bounds, or text
+    holds a secret, and ModelGatewayUnreachableError on transport failure or timeout.
     """
     request = build_jev_request(
         kind, question, context=context, options=options, levels=levels, yes=yes, no=no
     )
     active = settings or load_settings()
-    model = create_jev_model(settings=active)
+    model = create_jev_model(settings=active, timeout=CONST_AI_JEV_ASK_TIMEOUT_SECONDS)
     try:
-        response = decide_with_jev(request, model=model)
-        usage = response.usage
-        typed = _typed_answer(
-            kind,
-            response.answers[_QUESTION_NAME],
-            response.model_name,
-            usage.input_tokens,
-            usage.output_tokens,
+        response = decide_with_jev(
+            request,
+            model=model,
+            model_settings={"timeout": CONST_AI_JEV_ASK_TIMEOUT_SECONDS},
         )
-    except ModelAPIError as exc:
+        usage = response.usage
+        keys = list(request.questions)
+        typed_list = [
+            _typed_answer(
+                kind,
+                response.answers[key],
+                response.model_name,
+                usage.input_tokens,
+                usage.output_tokens,
+            )
+            for key in keys
+        ]
+    except (ModelAPIError, TimeoutError) as exc:
         log_jev_decision("ask-jev", error=exc)
         raise ModelGatewayUnreachableError(
             str(getattr(model, "base_url", CONST_AI_JEV_MODEL)),
@@ -261,5 +323,8 @@ def ask_jev(
     except BaseException as exc:
         log_jev_decision("ask-jev", error=exc)
         raise
-    log_jev_decision("ask-jev", answer=typed.answer)
-    return typed
+    if len(typed_list) == 1:
+        log_jev_decision("ask-jev", answer=typed_list[0].answer)
+        return typed_list[0]
+    log_jev_decision("ask-jev", answer=",".join(item.answer for item in typed_list))
+    return typed_list

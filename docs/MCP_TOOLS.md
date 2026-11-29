@@ -8,7 +8,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 
 | Tool Name | `readOnlyHint` | Description |
 |---|---|---|
-| [`ai_ask_jev`](#ai_ask_jev) | `true` | Ask TypeSafe Jev one question and print its answer with the probability and the token count. The kind is choice (pick one option), noul (yes or no) or score (rate against a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text leaves the cluster. Project text and code are fine, but never send a secret: the command refuses an input with a secret and an input that is too large. |
+| [`ai_ask_jev`](#ai_ask_jev) | `true` | Ask TypeSafe Jev one or more questions about a required --context and print each answer with its probability and token count. The kind is choice (pick one option), noul (yes, no or unsure; accepts several questions) or score (rate against a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text leaves the cluster. Project text and code are fine, but never send a secret: the command refuses an input with a secret and an input larger than 32,000 UTF-8 bytes. |
 | [`ai_ast_graph`](#ai_ast_graph) | `true` | Synthesize whole-repository symbol dependency and reference graph. |
 | [`ai_ast_parse`](#ai_ast_parse) | `true` | Parse source file concrete syntax tree and extract structural symbols. |
 | [`ai_benchmark`](#ai_benchmark) | `true` | Benchmark, evaluate, and peer-grade candidate AI models across engineering tasks. |
@@ -163,7 +163,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 
 ### `ai_ask_jev`
 
-Ask TypeSafe Jev one question and print its answer with the probability and the token count. The kind is choice (pick one option), noul (yes or no) or score (rate against a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text leaves the cluster. Project text and code are fine, but never send a secret: the command refuses an input with a secret and an input that is too large.
+Ask TypeSafe Jev one or more questions about a required --context and print each answer with its probability and token count. The kind is choice (pick one option), noul (yes, no or unsure; accepts several questions) or score (rate against a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text leaves the cluster. Project text and code are fine, but never send a secret: the command refuses an input with a secret and an input larger than 32,000 UTF-8 bytes.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -172,8 +172,8 @@ Ask TypeSafe Jev one question and print its answer with the probability and the 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `kind` | `string (choice, noul, score)` | Yes | - | The kind of question: choice, noul or score. |
-| `question` | `string` | Yes | - | The question for Jev, in plain words. |
-| `context` | `string` | No | `` | The text that Jev decides about. When you give none, the question is that text. |
+| `question` | `array[string]` | Yes | - | One question for Jev, or several noul questions in one request, in plain words. |
+| `context` | `string` | Yes | - | The evidence text that Jev decides about (required). |
 | `option` | `array[string]` | No | - | An option of a choice question, as label=description. Repeat the option; give two or more. |
 | `level` | `array[string]` | No | - | A level of a score rubric, from level 0 up. Repeat the option; give two or more. |
 | `yes` | `string` | No | `` | What a yes means in a noul question. |

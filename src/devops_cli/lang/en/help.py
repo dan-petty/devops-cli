@@ -287,17 +287,18 @@ class AICommandHelp:
     analogies_min_score: str = "Minimum confidence score for returned analogies (0.0 to 1.0)."
     analogies_limit: str = "Maximum number of analogy pairs to surface."
     ask_jev: str = (
-        "Ask TypeSafe Jev one question and print its answer with the probability and the token "
-        "count. The kind is choice (pick one option), noul (yes or no) or score (rate against "
-        "a rubric). The answer is evidence, not a verdict: check it. Jev is a hosted model, so "
-        "the text leaves the cluster. Project text and code are fine, but never send a secret: "
-        "the command refuses an input with a secret and an input that is too large."
+        "Ask TypeSafe Jev one or more questions about a required --context and print each "
+        "answer with its probability and token count. The kind is choice (pick one option), "
+        "noul (yes, no or unsure; accepts several questions) or score (rate against a rubric). "
+        "The answer is evidence, not a verdict: check it. Jev is a hosted model, so the text "
+        "leaves the cluster. Project text and code are fine, but never send a secret: the "
+        "command refuses an input with a secret and an input larger than 32,000 UTF-8 bytes."
     )
     ask_jev_kind: str = "The kind of question: choice, noul or score."
-    ask_jev_question: str = "The question for Jev, in plain words."
-    ask_jev_context: str = (
-        "The text that Jev decides about. When you give none, the question is that text."
+    ask_jev_question: str = (
+        "One question for Jev, or several noul questions in one request, in plain words."
     )
+    ask_jev_context: str = "The evidence text that Jev decides about (required)."
     ask_jev_option: str = (
         "An option of a choice question, as label=description. Repeat the option; give two or more."
     )

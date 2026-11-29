@@ -251,6 +251,7 @@ def test_ask_jev_logs_option_label_without_question_text(
         ans = ask_jev(
             JevAskKind.CHOICE,
             "private question text that must never appear",
+            context="Diff touches PR status checks.",
             options=["review=Run human review", "skip=Skip check"],
         )
 
@@ -276,7 +277,7 @@ def test_ask_jev_logs_option_label_without_question_text(
         caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"),
         pytest.raises(ModelGatewayUnreachableError, match="did not answer") as exc_info,
     ):
-        ask_jev(JevAskKind.NOUL, "Should we run?")
+        ask_jev(JevAskKind.NOUL, "Should we run?", context="Checks completed.")
     assert exc_info.value.error_code == "MODEL_GATEWAY_UNREACHABLE"
     assert (result_fields(caplog)[0]["result"], result_fields(caplog)[0]["class"]) == (
         "failed_open",

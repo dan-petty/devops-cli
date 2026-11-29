@@ -1938,61 +1938,8 @@ def fetch_page_cmd(
 # =============================================================================
 
 
-@dry_run_class("request-plan")
-@app.command("ask-jev", help=HELP.ai.ask_jev)
-def ask_jev_cmd(
-    kind: Annotated[JevAskKind, typer.Argument(help=HELP.ai.ask_jev_kind)],
-    question: Annotated[str, typer.Argument(help=HELP.ai.ask_jev_question)],
-    context: Annotated[
-        str,
-        typer.Option("--context", "-c", help=HELP.ai.ask_jev_context),
-    ] = "",
-    option: Annotated[
-        list[str] | None,
-        typer.Option("--option", "-o", help=HELP.ai.ask_jev_option),
-    ] = None,
-    level: Annotated[
-        list[str] | None,
-        typer.Option("--level", "-l", help=HELP.ai.ask_jev_level),
-    ] = None,
-    yes: Annotated[str, typer.Option("--yes", help=HELP.ai.ask_jev_yes)] = "",
-    no: Annotated[str, typer.Option("--no", help=HELP.ai.ask_jev_no)] = "",
-    output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
-    json: Annotated[
-        bool,
-        typer.Option("--json", help=HELP.options.json_output),
-    ] = False,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Ask TypeSafe Jev one question."""
-    resolved = resolve_format(output_format, json_output=json)
-    options, levels = option or [], level or []
-    if dry_run or is_dry_run():
-        from devops_cli.ai.ai_plans import plan_ai_ask_jev
-
-        render_request_plan(
-            MESSAGES.ai.ask_jev_plan_title,
-            plan_ai_ask_jev(
-                kind, question, context=context, options=options, levels=levels, yes=yes, no=no
-            ),
-            described=True,
-        )
-        return
-
-    from devops_cli.ai.jev_ask import ask_jev
-
-    answer = ask_jev(
-        kind, question, context=context, options=options, levels=levels, yes=yes, no=no
-    )
-    if resolved != DEFAULT_TABLE_FORMAT:
-        emit_serialized(answer.model_dump(mode="json"), resolved)
-        return
+def _format_jev_answer_lines(answer: Any) -> list[str]:
+    """Format one JevAnswer into printable CLI output lines."""
     lines = [
         MESSAGES.ai.ask_jev_kind.format(kind=answer.kind.value),
         MESSAGES.ai.ask_jev_answer.format(answer=answer.answer),
@@ -2016,7 +1963,77 @@ def ask_jev_cmd(
         )
     )
     lines.append(MESSAGES.ai.ask_jev_evidence)
-    write_stdout("\n".join(lines) + "\n")
+    return lines
+
+
+@dry_run_class("request-plan")
+@app.command("ask-jev", help=HELP.ai.ask_jev)
+def ask_jev_cmd(
+    kind: Annotated[JevAskKind, typer.Argument(help=HELP.ai.ask_jev_kind)],
+    question: Annotated[list[str], typer.Argument(help=HELP.ai.ask_jev_question)],
+    context: Annotated[
+        str,
+        typer.Option("--context", "-c", help=HELP.ai.ask_jev_context),
+    ],
+    option: Annotated[
+        list[str] | None,
+        typer.Option("--option", "-o", help=HELP.ai.ask_jev_option),
+    ] = None,
+    level: Annotated[
+        list[str] | None,
+        typer.Option("--level", "-l", help=HELP.ai.ask_jev_level),
+    ] = None,
+    yes: Annotated[str, typer.Option("--yes", help=HELP.ai.ask_jev_yes)] = "",
+    no: Annotated[str, typer.Option("--no", help=HELP.ai.ask_jev_no)] = "",
+    output_format: Annotated[
+        str,
+        typer.Option("--format", "-f", help=HELP.options.format_type),
+    ] = DEFAULT_TABLE_FORMAT,
+    json: Annotated[
+        bool,
+        typer.Option("--json", help=HELP.options.json_output),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Ask TypeSafe Jev one or more closed questions about required context evidence."""
+    if len(question) > 1 and kind is not JevAskKind.NOUL:
+        raise typer.BadParameter(
+            MESSAGES.ai.ask_jev_single_question_kind.format(kind=kind.value),
+            param_hint="'QUESTION'",
+        )
+    resolved = resolve_format(output_format, json_output=json)
+    options, levels = option or [], level or []
+    if dry_run or is_dry_run():
+        from devops_cli.ai.ai_plans import plan_ai_ask_jev
+
+        render_request_plan(
+            MESSAGES.ai.ask_jev_plan_title,
+            plan_ai_ask_jev(
+                kind, question, context=context, options=options, levels=levels, yes=yes, no=no
+            ),
+            described=True,
+        )
+        return
+
+    from devops_cli.ai.jev_ask import ask_jev
+
+    result = ask_jev(
+        kind, question, context=context, options=options, levels=levels, yes=yes, no=no
+    )
+    if resolved != DEFAULT_TABLE_FORMAT:
+        payload = (
+            [item.model_dump(mode="json") for item in result]
+            if isinstance(result, list)
+            else result.model_dump(mode="json")
+        )
+        emit_serialized(payload, resolved)
+        return
+    answers = result if isinstance(result, list) else [result]
+    blocks = ["\n".join(_format_jev_answer_lines(item)) for item in answers]
+    write_stdout("\n\n".join(blocks) + "\n")
 
 
 # =============================================================================
