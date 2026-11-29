@@ -1,0 +1,91 @@
+name: Smoke-test a built image
+description: >-
+  Run the smoke.Dockerfile stage and container smoke checks for one image target
+  (service, runner, mcp-server, or uv-seed) (#1858).
+
+inputs:
+  target:
+    description: Image target to test (service, runner, mcp-server, or uv-seed).
+    required: true
+  image-ref:
+    description: Image tag or digest reference to smoke-test.
+    required: true
+  runner-image-ref:
+    description: >-
+      Optional runner image reference for the offline uv-seed + runner check when target is
+      uv-seed.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # Checks that need no running container live as RUN steps in smoke.Dockerfile (#7202).
+    - name: Run the smoke.Dockerfile stage
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        IMAGE_REF: ${{ inputs.image-ref }}
+      run: |
+        set -euo pipefail
+        IMAGE_ARG="$(printf '%s' "$TARGET" | tr 'a-z-' 'A-Z_')_IMAGE"
+        DEVTOOLS_IMAGE=$(sed -n -E 's/^FROM ([^ ]+) AS devtools$/\1/p' Dockerfile)
+        test -n "$DEVTOOLS_IMAGE"
+        docker buildx build --progress=plain -f smoke.Dockerfile --target "${TARGET}-smoke" --build-arg "${IMAGE_ARG}=${IMAGE_REF}" --build-arg "DEVTOOLS_IMAGE=${DEVTOOLS_IMAGE}" .
+
+    # Checks that need a running container, sandbox probe, or image size bound.
+    - name: Run container and size smoke checks
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        IMAGE: ${{ inputs.image-ref }}
+        RUNNER_IMAGE: ${{ inputs.runner-image-ref }}
+      run: |
+        set -euo pipefail
+        case "$TARGET" in
+          service)
+            trap 'docker rm -f svc >/dev/null 2>&1 || true' EXIT
+            docker run -d --name svc --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 "$IMAGE"
+            curl -fsS --max-time 5 --retry 10 --retry-connrefused --retry-all-errors --retry-delay 1 http://127.0.0.1:8000/healthz
+            docker stop svc && docker rm svc
+            docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$IMAGE" -c "import getpass, numpy, pathlib, pytrec_eval, subprocess; from devops_cli.config.settings import load_settings; from devops_cli.core.process import run_subprocess; from devops_cli.output.file_writer import write_text_file; write_text_file(load_settings().data.dir / 'probe.txt', 'ok'); repo = pathlib.Path.home() / 'probe'; subprocess.run(['git', 'init', '-q', str(repo)], check=True); assert run_subprocess(['git', 'status', '--porcelain'], cwd=repo).returncode == 0; assert getpass.getuser() == 'devops'"
+            ;;
+          runner)
+            docker run --rm "$IMAGE" --version
+            size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
+            if [ "$size" -gt 7000000000 ]; then echo "The runner image is $size bytes, over the bound of 7000000000."; exit 1; fi
+            docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$IMAGE" -c "import getpass, pathlib, subprocess; from devops_cli.config.settings import load_settings; from devops_cli.core.process import run_subprocess; from devops_cli.output.file_writer import write_text_file; write_text_file(load_settings().data.dir / 'probe.txt', 'ok'); repo = pathlib.Path.home() / 'probe'; subprocess.run(['git', 'init', '-q', str(repo)], check=True); assert run_subprocess(['git', 'status', '--porcelain'], cwd=repo).returncode == 0; assert getpass.getuser() == 'devops'"
+            docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777,exec,size=3g -v "$PWD:/checkout:ro" --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "$IMAGE" -c 'mkdir /home/devops/project && tar -C /checkout --exclude=./.git --exclude=./.venv --exclude=./node_modules -cf - . | tar -C /home/devops/project -xf - && cd /home/devops/project && python -m devops_cli.roadmap.runner_tools /home/devops/project && uv run ruff --version && uv run pytest --version && uv run mypy --version'
+            ;;
+          mcp-server)
+            docker run --rm "$IMAGE" --version
+            size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
+            if [ "$size" -gt 3000000000 ]; then echo "The mcp-server image is $size bytes, over the bound of 3000000000."; exit 1; fi
+            ;;
+          uv-seed)
+            if [ -n "$RUNNER_IMAGE" ]; then
+              SEED_DIR="$RUNNER_TEMP/uv-seed-smoke"
+              rm -rf "$SEED_DIR"
+              mkdir -p "$SEED_DIR"
+              ID=$(docker create "$IMAGE" true)
+              docker cp "$ID:/seed.json" "$SEED_DIR/seed.json"
+              docker cp "$ID:/cache" "$SEED_DIR/cache"
+              docker rm "$ID" > /dev/null
+              find "$SEED_DIR" ! -type l -exec chmod a+rX {} +
+              timeout 60 docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777,exec,size=3g -v "$PWD:/checkout:ro" -v "$SEED_DIR:/opt/uv-seed:ro" --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "$RUNNER_IMAGE" -ec '
+                mkdir /home/devops/project &&
+                tar -C /checkout --exclude=./.git --exclude=./.venv --exclude=./node_modules --exclude=./package-lock.json -cf - . | tar -C /home/devops/project -xf - &&
+                cd /home/devops/project &&
+                python -c "from pathlib import Path; from devops_cli.roadmap.runner_tools import _seed_fits, UV_SEED_DIR; assert _seed_fits(Path.cwd(), UV_SEED_DIR)" &&
+                python -m devops_cli.roadmap.runner_tools /home/devops/project &&
+                uv run --offline ruff --version &&
+                uv run --offline pytest --version &&
+                uv run --offline mypy --version
+              '
+            fi
+            ;;
+          *)
+            echo "Unknown image-smoke target: $TARGET" >&2
+            exit 1
+            ;;
+        esac
