@@ -42,14 +42,6 @@ def _get_review_llm_target() -> str:
     return f"{base}/chat/completions"
 
 
-def _get_review_embedding_target() -> str:
-    """Resolve the target URL for text/code embeddings."""
-    provider, base = _resolved_base(None)
-    if provider == "ollama":
-        return f"{base}/api/embeddings"
-    return f"{base}/embeddings"
-
-
 def plan_review_path(
     targets: Sequence[Path | str] | None = None,
     pattern: str = "*",
@@ -138,22 +130,6 @@ def plan_review_benchmark(
             target=_get_review_llm_target(),
             stdin=f'{{"model": "<review-model>", "target": "{target_str}", "runs": {runs}}}',
             repeat=f"{runs} runs",
-        )
-    ]
-
-
-def plan_review_corpus_generate(
-    sources: Sequence[Path | str] | None = None,
-    out: Path | str | None = None,
-) -> list[PlannedRequest]:
-    """Plan synthetic defect corpus generation requests."""
-    sources_str = ", ".join(str(s) for s in sources) if sources else "<sources>"
-    out_str = f', "out": "{out}"' if out else ""
-    return [
-        PlannedRequest(
-            method="POST",
-            target=_get_review_embedding_target(),
-            stdin=f'{{"input": "<corpus-source-files>", "sources": "{sources_str}"{out_str}}}',
         )
     ]
 
