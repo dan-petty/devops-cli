@@ -488,13 +488,14 @@ def test_rag_search_replies_with_the_chunks_the_store_holds(
     ) == (True, True, False, [("where is the retry policy", True)])
 
 
-def test_rag_search_rebuilds_a_knowledge_base_that_the_store_lacks(
+def test_rag_search_does_not_rebuild_a_bundled_knowledge_base(
     qdrant: FakeQdrantClient, embedder: FakeEmbedder, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A store that holds no knowledge base is rebuilt before the search, and the search says so."""
+    """Knowledge base articles come from the tree copy only (#4921), so search triggers no bundled rebuild."""
     rag_search("where is the retry policy")
 
-    assert "Rebuilding knowledge base" in capsys.readouterr().out
+    assert "Rebuilding knowledge base" not in capsys.readouterr().out
+    assert qdrant.collections == {}
 
 
 def test_rag_search_passes_the_language_and_the_limit_to_the_store(
