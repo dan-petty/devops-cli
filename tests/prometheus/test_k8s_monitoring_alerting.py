@@ -440,6 +440,72 @@ def test_each_row_of_the_alerting_table_renders_every_cell() -> None:
     assert dropped == []
 
 
+def test_do_this_column_check_accepts_populated_steps_and_rejects_empty_rows() -> None:
+    """The `Do this` check passes when a row provides a step and fails on missing headers or empty cells (#5471)."""
+    from tests.gate.k8s_checks.alert_runbooks import do_this_column_gaps, parse_alert_tables
+
+    good_md = (
+        "## Alerting\n\n"
+        "| Alert | Fires when | For | Severity | Do this |\n"
+        "| :--- | :--- | :--- | :--- | :--- |\n"
+        "| `ExampleAlert` | Condition | — | warning | Run `kubectl get pods`. |\n"
+    )
+    tables = [
+        ("k8s/README.md", h, r)
+        for h, r in parse_alert_tables(good_md, "Alerting", heading_tag="h2")
+    ]
+    assert do_this_column_gaps(tables) == []
+
+    no_col = [
+        (
+            "k8s/README.md",
+            ["Alert", "Fires when", "For", "Severity"],
+            [("`ExampleAlert`", "Condition", "—", "warning")],
+        )
+    ]
+    assert do_this_column_gaps(no_col)
+
+    blank_step = [
+        (
+            "k8s/README.md",
+            ["Alert", "Fires when", "For", "Severity", "Do this"],
+            [("`ExampleAlert`", "Condition", "—", "warning", "")],
+        )
+    ]
+    assert "`ExampleAlert`" in do_this_column_gaps(blank_step)[0]
+
+
+def test_missing_do_this_row_fails_naming_the_alert() -> None:
+    """Adding an alert rule with no `Do this` row or blanking a row's step fails naming it (#5471)."""
+    from tests.gate.k8s_checks.alert_runbooks import missing_do_this_alerts
+
+    rules = {
+        "synthetic.yml": {
+            "groups": [{"name": "synthetic", "rules": [{"alert": "SyntheticMissingDoThisAlert"}]}]
+        }
+    }
+    good_table = [
+        (
+            "k8s/README.md",
+            ["Alert", "Fires when", "For", "Severity", "Do this"],
+            [("`SyntheticMissingDoThisAlert`", "Fires", "—", "warning", "Run the check.")],
+        )
+    ]
+    assert missing_do_this_alerts(rules, good_table) == []
+
+    empty_table: list[tuple[str, list[str], list[tuple[str, ...]]]] = []
+    assert missing_do_this_alerts(rules, empty_table) == ["SyntheticMissingDoThisAlert"]
+
+    blank_table = [
+        (
+            "k8s/README.md",
+            ["Alert", "Fires when", "For", "Severity", "Do this"],
+            [("`SyntheticMissingDoThisAlert`", "Fires", "—", "warning", "")],
+        )
+    ]
+    assert missing_do_this_alerts(rules, blank_table) == ["SyntheticMissingDoThisAlert"]
+
+
 @pytest.mark.live("promtool")
 def test_promtool_accepts_every_alert_rule(tmp_path: Path) -> None:
     """`promtool check rules` accepts each rule file of the product values, with each expression
