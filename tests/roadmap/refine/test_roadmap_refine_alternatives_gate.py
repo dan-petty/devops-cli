@@ -142,7 +142,7 @@ def test_a_person_set_ready_is_not_reverted(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:
     """A Ready label that a person set stays when refine runs on an item with no verdict, and
-    refine records no Status of its own (#2951, ADR 0016)."""
+    refine records no Status of its own (#2951, ADR 0042)."""
     number = seed_item(store, "New", "P1-High")
     person = store.as_actor("alice")
     person.set_field(require_item(store, number), ItemField.STATUS, "Ready")

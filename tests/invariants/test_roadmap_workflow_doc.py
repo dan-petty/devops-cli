@@ -1,5 +1,5 @@
 """The `status/*` and `owner/*` workflow labels that the package declares are the Status and Owner
-values of the code (#4652, ADR 0016)."""
+values of the code (#4652, ADR 0042)."""
 
 from __future__ import annotations
 

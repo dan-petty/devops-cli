@@ -1,5 +1,5 @@
 """The requests that a round sends to GitHub over `GitHubFake`: the issue events it reads and the
-Projects requests it never sends (#1361, ADR 0016).
+Projects requests it never sends (#1361, ADR 0042).
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ def test_a_service_round_that_places_a_candidate_sends_no_projects_request(
 ) -> None:
     """A reopened issue makes intake due in a model-lane round. The round places the candidate
     with labels alone: it sends no request to a project board and reads no
-    `.github/roadmap.toml` (ADR 0016)."""
+    `.github/roadmap.toml` (ADR 0042)."""
     reopened = {"event": "reopened", "actor": {"login": "alice"}, "issue": {"number": 4}}
     github = service_github([reopened])
     github.seed_issue(4, "A candidate", body="Export the report as CSV.")

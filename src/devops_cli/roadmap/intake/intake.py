@@ -2,7 +2,7 @@
 
 A candidate is an open issue that holds no `priority/*` label, or a candidate that is not an
 issue yet (`NewCandidate`), which `--title` and `--body-file` and the Python entry point
-`intake_candidate` take. An item is an issue that holds a `priority/*` label (ADR 0016). Intake
+`intake_candidate` take. An item is an issue that holds a `priority/*` label (ADR 0042). Intake
 plans every candidate before it writes anything, model calls included, so a model gateway that
 does not answer (`ModelGatewayUnreachableError`) leaves GitHub as it was.
 
@@ -68,7 +68,7 @@ none. A new candidate gets every label and the job record of its fields in its o
 `RoadmapStore.set_fields` request after one read (#4452). The Status label of an existing
 candidate therefore skips the read-back of the one Status writer (`status_sync.write_status`), so
 a label that GitHub loses waits for the next run. The Priority keeps its own `set_field`, last. A
-label a person set stays, and the job record never claims it (ADR 0016); a person's change
+label a person set stays, and the job record never claims it (ADR 0042); a person's change
 between the plan and the write stops that write.
 
 A run that stops part-way leaves an open issue with no Priority, a candidate, and the next run
@@ -818,7 +818,7 @@ class _Entry:
 
 def _is_done(issue: IssueRecord) -> bool:
     """Whether `issue` is done: closed, and not as not planned. A closed issue is done, so no
-    label holds Done (ADR 0016)."""
+    label holds Done (ADR 0042)."""
     return issue.state is GitHubState.CLOSED and issue.state_reason != CloseReason.NOT_PLANNED
 
 

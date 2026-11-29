@@ -1,4 +1,4 @@
-"""Contract suite for the roadmap store (ADR 0016).
+"""Contract suite for the roadmap store (ADR 0042).
 
 Each case pins one promise `RoadmapStore` makes. The cases of the label families and the job
 record run against both adapters: the in-memory one, and the GitHub one over `GitHubFake`, the
@@ -292,7 +292,7 @@ def read(world: World, number: int) -> Item:
     return found
 
 
-# ── Label families (ADR 0016) ─────────────────────────────────────────────────
+# ── Label families (ADR 0042) ─────────────────────────────────────────────────
 
 
 def test_each_field_is_read_from_its_label_family(world: World) -> None:
@@ -480,7 +480,7 @@ def test_a_job_sets_three_fields_in_one_write(world: World) -> None:
 
 
 def test_the_batched_write_refuses_a_field_a_person_changed(world: World) -> None:
-    """A person's Value between the read and the write stops the whole batch (ADR 0016)."""
+    """A person's Value between the read and the write stops the whole batch (ADR 0042)."""
     number = world.seed("changed meanwhile", labels=("priority/p2-medium",))
     item = read(world, number)
     world.person_adds(number, "value/high")
@@ -515,7 +515,7 @@ def test_a_value_that_is_not_a_fields_value_raises_and_changes_nothing(world: Wo
 
 
 def test_a_job_never_reverts_a_persons_change(world: World) -> None:
-    """The job set Status New and read the Item; a person then set Blocked (ADR 0016)."""
+    """The job set Status New and read the Item; a person then set Blocked (ADR 0042)."""
     number = world.seed("blocked meanwhile", labels=("priority/p2-medium",))
     world.store.set_field(read(world, number), ItemField.STATUS, "New")
     item = read(world, number)
@@ -598,7 +598,7 @@ def test_marks_are_kept_in_the_job_record_and_change_no_field(world: World) -> N
 
 def test_marks_on_a_field_a_person_changed_since_the_read_are_refused(world: World) -> None:
     """The job read the Item as Ready and decided its marks and body on that read; a person then
-    set New. The marks guard the Status as a field write does (ADR 0016, #5114)."""
+    set New. The marks guard the Status as a field write does (ADR 0042, #5114)."""
     number = world.seed("moved meanwhile", labels=("priority/p2-medium",), body="Problem")
     world.store.set_field(read(world, number), ItemField.STATUS, "Ready")
     item = read(world, number)

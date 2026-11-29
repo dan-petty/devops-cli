@@ -3,7 +3,7 @@
 The query documents are validated against the part of GitHub's public schema they use
 (`tests/fixtures/roadmap/github-schema-board.graphql`). The reads themselves run through
 `devops gh project reconcile`, whose tests are `tests/test_github_projects.py` and
-`tests/test_github_projects_reconcile.py`. No roadmap job reads a board (ADR 0016). No case starts
+`tests/test_github_projects_reconcile.py`. No roadmap job reads a board (ADR 0042). No case starts
 `gh`, opens a socket or sleeps.
 """
 

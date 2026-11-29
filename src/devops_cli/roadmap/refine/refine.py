@@ -4988,7 +4988,7 @@ def _apply_refined(store: RoadmapStore, r: RefinedItem, *, repo: str) -> RefineA
     marks = _refine_marks(r, deferred, body_hashes(body)[1])
 
     # Status change & marks: a Ready item refine finds not ready goes back to New (#1515), unless
-    # a person set the label (#2951, ADR 0016).
+    # a person set the label (#2951, ADR 0042).
     readied = 0
     if r.is_ready:
         write_status(store, r.item, StatusFacts(), marks=marks, body=body)
@@ -5112,7 +5112,7 @@ class RefineWriter:
     Service then ends the round and loses at most the item in progress, and the next round takes
     the items that are not yet written. A write that fails is logged and counted, and the next
     item still runs. An item that changed since the read is no failure: refine does not write it
-    (ADR 0016), logs no result line for it, as an alternatives check does, and the next round
+    (ADR 0042), logs no result line for it, as an alternatives check does, and the next round
     reads it again (#5299). Rejected GitHub credentials and the stop of the Service end the round.
     """
 

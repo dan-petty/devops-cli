@@ -61,7 +61,7 @@ RECORD = "<!-- devops-roadmap-record"
 
 
 def test_a_field_write_reads_the_issue_then_patches_its_labels_and_body_in_one_request() -> None:
-    """The field and its record go in one `PATCH`, so they never disagree (ADR 0016)."""
+    """The field and its record go in one `PATCH`, so they never disagree (ADR 0042)."""
     github, store = seeded(i7=("type/bug", "priority/p2-medium", "status/new"))
     item = read(store, 7)
     sent = len(github.calls)
@@ -169,7 +169,7 @@ def test_the_stores_own_writes_keep_its_listing_of_every_issue_current() -> None
 
 def test_a_field_a_person_changed_after_the_read_raises_before_any_write() -> None:
     """The store read the issue, then a person set Priority: the job's Priority write, planned
-    from that read, raises before any write and the person's value stays (ADR 0016)."""
+    from that read, raises before any write and the person's value stays (ADR 0042)."""
     github, store = seeded(i7=("priority/p2-medium",))
     item = read(store, 7)
     github.issues[7]["labels"] = [{"name": "priority/p1-high"}]
@@ -350,7 +350,7 @@ def test_a_failed_write_raises_and_names_the_issue() -> None:
 
 
 def test_no_store_operation_sends_a_projects_request() -> None:
-    """The store reads and writes Items through issues and their labels only (ADR 0016)."""
+    """The store reads and writes Items through issues and their labels only (ADR 0042)."""
     github, store = seeded(i7=("priority/p2-medium",), i8=())
     item = read(store, 7)
     store.items()

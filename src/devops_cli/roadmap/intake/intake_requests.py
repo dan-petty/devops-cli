@@ -9,7 +9,7 @@ the store's own argument builders (`roadmap/request_plan.py`, #1125), one line p
 field write shows the read of its issue it makes first (#1361). A value that needs a read is a
 placeholder in angle brackets, a request that runs only when an earlier one returns something
 names that in `condition`, and a listing read a page at a time, or a request made for each
-candidate, says so in `repeat`. No request reaches a project board (ADR 0016).
+candidate, says so in `repeat`. No request reaches a project board (ADR 0042).
 
 A `--plan` run makes the reads and the model calls, writes nothing, and reports what it spent:
 each GitHub request the identity's ledger paced during the run, a gh command and a request the

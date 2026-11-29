@@ -17,7 +17,7 @@ left. Each refusal carries the budget's reset in its details (`CONST_GRAPHQL_REF
 The `gh project` argument builders that reconcile sends (`field_list_args`, `item_edit_args`)
 are here too. This module only builds `gh` arguments and reads payloads; the caller runs them,
 so a request plan can list the same argv. The documents are fixed templates, validated against
-GitHub's public schema in a test. No roadmap job reads a board (ADR 0016).
+GitHub's public schema in a test. No roadmap job reads a board (ADR 0042).
 """
 
 from __future__ import annotations

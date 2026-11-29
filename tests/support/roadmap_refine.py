@@ -167,8 +167,8 @@ def git_repo(tmp_path: Path, git_fake: GitFake) -> Path:
 
     (repo / "CONTEXT.md").write_text("# Project Context\nArchitecture notes.\n", encoding="utf-8")
     (repo / "docs" / "adr").mkdir(parents=True)
-    (repo / "docs" / "adr" / "0001-test.md").write_text(
-        "# ADR 1\nDecision record.\n", encoding="utf-8"
+    (repo / "docs" / "adr" / "0101-test.md").write_text(
+        "# ADR 101\nDecision record.\n", encoding="utf-8"
     )
     (repo / "src").mkdir()
     (repo / "src" / "sample.py").write_text(
