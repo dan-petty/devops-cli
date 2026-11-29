@@ -357,7 +357,7 @@ List registered virtual models and target backend inference instances.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `provider` | `string` | No | - | Gateway provider: litellm or portkey. |
+| `provider` | `string` | No | - | Gateway provider: litellm. |
 
 ### `ai_gateway_status`
 
@@ -369,7 +369,7 @@ Probe LLM Gateway health, latency, and circuit breaker metrics.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `provider` | `string` | No | - | Gateway provider: litellm or portkey. |
+| `provider` | `string` | No | - | Gateway provider: litellm. |
 
 ### `ai_harness_offload`
 

@@ -98,7 +98,6 @@ class TestBridgeModelResolutionWithProviders:
 
 _EXAMPLE_BASE = "https://example.com/v1"
 _EXAMPLE_GATEWAY = "http://example.com:4000/v1"
-_EXAMPLE_PORTKEY = "http://example.com:8787/v1"
 _EXAMPLE_OLLAMA = "http://example.com:11434"
 
 
@@ -152,12 +151,6 @@ def _remote_settings(provider: str, **ai_fields: Any) -> Settings:
             ("devops-coder", f"{_EXAMPLE_GATEWAY}/"),
         ),
         (
-            "openai",
-            "portkey:devops-coder",
-            {"portkey_url": _EXAMPLE_PORTKEY},
-            ("devops-coder", f"{_EXAMPLE_PORTKEY}/"),
-        ),
-        (
             "gateway",
             "mistral:7b",
             {"gateway_url": _EXAMPLE_GATEWAY},
@@ -168,12 +161,6 @@ def _remote_settings(provider: str, **ai_fields: Any) -> Settings:
             "openai:gpt-4o",
             {"gateway_url": _EXAMPLE_GATEWAY},
             ("openai:gpt-4o", f"{_EXAMPLE_GATEWAY}/"),
-        ),
-        (
-            "gateway",
-            "portkey:devops-coder",
-            {"gateway_url": _EXAMPLE_GATEWAY, "portkey_url": _EXAMPLE_PORTKEY},
-            ("devops-coder", f"{_EXAMPLE_PORTKEY}/"),
         ),
         (
             "ollama",
@@ -189,10 +176,8 @@ def _remote_settings(provider: str, **ai_fields: Any) -> Settings:
         "gateway-bare",
         "gateway-route-with-tag",
         "litellm",
-        "portkey",
         "gateway-route-named-like-a-provider",
         "gateway-route-with-a-provider-prefix",
-        "gateway-portkey",
         "ollama-litellm",
     ],
 )
@@ -212,7 +197,6 @@ def test_remote_model_is_sent_to_its_configured_endpoint(
     [
         ("openai:gpt-4o", {"api_base_url": "http://169.254.169.254/v1"}),
         ("litellm:devops-coder", {"gateway_url": "http://169.254.169.254/v1"}),
-        ("portkey:devops-coder", {"portkey_url": "http://169.254.169.254/v1"}),
     ],
 )
 def test_remote_model_on_a_metadata_address_is_refused_at_the_connect(
@@ -265,7 +249,6 @@ def _reaches(client: Any) -> bool:
         ("openai", "gpt-4o", "api_base_url"),
         ("gateway", "devops-review", "gateway_url"),
         ("openai", "litellm:devops-coder", "gateway_url"),
-        ("openai", "portkey:devops-coder", "portkey_url"),
     ],
 )
 def test_remote_model_on_a_private_host_dials_it_only_with_the_opt_in(
@@ -385,27 +368,39 @@ def _cascade_settings(provider: str) -> Settings:
         provider,
         model="qwen3.8:27b",
         gateway_url=_EXAMPLE_GATEWAY,
-        portkey_url=_EXAMPLE_PORTKEY,
         ollama_urls=[_EXAMPLE_OLLAMA],
     )
 
 
 @pytest.mark.parametrize("provider", ["ollama", "gateway", "openai"])
 def test_cascade_reaches_each_gateway_and_then_ollama(remote_bridge: Any, provider: str) -> None:
-    """Verify `cascade` is LiteLLM's and Portkey's default chat route, then `ai.model` on Ollama.
+    """Verify `cascade` is LiteLLM's default chat route, then `ai.model` on Ollama.
 
-    Its members are the bare names `litellm`, `portkey` and `ollama`, which name a path rather
+    Its members are the bare names `litellm` and `ollama`, which name a path rather
     than a model, so none of them is sent to a gateway as a model of that name.
     """
     cascade = remote_bridge.resolve_pydantic_ai_model(
         "cascade", settings=_cascade_settings(provider)
     )
 
-    assert [(m.system, m.model_name, str(m.base_url)) for m in cascade.models] == [
-        ("openai", "devops-chat", f"{_EXAMPLE_GATEWAY}/"),
-        ("openai", "devops-chat", f"{_EXAMPLE_PORTKEY}/"),
-        ("ollama", "qwen3.8:27b", f"{_EXAMPLE_OLLAMA}/v1/"),
-    ]
+    from devops_cli.config import constants
+
+    assert (
+        [(m.system, m.model_name, str(m.base_url)) for m in cascade.models],
+        constants.CONST_AI_GATEWAY_PROVIDERS,
+        constants.CONST_AI_CASCADE_PROVIDERS,
+        constants.CONST_AI_GATEWAY_URL_SETTINGS,
+        getattr(constants, "CONST_AI_GATEWAY_PROVIDER_PORTKEY", None),
+    ) == (
+        [
+            ("openai", "devops-chat", f"{_EXAMPLE_GATEWAY}/"),
+            ("ollama", "qwen3.8:27b", f"{_EXAMPLE_OLLAMA}/v1/"),
+        ],
+        ("litellm",),
+        ("litellm", "ollama"),
+        {"litellm": "gateway_url"},
+        None,
+    )
 
 
 def test_ollama_model_waits_the_configured_timeout(

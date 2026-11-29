@@ -175,3 +175,30 @@ def test_a_key_in_the_file_that_is_not_active_names_that_file_in_the_unset_comma
         f"Unknown configuration key 'ai.vllm_url' at {other}:4. Release 0.2.34 removed it. "
         f"Remove it with: DEVOPS_CLI_CONFIG={other} devops config unset ai.vllm_url"
     )
+
+
+def test_portkey_url_is_refused_as_removed_key_and_absent_from_ai_config(
+    isolate_devops_cli_config: Path,
+) -> None:
+    """`ai.portkey_url` is absent from `AIConfig`, listed in `CONST_REMOVED_CONFIG_KEYS`,
+    and rejected on settings load naming `devops config unset ai.portkey_url` (#5007)."""
+    from devops_cli.config.constants import CONST_REMOVED_CONFIG_KEYS
+    from devops_cli.config.settings import AIConfig
+
+    _use(isolate_devops_cli_config, "ai:\n  portkey_url: http://192.0.2.10:8787\n")
+    error = _load_error()
+
+    assert (
+        AIConfig.model_fields.get("portkey_url"),
+        CONST_REMOVED_CONFIG_KEYS.get("ai.portkey_url"),
+        error.message,
+        error.exit_code,
+        error.error_code,
+    ) == (
+        None,
+        "0.247.0",
+        f"Unknown configuration key 'ai.portkey_url' at {isolate_devops_cli_config}:2. "
+        "Release 0.247.0 removed it. Remove it with: devops config unset ai.portkey_url",
+        1,
+        "CONFIGURATION_ERROR",
+    )

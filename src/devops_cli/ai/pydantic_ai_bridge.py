@@ -42,7 +42,7 @@ _CLAUDE_GROUP_NAME_PREFIX = "openai-chat:claude-"
 
 
 def _gateway_prefix(model_str: str) -> str | None:
-    """The gateway (`litellm` or `portkey`) a model name's prefix names, or None."""
+    """The gateway (`litellm`) a model name's prefix names, or None."""
     prefix, sep, _ = model_str.partition(":")
     return prefix if sep and prefix in CONST_AI_GATEWAY_URL_SETTINGS else None
 
@@ -50,7 +50,7 @@ def _gateway_prefix(model_str: str) -> str | None:
 def _model_prefix_and_target(model_str: str, ai_cfg: AIConfig) -> tuple[str, str]:
     """The pydantic-ai prefix a remote model is inferred with, and the name it is sent under.
 
-    A gateway prefix (`litellm:`, `portkey:`) is kept. Under provider `gateway` every other
+    A gateway prefix (`litellm:`) is kept. Under provider `gateway` every other
     name is a route of `ai.gateway_provider`'s gateway, sent whole as `LLMClient` sends it,
     even one whose text before its first colon names a provider (`mistral:7b` is an Ollama
     tag). Otherwise a name prefixed with a provider's name keeps that prefix, and any other
@@ -293,7 +293,7 @@ def resolve_pydantic_ai_model(
 
 
 def _cascade_member(item: str | Any, ai_cfg: AIConfig) -> str | Any:
-    """The model a cascade member names: a bare `litellm` or `portkey` is that gateway's default
+    """The model a cascade member names: a bare `litellm` is that gateway's default
     chat route, a bare `ollama` is `ai.model` on Ollama, and anything else is a model already."""
     if not isinstance(item, str):
         return item
@@ -311,7 +311,7 @@ def build_fallback_cascade_model(
 ) -> Any:
     """Build a FallbackModel cascading across multiple providers or models.
 
-    Tries each resolved model in sequence upon errors, by default LiteLLM's and Portkey's
+    Tries each resolved model in sequence upon errors, by default LiteLLM's
     default chat route and then `ai.model` on Ollama (`_cascade_member`).
     """
     active_settings = settings or load_settings()

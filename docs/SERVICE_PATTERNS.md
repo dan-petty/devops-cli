@@ -6,7 +6,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 
 ## Scope
 
-- **In scope.** Each workload of `k8s/devops/` and the code of devops-cli that runs in it. Also the LLM gateway and the services that it uses in `dan-petty/homelab`: Portkey, the gateway database, Qdrant and the Valkey instances. A path of `k8s/` outside `k8s/devops` that this document names is a path of dan-petty/homelab.
+- **In scope.** Each workload of `k8s/devops/` and the code of devops-cli that runs in it. Also the LLM gateway and the services that it uses in `dan-petty/homelab`: the gateway database, Qdrant and the Valkey instances. A path of `k8s/` outside `k8s/devops` that this document names is a path of dan-petty/homelab.
 - **Out of scope.** A cluster tool that a vendor chart deploys and that runs no devops-cli code. Examples are Argo CD, the Argo Workflows controller and the monitoring stack. The [Kubernetes guideline](guidelines/kubernetes.md) covers their resources. The workstation is also out of scope.
 - **Other documents.** [docs/CLUSTER.md](CLUSTER.md) tells how each workload runs, [k8s/README.md](../k8s/README.md) tells what the cluster commands do, and `k8s/README.md` of dan-petty/homelab tells how the cluster is set up. The [production readiness guideline](guidelines/production-readiness.md) gives the checklist of a new service. [ARCHITECTURE.md](../ARCHITECTURE.md) gives the patterns of the code.
 

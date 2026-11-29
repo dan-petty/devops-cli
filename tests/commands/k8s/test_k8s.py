@@ -329,7 +329,7 @@ def test_k8s_deploy_stack_all_dry_run(
             "k8s-monitoring" in result.output,
             "ollama" in result.output,
             "llm/valkey" in result.output,
-            "portkey" in result.output,
+            "portkey" not in result.output,
             "roadmap-service" in result.output,
         ) == (0, True, True, True, True, True, True)
     finally:

@@ -151,7 +151,6 @@ DEFAULT_AI_FIRST_TOKEN_TIMEOUT_SECONDS: int = 60
 DEFAULT_AI_REQUEST_TIMEOUT_SECONDS: int = 1200
 DEFAULT_AI_GATEWAY_PROVIDER: str = "litellm"
 DEFAULT_AI_GATEWAY_URL: str = "http://localhost:4000/v1"
-DEFAULT_PORTKEY_GATEWAY_URL: str = "http://localhost:8787/v1"
 # The default Ollama Service (llm/profiles/services.yaml of the environment tree): the fast tier's
 # speed Service. It names no VRAM size, so a host change moves its selector and not this name
 # (#1637).

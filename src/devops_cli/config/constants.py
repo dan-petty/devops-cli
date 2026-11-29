@@ -60,7 +60,10 @@ CONST_PYDANTIC_EXTRA_FORBIDDEN: Final[str] = "extra_forbidden"
 # The release that removed each settings key, by its dotted key, so the error of a config file that
 # still holds the key names the release. A key goes here only when the changelog of the release
 # names its removal (#2201).
-CONST_REMOVED_CONFIG_KEYS: Final[dict[str, str]] = {"ai.vllm_url": "0.2.34"}
+CONST_REMOVED_CONFIG_KEYS: Final[dict[str, str]] = {
+    "ai.vllm_url": "0.2.34",
+    "ai.portkey_url": "0.247.0",
+}
 # The per-model sampling and serving settings. They belong in a gateway deployment's
 # `litellm_params` or in the Ollama tag, not in a section of the settings (#1070).
 CONST_AI_SERVING_SETTINGS: Final[frozenset[str]] = frozenset(
@@ -3536,13 +3539,12 @@ CONST_UNCACHED_FINISH_REASONS: Final[frozenset[FinishReason]] = frozenset(
 )
 # How a review profile counts a reply whose provider gave no finish reason.
 CONST_FINISH_REASON_UNKNOWN: Final[str] = "unknown"
-CONST_AI_GATEWAY_PROVIDERS: Final[tuple[str, ...]] = ("litellm", "portkey")
-CONST_AI_GATEWAY_PROVIDER_PORTKEY: Final[str] = "portkey"
+CONST_AI_GATEWAY_PROVIDERS: Final[tuple[str, ...]] = ("litellm",)
 CONST_AI_BACKENDS: Final[tuple[str, ...]] = ("ollama",)
-# The default fallback cascade, by path: a bare `litellm` or `portkey` member is that gateway's
+# The default fallback cascade, by path: a bare `litellm` member is that gateway's
 # default chat route (CONST_AI_GATEWAY_DEFAULT_ROUTE), and a bare `ollama` member is `ai.model`
 # on Ollama itself.
-CONST_AI_CASCADE_PROVIDERS: Final[tuple[str, ...]] = ("litellm", "portkey", "ollama")
+CONST_AI_CASCADE_PROVIDERS: Final[tuple[str, ...]] = ("litellm", "ollama")
 CONST_AI_GATEWAY_DEFAULT_ROUTE: Final[str] = "devops-chat"
 # Upper bound on Prometheus series product (caller x lens x source) for devops_cli_ai_lens_total.
 CONST_AI_MAX_LENS_SERIES: Final[int] = 84
@@ -3558,11 +3560,10 @@ CONST_AI_PYDANTIC_MODEL_PREFIXES: Final[dict[str, str]] = {
     "system-one": "system-one",
     "typesafe": "system-one",
 }
-# Each gateway model prefix and the `ai` setting naming its URL. Both gateways speak the OpenAI
-# chat API, so their models are inferred as `openai-chat:<model>` and sent to that URL.
+# Each gateway model prefix and the `ai` setting naming its URL. The gateway speaks the OpenAI
+# chat API, so its models are inferred as `openai-chat:<model>` and sent to that URL.
 CONST_AI_GATEWAY_URL_SETTINGS: Final[dict[str, str]] = {
     "litellm": "gateway_url",
-    "portkey": "portkey_url",
 }
 # The output tokens a request to a Claude group of the gateway may use (#4220). A request that
 # sets no `max_tokens` gets the Anthropic default of 4096, which cuts the reply of a stage plan

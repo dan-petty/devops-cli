@@ -133,10 +133,6 @@ ai:
   # Example: http://localhost:4000/v1
   gateway_url: http://localhost:4000/v1
 
-  # Portkey AI gateway URL.
-  # Example: http://localhost:8787/v1
-  portkey_url: http://localhost:8787/v1
-
   # Custom base URL for claude/openai-compatible providers (leave null for defaults).
   api_base_url: null
 
