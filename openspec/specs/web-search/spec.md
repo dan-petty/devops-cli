@@ -61,6 +61,10 @@ A provider that fails (a timeout, a connect error, HTTP 401, 402, 403, 429, 5xx 
 - **WHEN** the query is `macOS 10.15 release notes`
 - **THEN** the query reaches the provider
 
+#### Scenario: A query with an un-decodable punycode label reaches the provider
+- **WHEN** the query is `xn--11111111111111111111a` and a configured provider returns one hit
+- **THEN** `web_search` raises no `OverflowError` and returns the hit
+
 ### Requirement: Each attempt is counted
 `web_search` SHALL add 1 to `devops_cli_web_searches_total` for each attempt of a provider, with the `backend` (the provider name) and the `result`: `ok`, `empty`, the HTTP status of a refused search, `degraded` for a reply that cannot be read, or `error` for no answer. A refused query SHALL count with the backend `none` and the result `refused`, and a search that no provider answered with the backend `none` and the result `exhausted`.
 

@@ -30,7 +30,7 @@ from devops_cli.config.constants import (
     CONST_SPECIAL_USE_TLDS,
 )
 from devops_cli.config.defaults import DEFAULT_FORMAT_TYPE
-from devops_cli.core.dns_names import get_tld_extractor
+from devops_cli.core.dns_names import extract_tld
 from devops_cli.core.validation import parse_numeric_ip
 from devops_cli.http.urls import extract_domain_target
 from devops_cli.models.vulnerability import (
@@ -170,6 +170,12 @@ def is_example_ip(ip_or_str: str | _IPAddress) -> bool:
     return _is_address_in_class(ip_or_str, NetworkTargetClass.DOCUMENTATION_ADDRESS)
 
 
+def _domain_suffix(host: str) -> str:
+    """Return the lower-cased public suffix of `host`, or empty on punycode decode overflow."""
+    extracted = extract_tld(host)
+    return extracted.suffix.lower() if extracted is not None and extracted.suffix else ""
+
+
 @functools.lru_cache(maxsize=4096)
 def is_example_or_invalid_domain(target: str) -> bool:
     """Check if domain is an RFC 2606 reserved TLD, example domain, or invalid namespace."""
@@ -186,10 +192,7 @@ def is_example_or_invalid_domain(target: str) -> bool:
         return True
     if any(clean.endswith("." + tld) for tld in _RFC2606_RESERVED_TLDS):
         return True
-    ext = get_tld_extractor()(clean)
-    if ext.suffix and ext.suffix.lower() in _RFC2606_RESERVED_TLDS:
-        return True
-    return False
+    return _domain_suffix(clean) in _RFC2606_RESERVED_TLDS
 
 
 @functools.lru_cache(maxsize=2048)
@@ -288,10 +291,7 @@ def is_local_or_reserved_domain(target: str) -> bool:
         return False
     if any(clean.endswith("." + d) for d in _SPECIAL_USE_TLDS):
         return True
-    ext = get_tld_extractor()(clean)
-    if ext.suffix and ext.suffix.lower() in _SPECIAL_USE_TLDS:
-        return True
-    return False
+    return _domain_suffix(clean) in _SPECIAL_USE_TLDS
 
 
 def _parse_python_token_string(tok_string: str) -> str | None:

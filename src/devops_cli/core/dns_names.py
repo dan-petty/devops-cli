@@ -13,7 +13,7 @@ from pydantic import AfterValidator, BeforeValidator, ValidationInfo
 
 if TYPE_CHECKING:
     import dns.name
-    import tldextract
+    from tldextract.tldextract import ExtractResult, TLDExtract
 
     from devops_cli.config.settings import Settings
 
@@ -22,6 +22,7 @@ __all__ = [
     "OptionalConfiguredDomain",
     "blank_domain_to_none",
     "configured_domains",
+    "extract_tld",
     "get_tld_extractor",
     "is_at_or_under",
     "is_public_dns_name",
@@ -30,7 +31,7 @@ __all__ = [
 
 
 @functools.lru_cache(maxsize=1)
-def get_tld_extractor() -> tldextract.TLDExtract:
+def get_tld_extractor() -> TLDExtract:
     """Return the shared offline Public Suffix List extractor (no network, no disk cache)."""
     import tldextract
 
@@ -39,6 +40,14 @@ def get_tld_extractor() -> tldextract.TLDExtract:
         fallback_to_snapshot=True,
         cache_dir=None,
     )
+
+
+def extract_tld(host: str) -> ExtractResult | None:
+    """Extract Public Suffix List labels for `host`, or None on CPython punycode `OverflowError`."""
+    try:
+        return get_tld_extractor()(host)
+    except OverflowError:
+        return None
 
 
 @functools.lru_cache(maxsize=1)
@@ -105,8 +114,8 @@ def is_public_dns_name(host: str) -> bool:
         parsed = _parse_non_root_dns_name(clean)
     except dns.exception.DNSException:
         return False
-    extracted = get_tld_extractor()(clean.lower())
-    if not extracted.top_domain_under_public_suffix:
+    extracted = extract_tld(clean.lower())
+    if extracted is None or not extracted.top_domain_under_public_suffix:
         return False
     return not any(parsed.is_subdomain(root) for root in _special_use_psl_roots())
 

@@ -656,3 +656,11 @@ def test_settings_domain_refuses_every_spelling_of_the_root_name(root_spelling: 
         KubernetesConfig(domain=root_spelling)
     with pytest.raises(PydanticValidationError, match=r"Invalid domain in cloudflare\.domain"):
         CloudflareConfig(domain=root_spelling)
+
+
+def test_is_public_dns_name_returns_false_on_punycode_overflow() -> None:
+    """`is_public_dns_name` treats a punycode label whose decode overflows CPython's codec as
+    non-public rather than raising `OverflowError` (#7333)."""
+    from devops_cli.core.dns_names import is_public_dns_name
+
+    assert is_public_dns_name("xn--" + "1" * 20 + "a") is False

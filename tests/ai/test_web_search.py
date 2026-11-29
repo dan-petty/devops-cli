@@ -769,3 +769,16 @@ def test_the_warning_level_is_the_only_level_of_a_failed_attempt(
     assert [
         record.levelno for record in caplog.records if record.name == "devops_cli.ai.web_search"
     ] == [logging.WARNING]
+
+
+def test_web_search_allows_long_punycode_label_without_overflow_error(
+    web: WebFake, chain_of: Callable[..., None]
+) -> None:
+    """`web_search` returns hits rather than raising `OverflowError` for a query holding a
+    punycode label whose decode overflows CPython's codec (#7333)."""
+    chain_of("firecrawl")
+    _firecrawl_answers(web, _FIRECRAWL_WEB)
+
+    hits = web_search("xn--" + "1" * 20 + "a")
+
+    assert hits == _FROM_FIRECRAWL
