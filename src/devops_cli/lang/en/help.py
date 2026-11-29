@@ -3251,6 +3251,23 @@ class StoreCommandHelp:
 
 
 @dataclass(frozen=True)
+class BrainCommandHelp:
+    app: str = "Search, show, add and update the project brain."
+    search: str = "Search the project brain and print the ranked entries with their sources."
+    show: str = "Show one brain entry with its sources."
+    add: str = "Add a pending proposal to the project brain."
+    update: str = "Write a pending proposal that updates a brain entry."
+    search_text: str = "The text to search the project brain for."
+    entry_id: str = "The id of the entry, such as item:7."
+    title: str = "The title of the proposal."
+    body: str = "The text of the proposal."
+    source: str = "A source link of the proposal. Repeat the option for each link."
+    author: str = "The author of the proposal (default: the login of the process)."
+    json_output: str = "Print the result as JSON."
+    dry_run: str = "Print the request that the command would send, and send nothing."
+
+
+@dataclass(frozen=True)
 class HelpCatalog:
     main: MainHelp = field(default_factory=MainHelp)
     options: OptionHelp = field(default_factory=OptionHelp)
@@ -3298,6 +3315,7 @@ class HelpCatalog:
     dashboard: DashboardCommandHelp = field(default_factory=DashboardCommandHelp)
     sandbox: SandboxCommandHelp = field(default_factory=SandboxCommandHelp)
     store: StoreCommandHelp = field(default_factory=StoreCommandHelp)
+    brain: BrainCommandHelp = field(default_factory=BrainCommandHelp)
 
 
 HELP = HelpCatalog()

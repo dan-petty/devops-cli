@@ -176,6 +176,7 @@ _Avoid_: candidate (a candidate is an issue that intake has not placed), variant
 
 **Project brain**:
 The index of what the alternatives checks found, with the caches of the GitHub answers, the tool facts and the documents that they read (ADR 0023, ADR 0025). The check of one item reads a digest of it before its model call. Two scheduled runs, `brain-daily` and `brain-weekly`, keep it. Valkey holds it. Each entry is derived and has a durable copy: the block of its item, a hidden block on the tracker issue of its repository, or the document on `main` that its citation names. The brain never holds the only copy of a fact.
+The `brain search` and `brain show` subcommands read the index, `brain add` and `brain update` write a pending proposal, and the `brain` MCP domain and the [`project-brain`](.agents/skills/project-brain/SKILL.md) skill serve both (#4671).
 _Avoid_: memory, knowledge base (the knowledge base is the reference corpus of the AI commands)
 
 **Citation**:

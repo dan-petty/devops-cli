@@ -181,3 +181,10 @@ Rule 6 of `AGENTS.md` and rule 6 of the `AGENTS.md` that `devops ai agents` gene
 #### Scenario: Factory, chat, investigate, and implement-step agents carry style instructions
 - **WHEN** `factory.build_agent`, `devops ai chat`, `investigate`, or `implement_step.build_agent` constructs an agent and runs a request
 - **THEN** the model receives the `style_ste100.md` style request in the agent instructions
+
+### Requirement: The project-brain skill names its triggers and its sources
+The `project-brain` skill SHALL name the search triggers, the add triggers and the source requirement of each entry, and each agent skill root SHALL hold the same text.
+
+#### Scenario: Skill text check
+- **WHEN** A test reads the `project-brain` skill of each agent root and compares the three texts.
+- **THEN** The three texts are equal, and the text names planning a change, choosing a tool and filing an issue as search triggers, names a cross-item insight, a tool decision with an ADR and a checked reference implementation as add triggers, and requires a source for each entry.

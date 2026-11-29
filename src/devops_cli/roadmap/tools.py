@@ -173,6 +173,11 @@ TOOLS: Final[dict[str, ToolEntry]] = {
         "Lists the review threads of a pull request, with their files and comments.",
         _EVERY_JOB_ROLE,
     ),
+    "brain_search": _read(
+        "Searches the project brain and gives the ranked entries with their sources.",
+        _EVERY_JOB_ROLE,
+    ),
+    "brain_show": _read("Shows one brain entry with its sources.", _EVERY_JOB_ROLE),
     # The two security lookups, which planning and review hold.
     "security_intel_network": _read(
         "Looks up the reputation of a network address or a domain.", _PLANNING_AND_REVIEW

@@ -49,6 +49,7 @@ All command group pages live in [`docs/commands/`](commands/):
 
 - [`devops ai`](commands/ai.md)
 - [`devops argo`](commands/argo.md)
+- [`devops brain`](commands/brain.md)
 - [`devops branches`](commands/branches.md)
 - [`devops ci`](commands/ci.md)
 - [`devops cloudflare`](commands/cloudflare.md)
