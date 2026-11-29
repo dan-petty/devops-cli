@@ -102,7 +102,11 @@ def test_the_jobs_of_three_tried_items_and_one_left_out_log_three_result_lines(
             (3, "failed", "false", "plan_defect", "false"),
         )
     ]
-    assert [list(line) for line in fields] == [[*HEAD, *COUNTS]] * 3
+    assert [list(line) for line in fields] == [
+        [*HEAD, *COUNTS[:-2], "plan", *COUNTS[-2:]],
+        [*HEAD, *COUNTS],
+        [*HEAD, *COUNTS],
+    ]
     assert [
         {key: line[key] for key in ("plan_calls", "gate_returns", "verify_rounds")}
         for line in fields
@@ -179,4 +183,4 @@ def test_an_attempt_that_stages_a_kept_plan_logs_no_plan_call_count(
     (line,) = _lines(store, stage_repo, _plain_round(store, stage_repo), caplog)
 
     assert (line["result"], "plan_calls" in line, model_fake.call_count) == ("staged", False, 1)
-    assert list(line) == [*HEAD, *COUNTS[1:]]
+    assert list(line) == [*HEAD, *COUNTS[1:-2], "plan", *COUNTS[-2:]]

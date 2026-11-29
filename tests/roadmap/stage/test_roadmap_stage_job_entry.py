@@ -1013,6 +1013,7 @@ def test_the_command_writes_the_result_line_to_stderr(
     assert [line.removeprefix(LINE_PREFIX).split()[:4] for line in lines] == [
         ["job=stage", f"repo={STAGE_REPO}", f"item=#{number}", "result=staged"]
     ]
+    assert "plan=5" in lines[0]
 
 
 # ── The structure of the entry point ──────────────────────────────────────────

@@ -66,6 +66,14 @@ from devops_cli.roadmap.judge_verdict import (
     resolve_judge_outcomes,
     summarize_judge_verdicts,
 )
+from devops_cli.roadmap.plan_outcome import (
+    PlanOutcomeSummary,
+    plan_funnel,
+    plan_outcome,
+    plan_outcomes_by_repo,
+    read_plan_attempt_lines,
+    stage_plan_query,
+)
 from devops_cli.roadmap.pr_verdict import (
     KIND_JOBS,
     BotPull,
@@ -334,6 +342,10 @@ class WorkflowGrade(BaseModel):
     judge_verdicts: JudgeVerdictSummary | None = Field(
         default=None,
         description="Resolved verdict summary for `refine_judge`, or None",
+    )
+    plan_outcome: PlanOutcomeSummary | None = Field(
+        default=None,
+        description="Plan outcome funnel and failed implement tokens for `stage`, or None",
     )
 
 
@@ -912,6 +924,7 @@ def _workflow(
     parsed: _Answers,
     verdicts: VerdictRead | None,
     judge_outcomes: JudgeOutcomeRead | None = None,
+    plan_outcomes: Mapping[str, PlanOutcomeSummary] | None = None,
 ) -> WorkflowGrade:
     job, repo = key
     counts = parsed.counts[parsed.window].get(key, _Counts())
@@ -970,6 +983,11 @@ def _workflow(
         tool_rates=tool_rates,
         top_failing_tools=top_failing,
         judge_verdicts=judge_summary,
+        plan_outcome=(
+            plan_outcomes.get((repo or "").casefold())
+            if job == RoadmapJob.STAGE and plan_outcomes is not None
+            else None
+        ),
     )
 
 
@@ -1018,16 +1036,22 @@ def build_grade_report(
     *,
     verdict_error: str | None = None,
     judge_outcomes: JudgeOutcomeRead | None = None,
+    plan_outcomes: Mapping[str, PlanOutcomeSummary] | None = None,
 ) -> GradeReport:
     """The report from the answer of each planned query, by the key of the query, and the
     verdicts of the bot pull requests when the report read them."""
     parsed = _parse(window, answers)
     keys = _row_keys(parsed, repo, verdicts, judge_outcomes)
+    folded_plan_outcomes = (
+        {k.casefold(): v for k, v in plan_outcomes.items()} if plan_outcomes is not None else None
+    )
     return GradeReport(
         window=window,
         repo=repo.display if repo is not None else None,
         loki_url=loki_url,
-        workflows=[_workflow(key, parsed, verdicts, judge_outcomes) for key in keys],
+        workflows=[
+            _workflow(key, parsed, verdicts, judge_outcomes, folded_plan_outcomes) for key in keys
+        ],
         verdict_bot=verdicts.bot if verdicts is not None else None,
         verdict_partial_score=verdicts.partial_score if verdicts is not None else None,
         verdict_error=verdict_error,
@@ -1161,6 +1185,14 @@ def _has_judge_attempts(window: GradeWindow, answers: Mapping[str, PrometheusQue
     )
 
 
+def _has_stage_attempts(window: GradeWindow, answers: Mapping[str, PrometheusQueryResult]) -> bool:
+    parsed = _parse(window, answers)
+    return any(
+        job == RoadmapJob.STAGE and counts.all_attempts > 0
+        for (job, _), counts in parsed.counts[window].items()
+    )
+
+
 def grade_report(
     window: GradeWindow,
     repo: RepoRef | None,
@@ -1197,6 +1229,10 @@ def grade_report(
         except GitHubUnreadError as exc:
             if verdict_error is None:
                 verdict_error = str(exc)
+    plan_outcomes: dict[str, PlanOutcomeSummary] | None = None
+    if verdicts is not None and _has_stage_attempts(window, answers):
+        stages, impls = read_plan_attempt_lines(window, repo, loki_url, end=at)
+        plan_outcomes = plan_outcomes_by_repo(stages, impls, verdicts.pulls)
     return build_grade_report(
         window,
         repo,
@@ -1205,6 +1241,7 @@ def grade_report(
         verdicts,
         verdict_error=verdict_error,
         judge_outcomes=judge_outcomes,
+        plan_outcomes=plan_outcomes,
     )
 
 
@@ -1295,6 +1332,29 @@ def _version_detail_lines(version: VersionGrade) -> list[str]:
     return lines
 
 
+def _top_failing_tools_line(top_failing_tools: Sequence[ToolErrorRate]) -> str:
+    parts: list[str] = []
+    for item in top_failing_tools:
+        err_cls = ", ".join(f"{c.error_class} {c.errors}" for c in item.error_classes) or "none"
+        att_cls = (
+            ", ".join(f"{c.failure_class} {c.attempts}" for c in item.attempt_classes) or "none"
+        )
+        parts.append(f"{item.tool} {item.errors} ({err_cls}; failure classes: {att_cls})")
+    return MESSAGES.roadmap.grades_failing_tools.format(tools="; ".join(parts))
+
+
+def _plan_outcome_line(po: PlanOutcomeSummary) -> str:
+    return MESSAGES.roadmap.grades_plan_outcome.format(
+        built=po.plans_that_build,
+        decided=po.plans_that_build + po.failures,
+        attempts=po.attempts,
+        prs=po.plan_pull_requests,
+        failures=po.failures,
+        open=po.open,
+        tokens=po.tokens,
+    )
+
+
 def _details(row: WorkflowGrade) -> list[str]:
     texts = MESSAGES.roadmap
     lines = [
@@ -1313,14 +1373,7 @@ def _details(row: WorkflowGrade) -> list[str]:
         )
         lines.append(texts.grades_tool_rates.format(rates=rates))
     if row.top_failing_tools:
-        parts: list[str] = []
-        for item in row.top_failing_tools:
-            err_cls = ", ".join(f"{c.error_class} {c.errors}" for c in item.error_classes) or "none"
-            att_cls = (
-                ", ".join(f"{c.failure_class} {c.attempts}" for c in item.attempt_classes) or "none"
-            )
-            parts.append(f"{item.tool} {item.errors} ({err_cls}; failure classes: {att_cls})")
-        lines.append(texts.grades_failing_tools.format(tools="; ".join(parts)))
+        lines.append(_top_failing_tools_line(row.top_failing_tools))
     if row.top_classes:
         classes = ", ".join(f"{item.failure_class} {item.attempts}" for item in row.top_classes)
         lines.append(texts.grades_classes.format(classes=classes))
@@ -1344,6 +1397,8 @@ def _details(row: WorkflowGrade) -> list[str]:
                 open=row.judge_verdicts.open,
             )
         )
+    if row.plan_outcome is not None:
+        lines.append(_plan_outcome_line(row.plan_outcome))
     for version in row.versions:
         lines.extend(_version_detail_lines(version))
     if row.efficiency is not None:
@@ -1390,6 +1445,7 @@ def render_grade_report(report: GradeReport) -> str:
             row.all_attempts
             or any(trend.all_attempts for trend in row.trend)
             or row.judge_verdicts is not None
+            or row.plan_outcome is not None
         ):
             lines += ["", *_details(row)]
     lines += _verdict_lines(report)
@@ -1454,6 +1510,7 @@ __all__ = [
     "GradeReport",
     "GradeSignal",
     "GradeWindow",
+    "PlanOutcomeSummary",
     "ToolErrorClassCount",
     "ToolErrorRate",
     "VerdictRead",
@@ -1463,7 +1520,10 @@ __all__ = [
     "build_grade_report",
     "count_label",
     "grade_report",
+    "plan_funnel",
     "plan_grade_queries",
+    "plan_outcome",
     "plan_verdict_search",
     "render_grade_report",
+    "stage_plan_query",
 ]

@@ -3829,6 +3829,7 @@ class StageApplied:
     removed: tuple[int, ...] = ()
     returned: tuple[int, ...] = ()
     rejected: tuple[int, ...] = ()
+    pulls: tuple[tuple[int, int], ...] = ()
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -4133,7 +4134,7 @@ def _stage_one(
     moved: Sequence[MovedPath],
     now: datetime,
     push: PlanPush = push_plan,
-) -> None:
+) -> int:
     """Push the plan commit and open the draft of one item, then record them, write the plan-state
     comment of the draft and post the comment of the run (#6197). The plan is written on the
     staged commit `base` (#3301) and goes onto the tip of the default branch as one commit, which
@@ -4202,6 +4203,7 @@ def _stage_one(
             notes=f"{_notes(change, moved)}{_restage_note(change)}{label_note}",
         ),
     )
+    return pull.number
 
 
 def _budget_question(stopped: OverBudget, worst: MeasuredGroup) -> OwnerQuestion:
@@ -4590,6 +4592,7 @@ class StageWriter:
         self._staged: list[int] = []
         self._stopped: list[int] = []
         self._failed: list[StageFailure] = []
+        self._pulls: dict[int, int] = {}
 
     def applied(self) -> StageApplied:
         """What the round wrote so far."""
@@ -4600,6 +4603,7 @@ class StageWriter:
             tuple(self._removed),
             tuple(self._returned),
             tuple(self._rejected),
+            tuple(sorted(self._pulls.items())),
         )
 
     def begin(self, plan: StagePlan, selected: Collection[int]) -> None:
@@ -4653,6 +4657,7 @@ class StageWriter:
         self._removed = list(begun.removed)
         self._rejected = list(begun.rejected)
         self._failed = list(begun.failed)
+        self._pulls = dict(begun.pulls)
 
     def _open_pulls(self) -> tuple[OpenPull, ...]:
         """The open pull requests of the repository: one read for the round."""
@@ -4735,9 +4740,10 @@ class StageWriter:
         with observe_step(self._repo, _ROW, StepName.APPLY):
             moved = _moved_for(self._source, self._sha, change)
             now = self._now or datetime.now(UTC)
-            _stage_one(
+            pull_number = _stage_one(
                 self._store, self._repo, self._source, self._sha, change, moved, now, self._push
             )
+        self._pulls[change.target.item.number] = pull_number
         # The item is staged, so its plan has no more use. A failed write raised above and kept it.
         delete_plan_record(plan_record_path(self._repo, change.target.item.number))
         delete_refused_record(refused_record_path(self._repo, change.target.item.number))
@@ -4839,19 +4845,23 @@ def _log_attempts(
     its plan (#3264)."""
     classes = {failure.number: failure.failure_class for failure in (*plan.failed, *applied.failed)}
     attempts = {attempt.number: attempt for attempt in plan.attempts}
+    pulls = dict(applied.pulls)
     for number, result in sorted(results.items()):
         if result is StageResult.SKIPPED:
             continue
         failure = classes.get(number)
         if failure is None and result is StageResult.FAILED:
             failure = FailureClass.PLAN_DEFECT
+        counts = dict(attempts.get(number, StageAttempt(number)).counts())
+        if result is StageResult.STAGED and number in pulls:
+            counts["plan"] = pulls[number]
         log_job_result(
             RoadmapJob.STAGE,
             repo,
             number,
             result.value,
             failure=failure,
-            counts=attempts.get(number, StageAttempt(number)).counts(),
+            counts=counts,
         )
 
 

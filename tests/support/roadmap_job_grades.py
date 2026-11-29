@@ -125,6 +125,16 @@ def route_grade_replies(
     for query in plan_grade_queries(window, repo):
         url = httpx2.URL(endpoint, params={"query": query.expr})
         api.route("GET", str(url), httpx2.Response(200, json=_vector(replies.get(query.key, []))))
+    api.serve(
+        lambda request: (
+            httpx2.Response(
+                200,
+                json={"status": "success", "data": {"resultType": "streams", "result": []}},
+            )
+            if request.url.path == "/loki/api/v1/query_range"
+            else None
+        )
+    )
 
 
 def hold_graphql_quota() -> None:

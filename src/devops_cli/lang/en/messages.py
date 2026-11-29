@@ -7118,6 +7118,11 @@ class RoadmapMessages:
         "  Judge verdicts: approved={approved}, refused={refused} "
         "(held {held}, not held {not_held}, open {open})."
     )
+    grades_plan_outcome: str = (
+        "  Plan outcome: Plans that build {built}/{decided} "
+        "(attempts {attempts}, plan PRs {prs}, failures {failures}, open {open}); "
+        "Failed implement tokens {tokens}."
+    )
     grades_verdicts_title: str = (
         "Verdicts of the pull requests that {bot} opened in the {window} window. The first "
         "verdict of each pull request counts, and needs fix scores {partial}. A share counts the "
