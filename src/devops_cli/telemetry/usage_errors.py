@@ -170,10 +170,15 @@ def usage_error_record(error: UsageError, *, hinted: bool = False) -> UsageError
 
 
 def record_usage_error(error: UsageError, *, hinted: bool = False) -> None:
-    """Count `error`, log it and add it to the ledger. A ledger that cannot be written gives one
-    warning, and the error goes on to Typer as before."""
+    """Count `error`, log it, add it to the ledger, and flush buffered metrics before exit (#5220).
+
+    Flushing keeps `devops_cli_usage_error_total` exported even on root-level usage errors that
+    exit with code 2 before a command span opens, without shutting down the meter provider. A ledger
+    that cannot be written gives one warning, and the error goes on to Typer as before.
+    """
     global _USAGE_ERROR_COUNT
     from devops_cli.telemetry.instruments import USAGE_ERROR_TOTAL, emit
+    from devops_cli.telemetry.tracer import flush_tracer
 
     _USAGE_ERROR_COUNT += 1
     record = usage_error_record(error, hinted=hinted)
@@ -190,6 +195,7 @@ def record_usage_error(error: UsageError, *, hinted: bool = False) -> None:
     _LOGGER.warning(LOG_BODY, extra={f"usage.{key}": value for key, value in fields.items()})
     if _ledger_on():
         _add_to_ledger(record)
+    flush_tracer()
 
 
 def _classified(error: UsageError) -> tuple[UsageErrorKind, str | None, str | None]:
