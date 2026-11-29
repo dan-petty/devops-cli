@@ -99,6 +99,35 @@ def _dry_run_invocation(sub_args: list[str]) -> Iterator[None]:
                 mark_dry_run_invocation(_invocation_before)
 
 
+_MAX_IN_PROCESS_ERROR_CHARS = 200
+
+
+def _dispatch_tool_label(sub_args: list[str], app: Any) -> str:
+    """Static CLI command or group label for `sub_args`, or `'unknown'`."""
+    if not sub_args:
+        return "unknown"
+    known_names: dict[str, str] = {
+        str(name): str(name)
+        for name in (
+            *(group.name for group in getattr(app, "registered_groups", ()) if group.name),
+            *(cmd.name for cmd in getattr(app, "registered_commands", ()) if cmd.name),
+        )
+    }
+    return known_names.get(sub_args[0], "unknown")
+
+
+def _format_in_process_error(exc: Exception) -> str:
+    """Format an in-process exception as `<Class>: <masked_first_line>` capped at 200 chars."""
+    from devops_cli.security.sanitizer import mask_secrets
+
+    exc_name = type(exc).__name__
+    first_line = str(exc).partition("\n")[0].strip()
+    if not first_line:
+        return f"In-process execution error: {exc_name}"
+    masked = mask_secrets(first_line)[:_MAX_IN_PROCESS_ERROR_CHARS]
+    return f"In-process execution error: {exc_name}: {masked}"
+
+
 @contextmanager
 def _isolate_child_stdio() -> Iterator[tuple[Any, Any]]:
     """Redirect OS file descriptors 1 and 2 to temporary files during in-process execution.
@@ -298,8 +327,9 @@ class InProcessDispatcher:
                 fallback = "Success" if res_exit == 0 else "no output captured"
                 return res_exit, out or fallback
             except Exception as exc:
-                logger.debug("In-process dispatch failed: %s", type(exc).__name__)
-                return 1, f"In-process execution error: {type(exc).__name__}"
+                tool = _dispatch_tool_label(sub_args, app)
+                logger.warning("In-process dispatch failed (%s): %s", tool, type(exc).__name__)
+                return 1, _format_in_process_error(exc)
 
 
 # ── Global Dispatcher Singleton ───────────────────────────────────────────────
