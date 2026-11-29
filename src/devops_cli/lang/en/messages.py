@@ -834,6 +834,10 @@ class K8sMessages:
     )
     image_pins_failure: str = "{image} (Application {applications}, registry {registry}): {error}"
     image_pins_latest: str = "{count} image(s) that the Argo CD Applications name use the latest tag and no digest, so each pull can get a different image. Set a version tag or a digest: {detail}"
+    image_pins_unpinned: str = (
+        "{count} image(s) that the Argo CD Applications name have no digest, so a registry can "
+        "move the tag to another image. Pin each image with a sha256 digest: {detail}"
+    )
     image_pins_latest_image: str = "{image} (Application {applications})"
     image_pins_managed: str = (
         "An ImageUpdater object or --managed names these repositories: the deploy sets their "

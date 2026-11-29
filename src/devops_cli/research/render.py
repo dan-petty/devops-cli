@@ -39,6 +39,7 @@ def renderer_for(k8s_dir: Path | None = None) -> Render:
 
         pins = collect_image_pins(resolve_environment(k8s_dir))
         yield from pins.pinned
+        yield from pins.unpinned
         yield from pins.latest
 
     return rendered
