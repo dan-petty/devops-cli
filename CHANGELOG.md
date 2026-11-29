@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.251.1](https://github.com/dan-petty/devops-cli/compare/v0.251.0...v0.251.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **k8s:** remove stale environment checkout check ([#7784](https://github.com/dan-petty/devops-cli/issues/7784)) ([0756cee](https://github.com/dan-petty/devops-cli/commit/0756ceeee1cbabd148044056e3263a89dffb5563))
+
 ## [0.251.0](https://github.com/dan-petty/devops-cli/compare/v0.250.0...v0.251.0) (2026-11-29)
 
 
