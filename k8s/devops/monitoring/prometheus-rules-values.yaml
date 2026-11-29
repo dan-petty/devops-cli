@@ -586,6 +586,46 @@ serverFiles:
             annotations:
               summary: "Decision point {{ $labels.point }} fell back in {{ $value | humanizePercentage }} of calls over 1h"
               description: "More than 20% of decisions for point {{ $labels.point }} used the fallback resolver for 1 hour. Read decision records in Loki and check ai.decision_model and the cuts file of the point (docs/CLUSTER.md, Roadmap service)."
+      # First-token stall and latency alerts per hosted model group (#5999). LiteLLM failure
+      # counters miss in-stream stalls (on 2026-11-16 deepseek-v4.1-flash-1017 had 202 calls,
+      # 27 counted failures, and only 156 first-token samples). Subtracting the TTFT _count
+      # from 2xx requests catches partial drops, while the unless arm catches groups that have
+      # no TTFT series at all.
+      - name: llm-gateway
+        rules:
+          - alert: LlmGatewayNoFirstToken
+            expr: >-
+              (
+                (
+                  sum by (model) (increase(litellm_proxy_total_requests_metric_total{status_code=~"2..", model!=""}[30m]))
+                  -
+                  sum by (model) (increase(litellm_llm_api_time_to_first_token_metric_count{model!=""}[30m]))
+                ) >= 3
+              )
+              or
+              (
+                sum by (model) (increase(litellm_proxy_total_requests_metric_total{status_code=~"2..", model!=""}[30m])) >= 3
+                unless
+                sum by (model) (increase(litellm_llm_api_time_to_first_token_metric_count{model!=""}[30m]))
+              )
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Model group {{ $labels.model }} had 3 or more calls with no first token in 30m"
+              description: "Hosted model group {{ $labels.model }} received 3 or more 2xx calls in 30 minutes that recorded no time-to-first-token sample. Check `kubectl -n llm logs deployment/llm-gateway` and upstream provider health (k8s/README.md, Alerting)."
+          - alert: LlmGatewayFirstTokenSlow
+            expr: >-
+              histogram_quantile(
+                0.5,
+                sum by (model, le) (rate(litellm_llm_api_time_to_first_token_metric_bucket{model!=""}[5m]))
+              ) > 30
+            for: 15m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Model group {{ $labels.model }} median time to first token exceeded 30s for 15m"
+              description: "Median time to first token for hosted model group {{ $labels.model }} stayed above 30s for 15 minutes. Read the latency panels of the LLM stack dashboard and check upstream provider health (k8s/README.md, Alerting)."
       # The four SLO groups of #4709: the render of the Sloth specs of
       # k8s/devops/monitoring/slos/, which hold the objective and the 28-day window of each SLO and
       # the four burn-rate rows of docs/guidelines/sre.md. A person changes a spec and renders the
