@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.258.0](https://github.com/dan-petty/devops-cli/compare/v0.257.2...v0.258.0) (2026-11-29)
+
+
+### Features
+
+* **roadmap:** add incident job reading SLOs and Alertmanager ([#7834](https://github.com/dan-petty/devops-cli/issues/7834)) ([22d9e93](https://github.com/dan-petty/devops-cli/commit/22d9e934b670915a9ea17a39fa939212f656f83c)), closes [#5477](https://github.com/dan-petty/devops-cli/issues/5477)
+* **roadmap:** add Service maintenance pause window ([#7839](https://github.com/dan-petty/devops-cli/issues/7839)) ([71dd896](https://github.com/dan-petty/devops-cli/commit/71dd8968502c18cf690e6e035dc171bc1739c465)), closes [#7454](https://github.com/dan-petty/devops-cli/issues/7454)
+
+
+### Bug Fixes
+
+* **k8s:** handle grace timeout and baseline PSA in volume move ([#7845](https://github.com/dan-petty/devops-cli/issues/7845)) ([f7fad97](https://github.com/dan-petty/devops-cli/commit/f7fad9736ba839edbf2f851acda9c5f052041471))
+
 ## [0.257.2](https://github.com/dan-petty/devops-cli/compare/v0.257.1...v0.257.2) (2026-11-29)
 
 
