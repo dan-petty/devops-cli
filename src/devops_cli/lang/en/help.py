@@ -1287,7 +1287,8 @@ class GrafanaCommandHelp:
     lint_path: str = "Dashboard JSON files or directories to lint. Default: monitoring/dashboards of the environment tree, and dashboards of the product base k8s/devops when the current repository holds it."
     dashboards: str = "Manage Grafana dashboards."
     search: str = "Search Grafana dashboards and folders by query string."
-    datasources: str = "List configured datasources."
+    datasources: str = "Inspect Grafana datasources."
+    alert_rules: str = "Inspect Grafana alert rules."
     alerts: str = "List alert rules (Grafana 9+ unified alerting)."
     uid: str = "Dashboard UID."
     file: str = "Dashboard JSON file."
@@ -3040,6 +3041,8 @@ class PrometheusCommandHelp:
     end_time: str = "Query range end timestamp or relative duration."
     step: str = "Query resolution step interval."
     time_at: str = "Evaluation timestamp for instant vector query."
+    rules: str = "Inspect Prometheus recording and alerting rules."
+    targets: str = "Inspect active Prometheus scrape targets."
 
 
 @dataclass(frozen=True)

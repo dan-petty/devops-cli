@@ -14,13 +14,10 @@ from typer.testing import CliRunner
 
 from devops_cli.commands.dashboard import main_dashboard
 from devops_cli.commands.grafana import (
-    alerts as grafana_alerts,
+    alert_rules_list as grafana_alert_rules_list,
 )
 from devops_cli.commands.grafana import (
-    dashboards_export as grafana_dashboards_export,
-)
-from devops_cli.commands.grafana import (
-    dashboards_import as grafana_dashboards_import,
+    dashboards_get as grafana_dashboards_get,
 )
 from devops_cli.commands.grafana import (
     dashboards_lint as grafana_dashboards_lint,
@@ -32,7 +29,10 @@ from devops_cli.commands.grafana import (
     dashboards_sync as grafana_dashboards_sync,
 )
 from devops_cli.commands.grafana import (
-    datasources as grafana_datasources,
+    dashboards_update as grafana_dashboards_update,
+)
+from devops_cli.commands.grafana import (
+    datasources_list as grafana_datasources_list,
 )
 from devops_cli.commands.grafana import (
     search as grafana_search,
@@ -47,10 +47,10 @@ from devops_cli.commands.prometheus import (
     query_range as prometheus_query_range,
 )
 from devops_cli.commands.prometheus import (
-    rules as prometheus_rules,
+    rules_list as prometheus_rules_list,
 )
 from devops_cli.commands.prometheus import (
-    targets as prometheus_targets,
+    targets_list as prometheus_targets_list,
 )
 from devops_cli.commands.telemetry import (
     telemetry_connect_cmd,
@@ -94,20 +94,20 @@ COMMANDS_TO_CLASSIFY = [
     # Dashboard (1)
     (main_dashboard, "request-plan"),
     # Grafana (8)
-    (grafana_alerts, "request-plan"),
-    (grafana_dashboards_export, "request-plan"),
-    (grafana_dashboards_import, "request-plan"),
+    (grafana_alert_rules_list, "request-plan"),
+    (grafana_dashboards_get, "request-plan"),
+    (grafana_dashboards_update, "request-plan"),
     (grafana_dashboards_lint, "no-external-request"),
     (grafana_dashboards_list, "request-plan"),
     (grafana_dashboards_sync, "request-plan"),
-    (grafana_datasources, "request-plan"),
+    (grafana_datasources_list, "request-plan"),
     (grafana_search, "request-plan"),
     # Prometheus (5)
     (prometheus_analyze, "request-plan"),
     (prometheus_query, "request-plan"),
     (prometheus_query_range, "request-plan"),
-    (prometheus_rules, "request-plan"),
-    (prometheus_targets, "request-plan"),
+    (prometheus_rules_list, "request-plan"),
+    (prometheus_targets_list, "request-plan"),
     # Telemetry (7)
     (telemetry_connect_cmd, "request-plan"),
     (telemetry_logfire_cmd, "no-external-request"),
@@ -235,21 +235,21 @@ def test_dry_run_cli_executions(refuse_requests: list[str], tmp_path: Path) -> N
     assert "dashboard" in res_tui.output
     assert "kubectl" in res_tui.output
 
-    # 2. grafana alerts
-    res = runner.invoke(app, ["grafana", "alerts", "--dry-run"])
-    assert res.exit_code == 0, f"grafana alerts --dry-run failed: {res.output}"
+    # 2. grafana alert-rules list
+    res = runner.invoke(app, ["grafana", "alert-rules", "list", "--dry-run"])
+    assert res.exit_code == 0, f"grafana alert-rules list --dry-run failed: {res.output}"
     assert "provisioning/alert-rules" in res.output
 
-    # 3. grafana dashboards export
-    res = runner.invoke(app, ["grafana", "dashboards", "export", "uid-1", "--dry-run"])
-    assert res.exit_code == 0, f"grafana dashboards export --dry-run failed: {res.output}"
+    # 3. grafana dashboards get
+    res = runner.invoke(app, ["grafana", "dashboards", "get", "uid-1", "--dry-run"])
+    assert res.exit_code == 0, f"grafana dashboards get --dry-run failed: {res.output}"
     assert "api/dashboards/uid/uid-1" in res.output
 
-    # 4. grafana dashboards import
+    # 4. grafana dashboards update
     dash_file = tmp_path / "dash.json"
     dash_file.write_text('{"dashboard": {"title": "Test"}}', encoding="utf-8")
-    res = runner.invoke(app, ["grafana", "dashboards", "import", str(dash_file), "--dry-run"])
-    assert res.exit_code == 0, f"grafana dashboards import --dry-run failed: {res.output}"
+    res = runner.invoke(app, ["grafana", "dashboards", "update", str(dash_file), "--dry-run"])
+    assert res.exit_code == 0, f"grafana dashboards update --dry-run failed: {res.output}"
     assert "api/dashboards/db" in res.output
 
     # 5. grafana dashboards lint (no-external-request: should run normally and find no json)
@@ -269,9 +269,9 @@ def test_dry_run_cli_executions(refuse_requests: list[str], tmp_path: Path) -> N
     )
     assert res.exit_code == 0, f"grafana dashboards sync --dry-run failed: {res.output}"
 
-    # 8. grafana datasources
-    res = runner.invoke(app, ["grafana", "datasources", "--dry-run"])
-    assert res.exit_code == 0, f"grafana datasources --dry-run failed: {res.output}"
+    # 8. grafana datasources list
+    res = runner.invoke(app, ["grafana", "datasources", "list", "--dry-run"])
+    assert res.exit_code == 0, f"grafana datasources list --dry-run failed: {res.output}"
     assert "api/datasources" in res.output
 
     # 9. grafana search
@@ -294,14 +294,14 @@ def test_dry_run_cli_executions(refuse_requests: list[str], tmp_path: Path) -> N
     assert res.exit_code == 0, f"prometheus analyze --dry-run failed: {res.output}"
     assert "api/v1/query_range" in res.output
 
-    # 13. prometheus rules
-    res = runner.invoke(app, ["prometheus", "rules", "--dry-run"])
-    assert res.exit_code == 0, f"prometheus rules --dry-run failed: {res.output}"
+    # 13. prometheus rules list
+    res = runner.invoke(app, ["prometheus", "rules", "list", "--dry-run"])
+    assert res.exit_code == 0, f"prometheus rules list --dry-run failed: {res.output}"
     assert "api/v1/rules" in res.output
 
-    # 14. prometheus targets
-    res = runner.invoke(app, ["prometheus", "targets", "--dry-run"])
-    assert res.exit_code == 0, f"prometheus targets --dry-run failed: {res.output}"
+    # 14. prometheus targets list
+    res = runner.invoke(app, ["prometheus", "targets", "list", "--dry-run"])
+    assert res.exit_code == 0, f"prometheus targets list --dry-run failed: {res.output}"
     assert "api/v1/targets" in res.output
 
     # 15. telemetry connect

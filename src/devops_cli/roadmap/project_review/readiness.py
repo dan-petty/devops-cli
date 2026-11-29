@@ -186,7 +186,7 @@ READINESS_ROWS: Final[tuple[ReadinessRowSpec, ...]] = (
         _REQ,
         CheckKind.COMMAND,
         "Alert runbook rows.",
-        commands=("devops prometheus rules",),
+        commands=("devops prometheus rules list",),
     ),
     _row(
         "SLO-8",

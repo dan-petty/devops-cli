@@ -190,14 +190,14 @@ the probe measured nothing. |
 |  | `devops docker sign [OPTIONS] <image>` | Sign a container image using Sigstore Cosign (keyless or keyed). |
 |  | `devops docker verify [OPTIONS] <image>` | Verify container image signature or attestation using Sigstore Cosign. |
 | [**grafana**](commands/grafana.md) | `devops grafana search [OPTIONS]` | Search Grafana dashboards and folders by query string. |
-|  | `devops grafana datasources [OPTIONS]` | List configured datasources. |
-|  | `devops grafana alerts [OPTIONS]` | List alert rules (Grafana 9+ unified alerting). |
 |  | `devops grafana dashboards COMMAND [ARGS]...` | Grafana dashboard and alert management. |
+|  | `devops grafana alert-rules COMMAND [ARGS]...` | Grafana dashboard and alert management. |
+|  | `devops grafana datasources COMMAND [ARGS]...` | Grafana dashboard and alert management. |
 | [**prometheus**](commands/prometheus.md) | `devops prometheus query [OPTIONS] <expr>` | Execute an instant PromQL query. |
 |  | `devops prometheus query-range [OPTIONS] <expr>` | Execute a range PromQL query and summarise the result. |
 |  | `devops prometheus analyze [OPTIONS] <expr>` | Detect anomalies and project the trend of a metric series, computed locally. |
-|  | `devops prometheus rules [OPTIONS]` | List Prometheus recording and alerting rules. |
-|  | `devops prometheus targets [OPTIONS]` | List active Prometheus scrape targets. |
+|  | `devops prometheus rules COMMAND [ARGS]...` | Prometheus metrics querying and analysis. |
+|  | `devops prometheus targets COMMAND [ARGS]...` | Prometheus metrics querying and analysis. |
 | [**argo**](commands/argo.md) | `devops argo cd COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |
 |  | `devops argo workflows COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |
 |  | `devops argo rollouts COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |

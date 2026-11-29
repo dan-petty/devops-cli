@@ -17,10 +17,20 @@ from devops_cli.argo.argo_plans import (
 )
 from devops_cli.core.command_resolver import resolve_devops_argv
 from devops_cli.dry_run.requests import PlannedRequest
+from devops_cli.grafana.grafana_plans import (
+    plan_grafana_alerts,
+    plan_grafana_dashboards_export,
+    plan_grafana_datasources,
+)
+from devops_cli.prometheus.prometheus_plans import (
+    plan_prometheus_rules,
+    plan_prometheus_targets,
+)
 
 Cli = Callable[..., Any]
 
 _API_PREFIX_SEGMENTS = frozenset({"api", "v1", "v2", "v3", "v4"})
+_ID_LOCATOR_SEGMENTS = frozenset({"uid"})
 _COLLECTION_VERBS = {
     "GET": "list",
     "POST": "create",
@@ -61,7 +71,10 @@ def _derive_resource_and_verb(
     if is_placeholder:
         if len(raw_segments) < 2:
             raise AssertionError(f"Item route missing resource segment: {target!r}")
-        resource = raw_segments[-2].replace("_", "-")
+        resource_idx = (
+            -3 if len(raw_segments) >= 3 and raw_segments[-2] in _ID_LOCATOR_SEGMENTS else -2
+        )
+        resource = raw_segments[resource_idx].replace("_", "-")
         verb = _ITEM_VERBS[upper_method]
         return resource, verb
 
@@ -138,6 +151,41 @@ COVERED_API_COMMANDS: tuple[CoveredApiCommand, ...] = (
             "--dry-run",
         ),
         plan_factory=lambda: plan_argocd_apps_sync("demo", prune=True, force=True),
+        sample_ids=frozenset({"demo"}),
+    ),
+    CoveredApiCommand(
+        group=("grafana",),
+        cli_path=("grafana", "alert-rules", "list"),
+        dry_run_argv=("grafana", "alert-rules", "list", "--dry-run"),
+        plan_factory=lambda: plan_grafana_alerts("https://grafana.example.com"),
+        sample_ids=frozenset({"demo"}),
+    ),
+    CoveredApiCommand(
+        group=("grafana",),
+        cli_path=("grafana", "dashboards", "get"),
+        dry_run_argv=("grafana", "dashboards", "get", "demo", "--dry-run"),
+        plan_factory=lambda: plan_grafana_dashboards_export("https://grafana.example.com", "demo"),
+        sample_ids=frozenset({"demo"}),
+    ),
+    CoveredApiCommand(
+        group=("grafana",),
+        cli_path=("grafana", "datasources", "list"),
+        dry_run_argv=("grafana", "datasources", "list", "--dry-run"),
+        plan_factory=lambda: plan_grafana_datasources("https://grafana.example.com"),
+        sample_ids=frozenset({"demo"}),
+    ),
+    CoveredApiCommand(
+        group=("prometheus",),
+        cli_path=("prometheus", "rules", "list"),
+        dry_run_argv=("prometheus", "rules", "list", "--dry-run"),
+        plan_factory=lambda: plan_prometheus_rules("https://prometheus.example.com"),
+        sample_ids=frozenset({"demo"}),
+    ),
+    CoveredApiCommand(
+        group=("prometheus",),
+        cli_path=("prometheus", "targets", "list"),
+        dry_run_argv=("prometheus", "targets", "list", "--dry-run"),
+        plan_factory=lambda: plan_prometheus_targets("https://prometheus.example.com"),
         sample_ids=frozenset({"demo"}),
     ),
 )
@@ -241,3 +289,41 @@ def test_mcp_exposure_and_tools_registry_hold_renamed_argo_tools() -> None:
     assert "argo_cd_applications_get" in TOOLS
     for stale_tool in ("argo_cd_apps_list", "argo_cd_apps_status", "argo_fleet_sync"):
         assert stale_tool not in TOOLS
+
+
+@pytest.mark.parametrize(
+    "removed_argv",
+    [
+        ("grafana", "alerts", "--help"),
+        ("grafana", "dashboards", "export", "--help"),
+        ("grafana", "dashboards", "import", "--help"),
+    ],
+)
+def test_removed_grafana_command_paths_exit_2(
+    cli: Cli,
+    removed_argv: tuple[str, ...],
+) -> None:
+    """Every removed Grafana command path or old verb exits 2 (#5231)."""
+    res = cli(*removed_argv)
+    assert res.exit_code == 2
+
+
+@pytest.mark.parametrize(
+    "retained_argv",
+    [
+        ("grafana", "dashboards", "list", "--help"),
+        ("grafana", "dashboards", "sync", "--help"),
+        ("grafana", "dashboards", "lint", "--help"),
+        ("grafana", "search", "--help"),
+        ("prometheus", "query", "--help"),
+        ("prometheus", "query-range", "--help"),
+        ("prometheus", "analyze", "--help"),
+    ],
+)
+def test_retained_monitoring_command_paths_answer_help(
+    cli: Cli,
+    retained_argv: tuple[str, ...],
+) -> None:
+    """Retained Grafana and Prometheus paths continue answering `--help` (#5231)."""
+    res = cli(*retained_argv)
+    assert res.exit_code == 0

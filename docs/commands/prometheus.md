@@ -83,10 +83,16 @@ devops prometheus analyze [OPTIONS] <expr>
 
 ## `devops prometheus rules`
 
+```bash
+devops prometheus rules COMMAND [ARGS]...
+```
+
+### `devops prometheus rules list`
+
 **List Prometheus recording and alerting rules.**
 
 ```bash
-devops prometheus rules [OPTIONS]
+devops prometheus rules list [OPTIONS]
 ```
 
 **Options:**
@@ -99,10 +105,16 @@ devops prometheus rules [OPTIONS]
 
 ## `devops prometheus targets`
 
+```bash
+devops prometheus targets COMMAND [ARGS]...
+```
+
+### `devops prometheus targets list`
+
 **List active Prometheus scrape targets.**
 
 ```bash
-devops prometheus targets [OPTIONS]
+devops prometheus targets list [OPTIONS]
 ```
 
 **Options:**
