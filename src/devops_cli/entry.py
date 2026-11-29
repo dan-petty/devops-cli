@@ -37,7 +37,14 @@ def main(argv: list[str] | None = None) -> None:
         else:
             raw_args = list(argv)
 
-    # 1. Shell completion fast-dispatch to Typer/Click engine
+    # 1. Default TYPER_USE_RICH=0 for agent callers before importing Typer unless caller set it (#5450)
+    if "TYPER_USE_RICH" not in os.environ:
+        from devops_cli.core.caller import is_agent_caller
+
+        if is_agent_caller():
+            os.environ["TYPER_USE_RICH"] = "0"
+
+    # 2. Shell completion fast-dispatch to Typer/Click engine
     if is_completion_requested():
         from devops_cli.main import app
 

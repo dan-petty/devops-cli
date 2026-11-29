@@ -1,0 +1,134 @@
+"""Tests for plain agent help output, full group descriptions, and help-request counting (#5450)."""
+
+from __future__ import annotations
+
+import inspect
+import os
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from devops_cli.commands.roadmap import app as roadmap_app
+from devops_cli.telemetry.exporter import OtlpSignal
+from tests.support.fakes.otlp import FakeCollector, metric_points
+
+_BOX_CHARS = frozenset("╭╮╰╯│─")
+
+
+def _first_paragraph(text: str) -> str:
+    """Return normalized first paragraph of a Click/Typer help string."""
+    first_para = inspect.cleandoc(text).split("\n\n")[0]
+    return " ".join(line.strip() for line in first_para.splitlines() if line.strip())
+
+
+def test_agent_group_help_is_plain_and_keeps_full_first_paragraphs(
+    cli: Callable[..., Any],
+    agent_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An agent caller gets plain group help with no Rich box and full command first paragraphs."""
+    del agent_caller
+    monkeypatch.delenv("TYPER_USE_RICH", raising=False)
+
+    result = cli("roadmap", "-h")
+
+    assert result.exit_code == 0
+    assert not any(ch in _BOX_CHARS for ch in result.output)
+    assert "Commands:" in result.output
+    commands_section = result.output.split("Commands:", 1)[1]
+    assert not any(line.rstrip().endswith("...") for line in commands_section.splitlines())
+    collapsed = " ".join(result.output.split())
+    from typer.main import get_command
+
+    click_group = get_command(roadmap_app)
+    for sub in click_group.list_commands(None):  # type: ignore[arg-type]
+        cmd = click_group.get_command(None, sub)  # type: ignore[arg-type]
+        if cmd is None or cmd.hidden:
+            continue
+        expected = _first_paragraph(cmd.short_help or cmd.help or "")
+        assert expected in collapsed, f"Truncated description for roadmap command {sub!r}"
+
+
+def test_person_caller_keeps_rich_help(
+    cli: Callable[..., Any],
+    person_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A person caller with no TYPER_USE_RICH override keeps the Rich help boxes."""
+    del person_caller
+    monkeypatch.delenv("TYPER_USE_RICH", raising=False)
+
+    result = cli("roadmap", "-h")
+
+    assert result.exit_code == 0
+    assert any(ch in _BOX_CHARS for ch in result.output)
+
+
+def test_user_typer_use_rich_wins_over_agent_caller(
+    cli: Callable[..., Any],
+    agent_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Setting TYPER_USE_RICH=1 explicitly restores Rich help even for an agent caller."""
+    del agent_caller
+    monkeypatch.setenv("TYPER_USE_RICH", "1")
+
+    result = cli("roadmap", "-h")
+
+    assert result.exit_code == 0
+    assert any(ch in _BOX_CHARS for ch in result.output)
+
+
+def test_entry_main_sets_typer_use_rich_for_agents_before_dispatch(
+    agent_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`entry.main()` defaults `TYPER_USE_RICH=0` for agents when unset without overriding user value."""
+    del agent_caller
+    import devops_cli.entry as entry
+    import devops_cli.main as cli_main
+    import devops_cli.telemetry.sigterm_export as sigterm_export
+
+    observed: list[str | None] = []
+    monkeypatch.setattr(sigterm_export, "install_sigterm_export", lambda: None)
+    monkeypatch.setattr(
+        cli_main,
+        "app",
+        lambda *_a, **_kw: observed.append(os.environ.get("TYPER_USE_RICH")),
+    )
+
+    had_rich_env = "TYPER_USE_RICH" in os.environ
+    prev_rich_env = os.environ.get("TYPER_USE_RICH")
+    os.environ.pop("TYPER_USE_RICH", None)
+    try:
+        entry.main(["-h"])
+        assert observed == ["0"]
+
+        os.environ["TYPER_USE_RICH"] = "1"
+        entry.main(["-h"])
+        assert observed == ["0", "1"]
+    finally:
+        if had_rich_env and prev_rich_env is not None:
+            os.environ["TYPER_USE_RICH"] = prev_rich_env
+        else:
+            os.environ.pop("TYPER_USE_RICH", None)
+
+
+def test_help_request_increments_counter_with_command_path_and_caller(
+    cli: Callable[..., Any],
+    agent_caller: None,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Running `devops pr create -h` as an agent increments `devops_cli_help_requests_total`."""
+    del agent_caller
+    monkeypatch.delenv("TYPER_USE_RICH", raising=False)
+
+    result = cli("pr", "create", "-h")
+
+    assert result.exit_code == 0
+    assert not any(ch in _BOX_CHARS for ch in result.output)
+    assert metric_points(otlp.received(OtlpSignal.METRICS), "devops_cli_help_requests_total") == [
+        ({"command_path": "pr create", "caller": "agent"}, 1.0)
+    ]

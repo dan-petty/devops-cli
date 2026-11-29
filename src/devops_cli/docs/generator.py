@@ -1415,6 +1415,11 @@ class DocGenerator:
             "a token, a number or a path, is recorded as `<value>`. No record holds the message, "
             "an argument value or the command line. The ledger keeps 1 MiB in each of 4 files, "
             "and `telemetry.usage_ledger` set to `false` stops it.",
+            "- **Help Requests**: `devops_cli_help_requests_total` counts each help request "
+            "(`-h`, `--help`, or missing command) by `command_path` below `devops` and `caller` "
+            "(`person`, `agent`, `ci`, or `mcp`). When `TYPER_USE_RICH` is unset, agent callers "
+            "default to plain Click help (`TYPER_USE_RICH=0`) with full first-paragraph command "
+            "descriptions.",
             "- **Reported Failures**: A command that prints its own error and exits with a "
             "non-zero code is counted one time in `devops_cli_command_total`, with the status "
             "`error`. Its command span records the exit code in `cli.exit_code`. devops-cli logs "
