@@ -3143,3 +3143,94 @@ def test_deploy_stack_exits_nonzero_when_configmap_read_or_history_patch_fails(
         patch_res.exit_code,
         "Failed to patch ConfigMap devops-cli-config-changes" in patch_res.output,
     ) == (1, True)
+
+
+def test_trivy_operator_helm_repo_release_and_unchanged_infra_tables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """deploy-stack infra tables list aquasecurity and trivy-operator without pinning a version,
+    and keep Applications, manifests, and teardown namespaces free of trivy-operator/trivy-system (#4998)."""
+    from devops_cli.commands.k8s.stack_lifecycle import (
+        APPLICATIONS_BY_STACK,
+        HELM_RELEASES_BY_STACK,
+        HELM_REPOS_BY_STACK,
+        MANIFESTS_BY_STACK,
+        _teardown_namespaces,
+        runtime,
+    )
+
+    trivy_release = next(
+        (r for r in HELM_RELEASES_BY_STACK["infra"] if r["name"] == "trivy-operator"),
+        None,
+    )
+    deleted: list[list[str]] = []
+    monkeypatch.setattr(runtime, "_run_cmd", lambda cmd, **_: deleted.append(list(cmd)))
+    _teardown_namespaces("infra", tmp_path, [])
+
+    assert trivy_release is not None
+    assert (
+        HELM_REPOS_BY_STACK["infra"].get("aquasecurity"),
+        trivy_release.get("chart"),
+        trivy_release.get("namespace"),
+        "version" in trivy_release,
+        "trivy-operator" in APPLICATIONS_BY_STACK["infra"],
+        any("trivy-system" in path.parts for path in MANIFESTS_BY_STACK["infra"]),
+        any("trivy-system" in cmd for cmd in deleted),
+    ) == (
+        "https://aquasecurity.github.io/helm-charts/",
+        "aquasecurity/trivy-operator",
+        "trivy-system",
+        False,
+        False,
+        False,
+        False,
+    )
+
+
+def test_deploy_stack_resolves_trivy_operator_chart_version_from_application(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """`deploy-stack --stack infra --dry-run` adds aquasecurity and resolves trivy-operator's
+    version from its Application `targetRevision` (#4998)."""
+    env = _pinned_tree(tmp_path / "env")
+    app_file = env / "argocd" / "apps" / "trivy-operator.yaml"
+    app_file.write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "argoproj.io/v1alpha1",
+                "kind": "Application",
+                "metadata": {"name": "trivy-operator", "namespace": "argocd"},
+                "spec": {
+                    "sources": [
+                        {
+                            "repoURL": "https://aquasecurity.github.io/helm-charts/",
+                            "chart": "trivy-operator",
+                            "targetRevision": "0.38.1",
+                        }
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    res = cli("k8s", "deploy-stack", "--stack", "infra", "--k8s-dir", str(env), "--dry-run")
+    helm_commands = _dry_run_details(res.output)["helm_commands"]
+    upgrade = next(
+        (
+            cmd
+            for cmd in helm_commands
+            if cmd[:3] == ["helm", "upgrade", "--install"] and cmd[4] == "trivy-operator"
+        ),
+        None,
+    )
+
+    assert res.exit_code == 0
+    assert upgrade is not None
+    assert (
+        ["helm", "repo", "add", "aquasecurity", "https://aquasecurity.github.io/helm-charts/"]
+        in helm_commands,
+        upgrade[upgrade.index("trivy-operator") + 1],
+        upgrade[upgrade.index("--version") + 1],
+        upgrade[upgrade.index("--namespace") + 1],
+    ) == (True, "aquasecurity/trivy-operator", "0.38.1", "trivy-system")
