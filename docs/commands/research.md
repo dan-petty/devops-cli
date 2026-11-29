@@ -79,7 +79,7 @@ devops research releases [OPTIONS]
 |---|---|---|---|
 | `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
 | `--report` | `path` | - | Path to the Renovate JSON report file. Defaults to .data/renovate-report.json. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
-from devops_cli.config.defaults import DEFAULT_RENOVATE_REPORT_PATH, DEFAULT_TABLE_FORMAT
+from devops_cli.config.defaults import DEFAULT_RENOVATE_REPORT_PATH
 from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer
 from devops_cli.core.process import github_token
@@ -357,9 +357,9 @@ def releases(
         typer.Option("--report", help=HELP.research.releases_report),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", "-j", help=HELP.options.json_output),
