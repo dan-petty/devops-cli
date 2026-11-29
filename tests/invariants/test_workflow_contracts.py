@@ -239,6 +239,53 @@ def test_the_pre_push_hooks_end_before_the_agent_shell_limit() -> None:
     assert _pre_push_overrun(_pre_push_hooks()) == []
 
 
+def test_pre_commit_hooks_keep_local_no_sync_pins_and_expanded_pre_push() -> None:
+    """Commit hooks scope ast-grep to staged files or rule changes, pin ruff via uv.lock, use
+    pre-commit 4.4+ `unsupported` without redundant default stages, bound openspec-gate, and run
+    all seven fast static checks in pre-push (#4776)."""
+    config = yaml.safe_load(PRE_COMMIT_PATH.read_text(encoding="utf-8"))
+    hooks_by_id = {hook["id"]: hook for repo in config["repos"] for hook in repo.get("hooks", [])}
+    pre_push_ids = [hook["id"] for hook in _pre_push_hooks()]
+    repo_urls = [repo["repo"] for repo in config["repos"]]
+
+    assert config.get("minimum_pre_commit_version") == "4.4.0"
+    assert not any("ruff-pre-commit" in url for url in repo_urls)
+    assert any(
+        repo["repo"] == "https://github.com/pre-commit/pre-commit-hooks"
+        and repo.get("rev") == "v6.0.0"
+        for repo in config["repos"]
+    )
+    assert [
+        hook["id"]
+        for repo in config["repos"]
+        if repo["repo"] == "local"
+        for hook in repo["hooks"]
+        if hook.get("language") != "unsupported"
+    ] == []
+    assert [
+        hook["id"]
+        for repo in config["repos"]
+        for hook in repo["hooks"]
+        if hook.get("stages") == ["pre-commit"]
+    ] == []
+    assert "uv run --no-sync ruff check" in str(hooks_by_id["ruff-check"]["entry"])
+    assert "uv run --no-sync ruff format" in str(hooks_by_id["ruff-format"]["entry"])
+    assert hooks_by_id["ast-grep-scan"].get("files") == "^(src|tests)/"
+    assert hooks_by_id["ast-grep-scan"].get("types") == ["python"]
+    assert hooks_by_id["ast-grep-scan"].get("pass_filenames") is not False
+    assert hooks_by_id["ast-grep-test"].get("files") == r"^(\.ast-grep/|sgconfig\.yml$)"
+    assert hooks_by_id["ast-grep-test"].get("always_run") is not True
+    assert "uv run --no-sync ast-grep test" in str(hooks_by_id["ast-grep-test"]["entry"])
+    openspec_entry = str(hooks_by_id["openspec-gate"]["entry"])
+    assert "timeout 90 uv run devops ci --only openspec" in openspec_entry
+    assert "--no-sync" not in openspec_entry
+    assert pre_push_ids[0] == "branch-current"
+    assert (
+        "timeout 40 uv run devops ci --check --only "
+        "lint,format,constructs,swallowed-failures,deps,uv-check,domain"
+    ) in str(hooks_by_id["devops-ci-pre-push"]["entry"])
+
+
 def test_a_pre_push_sum_past_the_shell_limit_or_a_hook_with_no_limit_is_refused() -> None:
     """The negative control: a total of 121 s and a hook with no limit are refused, and a total
     of 119 s passes."""

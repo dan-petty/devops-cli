@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from devops_cli.config.constants import CONST_AST_GREP_SCAN_ARGS
+from devops_cli.config.constants import CONST_AST_GREP_SCAN_ARGS, CONST_AST_GREP_SCAN_ROOTS
 from tests.gate.construct_gate import (
     CONST_AST_GREP_RULE_FILES,
     CONST_BANNED_HAND_ROLLED_APIS,
@@ -53,12 +53,13 @@ def _populate_complying_construct_gate_tree(project: Path) -> None:
         "ruleDirs:\n  - .ast-grep/rules\ntestConfigs:\n  - testDir: .ast-grep/rule-tests\n",
         encoding="utf-8",
     )
+    hook_args = [arg for arg in CONST_AST_GREP_SCAN_ARGS if arg not in CONST_AST_GREP_SCAN_ROOTS]
     (project / ".pre-commit-config.yaml").write_text(
         "repos:\n"
         "  - repo: local\n"
         "    hooks:\n"
         "      - id: ast-grep-scan\n"
-        f"        entry: uv run ast-grep {' '.join(CONST_AST_GREP_SCAN_ARGS)}\n",
+        f"        entry: uv run --no-sync ast-grep {' '.join(hook_args)}\n",
         encoding="utf-8",
     )
     (project / "src").mkdir(parents=True, exist_ok=True)
@@ -228,7 +229,7 @@ _CONSTRUCT_GATE_ESCAPES = [
         },
         [
             f"ast-grep-scan hook cmd: ['uv', 'run', 'ast-grep', 'scan', 'src'], "
-            f"not {['uv', 'run', 'ast-grep', *CONST_AST_GREP_SCAN_ARGS]}"
+            f"not {['uv', 'run', '--no-sync', 'ast-grep', *(arg for arg in CONST_AST_GREP_SCAN_ARGS if arg not in CONST_AST_GREP_SCAN_ROOTS)]}"
         ],
         id="precommit-scan-cmd-changed",
     ),

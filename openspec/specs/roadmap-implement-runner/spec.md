@@ -521,3 +521,10 @@ The dry run of `devops k8s run-job` SHALL read no CronJob. For the runner templa
 #### Scenario: The three containers
 - **WHEN** the dry run of `--template runner` runs
 - **THEN** it sends no request, and shows one create, of the three containers, and no container `runner`
+
+### Requirement: Scoped implement static checks omit constructs
+`CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS` SHALL list `("docs", "openspec")`, relying on the pre-push hook stage to run `constructs` once per push.
+
+#### Scenario: Scoped check plan builds static row command without constructs
+- **WHEN** `scoped_checks` builds the static check command from `CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS`
+- **THEN** the command runs `--only docs,openspec` and omits `constructs`.

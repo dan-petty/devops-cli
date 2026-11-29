@@ -63,10 +63,13 @@ def _programs(argv: Sequence[str]) -> list[str]:
     found = [words[0]]
     if words[:2] == ["uv", "run"]:
         rest = words[2:]
-        if rest[0] == "nice":
+        while rest and rest[0].startswith("-"):
+            rest = rest[1:]
+        if rest and rest[0] == "nice":
             found.append("nice")
             rest = rest[3:]
-        found.append(rest[0])
+        if rest:
+            found.append(rest[0])
     return found
 
 

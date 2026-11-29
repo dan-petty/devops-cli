@@ -117,7 +117,16 @@ def _base(name: str, *needed_by: str) -> RunnerTool:
 
 
 RUNNER_TOOLS: tuple[RunnerTool, ...] = (
-    _devtools("uv", "ci:lockfile", "ci:build", "ci:uv-check", "hook:ast-grep-scan"),
+    _devtools(
+        "uv",
+        "ci:lockfile",
+        "ci:build",
+        "ci:uv-check",
+        "hook:ast-grep-scan",
+        "hook:ast-grep-test",
+        "hook:ruff-check",
+        "hook:ruff-format",
+    ),
     _devtools(
         "python",
         "ci:git",
@@ -181,6 +190,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _base(
         "timeout",
         "hook:branch-current",
+        "hook:openspec-gate",
         "hook:devops-ci-pre-push",
         "hook:devops-ci-workflows-pre-push",
     ),

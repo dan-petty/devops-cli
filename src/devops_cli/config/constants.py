@@ -4079,9 +4079,9 @@ CONST_ROADMAP_REVIEW_TAG_PATTERN: Final[str] = "v*"
 # line that names the stage. The output keeps its end, where pre-commit prints the failed hooks.
 CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS: Final[int] = 3000
 # The rows of `devops ci` that the scoped checks of the implement job run over the final tree of an
-# item, with `--check`, before its push (#3043). The `pre-push` stage of the hooks and the tests of
-# the changed files are the other two scoped checks. A test holds that each name is a row.
-CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS: Final[tuple[str, ...]] = ("constructs", "docs", "openspec")
+# item, with `--check`, before its push (#3043, #4776). `constructs` runs in the `pre-push` stage
+# hook instead so it does not run twice.
+CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS: Final[tuple[str, ...]] = ("docs", "openspec")
 # The most test modules that the scoped `tests` check runs (#3043). A change to a module that most
 # tests import, such as the constants or the messages, selects hundreds of modules (333 of 725 for
 # one item). On 2 CPUs, as in a Job, 12 test modules of the roadmap ran in 88 s, about 7 s each: 30

@@ -65,7 +65,7 @@ IMPLEMENT_STEPS = {"checks", "publish"}
 CHECK_SECONDS = 10.0
 PUSH_SECONDS = 2.0
 
-STATIC = "uv run devops ci --check --only constructs,docs,openspec"
+STATIC = "uv run devops ci --check --only docs,openspec"
 PRE_PUSH = (
     "uv run --frozen pre-commit run --hook-stage pre-push --from-ref origin/main --to-ref HEAD"
 )

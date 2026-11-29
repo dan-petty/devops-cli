@@ -393,13 +393,20 @@ def _pre_commit_scan_cmd_escapes(project: Path, expected_cmd: list[str]) -> list
 def _scan_command_escapes(project: Path) -> list[str]:
     """Report scan commands differing from CONST_AST_GREP_SCAN_ARGS in CI or pre-commit."""
     expected_cmd = ["uv", "run", "ast-grep", *CONST_AST_GREP_SCAN_ARGS]
+    expected_hook_cmd = [
+        "uv",
+        "run",
+        "--no-sync",
+        "ast-grep",
+        *(arg for arg in CONST_AST_GREP_SCAN_ARGS if arg not in CONST_AST_GREP_SCAN_ROOTS),
+    ]
     constructs = next((s for s in get_check_specs() if s.name == "constructs"), None)
     ci_escapes: list[str] = []
     if constructs is None:
         ci_escapes.append("constructs row: missing from get_check_specs()")
     elif constructs.cmd != expected_cmd:
         ci_escapes.append(f"constructs row cmd: {constructs.cmd}, not {expected_cmd}")
-    return [*ci_escapes, *_pre_commit_scan_cmd_escapes(project, expected_cmd)]
+    return [*ci_escapes, *_pre_commit_scan_cmd_escapes(project, expected_hook_cmd)]
 
 
 def _tid251_escapes(lint: Mapping[str, Any]) -> list[str]:
