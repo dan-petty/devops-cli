@@ -1870,6 +1870,11 @@ class RoadmapCommandHelp:
     )
     step_infra_plan_pull: str = "Number of the pull request to plan."
     step_infra_plan_head: str = "Commit SHA of the pull request head."
+    step_pages_health: str = (
+        "Inspect GitHub Pages deployment health and internal 404 links (#5154)."
+    )
+    step_pages_health_confirm: str = "Reconcile finding issues when roadmap.pages_health.mode is on. Without it, the step prints its plan and writes nothing."
+    step_pages_health_dry_run: str = "Make no network request and write nothing."
     eval_app: str = (
         "Score the roadmap jobs. grades reads the live result lines of each job in Loki. Each "
         "other command runs a job's real code on committed cases with a chosen model. Each is on "
