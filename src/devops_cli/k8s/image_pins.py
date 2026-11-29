@@ -321,6 +321,77 @@ def application_chart_commands(
             yield _chart_command(trees, name, source, namespace, refs)
 
 
+def _has_kubernetes_object(rendered: str) -> bool:
+    """Whether *rendered* holds at least one YAML mapping object."""
+    return any(
+        isinstance(doc, yaml.MappingNode)
+        for doc in yaml.compose_all(rendered, Loader=YAML_SAFE_LOADER)
+    )
+
+
+def _write_application_sources(
+    trees: SourceTrees,
+    name: str,
+    doc: Mapping[str, Any],
+    renders: Path,
+    charts_dir: Path,
+    *,
+    require_chart_objects: bool,
+) -> None:
+    """Render every chart and path source of Application *name* into `<renders>/<name>-<index>.yaml`
+    (#6106)."""
+    namespace, sources, refs = _application_context(doc)
+    for index, source in enumerate(sources):
+        if "chart" in source:
+            command = _chart_command(trees, name, source, namespace, refs)
+            rendered = _render_chart(command, charts_dir / f"{name}-{index}")
+            if require_chart_objects and not _has_kubernetes_object(rendered):
+                raise ImagePinError(
+                    MESSAGES.k8s.kube_linter_empty_chart.format(
+                        application=name, chart=str(source["chart"])
+                    )
+                )
+            (renders / f"{name}-{index}.yaml").write_text(rendered, encoding="utf-8")
+        elif "path" in source:
+            path_rendered = render_path_source(trees, source)
+            if path_rendered is not None:
+                (renders / f"{name}-{index}.yaml").write_text(path_rendered, encoding="utf-8")
+
+
+def write_application_renders(
+    env: EnvironmentTree,
+    workdir: Path,
+    *,
+    origin_url: str | None = None,
+    require_chart_objects: bool = True,
+) -> Path:
+    """Build each path and Helm chart source of each Application of `env` into
+    `<workdir>/renders/<application>-<index>.yaml`, and return that folder (#6106)."""
+    origin = normalize_git_url(origin_url or repository_origin(env.repo))
+    trees = SourceTrees(env.repo, origin, workdir / "sources")
+    renders = workdir / "renders"
+    charts_dir = workdir / "charts"
+    renders.mkdir(parents=True)
+    charts_dir.mkdir(parents=True)
+    applications = sorted(discover_argocd_applications(env.application_dirs).items())
+
+    with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+        list(
+            pool.map(
+                lambda item: _write_application_sources(
+                    trees,
+                    item[0],
+                    item[1],
+                    renders,
+                    charts_dir,
+                    require_chart_objects=require_chart_objects,
+                ),
+                applications,
+            )
+        )
+    return renders
+
+
 def application_renders(
     trees: SourceTrees, name: str, doc: dict[str, Any], workdir: Path
 ) -> Iterator[tuple[str, list[str] | None]]:
