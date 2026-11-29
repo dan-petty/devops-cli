@@ -1689,7 +1689,7 @@ devops ai gateway status [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--gateway-url`, `-u` | `string` | - | Optional gateway base URL override. |
-| `--provider`, `-p` | `string` | - | Gateway provider: litellm or portkey. |
+| `--provider`, `-p` | `string` | - | Gateway provider: litellm. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1706,7 +1706,7 @@ devops ai gateway routes [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--gateway-url`, `-u` | `string` | - | Optional gateway base URL override. Only the configured gateway gets the AI API key. |
-| `--provider`, `-p` | `string` | - | Gateway provider: litellm or portkey. |
+| `--provider`, `-p` | `string` | - | Gateway provider: litellm. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

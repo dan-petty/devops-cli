@@ -10,7 +10,6 @@ LOCAL_SERVICE_URL_SETTINGS: tuple[str, ...] = (
     "telemetry.endpoint",
     "pyroscope.url",
     "ai.gateway_url",
-    "ai.portkey_url",
     "ai.ollama_urls",
 )
 

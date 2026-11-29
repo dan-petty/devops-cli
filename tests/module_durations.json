@@ -213,7 +213,6 @@
   "tests/ai/test_ai_diagram.py": 0.5,
   "tests/ai/test_ai_explain.py": 0.2,
   "tests/ai/test_ai_fixer.py": 0.7,
-  "tests/ai/test_ai_gateway_portkey.py": 0.3,
   "tests/ai/test_ai_gateway_probes.py": 1.1,
   "tests/ai/test_ai_gateway_render.py": 0.3,
   "tests/ai/test_ai_gateway_tune.py": 2.4,

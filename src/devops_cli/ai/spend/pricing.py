@@ -278,7 +278,6 @@ def _is_configured_ai_server_host(host: str, settings: Settings) -> bool:
     candidates = (
         settings.ai.gateway_url,
         settings.ai.api_base_url,
-        settings.ai.portkey_url,
         *settings.ai.ollama_urls,
     )
     from devops_cli.http.urls import extract_domain_target
@@ -457,7 +456,7 @@ def _authority_matches_host_port(authority: str, target_host: str, target_port: 
 
 
 def _is_configured_gateway(target_host: str, target_port: int | None, settings: Settings) -> bool:
-    gw_urls = [settings.ai.gateway_url, settings.ai.portkey_url]
+    gw_urls = [settings.ai.gateway_url]
     if settings.ai.provider == CONST_AI_GATEWAY_PROVIDER and settings.ai.api_base_url:
         gw_urls.append(settings.ai.api_base_url)
     return any(gw and _authority_matches_host_port(gw, target_host, target_port) for gw in gw_urls)

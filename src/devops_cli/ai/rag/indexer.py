@@ -769,7 +769,7 @@ def _calc_effective_batch_size(embedder: Any, default_batch: int) -> int:
         return default_batch
     try:
         prov = str(getattr(ai_cfg, "provider", "")).lower()
-        if prov in ("gateway", "litellm", "portkey") or getattr(ai_cfg, "gateway_enabled", False):
+        if prov in ("gateway", "litellm") or getattr(ai_cfg, "gateway_enabled", False):
             gw_conc = getattr(ai_cfg, "gateway_concurrency", {})
             concurrency = int(gw_conc.get("embedding", 4) if isinstance(gw_conc, dict) else 4)
             calc_batch = max(1, concurrency) * 32

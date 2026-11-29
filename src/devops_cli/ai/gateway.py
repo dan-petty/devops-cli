@@ -28,7 +28,6 @@ from devops_cli.ai.client.models import (
 )
 from devops_cli.config.constants import (
     CONST_AI_BACKENDS,
-    CONST_AI_GATEWAY_PROVIDER_PORTKEY,
     CONST_AI_GATEWAY_PROVIDERS,
     CONST_AI_GATEWAY_VIRTUAL_MODELS,
 )
@@ -283,11 +282,9 @@ def _sanitize_api_key_header(api_key: str | None) -> dict[str, str]:
 
 
 def _configured_gateway_origins(ai_config: AIConfig) -> set[httpx2.Origin]:
-    """The origins of the gateways that the configuration names: `ai.gateway_url`, `ai.portkey_url`."""
+    """The origins of the gateways that the configuration names: `ai.gateway_url`."""
     return {
-        origin
-        for url in (ai_config.gateway_url, ai_config.portkey_url)
-        if url and (origin := get_url_origin(str(url)))
+        origin for url in (ai_config.gateway_url,) if url and (origin := get_url_origin(str(url)))
     }
 
 
@@ -466,19 +463,12 @@ def _fetch_remote_routes(
     return _parse_remote_model_items(data, gateway_url.rstrip("/")) or None if data else None
 
 
-def _probe_gateway_http(
-    client: httpx2.Client, probe_base: str, provider: str
-) -> tuple[bool, int, str | None]:
-    """Execute HTTP health check against gateway provider endpoints."""
+def _probe_gateway_http(client: httpx2.Client, probe_base: str) -> tuple[bool, int, str | None]:
+    """Execute HTTP health check against the gateway endpoint."""
     try:
-        if provider == CONST_AI_GATEWAY_PROVIDER_PORTKEY:
-            resp = client.get(f"{probe_base}/")
-            if resp.status_code != 200:
-                resp = client.get(f"{probe_base}/health")
-        else:
-            resp = client.get(f"{probe_base}/health/readiness")
-            if resp.status_code != 200:
-                resp = client.get(f"{probe_base}/health")
+        resp = client.get(f"{probe_base}/health/readiness")
+        if resp.status_code != 200:
+            resp = client.get(f"{probe_base}/health")
         code = resp.status_code
         return (code < 400, code, None)
     except (httpx2.HTTPError, OSError) as exc:
@@ -506,13 +496,6 @@ class GatewayRouter:
     @property
     def gateway_url(self) -> str:
         """Resolve effective gateway base URL based on active provider."""
-        if self.provider == CONST_AI_GATEWAY_PROVIDER_PORTKEY:
-            if not self.config.portkey_url:
-                raise ConfigurationError(
-                    "No Portkey gateway URL configured. Run: devops config set ai.portkey_url <url>",
-                    key="ai.portkey_url",
-                )
-            return self.config.portkey_url
         if not self.config.gateway_url:
             raise ConfigurationError(
                 "No AI gateway URL configured. Run: devops config set ai.gateway_url <url>",
@@ -556,7 +539,7 @@ class GatewayRouter:
             with http_client(
                 configured_level(self.config), timeout=httpx2.Timeout(timeout)
             ) as client:
-                is_ok, status_code, err_msg = _probe_gateway_http(client, probe_base, self.provider)
+                is_ok, status_code, err_msg = _probe_gateway_http(client, probe_base)
 
             remote_routes = (
                 _fetch_remote_routes(

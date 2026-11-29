@@ -972,13 +972,12 @@ def test_gateway_server_detection_branches(config: Callable[..., Path]) -> None:
     config(
         ai={
             "gateway_url": "http://gw1.example.com:4000",
-            "portkey_url": "http://gw2.example.com:4000",
         }
     )
-    # Matches first URL
+    # Matches configured URL
     assert is_gateway_server("http://gw1.example.com:4000") is True
-    # Different host in first URL, matches second URL
-    assert is_gateway_server("http://gw2.example.com:4000") is True
+    # Different host
+    assert is_gateway_server("http://gw2.example.com:4000") is False
     # Different port on first URL
     assert is_gateway_server("http://gw1.example.com:8000") is False
     # No port on target matches URL with port

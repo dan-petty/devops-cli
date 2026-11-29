@@ -96,7 +96,7 @@ def status_cmd(
     ] = None,
     provider: Annotated[
         str | None,
-        typer.Option("--provider", "-p", help="Gateway provider: litellm or portkey."),
+        typer.Option("--provider", "-p", help="Gateway provider: litellm."),
     ] = None,
     output_format: Annotated[
         SerializationFormat,
@@ -172,7 +172,7 @@ def routes_cmd(
     ] = None,
     provider: Annotated[
         str | None,
-        typer.Option("--provider", "-p", help="Gateway provider: litellm or portkey."),
+        typer.Option("--provider", "-p", help="Gateway provider: litellm."),
     ] = None,
     output_format: Annotated[
         SerializationFormat,

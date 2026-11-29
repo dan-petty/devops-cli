@@ -76,7 +76,7 @@ Each of the three MCP gateway tools SHALL query the configured gateway or backen
 - **THEN** the request to the host of `ai.gateway_url` carries the key
 
 ### Requirement: The AI API key goes only to the configured gateway
-The model query of a gateway SHALL send the AI API key only to a configured gateway. A configured gateway has the scheme, host and port of `ai.gateway_url` or `ai.portkey_url`. `devops ai gateway routes` and `devops ai gateway tune` SHALL get this rule. A URL of another origin SHALL get no key, and so SHALL any URL when no gateway is configured. When such a gateway answers HTTP 401 or 403 and a key is set, the error SHALL say that the gateway got no key. It SHALL NOT ask for a key.
+The model query of a gateway SHALL send the AI API key only to a configured gateway. A configured gateway has the scheme, host and port of `ai.gateway_url`. `devops ai gateway routes` and `devops ai gateway tune` SHALL get this rule. A URL of another origin SHALL get no key, and so SHALL any URL when no gateway is configured. When such a gateway answers HTTP 401 or 403 and a key is set, the error SHALL say that the gateway got no key. It SHALL NOT ask for a key.
 
 #### Scenario: The configured origin
 - **WHEN** `--gateway-url` has the origin of `ai.gateway_url`, with the same path, another path or another spelling of the host
@@ -225,3 +225,10 @@ The gateway render SHALL set `model_info.id` to the service name on each Ollama 
 #### Scenario: Render names each embedding deployment
 - **WHEN** `uv run pytest tests/ai/test_ai_gateway_render.py -k embedding_model_info_id` runs
 - **THEN** The test passes and each rendered embedding deployment has a `model_info.id` equal to the service name of its `api_base` host.
+
+### Requirement: Portkey gateway provider and settings key are removed
+`AIConfig` SHALL NOT declare `portkey_url`, `CONST_REMOVED_CONFIG_KEYS` SHALL include `ai.portkey_url`, `CONST_AI_GATEWAY_PROVIDERS`, `CONST_AI_CASCADE_PROVIDERS`, and `CONST_AI_GATEWAY_URL_SETTINGS` SHALL hold no `portkey` entry, and `MANIFESTS_BY_STACK` SHALL hold no `llm/portkey/` path.
+
+#### Scenario: Cascade builds with ai.portkey_url unset and removed key is refused
+- **WHEN** `cascade` builds from settings without `ai.portkey_url`, and when a config file declaring `ai.portkey_url` is loaded
+- **THEN** `cascade` resolves without `ConfigurationError` and includes only LiteLLM and Ollama, while loading `ai.portkey_url` fails naming `devops config unset ai.portkey_url`

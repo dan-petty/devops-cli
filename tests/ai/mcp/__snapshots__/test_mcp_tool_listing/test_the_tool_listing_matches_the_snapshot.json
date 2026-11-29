@@ -553,7 +553,7 @@
             }
           ],
           "default": null,
-          "description": "Gateway provider: litellm or portkey."
+          "description": "Gateway provider: litellm."
         }
       },
       "type": "object"
@@ -574,7 +574,7 @@
             }
           ],
           "default": null,
-          "description": "Gateway provider: litellm or portkey."
+          "description": "Gateway provider: litellm."
         }
       },
       "type": "object"
