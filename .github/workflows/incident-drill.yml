@@ -1,0 +1,53 @@
+name: Weekly Incident Drill
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: incident-drill
+  cancel-in-progress: false
+
+env:
+  DO_NOT_TRACK: "1"
+  UV_MANAGED_PYTHON: "1"
+
+jobs:
+  drill:
+    name: Run Weekly Incident Drill (Plan Mode)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+          version: "0.13.10"
+          python-version: "3.14"
+
+      - name: Execute incident drill in mode plan
+        timeout-minutes: 5
+        run: |
+          uv run --locked --no-dev python -c "
+          from datetime import UTC, datetime, timedelta
+          from devops_cli.config.settings import RoadmapIncidentConfig
+          from devops_cli.roadmap.incident import evaluate_alertmanager_triggers
+          cfg = RoadmapIncidentConfig()
+          assert cfg.mode == 'plan'
+          now = datetime.now(UTC)
+          sample = [{'fingerprint': 'drill', 'startsAt': (now - timedelta(hours=2)).isoformat(), 'status': {'silencedBy': [], 'inhibitedBy': []}, 'labels': {'alertname': 'DrillTestAlert', 'severity': 'critical'}}]
+          signals = evaluate_alertmanager_triggers(sample, [], cfg.triggers, now=now)
+          assert len(signals) == 1
+          print(f'Drill verified {len(signals)} signal in mode={cfg.mode}')
+          "

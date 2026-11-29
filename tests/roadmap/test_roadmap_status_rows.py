@@ -63,6 +63,7 @@ STATUS_ROW_NAMES = (
     "release_comments",
     "redeliver",
     "onboard",
+    "incident",
     "github_status",
     "cloudflare_status",
 )
@@ -170,6 +171,7 @@ def test_source_failed_github_status_read_counts_an_error_for_its_row_only(
             "release_comments": (1, 0),
             "redeliver": (1, 0),
             "onboard": (1, 0),
+            "incident": (1, 0),
             "github_status": (0, 1),
             "cloudflare_status": (1, 0),
         },

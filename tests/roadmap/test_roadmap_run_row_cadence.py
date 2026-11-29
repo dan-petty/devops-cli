@@ -101,7 +101,8 @@ def test_each_row_with_a_cadence_reads_the_section_of_its_name() -> None:
     }
 
     assert found == dict.fromkeys(
-        ("metrics", "intake", "stage", "open", "fix_plan", "refine", "alternatives"), True
+        ("metrics", "incident", "intake", "stage", "open", "fix_plan", "refine", "alternatives"),
+        True,
     )
 
 

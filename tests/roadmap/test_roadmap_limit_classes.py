@@ -1020,6 +1020,30 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "7-minute prime cadence for status-lane redeliver row (#4560)",
     ),
+    "DEFAULT_ROADMAP_INCIDENT_INTERVAL_MINUTES": (
+        "other",
+        "13-minute prime cadence for status-lane incident row (#5477)",
+    ),
+    "DEFAULT_ROADMAP_INCIDENT_BURN_RATE": (
+        "setting",
+        "1 h SLO burn-rate trigger threshold for incident detection (#5477)",
+    ),
+    "DEFAULT_ROADMAP_INCIDENT_BURN_RATE_HOURS": (
+        "setting",
+        "sustained hours for SLO burn-rate incident trigger (#5477)",
+    ),
+    "DEFAULT_ROADMAP_INCIDENT_MIN_EVENTS": (
+        "setting",
+        "minimum qualifying events before SLO burn trigger fires (#5477)",
+    ),
+    "DEFAULT_ROADMAP_INCIDENT_BUDGET_USED_PERCENT": (
+        "setting",
+        "28-day error budget spent percentage incident trigger threshold (#5477)",
+    ),
+    "DEFAULT_ROADMAP_INCIDENT_CRITICAL_ALERT_MINUTES": (
+        "setting",
+        "unsilenced critical Alertmanager alert firing duration trigger (#5477)",
+    ),
 }
 
 

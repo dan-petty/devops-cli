@@ -1107,3 +1107,115 @@ def test_a_dry_run_lists_one_plan_for_each_read(
         said.count("actions/workflows/release.yml/runs"),
         [job for job in _RELEASE_IMAGE_JOBS if job not in said],
     ) == (0, [], 1, 1, [])
+
+
+def test_generalized_raise_incident_alarm_comments_on_repeat_and_ci_replaces_body(
+    github_api: GitHubApiFake,
+) -> None:
+    """Generalized alarm adds a comment on repeat, while CI job-time alarm replaces its body (#5477)."""
+    from devops_cli.ci.job_time import (
+        ALARM_MARKER,
+        alarm_marker,
+        raise_alarm,
+        raise_incident_alarm,
+    )
+    from devops_cli.github.client import GitHubClient
+
+    get_github_rate_limiter().update_quota(
+        "search", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
+    )
+    client = GitHubClient(get_github_session())
+    stored: dict[int, dict[str, Any]] = {}
+    comments: list[str] = []
+
+    import httpx2
+
+    def _serve(req: httpx2.Request) -> httpx2.Response | None:
+        path = req.url.path
+        if req.method == "POST" and path == f"/repos/{_REPO}/issues":
+            payload = json.loads(req.content.decode("utf-8") or "{}")
+            num = len(stored) + 10
+            labels = [
+                {"name": item} if isinstance(item, str) else item
+                for item in payload.pop("labels", [])
+            ]
+            stored[num] = {"number": num, "state": "open", "labels": labels, **payload}
+            return github_json({"number": num}, status=201)
+        if req.method == "GET" and path == "/search/issues":
+            query = str(req.url.params.get("q") or "")
+            phrase = query.split('"', 2)[1] if '"' in query else ""
+            matched = [
+                item for item in stored.values() if not phrase or phrase in item.get("body", "")
+            ]
+            return github_json(
+                {"total_count": len(matched), "incomplete_results": False, "items": matched}
+            )
+        if req.method == "GET" and path.startswith(f"/repos/{_REPO}/issues/"):
+            num = int(path.rsplit("/", 1)[-1])
+            return github_json(stored[num])
+        if req.method == "PATCH" and path.startswith(f"/repos/{_REPO}/issues/"):
+            num = int(path.rsplit("/", 1)[-1])
+            stored[num].update(json.loads(req.content.decode("utf-8") or "{}"))
+            return github_json(stored[num])
+        if (
+            req.method == "POST"
+            and path.startswith(f"/repos/{_REPO}/issues/")
+            and path.endswith("/comments")
+        ):
+            payload = json.loads(req.content.decode("utf-8") or "{}")
+            comments.append(payload["body"])
+            return github_json({"id": len(comments)}, status=201)
+        return None
+
+    github_api.serve(_serve)
+
+    first = raise_incident_alarm(
+        client,
+        _REPO,
+        search_marker="devops-incident-class",
+        marker="<!-- devops-incident-class: slo-3 -->",
+        title="fix(monitoring): incident on SLO slo-3",
+        body="First breach\n<!-- devops-incident-class -->\n<!-- devops-incident-class: slo-3 -->\n",
+        repeat_comment="Repeated breach at T+15m",
+        labels=("type/bug", "scope/monitoring"),
+    )
+    second = raise_incident_alarm(
+        client,
+        _REPO,
+        search_marker="devops-incident-class",
+        marker="<!-- devops-incident-class: slo-3 -->",
+        title="fix(monitoring): incident on SLO slo-3",
+        body="Ignored second body",
+        repeat_comment="Repeated breach at T+15m",
+        labels=("type/bug", "scope/monitoring"),
+    )
+    assert (first.filed, first.number, second.filed, second.number) == (True, 10, False, 10)
+    assert len(comments) == 1
+    assert "Repeated breach" in comments[0]
+
+    report_1 = JobTimeReport(
+        job="Tests",
+        wanted=2,
+        limit_seconds=300.0,
+        runs=(JobRunTime(run_id=1, seconds=400.0, queue_seconds=5.0),),
+    )
+    report_2 = JobTimeReport(
+        job="Tests",
+        wanted=2,
+        limit_seconds=300.0,
+        runs=(JobRunTime(run_id=2, seconds=420.0, queue_seconds=5.0),),
+    )
+    ci_first = raise_alarm(client, _REPO, report_1, workflow="ci.yml", branch="main")
+    ci_second = raise_alarm(client, _REPO, report_2, workflow="ci.yml", branch="main")
+    assert (ci_first.filed, ci_second.filed, ci_first.number == ci_second.number) == (
+        True,
+        False,
+        True,
+    )
+    assert "420 s" in stored[ci_first.number]["body"]
+    assert "400 s" not in stored[ci_first.number]["body"]
+    assert (
+        alarm_marker("Tests", workflow="ci.yml", branch="main") in stored[ci_first.number]["body"]
+    )
+    assert ALARM_MARKER in stored[ci_first.number]["body"]
+    assert len(comments) == 1

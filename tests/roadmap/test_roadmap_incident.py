@@ -1,0 +1,616 @@
+"""Tests for the SRE incident detection job and Alertmanager/SLO/GitHub triggers (#5477)."""
+
+from __future__ import annotations
+
+import json
+import time
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+import httpx2
+import pytest
+
+from devops_cli.github import rate_limiter
+from devops_cli.github.rate_limiter import get_github_rate_limiter
+from tests.support.fakes.github import PacedClock
+
+
+@pytest.fixture(autouse=True)
+def _pace_github_without_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rate_limiter, "clock", PacedClock([]))
+
+
+if TYPE_CHECKING:
+    from tests.support.fakes.http import WebFake
+
+
+_REPO = "octocat/Hello-World"
+_ENV_REPO = "octocat/homelab"
+_AM_URL = "http://alertmanager.example.com:9093"
+_GH_API = "https://api.github.com"
+
+
+def _now() -> datetime:
+    return datetime(2026, 11, 29, 12, 0, 0, tzinfo=UTC)
+
+
+def _alert(
+    *,
+    alertname: str = "SloBurnHigh",
+    severity: str = "critical",
+    slo: str = "slo-3",
+    burn_rate: str = "15.0",
+    events: str = "25",
+    minutes_ago: int = 90,
+    silenced_by: list[str] | None = None,
+    extra_labels: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    starts_at = (_now() - timedelta(minutes=minutes_ago)).isoformat()
+    labels: dict[str, str] = {
+        "alertname": alertname,
+        "severity": severity,
+        "slo": slo,
+        "burn_rate": burn_rate,
+        "events": events,
+    }
+    if extra_labels:
+        labels.update(extra_labels)
+    return {
+        "fingerprint": f"fp-{alertname}-{slo}",
+        "startsAt": starts_at,
+        "endsAt": (_now() + timedelta(hours=1)).isoformat(),
+        "status": {
+            "state": "suppressed" if silenced_by else "active",
+            "silencedBy": silenced_by or [],
+            "inhibitedBy": [],
+        },
+        "labels": labels,
+        "annotations": {
+            "summary": f"{alertname} firing for {slo}",
+        },
+    }
+
+
+def _created_issues(web: WebFake) -> list[dict[str, Any]]:
+    return [
+        req.json
+        for req in web.recorded
+        if req.method == "POST" and str(req.url).endswith(f"/repos/{_REPO}/issues")
+    ]
+
+
+def _posted_comments(web: WebFake) -> list[dict[str, Any]]:
+    return [
+        req.json
+        for req in web.recorded
+        if req.method == "POST"
+        and "/comments" in str(req.url)
+        and f"/repos/{_REPO}/issues/" in str(req.url)
+    ]
+
+
+def _gh_answer(web: WebFake, method: str, path: str, payload: Any, *, status: int = 200) -> None:
+    url = f"{_GH_API}{path}"
+    if callable(payload):
+        web.serve(
+            lambda req: (
+                httpx2.Response(status, json=payload(req))
+                if req.method == method and str(req.url).split("?", 1)[0] == url.split("?", 1)[0]
+                else None
+            )
+        )
+    else:
+        web.respond(method, url, status, payload)
+
+
+def _setup_alertmanager(
+    web: WebFake,
+    alerts: list[dict[str, Any]],
+    silences: list[dict[str, Any]] | None = None,
+) -> None:
+    web.serve(
+        lambda req: (
+            httpx2.Response(200, json=alerts)
+            if req.method == "GET" and str(req.url).split("?", 1)[0] == f"{_AM_URL}/api/v2/alerts"
+            else (
+                httpx2.Response(200, json=silences or [])
+                if req.method == "GET"
+                and str(req.url).split("?", 1)[0] == f"{_AM_URL}/api/v2/silences"
+                else None
+            )
+        )
+    )
+
+
+def _setup_github_base(
+    web: WebFake,
+    *,
+    required_checks: list[str] | None = None,
+    check_runs: list[dict[str, Any]] | None = None,
+    commits: list[dict[str, Any]] | None = None,
+    k8s_commits: list[dict[str, Any]] | None = None,
+    releases: list[dict[str, Any]] | None = None,
+    search_items: Any = None,
+) -> None:
+    limiter = get_github_rate_limiter()
+    reset_epoch = time.time() + 600.0
+    for resource in ("core", "search", "graphql"):
+        limiter.update_quota(resource, remaining=5000, limit=5000, reset_epoch=reset_epoch)
+    _gh_answer(
+        web, "GET", f"/repos/{_REPO}/branches/main", {"name": "main", "commit": {"sha": "abc1234"}}
+    )
+    _gh_answer(
+        web,
+        "GET",
+        f"/repos/{_REPO}/rules/branches/main?per_page=100",
+        [
+            {
+                "type": "required_status_checks",
+                "parameters": {
+                    "required_status_checks": [
+                        {"context": name} for name in (required_checks or [])
+                    ]
+                },
+            }
+        ],
+    )
+    _gh_answer(
+        web,
+        "GET",
+        f"/repos/{_REPO}/commits/abc1234/check-runs?per_page=100",
+        {"check_runs": check_runs or []},
+    )
+    _gh_answer(web, "GET", f"/repos/{_REPO}/commits?sha=main&per_page=20", commits or [])
+    _gh_answer(web, "GET", f"/repos/{_REPO}/releases?per_page=5", releases or [])
+    _gh_answer(web, "GET", f"/repos/{_ENV_REPO}/commits?path=k8s&per_page=5", k8s_commits or [])
+    web.serve(
+        lambda req: (
+            httpx2.Response(
+                200,
+                json={
+                    "total_count": len(
+                        items := (
+                            search_items(req) if callable(search_items) else (search_items or [])
+                        )
+                    ),
+                    "incomplete_results": False,
+                    "items": items,
+                },
+            )
+            if req.method == "GET" and str(req.url).startswith(f"{_GH_API}/search/issues")
+            else None
+        )
+    )
+
+
+def test_configured_trigger_1_uses_sre_guideline_defaults_for_unset_triggers() -> None:
+    """Trigger 1 override leaves triggers 2-5 at SRE guideline defaults (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+
+    cfg = RoadmapIncidentConfig.model_validate({"triggers": {"burn_rate": 14.4}})
+    assert cfg.triggers.burn_rate == 14.4
+    assert cfg.triggers.burn_rate_hours == 1.0
+    assert cfg.triggers.min_events == 20
+    assert cfg.triggers.budget_used_percent == 50.0
+    assert cfg.triggers.critical_alert_minutes == 30.0
+    assert cfg.triggers.revert_on_main is True
+    assert cfg.triggers.red_required_check is True
+
+
+def test_first_slo_burn_crossing_opens_one_incident_issue(web: WebFake) -> None:
+    """Unsilenced SLO burn >= trigger for >= 1 h with >= 20 events opens one incident issue (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _alert(
+        alertname="SloBurnHigh", slo="slo-3", burn_rate="16.2", events="28", minutes_ago=75
+    )
+    _setup_alertmanager(web, [alert])
+    _setup_github_base(web)
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 401}, status=201)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+    created = _created_issues(web)
+    assert result.opened == [401]
+    assert len(created) == 1
+    assert "slo-3" in created[0]["title"].lower()
+    assert "16.2" in created[0]["body"]
+
+
+def test_half_budget_spent_opens_one_incident_issue_for_slo(web: WebFake) -> None:
+    """Spending >= 50 % of the 28-day budget for an SLO opens one incident issue (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+    _setup_github_base(web)
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 402}, status=201)
+
+    result = run_incident_job(
+        _REPO,
+        config=cfg,
+        now=_now(),
+        slo_budget_states=[{"slo": "slo-3", "budget_used_percent": 52.5, "events": 40}],
+    )
+    created = _created_issues(web)
+    assert result.opened == [402]
+    assert len(created) == 1
+    assert "slo-3" in created[0]["title"].lower()
+    assert "52.5%" in created[0]["body"]
+
+
+def test_silenced_slo_burn_alert_opens_no_issue(web: WebFake) -> None:
+    """A firing SLO burn alert matched by an active silence opens no incident issue (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _alert(
+        alertname="SloBurnHigh", slo="slo-3", burn_rate="20.0", events="30", minutes_ago=90
+    )
+    active_silence = {
+        "id": "sil-1",
+        "status": {"state": "active"},
+        "matchers": [{"name": "slo", "value": "slo-3", "isRegex": False, "isEqual": True}],
+    }
+    _setup_alertmanager(web, [alert], [active_silence])
+    _setup_github_base(web)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+    assert result.opened == []
+    assert _created_issues(web) == []
+
+
+def test_repeated_trigger_keeps_one_open_issue_and_posts_one_comment(web: WebFake) -> None:
+    """When the same trigger stays active on a second run, it adds one comment and opens no duplicate (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _alert(
+        alertname="SloBurnHigh", slo="slo-3", burn_rate="16.2", events="28", minutes_ago=75
+    )
+    _setup_alertmanager(web, [alert])
+
+    opened_store: list[dict[str, Any]] = []
+    _setup_github_base(web, search_items=lambda _req: opened_store)
+    _gh_answer(
+        web,
+        "POST",
+        f"/repos/{_REPO}/issues",
+        lambda req: (
+            opened_store.append(
+                {
+                    "number": 500,
+                    "state": "open",
+                    **json.loads(req.content.decode("utf-8") or "{}"),
+                }
+            ),
+            {"number": 500},
+        )[1],
+        status=201,
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues/500/comments", {"id": 99}, status=201)
+
+    first = run_incident_job(_REPO, config=cfg, now=_now())
+    second = run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=15))
+
+    assert first.opened == [500]
+    assert second.opened == []
+    assert second.commented == [500]
+    assert len(_created_issues(web)) == 1
+    assert len(_posted_comments(web)) == 1
+
+
+def test_critical_alert_and_node_not_ready_open_one_incident_issue(web: WebFake) -> None:
+    """Unsilenced NodeNotReady active >= 30 min opens one incident issue with rule and labels (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _alert(
+        alertname="NodeNotReady",
+        severity="critical",
+        slo="",
+        burn_rate="",
+        events="",
+        minutes_ago=45,
+        extra_labels={"node": "hawk", "namespace": "kube-system"},
+    )
+    _setup_alertmanager(web, [alert])
+    _setup_github_base(web)
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 501}, status=201)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+    created = _created_issues(web)
+    assert result.opened == [501]
+    assert "NodeNotReady" in created[0]["title"]
+    assert "hawk" in created[0]["body"]
+
+
+def test_red_required_check_on_main_opens_one_incident_issue(web: WebFake) -> None:
+    """A failed required check on main opens one incident issue (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+    _setup_github_base(
+        web,
+        required_checks=["Tests & Coverage"],
+        check_runs=[{"name": "Tests & Coverage", "status": "completed", "conclusion": "failure"}],
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 502}, status=201)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+    created = _created_issues(web)
+    assert result.opened == [502]
+    assert "Tests & Coverage" in created[0]["body"]
+
+
+def test_red_non_required_check_on_main_opens_no_issue(web: WebFake) -> None:
+    """A failed check not required by main's ruleset opens no incident issue (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+    _setup_github_base(
+        web,
+        required_checks=["Tests & Coverage"],
+        check_runs=[
+            {"name": "Tests & Coverage", "status": "completed", "conclusion": "success"},
+            {"name": "Optional Lint", "status": "completed", "conclusion": "failure"},
+        ],
+    )
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+    assert result.opened == []
+    assert _created_issues(web) == []
+
+
+def test_revert_commit_on_main_opens_one_incident_issue(web: WebFake) -> None:
+    """A revert commit on main opens one incident issue (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+    _setup_github_base(
+        web,
+        commits=[
+            {
+                "sha": "deadbeef1234",
+                "commit": {
+                    "message": 'Revert "feat: break proxy"',
+                    "committer": {"date": "2026-11-29T11:30:00Z"},
+                },
+            }
+        ],
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 503}, status=201)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+    created = _created_issues(web)
+    assert result.opened == [503]
+    assert "deadbee" in created[0]["body"]
+
+
+def test_public_text_masking_omits_non_allowlisted_rfc1918_and_security_values(
+    web: WebFake,
+) -> None:
+    """Non-allowlisted keys, RFC 1918 addresses, and security-class values never reach the issue (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _alert(
+        alertname="NodeNotReady",
+        severity="critical",
+        slo="",
+        minutes_ago=45,
+        extra_labels={
+            "node": "192.168.10.42",
+            "namespace": "CVE-2026-9999 vulnerability exploit",
+            "secret_debug_key": "do-not-publish-value",
+            "internal_ip": "10.24.0.5",
+        },
+    )
+    _setup_alertmanager(web, [alert])
+    _setup_github_base(web)
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 504}, status=201)
+
+    run_incident_job(_REPO, config=cfg, now=_now())
+    body = _created_issues(web)[0]["body"]
+    assert "secret_debug_key" not in body
+    assert "do-not-publish-value" not in body
+    assert "192.168.10.42" not in body
+    assert "10.24.0.5" not in body
+    assert "CVE-2026-9999" not in body
+
+
+def test_incident_issue_holds_timeline_rows_for_alerts_releases_and_k8s_commits(
+    web: WebFake,
+) -> None:
+    """First incident issue body holds alert, release, and env-tree k8s/ commit timeline rows (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _alert(alertname="NodeNotReady", severity="critical", slo="", minutes_ago=45)
+    _setup_alertmanager(web, [alert])
+    _setup_github_base(
+        web,
+        releases=[{"tag_name": "v1.42.0", "published_at": "2026-11-29T10:15:00Z"}],
+        k8s_commits=[
+            {
+                "sha": "cafe12345678",
+                "commit": {
+                    "message": "chore(k8s): bump gateway limit",
+                    "committer": {"date": "2026-11-29T11:00:00Z"},
+                },
+            }
+        ],
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 505}, status=201)
+
+    run_incident_job(_REPO, config=cfg, now=_now())
+    body = _created_issues(web)[0]["body"]
+    assert "NodeNotReady" in body
+    assert "v1.42.0" in body
+    assert "cafe123" in body
+
+
+def test_incident_job_makes_no_mitigation_calls(web: WebFake) -> None:
+    """The incident job only opens/comments on incident issues and makes zero revert/pause/GitOps calls (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _alert(
+        alertname="SloBurnHigh", slo="slo-3", burn_rate="16.2", events="28", minutes_ago=75
+    )
+    _setup_alertmanager(web, [alert])
+    _setup_github_base(web)
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 506}, status=201)
+
+    run_incident_job(_REPO, config=cfg, now=_now())
+    mutations = [(req.method, str(req.url)) for req in web.recorded if req.method != "GET"]
+    assert len(mutations) == 1
+    assert mutations[0][0] == "POST"
+    assert mutations[0][1].endswith(f"/repos/{_REPO}/issues")
+
+
+def test_incident_row_defaults_to_mode_plan_and_writes_no_issue(web: WebFake) -> None:
+    """Incident row settings default to mode='plan', which evaluates triggers without opening an issue (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    assert cfg.mode == "plan"
+
+    alert = _alert(
+        alertname="SloBurnHigh", slo="slo-3", burn_rate="16.2", events="28", minutes_ago=75
+    )
+    _setup_alertmanager(web, [alert])
+    _setup_github_base(web)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+    assert len(result.planned_signals) == 1
+    assert result.opened == []
+    assert _created_issues(web) == []
+
+
+def test_incident_edge_branches_and_github_error_fallbacks() -> None:
+    """Cover sanitization, silence/duration/SLO edge branches, mode='off', and GitHub error fallbacks (#5477)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig, RoadmapIncidentJobTriggersConfig
+    from devops_cli.exceptions import GitHubOperationError
+    from devops_cli.roadmap.incident import (
+        build_incident_timeline,
+        evaluate_alertmanager_triggers,
+        evaluate_required_check_triggers,
+        evaluate_revert_commit_triggers,
+        evaluate_slo_budget_triggers,
+        is_alert_silenced,
+        run_incident_job,
+        sanitize_public_text,
+    )
+
+    assert sanitize_public_text("") == ""
+
+    # Mode 'off' exits early without querying Alertmanager or GitHub.
+    off_cfg = RoadmapIncidentConfig.model_validate({"mode": "off"})
+    assert run_incident_job(_REPO, config=off_cfg, now=_now()).mode == "off"
+
+    # Silence/alert edge cases: inactive silence, empty matchers, regex matcher, silenced status, non-mapping labels.
+    assert is_alert_silenced({"status": {"silencedBy": ["s1"]}, "labels": {"a": "1"}}, [])
+    assert not is_alert_silenced({"labels": "bad"}, [])
+    silences = [
+        {"status": {"state": "expired"}, "matchers": [{"name": "a", "value": "1"}]},
+        {"status": {"state": "active"}, "matchers": []},
+        {
+            "status": {"state": "active"},
+            "matchers": [{"name": "slo", "value": "slo-.*", "isRegex": True}],
+        },
+    ]
+    assert is_alert_silenced({"labels": {"slo": "slo-9"}}, silences)
+
+    triggers = RoadmapIncidentJobTriggersConfig.model_validate({})
+    alerts = [
+        {"labels": "not-a-mapping", "startsAt": "bad-ts"},
+        {"labels": {"alertname": "Minor", "severity": "warning"}, "startsAt": None},
+    ]
+    assert evaluate_alertmanager_triggers(alerts, [], triggers, now=_now()) == []
+
+    # SLO budget skips missing slo/percent and sub-threshold event counts.
+    budgets = [
+        {"slo": "", "budget_used_percent": 90},
+        {"slo": "slo-low", "budget_used_percent": 90, "events": 5},
+        {"slo": "slo-ok", "budget_used_percent": 10, "events": 100},
+    ]
+    assert evaluate_slo_budget_triggers(budgets, triggers, now=_now()) == []
+
+    class _ErrorSession:
+        def __init__(self, response: Any = None, *, fail: bool = False) -> None:
+            self._response = response
+            self._fail = fail
+
+        def rest(self, _method: str, _path: str) -> Any:
+            if self._fail:
+                raise GitHubOperationError("boom")
+            return self._response
+
+    failing: Any = _ErrorSession(fail=True)
+    assert evaluate_required_check_triggers(failing, "no-slash", triggers, now=_now()) == []
+    assert evaluate_revert_commit_triggers(failing, "no-slash", triggers, now=_now()) == []
+    assert evaluate_required_check_triggers(failing, _REPO, triggers, now=_now()) == []
+    assert evaluate_revert_commit_triggers(failing, _REPO, triggers, now=_now()) == []
+    assert build_incident_timeline(failing, _REPO, _ENV_REPO, []) == []
+
+    # Non-list / non-dict / non-revert payloads are handled cleanly without crashing.
+    not_a_list: Any = _ErrorSession({"not": "list"})
+    assert evaluate_revert_commit_triggers(not_a_list, _REPO, triggers, now=_now()) == []
+    assert build_incident_timeline(not_a_list, _REPO, _ENV_REPO, []) == []
+    non_dict_entries: Any = _ErrorSession(
+        ["not-a-dict", {"sha": "123", "commit": {"message": "feat: ok"}}]
+    )
+    assert evaluate_revert_commit_triggers(non_dict_entries, _REPO, triggers, now=_now()) == []
+
+
+def test_run_incident_adapter_skips_empty_repo_and_delegates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The registered `incident` row skips empty repos and delegates to `run_incident_job` (#5477)."""
+    from devops_cli.roadmap import incident as incident_mod
+    from devops_cli.roadmap.run import STATUS_LANE_ROWS, JobOutcome
+
+    incident_row = next(row for row in STATUS_LANE_ROWS if row.name == "incident")
+    assert incident_row.runner(repo="") == JobOutcome()
+
+    called: list[tuple[str, str, datetime | None]] = []
+
+    def _fake_run_incident_job(repo: str, *, config: Any, now: datetime | None = None) -> Any:
+        called.append((repo, config.mode, now))
+        return incident_mod.IncidentRunResult(mode=config.mode)
+
+    monkeypatch.setattr(incident_mod, "run_incident_job", _fake_run_incident_job)
+    stamp = _now()
+    outcome = incident_row.runner(repo=_REPO, now=stamp)
+    assert outcome == JobOutcome()
+    assert len(called) == 1
+    assert called[0][0] == _REPO
+    assert called[0][2] == stamp

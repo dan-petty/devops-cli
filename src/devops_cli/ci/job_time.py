@@ -255,6 +255,40 @@ def _with_report(body: str, text: str) -> str:
     return f"{body[:start]}{block}{body[end + len(_REPORT_END) :]}"
 
 
+def raise_incident_alarm(
+    client: GitHubClient,
+    repo: str,
+    *,
+    search_marker: str,
+    marker: str,
+    title: str,
+    body: str,
+    repeat_comment: str,
+    labels: Sequence[str],
+    replace_report: bool = False,
+) -> Alarm:
+    """Keep one open issue per alarm class marker; update body or comment on repeats (#5477)."""
+    held = sorted(
+        hit.number
+        for hit in client.search_issue_bodies(repo, search_marker)
+        if hit.state == "open" and marker in (hit.body or "")
+    )
+    if held:
+        number = held[0]
+        if replace_report:
+            current = client.get_issue(repo, number).body or ""
+            changed = _with_report(current, body)
+            if changed != current:
+                client.update_issue_body(repo, number, changed)
+        else:
+            client.create_issue_comment(repo, number, repeat_comment)
+        return Alarm(number=number, filed=False)
+
+    initial_body = f"{_with_report('', body)}{marker}\n" if replace_report else body
+    number = client.create_issue(repo, title=title, body=initial_body, labels=labels)
+    return Alarm(number=number, filed=True)
+
+
 def raise_alarm(
     client: GitHubClient, repo: str, report: JobTimeReport, *, workflow: str, branch: str
 ) -> Alarm:
@@ -270,21 +304,17 @@ def raise_alarm(
     """
     marker = alarm_marker(report.job, workflow=workflow, branch=branch)
     text = alarm_text(report, repo, workflow=workflow, branch=branch)
-    held = sorted(
-        hit.number
-        for hit in client.search_issue_bodies(repo, ALARM_MARKER)
-        if hit.state == "open" and marker in (hit.body or "")
-    )
-    if held:
-        body = client.get_issue(repo, held[0]).body or ""
-        changed = _with_report(body, text)
-        if changed != body:
-            client.update_issue_body(repo, held[0], changed)
-        return Alarm(number=held[0], filed=False)
     title = _ALARM_TITLE.format(
         job=report.job, mean=report.mean_seconds, limit=report.limit_seconds
     )
-    number = client.create_issue(
-        repo, title=title, body=f"{_with_report('', text)}{marker}\n", labels=_ALARM_LABELS
+    return raise_incident_alarm(
+        client,
+        repo,
+        search_marker=ALARM_MARKER,
+        marker=marker,
+        title=title,
+        body=text,
+        repeat_comment="",
+        labels=_ALARM_LABELS,
+        replace_report=True,
     )
-    return Alarm(number=number, filed=True)

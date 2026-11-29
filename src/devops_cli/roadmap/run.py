@@ -1237,6 +1237,22 @@ def _run_cloudflare_status_adapter(**_: Any) -> JobOutcome:
     return JobOutcome()
 
 
+def _run_incident_adapter(
+    *,
+    repo: str = "",
+    now: datetime | None = None,
+    **_: Any,
+) -> JobOutcome:
+    """Run the Service SRE incident detection pass in `roadmap.incident.mode` (`plan` by default, #5477)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    settings = load_settings()
+    if not repo:
+        return JobOutcome()
+    run_incident_job(repo, config=settings.roadmap.incident, now=now)
+    return JobOutcome()
+
+
 def _run_onboard_adapter(
     store: RoadmapStore,
     repo: str = "",
@@ -1314,6 +1330,12 @@ STATUS_LANE_ROWS: tuple[JobRow, ...] = (
         name="onboard",
         interval=timedelta(minutes=DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES),
         runner=_run_onboard_adapter,
+        first_run_due=True,
+    ),
+    JobRow(
+        name="incident",
+        cadence=attrgetter("incident"),
+        runner=_run_incident_adapter,
         first_run_due=True,
     ),
     JobRow(
@@ -1673,6 +1695,7 @@ def build_stub_table(
         "watch": add_watch,
         "release_comments": add_release_comments,
         "onboard": "onboard" in r,
+        "incident": "incident" in r,
         "github_status": "github_status" in r,
         "cloudflare_status": "cloudflare_status" in r,
         "fix_plan": "fix_plan" in r,

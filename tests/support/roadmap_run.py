@@ -522,6 +522,7 @@ DEFAULT_JOB_NAMES = (
     "open",
     "release_comments",
     "onboard",
+    "incident",
     "github_status",
     "cloudflare_status",
     "intake",
