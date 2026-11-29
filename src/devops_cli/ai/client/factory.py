@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from devops_cli.config.settings import AIConfig, Settings
 
 from devops_cli.ai.client import unified as _unified
+from devops_cli.ai.client.style_request import with_style_request
 
 _client_override: Any | None = None
 
@@ -250,6 +251,21 @@ def _spend_capability(request_type: str, stage: str | None) -> Any:
     return Hooks(before_model_request=_start_hook, after_model_request=_spend_hook)
 
 
+def _styled_instructions(
+    instructions: str | Sequence[Any] | None,
+) -> str | list[Any]:
+    """Attach the ASD-STE100 style request once to static or sequence agent instructions."""
+    if instructions is None:
+        return with_style_request("")
+    if isinstance(instructions, str):
+        return with_style_request(instructions)
+    style = with_style_request("")
+    items = list(instructions)
+    if any(isinstance(item, str) and style in item for item in items):
+        return items
+    return [*items, style]
+
+
 def build_agent(
     model: Any = None,
     *,
@@ -288,7 +304,7 @@ def build_agent(
 
     agent_kwargs: dict[str, Any] = {
         "output_type": output_type,
-        "instructions": instructions,
+        "instructions": _styled_instructions(instructions),
         "tools": tools,
         "capabilities": all_capabilities,
         **kwargs,

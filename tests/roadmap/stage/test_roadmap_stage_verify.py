@@ -12,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
+from devops_cli.ai.client.style_request import with_style_request
 from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
@@ -1122,7 +1123,7 @@ def test_a_verify_run_has_the_pass_as_its_instructions_and_no_planner_text(
     client.chat_structured("Review the plan.", "{}", VerificationReply, max_retries=1)
 
     (instructions,) = script.instructions
-    assert instructions == agent_instructions("Review the plan.")
+    assert instructions == with_style_request(agent_instructions("Review the plan."))
     assert load_task_prompt("roadmap_stage_tools.md") not in instructions
 
 
