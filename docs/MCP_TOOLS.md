@@ -49,10 +49,10 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`docker_sandbox`](#docker_sandbox) | `false` | Execute workload inside an isolated, disposable Docker container sandbox. |
 | [`docker_sign`](#docker_sign) | `false` | Sign a container image using Sigstore Cosign (keyless or keyed). |
 | [`docker_verify`](#docker_verify) | `true` | Verify container image signature or attestation using Sigstore Cosign. |
-| [`gh_issue_close`](#gh_issue_close) | `false` | Close an open issue with its reason, completed or not planned. With --comment-file, the command posts the comment first, then closes the issue, so a failed close leaves the comment. It refuses a pull request and an issue that is already closed, because GitHub ignores a reason unless the state changes. |
+| [`gh_issue_close`](#gh_issue_close) | `false` | Close an issue via gh issue close with reason 'completed' or 'not planned' and optional -c comment. Refuses duplicate closing forms (#5226). |
 | [`gh_issue_comment`](#gh_issue_comment) | `false` | Post a comment on a GitHub issue. |
-| [`gh_issue_create`](#gh_issue_create) | `false` | Create a new issue with title, body or body file, milestone, and labels. |
-| [`gh_issue_edit`](#gh_issue_edit) | `false` | Edit an existing issue title, body, state, milestone, or taxonomy labels. |
+| [`gh_issue_create`](#gh_issue_create) | `false` | Create a new issue with title, body or body file, assignees, milestone, labels, and projects. |
+| [`gh_issue_edit`](#gh_issue_edit) | `false` | Edit an existing issue title, body or body file, milestone, labels, and assignees via gh. |
 | [`gh_issue_list`](#gh_issue_list) | `true` | List repository issues with search, JSON, jq, and limit options. |
 | [`gh_issue_status`](#gh_issue_status) | `true` | Show status of relevant issues via gh issue status. |
 | [`gh_issue_triage`](#gh_issue_triage) | `true` | Audit open issues for mandatory taxonomy labels, count open issues by label, and report those with no priority/* label as awaiting intake. |
@@ -815,7 +815,7 @@ Verify container image signature or attestation using Sigstore Cosign.
 
 ### `gh_issue_close`
 
-Close an open issue with its reason, completed or not planned. With --comment-file, the command posts the comment first, then closes the issue, so a failed close leaves the comment. It refuses a pull request and an issue that is already closed, because GitHub ignores a reason unless the state changes.
+Close an issue via gh issue close with reason 'completed' or 'not planned' and optional -c comment. Refuses duplicate closing forms (#5226).
 
 **Annotations:** `readOnlyHint: false`
 
@@ -824,10 +824,10 @@ Close an open issue with its reason, completed or not planned. With --comment-fi
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `number` | `integer` | Yes | - | Number of the issue to close. |
-| `reason` | `string (completed, not-planned)` | Yes | - | Why the issue closes: completed, or not-planned for a rejected or superseded issue. |
-| `comment_file` | `string` | No | - | File with the comment to post before the close, such as the evidence for a not-planned close. Give - to read it from standard input. |
+| `reason` | `string (completed, not planned)` | No | `completed` | Why the issue closes: 'completed' (default) or 'not planned'. |
+| `comment` | `string` | No | - | Optional closing comment text passed to gh issue close -c. |
 | `repo` | `string` | No | - | Target repository |
-| `dry_run` | `boolean` | No | `False` | Make no request: print the requests a run makes, in order. |
+| `dry_run` | `boolean` | No | `False` | Make no request: print the planned gh invocation. |
 
 ### `gh_issue_comment`
 
@@ -846,7 +846,7 @@ Post a comment on a GitHub issue.
 
 ### `gh_issue_create`
 
-Create a new issue with title, body or body file, milestone, and labels.
+Create a new issue with title, body or body file, assignees, milestone, labels, and projects.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -856,7 +856,7 @@ Create a new issue with title, body or body file, milestone, and labels.
 |---|---|---|---|---|
 | `title` | `string` | No | - | Issue title |
 | `body` | `string` | No | - | Issue description |
-| `body_file` | `string` | No | - | Read body text from file |
+| `assignee` | `array[string]` | No | - | Assignees by login (repeatable) |
 | `milestone` | `string` | No | - | Target milestone |
 | `label` | `array[string]` | No | - | Taxonomy label (repeatable) |
 | `repo` | `string` | No | - | Target repository |
@@ -864,7 +864,7 @@ Create a new issue with title, body or body file, milestone, and labels.
 
 ### `gh_issue_edit`
 
-Edit an existing issue title, body, state, milestone, or taxonomy labels.
+Edit an existing issue title, body or body file, milestone, labels, and assignees via gh.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -875,11 +875,12 @@ Edit an existing issue title, body, state, milestone, or taxonomy labels.
 | `number` | `integer` | Yes | - | Issue number to edit. |
 | `title` | `string` | No | - | New issue title. |
 | `body` | `string` | No | - | New issue body text. |
-| `state` | `string` | No | - | New state (open or closed). |
-| `milestone` | `string` | No | - | New milestone title, or its number (e.g. 2026-11-05). |
-| `clear_milestone` | `boolean` | No | `False` | Remove milestone linkage from the issue. |
+| `milestone` | `string` | No | - | Edit the milestone the issue belongs to by name. |
+| `remove_milestone` | `boolean` | No | `False` | Remove the milestone association from the issue. |
 | `add_label` | `array[string]` | No | - | Taxonomy label to attach (repeatable). |
 | `remove_label` | `array[string]` | No | - | Taxonomy label to detach (repeatable). |
+| `add_assignee` | `array[string]` | No | - | Add assigned users by login (repeatable). |
+| `remove_assignee` | `array[string]` | No | - | Remove assigned users by login (repeatable). |
 | `repo` | `string` | No | - | Target repository |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 

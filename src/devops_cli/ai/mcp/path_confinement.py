@@ -35,8 +35,6 @@ PATH_CONFINEMENTS: Final[Mapping[str, frozenset[str]]] = {
     "branches_list": frozenset({"base_dir"}),
     "docker_sandbox": frozenset({"seccomp_profile", "workspace"}),
     "gh_label_sync": frozenset({"file"}),
-    "gh_issue_close": frozenset({"comment_file"}),
-    "gh_issue_create": frozenset({"body_file"}),
     "gh_pages_verify": frozenset({"root_dir"}),
     "gh_project_audit": frozenset({"template_file"}),
     "gh_project_status": frozenset({"template_file"}),

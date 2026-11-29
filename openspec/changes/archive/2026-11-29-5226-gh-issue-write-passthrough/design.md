@@ -1,0 +1,16 @@
+# Design
+
+## Decisions
+
+- **Register all four `gh issue` writes in `src/devops_cli/core/passthrough.py` (`REGISTRY`) with `mode="write"` and `runner=run_gh`.**: Aligns issue writes with ADR 0037 and `tests/core/test_passthrough.py` (`docs/adr/0037-tool-commands-mirror-and-pass-through-options.md:30`), enforcing owned options, refused options (`--hostname`, `--web`, `--editor`, `--recover`, and `--duplicate-of` on close), GraphQL porcelain rate-limiting, and narrowed MCP allowlists.
+- **Keep `--reason` strictly `IssueCloseReason = {"completed", "not planned"}` via `StrEnum`.**: Click/Typer `Enum` validation rejects `-r duplicate`, `-rduplicate`, `--reason=duplicate`, `--reason not-planned`, and `--duplicate-of` with exit code 2 before `gh` starts, matching `#5226` while allowing `command_resolver.py` to detect invalid literal choices cleanly.
+- **Delegate writes via `_run_gh_passthrough()` with zero prior REST reads and zero retries.**: Ensures `-c` comments and mutations happen in a single `gh` call (`src/devops_cli/commands/gh.py:1127`), preserving `gh`'s stdout, stderr (including already-closed warnings and PR refusals), and rate-limit exit codes without reposting comments.
+- **Retain `resolve_milestone_number` (`github/issues.py:547`) because `create_repository_issue` still calls it (`github/issues.py:385`), while removing unreferenced `issues_edit_args` / `issues_edit_requests` and keeping `resolve_updated_labels` only if used outside CLI `gh issue edit`.**: Preserves Service/intake fallback paths while removing dead CLI REST helpers.
+- **Add `CommandReferenceDefect.INVALID_CHOICE` in `src/devops_cli/core/command_resolver.py` checked across parsed Click options.**: Inspecting parsed option values against `Enum` annotations and Click `Choice` parameters (skipping `ArgvPlaceholder` tokens) detects invalid literal values like `devops gh issue close <number> --reason not-planned` even when `<number>` placeholder causes `strict` parse to fail earlier (`command_resolver.py:263`).
+- **Narrow MCP write schemas via `_PATH_PARAM_RESTRICTIONS` (`src/devops_cli/ai/mcp/generator.py:41`) and remove obsolete file confinements (`src/devops_cli/ai/mcp/path_confinement.py:38-39`).**: Omits `body_file`, `project`, `recover`, `editor`, and `web` from `gh_issue_create`, `gh_issue_edit`, and `gh_issue_close` while keeping all three `readOnlyHint: false`.
+
+## Rejected alternatives
+
+- **Keep REST `PATCH` and label/milestone lookups inside `devops gh issue edit` and `close`.**: Rejected because `gh` natively resolves titles/names and ADR 0037 (`src/devops_cli/core/passthrough.py`) requires delegating to `gh` options rather than maintaining parallel REST builders.
+- **Add a pre-close REST `GET /repos/{owner}/{repo}/issues/{number}` before `gh issue close`.**: Rejected because `cli/cli` `pkg/cmd/issue/close/close.go` already checks PR identity and `CLOSED` state before writing, saving a REST request on every close.
+- **Detect invalid choices only in `except BadParameter` of `make_context(resilient_parsing=False)`.**: Rejected because `docs/roadmap/intake.md:71` uses a positional placeholder `<number>` before `--reason not-planned`; `make_context` aborts on `<number>` first, so checking parsed option values on `resilient_parsing=True` guarantees `--reason not-planned` is still caught.

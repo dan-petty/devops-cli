@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, BinaryIO, TextIO
+from typing import Annotated, Any, BinaryIO
 
 import typer
 
@@ -46,12 +46,18 @@ from devops_cli.github.client import GhCliClient
 from devops_cli.github.issues import (
     audit_issues_triage,
     get_issues_summary,
+    issue_close_args,
     issue_create_args,
+    issue_edit_args,
     issue_list_args,
+    issue_reopen_args,
     issue_status_args,
     issue_view_args,
+    plan_issue_close,
     plan_issue_create,
+    plan_issue_edit,
     plan_issue_list,
+    plan_issue_reopen,
     plan_issue_status,
     plan_issue_view,
 )
@@ -116,9 +122,8 @@ from devops_cli.output import (
     write_stream,
 )
 from devops_cli.output.serialization import emit_serialized, resolve_format
-from devops_cli.roadmap.request_plan import StoreRequests
 from devops_cli.roadmap.stores import store as roadmap_store
-from devops_cli.roadmap.stores.store import CloseReason, GitHubState
+from devops_cli.roadmap.stores.store import GitHubState
 
 logger = logging.getLogger(__name__)
 
@@ -1124,16 +1129,16 @@ def pages_verify_cmd(
 # =============================================================================
 
 
-def _run_gh_passthrough(cmd: list[str]) -> None:
+def _run_gh_passthrough(cmd: list[str], *, max_retries: int = 2) -> None:
     """Execute a `gh` command and print its masked stdout, stderr, and exit code unchanged."""
     from devops_cli.security.sanitizer import mask_secrets
 
-    res = run_gh(cmd, check=False)
+    res = run_gh(cmd, check=False, max_retries=max_retries)
     if res.stdout:
         write_stream(mask_secrets(res.stdout), stream="stdout")
+    if res.stderr:
+        write_stream(mask_secrets(res.stderr), stream="stderr")
     if res.returncode != 0:
-        if res.stderr:
-            write_stream(mask_secrets(res.stderr), stream="stderr")
         raise typer.Exit(res.returncode)
 
 
@@ -1250,11 +1255,17 @@ def issues_create_cmd(
     body_file: Annotated[
         str | None, typer.Option("--body-file", "-F", help="Read body text from file")
     ] = None,
+    assignee: Annotated[
+        list[str] | None, typer.Option("--assignee", "-a", help="Assignees by login (repeatable)")
+    ] = None,
     milestone: Annotated[
         str | None, typer.Option("--milestone", "-m", help="Target milestone")
     ] = None,
     label: Annotated[
         list[str] | None, typer.Option("--label", "-l", help="Taxonomy label (repeatable)")
+    ] = None,
+    project: Annotated[
+        list[str] | None, typer.Option("--project", "-p", help="Linked project title (repeatable)")
     ] = None,
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
     dry_run: Annotated[
@@ -1273,8 +1284,10 @@ def issues_create_cmd(
             title=title,
             body=body,
             body_file=body_file,
+            assignees=assignee,
             milestone=milestone,
             labels=label,
+            projects=project,
             repo=repo,
         )
         render_request_plan("Planned requests for devops gh issue create:", planned)
@@ -1284,10 +1297,13 @@ def issues_create_cmd(
             title=title,
             body=body,
             body_file=body_file,
+            assignees=assignee,
             milestone=milestone,
             labels=label,
+            projects=project,
             repo=repo,
-        )
+        ),
+        max_retries=0,
     )
 
 
@@ -1387,8 +1403,8 @@ def issues_status_cmd(
 
 @issue_app.command("edit", help=HELP.gh.issue_edit)
 @dry_run_class("request-plan")
-def edit_issue_cmd(  # noqa: C901
-    number: Annotated[int, typer.Argument(help="Issue number to edit.")],
+def edit_issue_cmd(
+    number: Annotated[int, typer.Argument(min=1, help="Issue number to edit.")],
     title: Annotated[
         str | None,
         typer.Option("--title", "-t", help="New issue title."),
@@ -1397,21 +1413,17 @@ def edit_issue_cmd(  # noqa: C901
         str | None,
         typer.Option("--body", "-b", help="New issue body text."),
     ] = None,
-    state: Annotated[
+    body_file: Annotated[
         str | None,
-        typer.Option("--state", "-s", help="New state (open or closed)."),
+        typer.Option("--body-file", "-F", help="Read body text from file."),
     ] = None,
     milestone: Annotated[
         str | None,
-        typer.Option(
-            "--milestone",
-            "-m",
-            help="New milestone title, or its number (e.g. 2026-11-05).",
-        ),
+        typer.Option("--milestone", "-m", help="Edit the milestone the issue belongs to by name."),
     ] = None,
-    clear_milestone: Annotated[
+    remove_milestone: Annotated[
         bool,
-        typer.Option("--clear-milestone", help="Remove milestone linkage from the issue."),
+        typer.Option("--remove-milestone", help="Remove the milestone association from the issue."),
     ] = False,
     add_label: Annotated[
         list[str] | None,
@@ -1420,6 +1432,14 @@ def edit_issue_cmd(  # noqa: C901
     remove_label: Annotated[
         list[str] | None,
         typer.Option("--remove-label", help="Taxonomy label to detach (repeatable)."),
+    ] = None,
+    add_assignee: Annotated[
+        list[str] | None,
+        typer.Option("--add-assignee", help="Add assigned users by login (repeatable)."),
+    ] = None,
+    remove_assignee: Annotated[
+        list[str] | None,
+        typer.Option("--remove-assignee", help="Remove assigned users by login (repeatable)."),
     ] = None,
     repo: Annotated[
         str | None,
@@ -1430,118 +1450,110 @@ def edit_issue_cmd(  # noqa: C901
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Edit an existing GitHub issue title, body, state, milestone, or taxonomy labels."""
-    target_repo = repo or _resolve_repo()
-    if not target_repo or "/" not in target_repo:
-        print_error("Cannot resolve target repository.")
-        raise typer.Exit(1)
-    if not any([title, body, state, milestone, clear_milestone, add_label, remove_label]):
+    """Edit an existing GitHub issue via gh issue edit."""
+    if body is not None and body_file is not None:
+        raise typer.BadParameter(
+            "Provide either --body or --body-file.",
+            param_hint="'--body' / '--body-file'",
+        )
+    if not any(
+        [
+            title,
+            body,
+            body_file,
+            milestone,
+            remove_milestone,
+            add_label,
+            remove_label,
+            add_assignee,
+            remove_assignee,
+        ]
+    ):
         print_warning("No changes specified.")
         return
-
-    owner, repo_name = target_repo.split("/", 1)
-    payload: dict[str, Any] = {}
-    if title is not None:
-        payload["title"] = title
-    if body is not None:
-        payload["body"] = body
-    if state is not None:
-        payload["state"] = state
     if dry_run or is_dry_run():
-        from devops_cli.github.issues import issues_edit_requests
-
-        if clear_milestone:
-            payload["milestone"] = None
-        elif milestone is not None:
-            payload["milestone"] = milestone
-        if add_label:
-            payload["labels"] = list(add_label)
-        planned = issues_edit_requests(target_repo, number, payload)
-        render_request_plan(f"Plan for editing issue #{number} in {target_repo}", planned)
+        planned = plan_issue_edit(
+            number,
+            title=title,
+            body=body,
+            body_file=body_file,
+            milestone=milestone,
+            remove_milestone=remove_milestone,
+            add_labels=add_label,
+            remove_labels=remove_label,
+            add_assignees=add_assignee,
+            remove_assignees=remove_assignee,
+            repo=repo,
+        )
+        render_request_plan(f"Planned requests for devops gh issue edit {number}:", planned)
         return
-
-    if clear_milestone:
-        payload["milestone"] = None
-    elif milestone is not None:
-        from devops_cli.github.issues import resolve_milestone_number
-
-        payload["milestone"] = resolve_milestone_number(target_repo, milestone)
-    if add_label or remove_label:
-        from devops_cli.github.issues import resolve_updated_labels
-
-        new_labels = resolve_updated_labels(target_repo, number, None, add_label, remove_label)
-        if new_labels is not None:
-            payload["labels"] = new_labels
-
-    cmd = [
-        "api",
-        "--method",
-        "PATCH",
-        f"repos/{owner}/{repo_name}/issues/{number}",
-        "--input",
-        "-",
-    ]
-    res = run_gh(cmd, input=json.dumps(payload), check=False)
-    if res.returncode != 0:
-        from devops_cli.security.sanitizer import mask_secrets
-
-        clean_err = mask_secrets((res.stderr or res.stdout or "").strip()[:256])
-        print_error(f"Failed to edit issue #{number}: {clean_err}", safe=True)
-        raise typer.Exit(res.returncode or 1)
-    print_success(f"Issue #{number} updated successfully.")
+    _run_gh_passthrough(
+        issue_edit_args(
+            number,
+            title=title,
+            body=body,
+            body_file=body_file,
+            milestone=milestone,
+            remove_milestone=remove_milestone,
+            add_labels=add_label,
+            remove_labels=remove_label,
+            add_assignees=add_assignee,
+            remove_assignees=remove_assignee,
+            repo=repo,
+        ),
+        max_retries=0,
+    )
 
 
 class IssueCloseReason(StrEnum):
-    """The reasons `devops gh issue close` takes, as the command line names them."""
+    """The reasons `devops gh issue close` takes, matching `gh issue close -r`."""
 
     COMPLETED = "completed"
-    NOT_PLANNED = "not-planned"
-
-    @property
-    def state_reason(self) -> CloseReason:
-        """The reason as GitHub's `state_reason` names it."""
-        return CloseReason(self.value.replace("-", "_"))
-
-
-def _close_comment(comment_file: TextIO | None) -> str | None:
-    """The text of the comment file, `-` read from standard input, refusing an empty one."""
-    if comment_file is None:
-        return None
-    text = comment_file.read().strip()
-    if not text:
-        raise ValidationError(MESSAGES.issues.close_empty_comment, field="comment_file")
-    return text
+    NOT_PLANNED = "not planned"
 
 
 @issue_app.command("close", help=HELP.gh.issue_close)
+@dry_run_class("request-plan")
 def issues_close_cmd(
     number: Annotated[int, typer.Argument(min=1, help=HELP.gh.issue_close_number)],
-    reason: Annotated[IssueCloseReason, typer.Option("--reason", help=HELP.gh.issue_close_reason)],
-    comment_file: Annotated[
-        typer.FileText | None,
-        typer.Option("--comment-file", help=HELP.gh.issue_close_comment_file),
+    reason: Annotated[
+        IssueCloseReason, typer.Option("--reason", "-r", help=HELP.gh.issue_close_reason)
+    ] = IssueCloseReason.COMPLETED,
+    comment: Annotated[
+        str | None,
+        typer.Option("--comment", "-c", help=HELP.gh.issue_close_comment),
     ] = None,
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.gh.issue_close_dry_run)] = False,
 ) -> None:
-    """Close an issue with its reason, after an optional comment (#1658)."""
-    comment = _close_comment(comment_file)
-    target_repo = repo or _resolve_repo()
-    state_reason = reason.state_reason
+    """Close an issue via gh issue close (#5226)."""
     if dry_run or is_dry_run():
-        requests = StoreRequests(target_repo).close(
-            f"#{number}", state_reason, comment=comment is not None
-        )
-        heading = "\n\n".join(
-            [
-                MESSAGES.issues.close_dry_run_title.format(repo=target_repo),
-                MESSAGES.roadmap.plan_dry_run,
-            ]
-        )
-        render_request_plan(heading, requests, MESSAGES.roadmap.plan_dry_run_notes, described=True)
+        planned = plan_issue_close(number, reason=reason.value, comment=comment, repo=repo)
+        render_request_plan(f"Planned requests for devops gh issue close {number}:", planned)
         return
-    roadmap_store.get_roadmap_store(target_repo).close(number, state_reason, comment=comment)
-    print_success(MESSAGES.issues.closed.format(number=number, reason=reason.value))
+    _run_gh_passthrough(
+        issue_close_args(number, reason=reason.value, comment=comment, repo=repo),
+        max_retries=0,
+    )
+
+
+@issue_app.command("reopen", help=HELP.gh.issue_reopen)
+@dry_run_class("request-plan")
+def issues_reopen_cmd(
+    number: Annotated[int, typer.Argument(min=1, help=HELP.gh.issue_reopen_number)],
+    comment: Annotated[
+        str | None,
+        typer.Option("--comment", "-c", help=HELP.gh.issue_reopen_comment),
+    ] = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Reopen a closed issue via gh issue reopen (#5226)."""
+    if dry_run or is_dry_run():
+        planned = plan_issue_reopen(number, comment=comment, repo=repo)
+        render_request_plan(f"Planned requests for devops gh issue reopen {number}:", planned)
+        return
+    _run_gh_passthrough(issue_reopen_args(number, comment=comment, repo=repo), max_retries=0)
 
 
 @issue_app.command("comment", help=HELP.gh.issue_comment)

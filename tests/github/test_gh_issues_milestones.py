@@ -12,10 +12,7 @@ import pytest
 
 from devops_cli.ai.mcp.server import gh_issue_edit, gh_milestones_edit
 from devops_cli.exceptions.git import GitHubOperationError, GitHubUnreadError
-from devops_cli.github.issues import (
-    resolve_milestone_number,
-    resolve_updated_labels,
-)
+from devops_cli.github.issues import resolve_milestone_number
 from devops_cli.github.milestones import calculate_milestone_progress
 from devops_cli.roadmap.stores.store import GitHubState, Milestone
 from tests.support.fakes.github import github_json, next_page
@@ -137,23 +134,6 @@ def test_a_milestone_read_that_fails_is_not_a_missing_milestone(github_api: GitH
     assert raised.value.error_code == "GITHUB_UNREAD"
 
 
-def test_resolve_updated_labels(process_fake: ProcessFake) -> None:
-    """resolve_updated_labels computes addition and removal of labels."""
-    existing_issue_json = json.dumps({"labels": [{"name": "type/feature"}, {"name": "scope/cli"}]})
-    process_fake.answer(
-        ["gh", "api", "repos/example/repo/issues/1"],
-        ProcessAnswer(returncode=0, stdout=existing_issue_json),
-    )
-    new_labels = resolve_updated_labels(
-        repo="example/repo",
-        number=1,
-        labels=None,
-        add_labels=["type/bug"],
-        remove_labels=["type/feature"],
-    )
-    assert new_labels == ["scope/cli", "type/bug"]
-
-
 def test_cli_gh_milestones_edit_leaves_the_milestone_open(
     cli: Callable[..., Any],
     roadmap_store: InMemoryRoadmapStore,
@@ -214,35 +194,12 @@ def test_cli_gh_milestones_edit_changes_only_the_fields_given(
 
 def test_cli_gh_issues_edit(
     cli: Callable[..., Any],
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    process_fake: ProcessFake,
 ) -> None:
-    """CLI devops gh issue edit sends the PATCH for the fields given."""
-    github_api, process_fake = github_api_and_gh
-    github_api.route(
-        "GET",
-        "/repos/example/repo/milestones?state=all&per_page=100",
-        github_json([{"number": 12, "title": "Q4"}]),
-    )
+    """CLI devops gh issue edit delegates directly to gh issue edit."""
     process_fake.answer(
-        ["gh", "api", "rate_limit"],
-        ProcessAnswer(
-            returncode=0,
-            stdout=json.dumps(
-                {
-                    "resources": {
-                        "core": {"limit": 5000, "used": 0, "remaining": 5000, "reset": 9999999999}
-                    }
-                }
-            ),
-        ),
-    )
-    process_fake.answer(
-        ["gh", "api", "--method", "PATCH"],
-        ProcessAnswer(returncode=0, stdout='{"title": "Updated Issue Title"}'),
-    )
-    process_fake.answer(
-        ["gh", "api", "-X", "PATCH"],
-        ProcessAnswer(returncode=0, stdout='{"title": "Updated Issue Title"}'),
+        ["gh", "issue", "edit"],
+        ProcessAnswer(returncode=0, stdout="https://github.com/example/repo/issues/42\n"),
     )
     result = cli(
         "gh",
@@ -257,7 +214,7 @@ def test_cli_gh_issues_edit(
         "example/repo",
     )
     assert result.exit_code == 0
-    assert "Issue #42 updated successfully" in result.output
+    assert "https://github.com/example/repo/issues/42" in result.output
 
 
 def test_fastmcp_gh_tools(
@@ -270,12 +227,8 @@ def test_fastmcp_gh_tools(
     assert "updated successfully" in r1.lower()
 
     process_fake.answer(
-        ["gh", "api", "--method", "PATCH"],
-        ProcessAnswer(returncode=0, stdout='{"title": "Updated"}'),
-    )
-    process_fake.answer(
-        ["gh", "api", "-X", "PATCH"],
-        ProcessAnswer(returncode=0, stdout='{"title": "Updated"}'),
+        ["gh", "issue", "edit"],
+        ProcessAnswer(returncode=0, stdout="https://github.com/example/repo/issues/10\n"),
     )
     r2 = gh_issue_edit(number=10, milestone="12", repo="example/repo")
-    assert "updated successfully" in r2.lower()
+    assert "https://github.com/example/repo/issues/10" in r2

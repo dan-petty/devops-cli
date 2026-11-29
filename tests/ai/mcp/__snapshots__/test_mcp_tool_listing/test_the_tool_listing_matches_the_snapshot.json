@@ -1779,11 +1779,11 @@
     }
   },
   "gh_issue_close": {
-    "description": "Close an open issue with its reason, completed or not planned. With --comment-file, the command posts the comment first, then closes the issue, so a failed close leaves the comment. It refuses a pull request and an issue that is already closed, because GitHub ignores a reason unless the state changes.",
+    "description": "Close an issue via gh issue close with reason 'completed' or 'not planned' and optional -c comment. Refuses duplicate closing forms (#5226).",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
-        "comment_file": {
+        "comment": {
           "anyOf": [
             {
               "type": "string"
@@ -1793,11 +1793,11 @@
             }
           ],
           "default": null,
-          "description": "File with the comment to post before the close, such as the evidence for a not-planned close. Give - to read it from standard input."
+          "description": "Optional closing comment text passed to gh issue close -c."
         },
         "dry_run": {
           "default": false,
-          "description": "Make no request: print the requests a run makes, in order.",
+          "description": "Make no request: print the planned gh invocation.",
           "type": "boolean"
         },
         "number": {
@@ -1806,10 +1806,11 @@
           "type": "integer"
         },
         "reason": {
-          "description": "Why the issue closes: completed, or not-planned for a rejected or superseded issue.",
+          "default": "completed",
+          "description": "Why the issue closes: 'completed' (default) or 'not planned'.",
           "enum": [
             "completed",
-            "not-planned"
+            "not planned"
           ],
           "type": "string"
         },
@@ -1827,8 +1828,7 @@
         }
       },
       "required": [
-        "number",
-        "reason"
+        "number"
       ],
       "type": "object"
     }
@@ -1873,10 +1873,25 @@
     }
   },
   "gh_issue_create": {
-    "description": "Create a new issue with title, body or body file, milestone, and labels.",
+    "description": "Create a new issue with title, body or body file, assignees, milestone, labels, and projects.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "assignee": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Assignees by login (repeatable)"
+        },
         "body": {
           "anyOf": [
             {
@@ -1888,18 +1903,6 @@
           ],
           "default": null,
           "description": "Issue description"
-        },
-        "body_file": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Read body text from file"
         },
         "dry_run": {
           "default": false,
@@ -1962,10 +1965,25 @@
     }
   },
   "gh_issue_edit": {
-    "description": "Edit an existing issue title, body, state, milestone, or taxonomy labels.",
+    "description": "Edit an existing issue title, body or body file, milestone, labels, and assignees via gh.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "add_assignee": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Add assigned users by login (repeatable)."
+        },
         "add_label": {
           "anyOf": [
             {
@@ -1993,11 +2011,6 @@
           "default": null,
           "description": "New issue body text."
         },
-        "clear_milestone": {
-          "default": false,
-          "description": "Remove milestone linkage from the issue.",
-          "type": "boolean"
-        },
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",
@@ -2013,12 +2026,27 @@
             }
           ],
           "default": null,
-          "description": "New milestone title, or its number (e.g. 2026-11-05)."
+          "description": "Edit the milestone the issue belongs to by name."
         },
         "number": {
           "description": "Issue number to edit.",
           "minimum": 1,
           "type": "integer"
+        },
+        "remove_assignee": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Remove assigned users by login (repeatable)."
         },
         "remove_label": {
           "anyOf": [
@@ -2035,6 +2063,11 @@
           "default": null,
           "description": "Taxonomy label to detach (repeatable)."
         },
+        "remove_milestone": {
+          "default": false,
+          "description": "Remove the milestone association from the issue.",
+          "type": "boolean"
+        },
         "repo": {
           "anyOf": [
             {
@@ -2046,18 +2079,6 @@
           ],
           "default": null,
           "description": "Target repository"
-        },
-        "state": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "New state (open or closed)."
         },
         "title": {
           "anyOf": [

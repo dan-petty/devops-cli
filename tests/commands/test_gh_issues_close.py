@@ -1,136 +1,121 @@
-"""`devops gh issue close` closes an issue with its reason, its comment first (#1658)."""
+"""`devops gh issue close` and `reopen` pass through to `gh` once with duplicate refusal (#5226)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
-from devops_cli.roadmap.stores.store import GitHubState
-from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+import pytest
+
+from devops_cli.roadmap.stores.store import already_closed
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from tests.support.gh_process import gh_argv
 
 REPO = "example/repo"
 
 
-def _closed_as(store: InMemoryRoadmapStore, number: int) -> tuple[GitHubState, str | None]:
-    found = next(issue for issue in store.issues() if issue.number == number)
-    return found.state, found.state_reason
-
-
-def _writes(store: InMemoryRoadmapStore) -> list[tuple[str, str | None]]:
-    return [(write.operation, write.value) for write in store.job_writes()]
-
-
-def _evidence(tmp_path: Path, text: str) -> Path:
-    path = tmp_path / "evidence.md"
-    path.write_text(text, encoding="utf-8")
-    return path
-
-
-def test_a_not_planned_close_posts_the_comment_file_then_closes(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, tmp_path: Path
+def test_close_with_reason_and_comment_runs_gh_once_without_rest(
+    cli: Callable[..., Any], gh_edge: ProcessFake
 ) -> None:
-    number = roadmap_store.seed_issue("superseded")
-    evidence = _evidence(tmp_path, "Superseded by #2399.\n")
+    gh_edge.answer(["gh", "issue", "close"], ProcessAnswer(stdout="Closed #7\n"))
     result = cli(
-        "gh", "issue", "close", str(number), "--reason", "not-planned",
-        "--comment-file", str(evidence), "-R", REPO,
-    )  # fmt: skip
-    assert (result.exit_code, _writes(roadmap_store), _closed_as(roadmap_store, number)) == (
-        0,
-        [("comment", "Superseded by #2399."), ("close", "not_planned")],
-        (GitHubState.CLOSED, "not_planned"),
+        "gh", "issue", "close", "7", "-r", "not planned", "-c", "Superseded by #8.", "-R", REPO
     )
+    assert result.exit_code == 0
+    assert gh_argv(gh_edge) == [
+        [
+            "issue",
+            "close",
+            "7",
+            "-r",
+            "not planned",
+            "-c",
+            "Superseded by #8.",
+            "--repo",
+            REPO,
+        ]
+    ]
 
 
-def test_a_completed_close_with_no_comment_only_closes(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore
+def test_close_defaults_to_completed(cli: Callable[..., Any], gh_edge: ProcessFake) -> None:
+    gh_edge.answer(["gh", "issue", "close"], ProcessAnswer(stdout="Closed #7\n"))
+    result = cli("gh", "issue", "close", "7")
+    assert result.exit_code == 0
+    assert gh_argv(gh_edge) == [["issue", "close", "7", "-r", "completed"]]
+
+
+@pytest.mark.parametrize(
+    "bad_args",
+    [
+        ("-r", "duplicate"),
+        ("-rduplicate",),
+        ("--reason=duplicate",),
+        ("--duplicate-of", "8"),
+        ("--comment-file", "body.md"),
+        ("--reason", "wontfix"),
+    ],
+)
+def test_close_refuses_duplicate_comment_file_and_unknown_reason_before_gh(
+    cli: Callable[..., Any], gh_edge: ProcessFake, bad_args: tuple[str, ...]
 ) -> None:
-    number = roadmap_store.seed_issue("done")
-    result = cli("gh", "issue", "close", str(number), "--reason", "completed", "-R", REPO)
-    assert (result.exit_code, _writes(roadmap_store), _closed_as(roadmap_store, number)) == (
-        0,
-        [("close", "completed")],
-        (GitHubState.CLOSED, "completed"),
+    result = cli("gh", "issue", "close", "7", *bad_args, "-R", REPO)
+    assert result.exit_code == 2
+    assert gh_edge.calls == []
+
+
+def test_close_rate_limit_or_pr_refusal_runs_gh_once_and_forwards_stderr(
+    cli: Callable[..., Any], gh_edge: ProcessFake
+) -> None:
+    gh_edge.answer(
+        ["gh", "issue", "close"],
+        ProcessAnswer(
+            returncode=1,
+            stdout="Posted comment.\n",
+            stderr="API rate limit exceeded; retry after 2026-11-29T04:00:00Z\n",
+        ),
     )
+    rate_res = cli("gh", "issue", "close", "7", "-c", "Done in #9.")
+    assert rate_res.exit_code == 1
+    assert "retry after 2026-11-29T04:00:00Z" in rate_res.output
+    assert len(gh_edge.calls) == 1
 
-
-def test_a_comment_file_of_a_dash_is_read_from_standard_input(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore
-) -> None:
-    number = roadmap_store.seed_issue("done")
-    result = cli(
-        "gh", "issue", "close", str(number), "--reason", "completed",
-        "--comment-file", "-", "-R", REPO,
-        input="Done in #2400.\n",
-    )  # fmt: skip
-    assert (result.exit_code, _writes(roadmap_store)) == (
-        0,
-        [("comment", "Done in #2400."), ("close", "completed")],
+    gh_edge.calls.clear()
+    gh_edge.answer(
+        ["gh", "issue", "close"],
+        ProcessAnswer(returncode=1, stderr="#8 is a pull request, not an issue\n"),
     )
+    pr_res = cli("gh", "issue", "close", "8")
+    assert pr_res.exit_code == 1
+    assert "pull request" in pr_res.output
+    assert len(gh_edge.calls) == 1
 
 
-def test_an_empty_comment_is_refused_before_any_request(
-    cli: Callable[..., Any],
-    roadmap_store: InMemoryRoadmapStore,
-    roadmap_store_repos: list[str],
-    tmp_path: Path,
+def test_close_already_closed_forwards_warning_and_exit_zero(
+    cli: Callable[..., Any], gh_edge: ProcessFake
 ) -> None:
-    number = roadmap_store.seed_issue("superseded")
-    evidence = _evidence(tmp_path, "  \n")
-    result = cli(
-        "gh", "issue", "close", str(number), "--reason", "not-planned",
-        "--comment-file", str(evidence), "-R", REPO,
-    )  # fmt: skip
-    assert (result.exit_code != 0, "empty" in result.output, roadmap_store_repos) == (
-        True,
-        True,
-        [],
+    gh_edge.answer(
+        ["gh", "issue", "close"],
+        ProcessAnswer(returncode=0, stderr="! Issue example/repo#7 is already closed\n"),
     )
+    result = cli("gh", "issue", "close", "7", "-r", "completed", "-R", REPO)
+    assert result.exit_code == 0
+    assert "already closed" in result.output
+    assert len(gh_edge.calls) == 1
 
 
-def test_a_closed_issue_is_refused_with_no_write(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore, tmp_path: Path
-) -> None:
-    number = roadmap_store.seed_issue("closed", state=GitHubState.CLOSED)
-    evidence = _evidence(tmp_path, "Superseded by #2399.")
-    result = cli(
-        "gh", "issue", "close", str(number), "--reason", "not-planned",
-        "--comment-file", str(evidence), "-R", REPO,
-    )  # fmt: skip
-    assert (result.exit_code != 0, "already closed" in result.output, _writes(roadmap_store)) == (
-        True,
-        True,
-        [],
-    )
+def test_reopen_with_comment_and_dry_run(cli: Callable[..., Any], gh_edge: ProcessFake) -> None:
+    dry = cli("gh", "issue", "close", "7", "-r", "not planned", "-c", "Evidence.", "--dry-run")
+    assert dry.exit_code == 0
+    assert gh_edge.calls == []
+    assert "gh issue close 7" in " ".join(dry.output.split())
+
+    gh_edge.answer(["gh", "issue", "reopen"], ProcessAnswer(stdout="Reopened #7\n"))
+    reopen_res = cli("gh", "issue", "reopen", "7", "-c", "Reopening.", "-R", REPO)
+    assert reopen_res.exit_code == 0
+    assert gh_argv(gh_edge) == [["issue", "reopen", "7", "-c", "Reopening.", "--repo", REPO]]
 
 
-def test_an_unknown_reason_exits_2_naming_the_reasons_with_no_request(
-    cli: Callable[..., Any], roadmap_store_repos: list[str]
-) -> None:
-    result = cli("gh", "issue", "close", "7", "--reason", "wontfix", "-R", REPO)
-    assert (
-        result.exit_code,
-        "completed" in result.output,
-        "not-planned" in result.output,
-        roadmap_store_repos,
-    ) == (2, True, True, [])
-
-
-def test_a_dry_run_lists_the_read_the_comment_and_the_close_and_sends_nothing(
-    cli: Callable[..., Any], roadmap_store_repos: list[str], tmp_path: Path
-) -> None:
-    evidence = _evidence(tmp_path, "Superseded by #2399.")
-    result = cli(
-        "gh", "issue", "close", "7", "--reason", "not-planned",
-        "--comment-file", str(evidence), "-R", REPO, "--dry-run",
-    )  # fmt: skip
-    output = " ".join(result.output.split())
-    assert (
-        result.exit_code,
-        f"repos/{REPO}/issues/7 " in output,
-        "comment on #7" in output,
-        "close #7 with the reason not_planned" in output,
-        '"state_reason": "not_planned"' in output,
-        roadmap_store_repos,
-    ) == (0, True, True, True, True, [])
+def test_store_already_closed_names_reopen() -> None:
+    err = already_closed(7, {})
+    assert "devops gh issue reopen 7" in str(err)
+    assert "--state open" not in str(err)

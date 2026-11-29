@@ -773,8 +773,10 @@ def test_gh_runs_view_failed_logs(gh_edge: ProcessFake) -> None:
 
 
 def test_gh_issues_edit_success(gh_edge: ProcessFake) -> None:
-    """devops gh issue edit patches issue title, body, and state via stdin."""
-    answer_origin(gh_edge, "owner/repo")
+    """devops gh issue edit forwards gh flags without REST lookups (#5226)."""
+    gh_edge.answer(
+        ["gh", "issue", "edit"], ProcessAnswer(stdout="https://github.com/owner/repo/issues/185\n")
+    )
     result = runner.invoke(
         app,
         [
@@ -783,29 +785,58 @@ def test_gh_issues_edit_success(gh_edge: ProcessFake) -> None:
             "185",
             "--title",
             "Updated Title",
-            "--body",
-            "Updated Body",
-            "--state",
-            "closed",
+            "--body-file",
+            "body.md",
+            "--remove-milestone",
+            "--add-label",
+            "type/bug",
+            "--add-assignee",
+            "octocat",
+            "--remove-assignee",
+            "hubot",
+            "--repo",
+            "owner/repo",
         ],
     )
     assert result.exit_code == 0
-    assert "updated successfully" in result.output
-    patch_call = next(call for call in gh_edge.calls if "PATCH" in call.argv)
-    assert "PATCH" in patch_call.argv
-    assert any("issues/185" in c for c in patch_call.argv)
-    assert "--input" in patch_call.argv
-    payload = json.loads(patch_call.stdin)
-    assert payload["title"] == "Updated Title"
-    assert payload["body"] == "Updated Body"
-    assert payload["state"] == "closed"
+    assert gh_argv(gh_edge) == [
+        [
+            "issue",
+            "edit",
+            "185",
+            "--repo",
+            "owner/repo",
+            "--title",
+            "Updated Title",
+            "--body-file",
+            "body.md",
+            "--remove-milestone",
+            "--add-label",
+            "type/bug",
+            "--add-assignee",
+            "octocat",
+            "--remove-assignee",
+            "hubot",
+        ]
+    ]
+
+
+@pytest.mark.parametrize(
+    "removed_args",
+    [("--state", "open"), ("-s", "open"), ("--clear-milestone",)],
+)
+def test_gh_issues_edit_rejects_removed_flags(
+    gh_edge: ProcessFake, removed_args: tuple[str, ...]
+) -> None:
+    result = runner.invoke(app, ["issue", "edit", "185", *removed_args])
+    assert result.exit_code == 2
+    assert gh_edge.calls == []
 
 
 def test_gh_issues_edit_error_masked(gh_edge: ProcessFake) -> None:
     """devops gh issue edit masks secret tokens in error output."""
-    answer_origin(gh_edge, "owner/repo")
     gh_edge.answer(
-        ["gh", "api", "--method", "PATCH"],
+        ["gh", "issue", "edit"],
         ProcessAnswer(
             returncode=1,
             stderr="HTTP 401: Bad credentials token ghp_secrettoken1234567890abcdefghijklmn",
@@ -816,12 +847,36 @@ def test_gh_issues_edit_error_masked(gh_edge: ProcessFake) -> None:
     assert "ghp_secrettoken" not in result.output
 
 
-def test_gh_issues_edit_no_changes(gh_edge: ProcessFake) -> None:
-    """devops gh issue edit warns when no changes are specified."""
-    answer_origin(gh_edge, "owner/repo")
-    result = runner.invoke(app, ["issue", "edit", "185"])
-    assert result.exit_code == 0
-    assert "No changes specified" in result.output
+def test_gh_issues_edit_dry_run_and_create_assignee_project(gh_edge: ProcessFake) -> None:
+    """edit and create --dry-run forward gh flags cleanly without invoking REST helpers."""
+    e_dry = runner.invoke(
+        app,
+        ["issue", "edit", "7", "--remove-milestone", "--add-label", "x", "--dry-run"],
+    )
+    c_dry = runner.invoke(
+        app,
+        [
+            "issue",
+            "create",
+            "-t",
+            "A title",
+            "-F",
+            "body.md",
+            "-a",
+            "octocat",
+            "-l",
+            "type/bug",
+            "-m",
+            "v1",
+            "-p",
+            "Roadmap",
+            "--dry-run",
+        ],
+    )
+    assert (e_dry.exit_code, c_dry.exit_code, gh_edge.calls) == (0, 0, [])
+    assert "--remove-milestone" in _flat(e_dry.output)
+    assert "--assignee octocat" in _flat(c_dry.output)
+    assert "--project Roadmap" in _flat(c_dry.output)
 
 
 def test_gh_rate_limit_error_masked(process_fake: ProcessFake, clock: ClockFake) -> None:

@@ -3338,8 +3338,11 @@ CONST_GH_GRAPHQL_GROUPS: Final[frozenset[str]] = frozenset({"project"})
 # gh porcelain commands that use the GraphQL API (#1415).
 CONST_GH_GRAPHQL_PORCELAIN_COMMANDS: Final[frozenset[tuple[str, str]]] = frozenset(
     {
+        ("issue", "close"),
         ("issue", "create"),
+        ("issue", "edit"),
         ("issue", "list"),
+        ("issue", "reopen"),
         ("issue", "view"),
         ("pr", "checks"),
         ("pr", "close"),

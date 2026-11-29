@@ -488,37 +488,6 @@ def issues_status_requests(repo: str) -> list[PlannedRequest]:
     return list(StoreRequests(repo).every_issue())
 
 
-def issues_edit_args(owner: str, repo_name: str, number: int) -> list[str]:
-    """Arguments for editing an issue via gh api PATCH."""
-    return [
-        "api",
-        "--method",
-        "PATCH",
-        f"repos/{owner}/{repo_name}/issues/{number}",
-        "--input",
-        "-",
-    ]
-
-
-def issues_edit_requests(
-    target_repo: str,
-    number: int,
-    payload: dict[str, Any],
-) -> list[PlannedRequest]:
-    """Planned requests for editing an existing issue."""
-    from devops_cli.roadmap.request_plan import planned_gh
-
-    owner, repo_name = target_repo.split("/", 1) if "/" in target_repo else ("<owner>", target_repo)
-    args = issues_edit_args(owner, repo_name, number)
-    return [
-        planned_gh(
-            args,
-            f"repos/{target_repo}/issues/{number}",
-            stdin=json.dumps(payload),
-        )
-    ]
-
-
 def _is_trivial_milestone(milestone: str | int | None) -> bool:
     """Check if milestone parameter is empty or explicitly clearing."""
     if milestone is None:
@@ -565,37 +534,6 @@ def resolve_milestone_number(repo: str, milestone: str | int | None) -> int | No
         operation="resolve_milestone",
         details={"repo": repo, "milestone": cleaned[:256]},
     )
-
-
-def resolve_updated_labels(
-    repo: str,
-    number: int,
-    labels: list[str] | None,
-    add_labels: list[str] | None,
-    remove_labels: list[str] | None,
-) -> list[str] | None:
-    """Resolve new complete label list when adding or removing taxonomy labels."""
-    if labels is not None:
-        return labels
-    if not add_labels and not remove_labels:
-        return None
-
-    cmd = [CONST_GH_CLI, "api", f"repos/{repo}/issues/{number}"]
-    res = run_gh(cmd, check=False, quiet=True)
-    curr_labels: set[str] = set()
-    if res.returncode == 0 and res.stdout:
-        try:
-            data = json.loads(res.stdout)
-            curr_labels = set(_parse_issue_labels(data.get("labels", [])))
-        except json.JSONDecodeError, TypeError:
-            pass
-
-    if add_labels:
-        curr_labels.update(add_labels)
-    if remove_labels:
-        curr_labels.difference_update(remove_labels)
-
-    return sorted(curr_labels)
 
 
 def _issue_repo_flags(repo: str | None) -> list[str]:
@@ -754,8 +692,10 @@ def issue_create_args(
     title: str | None = None,
     body: str | None = None,
     body_file: str | None = None,
+    assignees: list[str] | None = None,
     milestone: str | None = None,
     labels: list[str] | None = None,
+    projects: list[str] | None = None,
     repo: str | None = None,
 ) -> list[str]:
     """CLI arguments for `gh issue create` pass-through."""
@@ -769,9 +709,13 @@ def issue_create_args(
         cmd.extend(["--body-file", body_file])
     if milestone:
         cmd.extend(["--milestone", milestone])
-    if labels:
-        for lbl in labels:
-            cmd.extend(["--label", lbl])
+    for flag, values in (
+        ("--assignee", assignees),
+        ("--label", labels),
+        ("--project", projects),
+    ):
+        for value in values or ():
+            cmd.extend([flag, value])
     return cmd
 
 
@@ -780,8 +724,10 @@ def plan_issue_create(
     title: str | None = None,
     body: str | None = None,
     body_file: str | None = None,
+    assignees: list[str] | None = None,
     milestone: str | None = None,
     labels: list[str] | None = None,
+    projects: list[str] | None = None,
     repo: str | None = None,
 ) -> list[PlannedRequest]:
     """Planned request for `devops gh issue create`."""
@@ -792,8 +738,140 @@ def plan_issue_create(
         title=title,
         body=body,
         body_file=body_file,
+        assignees=assignees,
         milestone=milestone,
         labels=labels,
+        projects=projects,
         repo=repo,
     )
     return [planned_gh(args[1:], f"repos/{target}/issues")]
+
+
+def issue_edit_args(
+    number: int | str,
+    *,
+    title: str | None = None,
+    body: str | None = None,
+    body_file: str | None = None,
+    milestone: str | None = None,
+    remove_milestone: bool = False,
+    add_labels: list[str] | None = None,
+    remove_labels: list[str] | None = None,
+    add_assignees: list[str] | None = None,
+    remove_assignees: list[str] | None = None,
+    repo: str | None = None,
+) -> list[str]:
+    """CLI arguments for `gh issue edit` pass-through (#5226)."""
+    cmd = [CONST_GH_CLI, "issue", "edit", str(number)]
+    cmd.extend(_issue_repo_flags(repo))
+    if title is not None:
+        cmd.extend(["--title", title])
+    if body is not None:
+        cmd.extend(["--body", body])
+    elif body_file is not None:
+        cmd.extend(["--body-file", body_file])
+    if remove_milestone:
+        cmd.append("--remove-milestone")
+    elif milestone is not None:
+        cmd.extend(["--milestone", milestone])
+    for lbl in add_labels or ():
+        cmd.extend(["--add-label", lbl])
+    for lbl in remove_labels or ():
+        cmd.extend(["--remove-label", lbl])
+    for assignee in add_assignees or ():
+        cmd.extend(["--add-assignee", assignee])
+    for assignee in remove_assignees or ():
+        cmd.extend(["--remove-assignee", assignee])
+    return cmd
+
+
+def plan_issue_edit(
+    number: int | str,
+    *,
+    title: str | None = None,
+    body: str | None = None,
+    body_file: str | None = None,
+    milestone: str | None = None,
+    remove_milestone: bool = False,
+    add_labels: list[str] | None = None,
+    remove_labels: list[str] | None = None,
+    add_assignees: list[str] | None = None,
+    remove_assignees: list[str] | None = None,
+    repo: str | None = None,
+) -> list[PlannedRequest]:
+    """Planned request for `devops gh issue edit`."""
+    from devops_cli.roadmap.request_plan import planned_gh
+
+    target = repo or ":owner/:repo"
+    args = issue_edit_args(
+        number,
+        title=title,
+        body=body,
+        body_file=body_file,
+        milestone=milestone,
+        remove_milestone=remove_milestone,
+        add_labels=add_labels,
+        remove_labels=remove_labels,
+        add_assignees=add_assignees,
+        remove_assignees=remove_assignees,
+        repo=repo,
+    )
+    return [planned_gh(args[1:], f"repos/{target}/issues/{number}")]
+
+
+def issue_close_args(
+    number: int | str,
+    *,
+    reason: str = "completed",
+    comment: str | None = None,
+    repo: str | None = None,
+) -> list[str]:
+    """CLI arguments for `gh issue close` pass-through (#5226)."""
+    cmd = [CONST_GH_CLI, "issue", "close", str(number), "-r", reason]
+    if comment is not None:
+        cmd.extend(["-c", comment])
+    cmd.extend(_issue_repo_flags(repo))
+    return cmd
+
+
+def plan_issue_close(
+    number: int | str,
+    *,
+    reason: str = "completed",
+    comment: str | None = None,
+    repo: str | None = None,
+) -> list[PlannedRequest]:
+    """Planned request for `devops gh issue close`."""
+    from devops_cli.roadmap.request_plan import planned_gh
+
+    target = repo or ":owner/:repo"
+    args = issue_close_args(number, reason=reason, comment=comment, repo=repo)
+    return [planned_gh(args[1:], f"repos/{target}/issues/{number}")]
+
+
+def issue_reopen_args(
+    number: int | str,
+    *,
+    comment: str | None = None,
+    repo: str | None = None,
+) -> list[str]:
+    """CLI arguments for `gh issue reopen` pass-through (#5226)."""
+    cmd = [CONST_GH_CLI, "issue", "reopen", str(number)]
+    if comment is not None:
+        cmd.extend(["-c", comment])
+    cmd.extend(_issue_repo_flags(repo))
+    return cmd
+
+
+def plan_issue_reopen(
+    number: int | str,
+    *,
+    comment: str | None = None,
+    repo: str | None = None,
+) -> list[PlannedRequest]:
+    """Planned request for `devops gh issue reopen`."""
+    from devops_cli.roadmap.request_plan import planned_gh
+
+    target = repo or ":owner/:repo"
+    args = issue_reopen_args(number, comment=comment, repo=repo)
+    return [planned_gh(args[1:], f"repos/{target}/issues/{number}")]

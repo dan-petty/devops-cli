@@ -564,7 +564,7 @@ devops gh issue view [OPTIONS] <number>
 
 ### `devops gh issue create`
 
-**Create a new issue with title, body or body file, milestone, and labels.**
+**Create a new issue with title, body or body file, assignees, milestone, labels, and projects.**
 
 ```bash
 devops gh issue create [OPTIONS]
@@ -577,8 +577,10 @@ devops gh issue create [OPTIONS]
 | `--title`, `-t` | `string` | - | Issue title |
 | `--body`, `-b` | `string` | - | Issue description |
 | `--body-file`, `-F` | `string` | - | Read body text from file |
+| `--assignee`, `-a` | `string` | - | Assignees by login (repeatable) |
 | `--milestone`, `-m` | `string` | - | Target milestone |
 | `--label`, `-l` | `string` | - | Taxonomy label (repeatable) |
+| `--project`, `-p` | `string` | - | Linked project title (repeatable) |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -617,7 +619,7 @@ devops gh issue status [OPTIONS]
 
 ### `devops gh issue edit`
 
-**Edit an existing issue title, body, state, milestone, or taxonomy labels.**
+**Edit an existing issue title, body or body file, milestone, labels, and assignees via gh.**
 
 ```bash
 devops gh issue edit [OPTIONS] <number>
@@ -635,17 +637,19 @@ devops gh issue edit [OPTIONS] <number>
 |---|---|---|---|
 | `--title`, `-t` | `string` | - | New issue title. |
 | `--body`, `-b` | `string` | - | New issue body text. |
-| `--state`, `-s` | `string` | - | New state (open or closed). |
-| `--milestone`, `-m` | `string` | - | New milestone title, or its number (e.g. 2026-11-05). |
-| `--clear-milestone` | `boolean` | - | Remove milestone linkage from the issue. |
+| `--body-file`, `-F` | `string` | - | Read body text from file. |
+| `--milestone`, `-m` | `string` | - | Edit the milestone the issue belongs to by name. |
+| `--remove-milestone` | `boolean` | - | Remove the milestone association from the issue. |
 | `--add-label` | `string` | - | Taxonomy label to attach (repeatable). |
 | `--remove-label` | `string` | - | Taxonomy label to detach (repeatable). |
+| `--add-assignee` | `string` | - | Add assigned users by login (repeatable). |
+| `--remove-assignee` | `string` | - | Remove assigned users by login (repeatable). |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops gh issue close`
 
-**Close an open issue with its reason, completed or not planned. With --comment-file, the command posts the comment first, then closes the issue, so a failed close leaves the comment. It refuses a pull request and an issue that is already closed, because GitHub ignores a reason unless the state changes.**
+**Close an issue via gh issue close with reason 'completed' or 'not planned' and optional -c comment. Refuses duplicate closing forms (#5226).**
 
 ```bash
 devops gh issue close [OPTIONS] <number>
@@ -661,10 +665,32 @@ devops gh issue close [OPTIONS] <number>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--reason` | `choice (completed|not-planned)` | - | Why the issue closes: completed, or not-planned for a rejected or superseded issue. |
-| `--comment-file` | `filename` | - | File with the comment to post before the close, such as the evidence for a not-planned close. Give - to read it from standard input. |
+| `--reason`, `-r` | `choice (completed|not planned)` | `completed` | Why the issue closes: 'completed' (default) or 'not planned'. |
+| `--comment`, `-c` | `string` | - | Optional closing comment text passed to gh issue close -c. |
 | `--repo`, `-R` | `string` | - | Target repository |
-| `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, in order. |
+| `--dry-run` | `boolean` | - | Make no request: print the planned gh invocation. |
+
+### `devops gh issue reopen`
+
+**Reopen a closed issue via gh issue reopen.**
+
+```bash
+devops gh issue reopen [OPTIONS] <number>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<number>` | `integer` | Yes | Number of the issue to reopen. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--comment`, `-c` | `string` | - | Optional comment to post when reopening the issue. |
+| `--repo`, `-R` | `string` | - | Target repository |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops gh issue comment`
 
