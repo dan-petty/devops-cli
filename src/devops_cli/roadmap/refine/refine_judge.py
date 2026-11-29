@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from devops_cli.roadmap.body_hash import extract_section_and_outside, hash_text
-from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType
 from devops_cli.roadmap.stage.stage_verify import (
     VerificationInput,
@@ -118,20 +118,21 @@ def judge(
         plan=proposal.model_dump(mode="json"),
         source=source,
     )
-    findings = open_findings(verify(client_of(), given), given, types=JUDGE_OPEN_TYPES)
-    verdict = JudgeVerdict.REFUSED if findings else JudgeVerdict.APPROVED
-    prior = item.job_record.get(RefineRecordKey.TRIES) or ""
-    round_num = (int(prior) if prior.isdecimal() else 0) + 1
-    reviewed_body = json.dumps(
-        {"body": judge_body, "plan": proposal.model_dump(mode="json")},
-        sort_keys=True,
-    )
-    log_judge_result(
-        repo,
-        item.number,
-        verdict,
-        round_num=round_num,
-        findings=len(findings),
-        proposal_body=reviewed_body,
-    )
+    with attempt_context():
+        findings = open_findings(verify(client_of(), given), given, types=JUDGE_OPEN_TYPES)
+        verdict = JudgeVerdict.REFUSED if findings else JudgeVerdict.APPROVED
+        prior = item.job_record.get(RefineRecordKey.TRIES) or ""
+        round_num = (int(prior) if prior.isdecimal() else 0) + 1
+        reviewed_body = json.dumps(
+            {"body": judge_body, "plan": proposal.model_dump(mode="json")},
+            sort_keys=True,
+        )
+        log_judge_result(
+            repo,
+            item.number,
+            verdict,
+            round_num=round_num,
+            findings=len(findings),
+            proposal_body=reviewed_body,
+        )
     return verdict, tuple(finding_line(f).removeprefix("- ") for f in findings)

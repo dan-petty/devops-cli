@@ -846,3 +846,45 @@ def test_render_grade_report_shows_verdict_error_and_keeps_loki_rows(web: WebFak
     assert "verdicts not read: GitHub GraphQL rate limit" in rendered
     assert len(report.workflows) == len(base.workflows)
     assert "stage" in rendered
+
+
+def test_grades_show_efficiency_for_refine_alternatives_and_refine_judge(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`grade_report` reports non-null efficiency values for `refine`, `alternatives`, and
+    `refine_judge` when their result lines carry `tokens=` (#6360)."""
+    loki = LokiFake()
+    records: list[logging.LogRecord] = []
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        for job, result in (
+            (RoadmapJob.REFINE, "ready"),
+            (RoadmapJob.ALTERNATIVES, "none"),
+            (RoadmapJob.REFINE_JUDGE, "approved"),
+        ):
+            log_job_result(
+                job,
+                "example/app",
+                7,
+                result,
+                counts={"tokens": 100, "seconds": 5},
+            )
+    records = [r for r in caplog.records if r.getMessage().startswith(LINE_PREFIX)]
+    for record in records:
+        loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    web.serve(
+        lambda request: (
+            httpx2.Response(
+                200, json={"status": "success", "data": {"resultType": "streams", "result": []}}
+            )
+            if request.url.path == "/loki/api/v1/query_range"
+            else None
+        )
+    )
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL)
+    by_job = {row.job: row for row in report.workflows if row.repo == "example/app"}
+    for job in (RoadmapJob.REFINE, RoadmapJob.ALTERNATIVES, RoadmapJob.REFINE_JUDGE):
+        assert by_job[job.value].efficiency is not None
+        assert by_job[job.value].efficiency.tokens_p50 == 100.0

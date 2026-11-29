@@ -243,7 +243,7 @@ from devops_cli.roadmap.intake.intake import (
     plan_intake,
 )
 from devops_cli.roadmap.intake.intake_model import IntakeModel, build_intake_model
-from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.markdown import commonmark_parser
 from devops_cli.roadmap.owner_question import (
     OwnerQuestion,
@@ -4617,44 +4617,45 @@ def _refine_selected_candidates(
     failed: list[RefineFailure] = []
     for cand in candidates:
         raise_if_service_stops(f"the refine of #{cand.number}")
-        try:
-            res = refine_one_item(
-                store,
-                cand,
-                repo=repo,
-                source=source,
-                sha=sha,
-                client=client,
-                web=web,
-                investigator=investigator,
-                verifier=verifier,
-                max_context_tokens=max_context_tokens,
-                intake_model=intake_model,
-                frames=frames,
-                graph=graph,
-                actor=actor,
-                open_numbers=open_numbers,
-            )
-        except AICredentialsError:
-            raise
-        except GitHubNotAnIssueError as gone:
-            gone.require_issue(cand.number)
-            continue
-        except AIClientError as exc:
-            failure = _failed_item(cand, repo, exc)
-            failed.append(failure)
+        with attempt_context():
+            try:
+                res = refine_one_item(
+                    store,
+                    cand,
+                    repo=repo,
+                    source=source,
+                    sha=sha,
+                    client=client,
+                    web=web,
+                    investigator=investigator,
+                    verifier=verifier,
+                    max_context_tokens=max_context_tokens,
+                    intake_model=intake_model,
+                    frames=frames,
+                    graph=graph,
+                    actor=actor,
+                    open_numbers=open_numbers,
+                )
+            except AICredentialsError:
+                raise
+            except GitHubNotAnIssueError as gone:
+                gone.require_issue(cand.number)
+                continue
+            except AIClientError as exc:
+                failure = _failed_item(cand, repo, exc)
+                failed.append(failure)
+                if writer is not None:
+                    writer.settle(failure)
+                continue
+            refined.append(res)
+            if res.skip_reason is None:
+                graph = graph.with_edges(
+                    cand.number, _open_dependencies(open_numbers, res.proposal, cand, graph.tree)
+                )
+            if res.owner_question is not None:
+                frames.setdefault(res.owner_question.hash, cand)
             if writer is not None:
-                writer.settle(failure)
-            continue
-        refined.append(res)
-        if res.skip_reason is None:
-            graph = graph.with_edges(
-                cand.number, _open_dependencies(open_numbers, res.proposal, cand, graph.tree)
-            )
-        if res.owner_question is not None:
-            frames.setdefault(res.owner_question.hash, cand)
-        if writer is not None:
-            writer.settle(res)
+                writer.settle(res)
     return refined, failed
 
 

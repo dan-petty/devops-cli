@@ -186,7 +186,7 @@ from devops_cli.roadmap.item_comments import (
     fit_comments,
     held_comments,
 )
-from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.page_fetch import TOOLSET_ALTERNATIVES, PageFetch, named_urls
 from devops_cli.roadmap.references.mcp_provider import configured_optional_providers
 from devops_cli.roadmap.references.providers import Result, count
@@ -1710,9 +1710,10 @@ def _settled(
     round leaves that item out: it has no check and no failure, and the next round does not
     select it (#7337)."""
     try:
-        outcome = _check_one(store, item, **reads)
-        if writer is not None:
-            writer.settle(outcome)
+        with attempt_context():
+            outcome = _check_one(store, item, **reads)
+            if writer is not None:
+                writer.settle(outcome)
     except GitHubNotAnIssueError as gone:
         if gone.number != item.number:
             raise

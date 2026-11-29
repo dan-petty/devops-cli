@@ -357,6 +357,9 @@ class ModelFake(Model):
         """Duck structured client completion returning parsed model or schema instance."""
         self._record_call(prompt=prompt, system_prompt=system, messages=(), stream=False)
         answer = self._resolve_answer(prompt)
+        from devops_cli.roadmap.job_result import record_attempt_ai
+
+        record_attempt_ai(answer.input_tokens + answer.output_tokens, 0.0)
         if schema is not None:
             if isinstance(answer, schema):
                 return answer
@@ -549,6 +552,9 @@ class ModelFake(Model):
             **kwargs,
         )
         answer = self._resolve_answer(prompt)
+        from devops_cli.roadmap.job_result import record_attempt_ai
+
+        record_attempt_ai(answer.input_tokens + answer.output_tokens, 0.0)
         return LLMResponse(
             content=answer.content,
             thinking=answer.thinking,
