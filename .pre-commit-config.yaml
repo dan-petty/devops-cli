@@ -79,7 +79,7 @@ repos:
         stages: [pre-commit]
 
   - repo: https://github.com/rvben/rumdl-pre-commit
-    rev: v0.3.8
+    rev: v0.3.9
     hooks:
       - id: rumdl-check
         types: [markdown]
