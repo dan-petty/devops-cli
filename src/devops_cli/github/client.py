@@ -264,12 +264,14 @@ class CreatedPull(BaseModel):
 
 class IssueSearchHit(BaseModel):
     """One issue that an issue search found: its number, its state, why it was closed (None while
-    it is open), and its body, which GitHub gives as null when it is empty."""
+    it is open), timestamps when returned, and its body, which GitHub gives as null when empty."""
 
     number: int
     state: str
     state_reason: str | None = None
     body: str | None = None
+    created_at: datetime | None = None
+    closed_at: datetime | None = None
 
 
 class _IssueSearchPage(BaseModel):

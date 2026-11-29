@@ -2534,6 +2534,23 @@ class RoadmapCommandHelp:
         "Make the writes to GitHub: set the Status of a returned item to Ready, and strip the "
         "section and clear the refine block of a stub item."
     )
+    finding_issues: str = (
+        "Reconcile finding groups against fingerprint-marked GitHub issues: file new issues "
+        "through intake, update bodies on finding changes, and close after two clean runs."
+    )
+    finding_issues_file: str = "Path to a JSON file containing finding groups to reconcile."
+    finding_issues_job: str = (
+        "Job name scoping which marked issues participate in clean-run closes."
+    )
+    finding_issues_commit: str = "Commit SHA or reference named in clean-run close comments."
+    finding_issues_last_run: str = "ISO-8601 timestamp of the prior run for soft-cap checks."
+    finding_issues_dry_run: str = (
+        "Make no GitHub request: print the planned reads and conditional writes."
+    )
+    finding_issues_plan: str = (
+        "Read GitHub with one search, print planned creates, edits, and closes, and write nothing."
+    )
+    finding_issues_confirm: str = "Apply planned creates, body edits, comments, and closes."
     release: str = (
         "Release an item: remove its owner/* label, whoever holds it. No job removes the claim "
         "of an agent or a person."

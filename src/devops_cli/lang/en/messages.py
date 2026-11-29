@@ -6540,6 +6540,15 @@ class RoadmapMessages:
     repair_nothing: str = "No item is stalled by a placeholder reply."
     repair_done: str = "Set back {count} item(s)."
     repair_failed: str = "the repair pass failed for {count} item(s): {items}"
+    # `devops roadmap finding-issues` (#5153).
+    finding_issues_title: str = "# Finding issues for {repo} ({mode})"
+    finding_issues_search_target: str = "issues carrying the finding-issue fingerprint marker"
+    finding_issues_search_repeat: str = "one search for each run"
+    finding_issues_summary: str = "Planned create={creates}, edit={edits}, close={closes}, deferred_groups={left} (cap={cap})."
+    finding_issues_applied: str = (
+        "Applied filed={filed}, edited={edited}, closed={closed}, deferred_groups={left}."
+    )
+    finding_issues_close_comment: str = "Closing automatically after two consecutive clean runs with no findings at commit {commit}."
     # `devops roadmap intake` (#742).
     intake_title: str = "# Intake for {repo}"
     intake_nothing: str = "No candidates."
