@@ -104,6 +104,29 @@ def test_hydrating_unknown_domain_is_rejected() -> None:
     )
 
 
+def test_the_brain_domain_lists_four_tools_by_role() -> None:
+    """`brain` is a lazy domain of four tools: the two reads and the two writes. The `ops` role
+    holds all four, and each job role holds the two reads only."""
+    import asyncio
+
+    from devops_cli.ai.mcp import server as mcp_server
+    from devops_cli.ai.mcp.roles import JOB_ROLES, ROLE_OPS, tools_for_role
+
+    brain = {"brain_add", "brain_search", "brain_show", "brain_update"}
+    hydrated = mcp_server.hydrate_tool_domain("brain")["hydrated"]
+    advertised = {name for name in brain if mcp_server._is_advertised(name)}
+    catalogue = asyncio.run(mcp_server.mcp._list_tools())
+    ops = {tool.name for tool in tools_for_role(ROLE_OPS, catalogue)} & brain
+    roles = {
+        role: {tool.name for tool in tools_for_role(role, catalogue)} & brain for role in JOB_ROLES
+    }
+    mcp_server.reset_hydrated_domains()
+
+    assert (hydrated, advertised) == (True, brain)
+    assert ops == brain
+    assert roles == {role: {"brain_search", "brain_show"} for role in JOB_ROLES}
+
+
 def test_hydrate_tool_domain_notifies_session() -> None:
     """Hydrating a domain dispatches notifications/tools/list_changed if session is active."""
     from unittest.mock import AsyncMock, MagicMock

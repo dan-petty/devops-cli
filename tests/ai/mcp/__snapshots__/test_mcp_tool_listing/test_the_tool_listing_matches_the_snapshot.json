@@ -1417,6 +1417,234 @@
       "type": "object"
     }
   },
+  "brain_add": {
+    "description": "Add a pending proposal to the project brain.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The author of the proposal (default: the login of the process)."
+        },
+        "body": {
+          "description": "The text of the proposal.",
+          "type": "string"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Print the request that the command would send, and send nothing.",
+          "type": "boolean"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Print the result as JSON.",
+          "type": "boolean"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Repository as owner/name (default: this checkout's origin)."
+        },
+        "source": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A source link of the proposal. Repeat the option for each link."
+        },
+        "title": {
+          "description": "The title of the proposal.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  "brain_search": {
+    "description": "Search the project brain and print the ranked entries with their sources.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Print the request that the command would send, and send nothing.",
+          "type": "boolean"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Print the result as JSON.",
+          "type": "boolean"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Repository as owner/name (default: this checkout's origin)."
+        },
+        "text": {
+          "description": "The text to search the project brain for.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "brain_show": {
+    "description": "Show one brain entry with its sources.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Print the request that the command would send, and send nothing.",
+          "type": "boolean"
+        },
+        "entry_id": {
+          "description": "The id of the entry, such as item:7.",
+          "type": "string"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Print the result as JSON.",
+          "type": "boolean"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Repository as owner/name (default: this checkout's origin)."
+        }
+      },
+      "required": [
+        "entry_id"
+      ],
+      "type": "object"
+    }
+  },
+  "brain_update": {
+    "description": "Write a pending proposal that updates a brain entry.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The author of the proposal (default: the login of the process)."
+        },
+        "body": {
+          "description": "The text of the proposal.",
+          "type": "string"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Print the request that the command would send, and send nothing.",
+          "type": "boolean"
+        },
+        "entry_id": {
+          "description": "The id of the entry, such as item:7.",
+          "type": "string"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Print the result as JSON.",
+          "type": "boolean"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Repository as owner/name (default: this checkout's origin)."
+        },
+        "source": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A source link of the proposal. Repeat the option for each link."
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The title of the proposal."
+        }
+      },
+      "required": [
+        "entry_id",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
   "branches_list": {
     "description": "List branches across all repos.",
     "input_schema": {
@@ -3125,7 +3353,7 @@
     }
   },
   "hydrate_tool_domain": {
-    "description": "Advertise the tools for one domain, which are withheld from the listing by default.\n\nCall this before browsing a domain's tools. Available lazy domains include `argo`,\n`benchmark`, `branches`, `ci`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,\n`prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`,\n`telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`.\nPass the domain name alone, for example `k8s`.",
+    "description": "Advertise the tools for one domain, which are withheld from the listing by default.\n\nCall this before browsing a domain's tools. Available lazy domains include `argo`,\n`benchmark`, `brain`, `branches`, `ci`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,\n`prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`,\n`telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`.\nPass the domain name alone, for example `k8s`.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

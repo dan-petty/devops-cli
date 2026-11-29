@@ -318,6 +318,47 @@ def test_the_read_of_an_entry_gives_its_check_its_near_items_and_its_tool(
     )
 
 
+def test_held_entry_gives_the_reference_urls_and_the_uses(index: BrainIndex) -> None:
+    """The index holds the entry of item 7, with its tool and its 2 references. A read of the
+    entry gives the verdict, the time and the state of its check, the id, the name and the URL of
+    its tool, the URL of each reference and the entries that the check used. An item with no
+    entry gives None."""
+    from devops_cli.roadmap.brain_index import HeldEntry
+
+    index.write(_entry(), RELATED)
+
+    assert (index.held_entry(7), index.held_entry(8)) == (
+        HeldEntry(
+            number=7,
+            verdict=Verdict.COVERS,
+            checked_at=CHECKED_AT,
+            state=GitHubState.OPEN,
+            tool_id=TOOL_ID,
+            tool_name="Widget Kit",
+            tool_url=TOOL_URL,
+            refs=(FRAMES, PANELS),
+            uses=("item:3", "tool:0123456789abcdef"),
+        ),
+        None,
+    )
+
+
+def test_held_entry_gives_no_entry_of_another_schema_and_none_while_the_store_is_down(
+    index: BrainIndex, reader: FakeValkey, valkey_server: FakeServer
+) -> None:
+    """A hash of another schema is no entry, and a store that does not answer gives none either,
+    with no error."""
+    index.write(_entry(), RELATED)
+    reader.hset(ITEM_KEY, "schema", "2")
+
+    other = index.held_entry(7)
+    valkey_server.connected = False
+    down = index.held_entry(7)
+    valkey_server.connected = True
+
+    assert (other, down) == (None, None)
+
+
 def test_a_watermark_number_of_5000_digits_gives_an_empty_watermark(
     index: BrainIndex, reader: FakeValkey
 ) -> None:

@@ -49,6 +49,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | [`devops survey`](commands/survey.md) | Outward-facing capability and upstream maturity survey. |
 | [`devops research`](commands/research.md) | Read what the project pins and watch the upstream of each pin. |
 | [`devops store`](commands/store.md) | Publish, sync, list, fetch, and verify content-store objects. |
+| [`devops brain`](commands/brain.md) | Search, show, add and update the project brain. |
 | [`devops format`](commands/format.md) | Automatically apply code formatting in-place (ruff format). |
 | [`devops lint`](commands/lint.md) | Run static analysis checks and automatically apply fixes (ruff check --fix). |
 
@@ -470,5 +471,9 @@ and draft readiness. |
 |  | `devops store url [OPTIONS] <kind> <key>` | Print the public web URL for a web-visible content-kind object. |
 |  | `devops store presign [OPTIONS] <kind> <key>` | Generate a temporary SigV4 presigned GET URL (at most 7 days). |
 |  | `devops store doctor [OPTIONS]` | Run put, list, get, presign, and delete canary checks on configured endpoints. |
+| [**brain**](commands/brain.md) | `devops brain search [OPTIONS] <text>` | Search the project brain and print the ranked entries with their sources. |
+|  | `devops brain show [OPTIONS] <entry_id>` | Show one brain entry with its sources. |
+|  | `devops brain add [OPTIONS]` | Add a pending proposal to the project brain. |
+|  | `devops brain update [OPTIONS] <entry_id>` | Write a pending proposal that updates a brain entry. |
 | [**format**](commands/format.md) | `devops format [OPTIONS]` | Format codebase with ruff format (or verify in check-only mode with --check). |
 | [**lint**](commands/lint.md) | `devops lint [OPTIONS]` | Run ruff linter across the project, automatically applying fixes by default. |

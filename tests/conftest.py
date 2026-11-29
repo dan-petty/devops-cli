@@ -140,6 +140,7 @@ _PROCESS_STATE_RESETS: dict[str, tuple[str, ...]] = {
     "devops_cli.output.console": ("reset_console",),
     "devops_cli.review.canary": ("clear_canary_cache",),
     "devops_cli.review.rules_pack": ("reset_rules_pack_cache",),
+    "devops_cli.roadmap.brain_service": ("reset_local_searches",),
     "devops_cli.roadmap.implement.consecutive_failures": ("reset_consecutive_failures",),
     "devops_cli.roadmap.implement.implement": ("reset_retry_reads",),
     "devops_cli.roadmap.implement.implement_broker": ("reset_step_broker",),

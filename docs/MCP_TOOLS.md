@@ -40,6 +40,10 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`argo_cd_applications_list`](#argo_cd_applications_list) | `true` | devops argo cd applications list: List all ArgoCD applications.  The Repo column shows the first source of an Application with several sources. |
 | [`argo_cd_fleet_sync`](#argo_cd_fleet_sync) | `false` | Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency. |
 | [`argo_rollouts_analyze`](#argo_rollouts_analyze) | `false` | Evaluate metric rollback gates and trigger automated rollback on threshold violation. |
+| [`brain_add`](#brain_add) | `false` | Add a pending proposal to the project brain. |
+| [`brain_search`](#brain_search) | `true` | Search the project brain and print the ranked entries with their sources. |
+| [`brain_show`](#brain_show) | `true` | Show one brain entry with its sources. |
+| [`brain_update`](#brain_update) | `false` | Write a pending proposal that updates a brain entry. |
 | [`branches_list`](#branches_list) | `true` | List branches across all repos. |
 | [`ci`](#ci) | `false` | Run tests, linting, formatting, and type-checks. A run that selects test, security or typecheck first waits for a free gate slot, so the gates of parallel agents take turns. ci.gate_slots sets how many run at once. |
 | [`config_audit_keys`](#config_audit_keys) | `true` | Audit OS Keyring token health, backend status, and zero-plaintext secret compliance. The audit scans each config file that the settings merge: the global config file and the project config file. It also scans config.yaml and .devops/config.yaml in the current directory. Exits 0 only when the audit is compliant. Exits 1 when a config file holds a plaintext secret, or when a config file cannot be read or parsed, reporting it unaudited. The full report prints before the exit. The alert of a leak names two commands. `devops config set <key>` stores a credential in the keyring. Add `--from-file <path>` for a multi-line credential, such as a PEM key. `DEVOPS_CLI_CONFIG=<file> devops config unset <key>` removes the value from the file of the leak. |
@@ -76,7 +80,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`gh_views_spec`](#gh_views_spec) | `true` | Output JSON schema specification for all configured project views. |
 | [`gh_views_sync`](#gh_views_sync) | `false` | Synchronize standardized views with the remote GitHub Projects v2 board. |
 | [`grafana_dashboards_list`](#grafana_dashboards_list) | `true` | List all dashboards. |
-| [`hydrate_tool_domain`](#hydrate_tool_domain) | `true` | Advertise the tools for one domain, which are withheld from the listing by default.  Call this before browsing a domain's tools. Available lazy domains include `argo`, `benchmark`, `branches`, `ci`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`, `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`, `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`. Pass the domain name alone, for example `k8s`. |
+| [`hydrate_tool_domain`](#hydrate_tool_domain) | `true` | Advertise the tools for one domain, which are withheld from the listing by default.  Call this before browsing a domain's tools. Available lazy domains include `argo`, `benchmark`, `brain`, `branches`, `ci`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`, `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`, `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`. Pass the domain name alone, for example `k8s`. |
 | [`k8s_audit`](#k8s_audit) | `true` | Sanitize active K8s/Minikube cluster resource health using Derailed Popeye. |
 | [`k8s_bootstrap`](#k8s_bootstrap) | `false` | Bootstrap homelab Kubernetes cluster with Minikube, Calico, and ingress. |
 | [`k8s_chaos`](#k8s_chaos) | `false` | Run resilience and chaos experiments against Kubernetes workloads. |
@@ -667,6 +671,73 @@ Evaluate metric rollback gates and trigger automated rollback on threshold viola
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
+### `brain_add`
+
+Add a pending proposal to the project brain.
+
+**Annotations:** `readOnlyHint: false`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `title` | `string` | Yes | - | The title of the proposal. |
+| `body` | `string` | Yes | - | The text of the proposal. |
+| `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `source` | `array[string]` | No | - | A source link of the proposal. Repeat the option for each link. |
+| `author` | `string` | No | - | The author of the proposal (default: the login of the process). |
+| `json_output` | `boolean` | No | `False` | Print the result as JSON. |
+| `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
+
+### `brain_search`
+
+Search the project brain and print the ranked entries with their sources.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `text` | `string` | Yes | - | The text to search the project brain for. |
+| `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `json_output` | `boolean` | No | `False` | Print the result as JSON. |
+| `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
+
+### `brain_show`
+
+Show one brain entry with its sources.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entry_id` | `string` | Yes | - | The id of the entry, such as item:7. |
+| `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `json_output` | `boolean` | No | `False` | Print the result as JSON. |
+| `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
+
+### `brain_update`
+
+Write a pending proposal that updates a brain entry.
+
+**Annotations:** `readOnlyHint: false`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entry_id` | `string` | Yes | - | The id of the entry, such as item:7. |
+| `body` | `string` | Yes | - | The text of the proposal. |
+| `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `title` | `string` | No | - | The title of the proposal. |
+| `source` | `array[string]` | No | - | A source link of the proposal. Repeat the option for each link. |
+| `author` | `string` | No | - | The author of the proposal (default: the login of the process). |
+| `json_output` | `boolean` | No | `False` | Print the result as JSON. |
+| `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
+
 ### `branches_list`
 
 List branches across all repos.
@@ -1223,7 +1294,7 @@ List all dashboards.
 Advertise the tools for one domain, which are withheld from the listing by default.
 
 Call this before browsing a domain's tools. Available lazy domains include `argo`,
-`benchmark`, `branches`, `ci`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,
+`benchmark`, `brain`, `branches`, `ci`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,
 `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`,
 `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`.
 Pass the domain name alone, for example `k8s`.

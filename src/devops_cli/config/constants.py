@@ -266,6 +266,7 @@ CONST_MCP_LAZY_DOMAINS: Final[frozenset[str]] = frozenset(
     {
         "argo",
         "benchmark",
+        "brain",
         "branches",
         "ci",
         "docker",
@@ -340,6 +341,10 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("argo", "cd", "fleet", "sync"), 300.0, False, True),
     (("argo", "rollouts", "analyze"), 300.0, False, True),
     (("branches", "list"), 60.0, True, False),
+    (("brain", "add"), 60.0, False, True),
+    (("brain", "search"), 60.0, True, True),
+    (("brain", "show"), 60.0, True, True),
+    (("brain", "update"), 60.0, False, True),
     # `--fix` is on by default and rewrites files (#3235).
     (("ci",), 360.0, False, False),
     (("config", "audit-keys"), 30.0, True, False),
