@@ -170,7 +170,6 @@ class GhRunner(Protocol):
         input: str | None = ...,
         check: bool = ...,
         quiet: bool = ...,
-        use_cache: bool = ...,
     ) -> subprocess.CompletedProcess[str]: ...
 
 
@@ -2099,7 +2098,7 @@ class GitHubRoadmapStore(RoadmapStore):
             )
 
     def _run(self, args: list[str], input: str | None = None) -> subprocess.CompletedProcess[str]:
-        return self._runner(args, input=input, check=False, quiet=True, use_cache=False)
+        return self._runner(args, input=input, check=False, quiet=True)
 
     def _failure(
         self,

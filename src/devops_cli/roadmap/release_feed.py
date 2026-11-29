@@ -161,7 +161,7 @@ class GitHubReleaseFeed:
         return None if text is None else self._validate(_REPOSITORY, text, "repository").full_name
 
     def _read(self, path: str, what: str, *, absent_ok: bool = False) -> str | None:
-        proc = self._runner(["api", path], input=None, check=False, quiet=True, use_cache=False)
+        proc = self._runner(["api", path], input=None, check=False, quiet=True)
         if proc.returncode == 0:
             return proc.stdout or ""
         if absent_ok and gh_http_status(proc.stderr or "") in NO_ISSUE_STATUSES:

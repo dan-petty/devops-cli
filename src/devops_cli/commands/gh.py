@@ -188,7 +188,7 @@ def labels_list_requests(repo: str | None = None) -> list[PlannedRequest]:
 def _get_repo_labels(repo: str | None = None) -> list[dict[str, Any]]:
     """Retrieve repository labels via the gh CLI; none when gh cannot list them."""
     cmd = labels_list_args(repo)
-    res = run_gh(cmd, check=False, quiet=True, use_cache=True, cache_ttl=30.0)
+    res = run_gh(cmd, check=False, quiet=True)
     if res.returncode == 0 and res.stdout.strip():
         try:
             return json.loads(res.stdout)  # type: ignore[no-any-return]
@@ -225,7 +225,7 @@ def audit_labels_requests(repo: str | None = None, limit: int = 30) -> list[Plan
 def _get_repo_prs(repo: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
     """Retrieve open pull requests for taxonomy auditing."""
     cmd = audit_labels_args(repo, limit=limit)
-    res = run_gh(cmd, check=False, quiet=True, use_cache=True, cache_ttl=15.0)
+    res = run_gh(cmd, check=False, quiet=True)
     if res.returncode == 0 and res.stdout.strip():
         try:
             return json.loads(res.stdout)  # type: ignore[no-any-return]
@@ -1589,6 +1589,32 @@ def issues_comment_cmd(
 # =============================================================================
 
 
+def _build_api_args(
+    endpoint: str,
+    *,
+    method: str | None,
+    paginate: bool,
+    slurp: bool,
+    jq: str | None,
+    template: str | None,
+    cache: str | None,
+    extra_args: list[str],
+) -> list[str]:
+    """Assemble `gh api` CLI arguments forwarding native flags."""
+    args = ["api", endpoint]
+    if method:
+        args.extend(["-X", method.upper()])
+    for flag, enabled in (("--paginate", paginate), ("--slurp", slurp)):
+        if enabled:
+            args.append(flag)
+    for flag, value in (("-q", jq), ("-t", template), ("--cache", cache)):
+        if value is not None:
+            args.extend([flag, value])
+    if extra_args:
+        args.extend(extra_args)
+    return args
+
+
 @app.command(
     "api",
     context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
@@ -1606,12 +1632,12 @@ def api_cmd(
     ] = None,
     paginate: Annotated[
         bool,
+        typer.Option("--paginate", help="Read every result page via gh api --paginate"),
+    ] = False,
+    slurp: Annotated[
+        bool,
         typer.Option(
-            "--paginate",
-            help=(
-                "Read every result page. The GitHub session reads each page of a REST GET, so"
-                " each page counts as one request; gh keeps the other reads"
-            ),
+            "--slurp", help="Concatenate all pages from --paginate into a single JSON array"
         ),
     ] = False,
     jq: Annotated[
@@ -1623,37 +1649,25 @@ def api_cmd(
         typer.Option("--template", "-t", help="Format JSON output using a Go template"),
     ] = None,
     cache: Annotated[
-        bool,
-        typer.Option("--cache", help="Cache response in-memory for subsequent reads"),
-    ] = False,
-    cache_ttl: Annotated[
-        float,
-        typer.Option("--cache-ttl", help="Cache TTL in seconds (default 15.0)"),
-    ] = 15.0,
+        str | None,
+        typer.Option("--cache", help="Cache GET responses for a Go duration (e.g. 60m)"),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Execute a GitHub API request with quota-derived spacing, rate-limit backoff, and optional caching."""
-    from devops_cli.github.api_pages import reads_through_session
-
-    if paginate and reads_through_session(
-        endpoint, method=method, template=template, cache=cache, gh_flags=ctx.args
-    ):
-        _api_pages_through_session(endpoint, jq, dry_run=dry_run or is_dry_run())
-        return
-    args = ["api", endpoint]
-    if method:
-        args.extend(["-X", method.upper()])
-    if paginate:
-        args.append("--paginate")
-    if jq:
-        args.extend(["-q", jq])
-    if template:
-        args.extend(["-t", template])
-    if ctx.args:
-        args.extend(ctx.args)
+    """Execute a GitHub API request with quota-derived spacing and rate-limit backoff."""
+    args = _build_api_args(
+        endpoint,
+        method=method,
+        paginate=paginate,
+        slurp=slurp,
+        jq=jq,
+        template=template,
+        cache=cache,
+        extra_args=ctx.args,
+    )
 
     if dry_run or is_dry_run():
         from devops_cli.roadmap.request_plan import planned_gh
@@ -1673,7 +1687,7 @@ def api_cmd(
         if paginate
         else DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS
     )
-    res = run_gh(args, use_cache=cache, cache_ttl=cache_ttl, timeout=timeout)
+    res = run_gh(args, timeout=timeout)
     if res.returncode != 0:
         from devops_cli.security.sanitizer import mask_secrets
 
@@ -1686,26 +1700,6 @@ def api_cmd(
         from devops_cli.security.sanitizer import mask_secrets
 
         write_stream(mask_secrets(res.stdout))
-
-
-def _api_pages_through_session(endpoint: str, jq_filter: str | None, *, dry_run: bool) -> None:
-    """Print each page of the REST listing at `endpoint` as the GitHub session reads it, or plan
-    its read (#4737)."""
-    from devops_cli.github.api_pages import listing_text, session_path
-    from devops_cli.security.sanitizer import mask_secrets
-
-    if dry_run:
-        from devops_cli.roadmap.request_plan import planned_session_read
-
-        planned = planned_session_read(
-            session_path(endpoint),
-            f"GitHub API {endpoint}",
-            repeat=MESSAGES.roadmap.plan_repeat_page,
-        )
-        render_request_plan(f"Plan for api ({endpoint})", [planned])
-        return
-    for text in listing_text(endpoint, jq_filter):
-        write_stream(mask_secrets(text))
 
 
 # =============================================================================
@@ -1740,7 +1734,7 @@ def rate_limit_cmd(
         render_request_plan("Plan for rate-limit", planned)
         return
 
-    res = run_gh(["api", "rate_limit"], check=False, quiet=True, use_cache=False)
+    res = run_gh(["api", "rate_limit"], check=False, quiet=True)
     if res.returncode != 0:
         from devops_cli.security.sanitizer import mask_secrets
 
@@ -1913,7 +1907,7 @@ def runs_list_cmd(
     if repo:
         cmd.extend(["--repo", target_repo])
 
-    res = run_gh(cmd, check=False, use_cache=True, cache_ttl=10.0)
+    res = run_gh(cmd, check=False)
     if res.returncode != 0:
         from devops_cli.security.sanitizer import mask_secrets
 

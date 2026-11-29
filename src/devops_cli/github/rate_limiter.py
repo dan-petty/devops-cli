@@ -24,7 +24,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
@@ -49,7 +48,6 @@ from devops_cli.config.constants import (
     CONST_GH_QUOTA_CACHE_FILENAME,
     CONST_GH_RATE_LIMIT_CLOCK_SKEW_BOUND_SECONDS,
     CONST_GH_RATE_LIMIT_RESET_MARGIN_SECONDS,
-    CONST_GH_READ_VERBS,
     CONST_GH_REST_AUTOFIX_SEGMENT,
     CONST_GH_REST_CODE_SCANNING_SEGMENT,
     CONST_GH_REST_REPOS_PREFIX,
@@ -61,7 +59,6 @@ from devops_cli.config.constants import (
     CONST_GITHUB_IDENTITY_LIMITERS_KEPT,
 )
 from devops_cli.config.defaults import (
-    DEFAULT_GH_CACHE_TTL_SECONDS,
     DEFAULT_GH_MAX_RATE_LIMIT_WAIT,
     DEFAULT_GH_MUTATION_MIN_INTERVAL_SECONDS,
     DEFAULT_GH_QUOTA_MAX_AGE_SECONDS,
@@ -100,17 +97,6 @@ from devops_cli.telemetry.instruments import (
 )
 
 logger = logging.getLogger(__name__)
-
-# The high-level gh groups whose reads `run_gh` may answer from its response cache.
-_CACHEABLE_CLI_GROUPS = frozenset(
-    {"pr", "issue", "project", "label", "milestone", "repo", "workflow", "run"}
-)
-
-
-@dataclass
-class _CacheEntry:
-    data: str
-    expires_at: float
 
 
 def _validate_attr_value(name: str, value: Any) -> None:
@@ -884,7 +870,6 @@ class GitHubRateLimiter:
         self.secondary_max_cap = secondary_max_cap
         self.max_rate_limit_wait = max_rate_limit_wait
         self._lock = threading.RLock()
-        self._cache: dict[str, _CacheEntry] = {}
         self._next_allowed_time: dict[str, float] = {}
         self._last_mutation_epoch: float = 0.0
         self._total_requests: int = 0
@@ -894,7 +879,6 @@ class GitHubRateLimiter:
         # the GitHub session sends waits its turn here, each attempt once (#983).
         self._requests_paced: dict[str, int] = {}
         self._last_request_epoch: float = 0.0
-        self._last_disk_prune_epoch: float = 0.0
         self._total_throttles: int = 0
         self._total_wait_seconds: float = 0.0
         # The time before which no request of the identity goes, after a rate limit (#2474).
@@ -902,7 +886,6 @@ class GitHubRateLimiter:
         self._quotas: dict[str, QuotaState] = {}
         if persist_path:
             self._sync_from_disk_locked()
-            self.prune_expired_cache()
 
     def _sync_from_disk_locked(self) -> None:
         """Synchronize in-memory quotas and global request counts with disk."""
@@ -1391,110 +1374,6 @@ class GitHubRateLimiter:
             subcommand=subcommand,
         )
 
-    def get_cached(self, key: str) -> str | None:
-        """Retrieve unexpired cached stdout string for an idempotent query."""
-        with self._lock:
-            entry = self._cache.get(key)
-            now = time.time()
-            if entry is not None and now <= entry.expires_at:
-                return entry.data
-            if entry is not None:
-                del self._cache[key]
-            if self.persist_path:
-                cache_dir = self.persist_path.parent / "responses"
-                disk_entry = _load_disk_cache(cache_dir, key)
-                if disk_entry is not None:
-                    self._cache[key] = disk_entry
-                    return disk_entry.data
-            return None
-
-    def set_cached(self, key: str, data: str, ttl: float = DEFAULT_GH_CACHE_TTL_SECONDS) -> None:
-        """Store stdout payload into ephemeral and persistent disk cache."""
-        with self._lock:
-            entry = _CacheEntry(data=data, expires_at=time.time() + ttl)
-            self._cache[key] = entry
-            if self.persist_path:
-                cache_dir = self.persist_path.parent / "responses"
-                _save_disk_cache(cache_dir, key, entry)
-                if time.time() - self._last_disk_prune_epoch > DEFAULT_GH_CACHE_TTL_SECONDS:
-                    self.prune_expired_cache()
-
-    def clear_cache(self) -> None:
-        """Clear all in-memory and persistent cached responses."""
-        with self._lock:
-            self._cache.clear()
-            if self.persist_path:
-                cache_dir = self.persist_path.parent / "responses"
-                shutil.rmtree(cache_dir, ignore_errors=True)
-
-    def prune_expired_cache(self) -> int:
-        """Prune expired in-memory entries and disk response cache files."""
-        with self._lock:
-            now = time.time()
-            self._last_disk_prune_epoch = now
-            expired_keys = [k for k, v in self._cache.items() if now > v.expires_at]
-            for k in expired_keys:
-                del self._cache[k]
-            disk_pruned = 0
-            if self.persist_path:
-                cache_dir = self.persist_path.parent / "responses"
-                disk_pruned = _prune_disk_cache(cache_dir, now=now)
-            return len(expired_keys) + disk_pruned
-
-
-def _is_expired_or_corrupt(entry_file: Path, now: float) -> bool:
-    """Check if cache file is expired or corrupted."""
-    try:
-        data = json.loads(entry_file.read_text(encoding="utf-8"))
-        return now > float(data.get("expires_at", 0.0))
-    except OSError, ValueError, TypeError:
-        return True
-
-
-def _prune_disk_cache(cache_dir: Path, now: float | None = None) -> int:
-    """Prune expired cache files from response cache directory, returning count of removed files."""
-    if not cache_dir.is_dir():
-        return 0
-    removed = 0
-    current_time = time.time() if now is None else now
-    try:
-        for entry_file in cache_dir.glob("*.json"):
-            if _is_expired_or_corrupt(entry_file, current_time):
-                entry_file.unlink(missing_ok=True)
-                removed += 1
-    except OSError:
-        pass
-    return removed
-
-
-def _load_disk_cache(cache_dir: Path, key: str) -> _CacheEntry | None:
-    """Load unexpired cache entry from disk."""
-    key_hash = hashlib.sha256(key.encode("utf-8")).hexdigest()
-    entry_file = cache_dir / f"{key_hash}.json"
-    if not entry_file.exists():
-        return None
-    try:
-        data = json.loads(entry_file.read_text(encoding="utf-8"))
-        expires_at = float(data.get("expires_at", 0.0))
-        if time.time() > expires_at:
-            entry_file.unlink(missing_ok=True)
-            return None
-        return _CacheEntry(data=str(data.get("data", "")), expires_at=expires_at)
-    except (OSError, ValueError, TypeError) as _err:
-        return None
-
-
-def _save_disk_cache(cache_dir: Path, key: str, entry: _CacheEntry) -> None:
-    """Persist cache entry to disk."""
-    try:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        key_hash = hashlib.sha256(key.encode("utf-8")).hexdigest()
-        entry_file = cache_dir / f"{key_hash}.json"
-        payload = json.dumps({"expires_at": entry.expires_at, "data": entry.data})
-        entry_file.write_text(payload, encoding="utf-8")
-    except OSError:
-        pass
-
 
 _GLOBAL_LOCK = threading.RLock()
 
@@ -1555,55 +1434,6 @@ def get_github_rate_limiter() -> GitHubRateLimiter:
         return _ledger_limiter(resolve_quota_cache_path())
 
 
-def _is_sensitive_command(args: list[str]) -> bool:
-    """Check if command contains sensitive tokens or credentials."""
-    combined_args = " ".join(args).lower()
-    sensitive_markers = ("token", "authorization", "bearer", "password", "secret", "cookie")
-    return any(marker in combined_args for marker in sensitive_markers)
-
-
-def _is_cacheable_cli_read(args: list[str]) -> bool:
-    """Whether a high-level gh command is a cacheable read: its group is one whose listings are
-    cached, and its verb, in the verb position, reads. A read verb elsewhere in argv, as in
-    `pr create --title list`, does not make it one."""
-    words = gh_command_words(args)
-    if words is None:
-        return False
-    group, verb = words
-    return group in _CACHEABLE_CLI_GROUPS and verb in CONST_GH_READ_VERBS
-
-
-def is_cacheable_api_call(args: list[str]) -> bool:
-    """Whether a `gh api` call is safe to cache: gh sends it as a GET with no fields or body."""
-    api_args = parse_gh_api_args(args[1:])
-    return (
-        api_args is not None
-        and api_args.method == CONST_GH_API_DEFAULT_METHOD
-        and not api_args.has_params
-    )
-
-
-def should_cache(args: list[str], use_cache: bool, input: str | None = None) -> bool:
-    """Determine whether a command is eligible for response caching."""
-    if not use_cache or input or not args:
-        return False
-    if _is_sensitive_command(args):
-        return False
-    if _is_cacheable_cli_read(args):
-        return True
-    if args[0] == "api":
-        return is_cacheable_api_call(args)
-    return False
-
-
-def _build_cache_key(args: list[str], input: str | None = None) -> str:
-    """Construct deterministic cache key from command arguments."""
-    key = "gh:" + ":".join(args)
-    if input:
-        key += f":{hash(input)}"
-    return key
-
-
 def _normalize_gh_args(args: list[str]) -> list[str]:
     """Strip redundant leading gh CLI executable if present in argument list."""
     if args and (args[0] == CONST_GH_CLI or args[0] == "gh"):
@@ -1624,27 +1454,6 @@ def validate_gh_cwd(cwd: Path | None) -> Path | None:
     if any(resolved_str == f or resolved_str.startswith(f + "/") for f in forbidden_prefixes):
         raise ValueError(f"Prohibited system path for cwd: '{cwd}'")
     return resolved
-
-
-def _check_cached_result(
-    limiter: GitHubRateLimiter,
-    args: list[str],
-    input: str | None,
-    use_cache: bool,
-) -> subprocess.CompletedProcess[str] | None:
-    """Return cached CompletedProcess if command qualifies for read caching and is cached."""
-    if not should_cache(args, use_cache, input):
-        return None
-    cache_key = _build_cache_key(args, input)
-    cached_val = limiter.get_cached(cache_key)
-    if cached_val is None:
-        return None
-    return subprocess.CompletedProcess(
-        args=[CONST_GH_CLI, *args],
-        returncode=0,
-        stdout=cached_val,
-        stderr="",
-    )
 
 
 def _is_rate_limit_check(args: list[str]) -> bool:
@@ -1902,11 +1711,8 @@ def _run_gh_retry_loop(
     is_mutation: bool,
     effective_cost: int,
     max_retries: int,
-    use_cache: bool,
-    cache_ttl: float,
 ) -> subprocess.CompletedProcess[str]:
     """Execute command with retries and backoff."""
-    cache_key = _build_cache_key(clean_args, input)
     method = gh_request_method(clean_args, is_mutation=is_mutation)
     last_res = subprocess.CompletedProcess(args=full_cmd, returncode=1, stdout="", stderr="")
     for attempt in range(max_retries + 1):
@@ -1927,8 +1733,6 @@ def _run_gh_retry_loop(
         )
         last_res = proc
         if proc.returncode == 0:
-            if should_cache(clean_args, use_cache, input) and proc.stdout:
-                limiter.set_cached(cache_key, proc.stdout, ttl=cache_ttl)
             return proc
         if not _handle_attempt_backoff(limiter, proc, attempt, max_retries, target_resource):
             break
@@ -1955,15 +1759,13 @@ def run_gh(
     cwd: Path | None = None,
     check: bool = False,
     quiet: bool = False,
-    use_cache: bool = False,
-    cache_ttl: float = DEFAULT_GH_CACHE_TTL_SECONDS,
     timeout: float = 30.0,
     max_retries: int = 2,
     resource: str | None = None,
     cost: int = 1,
     capture_output: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    """Execute a GitHub CLI command via centralized rate limiting, pacing, backoff, and caching.
+    """Execute a GitHub CLI command via centralized rate limiting, pacing, and backoff.
 
     Enforces mandatory pause calculated from:
         request delay = time in seconds until next quota reset for this subcommand / remaining requests
@@ -1990,10 +1792,6 @@ def run_gh(
     is_exempt = _is_rate_limit_exempt(clean_args)
     is_mutation = not is_exempt and is_write_gh_command(clean_args, input=input, cwd=valid_cwd)
 
-    cached = _check_cached_result(limiter, clean_args, input, use_cache)
-    if cached is not None:
-        return cached
-
     effective_cost = _calculate_effective_cost(clean_args, target_resource, cost)
 
     proc = _run_gh_retry_loop(
@@ -2011,8 +1809,6 @@ def run_gh(
         is_mutation,
         effective_cost,
         max_retries,
-        use_cache,
-        cache_ttl,
     )
     _raise_for_status(proc, full_cmd, check)
     return proc

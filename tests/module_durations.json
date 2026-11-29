@@ -620,7 +620,6 @@
   "tests/github/test_gh_project_views_pages_dry_run.py": 2.7,
   "tests/github/test_gh_project_workflows.py": 4.4,
   "tests/github/test_github_api_metrics.py": 0.6,
-  "tests/github/test_github_api_pages.py": 0.4,
   "tests/github/test_github_app_identity.py": 5.1,
   "tests/github/test_github_branch_protection.py": 1.1,
   "tests/github/test_github_client.py": 2.6,

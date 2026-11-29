@@ -8,7 +8,7 @@ GitHub Views, Projects, Issues, Pages, Milestones, and Labels automation.
 
 ## `devops gh api`
 
-**Execute a GitHub API request with quota-derived spacing, rate-limit backoff, and optional caching. Agent callers are refused on mutating requests (POST, PATCH, PUT, DELETE) targeting repository settings, rulesets, secrets, organization settings, repository transfer, or deployment review (`pending_deployments`, `deployment_protection_rule`; `--dry-run` still previews the request). Issue, pull request, label, and workflow dispatch routes stay open.**
+**Execute a GitHub API request with quota-derived spacing and rate-limit backoff. Agent callers are refused on mutating requests (POST, PATCH, PUT, DELETE) targeting repository settings, rulesets, secrets, organization settings, repository transfer, or deployment review (`pending_deployments`, `deployment_protection_rule`; `--dry-run` still previews the request). Issue, pull request, label, and workflow dispatch routes stay open.**
 
 ```bash
 devops gh api [OPTIONS] <endpoint>
@@ -25,11 +25,11 @@ devops gh api [OPTIONS] <endpoint>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--method`, `-X` | `string` | - | HTTP method (GET, POST, PUT, DELETE, PATCH) |
-| `--paginate` | `boolean` | - | Read every result page. The GitHub session reads each page of a REST GET, so each page counts as one request; gh keeps the other reads |
+| `--paginate` | `boolean` | - | Read every result page via gh api --paginate |
+| `--slurp` | `boolean` | - | Concatenate all pages from --paginate into a single JSON array |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
 | `--template`, `-t` | `string` | - | Format JSON output using a Go template |
-| `--cache` | `boolean` | - | Cache response in-memory for subsequent reads |
-| `--cache-ttl` | `float` | `15.0` | Cache TTL in seconds (default 15.0) |
+| `--cache` | `string` | - | Cache GET responses for a Go duration (e.g. 60m) |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

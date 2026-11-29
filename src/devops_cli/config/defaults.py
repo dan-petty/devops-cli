@@ -897,7 +897,6 @@ DEFAULT_GH_AUTH_TOKEN_ATTEMPTS: int = 2
 # A GitHub App installation token expires one hour after GitHub makes it. The process mints a new
 # one when less than this is left, so a gh or git child that starts with the token can finish.
 DEFAULT_GITHUB_APP_TOKEN_RENEW_SECONDS: float = 600.0
-DEFAULT_GH_CACHE_TTL_SECONDS: float = 60.0
 DEFAULT_GH_MAX_PROJECT_MUTATIONS_PER_SYNC: int = 25
 DEFAULT_GH_QUOTA_MAX_AGE_SECONDS: float = 300.0
 # How long `gh api rate_limit` may run when the ledger refreshes a quota; past it the quota is

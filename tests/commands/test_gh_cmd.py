@@ -18,7 +18,7 @@ from devops_cli.commands.gh import app, milestones_app, pages_app
 from devops_cli.github.projects import load_project_template
 from devops_cli.roadmap.stores.store import GitHubState
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
-from tests.support.fakes.github import GitHubApiFake, github_json, next_page
+from tests.support.fakes.github import GitHubApiFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.gh_process import answer_origin, gh_argv, mentions
 from tests.support.paths import REPO_ROOT
@@ -1057,8 +1057,8 @@ def test_gh_api_masks_a_token_of_a_json_reply_and_keeps_the_reply_valid_json(
     assert gh_argv(gh_edge) == [["api", "repos/octo/private/contents/f.txt"]]
 
 
-def test_gh_api_options_and_cache(gh_edge: ProcessFake, clock: ClockFake) -> None:
-    """devops gh api forwards HTTP method, pagination, jq, templates, and caching flags."""
+def test_gh_api_options_and_forwarding(gh_edge: ProcessFake) -> None:
+    """`devops gh api` forwards HTTP method, `--paginate`, `--slurp`, `-q`, `-t`, and `--cache`."""
     gh_edge.answer(["gh", "api"], ProcessAnswer(stdout="Filtered Output\n"))
     result = runner.invoke(
         app,
@@ -1068,13 +1068,13 @@ def test_gh_api_options_and_cache(gh_edge: ProcessFake, clock: ClockFake) -> Non
             "-X",
             "POST",
             "--paginate",
+            "--slurp",
             "-q",
             ".title",
             "-t",
             "{{.title}}",
             "--cache",
-            "--cache-ttl",
-            "25.0",
+            "60m",
             "-f",
             "title=BugReport",
         ],
@@ -1082,26 +1082,101 @@ def test_gh_api_options_and_cache(gh_edge: ProcessFake, clock: ClockFake) -> Non
     assert result.exit_code == 0
     assert "Filtered Output" in result.output
     args = gh_argv(gh_edge)[0]
-    assert "api" in args
-    assert "-X" in args
-    assert "POST" in args
-    assert "--paginate" in args
-    assert "-q" in args
-    assert ".title" in args
-    assert "-t" in args
-    assert "{{.title}}" in args
-    assert "-f" in args
-    assert "title=BugReport" in args
-    # A cached read starts gh once while the time to live lasts, and again after it.
-    read = ["api", "repos/test/cached", "--cache", "--cache-ttl", "25.0"]
-    runner.invoke(app, read)
-    clock.shift(20)
-    runner.invoke(app, read)
-    reads_within_ttl = sum(1 for argv in gh_argv(gh_edge) if "repos/test/cached" in argv)
-    clock.shift(10)
-    runner.invoke(app, read)
-    reads_after_ttl = sum(1 for argv in gh_argv(gh_edge) if "repos/test/cached" in argv)
-    assert (reads_within_ttl, reads_after_ttl) == (1, 2)
+    assert args == [
+        "api",
+        "repos/test/repo/issues",
+        "-X",
+        "POST",
+        "--paginate",
+        "--slurp",
+        "-q",
+        ".title",
+        "-t",
+        "{{.title}}",
+        "--cache",
+        "60m",
+        "-f",
+        "title=BugReport",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("cli_args", "expected_args"),
+    [
+        (["api", "repos/o/r/issues", "--paginate"], ["api", "repos/o/r/issues", "--paginate"]),
+        (
+            ["api", "repos/o/r/issues", "--paginate", "--slurp"],
+            ["api", "repos/o/r/issues", "--paginate", "--slurp"],
+        ),
+        (["api", "user", "--cache", "60m"], ["api", "user", "--cache", "60m"]),
+        (
+            ["api", "repos/o/r/issues", "--paginate", "--jq", ".number"],
+            ["api", "repos/o/r/issues", "--paginate", "-q", ".number"],
+        ),
+    ],
+    ids=["paginate", "slurp", "cache", "jq"],
+)
+def test_gh_api_forwards_native_flags_to_gh(
+    gh_edge: ProcessFake, cli_args: list[str], expected_args: list[str]
+) -> None:
+    """`devops gh api` forwards `--paginate`, `--slurp`, `--cache`, and `--jq` directly to `gh`."""
+    gh_edge.answer(["gh", "api"], ProcessAnswer(stdout="[]\n"))
+    result = runner.invoke(app, cli_args)
+    assert (result.exit_code, gh_argv(gh_edge)) == (0, [expected_args])
+
+
+def test_gh_api_help_shows_cache_and_omits_cache_ttl() -> None:
+    """`devops gh api --help` holds `--cache` and no `--cache-ttl`."""
+    result = runner.invoke(app, ["api", "--help"])
+    assert (result.exit_code, "--cache" in result.output, "--cache-ttl" in result.output) == (
+        0,
+        True,
+        False,
+    )
+
+
+def test_gh_api_does_not_cache_repeated_reads(gh_edge: ProcessFake) -> None:
+    """`run_gh` keeps no response cache so repeated `--cache 60m` calls reach `gh` each time."""
+    gh_edge.answer(["gh", "api", "user"], ProcessAnswer(stdout='{"login":"octo"}\n'))
+    first = runner.invoke(app, ["api", "user", "--cache", "60m"])
+    second = runner.invoke(app, ["api", "user", "--cache", "60m"])
+    assert (first.exit_code, second.exit_code, gh_argv(gh_edge)) == (
+        0,
+        0,
+        [["api", "user", "--cache", "60m"], ["api", "user", "--cache", "60m"]],
+    )
+
+
+def test_gh_api_paginate_counts_one_request_for_the_call(
+    gh_edge: ProcessFake, otlp: FakeCollector
+) -> None:
+    """A paginated `devops gh api --paginate` call counts as one request in the pacing ledger."""
+    gh_edge.answer(
+        ["gh", "api", "repos/o/r/issues"],
+        ProcessAnswer(stdout='[{"number": 1}]\n[{"number": 2}]\n'),
+    )
+    result = runner.invoke(app, ["api", "repos/o/r/issues", "--paginate"])
+    assert result.exit_code == 0
+    assert otlp.points(GITHUB_REQUESTS_TOTAL.name) == [
+        (
+            {
+                "resource": "core",
+                "method": "GET",
+                "status": "none",
+                "repo": "other",
+                "row": "other",
+            },
+            1.0,
+        )
+    ]
+
+
+def test_api_pages_module_is_removed() -> None:
+    """`devops_cli.github.api_pages` is deleted and cannot be imported."""
+    import importlib
+
+    with pytest.raises(ModuleNotFoundError, match="api_pages"):
+        importlib.import_module("devops_cli.github.api_pages")
 
 
 def test_gh_api_hands_gh_its_paginate_and_jq_flags_unchanged(gh_edge: ProcessFake) -> None:
@@ -1114,118 +1189,6 @@ def test_gh_api_hands_gh_its_paginate_and_jq_flags_unchanged(gh_edge: ProcessFak
     result = runner.invoke(app, argv)
     assert (result.exit_code, result.output, gh_argv(gh_edge)) == (0, "1\n2\n3\n", [argv])
     assert gh_edge.calls[-1].argv[0] == CONST_GH_CLI
-
-
-_OPEN_ISSUES = "/repos/octo/repo/issues?state=open&per_page=1"
-
-
-def _route_issue_pages(github_api: GitHubApiFake, pages: list[list[dict[str, Any]]]) -> None:
-    """The open issues of octo/repo on linked pages, one page for each list of `pages`."""
-    urls = [_OPEN_ISSUES] + [
-        f"/repositories/1/issues?state=open&per_page=1&page={n}" for n in range(2, len(pages) + 1)
-    ]
-    for page, url, after in zip(pages, urls, [*urls[1:], None], strict=True):
-        github_api.route("GET", url, github_json(page, headers=next_page(after) if after else None))
-
-
-def test_gh_api_paginate_counts_each_page_it_reads(
-    github_api: GitHubApiFake, otlp: FakeCollector
-) -> None:
-    """`devops gh api --paginate` of a REST GET reads each page through the GitHub session, so
-    each of the 4 pages counts one request with its status, and the items of the pages print as
-    one JSON array (#4737)."""
-    _route_issue_pages(github_api, [[{"number": n}] for n in range(1, 5)])
-
-    result = runner.invoke(app, ["api", _OPEN_ISSUES.removeprefix("/"), "--paginate"])
-
-    assert (result.exit_code, json.loads(result.output)) == (
-        0,
-        [{"number": n} for n in range(1, 5)],
-    )
-    assert otlp.points(GITHUB_REQUESTS_TOTAL.name) == [
-        (
-            {"resource": "core", "method": "GET", "status": "200", "repo": "other", "row": "other"},
-            4.0,
-        )
-    ]
-
-
-def test_gh_api_paginate_runs_the_jq_filter_on_each_page(github_api: GitHubApiFake) -> None:
-    """With `--jq`, the filter runs on each page, as gh runs it (#4737)."""
-    _route_issue_pages(github_api, [[{"number": 1}, {"number": 2}], [{"number": 3}]])
-
-    argv = ["api", _OPEN_ISSUES.removeprefix("/"), "--paginate", "--jq", "length, .[].number"]
-    result = runner.invoke(app, argv)
-
-    assert (result.exit_code, result.output) == (0, "2\n1\n2\n1\n3\n")
-
-
-def test_gh_api_paginate_reads_pages_of_100_as_gh_does(github_api: GitHubApiFake) -> None:
-    """An endpoint with no `per_page` is read in pages of 100, as gh adds `per_page=100`: 150
-    labels take 2 requests, and `--jq length` prints one line for each page, as gh prints
-    them (#5100)."""
-    first, second = (
-        "/repos/octo/repo/labels?per_page=100",
-        "/repositories/1/labels?per_page=100&page=2",
-    )
-    labels = [{"id": n} for n in range(150)]
-    github_api.route("GET", first, github_json(labels[:100], headers=next_page(second)))
-    github_api.route("GET", second, github_json(labels[100:]))
-
-    result = runner.invoke(app, ["api", "repos/octo/repo/labels", "--paginate", "--jq", "length"])
-
-    assert (result.exit_code, result.output, github_api.requested) == (
-        0,
-        "100\n50\n",
-        [
-            "GET https://api.github.com/repos/octo/repo/labels?per_page=100",
-            "GET https://api.github.com/repositories/1/labels?per_page=100&page=2",
-        ],
-    )
-
-
-def test_gh_api_paginate_keeps_the_per_page_of_the_endpoint(github_api: GitHubApiFake) -> None:
-    """An endpoint that sets `per_page` is read with its own page size only (#5100)."""
-    github_api.route("GET", "/repos/octo/repo/labels?per_page=50", github_json([{"id": 1}]))
-
-    argv = ["api", "repos/octo/repo/labels?per_page=50", "--paginate", "--jq", "length"]
-    result = runner.invoke(app, argv)
-
-    assert (result.exit_code, result.output, github_api.requested) == (
-        0,
-        "1\n",
-        ["GET https://api.github.com/repos/octo/repo/labels?per_page=50"],
-    )
-
-
-def test_gh_api_paginate_dry_run_plans_pages_of_100(github_api: GitHubApiFake) -> None:
-    """A dry run plans the first page with the `per_page=100` that the read sends (#5100)."""
-    result = runner.invoke(app, ["api", "repos/octo/repo/labels", "--paginate", "--dry-run"])
-
-    assert (
-        result.exit_code,
-        "/repos/octo/repo/labels?per_page=100" in _flat(result.output),
-        github_api.sent,
-    ) == (0, True, [])
-
-
-def test_gh_api_paginate_exits_1_naming_a_listing_github_does_not_find(
-    github_api: GitHubApiFake,
-) -> None:
-    """A page that GitHub answers with 404 exits 1 and names the endpoint (#4737)."""
-    github_api.route("GET", _OPEN_ISSUES, github_json({"message": "Not Found"}, status=404))
-
-    result = runner.invoke(app, ["api", _OPEN_ISSUES.removeprefix("/"), "--paginate"])
-
-    assert (result.exit_code, "octo/repo/issues" in _flat(result.output)) == (1, True)
-
-
-def test_gh_api_paginate_dry_run_plans_the_session_read(github_api: GitHubApiFake) -> None:
-    """A dry run of `devops gh api --paginate` lists the GET of the first page, which repeats
-    for each page, and sends no request (#4737)."""
-    result = runner.invoke(app, ["api", _OPEN_ISSUES.removeprefix("/"), "--paginate", "--dry-run"])
-
-    assert (result.exit_code, "GET" in result.output, github_api.sent) == (0, True, [])
 
 
 def test_gh_api_prints_the_number_a_jq_filter_selects_from_the_rate_limit(
