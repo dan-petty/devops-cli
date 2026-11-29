@@ -167,7 +167,7 @@ from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.project import uses_openspec
 from devops_cli.openspec.tool import OpenSpecTool, isolated_openspec
-from devops_cli.roadmap.agent_run import RunTrace, TraceFacts, body_error_text
+from devops_cli.roadmap.agent_run import RunTrace, ToolCallRecord, TraceFacts, body_error_text
 from devops_cli.roadmap.body_hash import body_hashes, hash_text, without_alternatives
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.clone_git import branch_authors, default_branch, git
@@ -1166,6 +1166,7 @@ class PlanRevision:
     attempt: StageAttempt | None = None
     gated: StagedChange | None = None
     reviewed: bool = False
+    traces: tuple[RunTrace, ...] = ()
 
     @property
     def repaired(self) -> StagedChange | None:
@@ -1722,10 +1723,10 @@ class _Planner:
         request = self._request(target)
         stop = self._premise or self._dependency
         if stop is not None:
-            return PlanRevision(stop)
+            return PlanRevision(stop, traces=tuple(self._traces))
         head = self._gated(target, request, first=proposal)
         if isinstance(head, (OverBudget, FalsePremise)):
-            return PlanRevision(head)
+            return PlanRevision(head, traces=tuple(self._traces))
         self.gated = None if same_plan(head.proposal, proposal) else head
         self.step = StepName.REVIEW
         judged = self._review(target, head, verifier, screen=False)
@@ -1742,13 +1743,18 @@ class _Planner:
         gated = self.gated
         if not before:
             return PlanRevision(
-                self._traced(replace(head, findings=seen)), gated=gated, reviewed=True
+                self._traced(replace(head, findings=seen)),
+                gated=gated,
+                reviewed=True,
+                traces=tuple(self._traces),
             )
         self.step = StepName.PLAN
         problems = list(dict.fromkeys((*before, *findings)))
         revised = self._repaired(target, request, head, problems, None)
         if isinstance(revised, (OverBudget, FalsePremise)):
-            return PlanRevision(revised, before, gated=gated, reviewed=True)
+            return PlanRevision(
+                revised, before, gated=gated, reviewed=True, traces=tuple(self._traces)
+            )
         final = self._verified(
             target, request, revised, verifier, None, earlier=before, previous=head.proposal
         )
@@ -1756,7 +1762,7 @@ class _Planner:
             final = self._traced(
                 replace(final, findings=tuple(dict.fromkeys((*seen, *final.findings))))
             )
-        return PlanRevision(final, before, gated=gated, reviewed=True)
+        return PlanRevision(final, before, gated=gated, reviewed=True, traces=tuple(self._traces))
 
     def _traced(self, change: StagedChange) -> StagedChange:
         """`change` with the runs of the item so far as its trace, when it has any."""
@@ -3921,21 +3927,44 @@ def _published_pull(repo: str, source: Path, change: StagedChange, sha: str) -> 
     return _update_pull(repo, replaced, change)
 
 
-def _run_report(trace: RunTrace) -> str:
-    """The report of the plan runs of an item: the counts, each tool call in order, and one line
-    of the calls and the empty answers of each tool (#3240). It is empty for an item that was
-    planned with one call, which made no run of the toolbox."""
+def _grouped_run_calls(trace: RunTrace) -> str:
+    """Format `trace.tool_calls` grouped by run index and row (#5460)."""
+    texts = MESSAGES.roadmap
+    grouped: dict[int, tuple[str, list[ToolCallRecord]]] = {}
+    for call in trace.tool_calls:
+        if call.run_index not in grouped:
+            grouped[call.run_index] = (call.row or "plan", [])
+        grouped[call.run_index][1].append(call)
+    sections: list[str] = []
+    call_number = 0
+    for run_index, (row, group_calls) in grouped.items():
+        lines = []
+        for call in group_calls:
+            call_number += 1
+            lines.append(
+                texts.stage_comment_call.format(
+                    index=call_number,
+                    name=call.name,
+                    argument=call.argument.replace("`", "'"),
+                )
+            )
+        sections.append(
+            texts.stage_comment_run_group.format(
+                run_index=run_index, row=row, calls="\n".join(lines)
+            )
+        )
+    return texts.stage_comment_calls.format(calls="\n\n".join(sections))
+
+
+def run_report(trace: RunTrace) -> str:
+    """The report of the plan runs of an item: the counts, each tool call grouped by run in order,
+    and one line of the calls and the empty answers of each tool (#3240, #5460). It is empty for
+    an item that was planned with one call, which made no run of the toolbox."""
     if not trace.requests:
         return ""
     texts = MESSAGES.roadmap
-    calls = [
-        texts.stage_comment_call.format(
-            index=index, name=call.name, argument=call.argument.replace("`", "'")
-        )
-        for index, call in enumerate(trace.tool_calls, start=1)
-    ]
-    if calls:
-        listed = texts.stage_comment_calls.format(calls="\n".join(calls))
+    if trace.tool_calls:
+        listed = _grouped_run_calls(trace)
     else:
         listed = texts.stage_comment_no_calls.format(
             offered=sum(1 for tools in trace.offered if tools), requests=len(trace.offered)
@@ -4015,7 +4044,7 @@ def _notes(change: StagedChange, moved: Sequence[MovedPath] = ()) -> str:
             names=", ".join(change.comments)
         )
     warnings = _warnings_section(change.warnings)
-    return _moved_section(moved) + _run_report(change.trace) + read + unvalidated + warnings
+    return _moved_section(moved) + run_report(change.trace) + read + unvalidated + warnings
 
 
 def plan_state_text(change: StagedChange, pull: int) -> str:

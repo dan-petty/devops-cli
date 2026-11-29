@@ -870,3 +870,60 @@ def test_record_run_spend_order_2_deployment_header_prices_and_keeps_answer_grou
     assert otlp.points("devops_cli_ai_model_answers_total") == [
         ({"asked": group, "answered": group, "fallback": "false", "row": "other"}, 1)
     ]
+
+
+def test_run_trace_records_run_index_row_first_input_tokens_and_counts_by_run() -> None:
+    """Traces record `run_index`, `row`, `first_request_input_tokens` from first reply only, and grouped counts (#5460)."""
+    from dataclasses import replace as dc_replace
+
+    from pydantic_ai.messages import (
+        ModelRequest,
+        ModelResponse,
+        TextPart,
+        ToolCallPart,
+        ToolReturnPart,
+    )
+    from pydantic_ai.usage import RequestUsage
+
+    from devops_cli.roadmap.agent_run import RunTrace, ToolCallRecord, tool_counts_by_run
+
+    first = RunTrace(row="plan", run_index=1)
+    first.absorb(
+        [
+            ModelResponse(
+                parts=[ToolCallPart("read_file", {"path": "src/app.py"}, tool_call_id="c1")],
+                usage=RequestUsage(
+                    input_tokens=100, cache_read_tokens=40, cache_write_tokens=10, output_tokens=5
+                ),
+            ),
+            ModelRequest(parts=[ToolReturnPart("read_file", "content", tool_call_id="c1")]),
+            ModelResponse(
+                parts=[TextPart("done")],
+                usage=RequestUsage(input_tokens=500, cache_read_tokens=200, output_tokens=10),
+            ),
+        ],
+        tools={"read_file", "grep"},
+    )
+    second = RunTrace(row="review", run_index=2)
+    second.absorb(
+        [
+            ModelResponse(
+                parts=[ToolCallPart("grep", {"query": "x"}, tool_call_id="c2")],
+                usage=RequestUsage(input_tokens=80, cache_read_tokens=20, output_tokens=4),
+            ),
+            ModelRequest(parts=[ToolReturnPart("grep", "match", tool_call_id="c2")]),
+        ],
+        tools={"read_file", "grep"},
+    )
+
+    assert ToolCallRecord("read_file", "{}") == dc_replace(
+        ToolCallRecord("read_file", "{}"), run_index=1, row="plan"
+    )
+    assert first.first_request_input_tokens == 150
+    combined = RunTrace.combined([first, second])
+    assert [(c.run_index, c.row, c.name) for c in combined.tool_calls] == [
+        (1, "plan", "read_file"),
+        (2, "review", "grep"),
+    ]
+    assert combined.first_request_input_tokens == 150
+    assert tool_counts_by_run([first, second]) == {1: {"read_file": 1}, 2: {"grep": 1}}

@@ -22,6 +22,7 @@ CONTEXT_LOG_KEYS: Final[tuple[str, ...]] = (
     "outcome",
     "duration_s",
     "result",
+    "tool_calls",
 )
 
 # The ids of the span open when the record was logged; `TraceCorrelationFilter` sets them.

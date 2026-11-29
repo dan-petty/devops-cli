@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import shlex
@@ -99,6 +100,40 @@ _TIMED_OUT_LINE = "[Command timed out after "
 # The key of the digest that stands for an unknown first word. It lives in this process only.
 _DIGEST_KEY = secrets.token_bytes(16)
 _DIGEST_CHARS = 12
+_PATH_DIGEST_CHARS = 16
+FILE_LOG_TOOLS = frozenset({"read_file", "grep", "list_files", "edit_file"})
+_logger = logging.getLogger(__name__)
+_logger.setLevel(logging.INFO)
+
+
+class PathClass(StrEnum):
+    """Closed path classes logged for file tool calls without exposing paths (#5460)."""
+
+    NAMED_FILE = "named file"
+    TEST_FILE = "test file"
+    RULE_DOCUMENT = "rule document"
+    CHANGE_FOLDER = "change folder"
+    OTHER = "other"
+
+
+def classify_path(raw: str) -> PathClass:
+    """Classify `raw` into one of five closed classes without exposing the path (#5460)."""
+    normalized = raw.strip().replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    normalized = normalized.lstrip("/")
+    if not normalized or normalized.endswith("/"):
+        return PathClass.OTHER
+    if normalized.startswith("tests/") or normalized == "tests":
+        return PathClass.TEST_FILE if normalized != "tests" else PathClass.OTHER
+    if normalized in {"AGENTS.md", "CONTEXT.md"} or normalized.startswith("docs/guidelines/"):
+        return PathClass.RULE_DOCUMENT
+    if normalized.startswith("openspec/changes/"):
+        return PathClass.CHANGE_FOLDER
+    last = normalized.rsplit("/", 1)[-1]
+    if "." in last and not last.startswith("."):
+        return PathClass.NAMED_FILE
+    return PathClass.OTHER
 
 
 class ToolOutcome(StrEnum):
@@ -358,6 +393,46 @@ class ToolCallLog:
     last_input_tokens: int = 0
     recent: deque[tuple[str, ToolOutcome]] = field(default_factory=deque[tuple[str, ToolOutcome]])
     _call_answer_counts: Counter[tuple[str, str]] = field(default_factory=Counter[tuple[str, str]])
+    run_path_key: bytes = field(
+        default_factory=lambda: secrets.token_bytes(32), repr=False, compare=False
+    )
+
+    def path_digest(self, raw_path: str) -> str:
+        """Return 16-hex HMAC-SHA256 digest of `raw_path` using the per-run key."""
+        return hmac.new(
+            self.run_path_key, raw_path.encode("utf-8", "surrogateescape"), hashlib.sha256
+        ).hexdigest()[:_PATH_DIGEST_CHARS]
+
+    def _log_file_path(
+        self, tool: str, args: ValidatedToolArgs | None, outcome: ToolOutcome
+    ) -> None:
+        """Log structured path class and keyed digest for file tools without exposing path or key."""
+        if tool not in FILE_LOG_TOOLS or args is None:
+            return
+        raw = next(
+            (
+                str(args[k])
+                for k in ("path", "directory", "target")
+                if isinstance(args.get(k), str) and args.get(k)
+            ),
+            "",
+        )
+        if (
+            not raw
+            and isinstance(paths := args.get("paths"), Sequence)
+            and not isinstance(paths, str)
+        ):
+            raw = str(paths[0]) if paths else ""
+        shown = checkout_path(self.root, raw) or raw
+        cls = classify_path(shown)
+        digest = self.path_digest(shown)
+        _logger.info(
+            "%s",
+            MESSAGES.roadmap.implement_tool_line_path.format(
+                tool=tool, path_class=cls.value, digest=digest, outcome=outcome.value
+            ),
+        )
+
     _failed_call_counts: Counter[str] = field(default_factory=Counter[str])
     limits: RoadmapImplementConfig = field(
         default_factory=lambda: load_settings().roadmap.implement
@@ -491,6 +566,7 @@ class ToolCallLog:
         answer: object = "",
         metric_outcome: AgentToolOutcome | None = None,
         error_class: ToolErrorClass = ToolErrorClass.NONE,
+        path_args: ValidatedToolArgs | None = None,
     ) -> None:
         """Count a refusal or a retry, keep its reason, add the event of the call to the trace,
         and write the line of the call."""
@@ -504,6 +580,7 @@ class ToolCallLog:
         self.retried += outcome is ToolOutcome.RETRY
         if metric_outcome is not None:
             self.record_call_outcome(tool, metric_outcome, error_class)
+        self._log_file_path(tool, path_args, outcome)
         texts = MESSAGES.roadmap
         if reason:
             self.reasons.setdefault(
@@ -629,6 +706,7 @@ class ToolCallLog:
                 digest=digest,
                 metric_outcome=metric_outcome,
                 error_class=error_class,
+                path_args=args,
             )
             raise
         except (ToolFailed, ToolFailedError, UsageError) as error:
@@ -654,6 +732,7 @@ class ToolCallLog:
                 digest=digest,
                 metric_outcome=metric_outcome,
                 error_class=error_class,
+                path_args=args,
             )
             raise
         status = shell_exit_status(result) if shell else None
@@ -673,6 +752,7 @@ class ToolCallLog:
             answer=result,
             metric_outcome=metric_outcome,
             error_class=error_class,
+            path_args=args,
         )
         return result
 

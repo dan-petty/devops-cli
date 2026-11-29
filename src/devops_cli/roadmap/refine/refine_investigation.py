@@ -856,6 +856,7 @@ def investigate[T: BaseModel](
     toolset: str | None = None,
     message_history: Sequence[ModelMessage] | None = None,
     include_call_index: bool = False,
+    record_metrics: bool | None = None,
 ) -> T | InvestigationStopped:
     """Run one investigation and return its reply, or `InvestigationStopped` when the run ends
     with none.
@@ -910,7 +911,7 @@ def investigate[T: BaseModel](
     tool_names = {tool.name for tool in function_tools}
     all_tools = tool_names | _toolset_names(toolsets)
     output_mode = _output_mode(agent, output_type)
-    emit_metrics = row is not None and trace is None
+    emit_metrics = (row is not None and trace is None) if record_metrics is None else record_metrics
     if emit_metrics and row is not None:
         start_run(all_tools, row=row, toolset=toolset or row)
     finished = False

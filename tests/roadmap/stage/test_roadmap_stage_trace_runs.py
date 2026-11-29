@@ -126,3 +126,55 @@ def test_a_read_of_the_review_supports_no_claim_of_the_planner(stage_repo: Stage
     assert facts is not None
     assert facts.paths == frozenset()
     assert facts.tools == frozenset()
+
+
+def test_stage_comment_groups_tool_calls_by_run_index_and_row(stage_repo: StageRepo) -> None:
+    """Gate retry and review produce sequential run indexes and separate run groups in `run_report` (#5460)."""
+    from devops_cli.roadmap.stage.stage import run_report
+
+    client = _ScriptedToolbox(
+        [
+            (_plan(security=""), _read(PATH)),
+            (_plan(security=SECURITY), _read("src/devops_cli/sample.py")),
+        ]
+    )
+    target, request = _target_and_request()
+    change = _planner(client, stage_repo.clone)._gated(target, request)
+    plan_1 = RunTrace(
+        tool_calls=[ToolCallRecord("read_file", '{"path": "a.py"}')],
+        requests=1,
+        row="plan",
+    )
+    plan_2 = RunTrace(
+        tool_calls=[ToolCallRecord("read_file", '{"path": "b.py"}')],
+        requests=1,
+        row="plan",
+    )
+    review_trace = RunTrace(
+        tool_calls=[ToolCallRecord("grep", '{"query": "check"}')],
+        requests=1,
+        row="review",
+    )
+    combined = RunTrace.combined([plan_1, plan_2, review_trace])
+    assert change.trace is not None
+
+    assert [(c.run_index, c.row, c.name) for c in combined.tool_calls] == [
+        (1, "plan", "read_file"),
+        (2, "plan", "read_file"),
+        (3, "review", "grep"),
+    ]
+    report = run_report(combined)
+    assert "Run 1 (plan):" in report
+    assert "Run 2 (plan):" in report
+    assert "Run 3 (review):" in report
+    run1_part, rest = report.split("Run 2 (plan):", 1)
+    run2_part, run3_part = rest.split("Run 3 (review):", 1)
+    assert "a.py" in run1_part
+    assert "b.py" not in run1_part
+    assert "grep" not in run1_part
+    assert "b.py" in run2_part
+    assert "a.py" not in run2_part
+    assert "grep" not in run2_part
+    assert "grep" in run3_part
+    assert "a.py" not in run3_part
+    assert "b.py" not in run3_part

@@ -26,6 +26,7 @@ of this module to the collector (#5169).
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sys
@@ -328,6 +329,24 @@ def record_attempt_tool(tool: str, *, error_class: str = _NONE) -> None:
         ctx.record_tool(tool, error_class=error_class)
 
 
+def _clean_tool_counts(
+    raw: Mapping[int, Mapping[str, int]] | None,
+) -> dict[str, dict[str, int]]:
+    """Sanitize run-indexed tool-call counts for structured logging with zero tool arguments."""
+    if not raw:
+        return {}
+    cleaned: dict[str, dict[str, int]] = {}
+    for run_key, tool_map in sorted(raw.items(), key=lambda entry: int(entry[0])):
+        sanitized = {
+            _name(str(tool_name)): max(int(count), 0)
+            for tool_name, count in sorted(tool_map.items())
+            if count > 0
+        }
+        if sanitized:
+            cleaned[str(int(run_key))] = sanitized
+    return cleaned
+
+
 def log_job_result(
     job: RoadmapJob,
     repo: str,
@@ -337,6 +356,7 @@ def log_job_result(
     failure: FailureClass | None = None,
     counts: Mapping[str, int] | None = None,
     names: Mapping[str, str] | None = None,
+    tool_counts_by_run: Mapping[int, Mapping[str, int]] | None = None,
     unit: str | None = None,
 ) -> None:
     """Log the one result line of an attempt of `job` on `item`. `result` is a value of the
@@ -356,6 +376,7 @@ def log_job_result(
 
     success = result in SUCCESS_RESULTS[job]
     first_pass = is_first_pass(job, result, all_counts)
+    cleaned_tools = _clean_tool_counts(tool_counts_by_run)
 
     fields = [
         f"job={job.value}",
@@ -369,10 +390,15 @@ def log_job_result(
     ]
     fields += [f"{_name(key)}={max(int(value), 0)}" for key, value in all_counts.items()]
     fields += [f"{_name(key)}={_name(value)}" for key, value in all_names.items()]
+    if cleaned_tools:
+        fields.append(
+            f"tool_calls={json.dumps(cleaned_tools, separators=(',', ':'), sort_keys=True)}"
+        )
     fields.append(f"pipeline={PIPELINE_VERSION}")
     fields.append(f"unit={_name(unit) if unit else _TEXT_NONE}")
     fields.append(f"version={__version__}")
-    logger.info("%s %s", LINE_PREFIX, " ".join(fields))
+    extra = {"tool_calls": cleaned_tools} if cleaned_tools else None
+    logger.info("%s %s", LINE_PREFIX, " ".join(fields), extra=extra)
 
 
 @contextmanager
