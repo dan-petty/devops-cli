@@ -400,12 +400,17 @@ def test_k8s_catalog_check_json_and_dry_run_modes(
 
 
 def test_k8s_catalog_says_when_the_tree_holds_no_slo_folder(
-    tmp_path: Path, process_fake: ProcessFake, cli: Callable[..., Any]
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The SLO specs of the product are not in the environment tree, so a catalog of a tree with
-    no SLO folder names the folder that it did not find, and keeps its JSON output whole
-    (#7290)."""
-    k8s_dir = _seed_base_fixture(tmp_path, process_fake)
+    """When neither the environment tree nor the product base holds an SLO folder, a catalog warns
+    on standard error and keeps its JSON output whole (#7290, #7313)."""
+    empty_repo = tmp_path / "repo"
+    (empty_repo / ".git").mkdir(parents=True)
+    monkeypatch.chdir(empty_repo)
+    k8s_dir = _seed_base_fixture(tmp_path / "env", process_fake)
     with_folder = cli("k8s", "catalog", "--k8s-dir", str(k8s_dir))
     shutil.rmtree(k8s_dir / "devops" / "monitoring")
 
@@ -417,6 +422,170 @@ def test_k8s_catalog_says_when_the_tree_holds_no_slo_folder(
         "devops/monitoring/slos" in "".join(without.stderr.split()),
         json.loads(without.stdout)["slos"],
     ) == (False, 0, True, [])
+
+
+def test_k8s_catalog_lists_product_slos_with_source_when_tree_has_none(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An environment tree with no `devops/monitoring/slos` lists product SLOs from
+    `k8s/devops/monitoring/slos` and records `product:monitoring/slos/<file>` as Source (#7313)."""
+    repo = tmp_path / "product_repo"
+    (repo / ".git").mkdir(parents=True)
+    product_slos = repo / "k8s" / "devops" / "monitoring" / "slos"
+    product_slos.mkdir(parents=True)
+    product_spec = yaml.safe_dump(
+        {
+            "version": "prometheus/v1",
+            "service": "roadmap-service",
+            "slos": [
+                {
+                    "name": "rounds",
+                    "objective": 99,
+                    "description": "Product rounds ratio",
+                    "sli": {
+                        "events": {
+                            "error_query": 'sum(err{window="{{.window}}"})',
+                            "total_query": 'sum(tot{window="{{.window}}"})',
+                        }
+                    },
+                }
+            ],
+        },
+        sort_keys=False,
+    )
+    (product_slos / "roadmap-service-rounds.yaml").write_text(product_spec, encoding="utf-8")
+    monkeypatch.chdir(repo)
+
+    k8s_dir = _seed_base_fixture(tmp_path / "env", process_fake)
+    shutil.rmtree(k8s_dir / "devops" / "monitoring")
+
+    json_res = cli("k8s", "catalog", "--format", "json", "--k8s-dir", str(k8s_dir))
+    md_res = cli("k8s", "catalog", "--k8s-dir", str(k8s_dir))
+    md_text = (k8s_dir / "CATALOG.md").read_text(encoding="utf-8")
+    slos = json.loads(json_res.stdout)["slos"]
+
+    assert (
+        json_res.exit_code,
+        md_res.exit_code,
+        json_res.stderr,
+        len(slos),
+        slos[0]["service"],
+        slos[0]["name"],
+        slos[0]["source"],
+        "| Source |" in md_text,
+        "product:monitoring/slos/roadmap-service-rounds.yaml" in md_text,
+    ) == (
+        0,
+        0,
+        "",
+        1,
+        "roadmap-service",
+        "rounds",
+        "product:monitoring/slos/roadmap-service-rounds.yaml",
+        True,
+        True,
+    )
+
+
+def test_k8s_catalog_tree_slo_overrides_product_slo_for_same_service_and_name(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When both tree and product base define the same `(service, name)` SLO, the environment
+    tree wins and shows `tree:` as its source (#7313)."""
+    repo = tmp_path / "product_repo"
+    (repo / ".git").mkdir(parents=True)
+    product_slos = repo / "k8s" / "devops" / "monitoring" / "slos"
+    product_slos.mkdir(parents=True)
+    for folder, name, objective in ((product_slos, "roadmap-service-rounds.yaml", 99),):
+        (folder / name).write_text(
+            yaml.safe_dump(
+                {
+                    "version": "prometheus/v1",
+                    "service": "roadmap-service",
+                    "slos": [
+                        {
+                            "name": "rounds",
+                            "objective": objective,
+                            "description": "Product default",
+                            "sli": {
+                                "events": {
+                                    "error_query": 'sum(err{window="{{.window}}"})',
+                                    "total_query": 'sum(tot{window="{{.window}}"})',
+                                }
+                            },
+                        }
+                    ],
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+    monkeypatch.chdir(repo)
+
+    k8s_dir = _seed_base_fixture(tmp_path / "env", process_fake)
+    override_spec = yaml.safe_dump(
+        {
+            "version": "prometheus/v1",
+            "service": "roadmap-service",
+            "slos": [
+                {
+                    "name": "rounds",
+                    "objective": 99.9,
+                    "description": "Tree override",
+                    "sli": {
+                        "events": {
+                            "error_query": 'sum(err{window="{{.window}}"})',
+                            "total_query": 'sum(tot{window="{{.window}}"})',
+                        }
+                    },
+                }
+            ],
+        },
+        sort_keys=False,
+    )
+    (k8s_dir / "devops" / "monitoring" / "slos" / "rounds.yaml").write_text(
+        override_spec, encoding="utf-8"
+    )
+
+    res = cli("k8s", "catalog", "--format", "json", "--k8s-dir", str(k8s_dir))
+    slos = json.loads(res.stdout)["slos"]
+
+    assert (len(slos), slos[0]["objective"], slos[0]["source"]) == (
+        1,
+        "99.9%",
+        "tree:devops/monitoring/slos/rounds.yaml",
+    )
+
+
+def test_k8s_catalog_warns_naming_both_roots_when_both_are_empty(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When both `devops/monitoring/slos` and `k8s/devops/monitoring/slos` hold no SLO specs,
+    stderr warns naming both paths (#7313)."""
+    empty_repo = tmp_path / "empty_repo"
+    (empty_repo / ".git").mkdir(parents=True)
+    monkeypatch.chdir(empty_repo)
+    k8s_dir = _seed_base_fixture(tmp_path / "env", process_fake)
+    shutil.rmtree(k8s_dir / "devops" / "monitoring")
+
+    res = cli("k8s", "catalog", "--format", "json", "--k8s-dir", str(k8s_dir))
+    stderr = " ".join(res.stderr.split())
+
+    assert (
+        res.exit_code,
+        json.loads(res.stdout)["slos"],
+        "devops/monitoring/slos" in stderr,
+        "k8s/devops/monitoring/slos" in stderr,
+    ) == (0, [], True, True)
 
 
 def test_k8s_catalog_covers_statefulset_cronjob_backup_and_error_branches(

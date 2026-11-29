@@ -810,7 +810,8 @@ class K8sMessages:
         "Applications of '{root}'...[/dim]"
     )
     catalog_no_slo_folder: str = (
-        "The environment tree {root} has no {path}, so the catalog holds no SLO."
+        "Neither {root}/{path} nor {product_path} holds a Sloth SLO spec, so the catalog holds no "
+        "SLO."
     )
     kubeconform_not_run: str = "Kubeconform validation {status}: {reason}. kubeconform validated no manifest, so the check did not pass."
     popeye_executing: str = "[dim]Executing Popeye K8s cluster health sanitizer...[/dim]"

@@ -153,7 +153,7 @@ The [SRE guideline](../docs/guidelines/sre.md) sets how a project runs its servi
 
 `catalog.toml` of the environment tree is the catalog data: the Applications, the tier, the data class and the dependencies of each service. `devops k8s catalog` reads it. A new service adds its entry in the pull request that adds the service (rule SRE1).
 
-**SLOs.** The window of each SLO is 28 days. SLO 5 is the default of the service dashboards (`monitoring/dashboards/services.toml` of the environment tree) until the owner sets another target. Each other SLO is a Sloth spec under `devops/monitoring/slos/`, and the spec holds its objective, its error budget and the window: `src/devops_cli/prometheus/slo_rules.py` renders the rule groups of `devops/monitoring/prometheus-rules-values.yaml` from the specs, and the `k8s` row of `devops ci` refuses a spec that nobody rendered. SLO 5 has no spec yet, so its objective stays in this table.
+**SLOs.** The window of each SLO is 28 days. SLO 5 is the default of the service dashboards (`monitoring/dashboards/services.toml` of the environment tree) until the owner sets another target. Each other SLO is a Sloth spec under `k8s/devops/monitoring/slos/` of the product repository, with environment overrides under `devops/monitoring/slos/` of the environment tree; the spec holds its objective, its error budget and the window: `src/devops_cli/prometheus/slo_rules.py` renders the rule groups of `devops/monitoring/prometheus-rules-values.yaml` from the specs, and the `k8s` row of `devops ci` refuses a spec that nobody rendered. SLO 5 has no spec yet, so its objective stays in this table.
 
 | SLO | Service | SLI: good events / valid events | Spec | Objective | Error budget |
 | :--- | :--- | :--- | :--- | ---: | ---: |

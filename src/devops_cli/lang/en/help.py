@@ -521,7 +521,8 @@ class K8sCommandHelp:
     )
     catalog: str = (
         "Generate or check the Kubernetes service catalog from rendered Argo CD Applications, "
-        "catalog.toml, Sloth SLO specs, service dashboards, and UI annotations."
+        "catalog.toml, Sloth SLO specs (devops/monitoring/slos and k8s/devops/monitoring/slos), "
+        "service dashboards, and UI annotations."
     )
     catalog_check: str = (
         "Compare the generated Markdown catalog against CATALOG.md without writing it, and exit "
