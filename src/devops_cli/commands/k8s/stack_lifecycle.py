@@ -101,6 +101,7 @@ HELM_REPOS_BY_STACK: dict[str, dict[str, str]] = {
         "cloudnative-pg": "https://cloudnative-pg.github.io/charts",
         "jetstack": "https://charts.jetstack.io",
         "seaweedfs-operator": "https://seaweedfs.github.io/seaweedfs-operator",
+        "aquasecurity": "https://aquasecurity.github.io/helm-charts/",
     },
     "llm": {
         "open-webui": "https://open-webui.github.io/helm-charts",
@@ -232,6 +233,13 @@ HELM_RELEASES_BY_STACK: dict[str, list[StackRelease]] = {
             "name": "traefik",
             "chart": "traefik/traefik",
             "namespace": "kube-system",
+        },
+        # Continuous image vulnerability scanner for running third-party containers (#4998). Its
+        # chart creates a ServiceMonitor, so it follows `prometheus-operator-crds`.
+        {
+            "name": "trivy-operator",
+            "chart": "aquasecurity/trivy-operator",
+            "namespace": "trivy-system",
         },
     ],
     "llm": [
