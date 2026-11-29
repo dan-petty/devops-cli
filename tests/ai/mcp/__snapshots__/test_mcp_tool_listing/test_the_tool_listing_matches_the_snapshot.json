@@ -86,6 +86,10 @@
         "fmt": {
           "default": "json",
           "description": "Output format for synthesized code graph: 'json' or 'dot'.",
+          "enum": [
+            "json",
+            "dot"
+          ],
           "type": "string"
         },
         "max_files": {
@@ -162,7 +166,12 @@
         },
         "format_type": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "table",
+            "json",
+            "markdown"
+          ],
           "type": "string"
         },
         "models": {
@@ -247,7 +256,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "primary_model": {
@@ -302,6 +317,13 @@
         "format_opt": {
           "default": "table",
           "description": "Output format: table, json, yaml, prometheus.",
+          "enum": [
+            "table",
+            "json",
+            "yaml",
+            "prometheus",
+            "prom"
+          ],
           "type": "string"
         },
         "hardware_cost": {
@@ -378,7 +400,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "target_dir": {
@@ -409,7 +437,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "target_model": {
@@ -553,7 +587,11 @@
       "properties": {
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "table",
+            "json"
+          ],
           "type": "string"
         },
         "pattern": {
@@ -596,7 +634,11 @@
       "properties": {
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "table",
+            "json"
+          ],
           "type": "string"
         }
       },
@@ -766,7 +808,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         }
       },
@@ -785,7 +833,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "reason": {
@@ -1019,6 +1073,11 @@
         "format": {
           "default": "markdown",
           "description": "Output format: 'text', 'markdown', or 'json'.",
+          "enum": [
+            "text",
+            "markdown",
+            "json"
+          ],
           "type": "string"
         },
         "inspect": {
@@ -1117,7 +1176,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "target_dir": {
@@ -1148,7 +1213,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         }
       },
@@ -1179,7 +1250,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "target_file": {
@@ -1454,7 +1531,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         }
       },
@@ -1492,7 +1575,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         }
       },
@@ -2805,7 +2894,11 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "table",
+            "json"
+          ],
           "type": "string"
         }
       },
@@ -2841,7 +2934,11 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "table",
+            "json"
+          ],
           "type": "string"
         },
         "repo": {
@@ -3129,7 +3226,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         }
       },
@@ -3774,7 +3877,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "strict": {
@@ -4300,7 +4409,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "table",
+            "json",
+            "yaml",
+            "markdown"
+          ],
           "type": "string"
         },
         "repo": {
@@ -4397,7 +4512,11 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "table",
+            "json"
+          ],
           "type": "string"
         },
         "repo": {
@@ -5771,6 +5890,10 @@
         "format_type": {
           "default": "cyclonedx",
           "description": "AIBOM format output (cyclonedx, json).",
+          "enum": [
+            "cyclonedx",
+            "json"
+          ],
           "type": "string"
         },
         "target": {
@@ -5799,7 +5922,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "target": {
@@ -5847,7 +5976,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "target": {
@@ -5881,7 +6016,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "target": {
@@ -5901,6 +6042,12 @@
         "format_type": {
           "default": "cyclonedx",
           "description": "SBOM format output (cyclonedx, spdx, json).",
+          "enum": [
+            "cyclonedx",
+            "spdx",
+            "spdx-json",
+            "json"
+          ],
           "type": "string"
         },
         "target": {
@@ -5924,7 +6071,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "target": {
@@ -5953,7 +6106,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "scan_type": {
@@ -6085,7 +6244,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format type (table, json, yaml, markdown).",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         }
       },
@@ -6305,7 +6470,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format (table, json, yaml, csv)",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "plan_file": {
@@ -6354,7 +6525,13 @@
         },
         "output_format": {
           "default": "table",
-          "description": "Output format (table, json, yaml, csv)",
+          "description": "Output format type (json, table, yaml, yml).",
+          "enum": [
+            "json",
+            "table",
+            "yaml",
+            "yml"
+          ],
           "type": "string"
         },
         "raw": {

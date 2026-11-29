@@ -120,7 +120,7 @@ devops docker cache [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--prune` | `boolean` | - | Reclaim unused BuildKit build cache records after reporting. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

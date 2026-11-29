@@ -199,7 +199,7 @@ devops roadmap implement [OPTIONS]
 | `--group` | `integer` | - | Run this one task group (the number in the tasks.md of the change) as a step, and not the job. |
 | `--filter` | `string` | - | A label filter for the job, in the form family=value, over the families status, priority, type, value and effort. Repeat the option: the values of one family are alternatives, and the families all apply. |
 | `--limit` | `integer` | `1` | Maximum number of items the job takes in this run (default 1). |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Make no request and start no run: print the requests a step or a job makes, with placeholders. |
 | `--plan` | `boolean` | - | Read GitHub and git, and write nothing: print the items the job takes and those it leaves out. This is the mode when no flag is given. |
@@ -345,7 +345,7 @@ devops roadmap registries [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--path` | `path` | - | The checkout whose tests folder the audit reads (default: the repository root of the current folder). |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -634,7 +634,7 @@ devops roadmap eval grades [OPTIONS]
 | `--repo` | `string` | - | Report only this repository (owner/name). Default: all repositories. |
 | `--window` | `choice (6h|24h|7d)` | `7d` | The window of the grade. The policy grade uses 7d; the trend columns always show 24h and 6h. |
 | `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Send no request: print the LogQL queries that a run sends. |
 

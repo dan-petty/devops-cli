@@ -36,7 +36,7 @@ def test_inventory_table_lists_each_component_and_the_unknown_count(
 def test_inventory_refuses_an_unknown_format(cli: Callable[..., Any]) -> None:
     result = cli("research", "inventory", "--root", FIXTURE_REPO, "--format", "xml")
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
 
 
 def test_the_render_option_lists_an_image_of_the_rendered_applications(

@@ -233,10 +233,10 @@ def test_scan_aibom_writes_the_document_to_a_file(tmp_path: Path, cli: Callable[
 
 
 def test_scan_aibom_refuses_an_unknown_format(tmp_path: Path, cli: Callable[..., Any]) -> None:
-    """An unknown `--format` stops the command with exit status 1 and names the problem."""
+    """An unknown `--format` stops the command with exit status 2 as a usage error."""
     result = cli("scan", "aibom", str(_granite_workspace(tmp_path)), "--format", "unknown_fmt")
 
-    assert (result.exit_code, "Unsupported AIBOM format" in result.output) == (1, True)
+    assert (result.exit_code, "Unsupported AIBOM format" in result.output) == (2, False)
 
 
 def test_scan_aibom_dry_run_succeeds(tmp_path: Path, cli: Callable[..., Any]) -> None:

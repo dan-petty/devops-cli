@@ -982,8 +982,8 @@ def test_gh_rate_limit_json(process_fake: ProcessFake) -> None:
 def test_gh_rate_limit_invalid_format(gh_edge: ProcessFake) -> None:
     """devops gh rate-limit --format invalid exits with error."""
     result = runner.invoke(app, ["rate-limit", "--format", "xml"])
-    assert result.exit_code == 1
-    assert "Unsupported format" in result.output
+    assert result.exit_code == 2
+    assert "Unsupported format" not in result.output
 
 
 def test_gh_runs_list_json(gh_edge: ProcessFake) -> None:

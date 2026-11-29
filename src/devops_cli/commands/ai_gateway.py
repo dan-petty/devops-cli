@@ -60,7 +60,7 @@ from devops_cli.output import (
     print_table,
     print_warning,
 )
-from devops_cli.output.serialization import emit_serialized, normalize_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, normalize_format
 from devops_cli.security.sanitizer import mask_secrets
 
 _probe_gateway_liveliness_and_models = probe_gateway_liveliness_and_models
@@ -99,9 +99,9 @@ def status_cmd(
         typer.Option("--provider", "-p", help="Gateway provider: litellm or portkey."),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -175,9 +175,9 @@ def routes_cmd(
         typer.Option("--provider", "-p", help="Gateway provider: litellm or portkey."),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -309,9 +309,9 @@ def failover_cmd(
         ),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -399,9 +399,9 @@ def probe_backend_cmd(
         typer.Option("--backend-url", "-u", help="Optional backend base URL override."),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -571,9 +571,9 @@ def tune_cmd(
         ),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -721,9 +721,9 @@ def load_cmd(
         typer.Option("--window", "-w", help="How far back to look, e.g. 30m, 2h or 1d."),
     ] = DEFAULT_POOL_LOAD_WINDOW,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),

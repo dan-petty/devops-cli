@@ -6,10 +6,10 @@ from typing import Annotated
 
 import typer
 
-from devops_cli.config.defaults import DEFAULT_TABLE_FORMAT
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class
 from devops_cli.lang import HELP, MESSAGES
+from devops_cli.output.serialization import TableJsonFormat
 
 app = new_typer(
     help=HELP.ai.cache,
@@ -21,9 +21,9 @@ app = new_typer(
 @dry_run_class("no-external-request")
 def cache_status(
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        TableJsonFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = TableJsonFormat.TABLE,
 ) -> None:
     """Display LLM response cache performance statistics, hit rates, and disk storage."""
     from devops_cli.ai.response_cache import get_llm_response_cache

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import asdict
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -19,7 +20,6 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
     DEFAULT_SEMGREP_CONFIG,
-    DEFAULT_TABLE_FORMAT,
     DEFAULT_TRIVY_SCAN_TYPE,
     DEFAULT_TRIVY_SEVERITIES,
     DEFAULT_WORKFLOWS_SCAN_PATH,
@@ -43,7 +43,7 @@ from devops_cli.output import (
     render_table,
     write_stdout,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.security.aibom import generate_aibom
 from devops_cli.security.complexity import run_complexity_scan
 from devops_cli.security.gitleaks import run_gitleaks_scan
@@ -70,6 +70,23 @@ from devops_cli.security.semgrep_registry import (
 )
 from devops_cli.security.trivy import run_trivy_scan
 from devops_cli.security.zizmor import ZizmorFinding, run_zizmor
+
+
+class SbomFormat(StrEnum):
+    """Supported output formats for `devops scan sbom`."""
+
+    CYCLONEDX = "cyclonedx"
+    SPDX = "spdx"
+    SPDX_JSON = "spdx-json"
+    JSON = "json"
+
+
+class AibomFormat(StrEnum):
+    """Supported output formats for `devops scan aibom`."""
+
+    CYCLONEDX = "cyclonedx"
+    JSON = "json"
+
 
 logger = logging.getLogger(__name__)
 
@@ -183,9 +200,9 @@ def scan_trivy(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -243,9 +260,9 @@ def scan_secrets(
         typer.Argument(help=HELP.scan.target_secrets),
     ] = DEFAULT_CURRENT_PATH,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -307,9 +324,9 @@ def scan_workflows(
         typer.Argument(help=HELP.scan.target_workflows),
     ] = DEFAULT_WORKFLOWS_SCAN_PATH,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -374,9 +391,9 @@ def scan_sast(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -439,9 +456,9 @@ def scan_complexity(
         typer.Option("--max-complexity", "-c", help=HELP.scan.max_complexity),
     ] = 10,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -485,9 +502,9 @@ def scan_sbom(
         typer.Argument(help=HELP.scan.target),
     ] = DEFAULT_CURRENT_PATH,
     format_type: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.scan.sbom_format),
-    ] = "cyclonedx",
+        SbomFormat,
+        typer.Option("--format", "-f", help=HELP.scan.sbom_format, case_sensitive=False),
+    ] = SbomFormat.CYCLONEDX,
     output_file: Annotated[
         Path | None,
         typer.Option("--output", "-o", help=HELP.scan.sbom_output),
@@ -535,9 +552,9 @@ def scan_aibom(
         typer.Argument(help=HELP.scan.target_aibom),
     ] = DEFAULT_CURRENT_PATH,
     format_type: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.scan.aibom_format),
-    ] = "cyclonedx",
+        AibomFormat,
+        typer.Option("--format", "-f", help=HELP.scan.aibom_format, case_sensitive=False),
+    ] = AibomFormat.CYCLONEDX,
     output_file: Annotated[
         Path | None,
         typer.Option("--output", "-o", help=HELP.scan.aibom_output),
@@ -696,9 +713,9 @@ def scan_injection(
         typer.Option("--fail-on", help=HELP.scan.fail_on),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -821,9 +838,9 @@ def scan_report(
         typer.Option("--fail-on", help=HELP.scan.fail_on),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -882,9 +899,9 @@ def scan_sarif(
         typer.Option("--fail-on", help=HELP.scan.fail_on),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -43,7 +44,6 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_FORAGE_MAX_NODES,
     DEFAULT_AI_FORAGE_MIN_SCORE,
     DEFAULT_AI_SOCRATIC_MAX_PROBES,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.core.cli import new_typer
 from devops_cli.core.repo import find_repo_root, find_worktree_root
@@ -57,7 +57,28 @@ from devops_cli.output import (
     print_error,
     write_stdout,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
+
+
+class AnnotateFormat(StrEnum):
+    """Supported output formats for `devops ai research annotate`."""
+
+    TEXT = "text"
+    TABLE = "table"
+    JSON = "json"
+    YAML = "yaml"
+
+
+class ResearchFormat(StrEnum):
+    """Supported output formats for `devops ai research` outputs."""
+
+    TEXT = "text"
+    TABLE = "table"
+    JSON = "json"
+    YAML = "yaml"
+    MARKDOWN = "markdown"
+    MD = "md"
+
 
 app = new_typer(
     help=HELP.ai.research,
@@ -204,13 +225,14 @@ def forage_cmd(
         ),
     ] = None,
     output_format: Annotated[
-        str,
+        SerializationFormat,
         typer.Option(
             "--format",
             "-f",
             help=HELP.options.format_type,
+            case_sensitive=False,
         ),
-    ] = DEFAULT_TABLE_FORMAT,
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option(
@@ -294,13 +316,14 @@ def annotate_cmd(
         ),
     ] = False,
     format: Annotated[
-        str,
+        AnnotateFormat,
         typer.Option(
             "--format",
             "-f",
             help=HELP.options.format_type,
+            case_sensitive=False,
         ),
-    ] = "text",
+    ] = AnnotateFormat.TEXT,
 ) -> None:
     """Record or view active marginalia annotations anchored to files, AST nodes, or ranges."""
     repo_root = find_worktree_root(Path.cwd()) or find_repo_root(Path.cwd())
@@ -442,13 +465,14 @@ def socratic_cmd(
         ),
     ] = DEFAULT_AI_SOCRATIC_MAX_PROBES,
     format: Annotated[
-        str,
+        ResearchFormat,
         typer.Option(
             "--format",
             "-f",
             help=HELP.options.format_type,
+            case_sensitive=False,
         ),
-    ] = "text",
+    ] = ResearchFormat.TEXT,
     dry_run: Annotated[
         bool,
         typer.Option(
@@ -633,13 +657,14 @@ def model_cmd(
         ),
     ] = False,
     format: Annotated[
-        str,
+        ResearchFormat,
         typer.Option(
             "--format",
             "-f",
             help=HELP.options.format_type,
+            case_sensitive=False,
         ),
-    ] = "yaml",
+    ] = ResearchFormat.YAML,
     dry_run: Annotated[
         bool,
         typer.Option(
@@ -769,13 +794,14 @@ def analogies_cmd(
         ),
     ] = DEFAULT_AI_ANALOGIES_LIMIT,
     format: Annotated[
-        str,
+        ResearchFormat,
         typer.Option(
             "--format",
             "-f",
             help=HELP.options.format_type,
+            case_sensitive=False,
         ),
-    ] = "table",
+    ] = ResearchFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option(

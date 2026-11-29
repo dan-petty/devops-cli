@@ -19,7 +19,7 @@ devops docs generate [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--output-dir`, `-o` | `path` | - | Target directory for generated documentation files (default: docs/). |
-| `--format`, `-f` | `string` | `markdown` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (markdown|json)` | `markdown` | Output format type (json, table, yaml, yml). |
 | `--check` | `boolean` | - | Verify that documentation is strictly up to date with CLI code. |
 
 ---

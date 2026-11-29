@@ -19,7 +19,7 @@ devops research inventory [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--render` | `boolean` | - | Also render the Argo CD Applications and list the images that their charts name. It starts helm and kubectl and reads a chart source over the network. A dry run skips it. |
 
@@ -38,7 +38,7 @@ devops research advisories [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -59,7 +59,7 @@ devops research sweep [OPTIONS]
 | `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
 | `--repo`, `-R` | `string` | - | Repository that holds the issues, as owner/name. Default: the origin. |
 | `--confirm` | `boolean` | - | File and place the candidates. Without it, the sweep writes nothing. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -79,7 +79,7 @@ devops research releases [OPTIONS]
 |---|---|---|---|
 | `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
 | `--report` | `path` | - | Path to the Renovate JSON report file. Defaults to .data/renovate-report.json. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

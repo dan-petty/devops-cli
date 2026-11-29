@@ -19,7 +19,6 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_SANDBOX_NETWORK,
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.core.cli import new_typer
 from devops_cli.core.process import prepare_tool_cmd, run_subprocess
@@ -40,7 +39,7 @@ from devops_cli.output import (
     write_stderr,
     write_stdout,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.telemetry.memory_profiler import (
     MemoryProfileReport,
@@ -519,9 +518,9 @@ def test_profile_memory(
         typer.Option("--output", "-o", help=HELP.test.profile_output),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.test.json),

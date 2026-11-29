@@ -22,7 +22,7 @@ devops status [OPTIONS]
 |---|---|---|---|
 | `--service`, `-s` | `string` | `all` | Target service to inspect (all, github, cloudflare) |
 | `--json`, `-j` | `boolean` | - | Output status details in JSON format |
-| `--format`, `-f` | `string` | `table` | Output format (table, json, yaml, csv) |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--emit-telemetry` | `boolean` | - | Emit operational service status metrics over OpenTelemetry to Prometheus |
 | `--dry-run` | `boolean` | - | Preview statuspage requests without HTTP calls |
 

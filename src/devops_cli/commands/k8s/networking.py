@@ -41,7 +41,6 @@ from devops_cli.config.defaults import (
     DEFAULT_QDRANT_PORT,
     DEFAULT_REST_HOST,
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    DEFAULT_TABLE_FORMAT,
     DEFAULT_TEMPO_PORT,
     DEFAULT_VALKEY_PORT,
 )
@@ -64,7 +63,7 @@ from devops_cli.output import (
     print_warning,
     write_stdout,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 
 logger = logging.getLogger(__name__)
 
@@ -1274,8 +1273,9 @@ def service_url(
         str | None, typer.Option("--context", "-c", help=HELP.k8s.context_target)
     ] = None,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:

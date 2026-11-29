@@ -16,7 +16,6 @@ from devops_cli.config.constants import CONST_KUBE_LINTER_CONFIG_FILE, CONST_OUT
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
     DEFAULT_KUBECONFORM_VERSION,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.k8s.rbac import RbacBindingList, RbacRoleList, audit_rbac
@@ -35,7 +34,7 @@ from devops_cli.output import (
     print_muted,
     print_success,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 
 
 def _read_rbac[ListT: BaseModel](
@@ -316,9 +315,9 @@ def k8s_validate(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -385,9 +384,9 @@ def validate_policy_cmd(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),

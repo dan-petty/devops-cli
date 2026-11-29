@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
@@ -13,12 +14,19 @@ from devops_cli.config.constants import (
     CONST_OUTPUT_FORMAT_JSON,
     CONST_OUTPUT_FORMAT_TABLE,
 )
-from devops_cli.config.defaults import DEFAULT_TABLE_FORMAT
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class
 from devops_cli.lang import HELP
 from devops_cli.output import print_error, print_info, print_success, write_stdout
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
+
+
+class AstGraphFormat(StrEnum):
+    """Supported output formats for `devops ai ast graph`."""
+
+    JSON = "json"
+    DOT = "dot"
+
 
 app = new_typer(
     help=HELP.ai.ast,
@@ -60,9 +68,9 @@ def ast_parse_cmd(
     file_path: Annotated[Path, typer.Argument(help=HELP.ai.ast_parse)],
     query: Annotated[str, typer.Option("--query", "-q", help=HELP.ai.ast_query)] = "",
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
 ) -> None:
     """Parse source file concrete syntax tree and extract structural symbols."""
@@ -103,7 +111,10 @@ def ast_graph_cmd(
     output_path: Annotated[
         Path | None, typer.Option("--output", "-o", help=HELP.options.output_path)
     ] = None,
-    fmt: Annotated[str, typer.Option("--format", "-f", help=HELP.ai.graph_format)] = "json",
+    fmt: Annotated[
+        AstGraphFormat,
+        typer.Option("--format", "-f", help=HELP.ai.graph_format, case_sensitive=False),
+    ] = AstGraphFormat.JSON,
 ) -> None:
     """Synthesize whole-repository symbol dependency and reference graph."""
     builder = CodeGraphBuilder(root_dir=target_dir, max_files=max_files)

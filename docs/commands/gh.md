@@ -46,7 +46,7 @@ devops gh rate-limit [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -63,7 +63,7 @@ devops gh status [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit structured JSON service status summary |
 | `--emit-telemetry` | `boolean` | - | Emit operational service status metrics over OpenTelemetry to Prometheus |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -104,7 +104,7 @@ devops gh metrics [OPTIONS]
 | `--ci-limit` | `integer` | `50` | Number of recent CI workflow runs to inspect |
 | `--milestone`, `-m` | `string` | - | Filter metrics to a specific milestone |
 | `--repo`, `-R` | `string` | - | Target repository |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit structured JSON metrics report |
 | `--emit-telemetry` | `boolean` | - | Emit project and velocity metrics over OpenTelemetry to Prometheus |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -397,7 +397,7 @@ devops gh project workflows list [OPTIONS]
 |---|---|---|---|
 | `--project-number`, `-n` | `integer` | - | GitHub Projects v2 board number |
 | `--repo`, `-R` | `string` | - | Target repository |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -738,7 +738,7 @@ devops gh run list [OPTIONS]
 | `--limit`, `-n` | `integer` | `10` | Maximum number of items to return or display. |
 | `--branch`, `-b` | `string` | - | Filter by branch |
 | `--repo`, `-R` | `string` | - | Target repository |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops gh run view`
@@ -790,7 +790,7 @@ devops gh branch-protection audit [OPTIONS]
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--branch`, `-b` | `string` | - | Target specific branch for protection audit or synchronization. |
 | `--policy-file`, `-f` | `path` | `.github/branch-protection.yml` | Path to declarative branch protection policy YAML file. |
-| `--format` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1000,7 +1000,7 @@ devops gh pr wait [OPTIONS] <number>
 | `--timeout`, `-t` | `integer` | `600` | Maximum time in seconds to wait for checks and reviews. |
 | `--settle-timeout`, `-s` | `integer` | `60` | Grace period in seconds to allow Copilot review sessions to initialize. |
 | `--require-reviews` / `--no-require-reviews` | `boolean` | `True` | Wait for active Copilot review sessions to conclude and check for unresolved threads. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (table|json|yaml|markdown)` | `table` | Output format type (json, table, yaml, yml). |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1034,7 +1034,7 @@ devops gh pr monitor [OPTIONS] <number>
 | `--timeout`, `-t` | `integer` | `600` | Maximum time in seconds to wait for checks and reviews. |
 | `--settle-timeout`, `-s` | `integer` | `60` | Grace period in seconds to allow Copilot review sessions to initialize. |
 | `--require-reviews` / `--no-require-reviews` | `boolean` | `True` | Wait for active Copilot review sessions to conclude and check for unresolved threads. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (table|json|yaml|markdown)` | `table` | Output format type (json, table, yaml, yml). |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1300,7 +1300,7 @@ devops gh pr hardening-report [OPTIONS]
 | `--fail-on-missing` | `boolean` | - | Exit with non-zero exit code if hardening is missing on any audited defect pull request. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--limit`, `-n` | `integer` | `100` | Maximum number of merged PRs to inspect |
-| `--format`, `-f` | `string` | `table` | Output format (table, json) |
+| `--format`, `-f` | `choice (table|json)` | `table` | Output format (table, json) |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops gh pr threads`
@@ -1329,7 +1329,7 @@ devops gh pr threads list [OPTIONS] <number>
 |---|---|---|---|
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--unresolved-only`, `-u` | `boolean` | - | Filter to display only unresolved review discussion threads. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 #### `devops gh pr threads reply`

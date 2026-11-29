@@ -18,7 +18,7 @@ devops survey [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format (table, json, yaml). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format (table, json, yaml). |
 | `--json`, `-j` | `boolean` | - | Emit survey results in structured JSON. |
 | `--config`, `-c` | `path` | - | Path to survey configuration TOML. |
 | `--emit-candidates` | `boolean` | - | Emit discovered capability gaps as roadmap candidates. |

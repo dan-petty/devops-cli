@@ -35,7 +35,7 @@ from devops_cli.output import (
     print_error,
     write_stdout,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 
 
 def _build_pods_table(
@@ -264,9 +264,9 @@ def chaos_cmd(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -387,9 +387,9 @@ def security_stream_cmd(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -584,9 +584,9 @@ def doctor_cmd(
         typer.Option("--tail", "-t", help=HELP.k8s.doctor_tail),
     ] = DEFAULT_K8S_DOCTOR_LOG_TAIL_LINES,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.k8s.doctor_format),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.k8s.doctor_format, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),

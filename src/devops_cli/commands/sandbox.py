@@ -10,7 +10,7 @@ import typer
 import yaml
 
 from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
-from devops_cli.config.defaults import DEFAULT_SANDBOX_NETWORK, DEFAULT_TABLE_FORMAT
+from devops_cli.config.defaults import DEFAULT_SANDBOX_NETWORK
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.models import CommandDryRunResult
@@ -34,7 +34,7 @@ from devops_cli.output import (
     print_warning,
 )
 from devops_cli.output.console import write_stdout
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.sandbox.engine import WorkloadSandboxEngine
 from devops_cli.sandbox.models import (
     CgroupV2Metrics,
@@ -225,9 +225,9 @@ def status(
         bool, typer.Option("--all", "-a", help=HELP.sandbox.all_instances)
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.sandbox.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
@@ -442,9 +442,9 @@ def probe(
         typer.Option("--timeout", "-t", help=HELP.sandbox.timeout),
     ] = 5.0,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.sandbox.json_output),
@@ -658,9 +658,9 @@ def metrics(
         ),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.sandbox.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
@@ -841,9 +841,9 @@ def traces(
         typer.Option("--tempo-url", help=HELP.sandbox.tempo_url),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -973,9 +973,9 @@ def logs(
         Path | None, typer.Option("--incident-dir", help=HELP.sandbox.incident_dir)
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from enum import StrEnum
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
@@ -27,6 +28,14 @@ from devops_cli.output import (
     print_warning,
     write_stdout,
 )
+
+
+class LogsFormat(StrEnum):
+    """Supported output formats for `devops k8s logs`."""
+
+    TEXT = "text"
+    JSON = "json"
+
 
 logger = logging.getLogger(__name__)
 
@@ -412,7 +421,10 @@ def logs(
             help="Loki service endpoint; overrides the `loki.url` setting.",
         ),
     ] = None,
-    format: Annotated[str, typer.Option("--format", help="Output format (text, json)")] = "text",
+    format: Annotated[
+        LogsFormat,
+        typer.Option("--format", help="Output format (text, json)", case_sensitive=False),
+    ] = LogsFormat.TEXT,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Stream pod logs or execute LogQL queries across cluster log streams."""

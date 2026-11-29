@@ -16,7 +16,6 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
     DEFAULT_SANDBOX_NETWORK,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.core.cli import new_typer
 from devops_cli.docker.docker_plans import (
@@ -52,7 +51,7 @@ from devops_cli.output import (
 from devops_cli.output import (
     format_bytes as _format_bytes,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 
 app = new_typer(help=HELP.docker.app, no_args_is_help=True)
 
@@ -335,9 +334,9 @@ def _build_cache_rows(report: BuildCacheReport) -> list[list[str]]:
 def build_cache(
     prune: Annotated[bool, typer.Option("--prune", help=HELP.docker.prune_cache)] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:

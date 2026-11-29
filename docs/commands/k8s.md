@@ -135,7 +135,7 @@ devops k8s logs [OPTIONS] <pod> <query_arg>
 | `--limit` | `integer` | `100` | Max lines for LogQL query |
 | `--since` | `string` | `1h` | Time range for LogQL query |
 | `--loki-url` | `string` | - | Loki service endpoint; overrides the `loki.url` setting. |
-| `--format` | `string` | `text` | Output format (text, json) |
+| `--format` | `choice (text|json)` | `text` | Output format (text, json) |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -374,7 +374,7 @@ devops k8s service-url [OPTIONS] <service>
 | `--tls` | `boolean` | - | The service speaks HTTPS behind the proxy. |
 | `--fetch` | `boolean` | - | Fetch the address and print the JSON response instead of the address. |
 | `--context`, `-c` | `string` | - | Target context name to switch to. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -586,7 +586,7 @@ devops k8s catalog [OPTIONS]
 |---|---|---|---|
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--check` | `boolean` | - | Compare the generated Markdown catalog against CATALOG.md without writing it, and exit 1 when missing or out of date. |
-| `--format` | `string` | `markdown` | Output format for `devops k8s catalog`: markdown or json. |
+| `--format` | `choice (markdown|json)` | `markdown` | Output format for `devops k8s catalog`: markdown or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -762,7 +762,7 @@ devops k8s validate [OPTIONS] <manifest_path>
 | `--kubernetes-version`, `-v` | `string` | `master` | Target Kubernetes OpenAPI version. |
 | `--strict` / `--no-strict` | `boolean` | `True` | Disallow additional undeclared properties. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -788,7 +788,7 @@ devops k8s validate-policy [OPTIONS] <manifest_path>
 | `--policy`, `-p` | `path` | - | Path to Kyverno policy or OPA rule file. |
 | `--engine`, `-e` | `string` | `kyverno` | Policy evaluation engine (kyverno, opa). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -866,7 +866,7 @@ devops k8s chaos [OPTIONS] <experiment>
 | `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
 | `--duration` | `integer` | `30` | Reconciliation monitoring window in seconds. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -912,7 +912,7 @@ devops k8s security-stream [OPTIONS]
 | `--follow`, `-f` / `--no-follow` | `boolean` | - | Continuously stream live log output. |
 | `--simulate` | `boolean` | - | Generate simulated kernel eBPF security anomalies for testing. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--output`, `-o` | `path` | - | Export discovered alerts to JSON file |
 
@@ -933,7 +933,7 @@ devops k8s gpu-matrix [OPTIONS]
 | `--gpus`, `-g` | `integer` | - | Filter by GPU count (1, 2, 3, 4). |
 | `--vram`, `-v` | `integer` | - | Filter by VRAM per GPU in GiB (16, 24, 32). |
 | `--backend`, `-b` | `string` | - | Filter by inference backend (e.g. ollama). |
-| `--format`, `-f` | `string` | `table` | Output format: table, json, yaml. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table, json, yaml. |
 | `--aliases`, `-a` | `boolean` | - | Include Kubernetes model service aliases mapping. |
 
 ---
@@ -953,7 +953,7 @@ devops k8s doctor [OPTIONS]
 | `--namespace`, `-n` | `string` | - | Target specific Kubernetes namespace (default: all namespaces). |
 | `--context` | `string` | - | Target Kubernetes cluster context (default: resolved context). |
 | `--tail`, `-t` | `integer` | `20` | Number of container log lines to tail per flagged container. |
-| `--format`, `-f` | `string` | `table` | Output format: table, json, or yaml. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table, json, or yaml. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--stack` | `string` | - | Check one stack end to end in place of the cluster rules: gitea. The gitea checks read Applications gitea and gitea-manifests, the volume of claim gitea-shared-storage, the Pod Security of namespace gitea and the host of Ingress gitea-ingress. Through that host, they check the sign-in page, the refusal of an anonymous API read, the token challenge of the registry, and the clone URL of a temporary private repository, which they make as gitea_admin with keyring gitea_admin_password and then delete. Last, they check that the pod reaches no address outside the cluster. Exits 2 when a check fails. |
 

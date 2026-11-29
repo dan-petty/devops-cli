@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -14,7 +15,6 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_DOCS_DIR,
-    DEFAULT_DOCS_FORMAT,
 )
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run.decorator import dry_run_class
@@ -27,6 +27,14 @@ from devops_cli.output import (
     write_stdout,
     write_text_file,
 )
+
+
+class DocsFormat(StrEnum):
+    """Supported output formats for `devops docs generate`."""
+
+    MARKDOWN = "markdown"
+    JSON = "json"
+
 
 app = new_typer(
     help=HELP.docs.app,
@@ -68,13 +76,14 @@ def generate(
         ),
     ] = None,
     format_type: Annotated[
-        str,
+        DocsFormat,
         typer.Option(
             "--format",
             "-f",
             help=HELP.options.format_type,
+            case_sensitive=False,
         ),
-    ] = DEFAULT_DOCS_FORMAT,
+    ] = DocsFormat.MARKDOWN,
     check: Annotated[
         bool,
         typer.Option(

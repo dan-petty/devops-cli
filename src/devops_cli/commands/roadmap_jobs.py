@@ -27,7 +27,6 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_LIMIT,
     DEFAULT_ROADMAP_REFINE_LIMIT,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.core import clock
 from devops_cli.core.process import token_permissions_scope
@@ -36,6 +35,7 @@ from devops_cli.dry_run import PlannedRequest, dry_run_class, is_dry_run
 from devops_cli.exceptions import RoadmapRunError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error, print_info, print_success, print_warning, write_stdout
+from devops_cli.output.serialization import SerializationFormat
 from devops_cli.roadmap.intake.intake import (
     Filer,
     NewCandidate,
@@ -1032,8 +1032,9 @@ def implement_cmd(
         int, typer.Option("--limit", min=1, help=HELP.roadmap.implement_limit)
     ] = DEFAULT_ROADMAP_IMPLEMENT_LIMIT,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help=HELP.roadmap.implement_dry_run)

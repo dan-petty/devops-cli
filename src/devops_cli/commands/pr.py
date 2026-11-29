@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Literal, TextIO, cast
 
@@ -108,10 +109,21 @@ from devops_cli.output import (
     print_warning,
     write_stdout,
 )
+from devops_cli.output.serialization import TableJsonFormat
 from devops_cli.roadmap import pull_labels
 from devops_cli.roadmap.implement.implement_pull import Answer, Draft, draft_readiness, read_draft
 from devops_cli.roadmap.pull_status import set_delivered_status
 from devops_cli.roadmap.stores.github_store import issue_args, repository_file_args
+
+
+class MonitorFormat(StrEnum):
+    """Supported output formats for `devops pr monitor`."""
+
+    TABLE = "table"
+    JSON = "json"
+    YAML = "yaml"
+    MARKDOWN = "markdown"
+
 
 logger = logging.getLogger(__name__)
 
@@ -874,9 +886,9 @@ def monitor_pr_command(
         typer.Option("--require-reviews/--no-require-reviews", help=HELP.pr.require_reviews),
     ] = True,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = "table",
+        MonitorFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = MonitorFormat.TABLE,
     repo: Annotated[
         str | None,
         typer.Option("--repo", "-R", help=HELP.pr.target_repo),
@@ -2471,8 +2483,9 @@ def hardening_report_cmd(
         int, typer.Option("--limit", "-n", min=1, help="Maximum number of merged PRs to inspect")
     ] = 100,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help="Output format (table, json)")
-    ] = "table",
+        TableJsonFormat,
+        typer.Option("--format", "-f", help="Output format (table, json)", case_sensitive=False),
+    ] = TableJsonFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -2524,9 +2537,9 @@ def list_threads(
         typer.Option("--unresolved-only", "-u", help=HELP.pr.unresolved_only),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = "table",
+        TableJsonFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = TableJsonFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),

@@ -17,7 +17,6 @@ from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
 from devops_cli.config.defaults import (
     DEFAULT_AI_FALLBACK_MODEL,
     DEFAULT_AI_FALLBACK_PROVIDER,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.lang import HELP
@@ -26,7 +25,7 @@ from devops_cli.output import (
     print_success,
     print_table,
 )
-from devops_cli.output.serialization import emit_serialized, normalize_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, normalize_format
 
 
 def _build_status_cell(status: ChaosStatus) -> str:
@@ -95,9 +94,9 @@ def run_chaos_model_cmd(
         typer.Option("--prompt", help=HELP.options.prompt),
     ] = "def test_health(): return True",
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),

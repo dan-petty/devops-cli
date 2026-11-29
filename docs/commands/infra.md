@@ -53,7 +53,7 @@ devops infra status [OPTIONS] <repo>
 |---|---|---|---|
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
 | `--ping` | `boolean` | - | Connect to each host in service with SSH and read /run/reboot-required. An agent needs the agent access level plan or above. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -81,7 +81,7 @@ devops infra plan [OPTIONS] <repo> <playbook>
 | `--tags` | `string` | - | Run only the tasks with these Ansible tags, separated by commas. |
 | `--ref` | `string` | - | The ref at origin to plan: a branch of origin, or pull/\<number\>/head for the head of a pull request. Default: the default branch. |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -135,7 +135,7 @@ devops infra apply [OPTIONS] <repo> <playbook>
 | `--tags` | `string` | - | The --tags of the plan. The apply refuses a plan with other tags. |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
 | `--auto-approve` | `boolean` | - | Apply with no question. An agent gives it. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -169,7 +169,7 @@ devops infra node drain [OPTIONS] <repo> <hosts>
 |---|---|---|---|
 | `--force` | `boolean` | - | Pass --force to the drain: it also deletes each pod that no controller owns. Only a person gives it. |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops infra node uncordon`
@@ -192,7 +192,7 @@ devops infra node uncordon [OPTIONS] <repo> <hosts>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops infra node restart`
@@ -216,7 +216,7 @@ devops infra node restart [OPTIONS] <repo> <hosts>
 |---|---|---|---|
 | `--force` | `boolean` | - | Pass --force to the drain: it also deletes each pod that no controller owns. Only a person gives it. |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops infra node reboot`
@@ -240,7 +240,7 @@ devops infra node reboot [OPTIONS] <repo> <hosts>
 |---|---|---|---|
 | `--force` | `boolean` | - | Pass --force to the drain: it also deletes each pod that no controller owns. Only a person gives it. |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
