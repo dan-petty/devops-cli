@@ -15,7 +15,7 @@ The brain index of #4676 holds what the alternatives checks found, and only the 
 - Update the role counts of the MCP role tests and the committed tool listing snapshot.
 - Add cases to `tests/roadmap/test_roadmap_mcp.py` that call `brain_search` through `build_roadmap_mcp_toolset` for the planning and implementation roles against the in-process role server.
 - Add the `project-brain` skill to the three agent roots, list it in `PROJECT_SKILLS` and un-ignore the Claude copy in `.gitignore`.
-- Regenerate `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md` and `docs/commands/brain.md`, and name the brain surfaces in the Project brain term of `CONTEXT.md`.
+- Regenerate `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, `docs/commands/brain.md` and `docs/index.md`, and name the brain surfaces in the Project brain term of `CONTEXT.md`.
 - The change fits one pull request.
 
 ## Capabilities
@@ -35,8 +35,8 @@ The brain index of #4676 holds what the alternatives checks found, and only the 
 ## Impact
 
 - Code: `src/devops_cli/roadmap/brain_index.py`, `src/devops_cli/roadmap/brain_service.py`, `src/devops_cli/roadmap/brain_proposals.py`, `src/devops_cli/commands/brain.py`, `src/devops_cli/main.py`, `src/devops_cli/lang/en/help.py`, `src/devops_cli/config/constants.py`, `src/devops_cli/roadmap/tools.py`, `src/devops_cli/ai/mcp/server.py`, `.gitignore`
-- Documents: `.agents/skills/project-brain/SKILL.md`, `.claude/skills/project-brain/SKILL.md`, `.kilocode/skills/project-brain/SKILL.md`, `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, `docs/commands/brain.md`, `CONTEXT.md`
-- Tests: `tests/roadmap/test_brain_index.py`, `tests/roadmap/test_brain_service.py`, `tests/roadmap/test_brain_proposals.py`, `tests/commands/test_brain_commands.py`, `tests/ai/mcp/test_mcp_domain_hydration.py`, `tests/ai/mcp/test_mcp_roles.py`, `tests/ai/mcp/test_mcp_http.py`, `tests/ai/mcp/__snapshots__/test_mcp_tool_listing/test_the_tool_listing_matches_the_snapshot.json`, `tests/roadmap/test_roadmap_mcp.py`, `tests/invariants/test_skills.py`
+- Documents: `.agents/skills/project-brain/SKILL.md`, `.claude/skills/project-brain/SKILL.md`, `.kilocode/skills/project-brain/SKILL.md`, `CONTRIBUTING.md`, `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, `docs/commands/brain.md`, `docs/index.md`, `CONTEXT.md`
+- Tests: `tests/conftest.py`, `tests/roadmap/test_brain_index.py`, `tests/roadmap/test_brain_service.py`, `tests/roadmap/test_brain_proposals.py`, `tests/commands/test_brain_commands.py`, `tests/ai/mcp/test_mcp_domain_hydration.py`, `tests/ai/mcp/test_mcp_roles.py`, `tests/ai/mcp/test_mcp_http.py`, `tests/ai/mcp/__snapshots__/test_mcp_tool_listing/test_the_tool_listing_matches_the_snapshot.json`, `tests/roadmap/stage/test_stage_run_allowlist.py`, `tests/roadmap/test_roadmap_mcp.py`, `tests/invariants/test_skills.py`
 
 ## Feasibility
 

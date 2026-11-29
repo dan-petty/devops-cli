@@ -32,7 +32,7 @@ Adds: `brain_app`, `BrainCommandHelp`
 
 ## 4. Add the lazy brain domain and its role rows
 
-Kind: behavior. Reads: `src/devops_cli/ai/mcp/server.py`, `src/devops_cli/ai/mcp/roles.py`, `src/devops_cli/roadmap/tools.py`, `src/devops_cli/config/constants.py`, `tests/ai/mcp/test_mcp_roles.py`, `tests/ai/mcp/test_mcp_domain_hydration.py`. Changes: `src/devops_cli/config/constants.py`, `src/devops_cli/roadmap/tools.py`, `src/devops_cli/ai/mcp/server.py`, `tests/ai/mcp/test_mcp_domain_hydration.py`, `tests/ai/mcp/test_mcp_roles.py`.
+Kind: behavior. Reads: `src/devops_cli/ai/mcp/server.py`, `src/devops_cli/ai/mcp/roles.py`, `src/devops_cli/roadmap/tools.py`, `src/devops_cli/config/constants.py`, `tests/ai/mcp/test_mcp_roles.py`, `tests/ai/mcp/test_mcp_domain_hydration.py`, `tests/roadmap/stage/test_stage_run_allowlist.py`. Changes: `src/devops_cli/config/constants.py`, `src/devops_cli/roadmap/tools.py`, `src/devops_cli/ai/mcp/server.py`, `tests/ai/mcp/test_mcp_domain_hydration.py`, `tests/ai/mcp/test_mcp_roles.py`, `tests/roadmap/stage/test_stage_run_allowlist.py`.
 
 - [x] 4.1 `test_the_brain_domain_lists_four_tools_by_role` in `tests/ai/mcp/test_mcp_domain_hydration.py` fails before `brain` joins the lazy domains and the four rows join `CONST_MCP_EXPOSURE_TABLE`; the case also asserts that `tools_for_role` gives the `ops` role the four and each job role `brain_search` and `brain_show` only
   - Verification: `$ uv run devops ci test tests/ai/mcp/test_mcp_domain_hydration.py tests/ai/mcp/test_mcp_roles.py` fails on the base
@@ -55,20 +55,20 @@ Kind: other. Reads: `src/devops_cli/roadmap/mcp.py`, `src/devops_cli/ai/mcp/role
 
 ## 7. Add the project-brain skill in the three agent roots
 
-Kind: other. Reads: `.agents/skills/ask-jev/SKILL.md`, `tests/invariants/test_skills.py`, `.gitignore`, `src/devops_cli/commands/brain.py`. Changes: `.agents/skills/project-brain/SKILL.md` (new), `.claude/skills/project-brain/SKILL.md` (new), `.kilocode/skills/project-brain/SKILL.md` (new), `tests/invariants/test_skills.py`, `.gitignore`.
+Kind: other. Reads: `.agents/skills/ask-jev/SKILL.md`, `tests/invariants/test_skills.py`, `.gitignore`, `CONTRIBUTING.md`, `src/devops_cli/commands/brain.py`. Changes: `.agents/skills/project-brain/SKILL.md` (new), `.claude/skills/project-brain/SKILL.md` (new), `.kilocode/skills/project-brain/SKILL.md` (new), `tests/invariants/test_skills.py`, `.gitignore`, `CONTRIBUTING.md`.
 
-- [ ] 7.1 Write one `project-brain` skill text and commit it in the three roots: it says to search the brain with the `brain search` subcommand before planning a change, before choosing a tool and before filing an issue, to read one entry with the `brain show` subcommand, and to add a cross-item insight, a tool decision with an ADR or a checked reference implementation with the `brain add` subcommand and its source links. It says to fix the source document, never the brain entry. Add an entry for the new skill to `PROJECT_SKILLS` in `tests/invariants/test_skills.py`, and add the matching un-ignore line after `!.claude/skills/ask-jev/` in `.gitignore`
+- [x] 7.1 Write one `project-brain` skill text and commit it in the three roots: it says to search the brain with the `brain search` subcommand before planning a change, before choosing a tool and before filing an issue, to read one entry with the `brain show` subcommand, and to add a cross-item insight, a tool decision with an ADR or a checked reference implementation with the `brain add` subcommand and its source links. It says to fix the source document, never the brain entry. Add an entry for the new skill to `PROJECT_SKILLS` in `tests/invariants/test_skills.py`, add the matching un-ignore line after `!.claude/skills/ask-jev/` in `.gitignore`, and link the skill copies in `CONTRIBUTING.md`
   - Verification: `$ uv run devops ci test tests/invariants/test_skills.py` passes
-- [ ] 7.2 Write `.agents/skills/project-brain/SKILL.md` with its two copies
-  - Verification: `$ uv run devops ci docs` passes
+- [x] 7.2 Verify `.agents/skills/project-brain/SKILL.md`, `.claude/skills/project-brain/SKILL.md` and `.kilocode/skills/project-brain/SKILL.md` match and name the search triggers, add triggers and source requirement
+  - Verification: `$ uv run devops ci test tests/invariants/test_skills.py` passes
 
 ## 8. Regenerate the command documents and name the brain surfaces
 
-Kind: other. Reads: `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, `CONTEXT.md`, `src/devops_cli/commands/brain.py`. Changes: `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, `docs/commands/brain.md` (new), `CONTEXT.md`.
+Kind: other. Reads: `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, `docs/index.md`, `CONTEXT.md`, `src/devops_cli/commands/brain.py`. Changes: `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, `docs/commands/brain.md` (new), `docs/index.md`, `CONTEXT.md`.
 
-- [ ] 8.1 Run `uv run devops docs generate` from a checkout of the branch and commit the pages that it writes for the `brain` group: `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md` and `docs/commands/brain.md`. Add one sentence to the Project brain term of `CONTEXT.md`: the `brain search` and `brain show` subcommands read the index, `brain add` and `brain update` write a pending proposal, and the `brain` MCP domain serves both
+- [x] 8.1 Run `uv run devops docs generate` from a checkout of the branch and commit the pages that it writes for the `brain` group: `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, `docs/commands/brain.md` and `docs/index.md`. Add one sentence to the Project brain term of `CONTEXT.md`: the `brain search` and `brain show` subcommands read the index, `brain add` and `brain update` write a pending proposal, and the `brain` MCP domain serves both
   - Verification: `$ uv run devops ci docs` passes
-- [ ] 8.2 Regenerate `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md` and `docs/commands/brain.md`, and edit `CONTEXT.md`
+- [x] 8.2 Regenerate `docs/MCP_TOOLS.md`, `docs/CLI_REFERENCE.md`, `docs/commands/brain.md` and `docs/index.md`, and edit `CONTEXT.md`
   - Verification: `$ uv run devops ci docs` passes
 
 ## Criteria

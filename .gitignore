@@ -91,6 +91,7 @@ secrets/
 !.claude/skills/devops-review/
 !.claude/skills/devops-roadmap/
 !.claude/skills/ask-jev/
+!.claude/skills/project-brain/
 
 # mutmut's copy of the tree, mutated by `devops ci mutate`; `rm -rf mutants` resets it
 /mutants/
