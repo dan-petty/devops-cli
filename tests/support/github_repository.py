@@ -287,8 +287,8 @@ class RepositoryState:
     rulesets_forbidden: bool = False
     payload: dict[str, Any] = field(default_factory=dict)
     vulnerability_alerts: bool = False
-    private_reporting: bool = False
-    immutable_releases: bool = False
+    private_reporting: bool | int = False
+    immutable_releases: bool | int = False
     code_scanning: dict[str, Any] = field(default_factory=lambda: {"state": "not-configured"})
     workflow_permissions: dict[str, Any] = field(
         default_factory=lambda: {
@@ -530,6 +530,8 @@ class RepositoryState:
 
             def read(*_: Any, attribute: str = attribute, empty: bool = empty) -> httpx2.Response:
                 on = getattr(self, attribute)
+                if not empty and isinstance(on, int) and not isinstance(on, bool):
+                    return github_json({"message": "Not available"}, status=on)
                 if empty:
                     return (
                         httpx2.Response(204)
