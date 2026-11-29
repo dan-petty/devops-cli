@@ -27,13 +27,16 @@ from devops_cli.github.onboard.model import (
 from devops_cli.github.onboard.run import onboard_repository, render_report
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
+from tests.support.fakes.github import github_json
 from tests.support.fakes.process import ProcessAnswer
 from tests.support.github_repository import (
     CHECK_NAME,
+    CLIENT_ID,
     RELEASE_KEY,
     REPO,
     REPOSITORY_SETTINGS,
     RULESET,
+    TEMPLATE,
     TEMPLATE_BRANCH,
     TEMPLATE_TAG,
     WEBHOOK_URL,
@@ -1287,3 +1290,60 @@ def test_template_row_restores_default_branch_text(onboard_github: OnboardHarnes
 
     assert _row(report, 9).state is RowState.APPLIED
     assert state.commits[state.refs[TEMPLATE_BRANCH]]["README.md"] == "default text\n"
+
+
+def test_environment_row_reads_client_id_from_template_repository(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """When `github.release_app_client_id` is unset, row 5 reads it from `github.template_repository` (#7305)."""
+    _onboarded(onboard_github, config)
+    config(
+        service={"repos": []},
+        github={"template_repository": TEMPLATE, "release_app_client_id": None},
+    )
+    onboard_github.api.route(
+        "GET",
+        f"/repos/{TEMPLATE}/environments/release/variables/RELEASE_APP_CLIENT_ID",
+        github_json({"name": "RELEASE_APP_CLIENT_ID", "value": CLIENT_ID}),
+    )
+
+    report = _run(onboard_github, only=frozenset({5}))
+    text = render_report(report)
+
+    assert _row(report, 5).state is RowState.PRESENT
+    assert TEMPLATE in text
+    assert report.person_steps == ()
+
+
+def test_environment_row_keeps_client_id_step_when_template_has_none(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """When `github.release_app_client_id` is unset and template repo lacks it, the client ID step stays (#7305)."""
+    config(
+        service={"repos": []},
+        github={"template_repository": TEMPLATE, "release_app_client_id": None},
+    )
+    onboard_github.api.route(
+        "GET",
+        f"/repos/{TEMPLATE}/environments/release/variables/RELEASE_APP_CLIENT_ID",
+        github_json({"message": "Not Found"}, status=404),
+    )
+
+    report = _run(onboard_github, only=frozenset({5}))
+    text = render_report(report)
+
+    assert _row(report, 5).state is not RowState.PRESENT
+    assert "devops config set github.release_app_client_id <value>" in text
+
+
+def test_private_key_step_states_one_command_serves_later_repositories(
+    onboard_github: OnboardHarness,
+) -> None:
+    """The private key step tells the user one command serves each later repository (#7305)."""
+    del onboard_github.keyring.values["github_release_app_private_key"]
+
+    report = _run(onboard_github, only=frozenset({6}))
+    text = render_report(report)
+
+    assert "devops config set github.release_app_private_key --from-file <file>" in text
+    assert "each later repository" in text

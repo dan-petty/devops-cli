@@ -15,6 +15,7 @@ from tests.support.fakes.github import API, github_json
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.github_repository import (
     REPO,
+    TEMPLATE,
     WEBHOOK_URL,
     OnboardHarness,
     RepositoryState,
@@ -337,3 +338,38 @@ def test_the_drift_check_with_a_write_token_sends_only_gets(
     assert (permissions["contents"], permissions["administration"]) == ("write", "write")
     assert others
     assert {request.method for request in others} == {"GET"}
+
+
+def test_all_plan_prints_once_only_steps_once_with_count(
+    cli: Callable[..., Any], onboard_github: OnboardHarness, config: Callable[..., Any]
+) -> None:
+    """`devops repos onboard --all --plan` prints once-only steps once after the last report with count (#7305)."""
+    other = RepositoryState(OTHER)
+    onboard_github.api.serve(other.answer)
+    _onboarded(onboard_github, onboard_github.state)
+    _onboarded(onboard_github, other)
+    for state in (onboard_github.state, other):
+        state.environments["release"].variables.clear()
+        state.environments["release"].secrets.clear()
+    del onboard_github.keyring.values["github_release_app_private_key"]
+    config(
+        service={"repos": [REPO, OTHER], "webhook_url": WEBHOOK_URL},
+        github={"template_repository": TEMPLATE, "release_app_client_id": None},
+    )
+    onboard_github.api.route(
+        "GET",
+        f"/repos/{TEMPLATE}/environments/release/variables/RELEASE_APP_CLIENT_ID",
+        github_json({"message": "Not Found"}, status=404),
+    )
+
+    result = cli("repos", "onboard", "--all", "--plan")
+
+    stdout = result.stdout
+    after_last_report = stdout.split(f"# Onboarding of {OTHER} at ")[-1]
+    assert stdout.count("devops config set github.release_app_client_id <value>") == 1
+    assert stdout.count("devops config set github.release_app_private_key --from-file <file>") == 1
+    assert "devops config set github.release_app_client_id <value>" in after_last_report
+    assert (
+        "devops config set github.release_app_private_key --from-file <file>" in after_last_report
+    )
+    assert "2 repositories" in after_last_report

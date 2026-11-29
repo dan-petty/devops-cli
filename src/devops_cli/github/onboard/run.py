@@ -8,7 +8,7 @@ a failed preflight stops the run before its first write.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Final
 
 from devops_cli.dry_run.requests import PlannedRequest
@@ -304,7 +304,7 @@ def _row_lines(row: Row) -> list[str]:
     return lines
 
 
-def render_report(report: OnboardReport) -> str:
+def render_report(report: OnboardReport, *, include_once_only: bool = True) -> str:
     """The report as text: the rows, the kept files and labels, then the person steps."""
     ref = report.template_ref or "no template ref"
     lines = [f"# Onboarding of {report.repo} at {ref}"]
@@ -314,7 +314,11 @@ def render_report(report: OnboardReport) -> str:
         lines.extend(["", "Kept as the repository holds them:"])
         lines.extend(f"  - {item}" for item in report.kept)
     lines.append("")
-    steps = report.person_steps
+    steps = (
+        report.person_steps
+        if include_once_only
+        else tuple(step for step in report.person_steps if not step.once_only)
+    )
     if not steps:
         lines.append("Person steps: none.")
     else:
@@ -322,6 +326,23 @@ def render_report(report: OnboardReport) -> str:
         lines.extend(
             f"{index}. {step.text} ({step.document})" for index, step in enumerate(steps, start=1)
         )
+    return "\n".join(lines)
+
+
+def render_once_only_steps(reports: Sequence[OnboardReport]) -> str:
+    """Render each once-only person step once with the count of waiting repositories."""
+    counts: dict[tuple[str, str], int] = {}
+    for report in reports:
+        for step in report.person_steps:
+            if step.once_only:
+                key = (step.text, step.document)
+                counts[key] = counts.get(key, 0) + 1
+    if not counts:
+        return ""
+    lines = ["Once-only person steps:"]
+    for index, ((text, document), count) in enumerate(counts.items(), start=1):
+        noun = "repository" if count == 1 else "repositories"
+        lines.append(f"{index}. {text} ({count} {noun}) ({document})")
     return "\n".join(lines)
 
 
@@ -358,5 +379,6 @@ __all__ = [
     "ROW_NAMES",
     "onboard_repository",
     "planned_requests",
+    "render_once_only_steps",
     "render_report",
 ]

@@ -479,19 +479,33 @@ def _variable_changes(
     settings: Settings,
     *,
     exists: bool,
-) -> tuple[list[str], list[PersonStep]]:
+) -> tuple[list[str], list[PersonStep], list[str]]:
     """Write each variable of `environment` whose value differs from its setting."""
     from devops_cli.config.settings import dotted_get
 
     changes: list[str] = []
     steps: list[PersonStep] = []
+    sources: list[str] = []
+    template = settings.github.template_repository
+    env_name = environment["name"]
     for variable in environment.get("variables") or []:
         setting = _VARIABLE_SETTINGS.get(variable)
         value = dotted_get(settings, setting) if setting else None
+        if not value and setting and template:
+            fallback = _read_or_none(
+                session, f"/repos/{template}/environments/{env_name}/variables/{variable}"
+            )
+            if fallback is not None and fallback.get("value"):
+                value = str(fallback["value"])
+                sources.append(f"{variable} from {template}")
         if not value:
             command = f"devops config set {setting} <value>" if setting else "a setting"
             steps.append(
-                PersonStep(f"Give the variable {variable} its value: {command}.", DOC_VARIABLES)
+                PersonStep(
+                    f"Give the variable {variable} its value: {command}.",
+                    DOC_VARIABLES,
+                    once_only=setting is not None,
+                )
             )
             continue
         live = _read_or_none(session, f"{base}/variables/{variable}") if exists else None
@@ -502,7 +516,7 @@ def _variable_changes(
         elif live.get("value") != str(value):
             writer.rest("variable-update", f"{base}/variables/{variable}", body)
             changes.append(f"variable {variable}: new value")
-    return changes, steps
+    return changes, steps, sources
 
 
 def environment_row(
@@ -518,6 +532,7 @@ def environment_row(
         return skipped
     changes: list[str] = []
     steps: list[PersonStep] = []
+    sources: list[str] = []
     for environment in _environments(baseline):
         base = _environment_path(ctx.repo, environment["name"])
         try:
@@ -535,17 +550,24 @@ def environment_row(
             writer.rest("environment", base, wanted)
             changes.append(f"environment {environment['name']}")
         changes.extend(_branch_policy_changes(session, writer, base, environment, live is not None))
-        found, needed = _variable_changes(
+        found, needed, source_notes = _variable_changes(
             session, writer, base, environment, settings, exists=live is not None
         )
         changes.extend(found)
         steps.extend(needed)
+        sources.extend(source_notes)
+    reason = "; ".join(sources) if sources else None
     if changes:
         return Row(
-            5, "Environment", _write_state(writer), changes=tuple(changes), steps=tuple(steps)
+            5,
+            "Environment",
+            _write_state(writer),
+            changes=tuple(changes),
+            reason=reason,
+            steps=tuple(steps),
         )
     state = RowState.PERSON if steps else RowState.PRESENT
-    return Row(5, "Environment", state, steps=tuple(steps))
+    return Row(5, "Environment", state, reason=reason, steps=tuple(steps))
 
 
 def _read_key_file(path: Any) -> str:
@@ -603,8 +625,10 @@ def release_secret_row(
                     PersonStep(
                         f"Store the value of {secret}: devops config set "
                         f"{_RELEASE_KEY_CREDENTIAL} --from-file <file>, or give --release-key-file. "
-                        "GitHub never gives a secret value back.",
+                        "One command serves each later repository; GitHub never gives a secret "
+                        "value back.",
                         DOC_SECRETS,
+                        once_only=True,
                     )
                 )
                 continue
