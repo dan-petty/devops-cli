@@ -69,10 +69,10 @@ def _text(result: Any) -> str:
         (("k8s", "push-secrets", "--dry-run"), "cluster-secrets.toml"),
         (("k8s", "bootstrap-mattermost", "--dry-run"), "cluster-secrets.toml"),
         (
-            ("argo", "cd", "apps", "bootstrap-gitops", "--dry-run"),
+            ("argo", "cd", "applications", "bootstrap-gitops", "--dry-run"),
             "argocd/bootstrap/bootstrap.yaml",
         ),
-        (("argo", "gitops", "drift"), _APPLICATIONS),
+        (("argo", "cd", "gitops", "drift"), _APPLICATIONS),
         (("grafana", "dashboards", "sync", "--dry-run"), "monitoring/dashboards"),
         (("ai", "gateway", "render"), "llm/gateway/config.yaml"),
     ],

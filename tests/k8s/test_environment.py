@@ -492,7 +492,7 @@ def test_stale_checkout_check_uses_local_git_data_only(
 @pytest.mark.parametrize(
     "argv",
     [
-        ["argo", "cd", "apps", "bootstrap-gitops"],
+        ["argo", "cd", "applications", "bootstrap-gitops"],
         ["k8s", "deploy-stack", "--stack", "infra"],
         ["k8s", "teardown-stack", "--stack", "infra"],
         ["k8s", "bootstrap"],
@@ -548,7 +548,7 @@ def test_dry_run_of_writing_command_warns_and_succeeds(
         infra={"repos": [{"repo": "example/infra", "path": str(infra)}]},
     )
 
-    result = cli(["argo", "cd", "apps", "bootstrap-gitops", "--dry-run"])
+    result = cli(["argo", "cd", "applications", "bootstrap-gitops", "--dry-run"])
 
     assert result.exit_code == 0, result.output
     assert f"git -C {infra.resolve()} pull --ff-only" in result.output

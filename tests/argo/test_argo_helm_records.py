@@ -22,7 +22,7 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 runner = CliRunner()
 
 CONTEXT = "homelab"
-COMMAND = ["argo", "cd", "apps", "retire-helm-records", "--context", CONTEXT]
+COMMAND = ["argo", "cd", "applications", "retire-helm-records", "--context", CONTEXT]
 
 
 def _application(

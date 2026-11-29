@@ -194,7 +194,7 @@ def test_bootstrap_gitops_applies_the_root_application_of_the_tree(
     root_application.parent.mkdir(parents=True, exist_ok=True)
     root_application.write_text("kind: Application\n", "utf-8")
 
-    result = cli("argo", "cd", "apps", "bootstrap-gitops", "--dry-run")
+    result = cli("argo", "cd", "applications", "bootstrap-gitops", "--dry-run")
 
     assert (result.exit_code, str(root_application) in "".join(result.output.split())) == (0, True)
 
@@ -204,7 +204,7 @@ def test_gitops_sync_syncs_the_last_root_application_of_the_settings(
 ) -> None:
     config(argocd={"root_applications": ["root", "apps-of-apps"]})
 
-    result = cli("argo", "gitops", "sync", "--dry-run")
+    result = cli("argo", "cd", "gitops", "sync", "--dry-run")
 
     assert (result.exit_code, "Plan for GitOps sync on 'apps-of-apps'" in result.output) == (
         0,

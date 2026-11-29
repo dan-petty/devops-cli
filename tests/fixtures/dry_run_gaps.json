@@ -1,5 +1,5 @@
 [
-  "argo cd apps retire-helm-records",
+  "argo cd applications retire-helm-records",
   "k8s image-pins",
   "k8s tunnel start",
   "k8s tunnel status",
