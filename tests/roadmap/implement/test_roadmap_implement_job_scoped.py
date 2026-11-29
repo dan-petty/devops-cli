@@ -42,7 +42,7 @@ PRE_COMMIT = "uv run --frozen pre-commit run --hook-stage pre-commit"
 PRE_PUSH = (
     "uv run --frozen pre-commit run --hook-stage pre-push --from-ref origin/main --to-ref HEAD"
 )
-STATIC = "uv run devops ci --check --only constructs,docs,openspec"
+STATIC = "uv run devops ci --check --only docs,openspec"
 TESTS = "uv run devops ci test tests/test_shout.py"
 RULE = "ast-grep scan....Failed\nerror: pytest.raises without match\n --> tests/test_shout.py"
 

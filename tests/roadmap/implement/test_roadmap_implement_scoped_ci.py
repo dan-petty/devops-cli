@@ -31,7 +31,7 @@ PRE_PUSH = (
     f"--config {CONFIG}"
 )
 TESTS = ["tests/test_shout.py"]
-STATIC = "uv run devops ci --check --only constructs,docs,openspec"
+STATIC = "uv run devops ci --check --only docs,openspec"
 
 
 def test_the_tests_get_the_changed_sources_and_test_modules_and_nothing_else() -> None:
@@ -87,10 +87,12 @@ def test_the_pre_push_check_has_the_hook_home_and_the_others_have_no_variable() 
 
 
 def test_every_static_row_is_a_row_of_the_ci_table() -> None:
-    """A row that `devops ci` drops fails here, not in a Job (#3043)."""
+    """A row that `devops ci` drops fails here, not in a Job (#3043), and `constructs` runs via
+    pre-push instead of twice (#4776)."""
     rows = {spec.name for spec in get_check_specs()}
 
     assert set(CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS) <= rows
+    assert "constructs" not in CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS
 
 
 def _result(results: list[ScopedResult], name: str) -> ScopedResult:
