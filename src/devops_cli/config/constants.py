@@ -3414,10 +3414,13 @@ CONST_AI_JEV_SYSTEM_ONE_PREFIXES: Final[frozenset[str]] = frozenset({"system-one
 # Versioned TypeSafe Jev model target names with no provider prefix, such as `typesafe/jev-1.14`.
 # Unversioned router names such as `typesafe/jev-router` write text and are refused (#6361).
 CONST_AI_JEV_MODEL_TARGET_RE: Final[re.Pattern[str]] = re.compile(r"^(?:typesafe/)?jev-\d")
-# `devops ai ask-jev` and the MCP tool `ai_ask_jev` (#4306): the bounds of one request. The bounds
-# keep a request small: the command refuses a larger input before it sends anything. The model
-# profile of Jev allows at most 255 options and 10 levels.
-CONST_AI_JEV_ASK_MAX_INPUT_CHARS: Final[int] = 16_000
+# `devops ai ask-jev` and the MCP tool `ai_ask_jev` (#4306, #5284): the bounds of one request.
+# The byte budget keeps the state and questions below the ~32,000-byte System One long-context
+# threshold; the noul thresholds classify [0.30, 0.70] as unsure; the timeout bounds wait time.
+CONST_AI_JEV_ASK_MAX_INPUT_BYTES: Final[int] = 32_000
+CONST_AI_JEV_ASK_NOUL_LOW_THRESHOLD: Final[float] = 0.30
+CONST_AI_JEV_ASK_NOUL_HIGH_THRESHOLD: Final[float] = 0.70
+CONST_AI_JEV_ASK_TIMEOUT_SECONDS: Final[float] = 10.0
 CONST_AI_JEV_ASK_MAX_OPTIONS: Final[int] = 32
 CONST_AI_JEV_ASK_MIN_OPTIONS: Final[int] = 2
 CONST_AI_JEV_ASK_MAX_LEVELS: Final[int] = 10

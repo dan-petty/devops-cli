@@ -106,6 +106,7 @@ def create_jev_model(
     settings: Settings | None = None,
     route_threshold: float | None = CONST_AI_JEV_DEFAULT_ROUTE_THRESHOLD,
     boolean_threshold: float | None = CONST_AI_JEV_DEFAULT_BOOLEAN_THRESHOLD,
+    timeout: float | None = None,
 ) -> DecisionModel[Any]:
     """Build a configured TypeSafe Jev `DecisionModel` instance."""
     active_settings = settings or load_settings()
@@ -115,6 +116,8 @@ def create_jev_model(
         model_settings["decision_route_threshold"] = route_threshold
     if boolean_threshold is not None:
         model_settings["decision_boolean_threshold"] = boolean_threshold
+    if timeout is not None:
+        model_settings["timeout"] = timeout
     if model_settings and hasattr(resolved, "_settings"):
         merged = dict(getattr(resolved, "_settings", None) or {})
         merged.update(model_settings)

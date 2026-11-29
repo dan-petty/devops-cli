@@ -877,7 +877,7 @@ def plan_ai_fetch_page(url: str) -> list[PlannedRequest]:
 
 def plan_ai_ask_jev(
     kind: Any,
-    question: str,
+    question: str | Sequence[str],
     *,
     context: str = "",
     options: Sequence[str] = (),

@@ -33,16 +33,23 @@ def test_the_schema_holds_the_question_inputs_and_no_output_option() -> None:
         "question",
         "yes",
     ]
-    assert sorted(schema["required"]) == ["kind", "question"]
+    assert sorted(schema["required"]) == ["context", "kind", "question"]
     assert schema["properties"]["kind"]["enum"] == ["choice", "noul", "score"]
 
 
 def test_an_input_over_the_bound_is_refused_through_the_tool() -> None:
-    from devops_cli.config.constants import CONST_AI_JEV_ASK_MAX_INPUT_CHARS
+    from devops_cli.config.constants import CONST_AI_JEV_ASK_MAX_INPUT_BYTES
     from tests.support.mcp_client import call_tool
 
     failed, reply = asyncio.run(
-        call_tool(_TOOL, {"kind": "noul", "question": "x" * (CONST_AI_JEV_ASK_MAX_INPUT_CHARS + 1)})
+        call_tool(
+            _TOOL,
+            {
+                "kind": "noul",
+                "question": ["Is this over the byte budget?"],
+                "context": "🚀" * ((CONST_AI_JEV_ASK_MAX_INPUT_BYTES // 4) + 1),
+            },
+        )
     )
 
     assert failed or "Jev takes at most" in reply

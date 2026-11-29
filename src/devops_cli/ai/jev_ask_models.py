@@ -23,7 +23,7 @@ class JevAskKind(StrEnum):
 class JevAnswer(BaseModel):
     """The typed answer of Jev to one question.
 
-    `answer` is the picked option for `choice`, `yes` or `no` for `noul`, and the score for
+    `answer` is the picked option for `choice`, `yes`, `no` or `unsure` for `noul`, and the score for
     `score`. `probability` is the probability of the picked option (`choice`) or of yes (`noul`),
     and None for `score`. `confidence` is the confidence of Jev in a `choice` or a `score`, and
     None for `noul`. `probabilities` holds one probability for each option, or for each level of a
