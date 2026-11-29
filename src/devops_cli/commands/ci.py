@@ -2051,12 +2051,18 @@ def _drift_selection(
     return (set(drift_files) if usable else set()), usable, removed
 
 
-def _resolve_test_targets(paths: list[Path], fallback: bool) -> list[str] | None:
-    """Map changed files onto pytest targets using coverage index and text fallback. Only a
-    trigger among the given files forces a full run; one that changed since the index was built
-    makes the index stale, and the text selector maps the given files instead. A helper module
-    under tests/ that is gone since then forces a full run too, since what it registered and
-    which tests imported it can no longer be read (#1312)."""
+def _resolve_test_selection(
+    paths: list[Path], fallback: bool
+) -> tuple[list[str] | None, str | None]:
+    """Map changed files onto pytest targets and resolve any `pytest-testmon` option.
+
+    Only a trigger among the given files forces a full run; one that changed since the index
+    was built makes the index stale, and the text selector maps the given files instead. A
+    helper module under tests/ that is gone since then forces a full run too (#1312).
+
+    Returns ``(targets, testmon_option)``: mapped source/helper selections use ``--testmon``,
+    trigger and fallback full runs use ``--testmon-noselect``, and direct test targets or empty
+    selections pass no testmon option (#7511)."""
     from devops_cli.ci.cache import resolve_coverage_index_path
     from devops_cli.core.coverage_index import load_index
     from devops_cli.core.test_selection import SuiteImports
@@ -2071,7 +2077,7 @@ def _resolve_test_targets(paths: list[Path], fallback: bool) -> list[str] | None
     all_paths = user_paths | drift
 
     if not _check_trigger_files(user_paths | removed, fallback, imports):
-        return None
+        return None, "--testmon-noselect"
 
     targets, mapped_sources, unmapped_sources, source_selectors = _map_changed_paths(
         all_paths, root, index, has_index, imports
@@ -2079,15 +2085,16 @@ def _resolve_test_targets(paths: list[Path], fallback: bool) -> list[str] | None
     _report_selection(mapped_sources, unmapped_sources, source_selectors)
 
     if targets:
-        return targets
+        narrows_from_source = any(selector != "direct" for selector in source_selectors.values())
+        return targets, ("--testmon" if narrows_from_source else None)
 
     if not unmapped_sources and not mapped_sources:
         print_muted(MESSAGES.ci.no_testable_files)
-        return []
+        return [], None
 
     if fallback:
         print_warning(MESSAGES.ci.selection_fallback)
-        return None
+        return None, "--testmon-noselect"
 
     print_error(MESSAGES.ci.selection_empty, prefix=False)
     raise typer.Exit(1)
@@ -2099,6 +2106,7 @@ def _build_test_cmd(
     k: str | None,
     x: bool,
     targets: list[str] | None,
+    testmon_option: str | None = None,
 ) -> list[str]:
     """Build the pytest command line arguments."""
     cmd = ["uv", "run", "pytest"]
@@ -2110,6 +2118,8 @@ def _build_test_cmd(
         cmd.extend(["-k", k])
     if x:
         cmd.append("-x")
+    if testmon_option:
+        cmd.append(testmon_option)
     if targets:
         cmd.extend(targets)
     return cmd
@@ -2283,8 +2293,9 @@ def test(
         raise typer.Exit(1)
 
     targets: list[str] | None = None
+    testmon_option: str | None = None
     if paths:
-        targets = _resolve_test_targets(list(paths), fallback)
+        targets, testmon_option = _resolve_test_selection(list(paths), fallback)
         if targets == []:
             return
 
@@ -2300,7 +2311,7 @@ def test(
         _run_shuffled_repeats(base_cmd, targets, repeat, seed, only_run)
         return
 
-    cmd = _build_test_cmd(workers, verbose, k, x, targets)
+    cmd = _build_test_cmd(workers, verbose, k, x, targets, testmon_option=testmon_option)
     with _gate_slot(workers is None):
         passed = _run(cmd, own_session=True)
     if not passed:

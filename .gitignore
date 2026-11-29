@@ -41,6 +41,8 @@ dmypy.json
 .coverage*
 coverage.xml
 htmlcov/
+.testmondata
+.testmondata-*
 
 # VS Code (track team configurations, ignore user-specific overrides)
 .vscode/*
