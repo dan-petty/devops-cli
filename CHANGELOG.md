@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.249.0](https://github.com/dan-petty/devops-cli/compare/v0.248.0...v0.249.0) (2026-11-29)
+
+
+### Features
+
+* **cli:** serve agents plain help with full descriptions ([#5450](https://github.com/dan-petty/devops-cli/issues/5450)) ([#7737](https://github.com/dan-petty/devops-cli/issues/7737)) ([65f77c0](https://github.com/dan-petty/devops-cli/commit/65f77c0e644838e50f4c6df5bb8d8db52eb6abd7))
+
+
+### Bug Fixes
+
+* **ai:** agent runs send no style request ([#7726](https://github.com/dan-petty/devops-cli/issues/7726)) ([148918c](https://github.com/dan-petty/devops-cli/commit/148918c7bc944a40043884886fcbd80730fc7332)), closes [#5424](https://github.com/dan-petty/devops-cli/issues/5424)
+* **cli:** each command group shows its help in the parent list ([#7724](https://github.com/dan-petty/devops-cli/issues/7724)) ([04c4dcb](https://github.com/dan-petty/devops-cli/commit/04c4dcb838c6870b147acab9b7efbfeccbe054cf))
+
 ## [0.248.0](https://github.com/dan-petty/devops-cli/compare/v0.247.0...v0.248.0) (2026-11-29)
 
 
