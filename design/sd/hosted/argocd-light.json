@@ -1,0 +1,25 @@
+{
+  "log": {
+    "warnings": "error",
+    "verbosity": "verbose"
+  },
+  "source": [
+    "design/tokens/light.tokens.json"
+  ],
+  "platforms": {
+    "hosted": {
+      "transformGroup": "css",
+      "buildPath": "src/devops_cli/design/hosted/",
+      "files": [
+        {
+          "destination": "tokens-argocd-light.css",
+          "format": "css/variables",
+          "options": {
+            "selector": ":root",
+            "outputReferences": true
+          }
+        }
+      ]
+    }
+  }
+}

@@ -15,6 +15,8 @@ import json
 from importlib.resources import files
 from typing import TYPE_CHECKING, Final, Literal
 
+from devops_cli.design.hosted import HOSTED_UIS, HostedService, HostedThemeMode, hosted_css
+
 if TYPE_CHECKING:
     from textual.theme import Theme as TextualTheme
 
@@ -90,3 +92,21 @@ def report_css() -> str:
     from devops_cli.design.report import report_css as _report_css
 
     return _report_css()
+
+
+__all__ = [
+    "HOSTED_UIS",
+    "REFERENCE_DASH",
+    "SERIES_DASHES",
+    "THEME_MODES",
+    "HostedService",
+    "HostedThemeMode",
+    "ThemeMode",
+    "TokenValue",
+    "grafana_color",
+    "hosted_css",
+    "report_css",
+    "roles_ini_text",
+    "textual_theme",
+    "tokens",
+]

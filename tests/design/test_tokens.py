@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from coloraide import Color
 
-from devops_cli.design import THEME_MODES, tokens
+from devops_cli.design import HOSTED_UIS, THEME_MODES, tokens
 from devops_cli.roadmap.workflow_labels import LabelColor
 from tests.support.design_tokens import (
     CSS_FILES,
@@ -97,3 +97,18 @@ def test_each_label_color_is_a_light_token_color() -> None:
     light = {str(value).removeprefix("#").upper() for value in tokens("light").values()}
 
     assert sorted(color.name for color in LabelColor if color.value not in light) == []
+
+
+def test_hosted_service_token_layers_hold_matching_names() -> None:
+    """Style Dictionary hosted outputs match the package light and dark color tokens."""
+    hosted_dir = PACKAGE_DESIGN_DIR / "hosted"
+    light_colors = css_variables(PACKAGE_DESIGN_DIR, "light")
+    dark_colors = css_variables(PACKAGE_DESIGN_DIR, "dark")
+
+    for service in HOSTED_UIS:
+        light_vars = css_variables(hosted_dir, f"{service}-light")
+        dark_explicit_vars = css_variables(hosted_dir, f"{service}-dark-explicit")
+        dark_media_vars = css_variables(hosted_dir, f"{service}-dark")
+        assert light_vars == light_colors
+        assert dark_explicit_vars == dark_colors
+        assert dark_media_vars == dark_colors

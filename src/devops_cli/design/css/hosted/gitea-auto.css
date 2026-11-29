@@ -1,0 +1,12 @@
+/* Gitea system-following dark theme indicator (#5186). */
+
+:root {
+  color-scheme: light dark;
+  --is-dark-theme: false;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --is-dark-theme: true;
+  }
+}

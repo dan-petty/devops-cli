@@ -1,0 +1,41 @@
+/* Gitea theme map (#5186). Uses design token CSS variables only. */
+
+:root {
+  --fonts-proportional: var(--font-family-sans);
+  --fonts-monospace: var(--font-family-mono);
+  --color-body: var(--color-bg);
+  --color-box-body: var(--color-bg);
+  --color-box-header: var(--color-surface);
+  --color-nav-bg: var(--color-surface);
+  --color-nav-text: var(--color-fg);
+  --color-text: var(--color-fg);
+  --color-text-dark: var(--color-fg);
+  --color-text-light: var(--color-fg-muted);
+  --color-text-light-1: var(--color-fg-muted);
+  --color-text-light-2: var(--color-fg-muted);
+  --color-text-light-3: var(--color-fg-muted);
+  --color-primary: var(--color-accent);
+  --color-primary-contrast: var(--color-bg);
+  --color-secondary: var(--color-surface);
+  --color-secondary-nav-bg: var(--color-surface);
+  --color-light: var(--color-surface);
+  --color-light-border: var(--color-border);
+  --color-border: var(--color-border);
+  --color-input-background: var(--color-bg);
+  --color-input-text: var(--color-fg);
+  --color-input-border: var(--color-border-strong);
+  --color-button: var(--color-surface);
+  --color-green: var(--color-status-ok);
+  --color-green-light: var(--color-status-ok-bg);
+  --color-yellow: var(--color-status-warn);
+  --color-yellow-light: var(--color-status-warn-bg);
+  --color-red: var(--color-status-error);
+  --color-red-light: var(--color-status-error-bg);
+  --color-info-text: var(--color-fg-muted);
+  --border-radius: var(--radius-sm);
+}
+
+:focus-visible {
+  outline: var(--border-width-focus) solid var(--color-focus);
+  outline-offset: var(--border-width-focus);
+}
