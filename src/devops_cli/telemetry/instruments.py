@@ -1272,6 +1272,16 @@ def backend_name(served_by: str | None) -> str:
     return host.split(".", 1)[0]
 
 
+def backend_label(served_by: str | None, served_model: str | None = None) -> str:
+    """Serving backend label: `backend_name(served_by)`, else the LiteLLM provider prefix of
+    `served_model`, else empty."""
+    name = backend_name(served_by)
+    if name:
+        return name
+    prefix, sep, _ = (served_model or "").strip().partition("/")
+    return prefix if sep and prefix else ""
+
+
 __all__ = [
     "AI_CAPABILITY_GATE_TOTAL",
     "AI_CHAT_DURATION",
@@ -1404,6 +1414,7 @@ __all__ = [
     "WEB_SEARCHES_TOTAL",
     "Instrument",
     "InstrumentKind",
+    "backend_label",
     "backend_name",
     "bounded_label",
     "bounded_model_label",

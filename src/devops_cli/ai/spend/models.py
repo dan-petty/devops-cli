@@ -57,6 +57,9 @@ class SpendRecord(BaseModel):
     provider: str
     server: str
     backend_info: str | None = None
+    # The backend that served the call: host label of `served_by`, else LiteLLM provider prefix of
+    # `served_model`, else empty (#5546).
+    backend: str = ""
     # The backend a gateway routed the call to (its api_base); None without a gateway.
     served_by: str | None = None
     # The model the client asked for, such as a gateway route name.

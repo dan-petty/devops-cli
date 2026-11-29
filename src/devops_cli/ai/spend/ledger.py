@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS ai_spend_records (
     provider TEXT NOT NULL,
     server TEXT NOT NULL,
     backend_info TEXT,
+    backend TEXT NOT NULL DEFAULT '',
     served_by TEXT,
     model TEXT NOT NULL,
     prompt_tokens INTEGER NOT NULL DEFAULT 0,
@@ -93,16 +94,17 @@ _ADDED_COLUMNS: tuple[tuple[str, str], ...] = (
         "cache_write_tokens",
         "ALTER TABLE ai_spend_records ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0;",
     ),
+    ("backend", "ALTER TABLE ai_spend_records ADD COLUMN backend TEXT NOT NULL DEFAULT '';"),
 )
 
 _QUERY_INSERT_RECORD = """
 INSERT INTO ai_spend_records (
-    timestamp, provider, server, backend_info, served_by, model,
+    timestamp, provider, server, backend_info, backend, served_by, model,
     prompt_tokens, completion_tokens, total_tokens,
     cost_usd, cached, request_type, duration_seconds, stage, finish_reason, pricing_source,
     reasoning_tokens,
     served_model, cache_read_tokens, cache_write_tokens
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 """
 
 _QUERY_STAGE_BREAKDOWN = """
@@ -488,6 +490,7 @@ class SpendLedger:
         cached: bool = False,
         request_type: str = "chat",
         backend_info: str | None = None,
+        backend: str | None = None,
         served_by: str | None = None,
         duration_seconds: float = 0.0,
         timestamp: str | None = None,
@@ -504,9 +507,12 @@ class SpendLedger:
         `cache_read_tokens` and `cache_write_tokens` are the parts of `prompt_tokens` that the
         provider read from its cache and wrote to it (#3658).
         """
+        from devops_cli.telemetry.instruments import backend_label
+
         ts = timestamp or datetime.now(UTC).isoformat()
         total_tokens = prompt_tokens + completion_tokens
         round_cost = round(cost_usd, 6)
+        resolved_backend = backend_label(served_by, served_model) if backend is None else backend
 
         try:
             with contextlib.closing(self._get_connection()) as conn, conn:
@@ -517,6 +523,7 @@ class SpendLedger:
                         provider,
                         server,
                         backend_info,
+                        resolved_backend,
                         served_by,
                         model,
                         prompt_tokens,
@@ -542,6 +549,7 @@ class SpendLedger:
                     provider=provider,
                     server=server,
                     backend_info=backend_info,
+                    backend=resolved_backend,
                     served_by=served_by,
                     model=model,
                     prompt_tokens=prompt_tokens,
@@ -993,7 +1001,7 @@ def track_request_spend(
         AI_REQUESTS_TOTAL,
         AI_SPEND_USD_TOTAL,
         AI_TOKENS_TOTAL,
-        backend_name,
+        backend_label,
         emit,
     )
 
@@ -1006,6 +1014,7 @@ def track_request_spend(
         and model in CONST_AI_GATEWAY_HOSTED_MODELS
     ):
         served_model = model
+    backend = backend_label(served_by, served_model)
     # The response cache ran no model, so its reply has no price.
     priced = (
         None
@@ -1035,6 +1044,7 @@ def track_request_spend(
             completion_tokens=completion_tokens,
             cost_usd=cost,
             backend_info=backend_info,
+            backend=backend,
             served_by=served_by,
             cached=cached,
             request_type=request_type,
@@ -1077,7 +1087,7 @@ def track_request_spend(
         "provider": provider,
         "model": model,
         "server": server,
-        "backend": backend_name(served_by),
+        "backend": backend,
         "operation": operation.value,
         "row": request_labels()["row"],
     }

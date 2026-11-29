@@ -948,6 +948,30 @@ def test_backends_are_named_by_their_hosts_first_label(served_by: str | None, na
     assert backend_name(served_by) == name
 
 
+@pytest.mark.parametrize(
+    ("served_by", "served_model", "expected"),
+    [
+        (
+            "http://ollama-48gib-fast.llm.svc.cluster.local:11434",
+            "ollama_chat/qwen3.8:27b",
+            "ollama-48gib-fast",
+        ),
+        (None, "openrouter/deepseek/deepseek-v4.1-flash-1017:floor", "openrouter"),
+        (None, "anthropic/claude-sonnet-5-5", "anthropic"),
+        (None, "gemini/gemini-2.5-pro", "gemini"),
+        (None, "qwen3.8:27b", ""),
+        (None, None, ""),
+    ],
+)
+def test_backend_label_uses_host_then_hosted_provider_prefix(
+    served_by: str | None, served_model: str | None, expected: str
+) -> None:
+    """Hosted gateway calls without api_base fall back to the provider prefix of served_model (#5546)."""
+    from devops_cli.telemetry.instruments import backend_label
+
+    assert backend_label(served_by, served_model) == expected
+
+
 def test_gauges_are_recorded_as_instantaneous_values(otlp: FakeCollector) -> None:
     """Verify gauge metrics emit instantaneous point-in-time values rather than accumulating deltas."""
     emit(PROJECT_ITEMS, 120.0, attributes={"milestone": "2026-11", "state": "closed"})

@@ -1446,3 +1446,84 @@ def test_spend_ledger_period_report_validation_and_defaults(tmp_path: Path) -> N
     unbounded = ledger.get_period_report(by="day")
     assert len(unbounded) >= 2
     assert sum(p.requests for p in unbounded) == 1
+
+
+@pytest.mark.parametrize(
+    ("served_by", "served_model", "expected_backend"),
+    [
+        (None, "openrouter/deepseek/deepseek-v4.1-flash-1017:floor", "openrouter"),
+        (None, "anthropic/claude-sonnet-5-5", "anthropic"),
+        (
+            "http://ollama-48gib-fast.llm.svc.cluster.local:11434",
+            "ollama_chat/qwen3.8:27b",
+            "ollama-48gib-fast",
+        ),
+        (None, "qwen3.8:27b", ""),
+        (None, None, ""),
+    ],
+    ids=[
+        "openrouter-hosted",
+        "anthropic-hosted",
+        "ollama-api-base",
+        "unprefixed-model",
+        "both-missing",
+    ],
+)
+def test_hosted_gateway_call_sets_provider_backend_on_metric_and_ledger(
+    tmp_path: Path,
+    otlp: Any,
+    served_by: str | None,
+    served_model: str | None,
+    expected_backend: str,
+) -> None:
+    """A hosted gateway call names its provider prefix in both metric label and ledger row (#5546)."""
+    ledger = SpendLedger(db_path=tmp_path / "spend.db")
+
+    rec = track_request_spend(
+        provider="gateway",
+        model="deepseek-v4.1-flash-1017",
+        server="llm.example.com",
+        served_by=served_by,
+        served_model=served_model,
+        prompt_tokens=100,
+        completion_tokens=20,
+        ledger=ledger,
+    )
+
+    request_points = otlp.points("devops_cli_ai_requests_total")
+    assert len(request_points) == 1
+    metric_backend = request_points[0][0]["backend"]
+    assert metric_backend == expected_backend
+    assert rec is not None
+    assert rec.backend == metric_backend
+
+    with contextlib.closing(sqlite3.connect(ledger.db_path)) as conn:
+        row_backend = conn.execute("SELECT backend FROM ai_spend_records").fetchone()[0]
+    assert row_backend == metric_backend
+
+
+def test_spend_ledger_record_request_populates_backend_and_migrates_legacy_db(
+    tmp_path: Path,
+) -> None:
+    """SpendLedger migrates legacy schemas with `backend` and populates it on direct writes (#5546)."""
+    db_path = tmp_path / "spend.db"
+    with contextlib.closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.execute(_SCHEMA_BEFORE_FINISH_REASON)
+
+    ledger = SpendLedger(db_path=db_path)
+    rec = ledger.record_request(
+        provider="gateway",
+        server="gateway.example.com:4000",
+        model="deepseek-v4.1-flash-1017",
+        served_by=None,
+        served_model="openrouter/deepseek/deepseek-v4.1-flash-1017:floor",
+        prompt_tokens=100,
+        completion_tokens=50,
+        cost_usd=0.01,
+    )
+
+    assert rec is not None
+    assert rec.backend == "openrouter"
+    assert "backend" in _columns(db_path)
+    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+        assert conn.execute("SELECT backend FROM ai_spend_records").fetchone() == ("openrouter",)
