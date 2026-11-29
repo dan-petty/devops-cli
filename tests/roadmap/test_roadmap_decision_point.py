@@ -1,4 +1,4 @@
-"""Decision points (ADR 0020): the resolver chain of a point, its records and its one counter, the
+"""Decision points (ADR 0044): the resolver chain of a point, its records and its one counter, the
 join of a decision with its outcome, and the registry of the points."""
 
 from __future__ import annotations
@@ -497,7 +497,7 @@ def test_the_decision_instruments_add_at_most_three_and_seven_series_to_a_point(
 def test_the_registry_accepts_a_catalogue_at_the_bound_and_refuses_one_above_it(
     tmp_path: Path,
 ) -> None:
-    """Catalogue bound is 110 series: 92 from ADR 0020 section 7 plus 18 for implement.extension."""
+    """Catalogue bound is 110 series: 92 from ADR 0044 section 7 plus 18 for implement.extension."""
 
     def rule(digest: Mapping[str, Any]) -> Band:
         return Band.CONTINUE

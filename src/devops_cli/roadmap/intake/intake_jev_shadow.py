@@ -1,4 +1,4 @@
-"""The shadow mode of the Jev intake labels (#4395, ADR 0019 rule 6).
+"""The shadow mode of the Jev intake labels (#4395, ADR 0044 rule 6).
 
 With `roadmap.intake.jev` set to `shadow`, the triage model gives every label and every flag, as it
 does with the setting `off`. After intake checks the reply of the triage model, `ShadowIntakeModel`

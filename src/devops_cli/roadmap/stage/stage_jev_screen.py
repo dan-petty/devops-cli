@@ -1,5 +1,5 @@
 """The verify screen: the decision point `stage.verify_screen` before the model review of a plan
-(pilot 1 of the decision steps, #4282, ADR 0019, ADR 0020).
+(pilot 1 of the decision steps, #4282, ADR 0044).
 
 The model review (`stage_verify`) is an agent with read tools, and it runs for every plan. The
 screen gives, before it runs, one of three bands:

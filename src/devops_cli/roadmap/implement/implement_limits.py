@@ -22,7 +22,7 @@ whole and its tokens count: at most one request goes over a limit. The count of 
 turns, its tiers and the sends again of a request, as the usage of one conversation does not.
 
 A step that reaches `step_token_budget` gets one extension when it makes progress (#4394). This is
-the decision point `implement.extension` of ADR 0020, and its resolver is a rule: the digest of the
+the decision point `implement.extension` of ADR 0044, and its resolver is a rule: the digest of the
 last tool calls of the step (`ProgressDigest`, from the step's `ToolCallLog`) holds at least
 `CONST_ROADMAP_IMPLEMENT_EXTENSION_MIN_EDITS` successful edits. The extension adds
 `CONST_ROADMAP_IMPLEMENT_EXTENSION_PERCENT` percent of the budget, up to `step_token_ceiling`. A

@@ -3979,7 +3979,7 @@ CONST_ROADMAP_ALTERNATIVES_CLASSIFIER_SEPARATOR: Final[str] = " :: "
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 31 ADRs in force of this repository hold 8832 tokens of options; the cap keeps at least a 1000-token margin.
+# The 30 ADRs in force of this repository hold 8718 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 10700
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
@@ -4030,7 +4030,7 @@ CONST_ROADMAP_IMPLEMENT_TOOL_MAX_CHARS: Final[int] = 40000
 # ordered list of tiers, one tier per attempt. A step of a group is `edit`, and a fix step is
 # `repair`.
 CONST_ROADMAP_IMPLEMENT_STEP_CLASSES: Final[tuple[str, ...]] = ("edit", "repair")
-# The rule of the decision point `implement.extension` (ADR 0020, #4394). A step that reaches
+# The rule of the decision point `implement.extension` (ADR 0044, #4394). A step that reaches
 # `roadmap.implement.step_token_budget` gets one extension of this percent of the budget, up to
 # `roadmap.implement.step_token_ceiling`, when its last tool calls
 # (`roadmap.implement.extension_calls`) hold at least these edits and at most
@@ -4618,10 +4618,10 @@ CONST_ROADMAP_JEV_TIMEOUT_SECONDS: Final[float] = 30.0
 # The most model calls that `devops roadmap eval jev` makes. At about 0.042 USD for 1M input
 # tokens of Jev and a few cents for the triage model, this keeps a run under 1 USD.
 CONST_ROADMAP_JEV_EVAL_MAX_CALLS: Final[int] = 160
-# The Jev requests of one decision step that run at the same time (ADR 0019).
+# The Jev requests of one decision step that run at the same time (ADR 0044).
 CONST_ROADMAP_DECISION_STEP_CONCURRENCY: Final[int] = 8
 # The most label sets of `devops_cli_decision_point_total` that the registry of decision points
-# may write: the bound of ADR 0020 section 7 (60 series for the first catalogue, 24 for the three
+# may write: the bound of ADR 0044 section 7 (60 series for the first catalogue, 24 for the three
 # `brain.*` points, and 8 for `resolve.question_class`), plus 18 for `implement.extension` (#4847:
 # 7 in `shadow`, 7 in `on`, and 4 in `rule`).
 CONST_ROADMAP_DECISION_POINT_MAX_SERIES: Final[int] = 110
@@ -4636,7 +4636,7 @@ CONST_ROADMAP_STAGE_JEV_TIMEOUT_SECONDS: Final[float] = 30.0
 # line of the screen evaluation.
 CONST_ROADMAP_STAGE_JEV_USD_PER_MILLION_INPUT_TOKENS: Final[float] = 0.042
 # The share of the reviews that the verify screen must skip, with no loss of a serious defect, to
-# meet the bar of pilot 1 (ADR 0019).
+# meet the bar of pilot 1 (ADR 0044).
 CONST_ROADMAP_STAGE_SCREEN_BAR_SKIP: Final[float] = 0.30
 # The instructions of the questions that intake asks Jev. The state holds text written by other
 # people, so each question says that the state is data.

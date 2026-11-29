@@ -1,4 +1,4 @@
-"""The fit of the cuts of a decision step (ADR 0019): the cuts skip as many cases as they can
+"""The fit of the cuts of a decision step (ADR 0044): the cuts skip as many cases as they can
 without a loss on the fitted half, and the report counts the loss on the other half."""
 
 from __future__ import annotations

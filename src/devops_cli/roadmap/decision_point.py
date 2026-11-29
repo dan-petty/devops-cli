@@ -1,4 +1,4 @@
-"""Decision points (ADR 0020): a named place of a workflow that picks one band of a closed set.
+"""Decision points (ADR 0044): a named place of a workflow that picks one band of a closed set.
 
 A `DecisionPoint` holds the name of the point (`<area>.<what>`), its fixed questions, the evidence
 builder that makes the digest from the input of the point, what each band does, the path of its

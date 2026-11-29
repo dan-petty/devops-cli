@@ -1146,7 +1146,7 @@ DEFAULT_ROADMAP_IMPLEMENT_MAX_TOOL_CALLS: int = 1500
 # (`pydantic_ai/tool_manager.py`), so the count is of failures in a row. A failure is the model's
 # to correct, as the harness's own file tools allow five.
 DEFAULT_ROADMAP_IMPLEMENT_TOOL_RETRIES: int = 5
-# The window of the rule `implement.extension` (ADR 0020, #4394), with
+# The window of the rule `implement.extension` (ADR 0044, #4394), with
 # `CONST_ROADMAP_IMPLEMENT_EXTENSION_MIN_EDITS`. Pilot 3 gave the numbers: the Job logs of 14 days
 # (2026-10-27 to 2026-11-10), 33 labelled checkpoints from 28 items.
 DEFAULT_ROADMAP_IMPLEMENT_EXTENSION_CALLS: int = 20
@@ -1266,7 +1266,7 @@ DEFAULT_ROADMAP_STAGE_TOOLSET: StageToolset = "extended"
 # The toolsets of the implement and review jobs (#3244): `base` is the tools that each job holds today.
 JobToolset = Literal["base"]
 DEFAULT_ROADMAP_JOB_TOOLSET: JobToolset = "base"
-# What a Jev decision step does (ADR 0019): `off` makes no request, `shadow` asks Jev and records the
+# What a Jev decision step does (ADR 0044): `off` makes no request, `shadow` asks Jev and records the
 # answer beside the real result, and `on` lets the answer decide.
 JevMode = Literal["off", "shadow", "on"]
 DEFAULT_ROADMAP_INTAKE_JEV: JevMode = "off"
@@ -1320,7 +1320,7 @@ DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET: int = 16_000_000
 # The hours that the step review waits on a head whose only failed checks are of CI
 # infrastructure before it leaves the pull request for a person (#6024).
 DEFAULT_ROADMAP_REVIEW_INFRA_WAIT_HOURS: int = 6
-# The mode of a decision point in `roadmap.decisions` (ADR 0020, #4847).
+# The mode of a decision point in `roadmap.decisions` (ADR 0044, #4847).
 DecisionMode = Literal["off", "shadow", "rule", "on"]
 DEFAULT_GH_MUTATION_MIN_INTERVAL_SECONDS: float = 1.0
 DEFAULT_GH_SECONDARY_RATE_WAIT: float = 60.0

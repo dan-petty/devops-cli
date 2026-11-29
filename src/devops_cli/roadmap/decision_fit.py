@@ -1,4 +1,4 @@
-"""The fit of the cuts of a decision step on labelled data (ADR 0019).
+"""The fit of the cuts of a decision step on labelled data (ADR 0044).
 
 A `FitCase` holds the probability that Jev gave for each question and two labels: `must_run`,
 whether the costly path must run for the case, and `weight`, how many defects a skip of the case

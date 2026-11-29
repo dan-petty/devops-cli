@@ -1,4 +1,4 @@
-"""The shared parts of a decision step (ADR 0019).
+"""The shared parts of a decision step (ADR 0044).
 
 A decision step picks one band for a case from the answers of TypeSafe Jev to short closed
 questions. The step builds the evidence and the questions. This module holds the rest:

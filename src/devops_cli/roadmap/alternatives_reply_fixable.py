@@ -1,4 +1,4 @@
-"""The decision point `alternatives.reply_fixable` for refused alternatives replies (ADR 0020, #4864).
+"""The decision point `alternatives.reply_fixable` for refused alternatives replies (ADR 0044, #4864).
 
 The point resolves whether a refused reply is fixable with one return to the model:
 - *review*: the refusal reason is a fixable form or schema error, and the reason code does not

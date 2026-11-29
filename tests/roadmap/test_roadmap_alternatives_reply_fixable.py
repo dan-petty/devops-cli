@@ -1,4 +1,4 @@
-"""Tests for the decision point `alternatives.reply_fixable` (#4864, ADR 0020).
+"""Tests for the decision point `alternatives.reply_fixable` (#4864, ADR 0044).
 
 Verifies that fixable refused replies return once to the model in mode `on`, repeated reasons
 do not return, shadow mode records the decision band without retrying, and non-fixable reasons

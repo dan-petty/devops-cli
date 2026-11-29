@@ -1066,7 +1066,7 @@ class AIConfig(BaseModel):
     )
     decision_model: Annotated[str, Variable()] = Field(
         default="",
-        description="The decision model of the registered decision points of the roadmap jobs (ADR 0020), such as `typesafe/jev-1.14`: a System One model that answers closed questions with a calibrated probability and writes no text. The gateway serves it by name. Empty means no decision model: no point sends a request, and a point with no rule does what the job did before the point. A model that writes text is refused",
+        description="The decision model of the registered decision points of the roadmap jobs (ADR 0044), such as `typesafe/jev-1.14`: a System One model that answers closed questions with a calibrated probability and writes no text. The gateway serves it by name. Empty means no decision model: no point sends a request, and a point with no rule does what the job did before the point. A model that writes text is refused",
     )
     api_key: str | None = Field(default=None, repr=False)
     reference_model: Annotated[str, Variable()] = Field(
@@ -2092,7 +2092,7 @@ class RoadmapIntakeConfig(RowCadenceConfig):
     )
 
     jev: Annotated[JevMode, Variable()] = Field(
-        description="What TypeSafe Jev (typesafe/jev-1.14) does in intake (ADR 0019). `off` makes no Jev request. `shadow` keeps the triage model for every label and every flag, asks Jev the same fields (one request for each candidate), and records each Jev answer, its probability and the triage answer in the job record of the issue. `on` lets Jev decide the type, the priority, the Value, the Effort and the duplicate flags, and a Jev error, a timeout or a low confidence leaves the proposal to the triage model. Read the shadow records with `devops roadmap eval jev --from-shadow` before you set `on`",
+        description="What TypeSafe Jev (typesafe/jev-1.14) does in intake (ADR 0044). `off` makes no Jev request. `shadow` keeps the triage model for every label and every flag, asks Jev the same fields (one request for each candidate), and records each Jev answer, its probability and the triage answer in the job record of the issue. `on` lets Jev decide the type, the priority, the Value, the Effort and the duplicate flags, and a Jev error, a timeout or a low confidence leaves the proposal to the triage model. Read the shadow records with `devops roadmap eval jev --from-shadow` before you set `on`",
         default=DEFAULT_ROADMAP_INTAKE_JEV,
     )
 
@@ -2438,7 +2438,7 @@ class RoadmapConfig(BaseModel):
     )
     decisions: Annotated[dict[str, DecisionMode], Variable()] = Field(
         default_factory=dict,
-        description='The mode of each decision point of the roadmap jobs (ADR 0020, #4847), by the name of the point, as a JSON object such as `{"stage.verify_screen": "shadow"}`. `off` runs nothing. `rule` runs the deterministic rule and guards without a cuts file and records any configured model answers without acting. `shadow` runs the resolver chain (guards, proven rule, then the model of `ai.decision_model`, then the current behavior), records its band and the real result, and changes nothing. `on` lets the band act once fitted cuts pass the fit bar. A point that is not in the mapping is off. A key that names no registered point stops the settings from loading. A point in `shadow` or in `on` needs a cuts file in the repository for its fitted cuts, and the load stops when the file is absent',
+        description='The mode of each decision point of the roadmap jobs (ADR 0044, #4847), by the name of the point, as a JSON object such as `{"stage.verify_screen": "shadow"}`. `off` runs nothing. `rule` runs the deterministic rule and guards without a cuts file and records any configured model answers without acting. `shadow` runs the resolver chain (guards, proven rule, then the model of `ai.decision_model`, then the current behavior), records its band and the real result, and changes nothing. `on` lets the band act once fitted cuts pass the fit bar. A point that is not in the mapping is off. A key that names no registered point stops the settings from loading. A point in `shadow` or in `on` needs a cuts file in the repository for its fitted cuts, and the load stops when the file is absent',
     )
 
     @model_validator(mode="after")
