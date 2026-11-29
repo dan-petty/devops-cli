@@ -8,7 +8,8 @@ from typing import Annotated
 import typer
 
 from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
-from devops_cli.config.defaults import DEFAULT_TABLE_FORMAT
+from devops_cli.config.defaults import DEFAULT_RENOVATE_REPORT_PATH, DEFAULT_TABLE_FORMAT
+from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer
 from devops_cli.core.process import github_token
 from devops_cli.core.repo import find_repo_root
@@ -20,13 +21,15 @@ from devops_cli.exceptions.git import (
     GitHubUnauthenticatedError,
     GitHubUnreadError,
 )
+from devops_cli.exceptions.research import InventoryError
 from devops_cli.lang import HELP, MESSAGES
-from devops_cli.output import print_error, print_info, print_table, write_stdout
+from devops_cli.output import print_error, print_info, print_table, print_warning, write_stdout
 from devops_cli.output.serialization import emit_serialized, resolve_format
 from devops_cli.research.advisories import advisory_requests, find_advisories
 from devops_cli.research.github_advisories import GitHubAdvisoryClient
 from devops_cli.research.mapping import mapped_inventory
-from devops_cli.research.models import AdvisoryReport
+from devops_cli.research.models import AdvisoryReport, ReleaseReport
+from devops_cli.research.releases import build_release_report, release_requests
 from devops_cli.research.render import renderer_for
 from devops_cli.research.watch import read_watch_list
 from devops_cli.telemetry import trace_span
@@ -265,12 +268,21 @@ def sweep(
     found = find_advisories(
         inventory, watch=watch, github=GitHubAdvisoryClient(token=_optional_github_token())
     )
+    max_requests = load_settings().research.max_requests_per_sweep
+    releases = build_release_report(
+        inventory,
+        watch=watch,
+        report_path=checkout / DEFAULT_RENOVATE_REPORT_PATH,
+        missing_report_ok=True,
+        max_requests_per_sweep=max_requests,
+    )
     swept = run_sweep(
         found,
         repo=target,
         store=roadmap_store.get_roadmap_store(target),
         model=build_intake_model(),
         confirm=confirm,
+        releases=releases,
     )
     # A lookup with no answer makes the count incomplete: a gauge of zero would hide a finding.
     if not found.failures:
@@ -284,4 +296,112 @@ def sweep(
             print_info(MESSAGES.research.sweep_incomplete.format(count=len(found.failures)))
     _print_failures(found)
     if found.failures:
+        raise typer.Exit(code=1)
+
+
+def _print_releases(report: ReleaseReport) -> None:
+    messages = MESSAGES.research
+    if report.renovate:
+        print_table(
+            messages.releases_title,
+            [
+                (messages.name_column, "bold cyan"),
+                messages.version_column,
+                messages.releases_new_version_column,
+                messages.releases_notes_column,
+            ],
+            [
+                [r.name, r.current_version, r.new_version, r.release_notes_url]
+                for r in report.renovate
+            ],
+        )
+    if report.eol:
+        print_table(
+            messages.releases_eol_title,
+            [
+                (messages.name_column, "bold cyan"),
+                messages.version_column,
+                messages.releases_product_column,
+                messages.releases_eol_from_column,
+                messages.releases_status_column,
+            ],
+            [[e.name, e.version, e.product, e.eol_from, e.status] for e in report.eol],
+        )
+    print_info(
+        messages.releases_summary.format(
+            renovate=len(report.renovate),
+            behind=sum(1 for row in report.renovate if row.behind),
+            eol=sum(1 for row in report.eol if row.is_eol),
+            requests_made=report.requests_made,
+            request_limit=report.request_limit,
+        )
+    )
+    if report.limit_reached:
+        print_warning(
+            messages.releases_limit_warning.format(
+                made=report.requests_made, limit=report.request_limit
+            )
+        )
+
+
+@app.command("releases", help=HELP.research.releases)
+@dry_run_class("request-plan")
+@trace_span("research.releases")
+def releases(
+    root: Annotated[
+        Path | None,
+        typer.Option("--root", help=HELP.research.inventory_root),
+    ] = None,
+    report: Annotated[
+        Path | None,
+        typer.Option("--report", help=HELP.research.releases_report),
+    ] = None,
+    output_format: Annotated[
+        str,
+        typer.Option("--format", "-f", help=HELP.options.format_type),
+    ] = DEFAULT_TABLE_FORMAT,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", "-j", help=HELP.options.json_output),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """List upstream release rows and `endoflife.date` end-of-life checks."""
+    repo_root = find_repo_root(root)
+    inventory = mapped_inventory(repo_root)
+    watch = read_watch_list(repo_root)
+    max_requests = load_settings().research.max_requests_per_sweep
+    resolved = resolve_format(output_format, json_output=json_output)
+    if dry_run or is_dry_run():
+        planned = release_requests(inventory, watch, max_requests_per_sweep=max_requests)
+        if resolved != CONST_OUTPUT_FORMAT_TABLE:
+            emit_serialized(
+                {"dry_run": True, "requests": [req.__dict__ for req in planned]},
+                resolved,
+            )
+        else:
+            render_request_plan(MESSAGES.research.releases_plan, planned)
+        return
+
+    explicit_report = report is not None
+    report_path = report if report is not None else repo_root / DEFAULT_RENOVATE_REPORT_PATH
+    try:
+        built = build_release_report(
+            inventory,
+            watch=watch,
+            report_path=report_path,
+            missing_report_ok=not explicit_report,
+            max_requests_per_sweep=max_requests,
+        )
+    except InventoryError as exc:
+        print_error(str(exc), prefix=False)
+        raise typer.Exit(1) from exc
+    if resolved != CONST_OUTPUT_FORMAT_TABLE:
+        emit_serialized(built.model_dump(mode="json"), resolved)
+    else:
+        _print_releases(built)
+    if built.failures:
         raise typer.Exit(code=1)

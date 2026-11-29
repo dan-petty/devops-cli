@@ -39,9 +39,9 @@ def test_the_watch_list_reads_the_osv_identity_and_the_extra_pin(tmp_path: Path)
     _write(
         tmp_path,
         '[[watch]]\necosystem = "helm"\nname = "qdrant"\nrepo = "qdrant/qdrant"\n'
-        'osv_ecosystem = "Debian"\nosv_name = "qdrant"\npurl = "pkg:helm/qdrant@1.19.1"\n'
+        'eol = "qdrant"\nosv_ecosystem = "Debian"\nosv_name = "qdrant"\npurl = "pkg:helm/qdrant@1.19.1"\n'
         '[[pin]]\nkind = "tool"\nname = "ubuntu"\n'
-        'osv_ecosystem = "Ubuntu"\nosv_name = "linux"\nrepo = "example/os"\n',
+        'eol = "ubuntu"\nosv_ecosystem = "Ubuntu"\nosv_name = "linux"\nrepo = "example/os"\n',
     )
 
     watch = read_watch_list(tmp_path)
@@ -49,12 +49,12 @@ def test_the_watch_list_reads_the_osv_identity_and_the_extra_pin(tmp_path: Path)
     entry = watch.entry_of(Ecosystem.HELM, "qdrant")
     pin = watch.pin[0]
     assert (
-        None if entry is None else (entry.osv_ecosystem, entry.osv_name, entry.purl),
-        (pin.kind, pin.name, pin.version, pin.ecosystem, pin.osv_ecosystem, pin.osv_name),
+        None if entry is None else (entry.osv_ecosystem, entry.osv_name, entry.purl, entry.eol),
+        (pin.kind, pin.name, pin.version, pin.ecosystem, pin.osv_ecosystem, pin.osv_name, pin.eol),
         pin.repo,
     ) == (
-        ("Debian", "qdrant", "pkg:helm/qdrant@1.19.1"),
-        (ComponentKind.TOOL, "ubuntu", "", Ecosystem.UNKNOWN, "Ubuntu", "linux"),
+        ("Debian", "qdrant", "pkg:helm/qdrant@1.19.1", "qdrant"),
+        (ComponentKind.TOOL, "ubuntu", "", Ecosystem.UNKNOWN, "Ubuntu", "linux", "ubuntu"),
         "example/os",
     )
 

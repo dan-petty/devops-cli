@@ -352,6 +352,7 @@ research configuration settings.
 | Option | Type | Default | Environment Variable | Description |
 |---|---|---|---|---|
 | `judge` | `ResearchJudgeConfig` | `record_limit=50 daily_token_limit=500000` | - | - |
+| `max_requests_per_sweep` | `int` | `50` | `DEVOPS_CLI_RESEARCH_MAX_REQUESTS_PER_SWEEP` | Maximum HTTP requests to endoflife.date per research sweep |
 
 ## Firecrawl Configuration (`firecrawl`)
 

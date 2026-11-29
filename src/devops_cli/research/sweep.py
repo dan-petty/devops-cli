@@ -31,7 +31,9 @@ from devops_cli.research.advisories import advisory_requests
 from devops_cli.research.models import (
     AdvisoryFinding,
     AdvisoryReport,
+    Ecosystem,
     Inventory,
+    ReleaseReport,
     SweepEntry,
     SweepReport,
     SweepResult,
@@ -85,9 +87,29 @@ def carried_source_ids(body: str) -> frozenset[str]:
     return frozenset(_MARKER.findall(body))
 
 
-def is_actionable(finding: AdvisoryFinding) -> bool:
-    """Whether the finding files a candidate."""
-    return finding.severity.upper() in ACTIONABLE_SEVERITIES
+def eol_components_from_report(
+    releases: ReleaseReport | None,
+) -> frozenset[tuple[Ecosystem | None, str, str]]:
+    """Return `(ecosystem, name, version)` keys for components past end-of-life (#3907)."""
+    if releases is None:
+        return frozenset()
+    return frozenset((row.ecosystem, row.name, row.version) for row in releases.eol if row.is_eol)
+
+
+def is_actionable(
+    finding: AdvisoryFinding,
+    *,
+    eol_components: frozenset[tuple[Ecosystem | None, str, str]] = frozenset(),
+) -> bool:
+    """Whether the finding files a candidate (critical/high or end-of-life component)."""
+    if finding.severity.upper() in ACTIONABLE_SEVERITIES:
+        return True
+    comp = finding.component
+    return (comp.ecosystem, comp.name, comp.version) in eol_components or (
+        None,
+        comp.name,
+        comp.version,
+    ) in eol_components
 
 
 def _title(finding: AdvisoryFinding) -> str:
@@ -233,6 +255,7 @@ def run_sweep(
     model: IntakeModel,
     confirm: bool,
     client: GitHubClient | None = None,
+    releases: ReleaseReport | None = None,
 ) -> SweepReport:
     """Sweep the findings of `report`: file each actionable finding that no issue carries.
 
@@ -242,13 +265,14 @@ def run_sweep(
     that fails stops the sweep, and each issue filed before it carries its marker, so the next
     sweep leaves that finding out.
     """
+    eol_components = eol_components_from_report(releases)
     candidates = {
         source_id(finding): finding_candidate(finding)
         for finding in report.findings
-        if is_actionable(finding)
+        if is_actionable(finding, eol_components=eol_components)
     }
     for finding in report.findings:
-        if is_actionable(finding):
+        if is_actionable(finding, eol_components=eol_components):
             try:
                 candidates[source_id(finding)].refuse_secrets()
             except SecurityError as exc:

@@ -7770,6 +7770,21 @@ class ResearchMessages:
         "{count} lookups got no answer. The gauge of open findings is not set, because the "
         "count is not complete."
     )
+    releases_title: str = "Upstream releases and end-of-life status"
+    releases_plan: str = "Plan for research releases"
+    releases_eol_title: str = "End-of-life status of pinned components"
+    releases_new_version_column: str = "New version"
+    releases_notes_column: str = "Release notes"
+    releases_product_column: str = "EOL product"
+    releases_eol_from_column: str = "EOL from"
+    releases_status_column: str = "Status"
+    releases_summary: str = (
+        "{renovate} Renovate dependencies, {behind} behind, {eol} past end-of-life, "
+        "{requests_made}/{request_limit} endoflife.date requests."
+    )
+    releases_limit_warning: str = (
+        "Stopped at research.max_requests_per_sweep limit ({made}/{limit} requests)."
+    )
 
 
 @dataclass(frozen=True)

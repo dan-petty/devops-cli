@@ -515,3 +515,50 @@ def test_the_command_sweeps_watch_list_finding_and_records_gauge(
         payload["open_findings"]["CRITICAL"],
         {a["severity"]: v for a, v in points}["critical"],
     ) == (0, [("GO-2026-5750", "filed")], 1, 1.0)
+
+
+def test_low_severity_finding_for_eol_component_is_actionable_and_filed(
+    github_api: GitHubApiFake, model_fake: ModelFake
+) -> None:
+    """A low-severity finding whose component is end-of-life is actionable and counted (#3907)."""
+    from devops_cli.research.models import EndOfLifeRow, ReleaseReport
+
+    low = _finding("GHSA-low-eol", severity="LOW", name="pyyaml", version="5.3")
+    releases = ReleaseReport(
+        renovate=[],
+        eol=[
+            EndOfLifeRow(
+                ecosystem=Ecosystem.PYPI,
+                name="pyyaml",
+                version="5.3",
+                product="pyyaml",
+                eol_from="2024-01-01",
+                is_eol=True,
+                status="eol",
+            )
+        ],
+        requests_made=1,
+        request_limit=50,
+    )
+    _route_search(github_api)
+    store = InMemoryRoadmapStore()
+    store.seed_file(
+        ".github/labels.yml",
+        '- name: "scope/deps"\n  color: "DCDCD6"\n  description: "Dependencies"\n',
+    )
+
+    swept = run_sweep(
+        _report(low),
+        repo=_REPO,
+        store=store,
+        model=_model(model_fake),
+        confirm=True,
+        releases=releases,
+    )
+
+    assert is_actionable(low, eol_components=frozenset({(Ecosystem.PYPI, "pyyaml", "5.3")})) is True
+    assert [(e.advisory_id, e.result) for e in swept.entries] == [
+        ("GHSA-low-eol", SweepResult.FILED)
+    ]
+    assert swept.open_findings["LOW"] == 1
+    assert len(store.issues()) == 1

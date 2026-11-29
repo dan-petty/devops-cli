@@ -120,6 +120,7 @@ from devops_cli.config.defaults import (
     DEFAULT_REPOS_BASE_DIR,
     DEFAULT_RESEARCH_JUDGE_DAILY_TOKEN_LIMIT,
     DEFAULT_RESEARCH_JUDGE_RECORD_LIMIT,
+    DEFAULT_RESEARCH_MAX_REQUESTS_PER_SWEEP,
     DEFAULT_REVIEW_TIMEOUT_SECONDS,
     DEFAULT_REVIEWS_DATA_DIR,
     DEFAULT_ROADMAP_ALTERNATIVES_FIRST_PASS_LIMIT,
@@ -2696,6 +2697,11 @@ class ResearchConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     judge: ResearchJudgeConfig = ResearchJudgeConfig()
+    max_requests_per_sweep: Annotated[int, Variable()] = Field(
+        default=DEFAULT_RESEARCH_MAX_REQUESTS_PER_SWEEP,
+        description="Maximum HTTP requests to endoflife.date per research sweep",
+        ge=1,
+    )
 
 
 class StoreConfig(BaseModel):

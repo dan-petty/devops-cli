@@ -50,6 +50,7 @@ class WatchEntry(BaseModel):
     name: Annotated[str, Field(min_length=1)]
     repo: Annotated[str, Field(pattern=_REPOSITORY)]
     package: Annotated[str, Field(min_length=1)] | None = None
+    eol: Annotated[str, Field(min_length=1)] | None = None
     osv_ecosystem: Annotated[str, Field(min_length=1)] | None = None
     osv_name: Annotated[str, Field(min_length=1)] | None = None
     purl: Annotated[str, Field(min_length=1)] | None = None
@@ -68,6 +69,7 @@ class PinEntry(BaseModel):
     name: Annotated[str, Field(min_length=1)]
     version: str = ""
     ecosystem: Ecosystem = Ecosystem.UNKNOWN
+    eol: Annotated[str, Field(min_length=1)] | None = None
     osv_ecosystem: Annotated[str, Field(min_length=1)] | None = None
     osv_name: Annotated[str, Field(min_length=1)] | None = None
     repo: Annotated[str, Field(pattern=_REPOSITORY)] | None = None
