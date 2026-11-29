@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ComponentKind(StrEnum):
@@ -214,3 +214,46 @@ class SweepReport(BaseModel):
     open_findings: dict[str, int] = {}
     failed: int = 0
     requests: list[str] = []
+
+
+class RenovateReleaseRow(BaseModel):
+    """One dependency row read from a Renovate JSON report (#3907)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    current_version: str
+    new_version: str = ""
+    release_notes_url: str = ""
+    behind: bool = False
+    source_file: str = ""
+
+
+class EndOfLifeRow(BaseModel):
+    """End-of-life status of one pinned component from `endoflife.date` (#3907)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ecosystem: Ecosystem | None = None
+    name: str
+    version: str
+    product: str = ""
+    eol_from: str = ""
+    is_eol: bool = False
+    status: str = ""
+    reason: str = ""
+
+
+class ReleaseReport(BaseModel):
+    """Combined Renovate version status and `endoflife.date` EOL report (#3907)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    dry_run: bool = False
+    renovate: list[RenovateReleaseRow] = Field(default_factory=list)
+    eol: list[EndOfLifeRow] = Field(default_factory=list)
+    failures: list[LookupFailure] = Field(default_factory=list)
+    requests_made: int = 0
+    request_limit: int = 50
+    limit_reached: bool = False
+    requests: list[str] = Field(default_factory=list)

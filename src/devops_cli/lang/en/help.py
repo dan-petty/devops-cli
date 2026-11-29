@@ -3219,6 +3219,13 @@ class ResearchCommandHelp:
     )
     sweep_repo: str = "Repository that holds the issues, as owner/name. Default: the origin."
     sweep_confirm: str = "File and place the candidates. Without it, the sweep writes nothing."
+    releases: str = (
+        "Read upstream release rows from a Renovate JSON report and end-of-life cycles from "
+        "endoflife.date for watch-listed components."
+    )
+    releases_report: str = (
+        "Path to the Renovate JSON report file. Defaults to .data/renovate-report.json."
+    )
 
 
 @dataclass(frozen=True)

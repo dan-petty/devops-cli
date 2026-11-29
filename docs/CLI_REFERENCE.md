@@ -460,6 +460,7 @@ and draft readiness. |
 | [**research**](commands/research.md) | `devops research inventory [OPTIONS]` | List every pin of the project as a typed component: Python packages, tools, container images, GitHub Actions, Helm charts and Terraform providers. It reads files only unless render is set. |
 |  | `devops research advisories [OPTIONS]` | List the advisories that affect the pins of the project. It asks OSV about the Python and Node packages, and GitHub about the Actions and about the components that .devops/research-watch.toml maps to a repository. It flags a CVE of the CISA KEV list as exploited, and counts the components that no source matches. |
 |  | `devops research sweep [OPTIONS]` | Run inventory and advisories, leave out the findings that an issue carries, and hand each actionable finding (severity critical or high) to roadmap intake as one candidate. Without --confirm, intake decides each candidate and writes nothing. It prints a digest and sets the gauge devops_cli_research_open_findings. |
+|  | `devops research releases [OPTIONS]` | Read upstream release rows from a Renovate JSON report and end-of-life cycles from endoflife.date for watch-listed components. |
 | [**store**](commands/store.md) | `devops store publish [OPTIONS] <kind> <path>` | Publish a local file to the content store or queue it while unreachable. |
 |  | `devops store sync [OPTIONS]` | Upload queued artifacts from `store/pending.jsonl` to the content store. |
 |  | `devops store ls [OPTIONS] <kind>` | List objects stored under a content kind prefix. |

@@ -64,6 +64,7 @@ from devops_cli.k8s.logql import execute_loki_query, parse_logql_query
 from devops_cli.k8s.service_proxy import ProxyTarget
 from devops_cli.research.github_advisories import GitHubAdvisoryClient
 from devops_cli.research.kev import KevClient
+from devops_cli.research.releases import EndOfLifeClient
 from devops_cli.sandbox.metrics import scrape_prometheus_metrics
 from devops_cli.sandbox.probe import probe_http, probe_tcp
 from devops_cli.security.vault_broker import VaultSecretBroker
@@ -1002,6 +1003,7 @@ _PUBLIC_API_HOSTS = (
     "internetdb.shodan.io",
     "api.cloudflare.com",
     "pypi.org",
+    "endoflife.date",
 )
 
 
@@ -1022,6 +1024,7 @@ def _public_api_calls() -> dict[str, Callable[[], Any]]:
         ).check_domain("service-domain.org"),
         "cloudflare api": lambda: CloudflareClient(token="cf-test").verify_token(),
         "pypi metadata": lambda: _default_pypi_fetcher("requests"),
+        "endoflife": lambda: EndOfLifeClient().fetch_product("python"),
     }
 
 

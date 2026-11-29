@@ -64,3 +64,23 @@ devops research sweep [OPTIONS]
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
+
+## `devops research releases`
+
+**Read upstream release rows from a Renovate JSON report and end-of-life cycles from endoflife.date for watch-listed components.**
+
+```bash
+devops research releases [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
+| `--report` | `path` | - | Path to the Renovate JSON report file. Defaults to .data/renovate-report.json. |
+| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
