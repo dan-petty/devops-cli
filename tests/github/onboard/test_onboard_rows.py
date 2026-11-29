@@ -1216,3 +1216,74 @@ def test_row_10_names_other_differing_keys_and_changed_required_checks(
     assert any(f"required checks K8s, Lint, {CHECK_NAME}" in line for line in row.changes), (
         row.changes
     )
+
+
+def _open_template_pr_at_baseline(harness: OnboardHarness) -> None:
+    """Seed `main` with all new-baseline files and open a template PR on `TEMPLATE_BRANCH`."""
+    _run(harness, confirm=True, only=frozenset({9}))
+    state = harness.state
+    branch_head = state.refs[TEMPLATE_BRANCH]
+    main_head = state.refs["main"]
+    state.commits[main_head] = dict(state.commits[branch_head])
+
+
+def test_template_row_removes_dropped_baseline_file(onboard_github: OnboardHarness) -> None:
+    """Row 9 drops a stale template-only file absent from both default branch and new baseline (#7310)."""
+    _open_template_pr_at_baseline(onboard_github)
+    state = onboard_github.state
+    branch_head = state.refs[TEMPLATE_BRANCH]
+    state.commits[branch_head] = {**state.commits[branch_head], "version.txt": "0.0.0\n"}
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert "remove version.txt" in _row(report, 9).changes
+    assert "version.txt" not in state.commits[state.refs[TEMPLATE_BRANCH]]
+
+
+def test_template_row_plans_removal_without_write(onboard_github: OnboardHarness) -> None:
+    """A plan lists `remove <path>` for a dropped baseline file and sends no tree write (#7310)."""
+    _open_template_pr_at_baseline(onboard_github)
+    state = onboard_github.state
+    branch_head = state.refs[TEMPLATE_BRANCH]
+    state.commits[branch_head] = {**state.commits[branch_head], "version.txt": "0.0.0\n"}
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github, confirm=False, only=frozenset({9}))
+
+    assert "remove version.txt" in _row(report, 9).changes
+    assert f"POST /repos/{REPO}/git/trees" not in onboard_github.writes()
+
+
+def test_template_row_keeps_default_branch_file(onboard_github: OnboardHarness) -> None:
+    """Row 9 keeps a file held by the default branch even when the baseline does not hold it (#7310)."""
+    _open_template_pr_at_baseline(onboard_github)
+    state = onboard_github.state
+    main_head = state.refs["main"]
+    branch_head = state.refs[TEMPLATE_BRANCH]
+    state.commits[main_head] = {**state.commits[main_head], "README.md": "# Repo\n"}
+    state.commits[branch_head] = {
+        **state.commits[branch_head],
+        "README.md": "# Repo\n",
+        "version.txt": "0.0.0\n",
+    }
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert "remove README.md" not in _row(report, 9).changes
+    assert state.commits[state.refs[TEMPLATE_BRANCH]]["README.md"] == "# Repo\n"
+    assert "version.txt" not in state.commits[state.refs[TEMPLATE_BRANCH]]
+
+
+def test_template_row_restores_default_branch_text(onboard_github: OnboardHarness) -> None:
+    """When the template branch copy of a default-branch file differs outside baseline, row 9 restores default text (#7310)."""
+    _open_template_pr_at_baseline(onboard_github)
+    state = onboard_github.state
+    main_head = state.refs["main"]
+    branch_head = state.refs[TEMPLATE_BRANCH]
+    state.commits[main_head] = {**state.commits[main_head], "README.md": "default text\n"}
+    state.commits[branch_head] = {**state.commits[branch_head], "README.md": "stale text\n"}
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert _row(report, 9).state is RowState.APPLIED
+    assert state.commits[state.refs[TEMPLATE_BRANCH]]["README.md"] == "default text\n"

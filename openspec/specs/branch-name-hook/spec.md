@@ -25,3 +25,10 @@ The name of the `branch-name` hook and the comment above it SHALL state both acc
 #### Scenario: the hook text names copilot
 - **WHEN** A test reads the name and the comment lines of the branch-name hook in the pre-commit config
 - **THEN** The text holds <type>/<issue>-<slug> and copilot/
+
+### Requirement: Accept the template branch in the hook
+The `branch-name` pre-commit hook MUST accept exact branch name `ci/repository-template` alongside `<type>/<issue>-<slug>` and `copilot/<slug>`, and state all three in its name and comment.
+
+#### Scenario: Template branch passes the hook
+- **WHEN** `.pre-commit-config.yaml` checks `ci/repository-template` against `ci/other`
+- **THEN** the hook `--pattern` accepts `ci/repository-template` and refuses `ci/other`

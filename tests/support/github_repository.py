@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import itertools
 import json
 import re
@@ -487,6 +488,7 @@ class RepositoryState:
                     {"sha": found["sha"], "tree": {"sha": f"tree-{found['sha']}"}}
                 ),
             ),
+            ("GET", rf"{repo}/git/trees/(?P<sha>[^/?]+)", self._read_tree),
             ("POST", rf"{repo}/git/trees", self._tree),
             ("POST", rf"{repo}/git/commits", self._commit),
             ("POST", rf"{repo}/git/refs", self._create_ref),
@@ -746,6 +748,25 @@ class RepositoryState:
         if sha is None:
             return github_json({"message": "Not Found"}, status=404)
         return github_json({"ref": f"refs/heads/{found['branch']}", "object": {"sha": sha}})
+
+    def _read_tree(self, found: re.Match[str], *_: Any) -> httpx2.Response:
+        key = found["sha"].removeprefix("tree-")
+        if key not in self.commits:
+            return github_json({"message": "Not Found"}, status=404)
+        return github_json(
+            {
+                "sha": found["sha"],
+                "tree": [
+                    {
+                        "path": path,
+                        "type": "blob",
+                        "sha": hashlib.sha256(text.encode()).hexdigest(),
+                    }
+                    for path, text in sorted(self.commits[key].items())
+                ],
+                "truncated": False,
+            }
+        )
 
     def _tree(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
         base = self.commits[body["base_tree"].removeprefix("tree-")]

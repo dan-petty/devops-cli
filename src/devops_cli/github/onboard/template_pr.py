@@ -14,6 +14,7 @@ pull request at once, as `gh pr merge --auto` does, so the run of the person sta
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
@@ -145,24 +146,92 @@ def _wait_for_checks(session: GitHubSession, repo: str, head: str, *, wait: bool
     return checks
 
 
+def _tree_blobs(session: GitHubSession, repo: str, commit_sha: str) -> dict[str, str]:
+    """Map each blob path of `commit_sha`'s tree to its blob sha."""
+    commit = session.rest("GET", f"/repos/{repo}/git/commits/{commit_sha}")
+    tree_sha = str((commit.get("tree") or {}).get("sha") or "")
+    tree = session.rest("GET", f"/repos/{repo}/git/trees/{tree_sha}?recursive=1")
+    return {
+        str(entry["path"]): str(entry.get("sha") or "")
+        for entry in (tree.get("tree") or ())
+        if isinstance(entry, dict) and entry.get("type") == "blob" and "path" in entry
+    }
+
+
+def _branch_drift(
+    session: GitHubSession,
+    repo: str,
+    default_head: str,
+    branch_head: str,
+    baseline_files: Mapping[str, str],
+) -> tuple[list[str], list[str]]:
+    """Return `(removed, restored)` paths between `branch_head` and `default_head` outside baseline."""
+    default_blobs = _tree_blobs(session, repo, default_head)
+    branch_blobs = _tree_blobs(session, repo, branch_head)
+    removed = sorted(
+        path for path in branch_blobs if path not in default_blobs and path not in baseline_files
+    )
+    restored = sorted(
+        path
+        for path in branch_blobs
+        if path in default_blobs
+        and path not in baseline_files
+        and branch_blobs[path] != default_blobs[path]
+    )
+    return removed, restored
+
+
+def _template_changes(
+    session: GitHubSession,
+    repo: str,
+    default_branch: str,
+    baseline: Baseline,
+    missing: list[str],
+    pull: dict[str, Any] | None,
+) -> tuple[str | None, tuple[str, ...]]:
+    """Compute `(default_head, change_lines)` comparing `TEMPLATE_BRANCH` to default + baseline."""
+    default_head = _branch_sha(session, repo, default_branch)
+    if pull is None:
+        return default_head, tuple(f"add {path}" for path in missing)
+    head = str(pull["head"]["sha"])
+    stale: list[str] = []
+    if missing:
+        absent, differing = _file_states(
+            session, repo, {path: baseline.files[path] for path in missing}, TEMPLATE_BRANCH
+        )
+        stale = sorted({*absent, *differing})
+    removed, restored = (
+        _branch_drift(session, repo, default_head, head, baseline.files)
+        if default_head is not None
+        else ([], [])
+    )
+    changes = (
+        *(f"add {path}" for path in stale),
+        *(f"remove {path}" for path in removed),
+        *(f"restore {path}" for path in restored),
+    )
+    return default_head, changes
+
+
 def _push_files(
     session: GitHubSession,
     writer: RouteWriter,
     ctx: RowContext,
     baseline: Baseline,
     paths: list[str],
+    base_head: str,
     parent: str,
     branch_exists: bool,
 ) -> str | None:
-    """Write `paths` in one commit on `TEMPLATE_BRANCH` after `parent`, and give the new head.
+    """Write `paths` over `base_head`'s tree in one commit on `TEMPLATE_BRANCH` after `parent`.
     In a plan it gives None."""
     repo = ctx.repo
-    commit = session.rest("GET", f"/repos/{repo}/git/commits/{parent}")
+    base_commit = session.rest("GET", f"/repos/{repo}/git/commits/{base_head}")
     tree = writer.rest(
         "template-tree",
         f"/repos/{repo}/git/trees",
         {
-            "base_tree": commit["tree"]["sha"],
+            "base_tree": base_commit["tree"]["sha"],
             "tree": [
                 {"path": path, "mode": _FILE_MODE, "type": "blob", "content": baseline.files[path]}
                 for path in paths
@@ -244,27 +313,25 @@ def template_row(
     repo = ctx.repo
     missing, kept = _file_states(session, repo, baseline.files, ctx.default_branch)
     pull = open_pull(session, repo, ctx.options.repo.owner)
-    if not missing:
+    default_head, changes = _template_changes(
+        session, repo, ctx.default_branch, baseline, missing, pull
+    )
+    if not missing and not changes:
         if pull is not None:
             checks = _read_checks(session, repo, str(pull["head"]["sha"]))
             ctx.successful_checks = checks.successful
             ctx.skipped_checks = checks.skipped
         return Row(9, name, RowState.PRESENT), tuple(kept)
     head = str(pull["head"]["sha"]) if pull else None
-    stale = missing
-    if pull is not None:
-        absent, differing = _file_states(
-            session, repo, {path: baseline.files[path] for path in missing}, TEMPLATE_BRANCH
-        )
-        stale = sorted({*absent, *differing})
-    changes = tuple(f"add {path}" for path in stale)
-    if stale:
-        parent = head or _branch_sha(session, repo, ctx.default_branch)
-        if parent is None:
+    if changes:
+        if default_head is None:
             reason = f"{repo} has no commit on {ctx.default_branch}"
             return Row(9, name, RowState.NOT_READABLE, reason=reason), tuple(kept)
+        parent = head or default_head
         branch_exists = pull is not None or _branch_sha(session, repo, TEMPLATE_BRANCH) is not None
-        head = _push_files(session, writer, ctx, baseline, stale, parent, branch_exists)
+        head = _push_files(
+            session, writer, ctx, baseline, missing, default_head, parent, branch_exists
+        )
         if pull is None:
             body = _TEMPLATE_PULL_BODY.format(template=template, ref=baseline.ref)
             pull = writer.rest(
@@ -297,7 +364,7 @@ def template_row(
         )
     ctx.template_pull = int(pull["number"])
     ctx.template_head = head
-    if stale and not writer.confirm:
+    if changes and not writer.confirm:
         return Row(9, name, RowState.PENDING, changes=changes), tuple(kept)
     checks = _wait_for_checks(session, repo, head, wait=writer.confirm)
     return _checks_row(ctx, ctx.template_pull, checks, changes), tuple(kept)
