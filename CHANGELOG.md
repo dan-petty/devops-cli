@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.257.2](https://github.com/dan-petty/devops-cli/compare/v0.257.1...v0.257.2) (2026-11-29)
+
+
+### Code Refactoring
+
+* **terraform:** replace tf notify-plan with tfcmt and plan JSON ([#7823](https://github.com/dan-petty/devops-cli/issues/7823)) ([f516238](https://github.com/dan-petty/devops-cli/commit/f51623806b5e490ba1ab0041189b46a38616d9ae)), closes [#7503](https://github.com/dan-petty/devops-cli/issues/7503)
+
 ## [0.257.1](https://github.com/dan-petty/devops-cli/compare/v0.257.0...v0.257.1) (2026-11-29)
 
 
