@@ -30,6 +30,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STATUS_BLOCKED,
     CONST_ROADMAP_STATUS_IN_PROGRESS,
 )
+from devops_cli.core.repo import find_repo_root
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.roadmap.body_hash import extract_section_and_outside
 from devops_cli.roadmap.consolidate_apply import CONSOLIDATE_SECTION_START
@@ -50,12 +51,10 @@ from devops_cli.roadmap.trust import is_trusted
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-_DEFAULT_ADR_0038: Final[Path] = (
-    Path(__file__).resolve().parents[3]
-    / "docs"
-    / "adr"
-    / "0038-owner-decisions-on-what-agents-may-do.md"
+_ADR_0038_RELATIVE: Final[Path] = (
+    Path("docs") / "adr" / "0038-owner-decisions-on-what-agents-may-do.md"
 )
+_DEFAULT_ADR_0038: Final[Path] = Path(__file__).resolve().parents[3] / _ADR_0038_RELATIVE
 _COOLDOWN: Final[timedelta] = timedelta(hours=24)
 _REFINE_RECENT_WINDOW: Final[timedelta] = timedelta(hours=1)
 _PENDING_PERSON_LINE_RE: Final = re.compile(
@@ -577,13 +576,21 @@ def _read_adr_0038_decisions(adr_path: Path) -> list[OwnerDecision]:
     return decisions
 
 
+def _default_adr_0038() -> Path:
+    """Resolve the ADR 0038 path from the active repository root, falling back to package layout."""
+    repo_candidate = find_repo_root() / _ADR_0038_RELATIVE
+    if repo_candidate.is_file():
+        return repo_candidate
+    return _DEFAULT_ADR_0038
+
+
 def read_owner_decisions(
     *,
     comments: Sequence[IssueComment] = (),
-    adr_path: Path = _DEFAULT_ADR_0038,
+    adr_path: Path | None = None,
 ) -> list[OwnerDecision]:
     """Read dated owner decisions from ADR 0038 followed by explicit owner-decision comments."""
-    decisions = _read_adr_0038_decisions(adr_path)
+    decisions = _read_adr_0038_decisions(adr_path or _default_adr_0038())
     for comment in comments:
         if any(marker in comment.body for marker in CONST_ROADMAP_JOB_COMMENT_MARKERS):
             continue
