@@ -154,51 +154,11 @@ jobs:
           IMAGE_REF: ghcr.io/${{ github.repository }}/${{ inputs.image }}@${{ needs.build.outputs.digest }}
         run: docker pull "$IMAGE_REF"
 
-      # The checks that need no running container are RUN steps of smoke.Dockerfile (#7202), on
-      # the pushed digest. The default builder is the Docker Engine, which holds the pulled image.
-      - name: Run the Smoke Stage of the Image
-        env:
-          TARGET: ${{ inputs.image }}
-          IMAGE_REF: ghcr.io/${{ github.repository }}/${{ inputs.image }}@${{ needs.build.outputs.digest }}
-        run: |
-          # The build argument of the image: SERVICE_IMAGE, RUNNER_IMAGE and so on.
-          IMAGE_ARG="$(printf '%s' "$TARGET" | tr 'a-z-' 'A-Z_')_IMAGE"
-          DEVTOOLS_IMAGE=$(sed -n -E 's/^FROM ([^ ]+) AS devtools$/\1/p' Dockerfile)
-          test -n "$DEVTOOLS_IMAGE"
-          docker buildx build --progress=plain -f smoke.Dockerfile --target "${TARGET}-smoke" --build-arg "${IMAGE_ARG}=${IMAGE_REF}" --build-arg "DEVTOOLS_IMAGE=${DEVTOOLS_IMAGE}" .
-
-      # What a RUN step cannot make: the entrypoint, the sandbox of the pod and the size. Each of
-      # these is the text of the same step of ci.yml.
-      - name: Run Service Image Smoke Test
-        if: inputs.image == 'service'
-        env:
-          IMAGE: ghcr.io/${{ github.repository }}/${{ inputs.image }}@${{ needs.build.outputs.digest }}
-        run: |
-          docker run -d --name svc --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 "$IMAGE"
-          curl -fsS --retry 10 --retry-connrefused --retry-all-errors --retry-delay 1 http://127.0.0.1:8000/healthz
-          docker stop svc && docker rm svc
-          docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$IMAGE" -c "import getpass, numpy, pathlib, pytrec_eval, subprocess; from devops_cli.config.settings import load_settings; from devops_cli.core.process import run_subprocess; from devops_cli.output.file_writer import write_text_file; write_text_file(load_settings().data.dir / 'probe.txt', 'ok'); repo = pathlib.Path.home() / 'probe'; subprocess.run(['git', 'init', '-q', str(repo)], check=True); assert run_subprocess(['git', 'status', '--porcelain'], cwd=repo).returncode == 0; assert getpass.getuser() == 'devops'"
-
-      - name: Run Runner Image Smoke Test
-        if: inputs.image == 'runner'
-        env:
-          IMAGE: ghcr.io/${{ github.repository }}/${{ inputs.image }}@${{ needs.build.outputs.digest }}
-        run: |
-          docker run --rm "$IMAGE" --version
-          size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
-          if [ "$size" -gt 7000000000 ]; then echo "The runner image is $size bytes, over the bound of 7000000000."; exit 1; fi
-          docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$IMAGE" -c "import getpass, pathlib, subprocess; from devops_cli.config.settings import load_settings; from devops_cli.core.process import run_subprocess; from devops_cli.output.file_writer import write_text_file; write_text_file(load_settings().data.dir / 'probe.txt', 'ok'); repo = pathlib.Path.home() / 'probe'; subprocess.run(['git', 'init', '-q', str(repo)], check=True); assert run_subprocess(['git', 'status', '--porcelain'], cwd=repo).returncode == 0; assert getpass.getuser() == 'devops'"
-          # A Job builds the venv of its checkout with the dev group before its first agent step (#6517), and the image holds no dev dependency. So the check runs the bootstrap of the Job on a copy of the checkout, checks the tools of its venv, and runs ruff, pytest and mypy from it. The checkout's .python-version names a patch release that the base image can lack.
-          docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777,exec,size=3g -v "$PWD:/checkout:ro" --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "$IMAGE" -c 'mkdir /home/devops/project && tar -C /checkout --exclude=./.git --exclude=./.venv --exclude=./node_modules -cf - . | tar -C /home/devops/project -xf - && cd /home/devops/project && python -m devops_cli.roadmap.runner_tools /home/devops/project && uv run ruff --version && uv run pytest --version && uv run mypy --version'
-
-      - name: Run MCP Server Image Smoke Test
-        if: inputs.image == 'mcp-server'
-        env:
-          IMAGE: ghcr.io/${{ github.repository }}/${{ inputs.image }}@${{ needs.build.outputs.digest }}
-        run: |
-          docker run --rm "$IMAGE" --version
-          size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
-          if [ "$size" -gt 3000000000 ]; then echo "The mcp-server image is $size bytes, over the bound of 3000000000."; exit 1; fi
+      - name: Run Image Smoke Checks
+        uses: ./.github/actions/image-smoke
+        with:
+          target: ${{ inputs.image }}
+          image-ref: ghcr.io/${{ github.repository }}/${{ inputs.image }}@${{ needs.build.outputs.digest }}
 
       # The runner scan only reports (scan-exit-code 0): the runner builds FROM the devtools image,
       # and the findings of its tool binaries go to code scanning and stop no build (SECURITY.md,
