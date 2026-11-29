@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.243.0](https://github.com/dan-petty/devops-cli/compare/v0.242.0...v0.243.0) (2026-11-29)
+
+
+### Features
+
+* **ai:** carry commit and document class on RAG points ([#7670](https://github.com/dan-petty/devops-cli/issues/7670)) ([806b1b4](https://github.com/dan-petty/devops-cli/commit/806b1b4c9e396a40f9a6f05b05940b6d224ab1c1)), closes [#4921](https://github.com/dan-petty/devops-cli/issues/4921)
+* **ai:** write job result line for each Jev decision ([#7664](https://github.com/dan-petty/devops-cli/issues/7664)) ([1c2601b](https://github.com/dan-petty/devops-cli/commit/1c2601bd5bd1b77cb9d4d738ca81284282626e24)), closes [#5171](https://github.com/dan-petty/devops-cli/issues/5171)
+
+
+### Bug Fixes
+
+* **k8s:** list product SLOs in service catalog ([#7667](https://github.com/dan-petty/devops-cli/issues/7667)) ([92df046](https://github.com/dan-petty/devops-cli/commit/92df046fe64a8f767888045f73c7f14c4684a229))
+* **repos:** reconcile open template branch files and hook ([#7671](https://github.com/dan-petty/devops-cli/issues/7671)) ([91f05d0](https://github.com/dan-petty/devops-cli/commit/91f05d09d162c84a491cdc9e02f9f8bc8a307902))
+* **spec:** use checkout root and guard --repo origin ([#7669](https://github.com/dan-petty/devops-cli/issues/7669)) ([f6ea7a6](https://github.com/dan-petty/devops-cli/commit/f6ea7a6c3c1f535ded124efb6b5cd94e390fec1d))
+
 ## [0.242.0](https://github.com/dan-petty/devops-cli/compare/v0.241.1...v0.242.0) (2026-11-29)
 
 
