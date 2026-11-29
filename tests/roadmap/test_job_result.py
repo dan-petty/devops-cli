@@ -107,7 +107,7 @@ def test_each_intended_result_is_a_result_of_its_job() -> None:
     results: dict[RoadmapJob, set[str]] = {
         RoadmapJob.STAGE: {result.value for result in StageResult},
         RoadmapJob.IMPLEMENT: {result.value for result in ImplementResult},
-        RoadmapJob.REFINE: {step.value for step in NextStep},
+        RoadmapJob.REFINE: {*(step.value for step in NextStep), "cannot_build"},
         RoadmapJob.REFINE_JUDGE: {verdict.value for verdict in JudgeVerdict},
         RoadmapJob.ALTERNATIVES: {verdict.value for verdict in Verdict},
         RoadmapJob.INTAKE: {result.value for result in CandidateResult},
@@ -136,6 +136,7 @@ def test_refine_counts_each_wait_as_a_success() -> None:
     the alternatives row (#2951). `edit` waits on a body edit: the body stops the design, and the
     job did not fail."""
     waits = {step.value for step in NextStep} - {step.value for step in REFINE_NO_WAIT}
+    waits.add("cannot_build")
 
     assert SUCCESS_RESULTS[RoadmapJob.REFINE] == waits
 

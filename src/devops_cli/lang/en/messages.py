@@ -3168,6 +3168,15 @@ class RoadmapMessages:
         "A person set the item back to New after refine set it to Ready. A reply that tells "
         "why makes refine look at it again."
     )
+    refine_cannot_build_comment: str = (
+        "{marker}\n"
+        "Next step: this item cannot be built as written. Edit the body to run refine again.\n\n"
+        "Reason: {reason}\n\n"
+        "Evidence: {evidence}"
+    )
+    refine_cannot_build_wait: str = (
+        "This item cannot be built as written. A body edit makes refine try again."
+    )
     # The wait of an item that the stage job returned to New twice on the same body (#3483).
     refine_stage_returned_twice: str = (
         "The stage job returned the item to New twice on the same body. A reply or a body edit "

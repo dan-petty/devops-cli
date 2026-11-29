@@ -196,6 +196,7 @@ class RefineRecordKey(StrEnum):
     FAILED_CLASS = "refine.failed_class"
     RULES = "refine.rules"
     FRAME = "refine.frame"
+    CANNOT_BUILD = "refine.cannot_build"
 
 
 class JudgeVerdict(StrEnum):
