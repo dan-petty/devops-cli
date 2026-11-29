@@ -36,6 +36,7 @@ def test_first_pass_table_and_boundary_values() -> None:
     expected_jobs.add(roadmap_job.RETITLE)
     expected_jobs.add(roadmap_job.FIX_CHECKS)
     expected_jobs.add(roadmap_job.FIX_CONFLICT)
+    expected_jobs.add(roadmap_job.JEV)
 
     assert set(first_pass_table.keys()) == expected_jobs
 
