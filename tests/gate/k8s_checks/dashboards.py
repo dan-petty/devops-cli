@@ -58,3 +58,52 @@ def check_product_dashboards_declare_metrics_and_pipeline_rules() -> None:
         errors.extend(f"{path.name}: {issue}" for issue in found)
 
     assert errors == []
+
+
+def check_ai_spend_and_rag_dashboards_follow_step_and_gateway_counters() -> None:
+    """AI spend request/token bars follow 1h step via gateway counters, slot wait is removed,
+    and devops-ai-rag spend panels read litellm_spend_metric_total (#5922)."""
+    ai_spend = json.loads((DASHBOARDS_DIR / "ai-spend.json").read_text(encoding="utf-8"))
+    by_title = {p.get("title"): p for p in ai_spend.get("panels", []) if p.get("title")}
+
+    tokens_panel = by_title["Tokens per hour"]
+    requests_panel = by_title["Requests per hour"]
+    rag = json.loads((DASHBOARDS_DIR / "devops-ai-rag.json").read_text(encoding="utf-8"))
+    rag_by_title = {p.get("title"): p for p in rag.get("panels", []) if p.get("title")}
+
+    tokens_expr = tokens_panel["targets"][0]["expr"]
+    requests_expr = requests_panel["targets"][0]["expr"]
+    rag_range_expr = rag_by_title["Spend: AI spend in the range"]["targets"][0]["expr"]
+    rag_day_expr = rag_by_title["Spend: AI spend in the last day"]["targets"][0]["expr"]
+    rag_hourly_expr = rag_by_title["Spend: hourly AI spend by server"]["targets"][0]["expr"]
+
+    assert (
+        tokens_panel.get("interval"),
+        tokens_panel["fieldConfig"]["defaults"]["custom"].get("drawStyle"),
+        "litellm_total_tokens_metric_total[$__interval]" in tokens_expr,
+        'provider!="gateway"' in tokens_expr,
+        requests_panel.get("interval"),
+        requests_panel["fieldConfig"]["defaults"]["custom"].get("drawStyle"),
+        "litellm_proxy_total_requests_metric_total" in requests_expr
+        and "[$__interval]" in requests_expr,
+        'provider!="gateway"' in requests_expr,
+        "Ollama Slot Wait by Priority (p95)" in by_title,
+        "litellm_spend_metric_total" in rag_range_expr,
+        'provider!="gateway"' in rag_range_expr,
+        "litellm_spend_metric_total" in rag_day_expr,
+        "litellm_spend_metric_total" in rag_hourly_expr,
+    ) == (
+        "1h",
+        "bars",
+        True,
+        True,
+        "1h",
+        "bars",
+        True,
+        True,
+        False,
+        True,
+        True,
+        True,
+        True,
+    )

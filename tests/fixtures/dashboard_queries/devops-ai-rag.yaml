@@ -10,18 +10,20 @@ tests:
     shape: sparse_counter
     interval: 15m
     input_series:
-      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", server="gateway-a"}'
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="openrouter"}'
         values: '100+0.5x192'
-      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", server="gateway-b"}'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", provider="gateway", server="llm-gateway"}'
+        values: '0+0.4x192'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", provider="openai", server="gateway-b"}'
         values: '20+0.25x192'
-      - series: 'devops_cli_ai_spend_usd_total{job="devops-cli", server="gateway-a"}'
+      - series: 'devops_cli_ai_spend_usd_total{job="devops-cli", provider="openai", server="gateway-a"}'
         values: '0+1x192'
     promql_expr_test:
-      # 96 samples in 24 h: 96 x 0.5 + 96 x 0.25. The devops-cli job is not selected.
+      # 96 samples in 24 h: 96 x 0.5 (gateway) + 96 x 0.25 (direct). gateway provider and devops-cli job are excluded.
       - panel: 'Spend: AI spend in the range'
         ref_id: A
         variables: {__range: 24h, job: roadmap-service}
-        expr: 'sum(increase(devops_cli_ai_spend_usd_total{job=~"$job"}[$__range])) or vector(0)'
+        expr: '(sum(increase(litellm_spend_metric_total[$__range])) or vector(0)) + (sum(increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__range])) or vector(0))'
         eval_time: 48h
         exp_samples:
           - labels: '{}'
@@ -30,7 +32,7 @@ tests:
       - panel: 'Spend: AI spend in the range'
         ref_id: A
         variables: {__range: 24h, job: '(devops-cli|roadmap-service)'}
-        expr: 'sum(increase(devops_cli_ai_spend_usd_total{job=~"$job"}[$__range])) or vector(0)'
+        expr: '(sum(increase(litellm_spend_metric_total[$__range])) or vector(0)) + (sum(increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__range])) or vector(0))'
         eval_time: 48h
         exp_samples:
           - labels: '{}'
@@ -38,7 +40,7 @@ tests:
       - panel: 'Spend: AI spend in the last day'
         ref_id: A
         variables: {job: roadmap-service}
-        expr: 'sum(increase(devops_cli_ai_spend_usd_total{job=~"$job"}[1d])) or vector(0)'
+        expr: '(sum(increase(litellm_spend_metric_total[1d])) or vector(0)) + (sum(increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[1d])) or vector(0))'
         eval_time: 48h
         exp_samples:
           - labels: '{}'
@@ -49,13 +51,13 @@ tests:
     interval: 15m
     input_series:
       # The pod starts at 30h. The zero sample keeps its first 0.5 in the increase.
-      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", server="gateway-a"}'
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="openrouter"}'
         values: '_x120 0+0.5x72'
     promql_expr_test:
       - panel: 'Spend: AI spend in the range'
         ref_id: A
         variables: {__range: 24h, job: roadmap-service}
-        expr: 'sum(increase(devops_cli_ai_spend_usd_total{job=~"$job"}[$__range])) or vector(0)'
+        expr: '(sum(increase(litellm_spend_metric_total[$__range])) or vector(0)) + (sum(increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__range])) or vector(0))'
         eval_time: 48h
         exp_samples:
           - labels: '{}'
@@ -63,12 +65,12 @@ tests:
       - panel: 'Spend: hourly AI spend by server'
         ref_id: A
         variables: {__interval: 1h, job: roadmap-service}
-        expr: 'sum by (server) (increase(devops_cli_ai_spend_usd_total{job=~"$job"}[$__interval]))'
+        expr: 'sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), "server", "llm-gateway", "", "") or increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__interval]))'
         bars: 24h
         total: 36
         eval_time: 48h
         exp_samples:
-          - labels: '{server="gateway-a"}'
+          - labels: '{server="llm-gateway"}'
             value: 36
 
   - name: the counter drops when a new Service pod starts
@@ -76,14 +78,14 @@ tests:
     interval: 15m
     input_series:
       # The counter reaches 150 at 25h. The new pod sends 0.5 at 25h15m and 46 at 48h.
-      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", server="gateway-a"}'
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="openrouter"}'
         values: '100+0.5x100 0.5+0.5x91'
     promql_expr_test:
       # 2 before the drop, from 148 at 24h to 150, and 46 after it.
       - panel: 'Spend: AI spend in the range'
         ref_id: A
         variables: {__range: 24h, job: roadmap-service}
-        expr: 'sum(increase(devops_cli_ai_spend_usd_total{job=~"$job"}[$__range])) or vector(0)'
+        expr: '(sum(increase(litellm_spend_metric_total[$__range])) or vector(0)) + (sum(increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__range])) or vector(0))'
         eval_time: 48h
         exp_samples:
           - labels: '{}'
@@ -91,12 +93,12 @@ tests:
       - panel: 'Spend: hourly AI spend by server'
         ref_id: A
         variables: {__interval: 1h, job: roadmap-service}
-        expr: 'sum by (server) (increase(devops_cli_ai_spend_usd_total{job=~"$job"}[$__interval]))'
+        expr: 'sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), "server", "llm-gateway", "", "") or increase(devops_cli_ai_spend_usd_total{job=~"$job", provider!="gateway"}[$__interval]))'
         bars: 24h
         total: 48
         eval_time: 48h
         exp_samples:
-          - labels: '{server="gateway-a"}'
+          - labels: '{server="llm-gateway"}'
             value: 48
 
   - name: the stage planner calls tools and logs answer sizes

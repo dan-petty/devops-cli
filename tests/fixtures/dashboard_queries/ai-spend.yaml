@@ -244,3 +244,78 @@ tests:
             value: 0.125
           - labels: '{backend="ollama-24gib-embed-gpu1"}'
             value: 0.125
+  - name: gateway requests, tokens and cache share follow the step (#5922)
+    shape: sparse_counter
+    interval: 5m
+    input_series:
+      - series: 'litellm_total_tokens_metric_total{job="llm-gateway", end_user="roadmap-service"}'
+        values: '0+100x576'
+      - series: 'devops_cli_ai_tokens_total{job="roadmap-service", provider="gateway", server="llm-gateway", operation="chat", type="prompt"}'
+        values: '0+75x576'
+      - series: 'devops_cli_ai_tokens_total{job="devops-cli", provider="openai", server="example.com", operation="chat", type="prompt"}'
+        values: '0+25x576'
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", route="/v1/chat/completions", status_code="200", end_user="roadmap-service"}'
+        values: '0+4x576'
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", route="/v1/chat/completions", status_code="500", end_user="roadmap-service"}'
+        values: '0+1x576'
+      - series: 'devops_cli_ai_requests_total{job="roadmap-service", provider="gateway", operation="chat", cached="false"}'
+        values: '0+3x576'
+      - series: 'devops_cli_ai_requests_total{job="devops-cli", provider="openai", operation="chat", cached="false"}'
+        values: '0+1x576'
+      - series: 'devops_cli_ai_requests_total{job="devops-cli", provider="openai", operation="chat", cached="true"}'
+        values: '0+1x576'
+    promql_expr_test:
+      - panel: 'Tokens per hour'
+        ref_id: A
+        variables: {__interval: 1h}
+        expr: 'sum(increase(litellm_total_tokens_metric_total[$__interval]) or increase(devops_cli_ai_tokens_total{provider!="gateway", server!="cache", type!="reasoning"}[$__interval]))'
+        bars: 24h
+        total: 36000
+        eval_time: 48h
+        exp_samples:
+          - labels: '{}'
+            value: 36000
+      - panel: 'Requests per hour'
+        ref_id: A
+        variables: {__interval: 1h}
+        expr: 'sum(increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"2.."}[$__interval]) or increase(devops_cli_ai_requests_total{provider!="gateway", cached="false"}[$__interval]))'
+        bars: 24h
+        total: 1440
+        eval_time: 48h
+        exp_samples:
+          - labels: '{}'
+            value: 1440
+      - panel: 'Response Cache Hit Share'
+        ref_id: A
+        variables: {__interval: 15m}
+        expr: '(sum(increase(devops_cli_ai_requests_total{cached="true"}[$__interval])) or sum(increase(devops_cli_ai_requests_total{operation!="embeddings"}[$__interval])) * 0) / sum(increase(devops_cli_ai_requests_total{operation!="embeddings"}[$__interval]))'
+        eval_time: 48h
+        exp_samples:
+          - labels: '{}'
+            value: 0.2
+      - panel: 'Gateway Attempts by Status'
+        ref_id: A
+        variables: {__interval: 15m}
+        expr: 'sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval]))'
+        eval_time: 48h
+        exp_samples:
+          - labels: '{status_code="200"}'
+            value: 12
+          - labels: '{status_code="500"}'
+            value: 3
+      - panel: 'Gateway Requests and Tokens by Caller'
+        ref_id: A
+        variables: {__interval: 15m}
+        expr: 'label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"2.."}[$__interval])), "end_user", "unnamed", "end_user", "None")'
+        eval_time: 48h
+        exp_samples:
+          - labels: '{end_user="roadmap-service"}'
+            value: 12
+      - panel: 'Gateway Requests and Tokens by Caller'
+        ref_id: B
+        variables: {__interval: 15m}
+        expr: 'label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), "end_user", "unnamed", "end_user", "None")'
+        eval_time: 48h
+        exp_samples:
+          - labels: '{end_user="roadmap-service"}'
+            value: 300
