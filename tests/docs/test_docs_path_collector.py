@@ -266,3 +266,59 @@ def test_repo_handwritten_docs_have_zero_env_setting_and_flag_findings() -> None
     assert check_documented_env_vars(REPO_ROOT) == []
     assert check_documented_settings(REPO_ROOT) == []
     assert check_documented_flags(REPO_ROOT) == []
+
+
+def test_shared_top_level_directory_resolves_package_paths_and_flags_missing(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """Shared top-level directories fall through to `src/devops_cli/` subpackages (#7797)."""
+    _write(tmp_path, "pyproject.toml", "[project]\nname = 'sample'\n")
+    _write(
+        tmp_path,
+        "docs/SELF_IMPROVEMENT.md",
+        "Top `github/repository.yaml`.\n"
+        "Pkg `github/merge_readiness.py`.\n"
+        "Ph `github/merge_<part>.py`.\n"
+        "Missing py `github/absent.py`.\n"
+        "Missing yaml `github/absent.yaml`.\n",
+    )
+    _seed_tracked(
+        process_fake,
+        [
+            "pyproject.toml",
+            "docs/SELF_IMPROVEMENT.md",
+            "github/repository.yaml",
+            "src/devops_cli/github/merge_readiness.py",
+        ],
+    )
+
+    findings = check_documented_paths(tmp_path)
+
+    assert len(findings) == 2, findings
+    assert any("github/absent.py" in f for f in findings), findings
+    assert any("github/absent.yaml" in f for f in findings), findings
+    assert not any("github/merge_readiness.py" in f for f in findings), findings
+    assert not any("github/merge_<part>.py" in f for f in findings), findings
+
+
+def test_doc_generator_check_docs_passes_with_shared_top_level_github_dir(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """`DocGenerator.check_docs` accepts `github/merge_readiness.py` alongside `github/repository.yaml` (#7797)."""
+    _write(tmp_path, "pyproject.toml", "[project]\nname = 'sample'\n")
+    _write(tmp_path, "docs/SELF_IMPROVEMENT.md", "See `github/merge_readiness.py`.\n")
+    _seed_tracked(
+        process_fake,
+        [
+            "pyproject.toml",
+            "docs/SELF_IMPROVEMENT.md",
+            "github/repository.yaml",
+            "src/devops_cli/github/merge_readiness.py",
+        ],
+    )
+
+    ok, errors = DocGenerator(tmp_path).check_docs(
+        tmp_path, docs={}, check_argv=False, check_paths=True
+    )
+
+    assert (ok, errors) == (True, [])
