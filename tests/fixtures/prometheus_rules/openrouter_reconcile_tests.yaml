@@ -1,0 +1,33 @@
+# promtool rule unit tests of the alert group openrouter-reconcile in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#6165).
+rule_files:
+  - openrouter_reconcile.rules.yaml
+
+evaluation_interval: 1h
+
+tests:
+  - name: Failed reconciliation Job fires
+    interval: 1h
+    input_series:
+      - series: 'kube_job_status_failed{namespace="devops", job_name="openrouter-reconcile-29000000"}'
+        values: '1x6'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: OpenRouterReconcileJobFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job_name: openrouter-reconcile-29000000
+            exp_annotations:
+              summary: "OpenRouter spend reconciliation Job openrouter-reconcile-29000000 failed"
+              description: "Daily OpenRouter spend reconciliation Job openrouter-reconcile-29000000 failed. Check `kubectl -n devops logs job/openrouter-reconcile-29000000` (k8s/README.md, Alerting)."
+
+  - name: Other Jobs stay quiet
+    interval: 1h
+    input_series:
+      - series: 'kube_job_status_failed{namespace="devops", job_name="repos-drift-29000000"}'
+        values: '1x6'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: OpenRouterReconcileJobFailed
+        exp_alerts: []

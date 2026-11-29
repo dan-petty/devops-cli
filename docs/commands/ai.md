@@ -2188,6 +2188,23 @@ devops ai cost reset [OPTIONS]
 | `--yes`, `-y` | `boolean` | - | Confirm deletion of lifetime spend ledger records. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
+### `devops ai cost reconcile-openrouter`
+
+**Compare daily LiteLLM gateway OpenRouter spend against OpenRouter activity.**
+
+```bash
+devops ai cost reconcile-openrouter [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--day` | `string` | - | UTC date (YYYY-MM-DD) to reconcile. Defaults to yesterday. |
+| `--tolerance` | `float` | `5.0` | Allowed percentage difference before exiting 1. |
+| `--format`, `-f` | `string` | `text` | Output format: text or json. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
 ---
 
 ## `devops ai spend`
@@ -2333,6 +2350,23 @@ devops ai spend reset [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--yes`, `-y` | `boolean` | - | Confirm deletion of lifetime spend ledger records. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+### `devops ai spend reconcile-openrouter`
+
+**Compare daily LiteLLM gateway OpenRouter spend against OpenRouter activity.**
+
+```bash
+devops ai spend reconcile-openrouter [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--day` | `string` | - | UTC date (YYYY-MM-DD) to reconcile. Defaults to yesterday. |
+| `--tolerance` | `float` | `5.0` | Allowed percentage difference before exiting 1. |
+| `--format`, `-f` | `string` | `text` | Output format: text or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

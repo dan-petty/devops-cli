@@ -2,21 +2,37 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
 import typer
 import yaml
 
-from devops_cli.ai.spend import SpendLedger, get_pricing_registry, get_spend_ledger
+from devops_cli.ai.spend import (
+    DEFAULT_OPENROUTER_TOLERANCE_PERCENT,
+    SpendLedger,
+    get_pricing_registry,
+    get_spend_ledger,
+    reconcile_openrouter_spend,
+)
 from devops_cli.ai.spend.models import (
     HardwarePayoffSummary,
     LifetimeSpendReport,
     PeriodSpendSummary,
 )
+from devops_cli.ai.spend.openrouter_reconcile import (
+    OPENROUTER_ACTIVITY_URL,
+    OPENROUTER_PROMQL_QUERY,
+    evaluation_timestamp,
+)
 from devops_cli.config.constants import CONST_AI_BACKEND_HOST_UNKNOWN
+from devops_cli.config.settings import get_openrouter_api_key, load_settings
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
+from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
+from devops_cli.exceptions import ServiceRequestError
+from devops_cli.http.egress import configured_level
+from devops_cli.http.urls import service_base_url
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import (
     format_json,
@@ -1016,3 +1032,118 @@ def cost_reset(
     ledger = get_spend_ledger()
     count = ledger.reset_ledger()
     print_success(f"Successfully reset lifetime spend ledger: {count:,} records cleared.")
+
+
+def _resolve_reconcile_day(day_text: str | None) -> date:
+    if day_text is None:
+        return (datetime.now(UTC) - timedelta(days=1)).date()
+    try:
+        return date.fromisoformat(day_text)
+    except ValueError as exc:
+        raise typer.BadParameter("Use YYYY-MM-DD format for --day.", param_hint="--day") from exc
+
+
+def _resolve_reconcile_targets(prom_url: str, *, dry_run: bool) -> str:
+    if not prom_url:
+        if dry_run:
+            return "http://prometheus.example.com:9090"
+        print_error(MESSAGES.prometheus.url_not_configured, prefix=False)
+        raise typer.Exit(1)
+    try:
+        return service_base_url(prom_url, "prometheus.url")
+    except ValueError as exc:
+        from devops_cli.security.sanitizer import mask_secrets
+
+        print_error(mask_secrets(str(exc)), prefix=False)
+        raise typer.Exit(1) from exc
+
+
+@app.command(name="reconcile-openrouter")
+@dry_run_class("request-plan")
+def cost_reconcile_openrouter(
+    day: Annotated[
+        str | None,
+        typer.Option("--day", help="UTC date (YYYY-MM-DD) to reconcile. Defaults to yesterday."),
+    ] = None,
+    tolerance: Annotated[
+        float,
+        typer.Option(
+            "--tolerance", min=0.0, help="Allowed percentage difference before exiting 1."
+        ),
+    ] = DEFAULT_OPENROUTER_TOLERANCE_PERCENT,
+    output_format: Annotated[
+        str,
+        typer.Option("--format", "-f", help="Output format: text or json."),
+    ] = "text",
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Compare daily LiteLLM gateway OpenRouter spend against OpenRouter activity."""
+    target_day = _resolve_reconcile_day(day)
+    settings = load_settings()
+    base_url = _resolve_reconcile_targets(
+        settings.prometheus.url or "", dry_run=dry_run or is_dry_run()
+    )
+    if dry_run or is_dry_run():
+        planned = [
+            PlannedRequest(
+                method="GET",
+                target=f"{base_url.rstrip('/')}/api/v1/query?query={OPENROUTER_PROMQL_QUERY}&time={evaluation_timestamp(target_day)}",
+            ),
+            PlannedRequest(
+                method="GET",
+                target=f"{OPENROUTER_ACTIVITY_URL}?date={target_day.isoformat()}",
+                env=(("DEVOPS_CLI_OPENROUTER_API_KEY", "<openrouter-api-key>"),),
+            ),
+        ]
+        render_request_plan("Plan for ai spend reconcile-openrouter", planned)
+        return
+
+    api_key = get_openrouter_api_key(settings)
+    if not api_key:
+        print_error(
+            "OpenRouter API key is not configured (set openrouter.api_key or DEVOPS_CLI_OPENROUTER_API_KEY).",
+            prefix=False,
+        )
+        raise typer.Exit(1)
+
+    try:
+        result = reconcile_openrouter_spend(
+            target_day,
+            prometheus_url=base_url,
+            api_key=api_key,
+            prometheus_level=configured_level(settings.ai),
+            tolerance_percent=tolerance,
+        )
+    except ServiceRequestError as exc:
+        print_error(str(exc), prefix=False)
+        raise typer.Exit(1) from exc
+
+    summary = (
+        f"OpenRouter spend for {result.day.isoformat()}: "
+        f"gateway=${result.gateway_usd:.4f} USD, "
+        f"activity=${result.activity_usd:.4f} USD, "
+        f"difference={result.difference_percent:.2f}% (tolerance {result.tolerance_percent:.2f}%)."
+    )
+    if output_format.lower() == "json":
+        write_stdout(
+            format_json(
+                {
+                    "day": result.day.isoformat(),
+                    "gateway_usd": result.gateway_usd,
+                    "activity_usd": result.activity_usd,
+                    "difference_percent": round(result.difference_percent, 4),
+                    "tolerance_percent": result.tolerance_percent,
+                    "within_tolerance": result.within_tolerance,
+                }
+            )
+        )
+    elif result.within_tolerance:
+        print_success(summary)
+    else:
+        print_error(summary, prefix=False)
+
+    if not result.within_tolerance:
+        raise typer.Exit(1)

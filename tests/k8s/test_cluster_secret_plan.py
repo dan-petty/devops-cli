@@ -662,6 +662,15 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             "llm/qdrant-api-key api-key",
             (),
         ),
+        (
+            "devops/openrouter-activity",
+            "DEVOPS_CLI_OPENROUTER_API_KEY",
+            "devops",
+            False,
+            None,
+            "llm/llm-gateway-secrets openrouter-api-key",
+            (),
+        ),
     ]
 
 

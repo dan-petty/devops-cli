@@ -832,6 +832,20 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
         ),
         labels={"app.kubernetes.io/name": "rag-ingest"},
     ),
+    ClusterSecret(
+        namespace="devops",
+        name="openrouter-activity",
+        stack="devops",
+        entries=(
+            SecretEntry(
+                "DEVOPS_CLI_OPENROUTER_API_KEY",
+                KeyringSource.for_credential("openrouter.api_key"),
+                required=False,
+                adopt_from=SecretKeyRef("llm", "llm-gateway-secrets", "openrouter-api-key"),
+            ),
+        ),
+        labels={"app.kubernetes.io/name": "openrouter-reconcile"},
+    ),
 )
 
 # The Secrets that serve an optional feature: a workload starts without one, and only that
@@ -841,6 +855,7 @@ OPTIONAL_FEATURE_SECRETS: Final[tuple[str, ...]] = (
     "monitoring/grafana-image-renderer",
     "devops/renovate",
     "devops/searxng-metrics-auth",
+    "devops/openrouter-activity",
 )
 
 

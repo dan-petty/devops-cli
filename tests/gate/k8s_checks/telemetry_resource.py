@@ -78,6 +78,7 @@ def check_each_devops_cli_container_names_the_cluster_and_its_namespace() -> Non
         ("CronJob", "devops-cli-runner", "prepare"): "devops",
         ("CronJob", "devops-cli-runner", "agent"): "devops",
         ("CronJob", "devops-cli-runner", "publish"): "devops",
+        ("CronJob", "openrouter-reconcile", "openrouter-reconcile"): "devops",
         ("CronJob", "repos-drift", "repos-drift"): "devops",
         ("CronJob", "roadmap-stage", "stage"): "devops",
         ("Deployment", "mcp-server", "mcp-server"): "devops",

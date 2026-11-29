@@ -3597,6 +3597,12 @@ def get_firecrawl_api_key(settings: Settings | None = None) -> str | None:
     return _resolve("firecrawl.api_key", active_settings)
 
 
+def get_openrouter_api_key(settings: Settings | None = None) -> str | None:
+    """Resolve the OpenRouter API key."""
+    active_settings = settings or load_settings()
+    return _resolve("openrouter.api_key", active_settings)
+
+
 def get_crawl4ai_api_token(settings: Settings | None = None) -> str | None:
     """Resolve the bearer token of the Crawl4AI service."""
     active_settings = settings or load_settings()

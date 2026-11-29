@@ -240,3 +240,49 @@ def check_no_network_policy_of_the_product_base_has_both_types() -> None:
     traffic between two pods that the policy selects (#6708)."""
     problems = dual_type_problems(_product_network_policies())
     assert not problems, "\n".join(problems)
+
+
+def check_openrouter_reconcile_egress_reaches_prometheus_only() -> None:
+    """The egress rule on TCP 9090 to `monitoring` selects only `app.kubernetes.io/name:
+    openrouter-reconcile` (#6165)."""
+    monitoring_port = 9090
+    policies = [
+        document
+        for document in _devops_documents()
+        if document["kind"] == "NetworkPolicy"
+        and any(
+            port.get("port") == monitoring_port
+            and any(
+                peer.get("namespaceSelector", {})
+                .get("matchLabels", {})
+                .get("kubernetes.io/metadata.name")
+                == "monitoring"
+                for peer in rule.get("to", [])
+            )
+            for rule in document.get("spec", {}).get("egress", [])
+            for port in rule.get("ports", [])
+        )
+    ]
+    assert len(policies) == 1
+    assert policies[0]["spec"]["podSelector"] == {
+        "matchLabels": {"app.kubernetes.io/name": "openrouter-reconcile"}
+    }
+    (cronjob,) = (
+        document
+        for document in _devops_documents()
+        if document["kind"] == "CronJob" and document["metadata"]["name"] == "openrouter-reconcile"
+    )
+    pod_template = cronjob["spec"]["jobTemplate"]["spec"]["template"]
+    (container,) = pod_template["spec"]["containers"]
+    env = {entry["name"]: entry.get("value") for entry in container["env"]}
+    assert (
+        cronjob["metadata"]["namespace"],
+        pod_template["metadata"]["labels"]["app.kubernetes.io/name"],
+        container["args"],
+        env.get("DEVOPS_CLI_PROMETHEUS_URL"),
+    ) == (
+        "devops",
+        "openrouter-reconcile",
+        ["ai", "spend", "reconcile-openrouter"],
+        "http://prometheus-server.monitoring.svc.cluster.local:9090",
+    )
