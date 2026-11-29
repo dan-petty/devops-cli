@@ -239,7 +239,7 @@ Go sends an http or https request to `localhost` or to a loopback address with n
 - **THEN** the build fails with the refused transport `ssh`, and the command exits 0 and lists `logging: env/logging` in `details.kustomize_fetches` with that error
 
 ### Requirement: The stack dry runs list a failed build and go on
-When a build of a path source fails in the dry run of `devops k8s deploy-stack` or `devops k8s teardown-stack`, the dry run SHALL give `null` as its objects, SHALL list the key of the build in `details.kustomize_fetches` with the error of kubectl as one line, from its prefix `error: ` to its end, and SHALL go on. The real run SHALL stop on a failed build, as before.
+When a build of a path source fails in the dry run of `devops k8s deploy-stack` or `devops k8s teardown-stack`, the dry run SHALL give `null` as its objects, SHALL list the key of the build in `details.kustomize_fetches` with the error of kubectl as one line, from its prefix `error:` (followed by a space) to its end, and SHALL go on. The real run SHALL stop on a failed build, as before.
 
 #### Scenario: A failed dry-run build is listed and the dry runs go on
 - **WHEN** `kubectl kustomize` of `<tmp>/env/logging` exits 1 with a warning of Kustomize and then the error of kubectl over several lines, and `devops k8s deploy-stack` and `devops k8s teardown-stack` run with `--stack logging --k8s-dir <tmp>/env --dry-run`

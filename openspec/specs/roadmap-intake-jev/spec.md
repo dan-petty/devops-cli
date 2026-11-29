@@ -182,7 +182,7 @@ The report SHALL split signal items with `halves`, fit 33rd and 67th percentile 
 - **THEN** both A-then-B and B-then-A checks are computed, saved edges load without refitting, and fewer than 100 signal items report the bar is not met
 
 ### Requirement: Priority-free Jev request and situation-only Value and Effort rubrics
-`_questions` and `asked_fields` SHALL omit `priority`, `_rubric` strings SHALL NOT begin with `Low: `, `Medium: ` or `High: `, and Value High SHALL NOT contain `or removes a recurring cost or risk`.
+`_questions` and `asked_fields` SHALL omit `priority`, `_rubric` strings SHALL NOT begin with `Low: `, `Medium:` or `High: `, and Value High SHALL NOT contain `or removes a recurring cost or risk`.
 
 #### Scenario: Jev request omits priority and degree prefixes
 - **WHEN** intake builds Jev questions and rubric strings

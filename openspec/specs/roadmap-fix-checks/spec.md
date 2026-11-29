@@ -113,7 +113,7 @@ With `--confirm`, `devops roadmap step fix-checks` SHALL refuse to run outside a
 
 #### Scenario: A rebase conflict that no rule settles
 - **WHEN** main changes a source file that the branch also changes
-- **THEN** the step returns `stopped` with a reason that starts with `Conflict: ` and names the file, sends no model request and pushes nothing
+- **THEN** the step returns `stopped` with a reason that starts with `Conflict:` (followed by a space) and names the file, sends no model request and pushes nothing
 
 #### Scenario: A lease that moved after a rebase
 - **WHEN** another writer moves the head branch after the rebase and before the push, and GitHub then gives the moved head

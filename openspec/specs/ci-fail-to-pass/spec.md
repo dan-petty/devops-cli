@@ -360,7 +360,7 @@ The pytest run of the replay SHALL keep the `addopts` of the tree that it runs i
 - **THEN** the command exits 1 and the report names `tests/gate/runner.py` as a module that no `devops ci` row runs
 
 ### Requirement: One problem per line
-The four gate modules that print their own problem lines SHALL write each problem as one physical line on standard error, and SHALL exit 1 when they write one. Each line SHALL carry a prefix: `ruff configuration: `, `construct gate: `, `startup imports: ` and `swallowed failures: `. A newline inside a problem MUST become a space.
+The four gate modules that print their own problem lines SHALL write each problem as one physical line on standard error, and SHALL exit 1 when they write one. Each line SHALL carry a prefix: `ruff configuration`, `construct gate`, `startup imports` and `swallowed failures` (each followed by `: `). A newline inside a problem MUST become a space.
 
 #### Scenario: A start-up import problem with an embedded report
 - **WHEN** `uv run devops ci --check --only startup-imports` runs the probes of `tests/gate/startup_imports.py` and a probe fails with a report that holds a newline

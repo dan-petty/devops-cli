@@ -138,7 +138,7 @@ The job MUST append the backticked `new` path to the `Changes:` or `Reads:` line
 
 #### Scenario: Append a path to the Reads line
 - **WHEN** group 1 has a `Reads:` line that lists `src/app/a.py` and the request sets `header` to `Reads` and `new` to `src/app/constants.py`
-- **THEN** the `Reads:` line lists `src/app/a.py` and `src/app/constants.py`, separated by `, `
+- **THEN** the `Reads:` line lists `src/app/a.py` and `src/app/constants.py`, separated by a comma and a space (`,`)
 
 ### Requirement: Header line must exist
 The job MUST refuse an `add_path` request when the group has no line for the `header` that the request names.

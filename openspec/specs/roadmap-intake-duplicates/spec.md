@@ -21,7 +21,7 @@ When the model names a shortlist item as the original and names the change that 
 - **THEN** intake places the candidate like any other, and it stays open
 
 ### Requirement: The report and the reason comment name the possible original
-For a candidate that the model judges a duplicate, the report SHALL give the line `  - possible duplicate: #<n>. The model names <change> as the change that both ask for. <reason>`. The reason comment SHALL give the line `- Possible duplicate: #<n>, which may ask for the same change.`, then the same reason, then `A person closes one of the two if that is so.`
+For a candidate that the model judges a duplicate, the report SHALL give the indented line `- possible duplicate: #<n>. The model names <change> as the change that both ask for. <reason>`. The reason comment SHALL give the line `- Possible duplicate: #<n>, which may ask for the same change.`, then the same reason, then `A person closes one of the two if that is so.`
 
 #### Scenario: A true duplicate of the evaluation set
 - **WHEN** the model gives the answer of a case that a person closed as a duplicate

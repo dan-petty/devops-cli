@@ -375,11 +375,11 @@ The change reader SHALL raise a diagnostic that names the group and tells the us
 - **THEN** the reader gives the group the command `uv run devops ci test tests/sample.py` and raises no marker error
 
 #### Scenario: An inline span outside a verification line
-- **WHEN** a prose line holds a code span with no `$ `
+- **WHEN** a prose line holds a code span with no `$` (followed by a space)
 - **THEN** the reader raises no marker error
 
 ### Requirement: The command waits for a pending title check
-The plan-check command SHALL poll the `Semantic PR title` check (or a caller-prefixed reusable workflow check ending with ` / Semantic PR title`) until its state is terminal or the wait limit of 120 seconds elapses, at an interval of 5 seconds.
+The plan-check command SHALL poll the `Semantic PR title` check (or a caller-prefixed reusable workflow check ending with `/ Semantic PR title` preceded by a space) until its state is terminal or the wait limit of 120 seconds elapses, at an interval of 5 seconds.
 
 #### Scenario: A pending check becomes a pass
 - **WHEN** the first read gives `in_progress` and the next read gives `success`

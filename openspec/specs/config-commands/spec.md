@@ -239,18 +239,18 @@ When known keys have a name similar to the unknown key, a second line after `Unk
 When a config file that the settings load from is not valid YAML, is not UTF-8, or holds a tagged value that the YAML loader cannot build, the load of the settings SHALL fail with a configuration error. The message SHALL name the file and the type of the error, and the line and the column when the error gives them. The message, the exception chain of the error and the output of the load SHALL hold no text of the file.
 
 #### Scenario: A line that does not parse holds a credential
-- **WHEN** the active config file holds `ai:` and the line `  api_key: FAKE-value: x`, and a command loads the settings
+- **WHEN** the active config file holds `ai:` and the indented line `api_key: FAKE-value: x`, and a command loads the settings
 - **THEN** the load fails with the exit code 1 and the error code `CONFIGURATION_ERROR`, the message is `Cannot load the settings: <file> is not valid YAML (ScannerError) at line 2, column 22.`, the error has no cause and no context, and no output holds `FAKE-value`
 
 #### Scenario: A tagged value that the YAML loader cannot build holds a credential
-- **WHEN** the active config file holds `ai:` and the line `  api_key: !!int FAKE-value`, and a command loads the settings
+- **WHEN** the active config file holds `ai:` and the indented line `api_key: !!int FAKE-value`, and a command loads the settings
 - **THEN** the load fails with the message `Cannot load the settings: <file> is not valid YAML (ValueError).`, the error has no cause and no context, and no output holds `FAKE-value`
 
 ### Requirement: devops config get reports a config file that does not load on one line
 When the settings do not load because a config file is not valid YAML, `devops config get` SHALL print the message of the error on one line and exit 1. Its output SHALL hold no traceback and no text of the file.
 
 #### Scenario: devops config get with a line that does not parse
-- **WHEN** the active config file holds `ai:` and the line `  api_key: FAKE-value: x`, and `devops config get ai.provider` runs
+- **WHEN** the active config file holds `ai:` and the indented line `api_key: FAKE-value: x`, and `devops config get ai.provider` runs
 - **THEN** the command prints `✗ Cannot load the settings: <file> is not valid YAML (ScannerError) at line 2, column 22.` on one line, prints no traceback and no text of the file, and exits 1
 
 ### Requirement: The variable of a setting follows its key
@@ -336,7 +336,7 @@ Each leak that `devops config audit-keys` reports SHALL name the full path of it
 `devops config audit-keys` SHALL report a config file that the YAML loader of the settings cannot load as unaudited. No output or log of the audit SHALL quote the text of that file.
 
 #### Scenario: A global config file that the YAML loader cannot load
-- **WHEN** the global config file holds `ai:` and `  api_key: !!bool <text>`, and `devops config audit-keys --json` runs
+- **WHEN** the global config file holds `ai:` and indented `api_key: !!bool <text>`, and `devops config audit-keys --json` runs
 - **THEN** `unaudited_config_files` holds the global config file and `plaintext_leaks` is empty. The log names the file and `KeyError`, no output or log holds `<text>`, and the command exits 1
 
 ### Requirement: A setting reaches each module that reads it
@@ -471,7 +471,7 @@ A temporary file written during a config write MUST have a mode no more open tha
 When devops-cli reads a config file without the settings load, and ruamel.yaml cannot load the file with the YAML 1.2 reader or with the round trip, the read SHALL fail with a configuration error. The message SHALL name the file and the type of the error, and the line and the column when the error gives them. The message, the exception chain of the error and the output of the command SHALL hold no text of the file.
 
 #### Scenario: A local tag that ruamel.yaml accepts and PyYAML does not
-- **WHEN** the active config file holds `ai:`, `  provider: ollama` and `  api_key: !vault FAKE-value-tag`, and `devops config unset ai.provider` runs
+- **WHEN** the active config file holds `ai:`, indented `provider: ollama` and indented `api_key: !vault FAKE-value-tag`, and `devops config unset ai.provider` runs
 - **THEN** the command exits 1 with the message `Cannot read the config file: <file> is not valid YAML (ConstructorError) at line 3, column 12.`, the error has no cause and no context, no output holds `FAKE-value-tag`, and the file stays as it was
 
 #### Scenario: A tagged value that a parser cannot build
@@ -513,7 +513,7 @@ The settings load SHALL read each config file as YAML 1.2, the version that a se
 - **THEN** `load_settings()` raises a validation error for the field `roadmap.intake.jev`
 
 #### Scenario: A key that a mapping holds two times
-- **WHEN** the active config file holds `ai:`, `  provider: ollama` and `  provider: FAKE-value`
+- **WHEN** the active config file holds `ai:`, indented `provider: ollama` and indented `provider: FAKE-value`
 - **THEN** the load fails with the message `Cannot load the settings: <file> is not valid YAML (DuplicateKeyError) at line 3, column 3.`, the error has no cause and no context, and no output holds `FAKE-value`
 
 ### Requirement: devops config set writes a value that the next load reads as the same string
@@ -527,7 +527,7 @@ After `devops config set <key> <value>` writes a string setting to the config fi
 The audit record of a config write SHALL read the file before and after the write as YAML 1.2, and it SHALL name only the keys whose values changed.
 
 #### Scenario: A quoted value that a write makes bare
-- **WHEN** a write changes the line `  context: "12:30"` under `k8s:` to `  context: 12:30`, and changes nothing else
+- **WHEN** a write changes the indented line `context: "12:30"` under `k8s:` to `context: 12:30`, and changes nothing else
 - **THEN** the audit record of the write names no changed key
 
 ### Requirement: devops config audit-keys reads a config file as YAML 1.2

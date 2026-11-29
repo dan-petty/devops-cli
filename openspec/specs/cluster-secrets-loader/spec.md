@@ -86,8 +86,8 @@ The loader SHALL accept an optional `multi_line` boolean on `KeyringSourceModel`
 
 #### Scenario: Missing multi-line private key names `--from-file <key-file>` in push hints
 - **WHEN** `push-secrets` reports a missing `KeyringSource` whose `multi_line` flag is `true`
-- **THEN** `_store_hint` appends ` --from-file <key-file>` to `; store it with \`devops config set <option>\``
+- **THEN** `_store_hint` appends `--from-file <key-file>` (with a leading space) to `` ; store it with `devops config set <option>` ``
 
 #### Scenario: Missing single-line keyring entry omits `--from-file <key-file>`
 - **WHEN** `push-secrets` reports a missing `KeyringSource` whose `multi_line` flag is `false`
-- **THEN** `_store_hint` formats the command as `; store it with \`devops config set <option>\`` without `--from-file <key-file>`
+- **THEN** `_store_hint` formats the command as `` ; store it with `devops config set <option>` `` without `--from-file <key-file>`
