@@ -732,6 +732,7 @@ def investigate[T: BaseModel](
     row: str | None = None,
     toolset: str | None = None,
     message_history: Sequence[ModelMessage] | None = None,
+    include_call_index: bool = False,
 ) -> T | InvestigationStopped:
     """Run one investigation and return its reply, or `InvestigationStopped` when the run ends
     with none.
@@ -814,8 +815,10 @@ def investigate[T: BaseModel](
             )
         except ModelAPIError as exc:
             # Raised outside this handler, so a logged traceback holds no reply text.
-            clean = completed_messages(messages, finished=False)
-            call_index = sum(isinstance(msg, ModelResponse) for msg in clean) + 1
+            call_index = None
+            if include_call_index:
+                clean = completed_messages(messages, finished=False)
+                call_index = sum(isinstance(msg, ModelResponse) for msg in clean) + 1
             error = model_call_error(exc, "The investigation's", call_index=call_index)
         else:
             return cast(T, result.output)

@@ -232,6 +232,7 @@ class ToolboxClient:
                 trace=trace,
                 window=self._window,
                 message_history=history or None,
+                include_call_index=True,
             )
             finished = True
         except AIClientError as failed:
