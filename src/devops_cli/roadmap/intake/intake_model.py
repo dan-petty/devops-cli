@@ -71,7 +71,7 @@ class ModelProposal(BaseModel):
     related_reason: str = ""
     type: str = ""
     type_reason: str = ""
-    priority: str
+    priority: str = ""
     priority_reason: str = ""
     value: str
     value_reason: str = ""

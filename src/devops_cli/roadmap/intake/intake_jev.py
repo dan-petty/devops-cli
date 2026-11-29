@@ -58,7 +58,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_JEV_EFFORT_LEVELS,
     CONST_ROADMAP_JEV_INSTRUCTIONS,
     CONST_ROADMAP_JEV_MIN_CONFIDENCE,
-    CONST_ROADMAP_JEV_PRIORITY_CRITERIA,
     CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
     CONST_ROADMAP_JEV_VALUE_LEVELS,
 )
@@ -122,7 +121,7 @@ def _instruction(field: JevField, **named: object) -> str:
 
 
 def _rubric(levels: _Levels) -> list[JsonValue]:
-    return [f"{name}: {meaning}" for name, meaning in levels]
+    return [meaning for _name, meaning in levels]
 
 
 def _type_criteria(request: ProposalRequest) -> dict[str, JsonValue]:
@@ -131,16 +130,12 @@ def _type_criteria(request: ProposalRequest) -> dict[str, JsonValue]:
 
 
 def _questions(request: ProposalRequest) -> dict[str, DecisionQuestion]:
-    """The questions of one request: a choice, two rubrics and a noul for each nearest item."""
+    """The questions of one request: a choice for type, two rubrics and a noul for each nearest item."""
     questions: dict[str, DecisionQuestion] = {}
     if request.needs_type:
         questions[JevField.TYPE] = ChoiceQuestion(
             instructions=_instruction(JevField.TYPE), criteria=_type_criteria(request)
         )
-    questions[JevField.PRIORITY] = ChoiceQuestion(
-        instructions=_instruction(JevField.PRIORITY),
-        criteria=dict(CONST_ROADMAP_JEV_PRIORITY_CRITERIA),
-    )
     questions[JevField.VALUE] = ScoreQuestion(
         instructions=_instruction(JevField.VALUE), criteria=_rubric(CONST_ROADMAP_JEV_VALUE_LEVELS)
     )
@@ -239,7 +234,6 @@ def proposal_from(
     fields: dict[str, Any] = {}
     if request.needs_type:
         fields["type"], fields["type_reason"] = _choice(JevField.TYPE, response, least)
-    fields["priority"], fields["priority_reason"] = _choice(JevField.PRIORITY, response, least)
     fields["value"], fields["value_reason"] = _level(
         JevField.VALUE, CONST_ROADMAP_JEV_VALUE_LEVELS, response, least
     )
@@ -252,7 +246,7 @@ def proposal_from(
 def asked_fields(request: ProposalRequest) -> list[JevField]:
     """The fields that a request asks Jev for."""
     fields = [JevField.TYPE] if request.needs_type else []
-    fields += [JevField.PRIORITY, JevField.VALUE, JevField.EFFORT]
+    fields += [JevField.VALUE, JevField.EFFORT]
     return fields + ([JevField.DUPLICATE] if request.shortlist else [])
 
 
