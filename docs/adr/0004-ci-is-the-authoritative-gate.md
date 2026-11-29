@@ -1,7 +1,8 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-06
 decision-makers: [owner]
+superseded-by: ["0043"]
 amended-by: ["0012", "0014"]
 body-hash: fae44bdc24524ff918dade771ea2649baa1e525a40f0cfb1703b0ebfded9f513
 ---
@@ -27,3 +28,4 @@ Under owner decision D6, AI Scan for pull requests is disabled (`pr_scan: disabl
 ## Status History
 
 Amended on 2026-10-24 by [ADR 0014](0014-required-checks-gate-the-merge-and-the-pre-push-hook-runs-the-fast-static-checks.md). Only the `main` ruleset remains. It requires `Static Analysis`, `Tests & Coverage` and `Semantic PR title`, with no strict up-to-date policy and no merge queue. No workflow `update-prs.yml` exists (#1217). The release pull request starts only the jobs of the checks that the ruleset reads (#4637), and its `Tests & Coverage` reads the test run of `main` (#4639). It shows these checks for each new `main`, so its status shows a defect that two pull requests make together. Copilot reviews a pull request only when a person requests it. The pre-push hook runs only the fast static checks, and the required checks are the gate.
+2026-11-29: Superseded by ADR 0043.

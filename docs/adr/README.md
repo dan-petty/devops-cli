@@ -148,7 +148,7 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0001](0001-github-is-the-roadmap-source.md) | GitHub is the roadmap's source of truth | superseded | 2026-10-01 | superseded by 0042; amended by 0012, 0016 |
 | [0002](0002-roadmap-jobs-act-as-a-machine-account.md) | Roadmap jobs act as a machine account with a classic token | superseded | 2026-10-01 | superseded by 0015; amended by 0016 |
 | [0003](0003-polling-is-how-the-roadmap-sees-changes.md) | Polling is how the roadmap sees changes; webhooks only cut latency | superseded | 2026-10-01 | superseded by 0017, 0021; amended by 0016 |
-| [0004](0004-ci-is-the-authoritative-gate.md) | CI is the authoritative quality gate for merges into release and main | accepted | 2026-10-06 | amended by 0012, 0014 |
+| [0004](0004-ci-is-the-authoritative-gate.md) | CI is the authoritative quality gate for merges into release and main | superseded | 2026-10-06 | superseded by 0043; amended by 0012, 0014 |
 | [0005](0005-review-findings-come-from-tools-not-models.md) | Review findings come from tools and checked facts; models explain and plan | accepted | 2026-10-08 |  |
 | [0006](0006-github-session-requests-go-through-gidgethub.md) | The GitHub session sends its requests through gidgethub | accepted | 2026-10-20 |  |
 | [0007](0007-tests-double-only-process-edges.md) | Tests double only process edges, through seams | accepted | 2026-10-20 |  |
@@ -158,7 +158,7 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0011](0011-releases-come-from-trunk-towncrier-uv-and-semver-tags-instead-of-a-bespoke-cut.md) | Releases come from trunk, and towncrier, uv and semver tags replace the bespoke cut | superseded | 2026-10-23 | superseded by 0012 |
 | [0012](0012-releases-are-derived-by-release-please-from-trunk-and-milestones-are-planning-buckets.md) | Releases are derived by release-please from trunk, and milestones are planning buckets | superseded | 2026-10-23 | supersedes 0011; superseded by 0013; amends 0001, 0004, 0010; amended by 0025 |
 | [0013](0013-releases-use-release-please-as-it-ships-and-agents-stay-out.md) | Releases use release-please as it ships, and agents stay out of them | accepted | 2026-10-23 | supersedes 0012; amended by 0040 |
-| [0014](0014-required-checks-gate-the-merge-and-the-pre-push-hook-runs-the-fast-static-checks.md) | The required checks of `main` gate the merge, and the pre-push hook runs only the fast static checks | accepted | 2026-10-24 | amends 0004 |
+| [0014](0014-required-checks-gate-the-merge-and-the-pre-push-hook-runs-the-fast-static-checks.md) | The required checks of `main` gate the merge, and the pre-push hook runs only the fast static checks | superseded | 2026-10-24 | superseded by 0043; amends 0004 |
 | [0015](0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md) | Roadmap jobs act as a GitHub App on the personal account | accepted | 2026-10-28 | supersedes 0002 |
 | [0016](0016-labels-hold-the-roadmap-items-fields.md) | Labels hold the roadmap Item's fields, and no roadmap job reads or writes a project board | superseded | 2026-10-28 | superseded by 0042; amends 0001, 0002, 0003 |
 | [0017](0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md) | Each subscribed webhook event runs the update scoped to it, and the poll reconciles | accepted | 2026-10-28 | supersedes 0003; amended by 0021 |
@@ -187,5 +187,6 @@ The links to the OpenSpec change, the spec, the settings and the issue.
 | [0040](0040-renovate-pins-product-refs-to-release-tags.md) | Renovate pins product refs to release tags after cutover | accepted | 2026-11-25 | amends 0013 |
 | [0041](0041-opentofu-holds-the-repository-settings.md) | OpenTofu holds the repository settings that the provider can hold | proposed | 2026-11-28 | amends 0026, 0032 |
 | [0042](0042-issues-labels-and-body-records-hold-roadmap-state.md) | Issues, labels, and body records hold roadmap state | accepted | 2026-11-29 | supersedes 0001, 0016 |
+| [0043](0043-required-checks-and-main-ruleset-gate-merges.md) | Required checks and main ruleset gate merges | accepted | 2026-11-29 | supersedes 0004, 0014 |
 
 <!-- ADR_INDEX_END -->

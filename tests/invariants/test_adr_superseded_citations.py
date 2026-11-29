@@ -14,7 +14,7 @@ from pathlib import Path
 from devops_cli.roadmap.adr import AdrStatus, adr_of
 from tests.support.paths import REPO_ROOT
 
-_ADR = re.compile(r"ADR[ -]?0*(?P<number>\d{1,4})\b")
+_ADR = re.compile(r"\bADR[ -]?0*(?P<number>\d{1,4})\b")
 _SCANNED = ("src", "tests", ".github")
 # `test_docs_adr_records.py` writes temporary records with arbitrary numbers, and
 # `test_roadmap_adr.py` records the warning of the oldest records; neither cites a rule.
