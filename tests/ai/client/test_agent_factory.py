@@ -430,7 +430,11 @@ def test_build_agent_carries_style_request_once() -> None:
     build_agent(model, instructions="Base instructions").run_sync("hi")
     build_agent(model, system_prompt="System prompt only").run_sync("hi")
     build_agent(model, instructions=with_style_request("Already styled")).run_sync("hi")
+    build_agent(model, instructions=["First part"]).run_sync("hi")
+    build_agent(model, instructions=[with_style_request("First part")]).run_sync("hi")
 
     assert seen[0] == with_style_request("Base instructions")
     assert style in seen[1]
     assert seen[2].count(style) == 1
+    assert style in seen[3]
+    assert seen[4].count(style) == 1
