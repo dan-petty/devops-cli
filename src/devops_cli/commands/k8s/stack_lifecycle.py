@@ -1491,15 +1491,11 @@ def _collect_teardown_targets(
 
 
 def _stack_roots(
-    k8s_dir: Path | None,
-    product_dir: Path | None,
-    selected_stacks: Sequence[str],
-    *,
-    write: bool = False,
+    k8s_dir: Path | None, product_dir: Path | None, selected_stacks: Sequence[str]
 ) -> tuple[EnvironmentTree, Path]:
     """The environment tree and the product base that the stacks read, or exit naming the option
     when a stack with product paths selects a product base that is not a folder."""
-    env = resolve_environment(k8s_dir, write=write)
+    env = resolve_environment(k8s_dir)
     env.require_applications()
     # deploy-stack applies the root kustomization, and the teardown of stack `all` deletes it.
     env.require(env.root_kustomization)
@@ -1741,9 +1737,7 @@ def deploy_stack(
         runtime._validate_kubeconfig_context_name(effective_context, "context")
 
     selected_stacks = net._resolve_stacks(stack)
-    env, product = _stack_roots(
-        k8s_dir, product_dir, selected_stacks, write=not (dry_run or is_dry_run())
-    )
+    env, product = _stack_roots(k8s_dir, product_dir, selected_stacks)
     # A fetched source of a values file stays in the work folder until the charts are installed.
     # A dry run fetches nothing: the trees record each fetch (#6680).
     with tempfile.TemporaryDirectory(prefix="devops-deploy-stack-") as workdir:
@@ -1981,9 +1975,7 @@ def teardown_stack(
         runtime._validate_kubeconfig_context_name(effective_context, "context")
 
     selected_stacks = net._resolve_stacks(stack)
-    env, product = _stack_roots(
-        k8s_dir, product_dir, selected_stacks, write=not (dry_run or is_dry_run())
-    )
+    env, product = _stack_roots(k8s_dir, product_dir, selected_stacks)
     # A build is text, so the fetched sources need not stay after the builds. A dry run fetches
     # nothing (#6681).
     with tempfile.TemporaryDirectory(prefix="devops-teardown-stack-") as workdir:

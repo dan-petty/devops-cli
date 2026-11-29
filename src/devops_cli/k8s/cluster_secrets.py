@@ -499,7 +499,6 @@ def load_cluster_secrets_table(
     env: EnvironmentTree | None = None,
     *,
     k8s_dir: Path | None = None,
-    write: bool = False,
 ) -> tuple[ClusterSecret, ...]:
     """The full cluster Secret table: the rows of `cluster-secrets.toml` of the environment tree
     (`env`, else the tree of `k8s_dir`, else the one that `resolve_environment` finds), then the
@@ -511,7 +510,7 @@ def load_cluster_secrets_table(
     if env is None:
         from devops_cli.k8s.environment import resolve_environment
 
-        env = resolve_environment(k8s_dir, write=write)
+        env = resolve_environment(k8s_dir)
     return (*load_cluster_secrets(env.require(env.cluster_secrets)), *CLUSTER_SECRETS)
 
 
