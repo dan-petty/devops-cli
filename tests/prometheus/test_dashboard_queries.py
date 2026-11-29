@@ -46,8 +46,8 @@ from devops_cli.prometheus.dashboard_queries import (
     BARS_TOLERANCE,
     SCRAPE_INTERVALS,
     SHAPES,
-    _seconds,
     dashboard_constants,
+    duration_seconds,
     grafana_values,
     interpolate,
     promtool_file_for_dashboard,
@@ -88,7 +88,7 @@ def _cases(case_file: dict[str, Any]) -> list[dict[str, Any]]:
 def _scrape_s(target: dict[str, Any]) -> int:
     """The scrape interval that Grafana uses for `$__rate_interval`: the Min step of the target,
     else the scrape interval of its data source."""
-    return _seconds(target.get("interval") or SCRAPE_INTERVALS[target["datasource"]["uid"]])
+    return duration_seconds(target.get("interval") or SCRAPE_INTERVALS[target["datasource"]["uid"]])
 
 
 def promtool_file(name: str, case_file: dict[str, Any]) -> dict[str, Any]:
@@ -104,7 +104,7 @@ def test_rate_interval_is_the_larger_of_interval_plus_scrape_and_four_scrapes(
     interval: str, scrape: str, expected: int
 ) -> None:
     """`$__rate_interval` is max($__interval + scrape interval, 4 x scrape interval)."""
-    assert rate_interval(_seconds(interval), _seconds(scrape)) == expected
+    assert rate_interval(duration_seconds(interval), duration_seconds(scrape)) == expected
 
 
 def test_each_variable_syntax_takes_the_text_grafana_gives() -> None:
@@ -155,7 +155,7 @@ def test_the_rate_interval_of_a_target_uses_its_min_step_over_the_data_source() 
     assert (
         _scrape_s({"datasource": source, "interval": "15m"}),
         _scrape_s({"datasource": source}),
-    ) == (900, _seconds(SCRAPE_INTERVALS["prometheus"]))
+    ) == (900, duration_seconds(SCRAPE_INTERVALS["prometheus"]))
 
 
 def test_a_bars_case_adds_up_one_bar_each_interval_of_its_range() -> None:

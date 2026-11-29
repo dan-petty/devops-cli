@@ -30,7 +30,7 @@ SCRAPE_INTERVALS: Final[dict[str, str]] = {
 }
 
 
-def _seconds(duration: object) -> int:
+def duration_seconds(duration: object) -> int:
     """Return whole seconds of a positive Prometheus duration string."""
     seconds = int(parse_duration(str(duration)))
     if seconds <= 0:
@@ -45,7 +45,7 @@ def rate_interval(interval_s: int, scrape_s: int) -> int:
 
 def _scrape_s(target: Mapping[str, Any]) -> int:
     """Return target Min step seconds, falling back to its datasource scrape interval."""
-    return _seconds(target.get("interval") or SCRAPE_INTERVALS[target["datasource"]["uid"]])
+    return duration_seconds(target.get("interval") or SCRAPE_INTERVALS[target["datasource"]["uid"]])
 
 
 def grafana_values(given: Mapping[str, object], target: Mapping[str, Any]) -> dict[str, str]:
@@ -55,14 +55,14 @@ def grafana_values(given: Mapping[str, object], target: Mapping[str, Any]) -> di
         raise ValueError(f"give __range and __interval, not {derived_given}")
     values = {name: str(value) for name, value in given.items()}
     if "__range" in given:
-        range_s = _seconds(given["__range"])
+        range_s = duration_seconds(given["__range"])
         values |= {
             "__range": f"{range_s}s",
             "__range_s": str(range_s),
             "__range_ms": str(range_s * 1000),
         }
     if "__interval" in given:
-        interval_s = _seconds(given["__interval"])
+        interval_s = duration_seconds(given["__interval"])
         values |= {
             "__interval": f"{interval_s}s",
             "__interval_ms": str(interval_s * 1000),
@@ -75,7 +75,7 @@ def summed_bars(query: str, bars: object, values: Mapping[str, str]) -> str:
     """Wrap `query` as the subquery sum of bars across the `bars` window."""
     if "__interval" not in values:
         raise ValueError("a case with bars gives __interval")
-    return f"sum_over_time(({query})[{_seconds(bars)}s:{values['__interval']}])"
+    return f"sum_over_time(({query})[{duration_seconds(bars)}s:{values['__interval']}])"
 
 
 def interpolate(expr: str, values: Mapping[str, str]) -> str:
@@ -185,6 +185,7 @@ __all__ = [
     "VARIABLE",
     "dashboard_constants",
     "dashboard_targets",
+    "duration_seconds",
     "grafana_values",
     "interpolate",
     "iter_panels",
