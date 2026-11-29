@@ -45,14 +45,18 @@ def _tasks_dir() -> Path:
 
 
 def test_a_prompt_renders_a_context_value() -> None:
-    """#4633, #6527: a caller that passes a context renders the prompt as a Jinja2 template."""
+    """#4633, #4645, #6527: a caller that passes a context renders the prompt as a Jinja2 template."""
     rendered = load_task_prompt(
         "roadmap_implement_step.md",
         tools="TOOLS-MARK",
+        hooks="HOOKS-MARK",
+        step_checks="CHECKS-MARK",
     )
 
     assert "TOOLS-MARK" in rendered
+    assert "HOOKS-MARK" in rendered
     assert "{{tools}}" not in rendered
+    assert "{{hooks}}" not in rendered
 
 
 def test_a_missing_context_value_raises() -> None:
@@ -90,12 +94,20 @@ def test_the_implement_prompt_gets_its_three_tables() -> None:
 
 
 def test_the_implement_prompt_equals_today_s_fill_prompt_output() -> None:
-    """#4633, #6527: the rendered implement prompt equals replacing `{{tools}}` with `tools_table()`."""
-    from devops_cli.roadmap.implement.implement_step import step_instructions
+    """#4633, #4645, #6527: rendered implement prompt equals placeholder substitution."""
+    from devops_cli.roadmap.implement.implement_step import (
+        hooks_sentence,
+        step_checks,
+        step_instructions,
+    )
     from devops_cli.roadmap.tools import tools_table
 
     raw = load_task_prompt("roadmap_implement_step.md")
-    today = raw.replace("{{tools}}", tools_table())
+    today = (
+        raw.replace("{{tools}}", tools_table())
+        .replace("{{hooks}}", hooks_sentence())
+        .replace("{{step_checks}}", step_checks())
+    )
 
     assert step_instructions() == today
 
