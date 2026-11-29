@@ -156,3 +156,10 @@ The open step SHALL record the head branch of a plan pull request as `stage.bran
 #### Scenario: The head branch names no item
 - **WHEN** the step opens the plan pull request 501 of item 1 from the branch `plan-branch`
 - **THEN** the step records `stage.pr` `501` and no `stage.branch`
+
+### Requirement: Continue labels and marks when a reviewer request fails
+When `_handle_new_pull` catches `(GitHubOperationError, GitHubUnauthenticatedError)` from `client.request_pull_reviewers`, the open step SHALL log a warning and continue applying labels and recording pull request marks.
+
+#### Scenario: GitHub refuses the review request
+- **WHEN** `client.request_pull_reviewers` raises `GitHubOperationError` while opening a new pull request
+- **THEN** `_handle_new_pull` logs a warning, writes the pull request labels and PR marks, and returns `created`
