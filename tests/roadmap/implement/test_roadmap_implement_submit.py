@@ -2710,3 +2710,124 @@ def test_report_skips_stop_write_when_service_release_sees_non_stop_status(
     assert final_item.status == "In Review"
     assert final_item.job_record.get(ImplementRecordKey.STOPPED.value) is None
     assert final_item.job_record.get(ImplementRecordKey.FAILURE.value) is None
+
+
+def test_report_writes_job_state_before_result_line_and_no_second_line_on_repeat(
+    built: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Calling `_report` twice emits only one `roadmap job result:` line, and `implement.job_state`
+    is recorded before that line is emitted (#5476)."""
+    from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
+    from devops_cli.roadmap.implement import implement_submit
+
+    class OrderingStore(InMemoryRoadmapStore):
+        def __init__(self) -> None:
+            super().__init__(repo=STAGE_REPO)
+            self.logs_when_job_state_written: list[int] = []
+
+        def set_marks(self, item: Item, marks: dict[ImplementRecordKey, str | None]) -> None:
+            if ImplementRecordKey.JOB_STATE in marks:
+                lines = [
+                    r.getMessage()
+                    for r in caplog.records
+                    if "roadmap job result:" in r.getMessage()
+                ]
+                self.logs_when_job_state_written.append(len(lines))
+            super().set_marks(item, marks)
+
+    store = OrderingStore()
+    number = seed_staged(store, status="In Review")
+    store.set_marks(
+        _held(store, number),
+        {
+            ImplementRecordKey.JOB: "runner-job-5476",
+            ImplementRecordKey.RESULT: ImplementResult.DRAFTED.value,
+            ImplementRecordKey.SPEND: _spend_of(1200),
+        },
+    )
+    ended = ClusterJob(name="runner-job-5476", state=JobState.SUCCEEDED)
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        implement_submit._report(
+            store, ClusterJobs(), STAGE_REPO, _held(store, number), "runner-job-5476", ended
+        )
+        implement_submit._report(
+            store, ClusterJobs(), STAGE_REPO, _held(store, number), "runner-job-5476", ended
+        )
+
+    result_lines = [
+        r.getMessage() for r in caplog.records if "roadmap job result:" in r.getMessage()
+    ]
+    assert (
+        len(result_lines),
+        store.logs_when_job_state_written,
+        "tokens=1200" in result_lines[0],
+    ) == (
+        1,
+        [0],
+        True,
+    )
+
+
+def test_two_jobs_result_line_subtracts_counted_spend(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The result line of a second Job subtracts `implement.spend_counted` (#5476)."""
+    number = seed_staged(store, title="fix(roadmap): result line token counts")
+    _roll(kube, DIGEST_A)
+    _round(store, staged_repo)
+    store.set_marks(_held(store, number), {ImplementRecordKey.SPEND: _spend_of(1500)})
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _stop_with_a_failed_job(store, staged_repo, kube)
+        store.set_marks(_held(store, number), {ImplementRecordKey.SPEND: _spend_of(4000)})
+        _stop_with_a_failed_job(store, staged_repo, kube, index=1)
+
+    lines = [r.getMessage() for r in caplog.records if "roadmap job result:" in r.getMessage()]
+    assert (
+        f"item=#{number}" in lines[0] and "tokens=1500" in lines[0],
+        f"item=#{number}" in lines[1] and "tokens=2500" in lines[1],
+    ) == (True, True)
+
+
+def test_stopped_job_without_spend_logs_zero_tokens_and_failure_class(
+    built: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A stopped Job with no `implement.spend` logs `tokens=0` and its failure class (#5476)."""
+    from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
+    from devops_cli.roadmap.implement import implement_submit
+
+    store = InMemoryRoadmapStore(repo=STAGE_REPO)
+    number = seed_staged(store, status="Blocked")
+    store.set_marks(
+        _held(store, number),
+        {
+            ImplementRecordKey.JOB: "runner-job-5476-stopped",
+            ImplementRecordKey.STOPPED: "job",
+            ImplementRecordKey.FAILURE: FailureClass.TYPES.value,
+            ImplementRecordKey.RESULT: ImplementResult.STOPPED.value,
+        },
+    )
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        implement_submit._report(
+            store,
+            ClusterJobs(),
+            STAGE_REPO,
+            _held(store, number),
+            "runner-job-5476-stopped",
+            ClusterJob(name="runner-job-5476-stopped", state=JobState.FAILED),
+        )
+
+    [line] = [r.getMessage() for r in caplog.records if "roadmap job result:" in r.getMessage()]
+    assert (
+        "result=stopped" in line,
+        "class=types" in line,
+        "tokens=0" in line,
+    ) == (True, True, True)
