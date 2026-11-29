@@ -32,6 +32,7 @@ from devops_cli.roadmap.stores.store import (
 )
 from devops_cli.roadmap.watch_row import (
     WatchLedger,
+    WatchLedgerEntry,
     WatchRoundResult,
     watch_round,
 )
@@ -1452,3 +1453,198 @@ def test_rest_fallback_checks_failed_head_backoff_before_reading_check_runs(
         get_github_rate_limiter().update_quota(
             "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
         )
+
+
+def test_watch_row_comments_once_when_leaving_a_refused_green_draft(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """Refusing a green plan draft posts one marked comment with answer, reason and next step, and
+    a second round on the same head posts nothing (#7223)."""
+    issue = store.seed_issue("Onboard checks", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue}-onboard-checks"
+    pull = store.seed_pull("feat(roadmap): Add the sample", head_ref=branch, draft=True)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            StageRecordKey.PR: str(pull),
+            StageRecordKey.BRANCH: branch,
+        },
+    )
+    node = _graphql_pr_node(
+        number=pull,
+        head=HEAD_PASS,
+        head_ref=branch,
+        is_draft=True,
+        author="devops-cli-service[bot]",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+    )
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    _route_graphql(github_api, [node])
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pull}",
+        github_json(
+            {
+                "state": "open",
+                "draft": True,
+                "title": "fix(ai): x",
+                "body": PLAN_BODY,
+                "head": {"sha": HEAD_PASS, "ref": branch},
+                "base": {"ref": "main", "repo": {"default_branch": "main"}},
+            }
+        ),
+    )
+    route_compare_files(
+        github_api,
+        REPO,
+        "main",
+        HEAD_PASS,
+        {"filename": "src/devops_cli/sample.py", "status": "modified"},
+        merge_base="c" * 40,
+    )
+    github_api.route(
+        "POST", f"/repos/{REPO}/issues/{pull}/comments", github_json({"id": 41}, status=201)
+    )
+    first = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+    writes_after_first = [
+        (sent.method, sent.url.path, json.loads(sent.content)["body"])
+        for sent in github_api.sent
+        if sent.method in {"POST", "PATCH"} and "/graphql" not in sent.url.path
+    ]
+    assert first.marked_ready == ()
+    assert len(writes_after_first) == 1
+    body = writes_after_first[0][2]
+    assert "<!-- devops roadmap draft_readiness -->" in body
+    assert "refuse" in body
+    assert "placeholder" in body.lower()
+    assert "Next step:" in body
+
+    _route_graphql(github_api, [node])
+    second = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+    writes_after_second = [
+        (sent.method, sent.url.path, json.loads(sent.content)["body"])
+        for sent in github_api.sent
+        if sent.method in {"POST", "PATCH"} and "/graphql" not in sent.url.path
+    ]
+    assert second.marked_ready == ()
+    assert len(writes_after_second) == 1
+
+
+def test_watch_row_replaces_draft_readiness_comment_on_new_refused_head(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """When a new head of the same refused draft still returns non-READY, the watch row edits the
+    existing marked comment in place instead of creating a second comment (#7223)."""
+    issue = store.seed_issue("Onboard checks", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue}-onboard-checks"
+    pull = store.seed_pull("feat(roadmap): Add the sample", head_ref=branch, draft=True)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pull), StageRecordKey.BRANCH: branch})
+    old_note = (
+        f"<!-- devops roadmap draft_readiness -->\n"
+        f"The watch row leaves pull request #{pull} a draft (`refuse`): Old blocker reason."
+    )
+    node = _graphql_pr_node(
+        number=pull,
+        head=HEAD_NEW,
+        head_ref=branch,
+        is_draft=True,
+        author="devops-cli-service[bot]",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+    )
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    WatchLedger(
+        pulls={pull: WatchLedgerEntry(head=HEAD_PASS, verdict="ready", ready_head=HEAD_PASS)}
+    ).write(ledger_path)
+
+    _route_graphql(github_api, [node])
+    # Route missing change archive at HEAD_NEW so draft_readiness refuses for a new reason.
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pull}",
+        github_json(
+            {
+                "state": "open",
+                "draft": True,
+                "title": "feat(roadmap): Add the sample",
+                "body": "x",
+                "head": {"sha": HEAD_NEW, "ref": branch},
+                "base": {"ref": "main", "repo": {"default_branch": "main"}},
+            }
+        ),
+    )
+    route_compare_files(
+        github_api,
+        REPO,
+        "main",
+        HEAD_NEW,
+        {"filename": "src/devops_cli/ai/tasks/roadmap_stage_change.md", "status": "modified"},
+        merge_base="c" * 40,
+    )
+    github_api.route("GET", "/user", github_json({"login": "octocat"}))
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/issues/{pull}/comments?per_page=100",
+        github_json([{"id": 91, "body": old_note, "user": {"login": "octocat"}}]),
+    )
+    github_api.route("PATCH", f"/repos/{REPO}/issues/comments/91", github_json({"id": 91}))
+
+    res = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+    writes = [
+        (sent.method, sent.url.path, json.loads(sent.content)["body"])
+        for sent in github_api.sent
+        if sent.method in {"POST", "PATCH"} and "/graphql" not in sent.url.path
+    ]
+    assert res.marked_ready == ()
+    assert len(writes) == 1
+    assert writes[0][0] == "PATCH"
+    assert writes[0][1] == f"/repos/{REPO}/issues/comments/91"
+    assert "<!-- devops roadmap draft_readiness -->" in writes[0][2]
+    assert "placeholder" in writes[0][2].lower()
+
+
+def test_watch_row_posts_no_draft_readiness_comment_on_ready_draft(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A green plan draft whose `draft_readiness` returns READY is marked ready and gets no
+    draft-readiness comment (#7223)."""
+    issue = store.seed_issue("Plan Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue}-test"
+    pull = store.seed_pull("feat(roadmap): Add the sample", head_ref=branch, draft=True)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pull), StageRecordKey.BRANCH: branch})
+    node = _graphql_pr_node(
+        number=pull,
+        head=HEAD_PASS,
+        head_ref=branch,
+        is_draft=True,
+        author="devops-cli-service[bot]",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+    )
+    _route_graphql(github_api, [node])
+    _route_draft(github_api, pull, branch)
+
+    res = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+    writes = [
+        (sent.method, sent.url.path)
+        for sent in github_api.sent
+        if sent.method in {"POST", "PATCH"} and "/graphql" not in sent.url.path
+    ]
+    assert pull in res.marked_ready
+    assert writes == []

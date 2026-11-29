@@ -5220,6 +5220,12 @@ class RoadmapMessages:
         "cannot merge it. Rebase the branch onto the current `{base}`, resolve the conflicts and "
         "push the branch."
     )
+    watch_draft_readiness_comment: str = (
+        "<!-- devops roadmap draft_readiness -->\n"
+        "The watch row leaves pull request #{number} a draft (`{answer}`): {reason}\n\n"
+        "Next step: resolve the blocker above, or inspect the draft with "
+        "`devops pr check-readiness {number} --repo {repo}`."
+    )
     pr_conflicts_ledger_unreadable: str = (
         "The conflict ledger {path} can't be read ({reason}), so the pr_conflicts row does not "
         "run. Repair it, or remove it: the next round then comments again on each pull request "

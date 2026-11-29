@@ -86,7 +86,7 @@ from devops_cli.roadmap.fix_checks_row import (
     run_fix_checks_round,
     run_fix_conflict_round,
 )
-from devops_cli.roadmap.implement.implement_pull import Answer
+from devops_cli.roadmap.implement.implement_pull import Answer, Readiness
 from devops_cli.roadmap.jev_completeness import (
     CompletenessOutcome,
     check_completeness,
@@ -136,6 +136,7 @@ from devops_cli.telemetry.instruments import ROADMAP_CONFLICTED_PULLS, emit
 logger = logging.getLogger(__name__)
 
 _HEAD_CHARS = 12
+_DRAFT_READINESS_MARKER: Final[str] = "<!-- devops roadmap draft_readiness -->"
 
 _OPEN_ROADMAP_PULLS_QUERY: Final[str] = """
 query OpenRoadmapPulls($owner: String!, $name: String!, $cursor: String) {
@@ -626,6 +627,22 @@ def _stop_class(state: WatchState, check: str | None) -> FailureClass:
     return classify_failure(FailureEvidence(check=check))
 
 
+def _post_draft_readiness_comment(ctx: _WatchContext, pull: int, readiness: Readiness) -> None:
+    """Post or update the marked draft-readiness reason comment on `pull` (#7223)."""
+    note = MESSAGES.roadmap.watch_draft_readiness_comment.format(
+        number=pull,
+        repo=ctx.repo,
+        answer=readiness.answer.value,
+        reason=readiness.reason,
+    )
+    post(
+        Target(ctx.repo, pull, client=get_github_session().client),
+        _DRAFT_READINESS_MARKER,
+        None,
+        note,
+    )
+
+
 def _ready_plan(
     ctx: _WatchContext,
     item: Item,
@@ -654,6 +671,7 @@ def _ready_plan(
     draft = read_ready_draft(ctx.repo, pull, store=ctx.store, checks=checks)
     readiness = draft_readiness(draft)
     if readiness.answer is not Answer.READY:
+        _post_draft_readiness_comment(ctx, pull, readiness)
         if entry is not None:
             entry.ready_head = head
         logger.info(
