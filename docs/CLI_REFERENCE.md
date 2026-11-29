@@ -137,6 +137,7 @@ no digest and is not untagged under an operator version field, unless Image Upda
 read. Exits 1 too when the tree holds no Application, or the renders name no image. The CI job
 `image-pins` runs the check of the folder `k8s/devops` on a pull request that changes it. |
 |  | `devops k8s catalog [OPTIONS]` | Generate or check the Kubernetes service catalog from rendered Argo CD Applications, catalog.toml, Sloth SLO specs (devops/monitoring/slos and k8s/devops/monitoring/slos), service dashboards, and UI annotations. |
+|  | `devops k8s check [OPTIONS]` | Check an environment tree against declared devops_cli_ metrics, failure taxonomy, dashboard promtool cases, and cluster-secrets.toml rows. |
 |  | `devops k8s crawl4ai-check [OPTIONS]` | Check that the Crawl4AI service refuses internal targets. It sends each of five routes
 (/md, /html, /screenshot, /pdf and /llm) to each of five internal targets (the metadata
 address, localhost, the Kubernetes API, the service itself and the roadmap Service) with the

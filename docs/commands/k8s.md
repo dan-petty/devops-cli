@@ -592,6 +592,22 @@ devops k8s catalog [OPTIONS]
 
 ---
 
+## `devops k8s check`
+
+**Check an environment tree against declared devops_cli_ metrics, failure taxonomy, dashboard promtool cases, and cluster-secrets.toml rows.**
+
+```bash
+devops k8s check [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
+
+---
+
 ## `devops k8s crawl4ai-check`
 
 **Check that the Crawl4AI service refuses internal targets. It sends each of five routes

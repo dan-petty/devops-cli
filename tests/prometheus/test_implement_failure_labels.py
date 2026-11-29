@@ -9,7 +9,6 @@ shows nothing. The test reads the files of the product base `k8s/devops` and run
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -17,34 +16,12 @@ import pytest
 import yaml
 
 from devops_cli.config.constants import CONST_SERVICE_METRIC_IMPLEMENT_FAILURES
-from devops_cli.roadmap.failure import FailureClass
+from devops_cli.k8s.check import extract_expressions as _expressions
+from devops_cli.roadmap.failure import FAILURE_CLASS_VALUES as CLASSES
+from devops_cli.roadmap.failure import failure_class_values as class_values
 from tests.support.paths import REPO_ROOT
 
 PRODUCT_BASE = REPO_ROOT / "k8s" / "devops"
-CLASSES = {klass.value for klass in FailureClass}
-# A matcher of the label `class` and its value: `class="oom"` or `class=~"oom|timeout"`.
-MATCHER = re.compile(r'\bclass\s*(?:=~|!~|=|!=)\s*"([^"]*)"')
-
-
-def _expressions(node: Any) -> Iterator[str]:
-    """Every value under the key `expr` in a loaded YAML or JSON document."""
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if key == "expr" and isinstance(value, str):
-                yield value
-            else:
-                yield from _expressions(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from _expressions(value)
-
-
-def class_values(expression: str) -> list[str]:
-    """The values that `expression` matches against the label `class`, one for each alternative
-    of a regex matcher. Empty when the expression does not read the counter."""
-    if CONST_SERVICE_METRIC_IMPLEMENT_FAILURES not in expression:
-        return []
-    return [part for found in MATCHER.findall(expression) for part in found.split("|") if part]
 
 
 def _documents() -> Iterator[tuple[str, Any]]:

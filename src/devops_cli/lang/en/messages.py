@@ -830,6 +830,7 @@ class K8sMessages:
         "Popeye cluster audit {status}: {reason}. Popeye did not run, so the check did not pass."
     )
     pluto_passed: str = "Pluto API check passed: no deprecated K8s APIs."
+    environment_check_passed: str = "Environment tree passed all checks."
     image_pins_resolved: str = (
         "Each of the {count} image(s) that the Argo CD Applications pin resolves in its registry."
     )
