@@ -249,7 +249,7 @@ READINESS_ROWS: Final[tuple[ReadinessRowSpec, ...]] = (
         _REQ,
         CheckKind.COMMAND,
         "Argo CD sync and self-heal.",
-        commands=("devops argo cd apps status <app>",),
+        commands=("devops argo cd applications get <app>",),
     ),
     _row(
         "REL-7",

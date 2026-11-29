@@ -17,7 +17,7 @@ tags:
 
 Helm is the standard package manager for Kubernetes, enabling developers and DevOps teams to define, install, upgrade, and version complex Kubernetes applications using reusable packages called Charts. In the `devops-cli` ecosystem, Helm powers automated stack deployment (`devops k8s deploy-stack`), managing Prometheus, Grafana, ArgoCD, Tempo, and OpenTelemetry collector charts.
 
-On a cluster that Argo CD manages, such as the homelab, Argo CD renders these charts with `helm template` and owns their objects. Helm keeps no release there. `devops argo cd apps retire-helm-records` deletes the release records that an earlier `helm upgrade --install` left (`k8s/README.md`, Bootstrap & Adoption).
+On a cluster that Argo CD manages, such as the homelab, Argo CD renders these charts with `helm template` and owns their objects. Helm keeps no release there. `devops argo cd applications retire-helm-records` deletes the release records that an earlier `helm upgrade --install` left (`k8s/README.md`, Bootstrap & Adoption).
 
 ---
 
@@ -84,7 +84,7 @@ helm uninstall example-app -n example
 2. **Deterministic Chart Versions**: Always lock chart versions (`--version <semver>`) in production scripts rather than pulling floating latest charts.
 3. **Template Validation**: Run `helm template <release> <chart> -f values.yaml | kubelinter lint -` to lint generated manifests prior to applying them to live clusters.
 4. **Separate Values from Code**: Maintain environment-specific values files (`values-local.yaml`, `values-prod.yaml`) outside core application logic.
-5. **No Helm Command on a Release That Argo CD Renders**: Do not run `helm upgrade`, `helm rollback` or `helm uninstall` against a release that an Application of the environment tree (`argocd/apps/` of dan-petty/homelab) renders. A rollback or an uninstall acts on objects that Argo CD owns, and an uninstall can delete a chart's PersistentVolumeClaim and its data. Change the chart version or the values in git, and Argo CD syncs the change (`devops argo cd apps sync <application>`). To undo a change, revert its commit.
+5. **No Helm Command on a Release That Argo CD Renders**: Do not run `helm upgrade`, `helm rollback` or `helm uninstall` against a release that an Application of the environment tree (`argocd/apps/` of dan-petty/homelab) renders. A rollback or an uninstall acts on objects that Argo CD owns, and an uninstall can delete a chart's PersistentVolumeClaim and its data. Change the chart version or the values in git, and Argo CD syncs the change (`devops argo cd applications sync <application>`). To undo a change, revert its commit.
 
 ---
 

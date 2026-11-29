@@ -225,7 +225,7 @@ def get_gh_views_resource() -> str:
 def get_argo_fleet_status_resource() -> str:
     """Return live ArgoCD multi-cluster fleet synchronization status across all managed clusters."""
     return _run_mcp_cmd(
-        ["uv", "run", "devops", "argo", "cd", "apps", "list"],
+        ["uv", "run", "devops", "argo", "cd", "applications", "list"],
         timeout=DEFAULT_MCP_TOOL_FAST_TIMEOUT_SECONDS,
     )
 

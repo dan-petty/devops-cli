@@ -36,9 +36,9 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`ai_repomap`](#ai_repomap) | `true` | Generate compact whole-repository AST symbol and relationship map. |
 | [`ai_resume`](#ai_resume) | `false` | Clear the constellation quiesce or failover flag. |
 | [`ai_test_gen`](#ai_test_gen) | `true` | Generate failing pytest unit test scaffolds for functions or source files. |
-| [`argo_cd_apps_list`](#argo_cd_apps_list) | `true` | List all ArgoCD applications.  The Repo column shows the first source of an Application with several sources. |
-| [`argo_cd_apps_status`](#argo_cd_apps_status) | `true` | Show the sync and health of an Argo CD application, and check each image it pins.  An image the application pins as `<image>:<tag>@<digest>` in its kustomize images is checked against the digest its tag names in the registry now. Without --watch, the command exits 1 when the status cannot be read, a tag names another digest, or a registry gives no digest. |
-| [`argo_fleet_sync`](#argo_fleet_sync) | `false` | Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency. |
+| [`argo_cd_applications_get`](#argo_cd_applications_get) | `true` | devops argo cd applications get: Show the sync and health of an Argo CD application, and check each image it pins.  An image the application pins as `<image>:<tag>@<digest>` in its kustomize images is checked against the digest its tag names in the registry now. Without --watch, the command exits 1 when the status cannot be read, a tag names another digest, or a registry gives no digest. |
+| [`argo_cd_applications_list`](#argo_cd_applications_list) | `true` | devops argo cd applications list: List all ArgoCD applications.  The Repo column shows the first source of an Application with several sources. |
+| [`argo_cd_fleet_sync`](#argo_cd_fleet_sync) | `false` | Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency. |
 | [`argo_rollouts_analyze`](#argo_rollouts_analyze) | `false` | Evaluate metric rollback gates and trigger automated rollback on threshold violation. |
 | [`branches_list`](#branches_list) | `true` | List branches across all repos. |
 | [`ci`](#ci) | `false` | Run tests, linting, formatting, and type-checks. A run that selects test, security or typecheck first waits for a free gate slot, so the gates of parallel agents take turns. ci.gate_slots sets how many run at once. |
@@ -596,25 +596,9 @@ Generate failing pytest unit test scaffolds for functions or source files.
 | `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
-### `argo_cd_apps_list`
+### `argo_cd_applications_get`
 
-List all ArgoCD applications.
-
-The Repo column shows the first source of an Application with several sources.
-
-**Annotations:** `readOnlyHint: true`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `watch` | `boolean` | No | `False` | Watch application status changes live. |
-| `interval` | `number` | No | `3.0` | Auto-refresh polling interval in seconds. |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
-### `argo_cd_apps_status`
-
-Show the sync and health of an Argo CD application, and check each image it pins.
+devops argo cd applications get: Show the sync and health of an Argo CD application, and check each image it pins.
 
 An image the application pins as `<image>:<tag>@<digest>` in its kustomize images is checked
 against the digest its tag names in the registry now. Without --watch, the command exits 1
@@ -631,7 +615,23 @@ when the status cannot be read, a tag names another digest, or a registry gives 
 | `interval` | `number` | No | `3.0` | Auto-refresh polling interval in seconds. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
-### `argo_fleet_sync`
+### `argo_cd_applications_list`
+
+devops argo cd applications list: List all ArgoCD applications.
+
+The Repo column shows the first source of an Application with several sources.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `watch` | `boolean` | No | `False` | Watch application status changes live. |
+| `interval` | `number` | No | `3.0` | Auto-refresh polling interval in seconds. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
+### `argo_cd_fleet_sync`
 
 Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency.
 

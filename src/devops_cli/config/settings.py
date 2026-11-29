@@ -445,7 +445,7 @@ class ArgoCDConfig(BaseModel):
     root_applications: Annotated[list[str], Variable()] = Field(
         default_factory=lambda: list(DEFAULT_ARGOCD_ROOT_APPLICATIONS),
         min_length=1,
-        description="The Argo CD Applications that sync the other Applications (app of apps), the outer one first. A volume move pauses them before the Applications of the claim, and the last one is the Application that 'devops argo gitops watch' and 'sync' sync when no --app-name is given",
+        description="The Argo CD Applications that sync the other Applications (app of apps), the outer one first. A volume move pauses them before the Applications of the claim, and the last one is the Application that 'devops argo cd gitops watch' and 'sync' sync when no --app-name is given",
     )
 
 
