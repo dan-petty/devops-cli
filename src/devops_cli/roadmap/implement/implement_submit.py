@@ -358,6 +358,8 @@ def _report(
     log = _log_of(jobs, name) if ended else ""
     pod = _pod_end_of(jobs, name) if ended else PodEnd()
     item = _fresh(store, item.number, repo=repo)
+    if _record(item, ImplementRecordKey.JOB_STATE):
+        return
     stops = _settles_as_stop(item)
     stall = ended.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED) if ended else None
     failure = _failure_of(item, log, pod=pod, stops=stops, stalled=stall is not None)
