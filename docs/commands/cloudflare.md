@@ -45,6 +45,8 @@ devops cloudflare service-status [OPTIONS]
 
 ## `devops cloudflare dns`
 
+**List or synchronize Cloudflare DNS records.**
+
 ```bash
 devops cloudflare dns COMMAND [ARGS]...
 ```
@@ -117,6 +119,8 @@ devops cloudflare dns delete [OPTIONS] <targets>
 
 ## `devops cloudflare tunnel`
 
+**Manage Cloudflare Zero Trust tunnel routes.**
+
 ```bash
 devops cloudflare tunnel COMMAND [ARGS]...
 ```
@@ -163,6 +167,8 @@ devops cloudflare tunnel sync [OPTIONS]
 ---
 
 ## `devops cloudflare access`
+
+**Cloudflare Zero Trust Access management**
 
 ```bash
 devops cloudflare access COMMAND [ARGS]...

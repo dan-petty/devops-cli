@@ -63,10 +63,10 @@ The command groups of `devops` and their commands. The page of each group in `co
 |  | `devops repos sync [OPTIONS]` | Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea. |
 |  | `devops repos remotes [OPTIONS]` | Ensure Gitea remotes, organizations, repositories, protections, and default branch seeds. |
 |  | `devops repos onboard [OPTIONS] <repo>` | Onboard one repository from the baseline of the template repository: settings, release environment, labels, template pull request, ruleset and Service. Details: docs/repos/onboard.md. |
-|  | `devops repos worktrees COMMAND [ARGS]...` | Clone, synchronize, and manage organization repositories. |
-|  | `devops repos gitea COMMAND [ARGS]...` | Clone, synchronize, and manage organization repositories. |
+|  | `devops repos worktrees COMMAND [ARGS]...` | Worktree inventory, status inspection, and safe worktree reclamation. |
+|  | `devops repos gitea COMMAND [ARGS]...` | Manage Gitea forge connection, remotes, and credentials. |
 | [**ssh**](commands/ssh.md) | `devops ssh generate [OPTIONS]` | Generate a new Ed25519 SSH key with prefix and YYYYMMDD date suffix. |
-|  | `devops ssh register [OPTIONS]` | Generate, rotate, audit, and register Ed25519 SSH keypairs. |
+|  | `devops ssh register [OPTIONS]` | Register the managed Ed25519 SSH key on GitHub for authentication and commit signing. |
 |  | `devops ssh rotate [OPTIONS]` | Rotate keys older than rotation_days (default 90). |
 |  | `devops ssh list [OPTIONS]` | List the managed SSH keys of the project prefix with their age and rotation status. |
 |  | `devops ssh audit [OPTIONS]` | List the managed SSH keys of the project prefix with their age and rotation status. |
@@ -190,17 +190,17 @@ the probe measured nothing. |
 |  | `devops docker sign [OPTIONS] <image>` | Sign a container image using Sigstore Cosign (keyless or keyed). |
 |  | `devops docker verify [OPTIONS] <image>` | Verify container image signature or attestation using Sigstore Cosign. |
 | [**grafana**](commands/grafana.md) | `devops grafana search [OPTIONS]` | Search Grafana dashboards and folders by query string. |
-|  | `devops grafana dashboards COMMAND [ARGS]...` | Grafana dashboard and alert management. |
-|  | `devops grafana alert-rules COMMAND [ARGS]...` | Grafana dashboard and alert management. |
-|  | `devops grafana datasources COMMAND [ARGS]...` | Grafana dashboard and alert management. |
+|  | `devops grafana dashboards COMMAND [ARGS]...` | Manage Grafana dashboards. |
+|  | `devops grafana alert-rules COMMAND [ARGS]...` | Inspect Grafana alert rules. |
+|  | `devops grafana datasources COMMAND [ARGS]...` | Inspect Grafana datasources. |
 | [**prometheus**](commands/prometheus.md) | `devops prometheus query [OPTIONS] <expr>` | Execute an instant PromQL query. |
 |  | `devops prometheus query-range [OPTIONS] <expr>` | Execute a range PromQL query and summarise the result. |
 |  | `devops prometheus analyze [OPTIONS] <expr>` | Detect anomalies and project the trend of a metric series, computed locally. |
-|  | `devops prometheus rules COMMAND [ARGS]...` | Prometheus metrics querying and analysis. |
-|  | `devops prometheus targets COMMAND [ARGS]...` | Prometheus metrics querying and analysis. |
-| [**argo**](commands/argo.md) | `devops argo cd COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |
-|  | `devops argo workflows COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |
-|  | `devops argo rollouts COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |
+|  | `devops prometheus rules COMMAND [ARGS]...` | Inspect Prometheus recording and alerting rules. |
+|  | `devops prometheus targets COMMAND [ARGS]...` | Inspect active Prometheus scrape targets. |
+| [**argo**](commands/argo.md) | `devops argo cd COMMAND [ARGS]...` | ArgoCD application management. |
+|  | `devops argo workflows COMMAND [ARGS]...` | Argo Workflows management. |
+|  | `devops argo rollouts COMMAND [ARGS]...` | Argo Rollouts management. |
 | [**config**](commands/config.md) | `devops config show [OPTIONS]` | Print every setting that a variable sets and every credential. A credential shows as set or not set, never its value. |
 |  | `devops config get <key>` | Print a single configuration value. |
 |  | `devops config set [OPTIONS] <key> <value>` | Set a configuration value. Credentials go to the OS keyring; omit VALUE to type one hidden. |
@@ -311,16 +311,16 @@ and excessive permissions fail it, and every other finding is shown. |
 |  | `devops review score [OPTIONS] <sessions>` | Score saved review sessions against a label file: precision, recall and stability, each with its n. |
 |  | `devops review export-feedback [OPTIONS]` | Append review verdicts to the JSONL feedback dataset, which `devops ai prompt-eval` reads. |
 |  | `devops review fetch-databases [OPTIONS] <path>` | Fetch the osv-scanner and Trivy databases that a review binds read-only. The sandbox of a review has no network, so this is the one step that fetches them. Run it again when a review reports a coverage gap that names it. |
-|  | `devops review corpus COMMAND [ARGS]...` | AI-powered code review and security audits. |
-|  | `devops review samples COMMAND [ARGS]...` | AI-powered code review and security audits. |
-|  | `devops review templates COMMAND [ARGS]...` | AI-powered code review and security audits. |
-|  | `devops review rules COMMAND [ARGS]...` | AI-powered code review and security audits. |
+|  | `devops review corpus COMMAND [ARGS]...` | Synthetic defect corpora: inject known defects into clean files and score reviews against them. |
+|  | `devops review samples COMMAND [ARGS]...` | Open-source sample repositories pinned by commit, across languages and infrastructure formats. |
+|  | `devops review templates COMMAND [ARGS]...` | Inspect synthetic defect templates and sweep them over sample repositories for well-formedness. |
+|  | `devops review rules COMMAND [ARGS]...` | Verify and lock devops-cli's Semgrep review rule pack, and cache Semgrep registry rulesets. |
 | [**mcp**](commands/mcp.md) | `devops mcp serve [OPTIONS]` | Launch FastMCP server to expose devops-cli tools to MCP clients. |
 |  | `devops mcp tools` | List all registered FastMCP tools and descriptions. |
 |  | `devops mcp export-schemas [OPTIONS]` | Export FastMCP tool JSON schemas and instructions for MCP clients. |
 | [**docs**](commands/docs.md) | `devops docs generate [OPTIONS]` | Generate comprehensive Markdown or JSON documentation for all CLI commands and tools. |
 |  | `devops docs check [OPTIONS]` | Check that the generated documentation is up to date with the codebase. |
-|  | `devops docs site COMMAND [ARGS]...` | Generate and validate CLI and architecture documentation. |
+|  | `devops docs site COMMAND [ARGS]...` | Build the docs site with Zensical. |
 | [**roadmap**](commands/roadmap.md) | `devops roadmap intake [OPTIONS]` | Turn each open issue with no priority label into a roadmap item, or file a new candidate: intake sets the labels, adds a reason comment and names a possible duplicate for a person to close. It writes nothing without --confirm. Details: docs/roadmap/intake.md. |
 |  | `devops roadmap intake-timing <path>` | Print a Markdown table of intake phase durations and medians from a timing file. Details: docs/roadmap/intake-timing.md. |
 |  | `devops roadmap refine [OPTIONS]` | Refine roadmap items to Ready: investigate open questions with tools that read the code and the documentation, then write the design, tasks and acceptance criteria to GitHub. Without --confirm, refine prints its plan only. Details: docs/roadmap/refine.md. |
@@ -363,22 +363,22 @@ and excessive permissions fail it, and every other finding is shown. |
 and draft readiness. |
 |  | `devops pr update [OPTIONS] <number>` | Merge the base branch into a pull request only when a required check failed on its head. |
 |  | `devops pr hardening-report [OPTIONS]` | Audit merged defect pull requests for guardrail additions to declared hardening surfaces. |
-|  | `devops pr threads COMMAND [ARGS]...` | GitHub Pull Request workflows and reviews. |
+|  | `devops pr threads COMMAND [ARGS]...` | Manage and programmatically resolve PR review discussion threads. |
 | [**gh**](commands/gh.md) | `devops gh api [OPTIONS] <endpoint>` | Execute a GitHub API request with quota-derived spacing, rate-limit backoff, and optional caching. Agent callers are refused on mutating requests (POST, PATCH, PUT, DELETE) targeting repository settings, rulesets, secrets, organization settings, repository transfer, or deployment review (`pending_deployments`, `deployment_protection_rule`; `--dry-run` still previews the request). Issue, pull request, label, and workflow dispatch routes stay open. |
 |  | `devops gh rate-limit [OPTIONS]` | Display GitHub REST and GraphQL API rate limits, quotas, and reset countdowns. |
 |  | `devops gh status [OPTIONS]` | Display GitHub published operational status, key components, and active incidents. |
 |  | `devops gh app-token [OPTIONS]` | Write an installation token of a GitHub App to a file with mode 0600, and print where and when GitHub ends it, never the token. GitHub ends the token after 1 hour, so run the command again before each run that uses it. --app renovate reads renovate.github_app_id (the App ID or the Client ID), renovate.github_app_installation_id and renovate.github_app_private_key. |
 |  | `devops gh metrics [OPTIONS]` | Display comprehensive project metrics including release frequency, PRs, commits, CI pass rates, milestones, and roadmap Items. |
-|  | `devops gh label COMMAND [ARGS]...` | GitHub Views, Projects, Issues, Pages, Milestones, and Labels automation. |
-|  | `devops gh milestones COMMAND [ARGS]...` | GitHub Views, Projects, Issues, Pages, Milestones, and Labels automation. |
-|  | `devops gh project COMMAND [ARGS]...` | GitHub Views, Projects, Issues, Pages, Milestones, and Labels automation. |
-|  | `devops gh views COMMAND [ARGS]...` | GitHub Views, Projects, Issues, Pages, Milestones, and Labels automation. |
-|  | `devops gh pages COMMAND [ARGS]...` | GitHub Views, Projects, Issues, Pages, Milestones, and Labels automation. |
-|  | `devops gh issue COMMAND [ARGS]...` | GitHub Views, Projects, Issues, Pages, Milestones, and Labels automation. |
-|  | `devops gh run COMMAND [ARGS]...` | GitHub Views, Projects, Issues, Pages, Milestones, and Labels automation. |
+|  | `devops gh label COMMAND [ARGS]...` | Manage declarative repository labels and audit PR taxonomy. |
+|  | `devops gh milestones COMMAND [ARGS]...` | Manage the roadmap's milestones, the planning buckets, and track their progress. |
+|  | `devops gh project COMMAND [ARGS]...` | Manage the GitHub Projects v2 board: its template, fields, views and card fields. |
+|  | `devops gh views COMMAND [ARGS]...` | Inspect standardized GitHub Projects v2 views. |
+|  | `devops gh pages COMMAND [ARGS]...` | Inspect the GitHub Pages site status and check the local Zensical settings. |
+|  | `devops gh issue COMMAND [ARGS]...` | Manage GitHub Issues, track milestones, and enforce taxonomy standards. |
+|  | `devops gh run COMMAND [ARGS]...` | Inspect GitHub Actions workflow runs and diagnostic failure logs. |
 |  | `devops gh branch-protection COMMAND [ARGS]...` | Manage classic branch protection policies; does not cover rulesets. |
 |  | `devops gh secret COMMAND [ARGS]...` | Seal GitHub Actions secrets into a repository or one of its environments, and list the repository secrets. |
-|  | `devops gh pr COMMAND [ARGS]...` | GitHub Views, Projects, Issues, Pages, Milestones, and Labels automation. |
+|  | `devops gh pr COMMAND [ARGS]...` | GitHub Pull Request workflows and reviews. |
 | [**tf**](commands/tf.md) | `devops tf init [OPTIONS] <directory>` | Initialize an OpenTofu working directory. |
 |  | `devops tf plan [OPTIONS] <directory>` | Generate and show an OpenTofu execution plan. |
 |  | `devops tf apply [OPTIONS] <directory>` | Create or update OpenTofu infrastructure. |
@@ -396,7 +396,7 @@ and draft readiness. |
 |  | `devops tf deploy-cloud [OPTIONS]` | Deploy cloud Kubernetes infrastructure for AWS, Azure, or GCP from an infra checkout. |
 |  | `devops tf lint [OPTIONS] <directory>` | Run TFLint static analysis on Terraform/OpenTofu configurations. |
 |  | `devops tf notify-plan [OPTIONS]` | Format an OpenTofu plan as a collapsible pull request comment and print it. The command sends no request. |
-|  | `devops tf cost COMMAND [ARGS]...` | OpenTofu and Terraform Infrastructure-as-Code operations. |
+|  | `devops tf cost COMMAND [ARGS]...` | Infracost cloud cost estimation and FinOps budget reporting. |
 | [**infra**](commands/infra.md) | `devops infra onboard [OPTIONS] <repo>` | Check an Ansible infra repo for what devops infra needs, and print one row for each check with its state and the next step. The check fetches origin and reads the head of the default branch, not the working tree of the checkout, with local tool output. It installs the pinned collections of the repo into a temporary folder to list their roles. With --confirm, write the entry of the repo in infra.repos, at agent access none unless a person gives --agent-access. |
 |  | `devops infra status [OPTIONS] <repo>` | Show each inventory host of an infra repo with the state of its Kubernetes node: Ready, cordoned, kernel, kubelet, memory capacity and allocatable memory, and GPUs. The hosts come from the head of the default branch at origin, and the nodes from the kube context of the entry. With --ping, also check SSH to each host in service and whether it waits for a reboot. |
 |  | `devops infra plan [OPTIONS] <repo> <playbook>` | Run a playbook of an infra repo in check mode with diffs on its hosts in service, and show for each host the changed tasks, the disruptive changes (reboot, service-restart:\<unit\>, service-restart-nodrain:\<unit\>, drain), the changes with the diff hidden and the tasks that check mode skipped. A changed restart of a unit that the host lists in devops_infra_restart_nodrain_units gets service-restart-nodrain:\<unit\>: the apply cordons the node and skips the drain check and the drain. The run exports a commit that origin holds, by default the head of the default branch, never the working tree. It changes no host. The plan record and the runner artifacts stay in <data dir>/infra/\<owner\>/\<name\>/plans/\<id\>/. An agent needs the agent access level plan or above. |
@@ -419,9 +419,9 @@ and draft readiness. |
 |  | `devops telemetry semconv COMMAND [ARGS]...` | The GenAI semantic conventions that LLM span attributes are checked against. |
 | [**cloudflare**](commands/cloudflare.md) | `devops cloudflare status [OPTIONS]` | Verify Cloudflare API token authentication and inspect zone status. |
 |  | `devops cloudflare service-status [OPTIONS]` | Display Cloudflare published operational status, key components, and active incidents. |
-|  | `devops cloudflare dns COMMAND [ARGS]...` | Cloudflare Zero Trust tunnels and DNS management. |
-|  | `devops cloudflare tunnel COMMAND [ARGS]...` | Cloudflare Zero Trust tunnels and DNS management. |
-|  | `devops cloudflare access COMMAND [ARGS]...` | Cloudflare Zero Trust tunnels and DNS management. |
+|  | `devops cloudflare dns COMMAND [ARGS]...` | List or synchronize Cloudflare DNS records. |
+|  | `devops cloudflare tunnel COMMAND [ARGS]...` | Manage Cloudflare Zero Trust tunnel routes. |
+|  | `devops cloudflare access COMMAND [ARGS]...` | Cloudflare Zero Trust Access management |
 | [**serve**](commands/serve.md) | `devops serve [OPTIONS]` | FastAPI REST & OpenAPI Service Engine for remote automation, health probes, and metrics. |
 | [**test**](commands/test.md) | `devops test run [OPTIONS] <target>` | Execute pytest test suite with optional git-diff aware test selection. |
 |  | `devops test load [OPTIONS] <script_path>` | Execute developer-centric load, spike, and latency tests against services using k6. |

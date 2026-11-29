@@ -42,6 +42,8 @@ devops docs check [OPTIONS]
 
 ## `devops docs site`
 
+**Build the docs site with Zensical.**
+
 ```bash
 devops docs site COMMAND [ARGS]...
 ```

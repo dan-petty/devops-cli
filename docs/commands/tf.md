@@ -402,6 +402,8 @@ devops tf notify-plan [OPTIONS]
 
 ## `devops tf cost`
 
+**Infracost cloud cost estimation and FinOps budget reporting.**
+
 ```bash
 devops tf cost COMMAND [ARGS]...
 ```

@@ -113,6 +113,8 @@ devops gh metrics [OPTIONS]
 
 ## `devops gh label`
 
+**Manage declarative repository labels and audit PR taxonomy.**
+
 ```bash
 devops gh label COMMAND [ARGS]...
 ```
@@ -166,6 +168,8 @@ devops gh label audit [OPTIONS]
 ---
 
 ## `devops gh milestones`
+
+**Manage the roadmap's milestones, the planning buckets, and track their progress.**
 
 ```bash
 devops gh milestones COMMAND [ARGS]...
@@ -257,6 +261,8 @@ devops gh milestones edit [OPTIONS] <name>
 ---
 
 ## `devops gh project`
+
+**Manage the GitHub Projects v2 board: its template, fields, views and card fields.**
 
 ```bash
 devops gh project COMMAND [ARGS]...
@@ -379,6 +385,8 @@ devops gh project template [OPTIONS]
 
 ### `devops gh project workflows`
 
+**Inspect and audit GitHub Projects v2 built-in workflows and automations.**
+
 ```bash
 devops gh project workflows COMMAND [ARGS]...
 ```
@@ -404,6 +412,8 @@ devops gh project workflows list [OPTIONS]
 ---
 
 ## `devops gh views`
+
+**Inspect standardized GitHub Projects v2 views.**
 
 ```bash
 devops gh views COMMAND [ARGS]...
@@ -473,6 +483,8 @@ devops gh views audit [OPTIONS]
 
 ## `devops gh pages`
 
+**Inspect the GitHub Pages site status and check the local Zensical settings.**
+
 ```bash
 devops gh pages COMMAND [ARGS]...
 ```
@@ -509,6 +521,8 @@ devops gh pages verify [OPTIONS]
 ---
 
 ## `devops gh issue`
+
+**Manage GitHub Issues, track milestones, and enforce taxonomy standards.**
 
 ```bash
 devops gh issue COMMAND [ARGS]...
@@ -719,6 +733,8 @@ devops gh issue comment [OPTIONS] <number>
 
 ## `devops gh run`
 
+**Inspect GitHub Actions workflow runs and diagnostic failure logs.**
+
 ```bash
 devops gh run COMMAND [ARGS]...
 ```
@@ -859,6 +875,8 @@ devops gh secret list [OPTIONS]
 ---
 
 ## `devops gh pr`
+
+**GitHub Pull Request workflows and reviews.**
 
 ```bash
 devops gh pr COMMAND [ARGS]...
@@ -1304,6 +1322,8 @@ devops gh pr hardening-report [OPTIONS]
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops gh pr threads`
+
+**Manage and programmatically resolve PR review discussion threads.**
 
 ```bash
 devops gh pr threads COMMAND [ARGS]...

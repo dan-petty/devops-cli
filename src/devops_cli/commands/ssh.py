@@ -166,6 +166,7 @@ def register(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
+    """Register the managed Ed25519 SSH key on GitHub for authentication and commit signing."""
     from devops_cli.config.settings import load_settings
     from devops_cli.crypto.ssh_keys import find_newest_key, get_ssh_key_prefix
     from devops_cli.github.ssh import SSHRegistrationError, register_key_on_github

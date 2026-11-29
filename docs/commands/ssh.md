@@ -27,6 +27,8 @@ devops ssh generate [OPTIONS]
 
 ## `devops ssh register`
 
+**Register the managed Ed25519 SSH key on GitHub for authentication and commit signing.**
+
 ```bash
 devops ssh register [OPTIONS]
 ```
