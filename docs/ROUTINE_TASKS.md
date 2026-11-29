@@ -35,9 +35,9 @@ The following matrix categorizes all project routine tasks by operational layer,
 | **Final Pre-Commit / Pre-PR** | Full CI Validation Suite | Step 3 | `uv run devops ci` | Runs the full automated verification suite by hand, when you want it before the push. The required checks of CI gate the merge | All checks show `✓ pass` |
 | **Final Pre-Commit / Pre-PR** | Observability, Log & Trace Audit | Step 4 | `devops telemetry status` / `.data/logs/` | Audit CLI command outputs, application logs, metrics, and OpenTelemetry tracing data for performance issues and misconfigurations | Zero unhandled exceptions or warnings in logs/spans |
 | **Feature / PR Lifecycle** | Branch Creation | Step 1 | `devops repos worktrees add <issue> --type <type> --slug <slug>` | Dedicated worktree and topic branch off the fetched `origin/main`, named as [CONTRIBUTING.md](../CONTRIBUTING.md#5-naming) says; the command takes over a staged branch that the App pushed for the issue, and refuses an issue that a worktree or any other pushed branch already holds | Clean worktree based on `origin/main` |
-| **Feature / PR Lifecycle** | PR Submission | Step 2 | `devops pr create --title "<type>(<scope>): <summary>"` | Opens a draft PR into `main`; the title becomes the changelog line | Draft PR opened with Conventional Commit title |
+| **Feature / PR Lifecycle** | PR Submission | Step 2 | `devops pr create --title "<type>(<scope>): <summary>"` | Opens a draft PR into `main` per [CONTRIBUTING.md](../CONTRIBUTING.md#pull-request-life-cycle); the title becomes the changelog line | Draft PR opened with Conventional Commit title |
 | **Feature / PR Lifecycle** | Taxonomy Linking | Step 3 | `devops gh label audit` | Audits open PRs for mandatory `type/*` and `scope/*` labels | Zero taxonomy audit findings |
-| **Feature / PR Lifecycle** | PR Monitoring & Review Resolution | Step 4 | `devops pr monitor <pr_number>`, then `devops pr ready <pr_number>` | Actively monitors checks and any review a person requested, remediates in-thread, then marks the draft ready | All checks green, requested reviews settled, 0 unresolved threads |
+| **Feature / PR Lifecycle** | PR Monitoring & Review Resolution | Step 4 | `devops pr monitor <pr_number>`, then `devops pr ready <pr_number>` | Monitors checks, resolves trusted review threads, and marks ready per [CONTRIBUTING.md](../CONTRIBUTING.md#pull-request-life-cycle) | Done: ready, `devops pr monitor` exits 0, no open review threads |
 | **Feature / PR Lifecycle** | AI Code Review | Step 5 | `devops ai review branch <name> --dry-run` | Automated review and group analysis | Findings inspected in `.data/reviews/` |
 | **Feature / PR Lifecycle** | Human Squash Merge | Step 6 | GitHub web UI (a person) | Maintainer squash-merges the approved PR into `main` | PR merged and topic branch deleted |
 | **Feature / PR Lifecycle** | Remote Branch Audit & Pruning | Step 7 | `git fetch --prune origin` | Prunes merged, closed, or superseded remote tracking branches | Zero orphan remote branches on origin |
@@ -171,7 +171,7 @@ sequenceDiagram
 ```
 
 #### Rules & Methodology:
-[`docs/SDLC.md`](SDLC.md), Phase 6, holds the rules of a pull request from the branch to the merge: the push rule, the draft, the order of work, the watch, the review threads and the branch deletion. [`CONTRIBUTING.md`](../CONTRIBUTING.md), sections 4 and 5, holds the title, the body, the commits and the names. This cadence does not repeat them.
+[`CONTRIBUTING.md`](../CONTRIBUTING.md#pull-request-life-cycle) owns the full pull request life cycle (draft, monitor, ready, done, and final report), and sections 4 and 5 hold the title, body, commits, and names. [`docs/SDLC.md`](SDLC.md), Phase 6, holds the branch, required-check, release, and `tuicr` review rules. This cadence does not repeat them.
 
 ---
 

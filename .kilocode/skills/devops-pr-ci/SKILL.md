@@ -5,7 +5,7 @@ description: Run local quality gates and manage a pull request from draft to rea
 
 # Verify Changes and Manage a Pull Request
 
-Do not run bare `gh` commands. The `devops ci` and `devops pr` commands enforce project gates and pace GitHub requests.
+Do not run bare `gh` commands. The `devops ci` and `devops pr` commands enforce project gates and pace GitHub requests. The canonical pull request life cycle lives in [CONTRIBUTING.md](../../../CONTRIBUTING.md#pull-request-life-cycle).
 
 ## Run Local Quality Gates
 
@@ -23,9 +23,10 @@ Do not run bare `gh` commands. The `devops ci` and `devops pr` commands enforce 
 
 ## Open and Advance a Pull Request
 
+Follow the draft, monitoring, thread-resolution, ready, done, and final-report rules in [CONTRIBUTING.md](../../../CONTRIBUTING.md#pull-request-life-cycle):
+
 1. Run `uv run devops pr describe <issue> --summary "<summary>"` to print a valid pull request title and body.
 2. Run `uv run devops pr create --title "<title>" --body "<body>"` to open the draft pull request. For a pull request in another repository, add `--repo <owner>/<repo> --head <branch>`. The body needs the lines `Closes` and `Change:` only where the base branch holds `openspec/config.yaml`.
-3. Run `uv run devops pr monitor <number>` to wait until the remote checks settle.
-4. Run `uv run devops pr threads list <number> --unresolved-only` to inspect open review threads.
-5. Run `uv run devops pr threads reply <thread_id> "<body>"` to reply in a review thread.
-6. Always run `uv run devops pr ready <number>` to mark the pull request ready when all checks pass and no agent work remains on it. A pull request with no checks has nothing to wait for when no workflow can start a check on it, because no workflow runs on pull requests or because branch and path filters skip it: the command says so and marks it ready with no `--force`.
+3. Run `uv run devops pr monitor <number>` to wait until remote checks settle.
+4. Run `uv run devops pr threads list <number> --unresolved-only` and `uv run devops pr threads reply <thread_id> "<body>"` / `resolve <thread_id>` to address trusted review threads.
+5. Run `uv run devops pr ready <number>` once checks pass and no agent work remains. A pull request with no checks has nothing to wait for when branch or path filters skip every workflow: the command says so and marks it ready with no `--force`.
