@@ -262,5 +262,44 @@
         "k8s": "v1.37.1"
       }
     }
+  },
+  "golangci-lint": {
+    "version": "2.15.0",
+    "output": {
+      "version": "2.1.0",
+      "$schema": "https://schemastore.azurewebsites.net/schemas/json/sarif-2.1.0-rtm.6.json",
+      "runs": [
+        {
+          "tool": {
+            "driver": {
+              "name": "golangci-lint"
+            }
+          },
+          "results": [
+            {
+              "ruleId": "govet",
+              "level": "error",
+              "message": {
+                "text": "printf: fmt.Sprintf format %s has arg count of wrong type int"
+              },
+              "locations": [
+                {
+                  "physicalLocation": {
+                    "artifactLocation": {
+                      "uri": "canary.go",
+                      "index": 0
+                    },
+                    "region": {
+                      "startLine": 6,
+                      "startColumn": 22
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
   }
 }

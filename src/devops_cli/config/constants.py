@@ -5945,6 +5945,7 @@ CONST_CANARY_TOOLS: Final[tuple[str, ...]] = (
     "mypy",
     "kube-linter",
     "pluto",
+    "golangci-lint",
 )
 
 CONST_CANARY_TOOL_TO_ANALYZER: Final[dict[str, str]] = {
@@ -5952,6 +5953,7 @@ CONST_CANARY_TOOL_TO_ANALYZER: Final[dict[str, str]] = {
     "bandit": "Bandit",
     "kube-linter": "Kube-linter",
     "pluto": "Pluto",
+    "golangci-lint": "golangci-lint",
 }
 
 CONST_CANARY_EXPECTED_RESULTS: Final[dict[str, frozenset[tuple[str, int]]]] = {
@@ -5961,6 +5963,7 @@ CONST_CANARY_EXPECTED_RESULTS: Final[dict[str, frozenset[tuple[str, int]]]] = {
     "mypy": frozenset({("assignment", 29)}),
     "kube-linter": frozenset({("privileged-container", 15)}),
     "pluto": frozenset({("extensions/v1beta1", 1)}),
+    "golangci-lint": frozenset({("govet", 6)}),
 }
 
 CONST_CANARY_PYTHON_SOURCE: Final[str] = """from __future__ import annotations
@@ -6039,6 +6042,20 @@ spec:
 CONST_CANARY_DOCKERFILE_SOURCE: Final[str] = """FROM alpine:3.20
 USER root
 RUN echo "canary"
+"""
+
+CONST_CANARY_GOLANGCI_LINT_GOMOD: Final[str] = """module example.com/canary
+
+go 1.24
+"""
+
+CONST_CANARY_GOLANGCI_LINT_SOURCE: Final[str] = """package canary
+
+import "fmt"
+
+func FormatCount(count int) string {
+\treturn fmt.Sprintf("%s", count)
+}
 """
 
 # ── Review Finding Group Model Analysis Constants (#1147, #1148) ──────────────

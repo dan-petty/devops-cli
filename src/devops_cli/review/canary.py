@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from devops_cli.config.commands import (
     BIN_BANDIT,
+    BIN_GOLANGCI_LINT,
     BIN_KUBELINTER,
     BIN_MYPY,
     BIN_PLUTO,
@@ -35,14 +36,20 @@ from devops_cli.config.commands import (
 from devops_cli.config.constants import (
     CONST_CANARY_DOCKERFILE_SOURCE,
     CONST_CANARY_EXPECTED_RESULTS,
+    CONST_CANARY_GOLANGCI_LINT_GOMOD,
+    CONST_CANARY_GOLANGCI_LINT_SOURCE,
     CONST_CANARY_MANIFEST_YAML,
     CONST_CANARY_PYTHON_SOURCE,
     CONST_CANARY_SEMGREP_PROBES_YAML,
     CONST_CANARY_TOOLS,
     CONST_CANARY_WORKDIR_PREFIX,
+    CONST_GO_BUILD_CACHE_ENV,
+    CONST_GO_NO_FETCH_ENV,
+    CONST_GOLANGCI_LINT_CACHE_ENV,
     CONST_MYPY_CACHE_DIR_ENV,
     CONST_MYPY_CANARY_CACHE_DIR_NAME,
     CONST_REVIEW_CONFIG_FILE,
+    CONST_REVIEW_SCAN_GOLANGCI_LINT_CONFIG,
     CONST_TOOL_DIGEST_UNAVAILABLE,
     CONST_TOOL_VERSION_UNKNOWN,
 )
@@ -226,8 +233,8 @@ def _parse_semgrep_canary(raw_output: str | Mapping[str, Any]) -> frozenset[tupl
     return frozenset(pairs)
 
 
-def _parse_ruff_canary(raw_output: str | Mapping[str, Any]) -> frozenset[tuple[str, int]]:
-    """Extract `(rule_id, line)` pairs from Ruff SARIF output."""
+def _parse_sarif_canary(raw_output: str | Mapping[str, Any]) -> frozenset[tuple[str, int]]:
+    """Extract `(rule_id, line)` pairs from SARIF 2.1.0 output."""
     payload = _load_json_dict(raw_output)
     runs = payload.get("runs")
     if not isinstance(runs, list) or not runs or not isinstance(runs[0], Mapping):
@@ -321,11 +328,12 @@ _CANARY_OUTPUT_PARSERS: dict[
     str, Callable[[str | Mapping[str, Any]], frozenset[tuple[str, int]]]
 ] = {
     "semgrep": _parse_semgrep_canary,
-    "ruff": _parse_ruff_canary,
+    "ruff": _parse_sarif_canary,
     "bandit": _parse_bandit_canary,
     "mypy": _parse_mypy_canary,
     "kube-linter": _parse_kubelinter_canary,
     "pluto": _parse_pluto_canary,
+    "golangci-lint": _parse_sarif_canary,
 }
 
 
@@ -344,18 +352,24 @@ def parse_canary_output(
 
 
 def materialize_canary_fixtures(workdir: Path) -> dict[str, Path]:
-    """Write the canary Python, manifest, Dockerfile, and Semgrep probe fixtures into `workdir`."""
+    """Write the canary Python, Go, manifest, Dockerfile, and probe fixtures into `workdir`."""
     workdir.mkdir(parents=True, exist_ok=True)
     files = {
         "python": workdir / "canary.py",
         "semgrep_probes": workdir / "semgrep_probes.yaml",
         "manifest": workdir / "manifest.yaml",
         "dockerfile": workdir / "Dockerfile",
+        "go_mod": workdir / "go.mod",
+        "go": workdir / "canary.go",
+        "golangci_config": workdir / ".golangci.yml",
     }
     files["python"].write_text(CONST_CANARY_PYTHON_SOURCE, encoding="utf-8")
     files["semgrep_probes"].write_text(CONST_CANARY_SEMGREP_PROBES_YAML, encoding="utf-8")
     files["manifest"].write_text(CONST_CANARY_MANIFEST_YAML, encoding="utf-8")
     files["dockerfile"].write_text(CONST_CANARY_DOCKERFILE_SOURCE, encoding="utf-8")
+    files["go_mod"].write_text(CONST_CANARY_GOLANGCI_LINT_GOMOD, encoding="utf-8")
+    files["go"].write_text(CONST_CANARY_GOLANGCI_LINT_SOURCE, encoding="utf-8")
+    files["golangci_config"].write_text(CONST_REVIEW_SCAN_GOLANGCI_LINT_CONFIG, encoding="utf-8")
     return files
 
 
@@ -366,6 +380,7 @@ _TOOL_BINARIES: dict[str, str] = {
     "mypy": BIN_MYPY,
     "kube-linter": BIN_KUBELINTER,
     "pluto": BIN_PLUTO,
+    "golangci-lint": BIN_GOLANGCI_LINT,
 }
 
 
@@ -495,7 +510,12 @@ def resolve_tool_version_and_sha(tool: str, program: Path | None = None) -> tupl
 def _default_ruleset_digest(tool: str) -> str:
     """Compute ruleset digest for `tool`'s canary probe configuration."""
     norm = tool.lower()
-    payload = CONST_CANARY_SEMGREP_PROBES_YAML if norm == "semgrep" else f"{norm}:canary-v1"
+    if norm == "semgrep":
+        payload = CONST_CANARY_SEMGREP_PROBES_YAML
+    elif norm == "golangci-lint":
+        payload = CONST_REVIEW_SCAN_GOLANGCI_LINT_CONFIG
+    else:
+        payload = f"{norm}:canary-v1"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
@@ -550,6 +570,20 @@ def _pluto_canary_arguments(_workdir: Path, lang_ver: str) -> list[str]:
     return ["detect", "manifest.yaml", "-o", "json", "--target-versions", f"k8s={k8s_ver}"]
 
 
+def _golangci_lint_canary_arguments(_workdir: Path, _lang_ver: str) -> list[str]:
+    return [
+        "run",
+        "--output.sarif.path=stdout",
+        "--show-stats=false",
+        "--config",
+        ".golangci.yml",
+        "--default=none",
+        "--enable",
+        "govet",
+        "canary.go",
+    ]
+
+
 # The arguments of each tool on its canary fixture, and the fixture it reads, by its file name.
 _CANARY_ARGUMENT_BUILDERS: dict[str, tuple[Callable[[Path, str], list[str]], str]] = {
     "semgrep": (_semgrep_canary_arguments, "canary.py"),
@@ -558,6 +592,7 @@ _CANARY_ARGUMENT_BUILDERS: dict[str, tuple[Callable[[Path, str], list[str]], str
     "mypy": (_mypy_canary_arguments, "canary.py"),
     "kube-linter": (_kubelinter_canary_arguments, "manifest.yaml"),
     "pluto": (_pluto_canary_arguments, "manifest.yaml"),
+    "golangci-lint": (_golangci_lint_canary_arguments, "canary.go"),
 }
 
 
@@ -565,6 +600,30 @@ def _canary_program(tool: str) -> Path | None:
     """The program that starts the canary of `tool`, when the PATH of the host does not name it:
     the interpreter that runs devops-cli, for mypy, which runs as `python -I -m mypy`."""
     return Path(sys.executable) if tool == BIN_MYPY else None
+
+
+def _canary_request_io(
+    norm: str, workdir: Path
+) -> tuple[tuple[Path, ...], tuple[Path, ...], tuple[Path, ...], dict[str, str]]:
+    """Return `(config_files, ruleset_files, writable_dirs, env)` for a canary `ToolRequest`."""
+    if norm == "semgrep":
+        return (), (workdir / "semgrep_probes.yaml",), (), {}
+    if norm == BIN_MYPY:
+        cache = workdir / CONST_MYPY_CANARY_CACHE_DIR_NAME
+        cache.mkdir(exist_ok=True)
+        return (), (), (cache,), {CONST_MYPY_CACHE_DIR_ENV: str(cache)}
+    if norm == BIN_GOLANGCI_LINT:
+        go_cache = workdir / "go-build"
+        lint_cache = workdir / "golangci-lint-cache"
+        go_cache.mkdir(exist_ok=True)
+        lint_cache.mkdir(exist_ok=True)
+        env = {
+            CONST_GO_BUILD_CACHE_ENV: str(go_cache),
+            CONST_GOLANGCI_LINT_CACHE_ENV: str(lint_cache),
+            **dict(CONST_GO_NO_FETCH_ENV),
+        }
+        return (workdir / ".golangci.yml",), (), (go_cache, lint_cache), env
+    return (), (), (), {}
 
 
 def build_canary_request(
@@ -587,18 +646,17 @@ def build_canary_request(
     if builder is None:
         raise ValueError(f"Unsupported canary tool: {tool}")
     arguments, fixture = builder
-    cache = workdir / CONST_MYPY_CANARY_CACHE_DIR_NAME
-    if norm == BIN_MYPY:
-        cache.mkdir(exist_ok=True)
+    config_files, ruleset_files, writable_dirs, env = _canary_request_io(norm, workdir)
     return ToolRequest(
         tool=norm,
         program=_canary_program(norm),
         arguments=tuple(arguments(workdir, language_version)),
         workdir=workdir,
         targets=(workdir / fixture,),
-        ruleset_files=(workdir / "semgrep_probes.yaml",) if norm == "semgrep" else (),
-        writable_dirs=(cache,) if norm == BIN_MYPY else (),
-        env={CONST_MYPY_CACHE_DIR_ENV: str(cache)} if norm == BIN_MYPY else {},
+        config_files=config_files,
+        ruleset_files=ruleset_files,
+        writable_dirs=writable_dirs,
+        env=env,
         limits=ToolLimits.for_tool(norm),
     )
 

@@ -14,6 +14,9 @@ from devops_cli.config.constants import (
     CONST_CANARY_EXPECTED_RESULTS,
     CONST_CANARY_TOOLS,
     CONST_CANARY_WORKDIR_PREFIX,
+    CONST_GO_BUILD_CACHE_ENV,
+    CONST_GOLANGCI_LINT_CACHE_ENV,
+    CONST_REVIEW_SCAN_GOLANGCI_LINT_CONFIG,
     CONST_SEMGREP_JOBS,
 )
 from devops_cli.review.canary import (
@@ -435,3 +438,117 @@ def test_the_ruff_canary_keeps_no_cache(tmp_path: Path) -> None:
     request = build_canary_request("ruff", tmp_path, language_version="py314")
 
     assert "--no-cache" in request.arguments
+
+
+def test_golangci_lint_canary_fixture_request_and_drift(
+    recorded_outputs: dict[str, Any], tmp_path: Path
+) -> None:
+    """golangci-lint canary materializes Go fixtures, builds an offline v2 request, passes on
+    recorded 2.15.0 SARIF, and fails on flag/config/version drift (#7091)."""
+    files = materialize_canary_fixtures(tmp_path)
+    request = build_canary_request("golangci-lint", tmp_path)
+    recorded_entry = recorded_outputs["golangci-lint"]
+    passed_res = evaluate_canary_gate("golangci-lint", recorded_entry["output"])
+
+    wrong_rule = {
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {"driver": {"name": "golangci-lint"}},
+                "results": [
+                    {
+                        "ruleId": "errcheck",
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": "canary.go"},
+                                    "region": {"startLine": 6},
+                                }
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    wrong_line = {
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {"driver": {"name": "golangci-lint"}},
+                "results": [
+                    {
+                        "ruleId": "govet",
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": "canary.go"},
+                                    "region": {"startLine": 99},
+                                }
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    empty_results = {
+        "version": "2.1.0",
+        "runs": [{"tool": {"driver": {"name": "golangci-lint"}}, "results": []}],
+    }
+
+    go_cache = tmp_path / "go-build"
+    lint_cache = tmp_path / "golangci-lint-cache"
+    assert (
+        "golangci-lint" in CONST_CANARY_TOOLS,
+        files["go_mod"].is_file(),
+        files["go"].is_file(),
+        files["golangci_config"].read_text(encoding="utf-8")
+        == CONST_REVIEW_SCAN_GOLANGCI_LINT_CONFIG,
+        request.tool,
+        request.arguments,
+        request.targets,
+        request.config_files,
+        request.writable_dirs,
+        request.env,
+        recorded_entry["version"],
+        passed_res.passed,
+        passed_res.status,
+        passed_res.actual,
+        evaluate_canary_gate("golangci-lint", wrong_rule).passed,
+        evaluate_canary_gate("golangci-lint", wrong_line).passed,
+        evaluate_canary_gate("golangci-lint", empty_results).passed,
+    ) == (
+        True,
+        True,
+        True,
+        True,
+        "golangci-lint",
+        (
+            "run",
+            "--output.sarif.path=stdout",
+            "--show-stats=false",
+            "--config",
+            ".golangci.yml",
+            "--default=none",
+            "--enable",
+            "govet",
+            "canary.go",
+        ),
+        (tmp_path / "canary.go",),
+        (tmp_path / ".golangci.yml",),
+        (go_cache, lint_cache),
+        {
+            CONST_GO_BUILD_CACHE_ENV: str(go_cache),
+            CONST_GOLANGCI_LINT_CACHE_ENV: str(lint_cache),
+            "GOPROXY": "off",
+            "GOTOOLCHAIN": "local",
+        },
+        "2.15.0",
+        True,
+        "passed",
+        frozenset({("govet", 6)}),
+        False,
+        False,
+        False,
+    )
