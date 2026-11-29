@@ -4384,6 +4384,8 @@ def _investigate(
         tools,
         RefinementProposal,
         window=task_window("refine"),
+        row="refine",
+        toolset=TOOLSET_REFINE,
     )
     if isinstance(revised, InvestigationStopped):
         logger.warning(

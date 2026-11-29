@@ -172,13 +172,31 @@ def argument_json(call: ToolCallPart) -> str:
 class ToolOutcome(StrEnum):
     """How a tool call ended, as `devops_cli_roadmap_tool_calls_total` labels it (#3240): `ok` for
     an answer with the result that the call asked for, `empty` for a call that ran and found
-    nothing, and `error` for a call that could not run or got no answer. A tool of the stage
-    planner marks each answer with `ok_answer`, `empty_answer` or `error_answer`. A tool that
-    marks none gives `ok`, or `empty` when its text has no non-whitespace character."""
+    nothing, `error` for a call that could not run or got no answer, and `refused` for a call
+    stopped by shell policy (#5179). A tool of the stage planner marks each answer with `ok_answer`,
+    `empty_answer` or `error_answer`. A tool that marks none gives `ok`, or `empty` when its text
+    has no non-whitespace character."""
 
     OK = "ok"
     EMPTY = "empty"
     ERROR = "error"
+    REFUSED = "refused"
+
+
+class ToolErrorClass(StrEnum):
+    """Closed error classes for `devops_cli_roadmap_tool_calls_total` (#5179)."""
+
+    NONE = "none"
+    REFUSED = "refused"
+    EXIT_NONZERO = "exit_nonzero"
+    TIMEOUT = "timeout"
+    OUTPUT_CAP = "output_cap"
+    INVALID_ARGS = "invalid_args"
+    MODEL_ERROR = "model_error"
+    CLI_USAGE = "cli_usage"
+
+
+TOOL_ERROR_CLASSES: Final[frozenset[ToolErrorClass]] = frozenset(ToolErrorClass)
 
 
 def ok_answer(text: str) -> ToolReturn:
@@ -370,7 +388,8 @@ class ToolCallRecord:
     """One tool call of a run: the tool, its argument as JSON, masked and cut, how the call ended,
     the characters of its answer, after the cut of the tool (None for a call with no answer), its
     timeout in seconds when bounded (#3221), the `path:line` of each match line of the answer of a
-    search tool (#4495), and the cap that cut its answer, or None (#3241)."""
+    search tool (#4495), the cap that cut its answer, or None (#3241), and its closed error
+    class (#5179)."""
 
     name: str
     argument: str
@@ -379,6 +398,7 @@ class ToolCallRecord:
     timeout: float | None = None
     matches: tuple[str, ...] = ()
     cut: str | None = None
+    error_class: ToolErrorClass = ToolErrorClass.NONE
 
 
 @dataclass
@@ -411,6 +431,12 @@ class RunTrace:
     row: str = ""
     stop_reason: StopReason | None = None
     stop_detail: str = ""
+    error_classes_by_call_id: dict[str, ToolErrorClass] = field(default_factory=dict)
+
+    def record_error_class(self, tool_call_id: str | None, error_class: ToolErrorClass) -> None:
+        """Record the error class observed directly in a tool hook for `tool_call_id` (#5179)."""
+        if tool_call_id:
+            self.error_classes_by_call_id[tool_call_id] = error_class
 
     @classmethod
     def combined(cls, traces: Iterable[RunTrace]) -> RunTrace:
@@ -488,6 +514,12 @@ class RunTrace:
                 argument = bounded_text(argument_json(part))
                 answer = answers.get(part.tool_call_id)
                 outcome, chars, timeout, cut = _outcome_of(answer)
+                hook_class = (
+                    self.error_classes_by_call_id.get(part.tool_call_id)
+                    if part.tool_call_id
+                    else None
+                )
+                error_class = hook_class or _error_class_of(answer, outcome)
                 self.tool_calls.append(
                     ToolCallRecord(
                         part.tool_name,
@@ -497,6 +529,7 @@ class RunTrace:
                         timeout=timeout,
                         matches=_match_lines(part.tool_name, answer),
                         cut=cut,
+                        error_class=error_class,
                     )
                 )
 
@@ -554,6 +587,62 @@ def _match_lines(tool: str, answer: ToolReturnPart | None) -> tuple[str, ...]:
         return ()
     text = answer.model_response_str()
     return tuple(dict.fromkeys(f"{m['path']}:{m['line']}" for m in _MATCH_LINE.finditer(text)))
+
+
+def classify_tool_answer_error(text: str) -> ToolErrorClass:
+    """Classify a tool error answer into one of the eight closed `ToolErrorClass` values."""
+    lower = text.lower()
+    if any(
+        token in lower
+        for token in (
+            "outside the repository",
+            "was refused",
+            "was not fetched: only https",
+            "was not fetched: the url is not on a public web host",
+            "rate limit",
+            "is off",
+            "not available to this run",
+        )
+    ):
+        return ToolErrorClass.REFUSED
+    if "ran out of time" in lower or "timed out" in lower:
+        return ToolErrorClass.TIMEOUT
+    if "is longer than" in lower or "too large to read" in lower or "output cap" in lower:
+        return ToolErrorClass.OUTPUT_CAP
+    if any(
+        token in lower
+        for token in (
+            "is no ",
+            "is empty",
+            "must be one line",
+            "holds no ",
+            "validation error",
+            "invalid argument",
+        )
+    ):
+        return ToolErrorClass.INVALID_ARGS
+    if "usage error" in lower or "no such option" in lower:
+        return ToolErrorClass.CLI_USAGE
+    if "model" in lower and ("failed" in lower or "error" in lower or "refused" in lower):
+        return ToolErrorClass.MODEL_ERROR
+    return ToolErrorClass.EXIT_NONZERO
+
+
+def _error_class_of(answer: ToolReturnPart | None, outcome: ToolOutcome) -> ToolErrorClass:
+    """Map an investigation tool call outcome + return part into the closed `ToolErrorClass`."""
+    if outcome in (ToolOutcome.OK, ToolOutcome.EMPTY):
+        return ToolErrorClass.NONE
+    if outcome is ToolOutcome.REFUSED:
+        return ToolErrorClass.REFUSED
+    if answer is None or answer.outcome != "success":
+        return ToolErrorClass.INVALID_ARGS
+    if isinstance(answer.metadata, Mapping):
+        explicit = answer.metadata.get("error_class")
+        if isinstance(explicit, ToolErrorClass):
+            return explicit
+        if isinstance(explicit, str) and explicit in ToolErrorClass:
+            return ToolErrorClass(explicit)
+    return classify_tool_answer_error(answer.model_response_str())
 
 
 def _outcome_of(
@@ -678,16 +767,19 @@ class TraceFacts:
 
 
 __all__ = [
+    "TOOL_ERROR_CLASSES",
     "RunLimit",
     "RunTrace",
     "StopCause",
     "StopReason",
     "ToolCallRecord",
+    "ToolErrorClass",
     "ToolOutcome",
     "TraceFacts",
     "argument_json",
     "body_error_text",
     "bounded_text",
+    "classify_tool_answer_error",
     "drain_events",
     "empty_answer",
     "error_answer",

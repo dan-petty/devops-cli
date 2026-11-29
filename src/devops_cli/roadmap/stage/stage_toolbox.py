@@ -68,6 +68,8 @@ RESEARCH_TOOLS_TASK = "roadmap_stage_tools_research.md"
 # that the planner does not use.
 PLAN_ROW: Final = "stage"
 REVIEW_ROW: Final = "stage_verify"
+FIX_PLAN_ROW: Final = "fix_plan"
+_FIX_PLAN_TASKS: Final = frozenset({"fix_plan", "fix_plan_review"})
 _AGENT_ROWS: Final[Mapping[type[BaseModel], str]] = {
     StageProposal: PLAN_ROW,
     Verification: REVIEW_ROW,
@@ -203,11 +205,12 @@ class ToolboxClient:
             else agent_instructions(system)
         )
         row = _AGENT_ROWS[schema]
+        metric_row = FIX_PLAN_ROW if self._task in _FIX_PLAN_TASKS else row
         # A plan run and a review run have their own call budgets (#4346).
         self._tools.begin_run(self._notices[schema])
         trace = RunTrace(row=row)
         self.traces.append(trace)
-        start_run(self._tool_names, row=row, toolset=self._toolset)
+        start_run(self._tool_names, row=metric_row, toolset=self._toolset)
         finished = False
         try:
             toolsets = [self._mcp_toolset] if self._mcp_toolset is not None else None
@@ -231,7 +234,7 @@ class ToolboxClient:
             trace.stop_detail = type(failed).__name__
             raise
         finally:
-            end_run(trace, row=row, toolset=self._toolset, finished=finished)
+            end_run(trace, row=metric_row, toolset=self._toolset, finished=finished)
         if self._window_starved(trace):
             trace.stop_reason = StopReason.WINDOW_STARVED
             trace.stop_detail = str(self._window)

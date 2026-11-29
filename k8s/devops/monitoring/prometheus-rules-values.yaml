@@ -395,6 +395,25 @@ serverFiles:
             annotations:
               summary: "Tool {{ $labels.tool }} of the toolset {{ $labels.toolset }} had no call in 7 days"
               description: "No run of the row {{ $labels.row }} called the tool {{ $labels.tool }} of the toolset {{ $labels.toolset }} in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli Telemetry dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+          - alert: RoadmapToolErrorsRise
+            expr: >-
+              (
+                sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h]))
+                / sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[24h]))
+              ) >= 2 * (
+                sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[7d] offset 1d))
+                / sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[7d] offset 1d))
+              )
+              and on (row, tool)
+              sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h])) > 0
+              and on (row, tool)
+              sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[24h])) >= 50
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Error rate rose for tool {{ $labels.tool }} in row {{ $labels.row }}"
+              description: "The 24-hour error ratio of tool {{ $labels.tool }} in row {{ $labels.row }} is at least 2 times its 7-day ratio of the day before across at least 50 calls. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
       # The Crawl4AI page-text service (#3893). The Service counts each fetch that reaches
       # Crawl4AI in devops_cli_crawl4ai_fetches_total{result} (ok, an HTTP status, or error), so
       # the alert reads that counter and not the /metrics of Crawl4AI, which needs the token. The

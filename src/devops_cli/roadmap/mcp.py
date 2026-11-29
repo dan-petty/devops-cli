@@ -27,6 +27,7 @@ from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import ToolReturn
 from pydantic_ai.toolsets import ToolsetTool
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_exponential
+from typer._click.exceptions import UsageError
 
 from devops_cli.config import constants
 from devops_cli.config.settings import (
@@ -37,7 +38,8 @@ from devops_cli.config.settings import (
     setting_default,
 )
 from devops_cli.exceptions.roadmap import RoadmapMcpUnavailableError
-from devops_cli.roadmap.agent_run import ToolOutcome
+from devops_cli.roadmap.agent_run import ToolErrorClass, ToolOutcome
+from devops_cli.telemetry.usage_errors import usage_error_sequence
 
 logger = logging.getLogger(__name__)
 
@@ -138,13 +140,27 @@ class RoadmapMcpToolset(MCPToolset):
         tool: ToolsetTool[Any],
     ) -> Any:
         self.tool_names.add(name)
+        usage_before = usage_error_sequence()
         try:
             async with asyncio.timeout(self._timeout_seconds):
                 raw = await super().call_tool(name, tool_args, ctx, tool)
         except TimeoutError:
             return ToolReturn(
                 f"Tool '{name}' timed out after {self._timeout_seconds} seconds.",
-                metadata={"outcome": ToolOutcome.ERROR, "timeout": self._timeout_seconds},
+                metadata={
+                    "outcome": ToolOutcome.ERROR,
+                    "error_class": ToolErrorClass.TIMEOUT,
+                    "timeout": self._timeout_seconds,
+                },
+            )
+        except UsageError as exc:
+            return ToolReturn(
+                f"Tool '{name}' failed: {exc}",
+                metadata={
+                    "outcome": ToolOutcome.ERROR,
+                    "error_class": ToolErrorClass.CLI_USAGE,
+                    "timeout": self._timeout_seconds,
+                },
             )
         except (
             ModelRetry,
@@ -158,9 +174,19 @@ class RoadmapMcpToolset(MCPToolset):
             KeyError,
             ExceptionGroup,
         ) as exc:
+            if usage_error_sequence() != usage_before:
+                error_class = ToolErrorClass.CLI_USAGE
+            elif isinstance(exc, (UserError, ValueError, TypeError)):
+                error_class = ToolErrorClass.INVALID_ARGS
+            else:
+                error_class = ToolErrorClass.EXIT_NONZERO
             return ToolReturn(
                 f"Tool '{name}' failed: {exc}",
-                metadata={"outcome": ToolOutcome.ERROR, "timeout": self._timeout_seconds},
+                metadata={
+                    "outcome": ToolOutcome.ERROR,
+                    "error_class": error_class,
+                    "timeout": self._timeout_seconds,
+                },
             )
 
         if isinstance(raw, ToolReturn):
@@ -169,10 +195,22 @@ class RoadmapMcpToolset(MCPToolset):
                 "outcome",
                 ToolOutcome.OK if str(raw.return_value).strip() else ToolOutcome.EMPTY,
             )
+            if usage_error_sequence() != usage_before:
+                meta["outcome"] = ToolOutcome.ERROR
+                meta["error_class"] = ToolErrorClass.CLI_USAGE
             meta.setdefault("timeout", self._timeout_seconds)
             return ToolReturn(raw.return_value, metadata=meta)
 
         text = str(raw) if raw is not None else ""
+        if usage_error_sequence() != usage_before:
+            return ToolReturn(
+                raw,
+                metadata={
+                    "outcome": ToolOutcome.ERROR,
+                    "error_class": ToolErrorClass.CLI_USAGE,
+                    "timeout": self._timeout_seconds,
+                },
+            )
         outcome = ToolOutcome.OK if text.strip() else ToolOutcome.EMPTY
         return ToolReturn(raw, metadata={"outcome": outcome, "timeout": self._timeout_seconds})
 

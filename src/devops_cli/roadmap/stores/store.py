@@ -486,6 +486,7 @@ class ImplementRecordKey(StrEnum):
     CONTINUATIONS = "implement.continuations"
     REPAIR_ROUNDS = "implement.repair_rounds"
     NEEDS_FIX = "implement.needs_fix"
+    TOOLS = "implement.tools"
 
 
 class RetitleRecordKey(StrEnum):

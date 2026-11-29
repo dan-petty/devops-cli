@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Final, Protocol, cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from pydantic_ai import (
     ModelRetry,
     NativeOutput,
@@ -31,7 +31,13 @@ from pydantic_ai import (
     ToolOutput,
     capture_run_messages,
 )
-from pydantic_ai.capabilities import PrepareTools
+from pydantic_ai.capabilities import (
+    Hooks,
+    PrepareTools,
+    RawToolArgs,
+    ValidatedToolArgs,
+    WrapToolExecuteHandler,
+)
 from pydantic_ai.exceptions import (
     ModelAPIError,
     UnexpectedModelBehavior,
@@ -54,6 +60,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import UsageLimits
+from typer._click.exceptions import UsageError
 
 from devops_cli.ai.client.factory import build_agent
 from devops_cli.ai.context_budget import count_tokens
@@ -80,6 +87,7 @@ from devops_cli.roadmap.agent_run import (
     RunTrace,
     StopCause,
     StopReason,
+    ToolErrorClass,
     bounded_text,
     cut_answer,
     drain_events,
@@ -91,6 +99,8 @@ from devops_cli.roadmap.agent_run import (
 )
 from devops_cli.roadmap.ask_tools import ResearchAsk, ResearchToolset, research_ask
 from devops_cli.roadmap.page_fetch import TOOLSET_REFINE, PageFetch
+from devops_cli.roadmap.tool_metrics import end_run, start_run
+from devops_cli.telemetry.usage_errors import usage_error_sequence
 
 logger = logging.getLogger(__name__)
 
@@ -662,6 +672,49 @@ def _stopped_outcome(
     )
 
 
+def _tool_error_hooks(trace: RunTrace | None) -> Hooks[None]:
+    """Classify validation and CLI usage errors in the tool wrapper (#5179)."""
+
+    async def on_validate_error(
+        _ctx: RunContext[Any],
+        /,
+        *,
+        call: ToolCallPart,
+        tool_def: ToolDefinition,
+        args: RawToolArgs,
+        error: ValidationError | ModelRetry,
+    ) -> ValidatedToolArgs:
+        if trace is not None:
+            trace.record_error_class(call.tool_call_id, ToolErrorClass.INVALID_ARGS)
+        raise error
+
+    async def on_execute(
+        _ctx: RunContext[Any],
+        /,
+        *,
+        call: ToolCallPart,
+        tool_def: ToolDefinition,
+        args: ValidatedToolArgs,
+        handler: WrapToolExecuteHandler,
+    ) -> Any:
+        usage_before = usage_error_sequence()
+        try:
+            return await handler(args)
+        except UsageError:
+            if trace is not None:
+                trace.record_error_class(call.tool_call_id, ToolErrorClass.CLI_USAGE)
+            raise
+        except Exception:
+            if usage_error_sequence() != usage_before and trace is not None:
+                trace.record_error_class(call.tool_call_id, ToolErrorClass.CLI_USAGE)
+            raise
+        else:
+            if usage_error_sequence() != usage_before and trace is not None:
+                trace.record_error_class(call.tool_call_id, ToolErrorClass.CLI_USAGE)
+
+    return Hooks(tool_validate_error=on_validate_error, tool_execute=on_execute)
+
+
 def investigate[T: BaseModel](
     model: Any,
     instructions: str,
@@ -675,6 +728,8 @@ def investigate[T: BaseModel](
     output_retries: int | None = None,
     trace: RunTrace | None = None,
     window: int | None = None,
+    row: str | None = None,
+    toolset: str | None = None,
 ) -> T | InvestigationStopped:
     """Run one investigation and return its reply, or `InvestigationStopped` when the run ends
     with none.
@@ -689,6 +744,9 @@ def investigate[T: BaseModel](
     that each request offered (#3477), and the limit that ended its tools (#3240). `window` is the
     context window of the model in tokens: a request that would leave less than
     `1 / CONST_ROADMAP_INVESTIGATION_REPLY_WINDOW_SHARE` of it for the reply offers no tool.
+    When `row` is provided and `trace` is omitted, `investigate` emits
+    `devops_cli_roadmap_tool_calls_total` via `start_run` and `end_run` for `(row, toolset)`
+    (#5179).
 
     Raises `AICredentialsError` when the model refuses the key, and `AIClientError` for any
     other failed model call.
@@ -699,6 +757,7 @@ def investigate[T: BaseModel](
     output_retries_used = (
         CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES if output_retries is None else output_retries
     )
+    active_trace = trace if trace is not None else (RunTrace(row=row) if row is not None else None)
     agent = build_agent(
         model,
         output_type=output_type,
@@ -709,7 +768,10 @@ def investigate[T: BaseModel](
             "tools": CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES,
             "output": output_retries_used,
         },
-        capabilities=[PrepareTools(_offering(window, offered, limits_hit))],
+        capabilities=[
+            PrepareTools(_offering(window, offered, limits_hit)),
+            _tool_error_hooks(active_trace),
+        ],
         request_type="agent_run",
         stage="analysis",
     )
@@ -722,10 +784,16 @@ def investigate[T: BaseModel](
     tool_names = {tool.name for tool in function_tools}
     all_tools = tool_names | _toolset_names(toolsets)
     output_mode = _output_mode(agent, output_type)
+    emit_metrics = row is not None and trace is None
+    if emit_metrics and row is not None:
+        start_run(all_tools, row=row, toolset=toolset or row)
+    finished = False
     with capture_run_messages() as messages:
         try:
             result = agent.run_sync(request, usage_limits=limits, event_stream_handler=drain_events)
+            finished = True
         except (UsageLimitExceeded, UnexpectedModelBehavior) as stopped:
+            finished = True
             return _stopped_outcome(
                 stopped,
                 messages,
@@ -735,7 +803,7 @@ def investigate[T: BaseModel](
                 tool_retries=CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES,
                 output_retries=output_retries_used,
                 output_mode=output_mode,
-                trace=trace,
+                trace=active_trace,
             )
         except ModelAPIError as exc:
             # Raised outside this handler, so a logged traceback holds no reply text.
@@ -743,14 +811,21 @@ def investigate[T: BaseModel](
         else:
             return cast(T, result.output)
         finally:
-            if trace is not None:
+            if active_trace is not None:
                 all_tools = tool_names | _toolset_names(toolsets)
-                trace.absorb(
+                active_trace.absorb(
                     messages,
                     tools=all_tools,
                     offered=offered,
                     limit=limits_hit[0] if limits_hit else None,
                 )
+                if emit_metrics and row is not None:
+                    end_run(
+                        active_trace,
+                        row=row,
+                        toolset=toolset or row,
+                        finished=finished,
+                    )
     raise error
 
 

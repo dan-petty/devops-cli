@@ -57,9 +57,21 @@ _TAG_ATTRIBUTE: Final = "devops_cli_usage_tag"
 _PATH_ATTRIBUTE: Final = "devops_cli_usage_command_path"
 _CI_MARKERS: Final = ("CI", "GITHUB_ACTIONS")
 _LOGGER: Final = logging.getLogger("devops_cli.usage")
+_USAGE_ERROR_COUNT: int = 0
 # The record goes on to the handlers of the root logger, such as the OTLP log bridge. With no
 # handler of its own, a warning would go to `logging.lastResort`, which prints it on stderr.
 _LOGGER.addHandler(logging.NullHandler())
+
+
+def usage_error_sequence() -> int:
+    """Return the monotonic count of usage errors recorded in this process (#5179)."""
+    return _USAGE_ERROR_COUNT
+
+
+def reset_usage_error_sequence() -> None:
+    """Reset the in-process usage error sequence counter for test isolation (#5179)."""
+    global _USAGE_ERROR_COUNT
+    _USAGE_ERROR_COUNT = 0
 
 
 class UsageErrorKind(StrEnum):
@@ -160,8 +172,10 @@ def usage_error_record(error: UsageError, *, hinted: bool = False) -> UsageError
 def record_usage_error(error: UsageError, *, hinted: bool = False) -> None:
     """Count `error`, log it and add it to the ledger. A ledger that cannot be written gives one
     warning, and the error goes on to Typer as before."""
+    global _USAGE_ERROR_COUNT
     from devops_cli.telemetry.instruments import USAGE_ERROR_TOTAL, emit
 
+    _USAGE_ERROR_COUNT += 1
     record = usage_error_record(error, hinted=hinted)
     emit(
         USAGE_ERROR_TOTAL,
@@ -301,7 +315,9 @@ __all__ = [
     "classify_usage_error",
     "ledger_path",
     "record_usage_error",
+    "reset_usage_error_sequence",
     "tag_parse_error",
     "tag_unknown_command",
     "usage_error_record",
+    "usage_error_sequence",
 ]

@@ -421,11 +421,21 @@ def _report(
         "tokens": new_tokens,
         "seconds": _seconds(ended),
     }
+    tool_counts, tool_names = _tool_stats(item)
+    counts.update(tool_counts)
     # The draft of the Job, so the job grade scores the lines of one pull request by it (#6559).
     pull = _record(item, ImplementRecordKey.PR) or ""
     if pull.isdecimal():
         counts["pull"] = int(pull)
-    log_job_result(RoadmapJob.IMPLEMENT, repo, item.number, result, failure=failure, counts=counts)
+    log_job_result(
+        RoadmapJob.IMPLEMENT,
+        repo,
+        item.number,
+        result,
+        failure=failure,
+        counts=counts,
+        names=tool_names or None,
+    )
 
 
 def _attempt_result(item: Item) -> str:
@@ -443,6 +453,30 @@ def _seconds(ended: ClusterJob | None) -> int:
     if ended is None or ended.started is None or ended.ended is None:
         return 0
     return round((ended.ended - ended.started).total_seconds())
+
+
+def _tool_stats(item: Item) -> tuple[dict[str, int], dict[str, str]]:
+    """Read tool call/error summary marks written by the implement runner, if present (#5179)."""
+    raw = _record(item, ImplementRecordKey.TOOLS)
+    if not raw:
+        return {}, {}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {}, {}
+    if not isinstance(data, dict):
+        return {}, {}
+    counts: dict[str, int] = {}
+    if isinstance(calls := data.get("calls"), int):
+        counts["tool_calls"] = max(calls, 0)
+    if isinstance(errors := data.get("errors"), int):
+        counts["tool_errors"] = max(errors, 0)
+    names: dict[str, str] = {}
+    if isinstance(top := data.get("top"), str) and top:
+        names["tool_error_top"] = top
+    if isinstance(klass := data.get("class"), str) and klass:
+        names["tool_error_class"] = klass
+    return counts, names
 
 
 def _repair_rounds(item: Item) -> int:

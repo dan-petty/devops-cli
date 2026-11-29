@@ -927,7 +927,7 @@ def test_a_run_counts_one_call_of_each_outcome_with_bounded_labels(
     assert [
         a
         for a, _ in points
-        if set(a) != {"tool", "row", "toolset", "outcome"}
+        if set(a) != {"tool", "row", "toolset", "outcome", "error_class"}
         or (a["row"], a["toolset"]) != ("stage", "base")
         or a["tool"] not in _TOOLS
         or a["outcome"] not in _OUTCOMES

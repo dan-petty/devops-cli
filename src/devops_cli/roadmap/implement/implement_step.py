@@ -101,12 +101,14 @@ from devops_cli.exceptions.roadmap import OverWindowError, RoadmapImplementError
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import (
+    ToolErrorClass,
     body_error_text,
     bounded_text,
     drain_events,
     model_call_error,
     record_run_spend,
 )
+from devops_cli.roadmap.agent_run import ToolOutcome as AgentToolOutcome
 from devops_cli.roadmap.failure import (
     ACTION_BY_CLASS,
     FailureAction,
@@ -657,6 +659,9 @@ class StepOutcome(BaseModel):
     extension: BudgetExtension | None = None
     comments: tuple[str, ...] = ()
     tool_counts: dict[str, int] = {}
+    tool_errors: int = 0
+    tool_error_counts: dict[str, int] = {}
+    tool_error_classes: dict[str, dict[str, int]] = {}
 
 
 # ── The agent ─────────────────────────────────────────────────────────────────────────────
@@ -1001,6 +1006,17 @@ def _run_agent(
     return run
 
 
+def _record_output_cap_tools(log: ToolCallLog, response: ModelResponse) -> None:
+    """Record `output_cap` tool error class for any truncated tool calls on `response` (#5179)."""
+    for part in response.parts:
+        if isinstance(part, ToolCallPart):
+            log.record_call_outcome(
+                part.tool_name,
+                AgentToolOutcome.ERROR,
+                ToolErrorClass.OUTPUT_CAP,
+            )
+
+
 def _run_turn(
     agent: Agent[None, str],
     model: Any,
@@ -1036,6 +1052,7 @@ def _run_turn(
             if isinstance(stopped, OutputCapReached):
                 cut.append(stopped.response)
                 typed = FailureClass.OUTPUT_CAP
+                _record_output_cap_tools(log, stopped.response)
             elif isinstance(stopped, LimitReached):
                 typed = FailureClass.LIMIT_REACHED
         except ModelAPIError as exc:
@@ -2338,6 +2355,9 @@ def _attempt(
         requests=total.requests,
         tool_calls=tool_calls,
         tool_counts=dict(log.calls),
+        tool_errors=log.tool_errors,
+        tool_error_counts=dict(log.tool_error_counts),
+        tool_error_classes={k: dict(v) for k, v in log.tool_class_counts.items()},
         input_tokens=total.input_tokens,
         cache_read_tokens=total.cache_read_tokens,
         output_tokens=total.output_tokens,
@@ -2432,6 +2452,7 @@ def run_step(
     comments: StepComments | None = None,
     tools: bool = True,
     conversation: StepConversation | None = None,
+    row: str = "implement",
 ) -> StepOutcome:
     """Run group `group` of item `item` in the checkout `source`, with the pydantic-ai `model`.
 
@@ -2498,7 +2519,7 @@ def run_step(
         raise RoadmapImplementError(MESSAGES.roadmap.implement_no_model)
     _require_clean(source)
     start = _git_output(source, "rev-parse", "HEAD").strip()
-    log = ToolCallLog(source, trace=trace)
+    log = ToolCallLog(source, trace=trace, row=row)
     budget = StepBudget(
         spend,
         progress=log.progress,
@@ -2558,6 +2579,7 @@ def run_fix_step(
     comments: StepComments | None = None,
     tools: bool = True,
     conversation: StepConversation | None = None,
+    row: str = "implement",
 ) -> StepOutcome:
     """Run the fix of the failed check `fix` for item `item` in the checkout `source`: a step
     whose group is "Make check <name> pass". It commits with the type and the scope of the item,
@@ -2586,6 +2608,7 @@ def run_fix_step(
         comments=comments,
         tools=tools,
         conversation=conversation,
+        row=row,
     )
 
 

@@ -19,7 +19,7 @@ roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> succes
 - `first_pass` is `true` when the attempt succeeded with no fix round (table below, #5168).
 - `pipeline` holds `PIPELINE_VERSION` (`src/devops_cli/roadmap/job_result.py`), bumped when a job or predicate changes, independent of the package release version (#5500).
 - `unit` holds the unit name when a pod ran the attempt, or `-` when omitted (#5500).
-- The counts and the names of the job follow, and the devops-cli version ends the line, so a query can compare two images. Every attempt logs `model_calls`, `tokens`, `seconds`, `cost_usd_micros` and `gh_requests` when recorded in its attempt context (#5168).
+- The counts and the names of the job follow, and the devops-cli version ends the line, so a query can compare two images. Every attempt logs `model_calls`, `tokens`, `seconds`, `cost_usd_micros` and `gh_requests` when recorded in its attempt context (#5168), plus `tool_calls`, `tool_errors`, `tool_error_top` and `tool_error_class` (#5179).
 
 The Service logs the line as JSON on stdout, with the line in the field `message`. A Job pod logs the plain line on stderr: `devops roadmap stage --job-item` and `devops roadmap step fix-plan` write it there (#5363, #5556). The OpenTelemetry logging handler sends `INFO` records of `roadmap/job_result.py` to the collector, so a local run and an agent session also export their result lines (#5169).
 

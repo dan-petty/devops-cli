@@ -298,6 +298,8 @@ def test_a_trend_window_that_is_the_report_window_is_queried_once() -> None:
         "seconds_max@24h",
         "seconds_sum@24h",
         "drafted@24h",
+        "tool_calls@24h",
+        "tool_errors@24h",
         "counts@6h",
     ]
 

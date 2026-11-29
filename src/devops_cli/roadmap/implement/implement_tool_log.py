@@ -57,6 +57,8 @@ from pydantic_ai.exceptions import (
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.tools import ToolDefinition
+from pydantic_ai_harness.shell import SHELL_TOOL_NAMES
+from typer._click.exceptions import UsageError
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_LOG_COMMAND_CHARS,
@@ -70,14 +72,16 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
-from devops_cli.roadmap.agent_run import bounded_text
+from devops_cli.roadmap.agent_run import ToolErrorClass, bounded_text
+from devops_cli.roadmap.agent_run import ToolOutcome as AgentToolOutcome
 from devops_cli.roadmap.implement.implement_base_replay import BaseReplay, VerifiedCommand
 from devops_cli.roadmap.implement.implement_limits import ProgressDigest
-from devops_cli.roadmap.implement.implement_shell import IMPLEMENT_SHELL_TOOL
 from devops_cli.roadmap.implement.implement_trace import ImplementTrace, argument_digest
 from devops_cli.roadmap.runner_tools import tool_names as runner_tool_names
+from devops_cli.roadmap.tool_metrics import emit_tool_call, error_class_from_exception
 from devops_cli.roadmap.verification_command import without_checkout_prefix
 from devops_cli.security.sanitizer import sanitize_command_args_for_display
+from devops_cli.telemetry.usage_errors import LEDGER_NAME, usage_error_sequence
 
 # The first words that the log may show. They are fixed in the code, so no text of the model
 # reaches the log, and the count of programs stays small by design.
@@ -305,6 +309,25 @@ def logged_reason(error: BaseException, args: ValidatedToolArgs, root: Path | No
     return _cut(_escaped(text), max(limit - len(suffix), 0)) + suffix
 
 
+def _timed_out_shell_result(result: object) -> bool:
+    """Whether `result` from a shell tool ended with the harness timeout line."""
+    if not isinstance(result, str):
+        return False
+    last = result.rstrip().rpartition("\n")[2]
+    return last.startswith(_TIMED_OUT_LINE)
+
+
+def _ledger_size(home: Path | None) -> int:
+    """Return byte size of usage-errors ledger under `home` (or 0 if absent)."""
+    if home is None:
+        return 0
+    candidate = home / ".local" / "share" / "devops-cli" / LEDGER_NAME
+    try:
+        return candidate.stat().st_size if candidate.is_file() else 0
+    except OSError:
+        return 0
+
+
 @dataclass
 class ToolCallLog:
     """The counters of one step, and the hooks that fill them. `calls` counts each tool, and
@@ -339,6 +362,12 @@ class ToolCallLog:
     limits: RoadmapImplementConfig = field(
         default_factory=lambda: load_settings().roadmap.implement
     )
+    row: str = "implement"
+    toolset: str = "coder"
+    home: Path | None = None
+    tool_errors: int = 0
+    tool_error_counts: Counter[str] = field(default_factory=Counter[str])
+    tool_class_counts: dict[str, Counter[str]] = field(default_factory=dict[str, Counter[str]])
 
     def __post_init__(self) -> None:
         """Keep only the last calls that the rule of the extension reads (#4394, #5440)."""
@@ -431,6 +460,25 @@ class ToolCallLog:
             after_model_request=self._reply,
         )
 
+    def record_call_outcome(
+        self,
+        tool: str,
+        outcome: AgentToolOutcome,
+        error_class: ToolErrorClass,
+    ) -> None:
+        """Emit `devops_cli_roadmap_tool_calls_total` and record errors for attempt summary (#5179)."""
+        emit_tool_call(
+            tool,
+            row=self.row,
+            toolset=self.toolset,
+            outcome=outcome,
+            error_class=error_class,
+        )
+        if error_class is not ToolErrorClass.NONE:
+            self.tool_errors += 1
+            self.tool_error_counts[tool] += 1
+            self.tool_class_counts.setdefault(tool, Counter())[error_class.value] += 1
+
     def _note(
         self,
         tool: str,
@@ -441,6 +489,8 @@ class ToolCallLog:
         digest: str = "",
         status: int | None = None,
         answer: object = "",
+        metric_outcome: AgentToolOutcome | None = None,
+        error_class: ToolErrorClass = ToolErrorClass.NONE,
     ) -> None:
         """Count a refusal or a retry, keep its reason, add the event of the call to the trace,
         and write the line of the call."""
@@ -452,6 +502,8 @@ class ToolCallLog:
         if digest and outcome in (ToolOutcome.RETRY, ToolOutcome.FAILED):
             self.failed.setdefault(digest, reason)
         self.retried += outcome is ToolOutcome.RETRY
+        if metric_outcome is not None:
+            self.record_call_outcome(tool, metric_outcome, error_class)
         texts = MESSAGES.roadmap
         if reason:
             self.reasons.setdefault(
@@ -477,6 +529,45 @@ class ToolCallLog:
             return args
         return {**args, "command": without_checkout_prefix(command, self.root)}
 
+    def _classify_result(
+        self,
+        result: object,
+        *,
+        is_shell: bool,
+        status: int | None,
+        usage_hit: bool,
+    ) -> tuple[AgentToolOutcome, ToolErrorClass, str]:
+        if usage_hit:
+            reason = f"exit {status}" if status is not None and status != 0 else ""
+            return AgentToolOutcome.ERROR, ToolErrorClass.CLI_USAGE, reason
+        if is_shell and status is None and _timed_out_shell_result(result):
+            return AgentToolOutcome.ERROR, ToolErrorClass.TIMEOUT, ""
+        if status is not None and status != 0:
+            return AgentToolOutcome.ERROR, ToolErrorClass.EXIT_NONZERO, f"exit {status}"
+        text = str(result) if result is not None else ""
+        outcome = AgentToolOutcome.OK if text.strip() else AgentToolOutcome.EMPTY
+        return outcome, ToolErrorClass.NONE, ""
+
+    def _classify_retry_error(
+        self,
+        error: ToolRetryError | UnexpectedModelBehavior,
+        *,
+        is_shell: bool,
+        usage_hit: bool,
+    ) -> tuple[ToolOutcome, AgentToolOutcome, ToolErrorClass]:
+        refused = is_policy_refusal(error)
+        if usage_hit:
+            error_class = ToolErrorClass.CLI_USAGE
+        elif refused:
+            error_class = ToolErrorClass.REFUSED
+        else:
+            error_class = error_class_from_exception(error)
+        note_outcome = ToolOutcome.REFUSED if (is_shell and refused) else ToolOutcome.RETRY
+        metric_outcome = (
+            AgentToolOutcome.REFUSED if (is_shell and refused) else AgentToolOutcome.ERROR
+        )
+        return note_outcome, metric_outcome, error_class
+
     async def _execute(
         self,
         _ctx: RunContext[Any],
@@ -495,9 +586,17 @@ class ToolCallLog:
         shown = self._shown(args)
         program = logged_program(command_word(shown))
         digest = argument_digest(call)
+        shell = call.tool_name in SHELL_TOOL_NAMES
         if digest in self.failed:
             # The step does not spend another turn on a call that failed before (#3570).
-            self._note(call.tool_name, program, ToolOutcome.REFUSED, digest=digest)
+            self._note(
+                call.tool_name,
+                program,
+                ToolOutcome.REFUSED,
+                digest=digest,
+                metric_outcome=AgentToolOutcome.REFUSED,
+                error_class=ToolErrorClass.REFUSED,
+            )
             return MESSAGES.roadmap.implement_tool_repeat_refusal.format(
                 reason=self.failed[digest] or MESSAGES.roadmap.implement_tool_repeat_no_reason
             )
@@ -509,35 +608,71 @@ class ToolCallLog:
                 to_stderr=True,
                 safe=True,
             )
+        usage_before = usage_error_sequence()
+        ledger_before = _ledger_size(self.home)
         try:
             result = await handler(args)
         except (ToolRetryError, UnexpectedModelBehavior) as error:
             if isinstance(error, UnexpectedModelBehavior):
                 self.ended_on = call.tool_name
+            usage_hit = (
+                usage_error_sequence() != usage_before or _ledger_size(self.home) > ledger_before
+            )
+            note_outcome, metric_outcome, error_class = self._classify_retry_error(
+                error, is_shell=shell, usage_hit=usage_hit
+            )
             self._note(
                 call.tool_name,
                 program,
-                ToolOutcome.RETRY,
+                note_outcome,
                 logged_reason(error, args, self.root),
                 digest=digest,
+                metric_outcome=metric_outcome,
+                error_class=error_class,
             )
             raise
-        except ToolFailed as error:
+        except (ToolFailed, ToolFailedError, UsageError) as error:
+            usage_hit = (
+                usage_error_sequence() != usage_before or _ledger_size(self.home) > ledger_before
+            )
+            error_class = (
+                ToolErrorClass.CLI_USAGE
+                if usage_hit or isinstance(error, UsageError)
+                else error_class_from_exception(error)
+            )
+            metric_outcome = (
+                AgentToolOutcome.REFUSED
+                if (shell and error_class is ToolErrorClass.REFUSED)
+                else AgentToolOutcome.ERROR
+            )
+            reason = logged_reason(error, args, self.root) if isinstance(error, ToolFailed) else ""
             self._note(
                 call.tool_name,
                 program,
                 ToolOutcome.FAILED,
-                logged_reason(error, args, self.root),
+                reason,
                 digest=digest,
+                metric_outcome=metric_outcome,
+                error_class=error_class,
             )
             raise
-        except ToolFailedError:
-            self._note(call.tool_name, program, ToolOutcome.FAILED, digest=digest)
-            raise
-        shell = call.tool_name == IMPLEMENT_SHELL_TOOL
         status = shell_exit_status(result) if shell else None
+        usage_hit = (
+            usage_error_sequence() != usage_before or _ledger_size(self.home) > ledger_before
+        )
+        metric_outcome, error_class, reason = self._classify_result(
+            result, is_shell=shell, status=status, usage_hit=usage_hit
+        )
         self._note(
-            call.tool_name, program, ToolOutcome.OK, digest=digest, status=status, answer=result
+            call.tool_name,
+            program,
+            ToolOutcome.OK,
+            reason,
+            digest=digest,
+            status=status,
+            answer=result,
+            metric_outcome=metric_outcome,
+            error_class=error_class,
         )
         return result
 
@@ -582,5 +717,12 @@ class ToolCallLog:
     ) -> ValidatedToolArgs:
         """Write the line of a call whose arguments failed validation, and pass on the error. The
         arguments are not valid, so the line has no program."""
-        self._note(call.tool_name, "", ToolOutcome.RETRY, digest=argument_digest(call))
+        self._note(
+            call.tool_name,
+            "",
+            ToolOutcome.RETRY,
+            digest=argument_digest(call),
+            metric_outcome=AgentToolOutcome.ERROR,
+            error_class=ToolErrorClass.INVALID_ARGS,
+        )
         raise error
