@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.244.0](https://github.com/dan-petty/devops-cli/compare/v0.243.1...v0.244.0) (2026-11-29)
+
+
+### Features
+
+* **design:** add hosted UI token stylesheets and inventory ([#7683](https://github.com/dan-petty/devops-cli/issues/7683)) ([823d9b8](https://github.com/dan-petty/devops-cli/commit/823d9b8cba3922a4f96126f5ee87b4a2b21f2ce0))
+* **roadmap:** count tool call errors by class for each workflow ([#7676](https://github.com/dan-petty/devops-cli/issues/7676)) ([f70fc88](https://github.com/dan-petty/devops-cli/commit/f70fc8820ca1e45fd5fd7e04489142bf4fcbaec5)), closes [#5179](https://github.com/dan-petty/devops-cli/issues/5179)
+
+
+### Bug Fixes
+
+* **monitoring:** collapse duplicate series in runner-jobs-duration SLO ([#7680](https://github.com/dan-petty/devops-cli/issues/7680)) ([db2ef3d](https://github.com/dan-petty/devops-cli/commit/db2ef3dac596878f9c9d3ca04bef475636a3bc43))
+* **roadmap:** stop requiring prompt sentence tests in stage ([#7681](https://github.com/dan-petty/devops-cli/issues/7681)) ([e41cabf](https://github.com/dan-petty/devops-cli/commit/e41cabfab076977cea16dbe9e6f1f641c8df042d))
+
+
+### Code Refactoring
+
+* **security:** replace the Trivy alert filer with code scanning ([#7675](https://github.com/dan-petty/devops-cli/issues/7675)) ([df5e19e](https://github.com/dan-petty/devops-cli/commit/df5e19e0dbec3dc7f57b24af1abe99fa93af09fd))
+
 ## [0.243.1](https://github.com/dan-petty/devops-cli/compare/v0.243.0...v0.243.1) (2026-11-29)
 
 
