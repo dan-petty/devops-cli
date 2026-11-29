@@ -408,7 +408,7 @@ def cd_apps_bootstrap_gitops(
     if root_app_path is None:
         from devops_cli.k8s.environment import resolve_environment
 
-        env = resolve_environment(write=not (dry_run or is_dry_run()))
+        env = resolve_environment()
         root_app_path, tree_repo = env.require(env.root_application), env.repo
     if dry_run or is_dry_run():
         from devops_cli.argo.argo_plans import plan_argocd_bootstrap_gitops
