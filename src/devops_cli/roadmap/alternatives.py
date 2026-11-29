@@ -148,7 +148,7 @@ from devops_cli.github.repo_ref import is_name_segment, is_repository_name
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.adr import Adr, fit_to_budget, names, read_adrs, rejects
+from devops_cli.roadmap.adr import Adr, fit_to_budget, item_names_tool, read_adrs, rejects
 from devops_cli.roadmap.agent_run import error_answer
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
 from devops_cli.roadmap.ask_tools import ResearchAsk, ResearchToolset, research_ask
@@ -655,6 +655,7 @@ class Check:
     writes_references: bool = False
     references_found: int = 0
     brain_used: tuple[str, ...] = ()
+    tool_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1007,12 +1008,12 @@ def _clean(texts: Sequence[str], allowed_urls: set[str]) -> tuple[str, ...]:
     return tuple(sanitize_text(" ".join(text.split()), allowed_urls) for text in texts)
 
 
-def _tool_line(tool: CheckedTool) -> str:
+def _tool_line(tool: CheckedTool, tool_name: str | None = None) -> str:
     """The tool on one line of the block, with its URL, license, last activity and maintained
     state."""
     texts = MESSAGES.roadmap
     return texts.alternatives_block_tool.format(
-        name=tool.name,
+        name=tool_name or tool.name,
         url=tool.url,
         license=tool.license or texts.alternatives_not_stated,
         date=_day(tool.last_activity),
@@ -1147,7 +1148,11 @@ def _block_of(check: Check) -> str:
     open gets its close before the end marker, so the end marker stays an HTML block of its own
     (#6627)."""
     texts = MESSAGES.roadmap
-    detail = texts.alternatives_block_no_tool if check.tool is None else _tool_line(check.tool)
+    detail = (
+        texts.alternatives_block_no_tool
+        if check.tool is None
+        else _tool_line(check.tool, check.tool_name)
+    )
     skip = (
         [texts.alternatives_block_skip_class.format(skip_class=check.skip_class)]
         if check.skip_class
@@ -1295,9 +1300,11 @@ def _verdict_of(
         )
     if inventory is not None and inventory.uses(tool.url, tool.project):
         return Verdict.IN_USE, None, True
+    if reply.verdict in _TOOL_VERDICTS and item_names_tool(
+        item.title, item.body, tool.url, tool.name, reply.tool_name or ""
+    ):
+        return Verdict.IN_USE, None, False
     if reply.in_use:
-        if any(names(text, *tool_names) for text in (item.title, _person_text(item.body))):
-            return Verdict.IN_USE, None, False
         logger.info(
             "The alternatives check of #%d dropped the flag in_use: the item does not name the "
             "tool.",
@@ -1400,6 +1407,7 @@ def validate_reply(
                 )
             ),
             brain_used=brain_used,
+            tool_name=(reply.tool_name or "").strip() or None,
         )
     )
 
@@ -1915,6 +1923,8 @@ class AlternativesWriter:
         }
         if AlternativesRecordKey.FAILED_REASON in outcome.item.job_record:
             marks[AlternativesRecordKey.FAILED_REASON] = None
+        if outcome.tool_name or AlternativesRecordKey.TOOL_NAME in outcome.item.job_record:
+            marks[AlternativesRecordKey.TOOL_NAME] = outcome.tool_name
         links = outcome.references.links if outcome.writes_references else ()
         recorded = AlternativesRecordKey.REFS in outcome.item.job_record
         if outcome.writes_references and (links or recorded):
@@ -2059,6 +2069,7 @@ __all__ = [
     "alternatives_request",
     "body_hash_of",
     "dry_run_alternatives",
+    "item_names_tool",
     "plan_alternatives",
     "raise_for_failed_checks",
     "record_coverage",

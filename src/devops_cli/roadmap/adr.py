@@ -35,9 +35,15 @@ from mdit_py_plugins.front_matter import front_matter_plugin
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from devops_cli.ai.context_budget import count_tokens
-from devops_cli.config.constants import CONST_ROADMAP_ADR_DIRECTORY
+from devops_cli.config.constants import (
+    CONST_ROADMAP_ADR_DIRECTORY,
+    CONST_ROADMAP_ALTERNATIVES_END_MARKER,
+    CONST_ROADMAP_ALTERNATIVES_START_MARKER,
+)
 from devops_cli.exceptions.git import GitHubFileNotFoundError
 from devops_cli.exceptions.validation import ValidationError
+from devops_cli.roadmap.body_hash import extract_section_and_outside
+from devops_cli.roadmap.inventory import project_of
 from devops_cli.roadmap.step_files import MARKDOWN, section_text
 from devops_cli.roadmap.stores.store import RoadmapStore
 
@@ -434,6 +440,34 @@ def rejects(adr: Adr, *tool_names: str) -> bool:
     return not any(_says_chosen(option) for option in named)
 
 
+def item_names_tool(
+    title: str,
+    body: str,
+    tool_url: str | None,
+    *tool_names: str,
+) -> bool:
+    """Whether `title` or person text of `body` (outside alternatives and refine sections) names
+    `tool_url` (by project slug or last path segment) or any explicit name in `tool_names` (#6443)."""
+    outside, _ = extract_section_and_outside(
+        body, CONST_ROADMAP_ALTERNATIVES_START_MARKER, CONST_ROADMAP_ALTERNATIVES_END_MARKER
+    )
+    person_body = extract_section_and_outside(outside)[0]
+    url_names: list[str] = []
+    if tool_url:
+        slug = project_of(tool_url)
+        if slug:
+            url_names.append(slug.removeprefix("github.com/"))
+        tail = tool_url.rstrip("/").rsplit("/", 1)[-1]
+        if tail:
+            url_names.append(tail)
+    candidates = tuple(
+        dict.fromkeys(name.strip() for name in (*url_names, *tool_names) if name and name.strip())
+    )
+    if not candidates:
+        return False
+    return any(names(text, *candidates) for text in (title, person_body))
+
+
 __all__ = [
     "Adr",
     "AdrFrontMatter",
@@ -442,6 +476,7 @@ __all__ = [
     "adr_of",
     "body_tokens",
     "fit_to_budget",
+    "item_names_tool",
     "names",
     "number_of",
     "read_adrs",
