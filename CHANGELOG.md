@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.245.0](https://github.com/dan-petty/devops-cli/compare/v0.244.0...v0.245.0) (2026-11-29)
+
+
+### Features
+
+* **gh:** pass gh issue create, edit, close, and reopen through to gh ([#7687](https://github.com/dan-petty/devops-cli/issues/7687)) ([2b646a3](https://github.com/dan-petty/devops-cli/commit/2b646a3fde99783ea884a1a66e8b691054627063))
+
+
+### Bug Fixes
+
+* **pr:** name devops gh in failed check log hint ([#7688](https://github.com/dan-petty/devops-cli/issues/7688)) ([4742cf3](https://github.com/dan-petty/devops-cli/commit/4742cf3cc02ccaec524eb87f8ce72d00980d0145))
+* **telemetry:** flush usage error counter before CLI exit ([#7686](https://github.com/dan-petty/devops-cli/issues/7686)) ([e7d1ce5](https://github.com/dan-petty/devops-cli/commit/e7d1ce5bef20f5802007423e2d2a141119c4ede6)), closes [#5220](https://github.com/dan-petty/devops-cli/issues/5220)
+
 ## [0.244.0](https://github.com/dan-petty/devops-cli/compare/v0.243.1...v0.244.0) (2026-11-29)
 
 
