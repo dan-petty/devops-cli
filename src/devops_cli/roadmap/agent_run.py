@@ -9,9 +9,10 @@ from collections import Counter
 from collections.abc import AsyncIterable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Final
+from typing import Any, Final, cast
 from urllib.parse import urlsplit
 
+from pydantic import BaseModel, ConfigDict
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import (
     AgentRunError,
@@ -27,6 +28,7 @@ from pydantic_ai.messages import (
     INVALID_JSON_KEY,
     AgentStreamEvent,
     ModelMessage,
+    ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
     RetryFeedbackPart,
@@ -65,15 +67,17 @@ async def drain_events(_ctx: RunContext[None], events: AsyncIterable[AgentStream
         pass
 
 
-def model_call_error(exc: ModelAPIError, subject: str) -> AIClientError:
+def model_call_error(
+    exc: ModelAPIError, subject: str, *, call_index: int | None = None
+) -> AIClientError:
     """The job's class for a failed model call of a run, with no text of the model's reply, and
     with the HTTP status or the timeout of the call (#2562). A failed transport also names its
     phase and the error of the HTTP library, so a report tells a dropped stream from a refused
-    connection (#4345). A refused key whose body says that the provider key reached its spend
-    limit gives the spend-limit error (#6821). So does an HTTP 402, and a `ModelQuotaExceededError`,
-    which pydantic-ai raises when a provider reports that its quota, its credits or its billing is
-    exhausted (#7261): a new call fails the same way until a person acts. `subject` names the run,
-    such as `The investigation's`."""
+    connection (#4345). When `call_index` is given, the error names the 1-based call index (#5527).
+    A refused key whose body says that the provider key reached its spend limit gives the spend-limit
+    error (#6821). So does an HTTP 402, and a `ModelQuotaExceededError`, which pydantic-ai raises when
+    a provider reports that its quota, its credits or its billing is exhausted (#7261): a new call
+    fails the same way until a person acts. `subject` names the run, such as `The investigation's`."""
     status = exc.status_code if isinstance(exc, ModelHTTPError) else None
     if isinstance(exc, ModelQuotaExceededError):
         return spent_key_error(status or PAYMENT_REQUIRED)
@@ -81,8 +85,9 @@ def model_call_error(exc: ModelAPIError, subject: str) -> AIClientError:
         return spend_limit_error(exc.status_code, exc.body) or AICredentialsError(
             f"The model refused the key (HTTP {exc.status_code})."
         )
+    call = f", call {call_index}" if call_index is not None else ""
     return AIClientError(
-        f"{subject} model call failed ({type(exc).__name__}{_transport_cause(exc)}).",
+        f"{subject} model call failed ({type(exc).__name__}{_transport_cause(exc)}{call}).",
         status=status,
         timed_out=isinstance(exc, (ModelTimeoutError, ModelRequestTimeout)),
     )
@@ -432,6 +437,7 @@ class RunTrace:
     stop_reason: StopReason | None = None
     stop_detail: str = ""
     error_classes_by_call_id: dict[str, ToolErrorClass] = field(default_factory=dict)
+    messages: list[ModelMessage] = field(default_factory=list)
 
     def record_error_class(self, tool_call_id: str | None, error_class: ToolErrorClass) -> None:
         """Record the error class observed directly in a tool hook for `tool_call_id` (#5179)."""
@@ -483,6 +489,7 @@ class RunTrace:
         call: a call with no answer is an error (#3240)."""
         self.offered.extend(offered)
         self.limit = limit or self.limit
+        self.messages = list(messages)
         for index, message in enumerate(messages):
             if isinstance(message, ModelResponse):
                 # The request after a reply holds the answers to its calls.
@@ -766,8 +773,80 @@ class TraceFacts:
         )
 
 
+class CallRecord(BaseModel):
+    """One completed model call of an agent run (#5527): 1-based `call_index`, serialized
+    `ModelResponse` in `result`, optional preceding `ModelRequest` in `request`, and optional
+    following `ModelRequest` in `followup`."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    call_index: int
+    result: dict[str, Any]
+    request: dict[str, Any] | None = None
+    followup: dict[str, Any] | None = None
+
+
+def _dump_message(message: ModelMessage) -> dict[str, Any]:
+    return cast("dict[str, Any]", ModelMessagesTypeAdapter.dump_python([message], mode="json")[0])
+
+
+def _load_message(payload: Mapping[str, Any]) -> ModelMessage:
+    return ModelMessagesTypeAdapter.validate_python([payload])[0]
+
+
+def completed_messages(messages: Sequence[ModelMessage], *, finished: bool) -> list[ModelMessage]:
+    """Return messages up to the last completed model call, dropping a trailing incomplete response."""
+    if not finished and messages and isinstance(messages[-1], ModelResponse):
+        return list(messages[:-1])
+    return list(messages)
+
+
+def completed_call_records(
+    messages: Sequence[ModelMessage], *, finished: bool = True
+) -> tuple[CallRecord, ...]:
+    """Serialize each completed model call in `messages` as a `CallRecord` tuple."""
+    clean = completed_messages(messages, finished=finished)
+    records: list[CallRecord] = []
+    for index, message in enumerate(clean):
+        if not isinstance(message, ModelResponse):
+            continue
+        call_index = len(records) + 1
+        request = (
+            _dump_message(clean[index - 1])
+            if call_index == 1 and index > 0 and isinstance(clean[index - 1], ModelRequest)
+            else None
+        )
+        followup = (
+            _dump_message(clean[index + 1])
+            if index + 1 < len(clean) and isinstance(clean[index + 1], ModelRequest)
+            else None
+        )
+        records.append(
+            CallRecord(
+                call_index=call_index,
+                result=_dump_message(message),
+                request=request,
+                followup=followup,
+            )
+        )
+    return tuple(records)
+
+
+def messages_from_calls(calls: Sequence[CallRecord]) -> list[ModelMessage]:
+    """Reconstruct `ModelMessage` history from completed `CallRecord` entries for resume."""
+    history: list[ModelMessage] = []
+    for record in sorted(calls, key=lambda item: item.call_index):
+        if record.request is not None and not history:
+            history.append(_load_message(record.request))
+        history.append(_load_message(record.result))
+        if record.followup is not None:
+            history.append(_load_message(record.followup))
+    return history
+
+
 __all__ = [
     "TOOL_ERROR_CLASSES",
+    "CallRecord",
     "RunLimit",
     "RunTrace",
     "StopCause",
@@ -780,9 +859,12 @@ __all__ = [
     "body_error_text",
     "bounded_text",
     "classify_tool_answer_error",
+    "completed_call_records",
+    "completed_messages",
     "drain_events",
     "empty_answer",
     "error_answer",
+    "messages_from_calls",
     "model_call_error",
     "ok_answer",
     "record_run_spend",

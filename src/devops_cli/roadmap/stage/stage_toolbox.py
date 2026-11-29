@@ -56,6 +56,8 @@ from devops_cli.roadmap.stage.stage_verify import (
 from devops_cli.roadmap.tool_metrics import end_run, start_run
 
 if TYPE_CHECKING:
+    from pydantic_ai.messages import ModelMessage
+
     from devops_cli.roadmap.item_comments import HeldComment
     from devops_cli.roadmap.stage.stage import StageClient
 
@@ -138,9 +140,11 @@ class ToolboxClient:
         mcp_toolset: RoadmapMcpToolset | None = None,
         usage_limits: UsageLimits | None = None,
         task: str | None = None,
+        history: Sequence[ModelMessage] = (),
     ) -> None:
         self._model = model
         self._task = task
+        self._history: tuple[ModelMessage, ...] = tuple(history)
         self._usage_limits = usage_limits or run_limits()
         self._inner = inner
         settings = load_settings()
@@ -212,6 +216,8 @@ class ToolboxClient:
         self.traces.append(trace)
         start_run(self._tool_names, row=metric_row, toolset=self._toolset)
         finished = False
+        history = self._history
+        self._history = ()
         try:
             toolsets = [self._mcp_toolset] if self._mcp_toolset is not None else None
             result = investigate(
@@ -225,6 +231,7 @@ class ToolboxClient:
                 output_retries=max_retries,
                 trace=trace,
                 window=self._window,
+                message_history=history or None,
             )
             finished = True
         except AIClientError as failed:
