@@ -643,3 +643,14 @@ When missing dependencies or person steps remain, the `onboard` row SHALL open o
 #### Scenario: Unreadable baseline due to missing copier binary
 - **WHEN** `copier` is unavailable on `PATH` during `run_onboard_for_repo`
 - **THEN** no exception fails the row, no label or PR write is sent, and the onboarding issue lists the `not readable` status and `uv tool install copier` person step without secret values.
+
+### Requirement: Row 10 reports required check entry differences
+When `required_status_checks` check `context` names match the live ruleset with no dropped checks but entries differ on sub-fields or contain duplicate live entries, row 10 SHALL emit concise entry change lines instead of dumping the full `rules` list.
+
+#### Scenario: Required check entry differs on integration_id
+- **WHEN** the live `required_status_checks` rule holds the same check `context` names as the desired rule without `integration_id` while the desired entry specifies `integration_id`
+- **THEN** row 10 emits a concise change line naming the differing check `context` and `integration_id` instead of dumping the full `rules` list
+
+#### Scenario: Live ruleset holds duplicate required check entries
+- **WHEN** the live `required_status_checks` rule holds duplicate entries for a required check `context`
+- **THEN** row 10 emits a concise change line naming duplicate entry removal for that `context` instead of dumping the full `rules` list

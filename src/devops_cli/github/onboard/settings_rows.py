@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from functools import partial
 from http import HTTPStatus
@@ -808,16 +809,52 @@ def _rule_index(ruleset: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
     }
 
 
-def _check_contexts(rule: Mapping[str, Any] | None) -> list[str]:
-    """Ordered check names from a `required_status_checks` rule."""
+def _rule_check_entries(rule: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """Ordered check entries from a single `required_status_checks` rule."""
     if not rule:
         return []
     entries = (rule.get("parameters") or {}).get("required_status_checks") or ()
-    return [
-        str(entry["context"])
-        for entry in entries
-        if isinstance(entry, Mapping) and "context" in entry
-    ]
+    return [dict(entry) for entry in entries if isinstance(entry, Mapping)]
+
+
+def _check_contexts(rule: Mapping[str, Any] | None) -> list[str]:
+    """Ordered check names from a `required_status_checks` rule."""
+    return [str(entry["context"]) for entry in _rule_check_entries(rule) if "context" in entry]
+
+
+def _entry_diff_lines(
+    name: str,
+    d_entries: Sequence[Mapping[str, Any]],
+    l_entries: Sequence[Mapping[str, Any]],
+) -> list[str]:
+    """Concise change lines when check contexts match in set but entries differ (#7787)."""
+    if differences(list(d_entries), list(l_entries)) is None:
+        return []
+    by_context: dict[str, list[Mapping[str, Any]]] = {}
+    for entry in l_entries:
+        if "context" in entry:
+            by_context.setdefault(str(entry["context"]), []).append(entry)
+    lines: list[str] = []
+    prefix_base = f"rules.{_REQUIRED_CHECKS_RULE}.parameters.required_status_checks"
+    for d_entry in d_entries:
+        ctx = str(d_entry["context"]) if "context" in d_entry else ""
+        candidates = by_context.get(ctx, [])
+        if any(differences(d_entry, item) is None for item in candidates):
+            continue
+        if candidates and isinstance(entry_diff := differences(d_entry, candidates[0]), Mapping):
+            label = ctx or "?"
+            lines.extend(
+                f"ruleset {name}: {line}"
+                for line in change_lines(entry_diff, prefix=f"{prefix_base}[{label}].")
+            )
+    if len(l_entries) > len(d_entries):
+        d_counts = Counter(str(entry["context"]) for entry in d_entries if "context" in entry)
+        dups = [ctx for ctx, items in by_context.items() if len(items) > d_counts[ctx]]
+        if dups:
+            lines.append(
+                f"ruleset {name}: {prefix_base}: remove duplicate entries ({', '.join(dups)})"
+            )
+    return lines or [f"ruleset {name}: {prefix_base}: update check entries"]
 
 
 def _rule_without_checks(rule: Mapping[str, Any]) -> dict[str, Any]:
@@ -835,7 +872,7 @@ def _required_check_lines(
     l_rule: Mapping[str, Any] | None,
     dropped: Sequence[str],
 ) -> list[str]:
-    """Change lines for `required_status_checks`, reporting check names only when checks change."""
+    """Change lines for `required_status_checks`, reporting check names or entry diffs."""
     lines: list[str] = []
     d_checks = _check_contexts(d_rule)
     l_checks = _check_contexts(l_rule)
@@ -845,6 +882,10 @@ def _required_check_lines(
         if dropped:
             line = f"{line}; dropped {', '.join(dropped)}"
         lines.append(line)
+    elif l_rule is not None:
+        lines.extend(
+            _entry_diff_lines(name, _rule_check_entries(d_rule), _rule_check_entries(l_rule))
+        )
     if l_rule is not None:
         other_diff = differences(_rule_without_checks(d_rule), _rule_without_checks(l_rule))
         if other_diff:
