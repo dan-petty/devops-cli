@@ -927,12 +927,12 @@ class K8sMessages:
     )
     pushing_secrets: str = "[bold]Pushing cluster Secrets from the keyring...[/bold]"
     gpu_node_without_total: str = (
-        "GPU node {node} has no {vram_label} label, so no Ollama tier schedules there. "
-        "Label it: kubectl label node {node} {vram_label}=<N>Gi"
+        "GPU node {node} has no {vram_label} label yet, so no Ollama tier schedules there. "
+        "Check Node Feature Discovery or the GPU tiers in llm/profiles/ollama-profiles.yaml."
     )
     gpu_node_total_not_accepted: str = (
-        "GPU node {node} is labelled {vram_label}={value}, which no Ollama tier accepts. "
-        "Label it with a value a tier accepts: kubectl label node {node} {vram_label}=<N>Gi"
+        "GPU node {node} has {vram_label}={value}, which no Ollama tier accepts. "
+        "Update the GPU tiers in llm/profiles/ollama-profiles.yaml to accept {value}."
     )
     gpu_node_architecture_not_accepted: str = (
         "GPU node {node} has {arch_label}={arch}, but the Ollama tiers that accept "

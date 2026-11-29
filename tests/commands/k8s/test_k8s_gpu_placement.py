@@ -89,11 +89,11 @@ def test_a_labelled_gpu_node_gets_no_warning(
     assert (exit_code, "nvidia.com/gpu.total-vram-gib" in output) == (0, False)
 
 
-def test_an_unlabelled_gpu_node_is_named_with_the_command_that_labels_it(
+def test_an_unlabelled_gpu_node_names_the_tier_list_without_kubectl_label(
     process_fake: ProcessFake, cluster: FakeCluster, cli: Any, env_tree: Path
 ) -> None:
-    """A GPU node without the total-vram label is named, with `kubectl label node` to fix it,
-    and the deploy goes on."""
+    """A GPU node without the total-vram label names `llm/profiles/ollama-profiles.yaml` and no
+    `kubectl label node` command, and the deploy goes on (#7437)."""
     bare = _node("gpu-bare", {CONST_K8S_GPU_PRESENT_LABEL: "true"}, gpus="1")
 
     exit_code, output = _deploy(
@@ -103,22 +103,42 @@ def test_an_unlabelled_gpu_node_is_named_with_the_command_that_labels_it(
     assert (
         exit_code,
         "gpu-bare" in output,
-        f"kubectl label node gpu-bare {CONST_K8S_GPU_TOTAL_VRAM_LABEL}=<N>Gi" in output,
+        "llm/profiles/ollama-profiles.yaml" in output,
+        "kubectl label node" in output,
         "gpu-ok" in output,
-    ) == (0, True, True, False)
+    ) == (0, True, True, False, False)
 
 
 def test_a_total_outside_every_tier_is_named_with_the_value_it_has(
     process_fake: ProcessFake, cluster: FakeCluster, cli: Any, env_tree: Path
 ) -> None:
-    """A total-vram value that no tier accepts is named with that value."""
+    """A total-vram value that no tier accepts is named with that value and the tier list (#7437)."""
     odd = _node("gpu-odd", {CONST_K8S_GPU_TOTAL_VRAM_LABEL: "17Gi"}, gpus="1")
 
     exit_code, output = _deploy(
         [_GOOD, odd], process_fake=process_fake, cluster=cluster, cli=cli, tree=env_tree
     )
 
-    assert (exit_code, "gpu-odd" in output, "17Gi" in output) == (0, True, True)
+    assert (
+        exit_code,
+        "gpu-odd" in output,
+        "17Gi" in output,
+        "llm/profiles/ollama-profiles.yaml" in output,
+        "kubectl label node" in output,
+    ) == (0, True, True, True, False)
+
+
+def test_gpu_placement_warning_catalog_has_no_kubectl_label_command() -> None:
+    """No `gpu_node_*` template in `MESSAGES.k8s` tells an operator to run `kubectl label node` (#7437)."""
+    from dataclasses import fields
+
+    from devops_cli.lang import MESSAGES
+
+    gpu_fields = [field for field in fields(MESSAGES.k8s) if field.name.startswith("gpu_node_")]
+    assert gpu_fields
+    for field in gpu_fields:
+        template = getattr(MESSAGES.k8s, field.name)
+        assert "kubectl label node" not in template, field.name
 
 
 def test_a_node_without_gpus_gets_no_warning(
