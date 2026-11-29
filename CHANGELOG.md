@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.250.0](https://github.com/dan-petty/devops-cli/compare/v0.249.0...v0.250.0) (2026-11-29)
+
+
+### Features
+
+* **k8s:** add qwen3.8 and auto-code gateway trial groups ([#7768](https://github.com/dan-petty/devops-cli/issues/7768)) ([8f32542](https://github.com/dan-petty/devops-cli/commit/8f32542c6546ab2f417ff007acf2cb0f1d514671))
+
+
+### Code Refactoring
+
+* **adr:** supersede ADR 0004 and ADR 0014 with ADR 0043 ([#7767](https://github.com/dan-petty/devops-cli/issues/7767)) ([c6887ac](https://github.com/dan-petty/devops-cli/commit/c6887ac97a5a46cfd992ea8cc6e9307f8e41b39d)), closes [#5237](https://github.com/dan-petty/devops-cli/issues/5237)
+
 ## [0.249.0](https://github.com/dan-petty/devops-cli/compare/v0.248.0...v0.249.0) (2026-11-29)
 
 
