@@ -29,7 +29,7 @@ A line holds no text of an issue, of a model or of a log. Each value is a number
 
 | Job | Where the line comes from | Results | Intended result | Counts and names |
 | :--- | :--- | :--- | :--- | :--- |
-| `stage` | Each item that a stage Job or a round tried. A stage Job writes the line after its check-in, and the Service writes the line of each failed end that it recovers. A left-out item writes no line. | `staged`, `needs_split`, `failed`, `degenerate` | `staged`: the plan pull request is open. | `plan_calls`, `gate_returns`, `verify_rounds`, `tokens`, `seconds`. `plan_calls` counts the plan calls that the attempt made to the model, also with a client that keeps no trace. An attempt that starts from a kept plan has no `plan_calls`, also when the checks refuse the kept plan and the attempt asks for a new plan: an earlier attempt made the first calls, so the attempt cannot count all of them (#5166). |
+| `stage` | Each item that a stage Job or a round tried. A stage Job writes the line after its check-in, and the Service writes the line of each failed end that it recovers. A left-out item writes no line. | `staged`, `needs_split`, `failed`, `degenerate` | `staged`: the plan pull request is open. The grade also tracks which opened plan builds (see [The stage plan outcome](#the-stage-plan-outcome)). | `plan_calls`, `gate_returns`, `verify_rounds`, `tokens`, `seconds`, `plan` (the pull request number on `staged`). `plan_calls` counts the plan calls that the attempt made to the model, also with a client that keeps no trace. An attempt that starts from a kept plan has no `plan_calls`, also when the checks refuse the kept plan and the attempt asks for a new plan: an earlier attempt made the first calls, so the attempt cannot count all of them (#5166). |
 | `implement` | Each runner Job that ended, when the `implement` row reports it. | `drafted`, `yielded`, `returned`, `stopped` | `drafted`: the draft pull request holds the final title and body (#6559). The line is the record of the hand-off: the grade scores it by the forge outcome of the delivery (see [The forge outcome of implement](#the-forge-outcome-of-implement)). | `repair_rounds`, `extensions`, `tokens`, `seconds`, `pull` (the draft) |
 | `refine` | Each item that a round refined. | The next step of the item, or `error` for a failed model call or write | Each next step that is a wait: `ready`, `person`, `split`, `blocked`, `alternatives` (a ready proposal waits on the verdict of the alternatives check, #2951) or `edit` (only a body edit lets refine write a design). `retry` and `failed` are failures of the job (#6037). | `tries` |
 | `refine_judge` | Each review of the proposal for an item that a bot opened that calls the model. A kept approval writes no line. | `approved`, `refused` | Each verdict that holds (`approved` before a `status/planned` label event; `refused` before a `status/new` label event or a later approval with another `body_hash`). Open verdicts leave the ratio (#5905). | `round`, `findings`, `body_hash` |
@@ -133,6 +133,19 @@ The result line of `stage` and `implement` tells only how the attempt ended. The
   ```
 
   `w` is `roadmap.verdict_partial_score`. The score is none when no pull request has a scored verdict. `--format json` gives the same values in the field `verdicts` of each row.
+
+## The stage plan outcome
+
+Opening a plan pull request is only the proxy for `stage`. `devops roadmap eval grades` also scores each open plan pull request by whether its plan builds (`plan_outcome`, #5603):
+
+- **How it links plans to deliveries.** Each `plan` pull request joins to the latest `implement` result line whose `plan` field equals the plan pull request number. `stage_plan_query` reads the `plan=<n>` field from `stage` `staged` result lines when linking staged attempts.
+- **Outcome rules (first match wins).**
+  1. First verdict `verdict/fix-plan` or `verdict/discard-plan` -> failed (`verdict`).
+  2. Closed plan pull request that did not merge -> failed (`closed_plan`).
+  3. Joined `implement` attempt `drafted` with delivery `forge_outcome` merged, or a merged delivery for the same issue without `verdict/discard-plan` -> built.
+  4. Joined `implement` attempt `stopped` with `failure_class` in (`outside_plan`, `plan_defect`, `tests_lost`) -> failed (`stopped_outside_plan`, `stopped_plan_defect`, `stopped_tests_lost`).
+  5. Otherwise -> open (stays out of the scored denominator).
+- **Funnel and tokens.** The `stage` row reports `Plans that build <built>/<decided>` (`plan_outcome` in `--format json` with `plans_opened`, `plans_built`, `plans_failed`, `plans_open`, `build_rate`, `failure_reasons`, and `failed_implement_tokens`), summing `tokens` from `implement` attempts that stopped on a failed plan.
 
 ## Specs
 
