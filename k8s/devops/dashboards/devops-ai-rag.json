@@ -712,7 +712,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "AI model spend over the dashboard time range in USD, with threshold warnings at 50 and 200 USD.",
+      "description": "AI model spend over the dashboard time range in USD, taking gateway calls from litellm_spend_metric_total and direct calls from devops_cli_ai_spend_usd_total{provider!=\"gateway\"}, with threshold warnings at 50 and 200 USD.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -766,7 +766,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(devops_cli_ai_spend_usd_total{job=~\"$job\"}[$__range])) or vector(0)",
+          "expr": "(sum(increase(litellm_spend_metric_total[$__range])) or vector(0)) + (sum(increase(devops_cli_ai_spend_usd_total{job=~\"$job\", provider!=\"gateway\"}[$__range])) or vector(0))",
           "instant": true,
           "legendFormat": "Spend USD",
           "refId": "A"
@@ -778,7 +778,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "AI model spend over the last 24 hours in USD, with threshold warnings at 50 and 200 USD.",
+      "description": "AI model spend over the last 24 hours in USD, taking gateway calls from litellm_spend_metric_total and direct calls from devops_cli_ai_spend_usd_total{provider!=\"gateway\"}, with threshold warnings at 50 and 200 USD.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -832,7 +832,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(devops_cli_ai_spend_usd_total{job=~\"$job\"}[1d])) or vector(0)",
+          "expr": "(sum(increase(litellm_spend_metric_total[1d])) or vector(0)) + (sum(increase(devops_cli_ai_spend_usd_total{job=~\"$job\", provider!=\"gateway\"}[1d])) or vector(0))",
           "instant": true,
           "legendFormat": "Spend 1d",
           "refId": "A"
@@ -854,7 +854,8 @@
             "axisCenteredZero": false,
             "drawStyle": "bars",
             "fillOpacity": 0,
-            "lineInterpolation": "linear"
+            "lineInterpolation": "linear",
+            "barAlignment": -1
           },
           "unit": "currencyUSD",
           "min": 0
@@ -881,12 +882,12 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (server) (increase(devops_cli_ai_spend_usd_total{job=~\"$job\"}[$__interval]))",
+          "expr": "sum by (server) (label_replace(increase(litellm_spend_metric_total[$__interval]), \"server\", \"llm-gateway\", \"\", \"\") or increase(devops_cli_ai_spend_usd_total{job=~\"$job\", provider!=\"gateway\"}[$__interval]))",
           "legendFormat": "{{server}}",
           "refId": "A"
         }
       ],
-      "description": "Hourly AI model spend by server in USD. Bars show increase of spend counter over each hour.",
+      "description": "Hourly AI model spend by server in USD, taking gateway calls from litellm_spend_metric_total and direct calls from devops_cli_ai_spend_usd_total{provider!=\"gateway\"}. Bars show increase of spend counters over each hour.",
       "interval": "1h"
     },
     {

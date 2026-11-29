@@ -152,7 +152,7 @@ def _devops_cli_dashboards() -> list[Path]:
 
 # The AI spend dashboard also reads the gateway's request and token series, which count every
 # caller's calls (#1668).
-_GATEWAY_SERIES_DASHBOARDS: frozenset[str] = frozenset({"ai-spend.json"})
+_GATEWAY_SERIES_DASHBOARDS: frozenset[str] = frozenset({"ai-spend.json", "devops-ai-rag.json"})
 GATEWAY_SERIES_NAME = re.compile(r"\blitellm_[a-z0-9_]+")
 # A reference line, such as a limit, is a constant query (docs/DESIGN.md C14).
 REFERENCE_LINE = re.compile(r"vector\(\s*[0-9.]+\s*\)")
