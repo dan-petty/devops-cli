@@ -67,6 +67,7 @@ def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
             "open",
             "release_comments",
             "redeliver",
+            "onboard",
             "github_status",
             "cloudflare_status",
             "intake",

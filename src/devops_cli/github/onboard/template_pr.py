@@ -317,7 +317,7 @@ def template_row(
         session, repo, ctx.default_branch, baseline, missing, pull
     )
     if not missing and not changes:
-        if pull is not None:
+        if pull is not None and ctx.options.wait_for_checks:
             checks = _read_checks(session, repo, str(pull["head"]["sha"]))
             ctx.successful_checks = checks.successful
             ctx.skipped_checks = checks.skipped
@@ -366,6 +366,9 @@ def template_row(
     ctx.template_head = head
     if changes and not writer.confirm:
         return Row(9, name, RowState.PENDING, changes=changes), tuple(kept)
+    if not ctx.options.wait_for_checks:
+        state = RowState.APPLIED if changes else RowState.WAITING
+        return Row(9, name, state, changes=changes), tuple(kept)
     checks = _wait_for_checks(session, repo, head, wait=writer.confirm)
     return _checks_row(ctx, ctx.template_pull, checks, changes), tuple(kept)
 

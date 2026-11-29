@@ -25,6 +25,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, NamedTuple
 
+from devops_cli.config.constants import (
+    CONST_OPENSPEC_CONFIG_PATH,
+    CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
+)
 from devops_cli.config.defaults import DEFAULT_ROADMAP_IMPLEMENT_LIMIT
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.roadmap import RoadmapImplementError
@@ -126,6 +130,7 @@ class Explanation:
     is_tracker: bool = False
     tracker_sub_issues: tuple[TrackerEntry, ...] = ()
     tracker_related_issues: tuple[TrackerEntry, ...] = ()
+    onboarding_issue: int | None = None
 
     def as_dict(self) -> dict[str, object]:
         """The explanation as the JSON object of `explain --json` (#3217): the number, the totals
@@ -323,21 +328,25 @@ def explain_item(
     item_phase = derive_phase(item, pulls=pulls).value
     item_phase_age = derive_phase_age(item, pulls=pulls)
     work = tracker_work(item, store.open_items()) if item.is_tracker else TrackerWork()
+    stage = _stage_verdict(
+        store,
+        repo=repo,
+        source=checkout,
+        item=item,
+        filters=stage_filters,
+        limit=stage_limit or stage_settings.limit,
+        planned_limit=planned_limit or stage_settings.planned_limit,
+        reads=reads,
+    )
+    onboarding_issue: int | None = None
+    if not stage.takes and CONST_OPENSPEC_CONFIG_PATH in stage.reason:
+        onboarding_issue = _find_onboarding_issue(store)
     return Explanation(
         repo,
         number,
         item.title,
         _refine_verdict(store, item, tracked_paths),
-        _stage_verdict(
-            store,
-            repo=repo,
-            source=checkout,
-            item=item,
-            filters=stage_filters,
-            limit=stage_limit or stage_settings.limit,
-            planned_limit=planned_limit or stage_settings.planned_limit,
-            reads=reads,
-        ),
+        stage,
         implement,
         implement_effort=implement_effort,
         totals=totals,
@@ -347,7 +356,19 @@ def explain_item(
         is_tracker=item.is_tracker,
         tracker_sub_issues=work.sub_issues,
         tracker_related_issues=work.related,
+        onboarding_issue=onboarding_issue,
     )
+
+
+def _find_onboarding_issue(store: RoadmapStore) -> int | None:
+    """Return the first open issue number holding the onboarding marker, if any (#4664)."""
+    for candidate in store.issues():
+        if (
+            candidate.state is GitHubState.OPEN
+            and CONST_ROADMAP_ONBOARD_ISSUE_MARKER in candidate.body
+        ):
+            return candidate.number
+    return None
 
 
 def _totals_lines(explained: Explanation) -> list[str]:
@@ -483,6 +504,8 @@ def render_explanation(explained: Explanation) -> str:
             else texts.explain_line_no
         )
         lines.append(line.format(job=job, reason=verdict.reason))
+    if explained.onboarding_issue is not None:
+        lines.append(texts.explain_onboarding_issue.format(number=explained.onboarding_issue))
     lines.extend(_stop_lines(explained))
     lines.extend(_tracker_lines(explained))
     if explained.implement_effort:

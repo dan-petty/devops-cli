@@ -306,6 +306,27 @@ def test_a_repository_without_openspec_is_the_reason_of_the_stage_job(
     )
 
 
+def test_explain_names_open_onboarding_issue_when_openspec_is_missing(
+    job_world: JobWorld,
+) -> None:
+    """When `stage` holds an item due to missing OpenSpec config, `explain` names the open
+    onboarding issue holding the onboarding marker (#4664)."""
+    from devops_cli.config.constants import CONST_ROADMAP_ONBOARD_ISSUE_MARKER
+
+    job_world.repo.untrack("openspec/config.yaml")
+    number = _seed(job_world)
+    onboarding = job_world.store.create_issue(
+        "chore(repo): onboard repository dependencies",
+        f"{CONST_ROADMAP_ONBOARD_ISSUE_MARKER}\n\nMissing: `openspec/config.yaml`.\n",
+    )
+
+    explained = _explain(job_world, number)
+    rendered = render_explanation(explained)
+
+    assert explained.onboarding_issue == onboarding.number
+    assert f"#{onboarding.number}" in rendered
+
+
 def test_a_closed_issue_and_a_missing_issue_give_the_shared_reasons(job_world: JobWorld) -> None:
     closed = _seed(job_world, state=GitHubState.CLOSED)
 

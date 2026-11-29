@@ -521,6 +521,7 @@ DEFAULT_JOB_NAMES = (
     "stage",
     "open",
     "release_comments",
+    "onboard",
     "github_status",
     "cloudflare_status",
     "intake",
