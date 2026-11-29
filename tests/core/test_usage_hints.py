@@ -22,16 +22,20 @@ from devops_cli.core.usage_hints import command_for_path, load_usage_hints
 CliRunnerFn = Callable[..., Any]
 
 _BOX_END = re.compile(r"╰─+╯\s*\n?")
+_PLAIN_ERROR_END = re.compile(r"^Error: [^\n]*\n?", re.MULTILINE)
 _DEVOPS_BACKTICK_CMD = re.compile(r"`(devops [^`]+)`")
 _DEVOPS_INLINE_CMD = re.compile(r"\bdevops [^\n.;`]+")
 
 
 def _hint_after_box(output: str) -> str:
-    """Return the hint text printed after Click/Typer's Rich error panel."""
+    """Return the hint text printed after Click/Typer's Rich box or plain `Error:` line."""
     matches = list(_BOX_END.finditer(output))
-    if not matches:
+    if matches:
+        return output[matches[-1].end() :].strip()
+    plain_matches = list(_PLAIN_ERROR_END.finditer(output))
+    if not plain_matches:
         return ""
-    return output[matches[-1].end() :].strip()
+    return output[plain_matches[-1].end() :].strip()
 
 
 def _hint_command_tokens(command_line: str) -> list[ArgvToken]:
@@ -281,3 +285,19 @@ def test_usage_error_log_records_hinted_boolean(
         if line.strip()
     ]
     assert [entry.hinted for entry in ledger_entries[-2:]] == [True, False]
+
+
+def test_plain_usage_error_parser_reads_hint_without_rich_box(
+    cli: CliRunnerFn,
+    agent_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Plain Click usage errors for agents still preserve trailing `Did you mean:` hints."""
+    del agent_caller
+    monkeypatch.delenv("TYPER_USE_RICH", raising=False)
+
+    result = cli("roadmap", "list")
+
+    assert result.exit_code == 2
+    assert not any(ch in "╭╮╰╯│─" for ch in result.output)
+    assert "devops roadmap inbox" in _hint_after_box(result.output)

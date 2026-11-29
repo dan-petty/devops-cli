@@ -252,6 +252,22 @@ def _cli_name(word: str | None) -> str | None:
     return VALUE_PLACEHOLDER
 
 
+def usage_caller() -> UsageCaller:
+    """Return the caller classification (`person`, `agent`, `ci`, or `mcp`) for this CLI call."""
+    return _caller(agent_tool())
+
+
+def record_help_request(command_path: str) -> None:
+    """Increment `devops_cli_help_requests_total` for one CLI help invocation (#5450)."""
+    from devops_cli.telemetry.instruments import HELP_REQUESTS_TOTAL, emit
+    from devops_cli.telemetry.tracer import flush_tracer
+
+    words = command_path.split()
+    rel_path = " ".join(words[1:] if words[:1] == [_PROGRAM] else words)
+    emit(HELP_REQUESTS_TOTAL, 1.0, {"command_path": rel_path, "caller": usage_caller().value})
+    flush_tracer()
+
+
 def _caller(tool: str | None) -> UsageCaller:
     if in_mcp_call():
         return UsageCaller.MCP
@@ -320,10 +336,12 @@ __all__ = [
     "UsageErrorRecord",
     "classify_usage_error",
     "ledger_path",
+    "record_help_request",
     "record_usage_error",
     "reset_usage_error_sequence",
     "tag_parse_error",
     "tag_unknown_command",
+    "usage_caller",
     "usage_error_record",
     "usage_error_sequence",
 ]

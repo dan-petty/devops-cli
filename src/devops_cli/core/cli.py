@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import os
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -168,6 +169,56 @@ def _tagged_parse_errors(ctx: Context) -> Iterator[None]:
         raise
 
 
+_LAST_USAGE_HINT: ContextVar[str | None] = ContextVar("devops_usage_hint", default=None)
+_HELP_RECORDED: ContextVar[bool | None] = ContextVar("devops_help_recorded", default=None)
+
+
+def _use_rich_help() -> bool:
+    """Whether Typer Rich formatting applies to this CLI invocation (#5450).
+
+    Explicit `TYPER_USE_RICH` always wins; otherwise agent callers get plain Click output while
+    person and CI callers keep Rich boxes.
+    """
+    if "TYPER_USE_RICH" in os.environ:
+        return os.environ["TYPER_USE_RICH"].strip().lower() not in {"0", "false", "no", "off", ""}
+    from devops_cli.core.caller import is_agent_caller
+
+    return not is_agent_caller()
+
+
+def _record_help_once(ctx: Context) -> None:
+    """Count at most one help request per root CLI invocation (#5450)."""
+    if _HELP_RECORDED.get() is False:
+        _HELP_RECORDED.set(True)
+        from devops_cli.telemetry.usage_errors import record_help_request
+
+        record_help_request(ctx.command_path)
+
+
+def _first_paragraph_help(cmd: Any) -> str:
+    """Return the full first paragraph of a command help string without sentence or width cuts."""
+    raw = getattr(cmd, "short_help", None) or getattr(cmd, "help", None) or ""
+    if not raw:
+        text = ""
+    else:
+        first_para = inspect.cleandoc(raw).split("\n\n")[0]
+        text = " ".join(line.strip() for line in first_para.splitlines() if line.strip())
+    if getattr(cmd, "deprecated", False):
+        dep = (
+            f"(DEPRECATED: {cmd.deprecated})" if isinstance(cmd.deprecated, str) else "(DEPRECATED)"
+        )
+        text = f"{text} {dep}".strip()
+    return text
+
+
+def _rich_markup_mode(cmd: Any) -> Any:
+    """Return `rich_markup_mode` when Rich help applies, else None."""
+    markup_mode = getattr(cmd, "rich_markup_mode", None)
+    if _use_rich_help() and markup_mode is not None:
+        return markup_mode
+    return None
+
+
 class UsageTaggedCommand(TyperCommand):
     """A command that marks a usage error of its parse with its command path, and an extra
     argument as such: Click raises a plain `UsageError` for it."""
@@ -175,6 +226,15 @@ class UsageTaggedCommand(TyperCommand):
     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
         with _tagged_parse_errors(ctx):
             return super().parse_args(ctx, args)
+
+    def format_help(self, ctx: Context, formatter: Any) -> None:
+        _record_help_once(ctx)
+        if (markup_mode := _rich_markup_mode(self)) is not None:
+            from typer import rich_utils
+
+            rich_utils.rich_format_help(obj=self, ctx=ctx, markup_mode=markup_mode)
+            return
+        super().format_help(ctx, formatter)
 
 
 class UsageTaggedGroup(TyperGroup):
@@ -198,8 +258,25 @@ class UsageTaggedGroup(TyperGroup):
                 tag_unknown_command(error, args[0], self.commands)
             raise
 
+    def format_help(self, ctx: Context, formatter: Any) -> None:
+        # Group help keeps fast zero-telemetry dispatch so root `--help`, `ci --help`, and
+        # `workspace --help` stay free of Pydantic and OTel SDK startup overhead (#5450).
+        if (markup_mode := _rich_markup_mode(self)) is not None:
+            from typer import rich_utils
 
-_LAST_USAGE_HINT: ContextVar[str | None] = ContextVar("devops_usage_hint", default=None)
+            rich_utils.rich_format_help(obj=self, ctx=ctx, markup_mode=markup_mode)
+            return
+        super().format_help(ctx, formatter)
+
+    def format_commands(self, ctx: Context, formatter: Any) -> None:
+        rows = [
+            (subcommand, _first_paragraph_help(cmd))
+            for subcommand in self.list_commands(ctx)
+            if (cmd := self.get_command(ctx, subcommand)) is not None and not cmd.hidden
+        ]
+        if rows:
+            with formatter.section("Commands"):
+                formatter.write_dl(rows)
 
 
 class UsageRecordingGroup(UsageTaggedGroup):
@@ -216,7 +293,12 @@ class UsageRecordingGroup(UsageTaggedGroup):
         windows_expand_args: bool = True,
         **extra: Any,
     ) -> Any:
-        token = _LAST_USAGE_HINT.set(None)
+        import typer.core as typer_core
+
+        hint_token = _LAST_USAGE_HINT.set(None)
+        help_token = _HELP_RECORDED.set(False)
+        prev_has_rich = typer_core.HAS_RICH
+        typer_core.HAS_RICH = _use_rich_help()
         try:
             return super().main(
                 args=args,
@@ -233,7 +315,9 @@ class UsageRecordingGroup(UsageTaggedGroup):
                 echo(hint, err=True)
             raise
         finally:
-            _LAST_USAGE_HINT.reset(token)
+            typer_core.HAS_RICH = prev_has_rich
+            _HELP_RECORDED.reset(help_token)
+            _LAST_USAGE_HINT.reset(hint_token)
 
     def make_context(
         self, info_name: str | None, args: list[str], parent: Context | None = None, **extra: Any

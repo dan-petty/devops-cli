@@ -61,6 +61,12 @@ USAGE_ERROR_TOTAL = Instrument(
     "1",
     "Usage errors of the CLI, by kind (such as unknown_command or unknown_option), command path below devops and caller: person, agent, ci or mcp",
 )
+HELP_REQUESTS_TOTAL = Instrument(
+    "devops_cli_help_requests_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Help requests of the CLI, by command path below devops and caller: person, agent, ci or mcp",
+)
 SUBCOMMAND_DURATION = Instrument(
     "devops_cli_subcommand_duration_seconds",
     InstrumentKind.HISTOGRAM,
@@ -1079,6 +1085,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     COMMAND_TOTAL,
     COMMAND_DURATION,
     USAGE_ERROR_TOTAL,
+    HELP_REQUESTS_TOTAL,
     SUBCOMMAND_DURATION,
     SUBPROCESS_DURATION,
     TELEMETRY_TESTS_TOTAL,
@@ -1328,6 +1335,7 @@ __all__ = [
     "GITHUB_RATE_LIMIT_USED",
     "GITHUB_REQUESTS_TOTAL",
     "GITHUB_THROTTLE_WAIT",
+    "HELP_REQUESTS_TOTAL",
     "INFRA_DRIFT_HOSTS",
     "INFRA_RUNS_TOTAL",
     "INSTRUMENTS",
