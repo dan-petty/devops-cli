@@ -234,10 +234,16 @@ def test_override_file_rejects_traversal_and_forbidden_paths(
     reset_settings_cache()
     with pytest.raises(SecurityError) as traversal_err:
         load_settings()
-    assert traversal_err.value.message
+    assert traversal_err.value.message == (
+        "Path traversal detected in DEVOPS_CLI_CONFIG_OVERRIDE: "
+        "'../escape.yaml' (cannot contain '..' traversal sequences)."
+    )
 
     monkeypatch.setenv("DEVOPS_CLI_CONFIG_OVERRIDE", "/etc/passwd")
     reset_settings_cache()
     with pytest.raises(SecurityError) as forbidden_err:
         load_settings()
-    assert forbidden_err.value.message
+    assert (
+        forbidden_err.value.message
+        == "DEVOPS_CLI_CONFIG_OVERRIDE cannot target forbidden system path: '/etc/passwd'."
+    )
