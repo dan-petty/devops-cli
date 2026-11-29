@@ -196,9 +196,10 @@ def _missing_placeholder_path(tree: TrackedTree, candidate: str) -> str | None:
     if not prefix:
         return None
     seg0 = prefix.split("/", 1)[0]
+    in_pkg = seg0 in tree.package_suffixes
     if seg0 in tree.top_entries:
-        return None if _placeholder_exists(tree, prefix, include_pkg=False) else candidate
-    if seg0 in tree.package_suffixes:
+        return None if _placeholder_exists(tree, prefix, include_pkg=in_pkg) else candidate
+    if in_pkg:
         return None if _placeholder_exists(tree, prefix, include_pkg=True) else candidate
     return None
 
@@ -213,19 +214,19 @@ def _missing_concrete_path(
 ) -> str | None:
     """Resolve concrete or glob path `candidate` against tracked top-level or package paths."""
     seg0 = candidate.split("/", 1)[0]
-    if seg0 in tree.top_entries:
-        ok = _path_matches(
-            tree, candidate, has_glob=has_glob, has_slash=has_slash, include_pkg=False
-        )
-        return None if ok else candidate
+    in_top = seg0 in tree.top_entries
+    if in_top and _path_matches(
+        tree, candidate, has_glob=has_glob, has_slash=has_slash, include_pkg=False
+    ):
+        return None
     if seg0 in tree.package_suffixes:
         if ext and ext not in tree.package_suffixes[seg0]:
-            return None
+            return candidate if in_top else None
         ok = _path_matches(
             tree, candidate, has_glob=has_glob, has_slash=has_slash, include_pkg=True
         )
         return None if ok else candidate
-    return None
+    return candidate if in_top else None
 
 
 def _format_finding(rel_doc: str, line_no: int, missing: str, tree: TrackedTree) -> str:
