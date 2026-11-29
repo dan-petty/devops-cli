@@ -144,7 +144,6 @@ def observation_of(
     answers: dict[str, ShadowAnswer] = {}
     if request.needs_type:
         answers[JevField.TYPE] = _choice(response, JevField.TYPE, triage.type)
-    answers[JevField.PRIORITY] = _choice(response, JevField.PRIORITY, triage.priority)
     answers[JevField.VALUE] = _score(
         response, JevField.VALUE, CONST_ROADMAP_JEV_VALUE_LEVELS, triage.value
     )

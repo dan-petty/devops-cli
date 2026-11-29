@@ -1,0 +1,10 @@
+{
+  "step": "intake.effort_signal",
+  "model": "changed_lines",
+  "fitted": "2026-11-29",
+  "cases": 0,
+  "split": "halves",
+  "seed": 5274,
+  "low_edge": 0.0,
+  "high_edge": 0.0
+}

@@ -6,11 +6,11 @@ Intake can ask TypeSafe Jev, a decision model with calibrated answers, for the f
 ## Requirements
 
 ### Requirement: Jev decides the proposal fields
-With `roadmap.intake.jev` set to `on`, intake SHALL ask Jev, in one request, for the type of a candidate whose title and issue give none, for its priority, Value and Effort, and for a yes/no answer for each nearest item. The answers SHALL make the same `ModelProposal` that the `triage` model returns, so the checks of intake decide which values stand. With the setting `off`, intake SHALL not call Jev. The setting SHALL be `off`, `shadow` or `on`, and `off` SHALL be the default.
+With `roadmap.intake.jev` set to `on`, intake SHALL ask Jev for the type (when missing from the title and issue), Value and Effort (situation text alone, single-dimension Value High), and yes/no duplicate flags, omitting `priority`. `ModelProposal.priority` defaults to `""`, while `proposal_schema` still requires priority. Setting `off` SHALL not call Jev, and `off` SHALL remain the default.
 
 #### Scenario: Jev gives the fields
 - **WHEN** the setting is `on` and Jev answers with a confidence of 0.90 or more
-- **THEN** the proposal holds the type, priority, Value and Effort of the answers and the `triage` model is not called
+- **THEN** the proposal holds the type, Value and Effort of the answers, `ModelProposal.priority` defaults to empty unless set, and the `triage` model is not called
 
 #### Scenario: The title gives the type
 - **WHEN** the title of the candidate has a Conventional Commit type
@@ -62,10 +62,10 @@ A nearest item SHALL be the possible original only when its yes/no probability r
 - **THEN** the command exits with code 2 and makes no call
 
 ### Requirement: Shadow mode answers beside the triage model
-With the setting `shadow`, intake SHALL use the `triage` model for every label and every flag, as it does with `off`. After the checks accept the `triage` reply, intake SHALL ask Jev the same questions in one request for each candidate, and SHALL change no label, no flag, no comment and no placement because of the answers. A Jev error or timeout SHALL change nothing. A possible duplicate that Jev flags SHALL only be recorded, and intake SHALL never close an issue or drop a candidate for it.
+With `shadow`, intake SHALL use the `triage` model for every label and flag, ask Jev the non-priority questions once after the `triage` reply is accepted, and change no label, flag, comment, or placement regardless of Jev's answers or errors.
 
 #### Scenario: Jev differs on every field
-- **WHEN** the setting is `shadow` and Jev answers another type, priority, Value, Effort and a flag
+- **WHEN** the setting is `shadow` and Jev answers another type, Value, Effort and a flag
 - **THEN** the decision shows the type, priority, Value, Effort and possible duplicate of the `triage` model
 
 #### Scenario: Jev fails in shadow
@@ -81,11 +81,11 @@ With the setting `shadow`, intake SHALL use the `triage` model for every label a
 - **THEN** intake raises a security error and sends no `triage` request and no Jev request
 
 ### Requirement: Shadow mode records the observation in the job record
-In mode `shadow`, the placement of a candidate SHALL write the mark `intake.jev_shadow` in the job record of the issue, in the same write as the Priority. The mark SHALL hold the time of the proposal and, for each asked field, the Jev answer, its probability and the `triage` answer. It SHALL hold no text of the issue.
+In mode `shadow`, the placement of a candidate SHALL write the mark `intake.jev_shadow` in the job record of the issue, in the same write as the Priority. The mark SHALL hold the time of the proposal and, for each asked field (`type`, `value`, `effort`, `duplicate`), the Jev answer, its probability and the `triage` answer. It SHALL hold no text of the issue.
 
 #### Scenario: A placement records the answers
 - **WHEN** the setting is `shadow` and intake places a candidate
-- **THEN** the job record of the issue holds the mark with the answers and probabilities of type, priority, Value and Effort
+- **THEN** the job record of the issue holds the mark with the answers and probabilities of type, Value and Effort
 
 #### Scenario: A neighbour stays below the bar
 - **WHEN** Jev answers 0.40 for the one nearest item
@@ -103,11 +103,11 @@ In the mark, the Jev answer of the duplicate field SHALL be the nearest item who
 - **THEN** the duplicate field holds that item number in both answers and the probability 0.90
 
 ### Requirement: Shadow mode counts the agreement of Jev
-In mode `shadow`, intake SHALL count each asked field of each candidate with the labels `field` (type, priority, value, effort, duplicate) and `outcome` only: `agree` when the Jev answer equals the `triage` answer, `differ` when it does not, and `jev_error` when Jev gave no answer. Mode `shadow` SHALL write at most 15 series.
+In mode `shadow`, intake SHALL count each asked field of each candidate with the labels `field` (`type`, `value`, `effort`, `duplicate`) and `outcome` only: `agree` when the Jev answer equals the `triage` answer, `differ` when it does not, and `jev_error` when Jev gave no answer. Mode `shadow` SHALL write at most 15 series.
 
 #### Scenario: Jev agrees on two fields
-- **WHEN** Jev answers the priority and the Effort of the `triage` model and another type and Value
-- **THEN** the counter holds `agree` for priority and effort and `differ` for type and value
+- **WHEN** Jev answers the Value and Effort of the `triage` model and another type
+- **THEN** the counter holds `agree` for value and effort and `differ` for type
 
 ### Requirement: One counter for the Jev fields of both modes
 Mode `shadow` SHALL count in the counter of mode `on`, `devops_cli_roadmap_intake_jev_fields_total`, and intake SHALL add no second counter for the Jev fields. The counter SHALL have at most 25 series over both modes: 5 fields and 5 outcomes.
@@ -117,7 +117,7 @@ Mode `shadow` SHALL count in the counter of mode `on`, `devops_cli_roadmap_intak
 - **THEN** the shadow points hold only `agree`, `differ` or `jev_error`, the points of mode `on` hold only `jev` or `fallback`, and no other intake Jev metric is exported
 
 ### Requirement: The report of the shadow records
-`devops roadmap eval jev --from-shadow` SHALL join the mark `intake.jev_shadow` of each issue with the labels of the issue now. For each of type, priority, value and effort it SHALL print the agreement of Jev and the `triage` model, how often each equals the final label, how often only one does, and how often Jev equals it in each band of its probability. It SHALL print the duplicate flags against the issues closed as a duplicate. It SHALL make no model request and no write.
+`devops roadmap eval jev --from-shadow` SHALL join `intake.jev_shadow` marks with current labels and legacy `priority` marks, score `effort` against merged closing-PR changed lines (`changes` sum), record changed files and `implement.trace` seconds, fit or load Low/Medium/High edges via `effort_signal_edges.json`, state the >=100 closed-item bar before the data, and make no model request or write.
 
 #### Scenario: A person changes a label
 - **WHEN** Jev answered P1-High, the `triage` model answered P2-Medium, and a person set P1-High
@@ -162,3 +162,28 @@ The docstring of `observation_of` SHALL name `ShadowError` as the error of a mis
 #### Scenario: Docstring names the error and the model check
 - **WHEN** A test reads the docstring of `observation_of`.
 - **THEN** The docstring names `ShadowError` and does not say that a missing duplicate answer raises it.
+
+### Requirement: Merged diff lines, changed files, and trace seconds in shadow report
+The `--from-shadow` report SHALL use `get_closing_pull`, `get_pull`, and `get_compare_files` to compute changed lines (`sum(file.changes)`), `changed_files`, and `implement.trace` model seconds, treating missing merged PRs or truncated compares as no signal.
+
+#### Scenario: Merged PR compare gives primary and additional signals
+- **WHEN** a closed item holds a shadow mark, a merged closing PR with two compared files (`changes` 100 and 50), and `implement.trace` model seconds
+- **THEN** the report records 150 changed lines, 2 changed files, and the trace seconds
+
+#### Scenario: No merged pull request or truncated compare counts as no signal
+- **WHEN** a closed item has no closing PR or a truncated compare result
+- **THEN** the item counts as `no_signal` and is excluded from the match share
+
+### Requirement: Two-way halves fit, saved effort edges, and 100-item bar
+The report SHALL split signal items with `halves`, fit 33rd and 67th percentile Low/Medium/High edges on each half and evaluate on the other, persist and load edges via `src/devops_cli/roadmap/effort_signal_edges.json`, and state before the data that Jev Effort goes further only if it matches the signal band at least as often as triage on at least 100 closed items with a signal.
+
+#### Scenario: Halves check and saved edges loader
+- **WHEN** the report fits on halves with a fixed seed or loads saved edges via its loader
+- **THEN** both A-then-B and B-then-A checks are computed, saved edges load without refitting, and fewer than 100 signal items report the bar is not met
+
+### Requirement: Priority-free Jev request and situation-only Value and Effort rubrics
+`_questions` and `asked_fields` SHALL omit `priority`, `_rubric` strings SHALL NOT begin with `Low: `, `Medium: ` or `High: `, and Value High SHALL NOT contain `or removes a recurring cost or risk`.
+
+#### Scenario: Jev request omits priority and degree prefixes
+- **WHEN** intake builds Jev questions and rubric strings
+- **THEN** `priority` is absent from questions and `asked_fields`, no criteria string begins with a degree prefix, and Value High describes one dimension

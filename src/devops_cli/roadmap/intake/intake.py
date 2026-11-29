@@ -953,7 +953,9 @@ def _choice(name: str, value: str, choices: Sequence[str], problems: list[str]) 
 
 
 def _priority_choice(value: str, problems: list[str], notes: list[str]) -> str:
-    """The model's priority; normalizes bare P0 to P0-Critical."""
+    """The model's priority; normalizes bare P0 to P0-Critical and defaults empty to P2-Medium."""
+    if not value:
+        return CONST_ROADMAP_P2_PRIORITY
     if value == CONST_ROADMAP_P0_PRIORITY:
         value = CONST_ROADMAP_CRITICAL_PRIORITY
     return _choice("priority", value, CONST_ROADMAP_MODEL_PRIORITIES, problems)

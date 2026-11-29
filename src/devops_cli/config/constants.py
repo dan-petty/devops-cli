@@ -4635,7 +4635,7 @@ CONST_ROADMAP_JEV_PRIORITY_CRITERIA: Final[dict[str, str]] = {
 CONST_ROADMAP_JEV_VALUE_LEVELS: Final[tuple[tuple[str, str], ...]] = (
     ("Low", "Few users or maintainers notice the change."),
     ("Medium", "The change helps a group of users or maintainers in their normal work."),
-    ("High", "The change helps most users or removes a recurring cost or risk of the project."),
+    ("High", "The change helps most users."),
 )
 CONST_ROADMAP_JEV_EFFORT_LEVELS: Final[tuple[tuple[str, str], ...]] = (
     ("Low", "One module or one document, with a small test."),
