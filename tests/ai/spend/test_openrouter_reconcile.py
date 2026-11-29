@@ -14,10 +14,10 @@ from tests.support.fakes.dns import PUBLIC_ADDRESS, DnsFake
 from tests.support.fakes.http import WebFake
 
 PROMETHEUS_URL = "http://prometheus.example.com:9090"
-OPENROUTER_KEY = "sk-or-test-reconcile-key-0001"
+OPENROUTER_TOKEN = "example-openrouter-token"
 ENV = {
     "DEVOPS_CLI_PROMETHEUS_URL": PROMETHEUS_URL,
-    "DEVOPS_CLI_OPENROUTER_API_KEY": OPENROUTER_KEY,
+    "DEVOPS_CLI_OPENROUTER_API_KEY": OPENROUTER_TOKEN,
 }
 
 
@@ -117,7 +117,7 @@ def test_activity_spend_requests_day_with_bearer_key_and_sums_day_rows(
         _activity_payload(),
     )
 
-    spend = openrouter_activity_spend(date(2026, 11, 17), api_key=OPENROUTER_KEY)
+    spend = openrouter_activity_spend(date(2026, 11, 17), api_key=OPENROUTER_TOKEN)
 
     [sent] = web.sent
     assert (
@@ -127,7 +127,7 @@ def test_activity_spend_requests_day_with_bearer_key_and_sums_day_rows(
     ) == (
         pytest.approx(6.92),
         "https://openrouter.ai/api/v1/activity?date=2026-11-17",
-        f"Bearer {OPENROUTER_KEY}",
+        f"Bearer {OPENROUTER_TOKEN}",
     )
 
 
@@ -224,3 +224,120 @@ def test_cli_reconcile_dry_run_plans_both_requests(cli: Callable[..., Any], web:
         "https://openrouter.ai/api/v1/activity?date=2026-11-17" in result.output,
         "2026-11-18T00:00:00Z" in result.output,
     ) == (0, [], True, True, True)
+
+
+def test_reconcile_handles_empty_payloads_zero_totals_and_http_errors(
+    web: WebFake, dns: DnsFake, clock: ClockFake
+) -> None:
+    """Cover scalar extraction fallbacks, zero-division handling, and OpenRouter HTTP errors."""
+    from devops_cli.ai.spend.openrouter_reconcile import (
+        gateway_openrouter_spend,
+        openrouter_activity_spend,
+        percentage_difference,
+    )
+    from devops_cli.exceptions import ServiceRequestError
+    from devops_cli.http.egress import EgressLevel
+
+    dns.add("prometheus.example.com", PUBLIC_ADDRESS)
+    dns.add("openrouter.ai", PUBLIC_ADDRESS)
+
+    assert (percentage_difference(0.0, 0.0), percentage_difference(2.0, 0.0)) == (0.0, 100.0)
+
+    for payload in ({}, {"data": {}}, {"data": {"result": ["bad"]}}, {"data": {"result": [{}]}}):
+        web.serve(lambda _req, body=payload: httpx2.Response(200, json=body))
+        assert (
+            gateway_openrouter_spend(
+                date(2026, 11, 17),
+                prometheus_url=PROMETHEUS_URL,
+                level=EgressLevel.PUBLIC,
+            )
+            == 0.0
+        )
+        web.servers.clear()
+
+    web.respond("GET", "https://openrouter.ai/api/v1/activity?date=2026-11-17", 200, {"data": "x"})
+    assert openrouter_activity_spend(date(2026, 11, 17), api_key=OPENROUTER_TOKEN) == 0.0
+
+    web.respond(
+        "GET",
+        "https://openrouter.ai/api/v1/activity?date=2026-11-17",
+        200,
+        {"data": ["skip-non-dict", {"date": "2026-11-17", "usage": 1.25}]},
+    )
+    assert openrouter_activity_spend(date(2026, 11, 17), api_key=OPENROUTER_TOKEN) == 1.25
+
+    web.respond(
+        "GET", "https://openrouter.ai/api/v1/activity?date=2026-11-17", 400, {"error": "bad"}
+    )
+    with pytest.raises(ServiceRequestError, match="OpenRouter"):
+        openrouter_activity_spend(date(2026, 11, 17), api_key=OPENROUTER_TOKEN)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_cli_reconcile_error_and_json_paths(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """Cover invalid `--day`, missing settings/key, service error, and `--format json`."""
+    import json
+
+    dns.add("prometheus.example.com", PUBLIC_ADDRESS)
+    dns.add("openrouter.ai", PUBLIC_ADDRESS)
+
+    bad_day = cli("ai", "spend", "reconcile-openrouter", "--day", "not-a-date", env=ENV)
+    no_prom = cli("ai", "spend", "reconcile-openrouter", env={"DEVOPS_CLI_PROMETHEUS_URL": ""})
+    bad_prom = cli(
+        "ai",
+        "spend",
+        "reconcile-openrouter",
+        env={"DEVOPS_CLI_PROMETHEUS_URL": "ftp://prometheus.example.com"},
+    )
+    no_key = cli(
+        "ai",
+        "spend",
+        "reconcile-openrouter",
+        "--day",
+        "2026-11-17",
+        env={"DEVOPS_CLI_PROMETHEUS_URL": PROMETHEUS_URL, "DEVOPS_CLI_OPENROUTER_API_KEY": ""},
+    )
+
+    web.serve(
+        lambda request: (
+            httpx2.Response(200, json=_prometheus_scalar("6.60"))
+            if request.url.path == "/api/v1/query"
+            else None
+        )
+    )
+    web.respond(
+        "GET",
+        "https://openrouter.ai/api/v1/activity?date=2026-11-17",
+        200,
+        _activity_payload(),
+    )
+    json_res = cli(
+        "ai",
+        "spend",
+        "reconcile-openrouter",
+        "--day",
+        "2026-11-17",
+        "--format",
+        "json",
+        env=ENV,
+    )
+
+    web.respond(
+        "GET",
+        "https://openrouter.ai/api/v1/activity?date=2026-11-17",
+        400,
+        {"error": "bad"},
+    )
+    err_res = cli("ai", "spend", "reconcile-openrouter", "--day", "2026-11-17", env=ENV)
+
+    assert (
+        bad_day.exit_code,
+        no_prom.exit_code,
+        bad_prom.exit_code,
+        no_key.exit_code,
+        json_res.exit_code,
+        json.loads(json_res.output)["within_tolerance"],
+        err_res.exit_code,
+    ) == (2, 1, 1, 1, 0, True, 1)

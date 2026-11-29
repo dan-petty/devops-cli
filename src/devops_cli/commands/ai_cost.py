@@ -1043,7 +1043,7 @@ def _resolve_reconcile_day(day_text: str | None) -> date:
         raise typer.BadParameter("Use YYYY-MM-DD format for --day.", param_hint="--day") from exc
 
 
-def _resolve_reconcile_targets(prom_url: str, *, dry_run: bool) -> str | None:
+def _resolve_reconcile_targets(prom_url: str, *, dry_run: bool) -> str:
     if not prom_url:
         if dry_run:
             return "http://prometheus.example.com:9090"
@@ -1086,7 +1086,6 @@ def cost_reconcile_openrouter(
     base_url = _resolve_reconcile_targets(
         settings.prometheus.url or "", dry_run=dry_run or is_dry_run()
     )
-    assert base_url is not None
     if dry_run or is_dry_run():
         planned = [
             PlannedRequest(
