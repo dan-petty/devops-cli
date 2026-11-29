@@ -2,6 +2,43 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.248.0](https://github.com/dan-petty/devops-cli/compare/v0.247.0...v0.248.0) (2026-11-29)
+
+
+### Features
+
+* **ai:** send per-run trace header to gateway ([#5437](https://github.com/dan-petty/devops-cli/issues/5437)) ([#7735](https://github.com/dan-petty/devops-cli/issues/7735)) ([f52522f](https://github.com/dan-petty/devops-cli/commit/f52522f3f5ab68181289e56f6679d12cd33b51ae))
+* **docs:** docs check refuses unknown settings, variables and flags ([#7765](https://github.com/dan-petty/devops-cli/issues/7765)) ([1a78e55](https://github.com/dan-petty/devops-cli/commit/1a78e5550db507311002e16e66dd95c89e0da443))
+* **docs:** enable rumdl MD038 checks for docs and specs ([#7741](https://github.com/dan-petty/devops-cli/issues/7741)) ([28e9e42](https://github.com/dan-petty/devops-cli/commit/28e9e4232b92de7e296a9fbf039772482c91204e))
+* **monitoring:** align grafana and prometheus route names ([#7766](https://github.com/dan-petty/devops-cli/issues/7766)) ([375b9ed](https://github.com/dan-petty/devops-cli/commit/375b9edaf438fa19d8eb6196c636ae80e409f05b))
+* **monitoring:** require Do this steps for product alert rows ([#5471](https://github.com/dan-petty/devops-cli/issues/5471)) ([#7748](https://github.com/dan-petty/devops-cli/issues/7748)) ([e0510db](https://github.com/dan-petty/devops-cli/commit/e0510db32f199991c1d1d3ee64b314521f0ad1ff))
+* **research:** read Renovate and endoflife.date releases ([#3907](https://github.com/dan-petty/devops-cli/issues/3907)) ([#7753](https://github.com/dan-petty/devops-cli/issues/7753)) ([4fad9c7](https://github.com/dan-petty/devops-cli/commit/4fad9c73b83769a30bd90cf1064db4bf882295aa))
+* **roadmap:** onboard a repository that lacks a project dependency ([#7761](https://github.com/dan-petty/devops-cli/issues/7761)) ([9bf03d8](https://github.com/dan-petty/devops-cli/commit/9bf03d8a2c277a4dd8b546d5bc3a016f4bc3e156))
+* **roadmap:** record run, step and path class on tool calls ([#5460](https://github.com/dan-petty/devops-cli/issues/5460)) ([#7742](https://github.com/dan-petty/devops-cli/issues/7742)) ([062895b](https://github.com/dan-petty/devops-cli/commit/062895b5451e37a3b2cb105f67e7b78250d526b0))
+* **roadmap:** render trusted hooks in implement prompt ([#4645](https://github.com/dan-petty/devops-cli/issues/4645)) ([#7759](https://github.com/dan-petty/devops-cli/issues/7759)) ([bdb264a](https://github.com/dan-petty/devops-cli/commit/bdb264a4ef22ad680c2739b3b8ecd64f1483a975))
+* **roadmap:** the question resolver finds and classes open questions ([#7764](https://github.com/dan-petty/devops-cli/issues/7764)) ([107944d](https://github.com/dan-petty/devops-cli/commit/107944d915e7a2029443bc78ea1873831706e0a4))
+* **service:** redeliver failed App webhook deliveries ([#4560](https://github.com/dan-petty/devops-cli/issues/4560)) ([#7758](https://github.com/dan-petty/devops-cli/issues/7758)) ([897b095](https://github.com/dan-petty/devops-cli/commit/897b0959cd900634ee9a238dedb885376464cdb8))
+
+
+### Bug Fixes
+
+* **ai:** a hosted gateway call names its provider as backend ([#5546](https://github.com/dan-petty/devops-cli/issues/5546)) ([#7714](https://github.com/dan-petty/devops-cli/issues/7714)) ([06dabb7](https://github.com/dan-petty/devops-cli/commit/06dabb7b51fda4ec0cafc5e9a7ffae97d5bd98de))
+* **ci:** fail a gate module with no cases ([#7709](https://github.com/dan-petty/devops-cli/issues/7709)) ([fb783cb](https://github.com/dan-petty/devops-cli/commit/fb783cbcb8a98aa8a650da7a6d60e5d820ea3128))
+* **cli:** use StrEnum choices for all --format options ([#7738](https://github.com/dan-petty/devops-cli/issues/7738)) ([7fb0058](https://github.com/dan-petty/devops-cli/commit/7fb005805c91d6f7665fb1def8aa7e641c447693)), closes [#4943](https://github.com/dan-petty/devops-cli/issues/4943)
+* **roadmap:** log tokens on refine and alternatives lines ([#7711](https://github.com/dan-petty/devops-cli/issues/7711)) ([e35db67](https://github.com/dan-petty/devops-cli/commit/e35db673c8a25c6d5e38ae299ab7f6200385e6ca))
+* **roadmap:** stop Loki calls with no localhost fallback ([#7716](https://github.com/dan-petty/devops-cli/issues/7716)) ([35f57e0](https://github.com/dan-petty/devops-cli/commit/35f57e0f89bb5115e29fbacd88cc0a4322126daa))
+
+
+### Performance Improvements
+
+* **ci:** faster commit hooks and more fast pre-push checks ([#7762](https://github.com/dan-petty/devops-cli/issues/7762)) ([b5f4cac](https://github.com/dan-petty/devops-cli/commit/b5f4cacde0f95ff8a2d4d45aaaf13dce34fdc5c2))
+* **k8s:** count hosted_vllm TEI embeddings in local savings ([#4975](https://github.com/dan-petty/devops-cli/issues/4975)) ([#7705](https://github.com/dan-petty/devops-cli/issues/7705)) ([d8ef887](https://github.com/dan-petty/devops-cli/commit/d8ef88736207166430fce2f2e1494d2a0a585c0d))
+
+
+### Code Refactoring
+
+* **k8s:** remove unused Portkey gateway ([#5007](https://github.com/dan-petty/devops-cli/issues/5007)) ([#7710](https://github.com/dan-petty/devops-cli/issues/7710)) ([fb2fa2b](https://github.com/dan-petty/devops-cli/commit/fb2fa2b9c72cc7bb5a8feab8564e285043cdd60c))
+
 ## [0.247.0](https://github.com/dan-petty/devops-cli/compare/v0.246.0...v0.247.0) (2026-11-29)
 
 
