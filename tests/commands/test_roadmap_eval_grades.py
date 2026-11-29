@@ -106,6 +106,17 @@ def test_a_repository_that_is_no_owner_and_name_is_refused(cli: Cli, web: WebFak
     assert (result.exit_code != 0, web.sent) == (True, [])
 
 
+def test_grades_stops_before_request_naming_loki_url_when_unconfigured(
+    cli: Cli, web: WebFake
+) -> None:
+    """With `loki.url` unset and no `--loki-url`, `eval grades` stops naming `loki.url` without dialing (#5481)."""
+    result = cli("roadmap", "eval", "grades", "--window", "24h")
+
+    assert result.exit_code != 0
+    assert "loki.url" in result.output
+    assert web.sent == []
+
+
 def _plan(number: int, *labels: str) -> dict[str, Any]:
     return pull_node(number, f"docs(spec): plan #{number} Add the part", labels)
 

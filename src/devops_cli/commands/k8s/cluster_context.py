@@ -409,8 +409,7 @@ def logs(
         str | None,
         typer.Option(
             "--loki-url",
-            help="Loki service endpoint; overrides the `loki.url` setting "
-            "(default: http://localhost:3100)",
+            help="Loki service endpoint; overrides the `loki.url` setting.",
         ),
     ] = None,
     format: Annotated[str, typer.Option("--format", help="Output format (text, json)")] = "text",

@@ -499,27 +499,20 @@ class TestLogsToolTakesNoLokiUrlFromTheModel:
             [request.url for request in web.recorded if ":8200" in request.url],
         ) == (True, True, False, [])
 
-    async def test_a_call_with_no_url_queries_the_default_loki(self, web: WebFake) -> None:
-        """The query goes to `localhost:3100`, as it goes for a person who gives no `--loki-url`."""
-        web.serve(lambda _request: httpx2.Response(200, text=LOKI_ANSWER))
+    async def test_a_call_with_no_url_falls_back_to_kubectl_with_no_http(
+        self, web: WebFake, process_fake: ProcessFake
+    ) -> None:
+        """With `loki.url` unset, `k8s_logs` falls back to kubectl and sends no localhost HTTP request (#5481)."""
+        from tests.support.fakes.process import ProcessAnswer
+
+        process_fake.answer(
+            "kubectl logs",
+            ProcessAnswer(returncode=0, stdout="2026-09-10T12:00:00Z LOG-LINE-kubectl\n"),
+        )
 
         failed, reply = await _call_logs_tool({"query": '{app="web"}'})
 
-        assert (
-            failed,
-            [(request.method, request.url) for request in web.recorded],
-            "LOG-LINE-2635 from the default loki" in reply,
-        ) == (
-            False,
-            [
-                (
-                    "GET",
-                    "http://localhost:3100/loki/api/v1/query_range"
-                    "?query=%7Bapp%3D%22web%22%7D&limit=100&since=1h&direction=BACKWARD",
-                )
-            ],
-            True,
-        )
+        assert (failed, web.recorded, "LOG-LINE-kubectl" in reply) == (False, [], True)
 
     async def test_a_call_queries_the_configured_loki(
         self, web: WebFake, config: Callable[..., Any]

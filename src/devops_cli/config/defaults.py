@@ -301,7 +301,6 @@ DEFAULT_RAG_CACHE_DIR = DEFAULT_RAG_DATA_DIR
 # ── Tracing & Telemetry Defaults ──────────────────────────────────────────────
 DEFAULT_TEMPO_URL = "http://localhost:3200"
 DEFAULT_OTEL_ENDPOINT = "http://localhost:4318"
-DEFAULT_LOKI_URL = "http://localhost:3100"
 DEFAULT_PYROSCOPE_URL = "http://localhost:4040"
 
 # ── Tool & Agent Defaults ─────────────────────────────────────────────────────

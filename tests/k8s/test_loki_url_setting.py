@@ -1,11 +1,13 @@
-"""The Loki address of a query: the option, else the `loki.url` setting, else the default.
+"""The Loki address of a query: the option, else the `loki.url` setting, with no localhost fallback (#5481).
 
-Issue #2651: the setting now names the address that the command, the dry-run plan and the live
-log pane dial, at the private egress level.
+Issue #2651: the setting names the address that the command, the dry-run plan and the live
+log pane dial, at the private egress level. Issue #5481 removes the `DEFAULT_LOKI_URL` localhost
+fallback so unconfigured queries fall back to kubectl or fail naming `loki.url`.
 """
 
 from __future__ import annotations
 
+import inspect
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -14,10 +16,12 @@ import httpx2
 import pytest
 
 from devops_cli.exceptions import SSRFBlockedError
+from devops_cli.exceptions.k8s import KubernetesLoggingError
 from devops_cli.k8s.cluster_plans import plan_k8s_logs
-from devops_cli.k8s.logql import execute_logql_query
+from devops_cli.k8s.logql import execute_logql_query, execute_loki_query, resolve_loki_url
 from tests.support.fakes.dns import DnsFake
 from tests.support.fakes.http import WebFake
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 LOKI_ANSWER = json.dumps(
     {
@@ -71,13 +75,38 @@ def test_the_argument_wins_over_the_setting(
     )
 
 
-def test_no_option_and_no_setting_dials_localhost(web: WebFake) -> None:
-    """With neither the setting nor an argument, the query goes to the default Loki."""
-    _serve(web)
+def test_no_option_and_no_setting_falls_back_to_kubectl_with_no_http(
+    web: WebFake, process_fake: ProcessFake
+) -> None:
+    """With neither the setting nor an argument, `execute_logql_query` uses kubectl and sends no HTTP."""
+    process_fake.answer(
+        "kubectl logs",
+        ProcessAnswer(returncode=0, stdout="2026-09-10T12:00:00Z devops line\n"),
+    )
 
-    execute_logql_query('{app="web"}')
+    result = execute_logql_query('{namespace="devops"}')
 
-    assert _query_target(web) == "http://localhost:3100/loki/api/v1/query_range"
+    assert (result.source, web.sent) == ("k8s_fallback", [])
+
+
+def test_resolve_loki_url_and_no_default_constant(config: Callable[..., Path]) -> None:
+    """`resolve_loki_url` resolves explicit > setting, raises naming `loki.url` when unset, and `DEFAULT_LOKI_URL` is absent (#5481)."""
+    from devops_cli.config import defaults
+    from devops_cli.k8s import logql
+
+    assert not hasattr(defaults, "DEFAULT_LOKI_URL")
+    assert not hasattr(logql, "DEFAULT_LOKI_URL")
+    assert (
+        inspect.signature(execute_loki_query).parameters["loki_url"].default
+        is inspect.Parameter.empty
+    )
+
+    with pytest.raises(KubernetesLoggingError, match=r"loki\.url"):
+        resolve_loki_url()
+
+    config(loki={"url": "http://loki.team:3100"})
+    assert resolve_loki_url() == "http://loki.team:3100"
+    assert resolve_loki_url("http://loki.example:3100") == "http://loki.example:3100"
 
 
 def test_plan_k8s_logs_names_the_setting(config: Callable[..., Path]) -> None:

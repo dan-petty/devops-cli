@@ -2015,9 +2015,7 @@ class RoadmapCommandHelp:
         "The window of the grade. The policy grade uses 7d; the trend columns always show 24h "
         "and 6h."
     )
-    eval_grades_loki_url: str = (
-        "The Loki to query. Without it, the loki.url setting, else http://localhost:3100."
-    )
+    eval_grades_loki_url: str = "The Loki to query. Without it, the loki.url setting."
     eval_grades_dry_run: str = "Send no request: print the LogQL queries that a run sends."
     eval_funnel: str = (
         "Report roadmap item conversion by ISO-week cohort and path (G1 or continue) from GitHub "
@@ -2033,9 +2031,7 @@ class RoadmapCommandHelp:
     eval_funnel_repo: str = (
         "Report only this repository (owner/name). Default: repositories in service.repos."
     )
-    eval_funnel_loki_url: str = (
-        "The Loki to query. Without it, the loki.url setting, else http://localhost:3100."
-    )
+    eval_funnel_loki_url: str = "The Loki to query. Without it, the loki.url setting."
     eval_funnel_dry_run: str = (
         "Send no request: print the planned GitHub REST and Loki LogQL queries."
     )
