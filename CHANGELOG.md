@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.255.1](https://github.com/dan-petty/devops-cli/compare/v0.255.0...v0.255.1) (2026-11-29)
+
+
+### Code Refactoring
+
+* **ci:** select the tests of a narrowed run with pytest-testmon ([#7824](https://github.com/dan-petty/devops-cli/issues/7824)) ([f257cd1](https://github.com/dan-petty/devops-cli/commit/f257cd103e94452eb53a915e110f5f32e8efbc39))
+
 ## [0.255.0](https://github.com/dan-petty/devops-cli/compare/v0.254.0...v0.255.0) (2026-11-29)
 
 
