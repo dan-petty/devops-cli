@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:docker@29.*"
+  - "tool:docker"
 sources:
   - "https://docs.docker.com/"
   - "https://github.com/moby/moby"

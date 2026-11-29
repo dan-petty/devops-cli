@@ -4,25 +4,25 @@ Row 9 adds only the template files that the repository lacks. A file that the re
 with other text stays: after the first render the repository owns its files, and the copier manager
 of Renovate brings each new tag of the template. The row writes the files to `TEMPLATE_BRANCH` with
 the Git data API, in one tree and one commit, opens the draft pull request (AGENTS.md rule 6), and
-waits for the check runs of its head. A repository that holds each file gives row 10 the check
-runs of the head of its open template pull request. A merged or closed template pull request gives
-row 10 no check: its head ran the workflows of that time, and the first confirmed run already wrote
-its checks into the live ruleset (#7476). Row 11 marks the pull request ready and turns on
-auto-merge with the head that the checks ran on. When GitHub has nothing to wait for, it merges the
-pull request at once, as `gh pr merge --auto` does, so the run of the person starts the merge.
+waits for and reads the checks of its head with `gh pr checks`. A repository that holds each file
+gives row 10 the checks of the head of its open template pull request. A merged or closed template
+pull request gives row 10 no check: its head ran the workflows of that time, and the first
+confirmed run already wrote its checks into the live ruleset (#7476). Row 11 marks the pull
+request ready and runs `gh pr merge --auto --squash --match-head-commit` for the head that the
+checks ran on.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
 
-from devops_cli.core import clock
+from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, read_pr_checks
 from devops_cli.github.client import missing_pull_reviewers
 from devops_cli.github.onboard.model import DOC_MERGE, PersonStep, Row, RowContext, RowState
 from devops_cli.github.onboard.routes import TEMPLATE_BRANCH
+from devops_cli.github.rate_limiter import run_gh
 
 if TYPE_CHECKING:
     from devops_cli.github.onboard.baseline import Baseline
@@ -38,42 +38,14 @@ _TEMPLATE_PULL_BODY: Final[str] = (
 )
 _FILE_MODE: Final[str] = "100644"
 # The check runs of a new pull request start within a minute and end within a few on GitHub's
-# runners; a wait past this bound leaves the row waiting, and the next run goes on.
+# runners; a watch timeout past this bound leaves the row waiting, and the next run goes on.
 _CHECKS_WAIT_SECONDS: Final[float] = 900.0
-_CHECKS_POLL_SECONDS: Final[float] = 15.0
-_PASSED_CONCLUSIONS: Final[frozenset[str]] = frozenset({"success", "neutral", "skipped"})
-# The merge states in which GitHub has nothing to wait for, so auto-merge has nothing to start
-# (`gh pr merge --auto` merges at once in these states).
-_MERGEABLE_NOW: Final[frozenset[str]] = frozenset({"CLEAN", "HAS_HOOKS", "UNSTABLE"})
+_CHECKS_WATCH_INTERVAL_SECONDS: Final[int] = 15
+_EXIT_TIMEOUT: Final[int] = 124
 _READY_MUTATION: Final[str] = (
     "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) "
     "{ pullRequest { isDraft } } }"
 )
-_AUTO_MERGE_MUTATION: Final[str] = (
-    "mutation($id: ID!, $head: GitObjectID!) { enablePullRequestAutoMerge(input: "
-    "{pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $head}) "
-    "{ pullRequest { autoMergeRequest { mergeMethod } } } }"
-)
-_MERGE_MUTATION: Final[str] = (
-    "mutation($id: ID!, $head: GitObjectID!) { mergePullRequest(input: "
-    "{pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $head}) "
-    "{ pullRequest { merged } } }"
-)
-_MERGE_STATE_QUERY: Final[str] = (
-    "query($id: ID!) { node(id: $id) { ... on PullRequest { mergeStateStatus } } }"
-)
-
-
-@dataclass(frozen=True)
-class _Checks:
-    """The check runs of a head: the names that passed, the names that ended `success`, the names
-    that ended `skipped`, the names that failed, and whether all of them ended."""
-
-    passed: tuple[str, ...]
-    successful: tuple[str, ...]
-    skipped: tuple[str, ...]
-    failed: tuple[str, ...]
-    ended: bool
 
 
 def _file_states(
@@ -109,41 +81,43 @@ def _branch_sha(session: GitHubSession, repo: str, branch: str) -> str | None:
     return str(answer["object"]["sha"])
 
 
-def _read_checks(session: GitHubSession, repo: str, head: str) -> _Checks:
-    """The check runs of `head`. A name counts as passed on `success`, `neutral` or `skipped`,
-    and only a run that ended `success` gives a name that a ruleset may require (#7318)."""
-    runs = list(
-        session.paginate(f"/repos/{repo}/commits/{head}/check-runs", iterable_key="check_runs")
-    )
-    ended = bool(runs) and all(run.get("status") == "completed" for run in runs)
-    passed = tuple(
-        sorted(str(run["name"]) for run in runs if run.get("conclusion") in _PASSED_CONCLUSIONS)
-    )
+def _successful_and_skipped(
+    summary: CheckVerdictSummary,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return `(successful_checks, skipped_checks)` from `gh pr checks --json` items."""
     successful = tuple(
-        sorted(str(run["name"]) for run in runs if run.get("conclusion") == "success")
+        sorted({item.name for item in summary.items if item.state.upper() == "SUCCESS"})
     )
-    skipped = tuple(sorted(str(run["name"]) for run in runs if run.get("conclusion") == "skipped"))
-    failed = tuple(
-        sorted(
-            str(run["name"])
-            for run in runs
-            if run.get("status") == "completed" and run.get("conclusion") not in _PASSED_CONCLUSIONS
+    skipped = tuple(
+        sorted({item.name for item in summary.items if item.state.upper() == "SKIPPED"})
+    )
+    return successful, skipped
+
+
+def _watch_and_read_checks(repo: str, number: int, *, wait: bool) -> CheckVerdictSummary | None:
+    """Optionally watch checks with `gh pr checks --watch` then read all checks with `read_pr_checks`.
+
+    Returns ``None`` if `gh pr checks --watch` reaches the `_CHECKS_WAIT_SECONDS` timeout (124).
+    """
+    if wait:
+        watch = run_gh(
+            [
+                "pr",
+                "checks",
+                str(number),
+                "--repo",
+                repo,
+                "--watch",
+                "--interval",
+                str(_CHECKS_WATCH_INTERVAL_SECONDS),
+            ],
+            timeout=_CHECKS_WAIT_SECONDS,
+            check=False,
+            quiet=True,
         )
-    )
-    return _Checks(
-        passed=passed, successful=successful, skipped=skipped, failed=failed, ended=ended
-    )
-
-
-def _wait_for_checks(session: GitHubSession, repo: str, head: str, *, wait: bool) -> _Checks:
-    """The check runs of `head`, read again every `_CHECKS_POLL_SECONDS` while `wait` and they
-    have not ended, up to `_CHECKS_WAIT_SECONDS`."""
-    deadline = clock.monotonic() + _CHECKS_WAIT_SECONDS
-    checks = _read_checks(session, repo, head)
-    while wait and not checks.ended and clock.monotonic() < deadline:
-        clock.sleep(_CHECKS_POLL_SECONDS)
-        checks = _read_checks(session, repo, head)
-    return checks
+        if watch.returncode == _EXIT_TIMEOUT:
+            return None
+    return read_pr_checks(number, repo)
 
 
 def _tree_blobs(session: GitHubSession, repo: str, commit_sha: str) -> dict[str, str]:
@@ -193,13 +167,13 @@ def _template_changes(
     default_head = _branch_sha(session, repo, default_branch)
     if pull is None:
         return default_head, tuple(f"add {path}" for path in missing)
-    head = str(pull["head"]["sha"])
     stale: list[str] = []
     if missing:
         absent, differing = _file_states(
             session, repo, {path: baseline.files[path] for path in missing}, TEMPLATE_BRANCH
         )
         stale = sorted({*absent, *differing})
+    head = str(pull["head"]["sha"])
     removed, restored = (
         _branch_drift(session, repo, default_head, head, baseline.files)
         if default_head is not None
@@ -263,18 +237,43 @@ def _push_files(
     return head
 
 
-def _checks_row(ctx: RowContext, number: int, checks: _Checks, changes: tuple[str, ...]) -> Row:
-    """Row 9 from the checks of the head of the template pull request."""
+def _checks_row(
+    ctx: RowContext, number: int, summary: CheckVerdictSummary | None, changes: tuple[str, ...]
+) -> Row:
+    """Row 9 from `gh pr checks` output on the template pull request."""
     name = "Template pull request"
-    if checks.failed:
+    if summary is None:
+        return Row(
+            9,
+            name,
+            RowState.WAITING,
+            changes=changes,
+            reason=f"#{number}: timed out waiting for checks",
+        )
+    if summary.unread_reason:
         return Row(
             9,
             name,
             RowState.FAILED,
             changes=changes,
-            reason=f"#{number}: failed checks {', '.join(checks.failed)}",
+            reason=f"#{number}: {summary.unread_reason}",
         )
-    if not checks.ended:
+    failed = sorted(
+        {
+            item.name
+            for item in summary.items
+            if item.bucket in {CheckBucket.FAIL, CheckBucket.CANCEL}
+        }
+    )
+    if failed:
+        return Row(
+            9,
+            name,
+            RowState.FAILED,
+            changes=changes,
+            reason=f"#{number}: failed checks {', '.join(failed)}",
+        )
+    if summary.reports_nothing or summary.pending_count > 0 or summary.unread_count > 0:
         return Row(
             9,
             name,
@@ -283,16 +282,25 @@ def _checks_row(ctx: RowContext, number: int, checks: _Checks, changes: tuple[st
             reason=f"#{number}: its checks have not ended",
         )
     ctx.checks_passed = True
-    ctx.successful_checks = checks.successful
-    ctx.skipped_checks = checks.skipped
+    ctx.successful_checks, ctx.skipped_checks = _successful_and_skipped(summary)
+    passed = sorted({item.name for item in summary.items})
     state = RowState.APPLIED if changes else RowState.WAITING
     return Row(
         9,
         name,
         state,
         changes=changes,
-        reason=f"#{number}: checks passed: {', '.join(checks.passed)}",
+        reason=f"#{number}: checks passed: {', '.join(passed)}",
     )
+
+
+def _record_open_pull_checks(ctx: RowContext, pull: dict[str, Any] | None, repo: str) -> None:
+    """Record `successful_checks` and `skipped_checks` when an open template PR still waits."""
+    if pull is None or not ctx.options.wait_for_checks:
+        return
+    summary = read_pr_checks(int(pull["number"]), repo)
+    if not summary.unread_reason:
+        ctx.successful_checks, ctx.skipped_checks = _successful_and_skipped(summary)
 
 
 def template_row(
@@ -304,10 +312,10 @@ def template_row(
 ) -> tuple[Row, tuple[str, ...]]:
     """Row 9, and the template files that the repository holds with other text.
 
-    When the repository holds each file, the row reads the check runs of the head of the open
-    template pull request, so row 10 finds the evidence of a pull request that still waits (#7318).
-    A merged or closed template pull request gives row 10 no check, because a name that its head
-    reported can be a name that no workflow reports now (#7476).
+    When the repository holds each file, the row reads the checks of the open template pull request
+    so row 10 finds the evidence of a pull request that still waits (#7318). A merged or closed
+    template pull request gives row 10 no check, because a name that its head reported can be a name
+    that no workflow reports now (#7476).
     """
     name = "Template pull request"
     repo = ctx.repo
@@ -317,10 +325,7 @@ def template_row(
         session, repo, ctx.default_branch, baseline, missing, pull
     )
     if not missing and not changes:
-        if pull is not None and ctx.options.wait_for_checks:
-            checks = _read_checks(session, repo, str(pull["head"]["sha"]))
-            ctx.successful_checks = checks.successful
-            ctx.skipped_checks = checks.skipped
+        _record_open_pull_checks(ctx, pull, repo)
         return Row(9, name, RowState.PRESENT), tuple(kept)
     head = str(pull["head"]["sha"]) if pull else None
     if changes:
@@ -369,8 +374,8 @@ def template_row(
     if not ctx.options.wait_for_checks:
         state = RowState.APPLIED if changes else RowState.WAITING
         return Row(9, name, state, changes=changes), tuple(kept)
-    checks = _wait_for_checks(session, repo, head, wait=writer.confirm)
-    return _checks_row(ctx, ctx.template_pull, checks, changes), tuple(kept)
+    summary = _watch_and_read_checks(repo, ctx.template_pull, wait=writer.confirm)
+    return _checks_row(ctx, ctx.template_pull, summary, changes), tuple(kept)
 
 
 def _graphql_errors(answer: dict[str, Any] | None) -> str | None:
@@ -382,10 +387,9 @@ def _graphql_errors(answer: dict[str, Any] | None) -> str | None:
 def ready_row(
     session: GitHubSession, writer: RouteWriter, ctx: RowContext, template_state: RowState
 ) -> Row:
-    """Row 11: after the checks of the template pull request pass, mark it ready and turn on
-    auto-merge, or merge it at once when GitHub has nothing to wait for (D3). A head that moved
-    after the checks waits for the next run. The merge and the auto-merge name the head that the
-    checks ran on (`expectedHeadOid`), so GitHub refuses them when the head moves later."""
+    """Row 11: after the checks of the template pull request pass, mark it ready and run
+    `gh pr merge --auto --squash --match-head-commit` for the head that the checks ran on (D3).
+    A head that moved after the checks waits for the next run."""
     name = "Ready"
     if template_state is RowState.PRESENT:
         return Row(11, name, RowState.PRESENT)
@@ -425,23 +429,41 @@ def ready_row(
         if error:
             return Row(11, name, RowState.FAILED, reason=error)
         changes.append(f"#{ctx.template_pull}: ready")
+    merge_res = writer.run(
+        "pull-merge",
+        lambda: run_gh(
+            [
+                "pr",
+                "merge",
+                str(ctx.template_pull),
+                "--repo",
+                ctx.repo,
+                "--auto",
+                "--squash",
+                "--match-head-commit",
+                head,
+            ],
+            check=False,
+            quiet=True,
+        ),
+        target=f"gh pr merge {ctx.template_pull}",
+    )
     if not writer.confirm:
         return Row(11, name, RowState.PENDING, changes=(*changes, "turn on auto-merge"))
-    state = session.client.graphql(_MERGE_STATE_QUERY, {"id": node})
-    merge_state = str(((state.get("data") or {}).get("node") or {}).get("mergeStateStatus", ""))
-    mutation = _MERGE_MUTATION if merge_state in _MERGEABLE_NOW else _AUTO_MERGE_MUTATION
-    error = _graphql_errors(writer.graphql("pull-auto-merge", mutation, {"id": node, "head": head}))
-    if error:
-        step = PersonStep(
-            f"Merge the template pull request #{ctx.template_pull}: {error}", DOC_MERGE
+    if merge_res is not None and merge_res.returncode != 0:
+        reason = (merge_res.stderr or merge_res.stdout or "").strip() or (
+            f"gh pr merge exited with code {merge_res.returncode}"
         )
-        return Row(11, name, RowState.PERSON, changes=tuple(changes), reason=error, steps=(step,))
-    changes.append(
-        f"#{ctx.template_pull}: merged"
-        if mutation is _MERGE_MUTATION
-        else f"#{ctx.template_pull}: auto-merge on"
+        step = PersonStep(
+            f"Merge the template pull request #{ctx.template_pull}: {reason}", DOC_MERGE
+        )
+        return Row(11, name, RowState.PERSON, changes=tuple(changes), reason=reason, steps=(step,))
+    return Row(
+        11,
+        name,
+        RowState.APPLIED,
+        changes=(*changes, f"#{ctx.template_pull}: auto-merge / merge requested"),
     )
-    return Row(11, name, RowState.APPLIED, changes=tuple(changes))
 
 
 __all__ = ["TEMPLATE_PULL_TITLE", "open_pull", "ready_row", "template_row"]

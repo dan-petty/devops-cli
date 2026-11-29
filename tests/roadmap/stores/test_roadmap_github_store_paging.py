@@ -5,7 +5,6 @@ cache it skips (#1335).
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
 from typing import Any, NoReturn
 from urllib.parse import parse_qs, urlsplit
 
@@ -19,7 +18,6 @@ from devops_cli.roadmap.stores.github_store import (
     GitHubRoadmapStore,
 )
 from devops_cli.roadmap.stores.store import (
-    ItemField,
     get_roadmap_store,
 )
 from tests.support.fakes.github import (
@@ -30,16 +28,13 @@ from tests.support.fakes.github import (
     next_page,
 )
 from tests.support.roadmap_github_store import (
-    EVENTS,
     ISSUES_IN_MILESTONE,
     LISTING_MILESTONES,
     MILESTONES,
     OPEN_ISSUES,
     REPO,
     issue_payload,
-    labeled,
     over_github,
-    read,
     recorded,
     recorded_store,
 )
@@ -146,29 +141,6 @@ def test_a_listing_reads_on_while_github_links_a_next_page(github_api: GitHubApi
     github_api.route("GET", second, github_json(issues[100:]))
     store, _ = over_github()
     assert (len(store.issues()), len(github_api.sent)) == (200, 2)
-
-
-def test_every_read_and_write_passes_use_cache_false() -> None:
-    issue = labeled(ISSUES_IN_MILESTONE[2], "priority/p1-high")
-    store, runner = recorded_store(
-        {
-            "milestones?state=all": MILESTONES,
-            "issues?milestone=43": ISSUES_IN_MILESTONE,
-            "-X PATCH": issue,
-            "issues/737": issue,
-            "issues?state=all": OPEN_ISSUES,
-            "issues/events": EVENTS,
-        }
-    )
-    store.items(milestone=43)
-    item = read(store, 737)
-    store.candidates()
-    store.changes_since(datetime(2026, 10, 1, tzinfo=UTC))
-    store.set_field(item, ItemField.STATUS, "Ready")
-    assert ([kwargs["use_cache"] for _, kwargs in runner.calls], len(runner.calls)) == (
-        [False] * 7,
-        7,
-    )
 
 
 # ── The factory ───────────────────────────────────────────────────────────────

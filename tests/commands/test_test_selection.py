@@ -1545,3 +1545,85 @@ def test_the_full_gate_collects_every_test_module(pytestconfig: pytest.Config) -
         ["test_*.py", "*_test.py"],
         [],
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 6. pytest-testmon integration on narrowed runs (#7511)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def test_narrowed_source_run_passes_testmon_option(
+    monkeypatch: pytest.MonkeyPatch, project: Path
+) -> None:
+    """Mapping a source path adds `--testmon` alongside the selected test modules (#7511)."""
+    exit_code, spawns = _started_runs(monkeypatch, project, "src/devops_cli/security/secrets.py")
+
+    assert exit_code == 0
+    assert len(spawns) == 1
+    argv = list(spawns[0].argv)
+    assert "--testmon" in argv
+    assert "--testmon-noselect" not in argv
+    assert "tests/test_credential_flow.py" in argv
+    assert "tests/test_secrets.py" in argv
+
+
+def test_full_run_trigger_passes_testmon_noselect(
+    monkeypatch: pytest.MonkeyPatch, project: Path
+) -> None:
+    """A full-run trigger path adds `--testmon-noselect` without `--testmon` (#7511)."""
+    (project / "tests" / "conftest.py").write_text("# fixture\n", encoding="utf-8")
+    exit_code, spawns = _started_runs(monkeypatch, project, "tests/conftest.py")
+
+    assert exit_code == 0
+    assert len(spawns) == 1
+    argv = list(spawns[0].argv)
+    assert "--testmon-noselect" in argv
+    assert "--testmon" not in argv
+
+
+def test_fallback_full_run_passes_testmon_noselect(
+    monkeypatch: pytest.MonkeyPatch, project: Path
+) -> None:
+    """Falling back to the full suite adds `--testmon-noselect` without `--testmon` (#7511)."""
+    exit_code, spawns = _started_runs(monkeypatch, project, "src/devops_cli/orphan.py")
+
+    assert exit_code == 0
+    assert len(spawns) == 1
+    argv = list(spawns[0].argv)
+    assert "--testmon-noselect" in argv
+    assert "--testmon" not in argv
+
+
+def test_direct_test_target_passes_no_testmon_option(
+    monkeypatch: pytest.MonkeyPatch, project: Path
+) -> None:
+    """A direct test module or directory runs in full with neither `--testmon` flag (#7511)."""
+    exit_code, spawns = _started_runs(monkeypatch, project, "tests/test_secrets.py")
+
+    assert exit_code == 0
+    assert len(spawns) == 1
+    argv = list(spawns[0].argv)
+    assert "tests/test_secrets.py" in argv
+    assert "--testmon" not in argv
+    assert "--testmon-noselect" not in argv
+
+
+def test_repeat_run_passes_no_testmon_option(
+    monkeypatch: pytest.MonkeyPatch, project: Path
+) -> None:
+    """Each `--repeat` invocation runs all selected tests without `--testmon` flags (#7511)."""
+    exit_code, spawns = _started_runs(
+        monkeypatch, project, "--repeat", "3", "--seed", "1", "tests/test_secrets.py"
+    )
+
+    assert exit_code == 0
+    assert len(spawns) == 3
+    for spawn in spawns:
+        assert "--testmon" not in spawn.argv
+        assert "--testmon-noselect" not in spawn.argv
+
+
+def test_testmondata_is_listed_in_gitignore() -> None:
+    """`.testmondata` is ignored beside pytest artifacts in `.gitignore` (#7511)."""
+    ignore_lines = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert ".testmondata" in ignore_lines

@@ -13,10 +13,10 @@ The devops stack SHALL hold the suspended CronJob `devops-cli-planner-run` with 
 - **THEN** the CronJob sets `suspend: true`, `backoffLimit: 0`, `restartPolicy: Never`, `activeDeadlineSeconds: 120` and `ttlSecondsAfterFinished`
 
 ### Requirement: The pod holds two writable volumes and two read-only ones
-The pod SHALL mount `emptyDir` `home` at `/home/devops` and `emptyDir` `tmp` at `/tmp`, each with a size limit. It SHALL mount ConfigMap `devops-cli-config-sandbox` at `/config` read only and claim `roadmap-service-home` at `/repo` read only, and it SHALL hold no other volume.
+The pod SHALL mount `emptyDir` `home` at `/home/devops` and `emptyDir` `tmp` at `/tmp`, each with a size limit. It SHALL mount projected ConfigMaps `devops-cli-config-sandbox` and `devops-cli-config-overrides` at `/config` read only and claim `roadmap-service-home` at `/repo` read only, and it SHALL hold no other volume.
 
 #### Scenario: A writable path outside the two volumes
-- **WHEN** a Job of the template adds an `emptyDir` volume, or sets `readOnly: false` on the claim
+- **WHEN** a Job of the template adds an `emptyDir` volume, renames `sources[1]`, or sets `readOnly: false` on the claim
 - **THEN** the admission policy refuses the Job
 
 ### Requirement: The pod holds no credential and no token
@@ -62,15 +62,15 @@ The kustomization of the roadmap Service and `deploy-stack` SHALL list the CronJ
 - **THEN** the render holds CronJob `devops-cli-planner-run` and its NetworkPolicy, and the row passes only when `deploy-stack` or an owned exemption applies every NetworkPolicy under `k8s/`
 
 ### Requirement: deploy-stack renders the credential-free sandbox ConfigMap
-The command `devops k8s deploy-stack --stack devops` SHALL render and apply ConfigMap `devops-cli-config-sandbox` in namespace `devops` from the active config, on the native manifest path and on the Argo CD-managed path, and SHALL apply `devops-cli-config` first.
+On a native cluster without Argo CD, `devops k8s deploy-stack --stack devops` SHALL render and apply ConfigMap `devops-cli-config-sandbox` from the active config after applying `k8s/devops/` manifests and `devops-cli-config`; on an Argo CD cluster, it SHALL skip imperative ConfigMap writes so Argo CD manages checked-in ConfigMaps via GitOps.
 
 #### Scenario: Deploy the devops stack on a native cluster
 - **WHEN** deploy-stack runs for the devops stack on a native cluster
-- **THEN** the command sends a manifest on stdin whose metadata.name is devops-cli-config-sandbox and whose metadata.namespace is devops, after the manifest of devops-cli-config
+- **THEN** the command applies checked-in manifests first and then sends `devops-cli-config` and `devops-cli-config-sandbox` on stdin
 
 #### Scenario: Deploy the devops stack on an Argo CD-managed cluster
 - **WHEN** deploy-stack runs for the devops stack on a cluster that Argo CD manages
-- **THEN** the command applies devops-cli-config-sandbox from the active config before it leaves the manifests to Argo CD
+- **THEN** the command skips imperative ConfigMap writes and lets Argo CD sync checked-in `devops-cli-config*`
 
 ### Requirement: The sandbox ConfigMap drops every credential key at any depth
 The rendered `devops-cli-config-sandbox` SHALL omit every key of its `devops-cli.yaml` value whose lower-case name holds a word of `CONST_MCP_SECRET_PARAMETER_WORDS` and whose value is not a number or a boolean, at any depth of maps and lists, and SHALL keep every other key with its value.

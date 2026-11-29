@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict
 
-from devops_cli.config.constants import CONST_PROJECT_CONFIG_ENV
+from devops_cli.config.constants import CONST_CONFIG_OVERRIDE_ENV, CONST_PROJECT_CONFIG_ENV
 from devops_cli.config.defaults import DEFAULT_OTEL_ENDPOINT, DEFAULT_OTEL_METRIC_EXPORT_INTERVAL_MS
 
 if TYPE_CHECKING:
@@ -160,7 +160,7 @@ CREDENTIALS: tuple[Credential, ...] = (
     Credential(
         "crawl4ai.api_token",
         "Bearer token of the Crawl4AI service, which `devops k8s push-secrets` writes to Secret "
-        "devops/crawl4ai and to Secret devops/devops-cli (stored in OS keyring)",
+        "research/crawl4ai and to Secret devops/devops-cli (stored in OS keyring)",
         aliases=("CRAWL4AI_API_TOKEN",),
     ),
     Credential(
@@ -342,6 +342,13 @@ def get_all_env_var_specs() -> list[EnvVarSpec]:
             False,
             "Absolute path to project configuration file; outside devops-cli's own "
             "repository, the only one a `devops review` command reads",
+        ),
+        EnvVarSpec(
+            CONST_CONFIG_OVERRIDE_ENV,
+            None,
+            False,
+            "Absolute path to an override configuration file layered above `DEVOPS_CLI_CONFIG`, "
+            "the project config, and the global config, and below `DEVOPS_CLI_*` variables",
         ),
         EnvVarSpec(
             ENV_OTEL_EXPORTER_OTLP_ENDPOINT,

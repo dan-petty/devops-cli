@@ -303,9 +303,9 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
             ],
             "cloudflared/cloudflared-token": ["token"],
             "devops/valkey-roadmap-auth": ["agent", "brain", "metrics", "users.acl"],
-            "devops/crawl4ai": ["CRAWL4AI_API_TOKEN"],
-            "devops/searxng": ["SEARXNG_SECRET"],
-            "devops/searxng-metrics-auth": ["password", "username"],
+            "research/crawl4ai": ["CRAWL4AI_API_TOKEN"],
+            "research/searxng": ["SEARXNG_SECRET"],
+            "research/searxng-metrics-auth": ["password", "username"],
             "devops/mcp-server": ["DEVOPS_CLI_MCP_TOKEN"],
             "devops/devops-cli": [
                 "DEVOPS_CLI_AI_API_KEY",
@@ -656,8 +656,6 @@ def test_stack_devops_reads_the_app_key_gateway_key_and_webhook_secret_and_runs_
             DEVOPS_CACHE_VALKEY_AUTH_KEY,
             "crawl4ai_api_token",
             "roadmap_service_llm_key",
-            "searxng_secret_key",
-            "searxng_metrics_password",
             "mcp_token",
             "argocd_token",
             "grafana_token",
@@ -777,8 +775,8 @@ def test_the_crawl4ai_token_is_made_once_for_both_secrets_and_reaches_no_output(
         keyring_store,
         values={k: v for k, v in FULL_KEYRING.items() if k != "crawl4ai_api_token"},
     )
-    dry_run = _push("--stack", "devops", "--dry-run")
-    result = _push("--stack", "devops")
+    dry_run = _push("--dry-run")
+    result = _push()
     token = backend.writes["crawl4ai_api_token"]
     argv = " ".join(" ".join(call.argv) for call in cluster.calls)
     texts = [argv, caplog.text, result.output, dry_run.output]
@@ -786,7 +784,7 @@ def test_the_crawl4ai_token_is_made_once_for_both_secrets_and_reaches_no_output(
     assert (
         result.exit_code,
         len(token) >= 43,
-        cluster.live_data("devops", "crawl4ai"),
+        cluster.live_data("research", "crawl4ai"),
         cluster.live_data("devops", "devops-cli")["DEVOPS_CLI_CRAWL4AI_API_TOKEN"],
         [t for t in texts if token in t or encoded in t],
     ) == (

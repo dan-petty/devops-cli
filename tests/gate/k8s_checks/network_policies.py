@@ -80,45 +80,33 @@ def _selects(selector: dict[str, Any], labels: dict[str, str]) -> bool:
     return True
 
 
-_DEVOPS_NAMESPACE_LABELS = {"kubernetes.io/metadata.name": "devops"}
+_RESEARCH_NAMESPACE_LABELS = {"kubernetes.io/metadata.name": "research"}
 
 
-def _peer_admits_a_devops_pod(peer: dict[str, Any], labels: dict[str, str]) -> bool:
-    """Whether a peer of a rule admits a pod of namespace devops with `labels`: its
-    `namespaceSelector` selects the namespace devops, and its `podSelector` selects the pod. A
-    peer with neither selector admits each pod, and a peer of another namespace admits no pod of
-    devops (#4201)."""
-    return _selects(peer.get("namespaceSelector", {}), _DEVOPS_NAMESPACE_LABELS) and _selects(
-        peer.get("podSelector", {}), labels
-    )
+def _peer_admits_research_namespace(peer: dict[str, Any]) -> bool:
+    """Whether a peer of an egress rule admits namespace research."""
+    ns_selector = peer.get("namespaceSelector")
+    return isinstance(ns_selector, dict) and _selects(ns_selector, _RESEARCH_NAMESPACE_LABELS)
 
 
-def _admits(rules: list[dict[str, Any]], side: str, labels: dict[str, str]) -> bool:
-    """Whether a rule of `rules` admits TCP 8080 for a peer pod with `labels` of namespace devops."""
+def _admits_searxng_egress(rules: list[dict[str, Any]]) -> bool:
+    """Whether a rule of `rules` admits TCP 8080 egress to namespace research."""
     return any(
-        any(_peer_admits_a_devops_pod(peer, labels) for peer in rule.get(side, []))
+        any(_peer_admits_research_namespace(peer) for peer in rule.get("to", []))
         and any(port["port"] == SEARXNG_PORT for port in rule.get("ports", []))
         for rule in rules
     )
 
 
 def _reaches_searxng(labels: dict[str, str]) -> bool:
-    """Whether a pod of namespace devops with `labels` may send to SearXNG on TCP 8080 and
-    SearXNG admits it: a policy that selects the pod lets it out, and the perimeter of SearXNG
-    lets it in."""
+    """Whether a pod of namespace devops with `labels` has an egress rule to SearXNG (TCP 8080)
+    in namespace research."""
     policies = [document for document in _devops_documents() if document["kind"] == "NetworkPolicy"]
-    searxng = {"app.kubernetes.io/name": "searxng"}
-    egress = any(
+    return any(
         _selects(policy["spec"]["podSelector"], labels)
-        and _admits(policy["spec"].get("egress", []), "to", searxng)
+        and _admits_searxng_egress(policy["spec"].get("egress", []))
         for policy in policies
     )
-    ingress = any(
-        _selects(policy["spec"]["podSelector"], searxng)
-        and _admits(policy["spec"].get("ingress", []), "from", labels)
-        for policy in policies
-    )
-    return egress and ingress
 
 
 def _job_pod_labels(template: JobTemplate, labels: dict[str, str] | None = None) -> dict[str, str]:

@@ -1,0 +1,50 @@
+---
+name: project-brain
+description: Search, read, add and update entries in the project brain before planning a change, choosing a tool or filing an issue, and record cross-item insights, tool decisions with an ADR or checked reference implementations with sources.
+---
+
+# Use the Project Brain
+
+The project brain holds what the alternatives checks found and the pending proposals from agents (`#4671`, ADR 0023). Every brain read and proposal stays in the scope of one repository.
+
+## When to Search and Read
+
+Search the brain with the `brain search` subcommand (or the `brain_search` MCP tool) before you act:
+
+- Before **planning a change**: find related items, prior verdicts and reference repositories.
+- Before **choosing a tool**: check whether an earlier item already evaluated or adopted a tool.
+- Before **filing an issue**: check whether an open item or recorded insight already covers the need.
+
+Read one entry whole with the `brain show` subcommand (or the `brain_show` MCP tool), passing an entry id such as `item:7`.
+
+```bash
+uv run devops brain search "<text>" --json
+uv run devops brain show item:7 --json
+```
+
+When `valkey-roadmap` does not answer, `brain search` falls back to the local tier and marks the result `local`. When neither tier holds a result, it returns an empty list and marks the brain `unavailable`.
+
+## When to Add or Update
+
+Record a pending proposal with the `brain add` or `brain update` subcommand (or `brain_add` / `brain_update` in the `ops` MCP role) when you find:
+
+- A **cross-item insight** that connects two or more issues or pull requests.
+- A **tool decision with an ADR** that records why the project adopted or rejected a tool.
+- A **checked reference implementation** that future work should reuse or avoid.
+
+```bash
+uv run devops brain add --title "<title>" --body "<text>" --source "<url>" --json
+uv run devops brain update item:7 --body "<text>" --source "<url>" --json
+```
+
+## Rules for Every Entry
+
+- **Include sources.** Every entry requires at least one `--source` link (an issue, pull request, commit or document URL). The accept step of the brain upkeep refuses an unsourced proposal and records the reason in `brain-events`.
+- **Fix the source document, never the brain entry.** The brain is a derived index and never holds the only copy of a fact. Update the ADR, specification, issue or document that supports the fact instead of editing the brain entry alone.
+- **Keep one writer.** `add` and `update` write a pending proposal; the brain upkeep accepts or refuses it with a reason in `brain-events`.
+- **Never include a secret.** Writes run the secret detector and refuse any title or body that holds a detected secret.
+- **Preview with `--dry-run`.** Every `devops brain` command supports `--dry-run` to print the request without sending a store command.
+
+## MCP Access
+
+Call `hydrate_tool_domain` with `brain` to advertise `brain_search`, `brain_show`, `brain_add` and `brain_update` on the `ops` server. Job roles (`planning`, `implementation` and `review`) expose `brain_search` and `brain_show` only.

@@ -251,7 +251,7 @@ def test_the_forward_goes_to_service_searxng_and_stops_when_the_command_ends(
         f"{_PORT}:8080" in forward.argv,
         namespace_of(forward.argv),
         cluster.terminated_pids,
-    ) == (("kubectl", "port-forward"), True, True, "devops", [(-1, signal.SIGTERM)])
+    ) == (("kubectl", "port-forward"), True, True, "research", [(-1, signal.SIGTERM)])
     assert next(r.url for r in web.recorded) == f"{_BASE}/healthz"
 
 
@@ -450,7 +450,7 @@ def test_two_pods_run_the_three_connects_of_the_network_policy(
     ) == (
         0,
         2,
-        {"devops"},
+        {"research"},
         False,
         [(_SEARXNG_IP, "8080")],
         [(_METADATA, "80"), (_ROADMAP_IP, "8000")],

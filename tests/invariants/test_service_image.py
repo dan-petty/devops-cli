@@ -51,10 +51,14 @@ def test_service_dockerfile_base_images_pinned_by_digest() -> None:
 
 
 def test_unpinned_dockerfile_images_allows_scratch_and_reports_unpinned(tmp_path: Path) -> None:
-    """Docker's reserved empty `scratch` base has no digest; other bases must pin `@sha256:`."""
+    """Docker's reserved empty `scratch` base and prior stages such as `service` need no digest;
+    other bases must pin `@sha256:`."""
     sample = tmp_path / "sample.df"
     sample.write_text(
-        "FROM scratch AS uv-seed\nFROM python:3.14-slim-trixie AS bad\n",
+        "FROM scratch AS uv-seed\n"
+        "FROM python:3.14-slim-trixie@sha256:" + "a" * 64 + " AS service\n"
+        "FROM service AS service-test\n"
+        "FROM python:3.14-slim-trixie AS bad\n",
         encoding="utf-8",
     )
 

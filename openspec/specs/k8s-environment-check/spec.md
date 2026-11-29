@@ -1,0 +1,56 @@
+# k8s-environment-check Specification
+
+## Purpose
+
+How `devops k8s check` validates a Kubernetes environment tree with devops-cli product data: declared `devops_cli_` metrics, the implement failure-class taxonomy, dashboard panel promtool cases, and `cluster-secrets.toml` Secret rows.
+
+## Requirements
+
+### Requirement: Command checks an environment tree
+The CLI SHALL provide `devops k8s check` to inspect the environment tree named by `--k8s-dir` (or resolved from project configuration) and exit 1 when any check reports a finding.
+
+#### Scenario: Finding exits 1
+- **WHEN** `devops k8s check --k8s-dir <tree>` runs on a temporary tree with a dashboard that queries `devops_cli_missing_total`
+- **THEN** the command exits 1 and prints the dashboard path and `devops_cli_missing_total`
+
+### Requirement: Dashboard series are product series
+`devops k8s check` SHALL report each `devops_cli_` series queried by a non-Loki dashboard panel under `monitoring/dashboards/` that no declared product instrument or service metric constant sends.
+
+#### Scenario: Declared series passes
+- **WHEN** a tree dashboard queries declared `devops_cli_` series
+- **THEN** the check reports no finding for that dashboard
+
+### Requirement: Failure classes are in the taxonomy
+`devops k8s check` SHALL report each `class` label matcher value on `devops_cli_service_implement_failures_total` under `monitoring/` that is not in `FailureClass`.
+
+#### Scenario: Unknown failure class
+- **WHEN** a rule or panel under `monitoring/` matches an unknown failure class
+- **THEN** the command exits 1 and prints the file path and unknown class
+
+### Requirement: Dashboard panel cases run through promtool
+When `monitoring/dashboards/llm-stack.json` or `monitoring/dashboards/devops-roadmap-service.json` exists in the tree, `devops k8s check` SHALL build its `promtool test rules` file and run `promtool test rules`, reporting each panel and promtool output on failure.
+
+#### Scenario: Promtool failure
+- **WHEN** `promtool test rules` exits 1 for the generated rule file
+- **THEN** `devops k8s check --k8s-dir <tree>` exits 1 and prints the dashboard, panel names, and promtool output
+
+### Requirement: Secret references have rows
+`devops k8s check` SHALL run `check_secret_key_refs` against the tree and its `cluster-secrets.toml` and report every `secretKeyRef` key that has no row in its Secret.
+
+#### Scenario: Missing Secret row
+- **WHEN** a manifest in the tree references a `secretKeyRef` key absent from `cluster-secrets.toml` and `CLUSTER_SECRETS`
+- **THEN** the command exits 1 and prints the manifest path, Secret ref, and key
+
+### Requirement: All findings are reported
+`devops k8s check` SHALL execute all four checks and print every finding before exiting 1.
+
+#### Scenario: Two findings
+- **WHEN** a tree has an unsent metric series and a missing Secret row
+- **THEN** the output names both findings and the command exits 1
+
+### Requirement: Clean tree passes
+`devops k8s check` SHALL exit 0 and print no finding line when all checks pass.
+
+#### Scenario: Clean tree
+- **WHEN** a tree has only declared series, listed failure classes, passing promtool panel cases, and valid Secret rows
+- **THEN** the command exits 0 and prints no finding line

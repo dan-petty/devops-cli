@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/httpx2@2.16.*"
+  - "pkg:pypi/httpx2"
 sources:
   - "https://github.com/pydantic/httpx2"
 reviewed: "2026-10-15"

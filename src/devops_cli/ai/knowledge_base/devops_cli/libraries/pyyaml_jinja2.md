@@ -1,8 +1,8 @@
 ---
 applies_to:
-  - "pkg:pypi/pyyaml@6.0.*"
-  - "pkg:pypi/jinja2@3.1.*"
-  - "pkg:pypi/ruamel-yaml@0.19.*"
+  - "pkg:pypi/pyyaml"
+  - "pkg:pypi/jinja2"
+  - "pkg:pypi/ruamel-yaml"
 sources:
   - "https://pyyaml.org/"
   - "https://jinja.palletsprojects.com/"

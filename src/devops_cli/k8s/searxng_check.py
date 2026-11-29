@@ -44,7 +44,7 @@ from devops_cli.k8s.service_probe import (
     service_cluster_ip,
 )
 
-NAMESPACE = "devops"
+NAMESPACE = "research"
 SERVICE = "searxng"
 SERVICE_PORT = 8080
 HEALTH_PATH = "/healthz"
@@ -90,6 +90,7 @@ ROLE_METADATA = "<metadata>"
 ROLE_PRIVATE_CLUSTER_IP = "<private-cluster-ip>"
 
 _ROADMAP_SERVICE = "roadmap-service"
+_ROADMAP_NAMESPACE = "devops"
 _ROADMAP_PORT = 8000
 _METADATA_PORT = 80
 _QUERY = "python"
@@ -256,7 +257,7 @@ def check_network_policy(context: str | None = None) -> list[PodRow]:
     tries the metadata address and the ClusterIP of the roadmap Service.
     """
     searxng_ip = service_cluster_ip(NAMESPACE, SERVICE, context)
-    roadmap_ip = service_cluster_ip(NAMESPACE, _ROADMAP_SERVICE, context)
+    roadmap_ip = service_cluster_ip(_ROADMAP_NAMESPACE, _ROADMAP_SERVICE, context)
     unlabeled = probe_from_pod(
         namespace=NAMESPACE,
         labels=UNLABELED_POD_LABELS,

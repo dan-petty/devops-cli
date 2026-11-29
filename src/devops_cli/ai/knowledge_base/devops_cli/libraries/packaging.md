@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/packaging@26.*"
+  - "pkg:pypi/packaging"
 sources:
   - "https://packaging.pypa.io/"
   - "https://github.com/pypa/packaging"
@@ -28,7 +28,7 @@ tags:
 **Packaging** is the core library maintained by the Python Packaging Authority (PyPA) implementing fundamental Python packaging specifications (PEP 440 version identifiers, PEP 508 dependency specifiers, PEP 425 platform tags, and Semantic Versioning 2.0.0).
 
 In `devops-cli`:
-- **Knowledge Base Manual Matching**: `src/devops_cli/ai/kb.py` matches the `applies_to` entries of each manual (`pkg:pypi/packaging@26.*`, the Python pin) against the locked and installed versions with `SpecifierSet` and `Version`.
+- **Knowledge Base Manual Matching**: `src/devops_cli/ai/kb.py` matches the `applies_to` entries of each manual (`pkg:pypi/packaging`, `python>=3.14`) against the locked and installed versions when a floor or ceiling is given, and matches version-free package names whenever present in the lock.
 - **Defensive Parsing**: `kb.py` catches `InvalidSpecifier` and `InvalidVersion`, so an entry it cannot parse does not stop the match.
 - devops-cli computes no release version: release-please derives it from the Conventional Commit titles on `main`.
 

@@ -150,7 +150,7 @@ from urllib.parse import urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from devops_cli.ai.ast.engine import EXT_TO_LANG
 from devops_cli.ai.client import LLMClient, get_llm_client
@@ -397,6 +397,41 @@ class RefinementProposal(BaseModel):
     deferred: list[DeferredPart] = Field(default_factory=list, max_length=_MAX_DEFERRED_PARTS)
 
 
+class CannotBuild(BaseModel):
+    """Structured reply returned when an item cannot be built as written, with no proposal (#7266)."""
+
+    model_config = ConfigDict(extra="forbid")
+    reason: ReplyText
+    evidence: ReplyText
+
+
+class RefineReply(BaseModel):
+    """Structured refine reply: either a proposal or a cannot-build verdict (#7266)."""
+
+    model_config = ConfigDict(extra="forbid")
+    proposal: RefinementProposal | None = None
+    cannot_build: CannotBuild | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_variant(cls, data: Any) -> Any:
+        if isinstance(data, CannotBuild):
+            return {"cannot_build": data}
+        if isinstance(data, RefinementProposal):
+            return {"proposal": data}
+        if isinstance(data, Mapping) and "proposal" not in data and "cannot_build" not in data:
+            if data and set(data) <= {"reason", "evidence"}:
+                return {"cannot_build": CannotBuild.model_validate(data)}
+            return {"proposal": RefinementProposal.model_validate(data)}
+        return data
+
+    @model_validator(mode="after")
+    def _exactly_one_variant(self) -> Self:
+        if (self.proposal is None) == (self.cannot_build is None):
+            raise ValueError("RefineReply must set exactly one of proposal or cannot_build.")
+        return self
+
+
 class NextStep(StrEnum):
     """What an item waits on after a refine round, and what makes refine look at it again (#1758).
 
@@ -525,6 +560,8 @@ class RefinedItem:
     context_before: int = 0
     context_after: int = 0
     tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
+    cannot_build: CannotBuild | None = None
+    stop_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -714,6 +751,7 @@ def _needs_second_look(item: Item) -> bool:
         tool is not None
         and tool != asked
         and _recorded_step(item) not in (NextStep.EDIT, NextStep.FAILED)
+        and item.job_record.get(RefineRecordKey.CANNOT_BUILD) != "true"
     )
 
 
@@ -1883,7 +1921,9 @@ def _complete(criterion: AcceptanceCriterion) -> bool:
     return all(part.strip() for part in criterion.model_dump().values())
 
 
-def form_check_details(proposal: RefinementProposal) -> tuple[str, ...]:
+def form_check_details(
+    proposal: RefinementProposal, *, allow_empty_criteria: bool = False
+) -> tuple[str, ...]:
     """The parts of `proposal` that fail a form check (`form_checks`), named for the model and a
     person (#6327): the field of the proposal that holds no text, `acceptance_criteria` when a
     proposal that fits one pull request holds no criterion, or the index and the part of each
@@ -1897,7 +1937,8 @@ def form_check_details(proposal: RefinementProposal) -> tuple[str, ...]:
     if not proposal.fits_one_pr:
         return tuple(details)
     if not proposal.acceptance_criteria:
-        details.append(JobCheck.ACCEPTANCE_CRITERIA.value)
+        if not allow_empty_criteria:
+            details.append(JobCheck.ACCEPTANCE_CRITERIA.value)
         return tuple(details)
     for index, criterion in enumerate(proposal.acceptance_criteria):
         details.extend(
@@ -1908,7 +1949,9 @@ def form_check_details(proposal: RefinementProposal) -> tuple[str, ...]:
     return tuple(details)
 
 
-def form_checks(proposal: RefinementProposal) -> list[JobCheck]:
+def form_checks(
+    proposal: RefinementProposal, *, allow_empty_criteria: bool = False
+) -> list[JobCheck]:
     """The form checks that `proposal` fails (#3632): a problem statement, an answer to the
     existing-tool question (#1849), and, for a proposal that fits one pull request, 1+ criterion
     with every part of its requirement block. A proposal that needs a split has no criterion to
@@ -1919,8 +1962,11 @@ def form_checks(proposal: RefinementProposal) -> list[JobCheck]:
     if not proposal.existing_tool.strip():
         failed.append(JobCheck.EXISTING_TOOL)
     criteria = proposal.acceptance_criteria
-    if proposal.fits_one_pr and not (criteria and all(_complete(c) for c in criteria)):
-        failed.append(JobCheck.ACCEPTANCE_CRITERIA)
+    if proposal.fits_one_pr:
+        if not criteria and not allow_empty_criteria:
+            failed.append(JobCheck.ACCEPTANCE_CRITERIA)
+        elif criteria and not all(_complete(c) for c in criteria):
+            failed.append(JobCheck.ACCEPTANCE_CRITERIA)
     return failed
 
 
@@ -3048,9 +3094,29 @@ def _recorded_failure(item: Item) -> str:
     )
 
 
+def _is_cannot_build(item: Item) -> bool:
+    """Whether the item's last refine round recorded a cannot-build result (#7266)."""
+    return item.job_record.get(RefineRecordKey.CANNOT_BUILD) == "true"
+
+
+def _settled_step_wait(item: Item, step: NextStep | None) -> WaitingItem | None:
+    """Return the settled wait when `step` waits solely for a body edit (#7266)."""
+    if step is not None and (
+        step in (NextStep.EDIT, NextStep.FAILED)
+        or (step is NextStep.PERSON and _is_cannot_build(item))
+    ):
+        return _settled_wait(item, step)
+    return None
+
+
 def _settled_wait(item: Item, step: NextStep) -> WaitingItem:
-    """The wait that only a body edit ends: `EDIT`, and `FAILED` with the line of its failure."""
-    return WaitingItem(item, step, (_recorded_failure(item),) if step is NextStep.FAILED else ())
+    """The wait that only a body edit ends: `EDIT`, `FAILED` with its failure line, or `PERSON`
+    after a cannot-build result (#7266)."""
+    if step is NextStep.FAILED:
+        return WaitingItem(item, step, (_recorded_failure(item),))
+    if step is NextStep.PERSON and _is_cannot_build(item):
+        return WaitingItem(item, step, (MESSAGES.roadmap.refine_cannot_build_wait,))
+    return WaitingItem(item, step, ())
 
 
 def _wait_state(
@@ -3236,14 +3302,14 @@ def _still_waiting(
     that the commit of the round tracks, which keeps a value that is no path out of the references
     of the wait (#6444)."""
     step = _recorded_step(item)
+    if (settled := _settled_step_wait(item, step)) is not None:
+        return settled
     details: tuple[str, ...] = ()
     names_cause = step is NextStep.PERSON
     comments: list[IssueComment] | None = None
     match step:
         case None | NextStep.RETRY:
             return None
-        case NextStep.EDIT | NextStep.FAILED:
-            return _settled_wait(item, step)
         case NextStep.BLOCKED:
             blocked = _blocked_wait_details(store, item, graph, open_numbers)
             if blocked is None:
@@ -3798,9 +3864,11 @@ def _job_failure(
     (`form_check_details`), the title and its `#N`, or the open question, the stop and the calls of
     the tools, so a person sees what they searched."""
     texts = MESSAGES.roadmap
-    checks = form_checks(proposal)
+    has_person_question = any(question.endswith(_A_PERSON_DECIDES) for question in open_questions)
+    allow_empty = has_person_question and not proposal.acceptance_criteria
+    checks = form_checks(proposal, allow_empty_criteria=allow_empty)
     parts: list[str] = []
-    details = form_check_details(proposal)
+    details = form_check_details(proposal, allow_empty_criteria=allow_empty)
     if details:
         parts.append(texts.refine_failure_form_parts.format(parts=", ".join(details)))
     if unmatched:
@@ -4022,6 +4090,146 @@ def _proposal_cycle(
     return held.with_edges(item.number, blockers).cycle_of(item.number)
 
 
+def _reply_outcome(raw: Any) -> RefinementProposal | CannotBuild:
+    """Return the validated proposal or cannot-build verdict from a structured refine reply (#7266)."""
+    reply = raw if isinstance(raw, RefineReply) else RefineReply.model_validate(raw)
+    if reply.cannot_build is not None:
+        return reply.cannot_build
+    if reply.proposal is not None:
+        return reply.proposal
+    raise ValueError("RefineReply missing both proposal and cannot_build.")
+
+
+def _stop_reason_name(stopped: InvestigationStopped | None, traces: Sequence[Any]) -> str | None:
+    """Short identifier of why investigation stopped, or None when it did not stop (#7266)."""
+    for trace in reversed(traces):
+        if getattr(trace, "stop_reason", None) is not None:
+            return str(trace.stop_reason)
+    return stopped.reason if stopped is not None else None
+
+
+def _cannot_build_refined(
+    item: Item,
+    cannot_build: CannotBuild,
+    current_body: str,
+    *,
+    allowed_urls: set[str],
+    read_at: datetime,
+    ctx: Any,
+    tool_tuples: tuple[tuple[int, tuple[tuple[str, int], ...]], ...],
+) -> RefinedItem:
+    """Build a `RefinedItem` for a cannot-build verdict without writing any proposal (#7266)."""
+    seen_body_hash, seen_section_hash = body_hashes(current_body)
+    outside, _ = extract_section_and_outside(current_body)
+    clean_reason = sanitize_text(_joined(cannot_build.reason), allowed_urls)
+    clean_evidence = sanitize_text(_joined(cannot_build.evidence), allowed_urls)
+    comment = MESSAGES.roadmap.refine_cannot_build_comment.format(
+        marker=CONST_ROADMAP_REFINE_COMMENT_MARKER,
+        reason=clean_reason,
+        evidence=clean_evidence,
+    )
+    return RefinedItem(
+        item=item,
+        proposal=RefinementProposal(problem_statement="", existing_tool=""),
+        open_questions=[],
+        is_ready=False,
+        needs_split=False,
+        reason_comment=comment,
+        new_body=current_body,
+        body_hash=seen_body_hash,
+        section_hash=seen_section_hash,
+        next_step=NextStep.PERSON,
+        step_details=(clean_reason, clean_evidence),
+        read_hash=hash_text(outside),
+        read_at=read_at,
+        context_before=getattr(ctx, "before", 0),
+        context_after=getattr(ctx, "after", 0),
+        tool_calls=tool_tuples,
+        cannot_build=cannot_build,
+    )
+
+
+def _validate_and_investigate(
+    item: Item,
+    repo: str,
+    raw_proposal: RefinementProposal,
+    current_body: str,
+    request: dict[str, Any],
+    *,
+    alert_urls: set[str],
+    source: Path,
+    sha: str,
+    store: RoadmapStore,
+    covers: CoversQuestion | None,
+    web: WebSearch,
+    investigator: Any,
+) -> tuple[
+    RefinementProposal,
+    list[str],
+    InvestigationStopped | None,
+    CannotBuild | None,
+    set[str],
+    tuple[tuple[int, tuple[tuple[str, int], ...]], ...],
+    InvestigationTools,
+    str | None,
+]:
+    """Validate `raw_proposal` and run `_investigate` when needed (#2398, #7266)."""
+    from devops_cli.roadmap.agent_run import tool_counts_by_run
+
+    allowed_urls: set[str] = set(alert_urls)
+    proposal, open_questions = validate_proposal(
+        raw_proposal, current_body, allowed_urls, source, sha, store, covers
+    )
+    pages = (
+        PageFetch(TOOLSET_REFINE, named=named_urls(item.title, current_body)) if web.fetch else None
+    )
+    tools = InvestigationTools(
+        source=source,
+        sha=sha,
+        web=web.on,
+        pages=pages,
+        research=research_ask(pages, TOOLSET_REFINE),
+    )
+    stopped: InvestigationStopped | None = None
+    traces: list[Any] = []
+    revised_cannot_build: CannotBuild | None = None
+    if needs_investigation(proposal, open_questions):
+        revised = _investigate(
+            item,
+            repo,
+            request,
+            raw_proposal,
+            proposal,
+            open_questions,
+            tools,
+            investigator,
+            traces=traces,
+        )
+        if isinstance(revised, InvestigationStopped):
+            stopped = revised
+        elif isinstance(revised, CannotBuild):
+            revised_cannot_build = revised
+        else:
+            allowed_urls = tools.allowed_urls | alert_urls
+            proposal, open_questions = validate_proposal(
+                revised, current_body, allowed_urls, source, sha, store, covers
+            )
+    tool_tuples = tuple(
+        (run_idx, tuple(sorted(counts.items())))
+        for run_idx, counts in sorted(tool_counts_by_run(traces).items())
+    )
+    return (
+        proposal,
+        open_questions,
+        stopped,
+        revised_cannot_build,
+        allowed_urls,
+        tool_tuples,
+        tools,
+        _stop_reason_name(stopped, traces),
+    )
+
+
 def refine_one_item(
     store: RoadmapStore,
     item: Item,
@@ -4111,68 +4319,68 @@ def refine_one_item(
         item, current_body, comments, returned, check, covers, answer, store, ctx, alert, repo
     )
     with ensure_agent_run_context("refine", item.number, 1):
-        raw_proposal = _ensure_alert_key_question(
+        alert_urls = _alert_urls(alert, repo)
+        outcome = _reply_outcome(
             client.chat_structured(
                 _prompt("roadmap_refine_proposal.md"),
                 json.dumps(request, ensure_ascii=False, indent=1),
-                RefinementProposal,
+                RefineReply,
                 max_retries=_REPLY_RETURNS,
-            ),
-            alert,
-            repo,
+            )
         )
+        if isinstance(outcome, CannotBuild):
+            return _cannot_build_refined(
+                item,
+                outcome,
+                current_body,
+                allowed_urls=set(alert_urls),
+                read_at=read_at,
+                ctx=ctx,
+                tool_tuples=(),
+            )
+        raw_proposal = _ensure_alert_key_question(outcome, alert, repo)
 
         # Step 3: Validation, and the investigation of what stays open (#2398)
-        alert_urls = _alert_urls(alert, repo)
-        allowed_urls: set[str] = set(alert_urls)
-        proposal, open_questions = validate_proposal(
-            raw_proposal, current_body, allowed_urls, source, sha, store, covers
-        )
-        pages = (
-            PageFetch(TOOLSET_REFINE, named=named_urls(item.title, current_body))
-            if web.fetch
-            else None
-        )
-        tools = InvestigationTools(
+        (
+            proposal,
+            open_questions,
+            stopped,
+            revised_cannot_build,
+            allowed_urls,
+            tool_tuples,
+            tools,
+            stop_reason,
+        ) = _validate_and_investigate(
+            item,
+            repo,
+            raw_proposal,
+            current_body,
+            request,
+            alert_urls=alert_urls,
             source=source,
             sha=sha,
-            web=web.on,
-            pages=pages,
-            research=research_ask(pages, TOOLSET_REFINE),
+            store=store,
+            covers=covers,
+            web=web,
+            investigator=investigator,
         )
-        stopped: InvestigationStopped | None = None
-        traces: list[Any] = []
-        if needs_investigation(proposal, open_questions):
-            revised = _investigate(
+        if revised_cannot_build is not None:
+            return _cannot_build_refined(
                 item,
-                repo,
-                request,
-                raw_proposal,
-                proposal,
-                open_questions,
-                tools,
-                investigator,
-                traces=traces,
+                revised_cannot_build,
+                current_body,
+                allowed_urls=tools.allowed_urls | alert_urls,
+                read_at=read_at,
+                ctx=ctx,
+                tool_tuples=tool_tuples,
             )
-            if isinstance(revised, InvestigationStopped):
-                stopped = revised
-            else:
-                allowed_urls = tools.allowed_urls | alert_urls
-                proposal, open_questions = validate_proposal(
-                    revised, current_body, allowed_urls, source, sha, store, covers
-                )
-        from devops_cli.roadmap.agent_run import tool_counts_by_run
-
-        tool_tuples = tuple(
-            (run_idx, tuple(sorted(counts.items())))
-            for run_idx, counts in sorted(tool_counts_by_run(traces).items())
-        )
         unmatched = title_dependencies(current_body, store.items()).unmatched
         failure = _job_failure(proposal, open_questions, stopped, tools.searched, unmatched)
         if failure is not None:
             return replace(
                 _failed_round(item, proposal, open_questions, current_body, failure),
                 tool_calls=tool_tuples,
+                stop_reason=stop_reason,
             )
         tree = graph.tree if graph is not None else ItemTree(store.items)
         open_nums = (
@@ -4423,8 +4631,9 @@ def _investigate(
     investigator: Any,
     *,
     traces: list[Any] | None = None,
-) -> RefinementProposal | InvestigationStopped:
-    """The proposal the investigation returns for `item`, or the stop when it ends with none.
+) -> RefinementProposal | CannotBuild | InvestigationStopped:
+    """The proposal or cannot-build verdict the investigation returns for `item`, or the stop when
+    it ends with none.
 
     It gets the proposal request without the context, which its tools read, with the first
     proposal and the questions the validated `proposal` leaves open: the open questions and
@@ -4452,7 +4661,7 @@ def _investigate(
         _prompt("roadmap_refine_investigation.md"),
         json.dumps(document, ensure_ascii=False, indent=1),
         tools,
-        RefinementProposal,
+        RefineReply,
         window=task_window("refine"),
         trace=trace,
         row="refine",
@@ -4472,7 +4681,8 @@ def _investigate(
                 ),
             )
         )
-    return revised
+        return revised
+    return _reply_outcome(revised)
 
 
 def stage_comment_text(body: str) -> str:
@@ -4878,16 +5088,16 @@ def _record_unwritten(store: RoadmapStore, r: RefinedItem) -> None:
     """Record what refine saw of an item it wrote no section to, where the next round would
     only repeat it: an item too big to refine, or an item whose job failed (#3632)."""
     if r.record_only and _body_unchanged_since_read(store, r.item.number, r.body_hash):
-        store.set_marks(
-            r.item,
-            {
-                RefineRecordKey.BODY_HASH: r.body_hash,
-                RefineRecordKey.SECTION_HASH: r.section_hash,
-                RefineRecordKey.NEXT_STEP: r.next_step.value,
-                **_failure_marks(r.item, r.failure, r.tries),
-                **_without_verdict(r.item),
-            },
-        )
+        marks: JobRecord = {
+            RefineRecordKey.BODY_HASH: r.body_hash,
+            RefineRecordKey.SECTION_HASH: r.section_hash,
+            RefineRecordKey.NEXT_STEP: r.next_step.value,
+            **_failure_marks(r.item, r.failure, r.tries),
+            **_without_verdict(r.item),
+        }
+        if RefineRecordKey.CANNOT_BUILD in r.item.job_record:
+            marks[RefineRecordKey.CANNOT_BUILD] = None
+        store.set_marks(r.item, marks)
 
 
 def _record_cap_stops(store: RoadmapStore, plan: RefinePlan) -> None:
@@ -4998,6 +5208,10 @@ def _refine_marks(r: RefinedItem, deferred: Sequence[int], section_hash: str | N
         marks[RefineRecordKey.REPEATED_AT] = None
     if r.judge is not None or RefineRecordKey.JUDGE in r.item.job_record:
         marks[RefineRecordKey.JUDGE] = r.judge.value if r.judge is not None else None
+    if r.cannot_build is not None:
+        marks[RefineRecordKey.CANNOT_BUILD] = "true"
+    elif RefineRecordKey.CANNOT_BUILD in r.item.job_record:
+        marks[RefineRecordKey.CANNOT_BUILD] = None
     if deferred:
         marks[RefineRecordKey.DEFERRED] = _numbers_text(deferred)
     return marks
@@ -5024,18 +5238,20 @@ def _apply_refined(store: RoadmapStore, r: RefinedItem, *, repo: str) -> RefineA
     deferred_changed = bool(deferred) and deferred != recorded_deferred
     # The section names the new items, the last part of it, and the record holds its hash (#6196)
     body = _with_moved(r.new_body, recorded_deferred, deferred) if deferred else r.new_body
-    marks = _refine_marks(r, deferred, body_hashes(body)[1])
+    section_hash = body_hashes(body)[1]
+    marks = _refine_marks(r, deferred, section_hash)
+    body_to_write = None if r.cannot_build is not None else body
 
     # Status change & marks: a Ready item refine finds not ready goes back to New (#1515), unless
     # a person set the label (#2951, ADR 0042).
     readied = 0
     if r.is_ready:
-        write_status(store, r.item, StatusFacts(), marks=marks, body=body)
+        write_status(store, r.item, StatusFacts(), marks=marks, body=body_to_write)
         readied = 1
     elif r.item.status == CONST_ROADMAP_STATUS_READY and owns_status(r.item):
-        write_status(store, r.item, StatusFacts(needs_refine=True), marks=marks, body=body)
+        write_status(store, r.item, StatusFacts(needs_refine=True), marks=marks, body=body_to_write)
     else:
-        store.set_marks(r.item, marks, body=body)
+        store.set_marks(r.item, marks, body=body_to_write)
 
     # Comment: a round whose result changed posts it (#6196); `read_at` is already recorded above.
     comments = 0
@@ -5089,6 +5305,8 @@ def apply_refine(store: RoadmapStore, plan: RefinePlan) -> RefineApplied:
 
 # The result of a refine attempt whose model call or write failed (#4845).
 _ATTEMPT_ERROR: Final = "error"
+# The result of a refine attempt whose model reported cannot_build (#7266).
+_CANNOT_BUILD_RESULT: Final = "cannot_build"
 # The form checks of a round: a failure that holds one writes the class `form_check` (#6327).
 _FORM_CHECKS: Final[frozenset[JobCheck]] = frozenset(
     {JobCheck.ACCEPTANCE_CRITERIA, JobCheck.PROBLEM_STATEMENT, JobCheck.EXISTING_TOOL}
@@ -5098,6 +5316,7 @@ _FORM_CHECKS: Final[frozenset[JobCheck]] = frozenset(
 def _form_check_line(result: RefinedItem) -> tuple[FailureClass | None, dict[str, str] | None]:
     """The class of a round whose job failure holds a form check, and the name of each failed
     part, such as `failed_1=acceptance_criteria.0.then`, or the class None and no name (#6327).
+    A failed `acceptance_criteria` check also records the investigation stop reason (#7266).
     A result line holds names only, so the brackets of a path are written as dots."""
     if result.failure is None or not _FORM_CHECKS.intersection(result.failure.checks):
         return None, None
@@ -5105,6 +5324,8 @@ def _form_check_line(result: RefinedItem) -> tuple[FailureClass | None, dict[str
         f"failed_{index}": part.replace("[", ".").replace("]", "")
         for index, part in enumerate(form_check_details(result.proposal), start=1)
     }
+    if JobCheck.ACCEPTANCE_CRITERIA in result.failure.checks:
+        names["stop_reason"] = result.stop_reason or "none"
     return FailureClass.FORM_CHECK, names
 
 
@@ -5120,6 +5341,8 @@ def _log_attempt(
         outcome, failure, names = _ATTEMPT_ERROR, result.failure_class, None
     elif write_failure is not None:
         outcome, failure, names = _ATTEMPT_ERROR, write_failure, None
+    elif result.cannot_build is not None:
+        outcome, failure, names = _CANNOT_BUILD_RESULT, None, None
     else:
         outcome = result.next_step.value
         failure, names = _form_check_line(result)
@@ -5133,6 +5356,8 @@ def _log_attempt(
     if isinstance(result, RefinedItem):
         counts["context_before"] = result.context_before
         counts["context_after"] = result.context_after
+        if result.failure is not None and JobCheck.ACCEPTANCE_CRITERIA in result.failure.checks:
+            counts["acceptance_criteria"] = len(result.proposal.acceptance_criteria)
     tool_map = {run_idx: dict(pairs) for run_idx, pairs in result.tool_calls} or None
     log_job_result(
         RoadmapJob.REFINE,
@@ -5316,6 +5541,7 @@ def render_refine_plan(plan: RefinePlan) -> str:
 
 __all__ = [
     "AcceptanceCriterion",
+    "CannotBuild",
     "DeferredPart",
     "DesignOption",
     "JobCheck",
@@ -5327,6 +5553,7 @@ __all__ = [
     "RefineContext",
     "RefineFailure",
     "RefinePlan",
+    "RefineReply",
     "RefineWriter",
     "RefinedItem",
     "RefinementProposal",

@@ -134,14 +134,15 @@ spec:
     # folder keep the paths of the template.
     - expression: >-
         !variables.phases || variables.containers.all(c, !has(c.env) || c.env.all(e,
-        has(e.valueFrom) || (e.name in ["DEVOPS_CLI_CONFIG", "DEVOPS_CLI_DATA_DIR",
-        "DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER", "OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES",
-        "K8S_CONTEXT", "POD_NAMESPACE", "DO_NOT_TRACK", "PYTEST_XDIST_AUTO_NUM_WORKERS",
-        "OPENSPEC_TELEMETRY", "OPENSPEC_NO_UPDATE_CHECK", "PYDANTIC_AI_NO_BANNER",
-        "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY"] &&
+        has(e.valueFrom) || (e.name in ["DEVOPS_CLI_CONFIG", "DEVOPS_CLI_CONFIG_OVERRIDE",
+        "DEVOPS_CLI_DATA_DIR", "DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER", "OTEL_SERVICE_NAME",
+        "OTEL_RESOURCE_ATTRIBUTES", "K8S_CONTEXT", "POD_NAMESPACE", "DO_NOT_TRACK",
+        "PYTEST_XDIST_AUTO_NUM_WORKERS", "OPENSPEC_TELEMETRY", "OPENSPEC_NO_UPDATE_CHECK",
+        "PYDANTIC_AI_NO_BANNER", "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY"] &&
         (e.name != "DEVOPS_CLI_CONFIG" || (has(e.value) && e.value == "/config/devops-cli.yaml")) &&
+        (e.name != "DEVOPS_CLI_CONFIG_OVERRIDE" || (has(e.value) && e.value == "/config/overrides.yaml")) &&
         (e.name != "DEVOPS_CLI_DATA_DIR" || (has(e.value) && e.value == "/home/devops/.data")))))
-      message: A container of a runner Job on the three containers sets only the plain env values of the template and of the Service, with DEVOPS_CLI_CONFIG at /config/devops-cli.yaml and DEVOPS_CLI_DATA_DIR at /home/devops/.data.
+      message: A container of a runner Job on the three containers sets only the plain env values of the template and of the Service, with DEVOPS_CLI_CONFIG at /config/devops-cli.yaml, DEVOPS_CLI_CONFIG_OVERRIDE at /config/overrides.yaml, and DEVOPS_CLI_DATA_DIR at /home/devops/.data.
       reason: Forbidden
     # Every Job of the Service runs the runner image (#6417). The repository alone, or followed by
     # a tag or a digest: a bare prefix would admit `runner-evil`.
@@ -204,11 +205,13 @@ spec:
         !variables.stage || object.spec.template.spec.containers.all(c, has(c.env) &&
         c.env.exists(e, e.name == "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY" &&
         has(e.value) && has(c.args) && size(c.args) > 3 && e.value == c.args[3]) &&
-        c.env.all(e, has(e.valueFrom) || e.name in ["DEVOPS_CLI_CONFIG", "DEVOPS_CLI_DATA_DIR",
+        c.env.all(e, has(e.valueFrom) || (e.name in ["DEVOPS_CLI_CONFIG",
+        "DEVOPS_CLI_CONFIG_OVERRIDE", "DEVOPS_CLI_DATA_DIR",
         "OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "K8S_CONTEXT", "POD_NAMESPACE",
         "DO_NOT_TRACK", "OPENSPEC_TELEMETRY", "OPENSPEC_NO_UPDATE_CHECK", "PYDANTIC_AI_NO_BANNER",
         "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY", "DEVOPS_CLI_ROADMAP_STAGE_JOB",
-        "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE"]))
+        "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE"] &&
+        (e.name != "DEVOPS_CLI_CONFIG_OVERRIDE" || (has(e.value) && e.value == "/config/overrides.yaml")))))
       message: A stage Job sets only the plain env values of CronJob roadmap-stage and of the Service, and DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY must name the repository of --repo.
       reason: Forbidden
     # CronJob devops-cli-planner-run sets the 512Mi emptyDir.sizeLimit directly because
@@ -220,13 +223,17 @@ spec:
         (!variables.stage && !variables.planner &&
         v.name in ["run", "state", "prepare-tmp", "prepare-home", "agent-tmp", "agent-home",
         "publish-tmp", "publish-home"] && has(v.emptyDir)) ||
-        (v.name == "config" && has(v.configMap) &&
-        ((!variables.planner && v.configMap.name == "devops-cli-config") ||
-        (variables.planner && v.configMap.name == "devops-cli-config-sandbox"))) ||
+        (v.name == "config" && has(v.projected) && has(v.projected.sources) &&
+        size(v.projected.sources) == 2 &&
+        has(v.projected.sources[0].configMap) &&
+        ((!variables.planner && v.projected.sources[0].configMap.name == "devops-cli-config") ||
+        (variables.planner && v.projected.sources[0].configMap.name == "devops-cli-config-sandbox")) &&
+        has(v.projected.sources[1].configMap) &&
+        v.projected.sources[1].configMap.name == "devops-cli-config-overrides") ||
         (variables.planner && v.name == "repo" && has(v.persistentVolumeClaim) &&
         v.persistentVolumeClaim.claimName == "roadmap-service-home" &&
         has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly))
-      message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (ConfigMap devops-cli-config, or devops-cli-config-sandbox for a planner run Job) and, for a planner run Job, repo (claim roadmap-service-home, read only).
+      message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config or devops-cli-config-sandbox with devops-cli-config-overrides) and, for a planner run Job, repo (claim roadmap-service-home, read only).
       reason: Forbidden
     # Each container of the three mounts only its own volumes at their fixed paths (#3700):
     # `prepare` writes the run folder and the state, `agent` writes the run folder and reads no
@@ -255,7 +262,7 @@ spec:
       reason: Forbidden
     # The NetworkPolicies select pods by this label (networkpolicy-egress.yaml admits the label of
     # the Service to the API server), so the label of a Job pod stays the label of a Job. The
-    # component `roadmap-stage` admits a pod to SearXNG (searxng/networkpolicy-client.yaml), so
+    # component `roadmap-stage` admits a pod to SearXNG (networkpolicy-research.yaml), so
     # only the pod of a stage Job carries it, and `project-review` (Argo project-review workflow,
     # Prometheus/Loki egress in homelab#276) is refused on non-stage Service Jobs (#7402).
     - expression: >-

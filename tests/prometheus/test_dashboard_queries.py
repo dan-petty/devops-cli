@@ -30,8 +30,7 @@ file for each dashboard and runs promtool once on it. docs/TESTING.md tells how 
 from __future__ import annotations
 
 import json
-import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +42,19 @@ from devops_cli.grafana.service_dashboard import (
     burn_rate_rules_yaml,
     service_dashboard,
 )
-from devops_cli.prometheus.client import parse_duration
+from devops_cli.prometheus.dashboard_queries import (
+    BARS_TOLERANCE,
+    SCRAPE_INTERVALS,
+    SHAPES,
+    dashboard_constants,
+    duration_seconds,
+    grafana_values,
+    interpolate,
+    promtool_file_for_dashboard,
+    rate_interval,
+    summed_bars,
+    unfilled_variables,
+)
 from tests.support.paths import FIXTURES, REPO_ROOT
 from tests.support.promtool import promtool
 
@@ -51,115 +62,6 @@ from tests.support.promtool import promtool
 DASHBOARDS = REPO_ROOT / "k8s" / "devops" / "dashboards"
 CASE_FILES = sorted((FIXTURES / "dashboard_queries").glob("*.yaml"))
 CASE_IDS = [path.stem for path in CASE_FILES]
-
-# The series shapes that the telemetry of devops-cli writes, as measured in #4675: a counter
-# that the Service sends once each 15 min, a series that starts with a zero sample, a counter
-# that drops to a low value when a pod starts, and a gauge that a snapshot writes each 15 min.
-SHAPES = frozenset({"sparse_counter", "zero_start", "counter_reset", "snapshot_gauge"})
-
-# The keys that the case files add to the promtool format. promtool refuses a key it does not
-# know, so the test removes them.
-GROUP_KEYS = frozenset({"shape"})
-FILE_KEYS = frozenset({"spec"})
-CASE_KEYS = frozenset({"panel", "ref_id", "variables", "bars", "total"})
-
-# How far the sum of the bars of a case can be from the total of its series: `increase()`
-# extrapolates each bar to the edges of its window (#4707).
-BARS_TOLERANCE = 0.01
-
-# The variable syntax of Grafana: `$name`, `[[name:format]]` and `${name.path:format}`
-# (`variableRegex`, public/app/features/variables/utils.ts).
-VARIABLE = re.compile(r"\$(\w+)|\[\[(\w+?)(?::(\w+))?\]\]|\$\{(\w+)(?:\.([^:^}]+))?(?::([^}]+))?\}")
-# The replacement of `label_replace` names a capture group of its regex as `$1`. Grafana knows
-# no variable of that name, so it puts the text in unchanged.
-CAPTURE_REFERENCE = re.compile(r"\$\d+")
-
-# The variables that Grafana calculates from the range, the interval and the scrape interval.
-# A case gives `__range` and `__interval`, and the test calculates the others.
-DERIVED = frozenset({"__range_s", "__range_ms", "__interval_ms", "__rate_interval"})
-
-# The scrape interval of a Prometheus data source that sets no `timeInterval` (Grafana default).
-DEFAULT_SCRAPE_INTERVAL = "15s"
-
-# The scrape interval (`timeInterval`) of each Grafana data source that a panel with a case reads,
-# by uid. The environment repository holds the data sources, and its Prometheus one sets 60s.
-SCRAPE_INTERVALS = {"prometheus": "60s", "loki": DEFAULT_SCRAPE_INTERVAL}
-
-
-def _seconds(duration: object) -> int:
-    """The whole seconds of a Prometheus duration such as `15m`, refusing a text that is none."""
-    seconds = int(parse_duration(str(duration)))
-    assert seconds > 0, f"{duration!r} is not a duration"
-    return seconds
-
-
-def rate_interval(interval_s: int, scrape_s: int) -> int:
-    """The seconds of `$__rate_interval`: max($__interval + scrape interval, 4 x scrape interval)
-    (Grafana, Prometheus template variables)."""
-    return max(interval_s + scrape_s, 4 * scrape_s)
-
-
-def grafana_values(given: Mapping[str, object], target: dict[str, Any]) -> dict[str, str]:
-    """The text of each variable of a case of `target`: the dashboard variables as given, and the
-    range and interval variables as Grafana writes them, in seconds."""
-    assert not DERIVED & given.keys(), (
-        f"give __range and __interval, not {sorted(DERIVED & given.keys())}"
-    )
-    values = {name: str(value) for name, value in given.items()}
-    if "__range" in given:
-        range_s = _seconds(given["__range"])
-        values |= {
-            "__range": f"{range_s}s",
-            "__range_s": str(range_s),
-            "__range_ms": str(range_s * 1000),
-        }
-    if "__interval" in given:
-        interval_s = _seconds(given["__interval"])
-        values |= {
-            "__interval": f"{interval_s}s",
-            "__interval_ms": str(interval_s * 1000),
-            "__rate_interval": f"{rate_interval(interval_s, _scrape_s(target))}s",
-        }
-    return values
-
-
-def summed_bars(query: str, bars: object, values: Mapping[str, str]) -> str:
-    """`query` as the sum of its bars over the range `bars`: one bar each `$__interval`, at the
-    multiples of the interval, as Grafana aligns the steps of a range query."""
-    assert "__interval" in values, "a case with bars gives __interval"
-    return f"sum_over_time(({query})[{_seconds(bars)}s:{values['__interval']}])"
-
-
-def interpolate(expr: str, values: Mapping[str, str]) -> str:
-    """`expr` with each variable that `values` names put in its place. A variable with no value,
-    a field path or a format other than `raw` stays as it is."""
-
-    def replace(match: re.Match[str]) -> str:
-        name = match[1] or match[2] or match[4]
-        style = match[3] or match[6]
-        if name not in values or match[5] or style not in {None, "raw"}:
-            return match[0]
-        return values[name]
-
-    return VARIABLE.sub(replace, expr)
-
-
-def _panels(panels: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
-    """Each panel, the panels of a collapsed row included."""
-    for panel in panels:
-        yield panel
-        yield from _panels(panel.get("panels", []))
-
-
-def _targets(dashboard: dict[str, Any]) -> dict[tuple[str, str], list[dict[str, Any]]]:
-    """The targets of a dashboard by the title of their panel and their refId. Each target holds
-    the data source of its panel when it names none."""
-    found: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for panel in _panels(dashboard["panels"]):
-        for target in panel.get("targets", []):
-            target.setdefault("datasource", panel.get("datasource"))
-            found.setdefault((panel.get("title", ""), target.get("refId", "")), []).append(target)
-    return found
 
 
 def _dashboard(name: str) -> dict[str, Any]:
@@ -183,63 +85,15 @@ def _cases(case_file: dict[str, Any]) -> list[dict[str, Any]]:
     return [case for group in case_file["tests"] for case in group.get("promql_expr_test", [])]
 
 
-def _where(name: str, case: Mapping[str, Any]) -> str:
-    return f"{name}.json panel {case['panel']!r} refId {case['ref_id']}"
-
-
 def _scrape_s(target: dict[str, Any]) -> int:
     """The scrape interval that Grafana uses for `$__rate_interval`: the Min step of the target,
     else the scrape interval of its data source."""
-    return _seconds(target.get("interval") or SCRAPE_INTERVALS[target["datasource"]["uid"]])
-
-
-def dashboard_constants(dashboard: dict[str, Any]) -> dict[str, str]:
-    """The text that Grafana puts in place of each constant variable of a dashboard: its query."""
-    variables: list[dict[str, Any]] = dashboard.get("templating", {}).get("list", [])
-    return {
-        variable["name"]: variable["query"]
-        for variable in variables
-        if variable.get("type") == "constant"
-    }
-
-
-def unfilled_variables(query: str) -> list[str]:
-    """The Grafana variables that a query still holds, without the capture references of
-    `label_replace`."""
-    return sorted(
-        {
-            match[0]
-            for match in VARIABLE.finditer(query)
-            if not CAPTURE_REFERENCE.fullmatch(match[0])
-        }
-    )
+    return duration_seconds(target.get("interval") or SCRAPE_INTERVALS[target["datasource"]["uid"]])
 
 
 def promtool_file(name: str, case_file: dict[str, Any]) -> dict[str, Any]:
-    """The promtool unit test file of the cases of one dashboard: each `expr` with its variables
-    in place, and the keys that promtool does not know removed."""
-    dashboard = _dashboard_of(name, case_file)
-    targets = _targets(dashboard)
-    constants = dashboard_constants(dashboard)
-    tests = []
-    for group in case_file["tests"]:
-        test = {key: value for key, value in group.items() if key not in GROUP_KEYS}
-        test["promql_expr_test"] = []
-        for case in group.get("promql_expr_test", []):
-            (target,) = targets[(case["panel"], case["ref_id"])]
-            values = grafana_values(constants | case.get("variables", {}), target)
-            query = interpolate(case["expr"], values)
-            if "bars" in case:
-                query = summed_bars(query, case["bars"], values)
-            left = unfilled_variables(query)
-            assert not left, f"{_where(name, case)}: the case gives no value for {left}"
-            test["promql_expr_test"].append(
-                {key: value for key, value in case.items() if key not in CASE_KEYS}
-                | {"expr": query}
-            )
-        tests.append(test)
-    kept = {key: value for key, value in case_file.items() if key not in FILE_KEYS | {"tests"}}
-    return kept | {"tests": tests}
+    """The promtool unit test file of the cases of one dashboard."""
+    return promtool_file_for_dashboard(name, case_file, _dashboard_of(name, case_file))
 
 
 @pytest.mark.parametrize(
@@ -250,7 +104,7 @@ def test_rate_interval_is_the_larger_of_interval_plus_scrape_and_four_scrapes(
     interval: str, scrape: str, expected: int
 ) -> None:
     """`$__rate_interval` is max($__interval + scrape interval, 4 x scrape interval)."""
-    assert rate_interval(_seconds(interval), _seconds(scrape)) == expected
+    assert rate_interval(duration_seconds(interval), duration_seconds(scrape)) == expected
 
 
 def test_each_variable_syntax_takes_the_text_grafana_gives() -> None:
@@ -301,7 +155,7 @@ def test_the_rate_interval_of_a_target_uses_its_min_step_over_the_data_source() 
     assert (
         _scrape_s({"datasource": source, "interval": "15m"}),
         _scrape_s({"datasource": source}),
-    ) == (900, _seconds(SCRAPE_INTERVALS["prometheus"]))
+    ) == (900, duration_seconds(SCRAPE_INTERVALS["prometheus"]))
 
 
 def test_a_bars_case_adds_up_one_bar_each_interval_of_its_range() -> None:

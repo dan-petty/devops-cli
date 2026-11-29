@@ -70,6 +70,8 @@ spec:
               env:
                 - name: DEVOPS_CLI_CONFIG
                   value: /config/devops-cli.yaml
+                - name: DEVOPS_CLI_CONFIG_OVERRIDE
+                  value: /config/overrides.yaml
                 - name: DEVOPS_CLI_DATA_DIR
                   value: /home/devops/.data
                 - name: DEVOPS_CLI_PROMETHEUS_URL
@@ -113,6 +115,11 @@ spec:
               emptyDir:
                 sizeLimit: 128Mi
             - name: config
-              configMap:
-                name: devops-cli-config
-                optional: true
+              projected:
+                sources:
+                  - configMap:
+                      name: devops-cli-config
+                      optional: true
+                  - configMap:
+                      name: devops-cli-config-overrides
+                      optional: true

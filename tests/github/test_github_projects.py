@@ -6,11 +6,9 @@ import json
 import subprocess
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
-from typer.testing import Result
 
 import devops_cli.github.projects as projects_mod
 from devops_cli.exceptions.git import (
@@ -39,7 +37,6 @@ from devops_cli.github.projects import (
     link_project_to_repository,
     list_projects_via_cli,
     list_remote_projects,
-    load_project_template,
     map_view_layout,
     provision_remote_project_fields,
     provision_single_field,
@@ -48,7 +45,6 @@ from devops_cli.github.projects import (
     read_field_options,
     rename_default_view,
     resolve_project_owner_arg,
-    sync_remote_project,
     sync_remote_project_views,
     verify_project_auth_scopes,
 )
@@ -57,14 +53,6 @@ from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import GitHubApiFake, github_json, next_page
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.project_board_fake import BoardServer, budget_reply
-from tests.support.project_reconcile_fake import (
-    BOARD_TITLE,
-    REPO,
-    ProjectGitHub,
-    card,
-    issue,
-    pull,
-)
 
 
 @pytest.fixture(autouse=True)
@@ -166,22 +154,6 @@ def test_verify_project_auth_scopes_unrelated_error_ignored(
         ProcessAnswer(returncode=1, stderr="error: project not found"),
     )
     assert verify_project_auth_scopes() is None
-
-
-def test_sync_dry_run_makes_no_request_and_reports_no_board(
-    process_fake: ProcessFake,
-) -> None:
-    """A dry run calls no `run_gh` and reports no board number or count it did not read."""
-    template = load_project_template(Path(".github/project-template.json"))
-    res = sync_remote_project("dan-petty", "dan-petty/devops-cli", template, dry_run=True)
-    assert (
-        res.dry_run,
-        res.project_number,
-        res.fields_provisioned,
-        res.reconcile,
-        res.project_title,
-    ) == (True, None, [], None, template.name)
-    assert len(process_fake.calls) == 0
 
 
 def test_cli_links_project(cli: Callable[..., Any], process_fake: ProcessFake) -> None:
@@ -316,149 +288,6 @@ def test_cli_project_status_and_template_commands(cli: Callable[..., Any]) -> No
     res_tpl = cli("gh", "project", "template")
     assert res_tpl.exit_code == 0
     assert "DevOps CLI" in res_tpl.output
-
-
-def test_cli_project_sync_dry_run_names_no_board_number(
-    cli: Callable[..., Any], process_fake: ProcessFake
-) -> None:
-    """`project sync --dry-run` reads nothing, so it prints no board number and says it adds no
-    card."""
-    res = cli("gh", "project", "sync", "--dry-run", "--repo", "o/r")
-    assert (res.exit_code, "No request was made" in res.output, "#" in res.output) == (
-        0,
-        True,
-        False,
-    )
-    assert len(process_fake.calls) == 0
-
-
-def _wire(
-    fake: ProjectGitHub,
-    process_fake: ProcessFake,
-    github_api: GitHubApiFake,
-    state: str = "open",
-    preset_quota: bool = True,
-) -> None:
-    limiter = get_github_rate_limiter()
-    if preset_quota:
-        limiter.update_quota(
-            "graphql",
-            remaining=fake.server.remaining,
-            limit=5000,
-            reset_epoch=4_102_444_800.0,
-        )
-    limiter.update_quota("core", remaining=5000, limit=5000, reset_epoch=4_102_444_800.0)
-
-    def gh_side_effect(call: ProcessCall) -> subprocess.CompletedProcess[str]:
-        if "rate_limit" in call.argv:
-            fresh_quota = {"limit": 5000, "remaining": 5000, "reset": 4_102_444_800.0}
-            payload = json.dumps({"resources": {"core": fresh_quota, "graphql": fresh_quota}})
-            return subprocess.CompletedProcess(list(call.argv), 0, stdout=payload, stderr="")
-        return fake(list(call.argv))
-
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[0] == "gh"),
-        ProcessAnswer(side_effect=gh_side_effect),
-    )
-
-    for s in ("open", "closed", "all"):
-        issues = [item for item in fake.issues if s == "all" or item["state"] == s]
-        pulls = [item for item in fake.pulls if s == "all" or item["state"] == s]
-        github_api.route("GET", f"/repos/{REPO}/issues?state={s}&per_page=100", github_json(issues))
-        github_api.route("GET", f"/repos/{REPO}/pulls?state={s}&per_page=100", github_json(pulls))
-
-
-def _sync_cli(
-    fake: ProjectGitHub,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    cli: Callable[..., Any],
-    process_fake: ProcessFake,
-    github_api: GitHubApiFake,
-) -> Result:
-    """`devops gh project sync --repo o/r` against `fake` wired to process_fake and github_api."""
-    template = tmp_path / "project-template.json"
-    fields = [
-        {"name": name, "type": "single_select", "options": [{"name": option}]}
-        for name, option in (("Status", "New"), ("Priority", "P1-High"))
-    ]
-    template.write_text(json.dumps({"name": BOARD_TITLE, "fields": fields}))
-    monkeypatch.setattr(projects_mod, "_CURRENT_USER_CACHE", None)
-    monkeypatch.setattr(projects_mod, "_PROJECT_OWNER_ARG_CACHE", {})
-    _wire(fake, process_fake, github_api)
-    return cli("gh", "project", "sync", "--repo", REPO, "--template", str(template))
-
-
-def _board_with_five_changes(
-    *, fail_edits: tuple[int, ...] = (), remaining: int = 5000
-) -> ProjectGitHub:
-    """Five cards needing five changes, one open issue and one open pull request off the
-    board."""
-    cards = [card(n) for n in range(1, 6)]
-    issues = [issue(n, labels=["status/in-progress"]) for n in range(1, 6)] + [issue(10)]
-    return ProjectGitHub(cards, issues, [pull(11)], fail_edits=fail_edits, remaining=remaining)
-
-
-def test_sync_adds_no_card_and_exits_0_when_reconcile_completes(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    cli: Callable[..., Any],
-    process_fake: ProcessFake,
-    github_api: GitHubApiFake,
-) -> None:
-    """A live sync against a board missing an open issue and an open pull request links the
-    board, creates no field, makes every planned change and no `item-add`: a person adds
-    cards, and a pull request gets no card."""
-    fake = _board_with_five_changes()
-    result = _sync_cli(fake, tmp_path, monkeypatch, cli, process_fake, github_api)
-    text = " ".join(result.output.split())
-    assert (
-        result.exit_code,
-        fake.adds,
-        len(fake.links),
-        len(fake.edits),
-        "Provisioned fields: all up-to-date." in text,
-        "awaiting intake" in text,
-        "Changed 5 of 5 items on project #2 (5 field changes)." in text,
-    ) == (0, [], 1, 5, True, False, True)
-
-
-def test_sync_reports_reconciles_stop_and_exits_1(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    cli: Callable[..., Any],
-    process_fake: ProcessFake,
-    github_api: GitHubApiFake,
-) -> None:
-    """A live sync whose reconcile stops at a failed write prints reconcile's stop line and
-    exits 1."""
-    fake = _board_with_five_changes(fail_edits=(2,))
-    result = _sync_cli(fake, tmp_path, monkeypatch, cli, process_fake, github_api)
-    assert (
-        result.exit_code,
-        "Stopped early (the write of Status on #2 failed: GraphQL: the write failed): "
-        "4 planned changes remain." in " ".join(result.output.split()),
-        fake.adds,
-    ) == (1, True, [])
-
-
-def test_sync_whose_reconcile_does_not_start_exits_1_with_reconciles_line(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    cli: Callable[..., Any],
-    process_fake: ProcessFake,
-    github_api: GitHubApiFake,
-) -> None:
-    """Reconcile's refusal, here a low GraphQL budget, is sync's error too: one line, exit 1,
-    no write and no warning that hides it."""
-    fake = _board_with_five_changes(remaining=101)
-    result = _sync_cli(fake, tmp_path, monkeypatch, cli, process_fake, github_api)
-    assert (
-        result.exit_code,
-        "100 points left until 00:00 UTC" in " ".join(result.output.split()),
-        "Traceback" in result.output,
-        fake.edits,
-    ) == (1, True, False, [])
 
 
 def test_cli_project_link_reports_error(cli: Callable[..., Any], process_fake: ProcessFake) -> None:
@@ -1038,86 +867,6 @@ def testresolve_project_owner_arg(
     assert resolve_project_owner_arg("my-org") == "my-org"
 
 
-def test_project_sync_sends_no_option_update_when_the_template_options_differ(
-    process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """project sync creates missing fields only; it never replaces an existing field's options.
-
-    The board's Status has Todo and Backlog and lacks the template's New and Blocked. A request
-    that replaced the options without their ids would clear Status on every card.
-    """
-    monkeypatch.setattr(projects_mod, "_CURRENT_USER_CACHE", "someone")
-    monkeypatch.setattr(projects_mod, "_PROJECT_OWNER_ARG_CACHE", {})
-    board_fields = {
-        "totalCount": 1,
-        "fields": [
-            {
-                "id": "PVTSSF_status",
-                "name": "Status",
-                "type": "ProjectV2SingleSelectField",
-                "options": [
-                    {"id": option_id, "name": name}
-                    for option_id, name in (
-                        ("5b8424c8", "Todo"),
-                        ("82b128b7", "Backlog"),
-                        ("89415499", "Ready"),
-                        ("1cb0cdfe", "In Progress"),
-                        ("77269eb5", "In Review"),
-                        ("82c424e4", "Done"),
-                    )
-                ],
-            }
-        ],
-    }
-    template = ProjectTemplate(
-        name="Roadmap",
-        fields=[
-            ProjectField(
-                name="Status",
-                type="single_select",
-                options=[
-                    ProjectFieldOption(name=name)
-                    for name in (
-                        "New",
-                        "Ready",
-                        "In Progress",
-                        "In Review",
-                        "Done",
-                        "Blocked",
-                    )
-                ],
-            )
-        ],
-    )
-    process_fake.answer(
-        ["gh", "project", "list", "--owner", "@me"],
-        ProcessAnswer(returncode=0, stdout="[]"),
-    )
-    process_fake.answer(
-        lambda call: bool(call.argv and "--owner" in call.argv and "owner" in call.argv),
-        ProcessAnswer(
-            returncode=0,
-            stdout=json.dumps({"projects": [{"title": "Roadmap", "number": 2}]}),
-        ),
-    )
-    process_fake.answer(["gh", "project", "link"], ProcessAnswer(returncode=0, stdout=""))
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[:3] == ("gh", "project", "field-list")),
-        ProcessAnswer(returncode=0, stdout=json.dumps(board_fields)),
-    )
-    result = sync_remote_project("owner", "owner/repo", template, reconcile_fields=False)
-    commands = [list(call.argv) for call in process_fake.calls]
-    assert (
-        result.fields_provisioned,
-        [
-            command[1:3]
-            for command in commands
-            if len(command) > 2 and command[1:3] == ["project", "field-list"]
-        ],
-        any("mutation" in " ".join(command) for command in commands),
-    ) == ([], [["project", "field-list"]], False)
-
-
 @pytest.mark.parametrize("kind", ["issues", "pulls"])
 def test_the_repository_listings_are_read_from_every_linked_page(
     github_api: GitHubApiFake, kind: str
@@ -1439,3 +1188,17 @@ def test_list_projects_via_cli_raises_on_missing_scope(
     with pytest.raises(GitHubScopeError) as raised:
         list_projects_via_cli("owner")
     assert raised.value.error_code == "GITHUB_SCOPE_MISSING"
+
+
+def test_board_writers_removed() -> None:
+    """Board sync and reconcile writers are absent from devops_cli.github.projects (#5291)."""
+    for name in (
+        "sync_remote_project",
+        "project_sync_requests",
+        "reconcile_project_custom_fields",
+        "reconcile_dry_run",
+        "plan_item_changes",
+        "ReconcileResult",
+        "ProjectSyncResult",
+    ):
+        assert not hasattr(projects_mod, name), f"Unexpected board writer attribute: {name}"

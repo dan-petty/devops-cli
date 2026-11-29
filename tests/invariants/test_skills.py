@@ -16,6 +16,7 @@ PROJECT_SKILLS = (
     "devops-review/SKILL.md",
     "ask-jev/SKILL.md",
     "devops-roadmap/SKILL.md",
+    "project-brain/SKILL.md",
 )
 
 
@@ -26,3 +27,46 @@ def test_every_project_skill_holds_the_same_text_in_each_root(skill: str) -> Non
     texts = {(REPO_ROOT / root / skill).read_text(encoding="utf-8") for root in SKILL_ROOTS}
 
     assert len(texts) == 1
+
+
+def test_project_brain_skill_names_its_triggers_and_source_requirement() -> None:
+    """The project-brain skill names its search triggers, add triggers, source requirement and the
+    rule to fix the source document rather than the brain entry (#4671)."""
+    text = (REPO_ROOT / ".agents/skills/project-brain/SKILL.md").read_text(encoding="utf-8")
+    lower = text.lower()
+
+    for phrase in (
+        "brain search",
+        "brain show",
+        "brain add",
+        "planning a change",
+        "choosing a tool",
+        "filing an issue",
+        "cross-item insight",
+        "tool decision with an adr",
+        "checked reference implementation",
+        "source",
+        "fix the source document, never the brain entry",
+    ):
+        assert phrase in lower
+
+
+def test_ask_jev_skill_score_levels_describe_situations() -> None:
+    """Each copy of ask-jev/SKILL.md uses situation descriptions rather than degree labels (#5285)."""
+    for root in SKILL_ROOTS:
+        text = (REPO_ROOT / root / "ask-jev/SKILL.md").read_text(encoding="utf-8")
+        assert '--level "Trivial"' not in text
+        assert '--level "Normal"' not in text
+        assert '--level "Hard"' not in text
+        assert '--level "The change touches one module and its tests"' in text
+
+
+def test_ask_jev_skill_links_decision_models_page() -> None:
+    """Each copy of ask-jev/SKILL.md links to the knowledge base decision-model page (#5285)."""
+    for root in SKILL_ROOTS:
+        skill_path = REPO_ROOT / root / "ask-jev/SKILL.md"
+        text = skill_path.read_text(encoding="utf-8")
+        assert "decision_models.md" in text
+        assert (
+            REPO_ROOT / "src/devops_cli/ai/knowledge_base/devops_cli/libraries/decision_models.md"
+        ).name in text

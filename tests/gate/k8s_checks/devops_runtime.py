@@ -72,17 +72,6 @@ def check_both_workloads_run_the_digest_image_updater_sets_and_pull_it_only_when
         for kind, pod in pods
         for container in [*pod.get("initContainers", []), *pod["containers"]]
     }
-    # Deployment `crawl4ai` pins a third-party image by tag and digest (#3884), and Renovate
-    # updates the pin (#6060).
-    crawl4ai = next(c for c in containers if c[1] == "crawl4ai")
-    assert crawl4ai[0] == "Deployment"
-    containers.discard(crawl4ai)
-    # Deployment `searxng` pins a third-party image by tag and digest (#3924). A bump updates like
-    # any other image (owner, 2026-11-16, #6063). Its init container `render-settings` runs the
-    # same image to write the settings file (#4201), so the two name one pin.
-    searxng = {c for c in containers if c[1] in ("searxng", "render-settings")}
-    containers -= searxng
-    assert ({c[0] for c in searxng}, len({c[2] for c in searxng})) == ({"Deployment"}, 1)
     # Suspended CronJob template `service-probe` pins a third-party image by tag and digest
     # (#6411), and Renovate updates the pin.
     probe = next(c for c in containers if c[1] == "probe")
@@ -115,9 +104,20 @@ def check_both_workloads_run_the_digest_image_updater_sets_and_pull_it_only_when
     }
 
 
-def check_no_application_renders_the_devops_cli_config_map_and_no_commit_holds_it() -> None:
-    """The ConfigMap is rendered from the active config at deploy time, never from git."""
-    objects = [(d["kind"], d["metadata"]["name"]) for d in applied_documents(DEVOPS_DIR)]
+def check_application_devops_checks_in_parameterized_configmaps() -> None:
+    """Checked-in ConfigMaps (`devops-cli-config`, `devops-cli-config-sandbox`, and
+    `devops-cli-config-overrides`) render cleanly from git with credential-free sandbox config."""
+    from devops_cli.config.yaml_errors import parse_config_yaml
+    from devops_cli.security.sanitizer import drop_credential_keys
+
+    docs = applied_documents(DEVOPS_DIR)
+    configmaps = {
+        d["metadata"]["name"]: d
+        for d in docs
+        if d["kind"] == "ConfigMap"
+        and "metadata" in d
+        and d["metadata"]["name"].startswith("devops-cli-config")
+    }
     ignored = subprocess.run(
         ["git", "check-ignore", "-q", "k8s/devops/configmap.yaml"],
         cwd=REPO_ROOT,
@@ -125,15 +125,41 @@ def check_no_application_renders_the_devops_cli_config_map_and_no_commit_holds_i
         timeout=30,
     ).returncode
     tracked = subprocess.run(
-        ["git", "ls-files", "k8s/devops/configmap.yaml"],
+        [
+            "git",
+            "ls-files",
+            "k8s/devops/configmap.yaml",
+            "k8s/devops/configmap-sandbox.yaml",
+            "k8s/devops/configmap-overrides.yaml",
+        ],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         check=True,
         timeout=30,
-    ).stdout
-    assert (("ConfigMap", "devops-cli-config") in objects, ignored, tracked) == (
-        False,
-        0,
-        "",
+    ).stdout.splitlines()
+
+    base_cfg = parse_config_yaml(configmaps["devops-cli-config"]["data"]["devops-cli.yaml"])
+    sandbox_cfg = parse_config_yaml(
+        configmaps["devops-cli-config-sandbox"]["data"]["devops-cli.yaml"]
+    )
+    overrides_cfg = parse_config_yaml(
+        configmaps["devops-cli-config-overrides"]["data"]["overrides.yaml"]
+    )
+    assert (
+        sorted(configmaps),
+        ignored != 0,
+        sorted(tracked),
+        sandbox_cfg == drop_credential_keys(base_cfg),
+        overrides_cfg,
+    ) == (
+        ["devops-cli-config", "devops-cli-config-overrides", "devops-cli-config-sandbox"],
+        True,
+        [
+            "k8s/devops/configmap-overrides.yaml",
+            "k8s/devops/configmap-sandbox.yaml",
+            "k8s/devops/configmap.yaml",
+        ],
+        True,
+        {},
     )

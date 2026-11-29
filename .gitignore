@@ -41,6 +41,8 @@ dmypy.json
 .coverage*
 coverage.xml
 htmlcov/
+.testmondata
+.testmondata-*
 
 # VS Code (track team configurations, ignore user-specific overrides)
 .vscode/*
@@ -68,10 +70,6 @@ secrets/
 # The copies a write of config.yaml keeps beside it, newest ten (#1921)
 /config.yaml.bak-*
 
-# devops-cli's in-cluster config: `devops k8s deploy-stack` renders it from config.yaml at deploy
-# time (k8s/devops/configmap.example.yaml is the template), so a copy never belongs in git
-/k8s/devops/configmap.yaml
-
 # Local data directory — reports, review output, computed artefacts
 .data/*
 !.data/.gitkeep
@@ -91,6 +89,7 @@ secrets/
 !.claude/skills/devops-review/
 !.claude/skills/devops-roadmap/
 !.claude/skills/ask-jev/
+!.claude/skills/project-brain/
 
 # mutmut's copy of the tree, mutated by `devops ci mutate`; `rm -rf mutants` resets it
 /mutants/

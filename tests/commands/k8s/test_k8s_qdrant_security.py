@@ -173,9 +173,6 @@ def test_deploy_stack_pushes_devops_only_where_its_namespace_exists(
             [
                 "cloudflared/cloudflared-token",
                 "devops/valkey-roadmap-auth",
-                "devops/crawl4ai",
-                "devops/searxng",
-                "devops/searxng-metrics-auth",
                 "devops/mcp-server",
                 "devops/devops-cli",
                 "devops/qdrant-api-key",

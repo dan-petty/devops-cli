@@ -10,19 +10,15 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
-from fastmcp.exceptions import ToolError
 from typer.testing import CliRunner, Result
 
-from devops_cli.ai.mcp.server import gh_project_reconcile
 from devops_cli.commands.gh import app, milestones_app, pages_app
 from devops_cli.github.projects import load_project_template
 from devops_cli.roadmap.stores.store import GitHubState
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
-from tests.support.fakes.github import GitHubApiFake, github_json, next_page
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.gh_process import answer_origin, gh_argv, mentions
 from tests.support.paths import REPO_ROOT
-from tests.support.project_reconcile_fake import REPO, ProjectGitHub, card, issue
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -465,242 +461,6 @@ def _flat(output: str) -> str:
     return " ".join(output.split())
 
 
-def _reconcile_cli(
-    fake: ProjectGitHub,
-    gh_and_api: tuple[GitHubApiFake, ProcessFake],
-    *args: str,
-) -> Result:
-    """`devops gh project reconcile -n 2 --repo o/r` against `fake`, served at the `gh` process
-    edge and the GitHub session's HTTP edge."""
-    api, gh = gh_and_api
-    fake.install(gh, api)
-    return runner.invoke(app, ["project", "reconcile", "-n", "2", "--repo", REPO, *args])
-
-
-def _board_with_changes(count: int = 5) -> ProjectGitHub:
-    """A board of `count` cards that each need one change, and one open issue off the board."""
-    cards = [card(n) for n in range(1, count + 1)]
-    return ProjectGitHub(
-        cards,
-        [issue(n, labels=["status/in-progress"]) for n in range(1, count + 1)] + [issue(10_000)],
-    )
-
-
-def _board_with_five_changes() -> ProjectGitHub:
-    return _board_with_changes(5)
-
-
-def test_gh_project_reconcile_plan_lists_every_change_with_what_decided_it(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-) -> None:
-    """`--plan` reads and lists the changes with their sources, makes none, and exits 0."""
-    fake = _board_with_five_changes()
-    result = _reconcile_cli(fake, github_api_and_gh, "--plan")
-    assert (
-        result.exit_code,
-        "label status/in-progress" in result.output,
-        "Would change 5 of 5 items on project #2 (5 field changes)." in _flat(result.output),
-        "not on the board" in _flat(result.output),
-        fake.edits,
-    ) == (0, True, True, False, [])
-
-
-def test_a_complete_live_run_prints_changed_and_exits_0(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-) -> None:
-    fake = _board_with_five_changes()
-    result = _reconcile_cli(fake, github_api_and_gh)
-    assert (
-        result.exit_code,
-        "Changed 5 of 5 items on project #2 (5 field changes)." in _flat(result.output),
-        len(fake.edits),
-    ) == (0, True, 5)
-
-
-@pytest.mark.parametrize(
-    ("changes", "fail_edits", "expected"),
-    [
-        pytest.param(
-            27,
-            (),
-            "Stopped early (mutation budget of 25 reached): 2 planned changes remain.",
-            id="fail_edits0",
-        ),
-        pytest.param(5, (2,), "4 planned changes remain.", id="fail_edits1"),
-    ],
-)
-def test_a_run_that_stops_early_prints_the_stop_line_and_exits_1(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-    changes: int,
-    fail_edits: tuple[int, ...],
-    expected: str,
-) -> None:
-    """The mutation budget or a failed write stops the run: exit 1 and the stop line."""
-    fake = _board_with_changes(changes)
-    fake.fail_edits = fail_edits
-    result = _reconcile_cli(fake, github_api_and_gh)
-    assert (result.exit_code, expected in _flat(result.output), fake.adds) == (1, True, [])
-
-
-def test_a_failed_writes_error_is_printed_as_gh_wrote_it(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-) -> None:
-    """gh's error is remote text: brackets in it are printed, not read as console markup that
-    would raise and lose the stop line."""
-    fake = _board_with_five_changes()
-    fake.fail_edits = (2,)
-    fake.write_error = "boom [/bold] [red]"
-    result = _reconcile_cli(fake, github_api_and_gh)
-    assert (
-        result.exit_code,
-        "failed: boom [/bold] [red]): 4 planned changes remain." in _flat(result.output),
-        result.exception is None or isinstance(result.exception, SystemExit),
-    ) == (1, True, True)
-
-
-def test_the_mcp_tool_returns_the_stop_line_after_the_exit_status(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-) -> None:
-    api, gh = github_api_and_gh
-    _board_with_changes(27).install(gh, api)
-    with pytest.raises(ToolError) as stopped:
-        gh_project_reconcile(project_number=2, repo=REPO)
-    message = _flat(str(stopped.value))
-    assert (
-        message.startswith("Command exited with status 1:"),
-        "Stopped early (mutation budget of 25 reached): 2 planned changes remain." in message,
-    ) == (True, True)
-
-
-@pytest.mark.parametrize("mode", [["--plan"], []])
-def test_reconcile_below_the_floor_does_not_start_and_exits_1(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake], mode: list[str]
-) -> None:
-    fake = _board_with_five_changes()
-    fake.server.remaining = 101
-    result = _reconcile_cli(fake, github_api_and_gh, *mode)
-    assert (
-        result.exit_code,
-        "100 points left until 00:00 UTC" in _flat(result.output),
-        "hange" in result.output,
-        fake.edits,
-    ) == (1, True, False, [])
-
-
-def test_reconcile_exits_1_naming_the_quota_read_when_github_cant_report_it(
-    process_fake: ProcessFake, clock: ClockFake
-) -> None:
-    """No GraphQL entry in the ledger and `gh api rate_limit` failing: the real `run_gh` refuses
-    before sending the budget query, and the command names the read and prints no plan."""
-    process_fake.answer(["gh", "api", "rate_limit"], ProcessAnswer(returncode=1, stderr="HTTP 502"))
-    result = runner.invoke(app, ["project", "reconcile", "-n", "2", "--repo", REPO, "--plan"])
-    assert (
-        result.exit_code,
-        "Failed to refresh rate limits from GitHub API: HTTP 502" in _flat(result.output),
-        "Would change" in result.output,
-        "Changed" in result.output,
-    ) == (1, True, False, False)
-
-
-@pytest.mark.parametrize("how", ["flag", "environment"])
-def test_reconcile_dry_run_makes_no_request(
-    how: str, monkeypatch: pytest.MonkeyPatch, process_fake: ProcessFake
-) -> None:
-    """`--dry-run`, or the dry run the environment asks for, sends nothing, reads included, and
-    lists the requests a run makes: finding the board when no number is given, the budget
-    query, the board's pages and Status options, the listings and the writes."""
-    args = ["project", "reconcile", "--repo", REPO, "--state", "open"]
-    if how == "flag":
-        args.append("--dry-run")
-    else:
-        monkeypatch.setenv("DEVOPS_CLI_DRY_RUN", "true")
-    result = runner.invoke(app, args)
-    text = _flat(result.output)
-    assert (
-        result.exit_code,
-        process_fake.calls,
-        "no request was made" in text,
-        "to find the board named '" in text,
-        "RoadmapBoardBudget" in text,
-        "the next page of board <board>'s items" in text,
-        "gh project field-list '<board>' --owner o" in text,
-        "repos/o/r/issues?state=open&per_page=100" in text,
-        "repos/o/r/pulls?state=open&per_page=100" in text,
-        "gh project item-edit '<board>' --owner o --url '<item url>'" in text,
-    ) == (0, [], True, True, True, True, True, True, True, True)
-
-
-def test_dry_run_and_plan_together_are_refused() -> None:
-    result = runner.invoke(app, ["project", "reconcile", "-n", "2", "--dry-run", "--plan"])
-    assert (result.exit_code, "--dry-run and --plan" in result.output) == (1, True)
-
-
-def _checkout(tmp_path: Path, with_template: bool = True) -> Path:
-    """A fake checkout holding the repository's project template, and a subdirectory of it."""
-    (tmp_path / ".git").mkdir()
-    if with_template:
-        template = REPO_ROOT / ".github" / "project-template.json"
-        (tmp_path / ".github").mkdir()
-        (tmp_path / ".github" / "project-template.json").write_text(template.read_text())
-    subdirectory = tmp_path / "src" / "pkg"
-    subdirectory.mkdir(parents=True)
-    return subdirectory
-
-
-def test_project_commands_resolve_the_template_from_a_subdirectory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """#1010: the template is read at the repository root, wherever the command runs."""
-    monkeypatch.chdir(_checkout(tmp_path))
-    sync = runner.invoke(app, ["project", "sync", "--dry-run", "--repo", REPO])
-    reconcile = runner.invoke(app, ["project", "reconcile", "--dry-run", "--repo", REPO])
-    assert (sync.exit_code, reconcile.exit_code) == (0, 0)
-
-
-def test_reconcile_with_a_project_number_does_not_load_the_template(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-) -> None:
-    monkeypatch.chdir(_checkout(tmp_path, with_template=False))
-    fake = _board_with_five_changes()
-    planned = _reconcile_cli(fake, github_api_and_gh, "--plan")
-    dry_run = runner.invoke(app, ["project", "reconcile", "-n", "2", "--repo", REPO, "--dry-run"])
-    assert (planned.exit_code, dry_run.exit_code) == (0, 0)
-
-
-def test_a_missing_template_is_reported_in_one_line(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(_checkout(tmp_path, with_template=False))
-    result = runner.invoke(app, ["project", "sync", "--dry-run", "--repo", REPO])
-    assert (
-        result.exit_code,
-        "Project template file not found" in _flat(result.output),
-        "Traceback" in result.output,
-        result.exception is None or isinstance(result.exception, SystemExit),
-    ) == (1, True, False, True)
-
-
-def test_gh_project_reconcile_refuses_a_missing_board(gh_edge: ProcessFake) -> None:
-    """Without a matching board, reconcile must not guess a board number."""
-    gh_edge.answer(
-        ["gh", "api", "graphql"],
-        ProcessAnswer(stdout='{"data": {"repository": {"projectsV2": {"nodes": []}}}}'),
-    )
-    for kind in ("users", "orgs"):
-        gh_edge.answer(
-            ["gh", "api", f"{kind}/dan-petty/projectsV2"],
-            ProcessAnswer(returncode=1, stderr="HTTP 404"),
-        )
-    gh_edge.answer(
-        ["gh", "project", "list"], ProcessAnswer(stdout='{"projects": [], "totalCount": 0}')
-    )
-    result = runner.invoke(app, ["project", "reconcile", "--repo", "dan-petty/devops-cli"])
-    edits = [argv for argv in gh_argv(gh_edge) if argv[:2] == ["project", "item-edit"]]
-    assert (result.exit_code, edits, "--project-number" in result.output) == (1, [], True)
-
-
 def test_gh_pr_threads_alias(gh_edge: ProcessFake) -> None:
     """devops gh pr threads list functions as an alias to devops pr threads list."""
     no_threads = {
@@ -1057,8 +817,8 @@ def test_gh_api_masks_a_token_of_a_json_reply_and_keeps_the_reply_valid_json(
     assert gh_argv(gh_edge) == [["api", "repos/octo/private/contents/f.txt"]]
 
 
-def test_gh_api_options_and_cache(gh_edge: ProcessFake, clock: ClockFake) -> None:
-    """devops gh api forwards HTTP method, pagination, jq, templates, and caching flags."""
+def test_gh_api_options_and_forwarding(gh_edge: ProcessFake) -> None:
+    """`devops gh api` forwards HTTP method, `--paginate`, `--slurp`, `-q`, `-t`, and `--cache`."""
     gh_edge.answer(["gh", "api"], ProcessAnswer(stdout="Filtered Output\n"))
     result = runner.invoke(
         app,
@@ -1068,13 +828,13 @@ def test_gh_api_options_and_cache(gh_edge: ProcessFake, clock: ClockFake) -> Non
             "-X",
             "POST",
             "--paginate",
+            "--slurp",
             "-q",
             ".title",
             "-t",
             "{{.title}}",
             "--cache",
-            "--cache-ttl",
-            "25.0",
+            "60m",
             "-f",
             "title=BugReport",
         ],
@@ -1082,26 +842,101 @@ def test_gh_api_options_and_cache(gh_edge: ProcessFake, clock: ClockFake) -> Non
     assert result.exit_code == 0
     assert "Filtered Output" in result.output
     args = gh_argv(gh_edge)[0]
-    assert "api" in args
-    assert "-X" in args
-    assert "POST" in args
-    assert "--paginate" in args
-    assert "-q" in args
-    assert ".title" in args
-    assert "-t" in args
-    assert "{{.title}}" in args
-    assert "-f" in args
-    assert "title=BugReport" in args
-    # A cached read starts gh once while the time to live lasts, and again after it.
-    read = ["api", "repos/test/cached", "--cache", "--cache-ttl", "25.0"]
-    runner.invoke(app, read)
-    clock.shift(20)
-    runner.invoke(app, read)
-    reads_within_ttl = sum(1 for argv in gh_argv(gh_edge) if "repos/test/cached" in argv)
-    clock.shift(10)
-    runner.invoke(app, read)
-    reads_after_ttl = sum(1 for argv in gh_argv(gh_edge) if "repos/test/cached" in argv)
-    assert (reads_within_ttl, reads_after_ttl) == (1, 2)
+    assert args == [
+        "api",
+        "repos/test/repo/issues",
+        "-X",
+        "POST",
+        "--paginate",
+        "--slurp",
+        "-q",
+        ".title",
+        "-t",
+        "{{.title}}",
+        "--cache",
+        "60m",
+        "-f",
+        "title=BugReport",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("cli_args", "expected_args"),
+    [
+        (["api", "repos/o/r/issues", "--paginate"], ["api", "repos/o/r/issues", "--paginate"]),
+        (
+            ["api", "repos/o/r/issues", "--paginate", "--slurp"],
+            ["api", "repos/o/r/issues", "--paginate", "--slurp"],
+        ),
+        (["api", "user", "--cache", "60m"], ["api", "user", "--cache", "60m"]),
+        (
+            ["api", "repos/o/r/issues", "--paginate", "--jq", ".number"],
+            ["api", "repos/o/r/issues", "--paginate", "-q", ".number"],
+        ),
+    ],
+    ids=["paginate", "slurp", "cache", "jq"],
+)
+def test_gh_api_forwards_native_flags_to_gh(
+    gh_edge: ProcessFake, cli_args: list[str], expected_args: list[str]
+) -> None:
+    """`devops gh api` forwards `--paginate`, `--slurp`, `--cache`, and `--jq` directly to `gh`."""
+    gh_edge.answer(["gh", "api"], ProcessAnswer(stdout="[]\n"))
+    result = runner.invoke(app, cli_args)
+    assert (result.exit_code, gh_argv(gh_edge)) == (0, [expected_args])
+
+
+def test_gh_api_help_shows_cache_and_omits_cache_ttl() -> None:
+    """`devops gh api --help` holds `--cache` and no `--cache-ttl`."""
+    result = runner.invoke(app, ["api", "--help"])
+    assert (result.exit_code, "--cache" in result.output, "--cache-ttl" in result.output) == (
+        0,
+        True,
+        False,
+    )
+
+
+def test_gh_api_does_not_cache_repeated_reads(gh_edge: ProcessFake) -> None:
+    """`run_gh` keeps no response cache so repeated `--cache 60m` calls reach `gh` each time."""
+    gh_edge.answer(["gh", "api", "user"], ProcessAnswer(stdout='{"login":"octo"}\n'))
+    first = runner.invoke(app, ["api", "user", "--cache", "60m"])
+    second = runner.invoke(app, ["api", "user", "--cache", "60m"])
+    assert (first.exit_code, second.exit_code, gh_argv(gh_edge)) == (
+        0,
+        0,
+        [["api", "user", "--cache", "60m"], ["api", "user", "--cache", "60m"]],
+    )
+
+
+def test_gh_api_paginate_counts_one_request_for_the_call(
+    gh_edge: ProcessFake, otlp: FakeCollector
+) -> None:
+    """A paginated `devops gh api --paginate` call counts as one request in the pacing ledger."""
+    gh_edge.answer(
+        ["gh", "api", "repos/o/r/issues"],
+        ProcessAnswer(stdout='[{"number": 1}]\n[{"number": 2}]\n'),
+    )
+    result = runner.invoke(app, ["api", "repos/o/r/issues", "--paginate"])
+    assert result.exit_code == 0
+    assert otlp.points(GITHUB_REQUESTS_TOTAL.name) == [
+        (
+            {
+                "resource": "core",
+                "method": "GET",
+                "status": "none",
+                "repo": "other",
+                "row": "other",
+            },
+            1.0,
+        )
+    ]
+
+
+def test_api_pages_module_is_removed() -> None:
+    """`devops_cli.github.api_pages` is deleted and cannot be imported."""
+    import importlib
+
+    with pytest.raises(ModuleNotFoundError, match="api_pages"):
+        importlib.import_module("devops_cli.github.api_pages")
 
 
 def test_gh_api_hands_gh_its_paginate_and_jq_flags_unchanged(gh_edge: ProcessFake) -> None:
@@ -1114,118 +949,6 @@ def test_gh_api_hands_gh_its_paginate_and_jq_flags_unchanged(gh_edge: ProcessFak
     result = runner.invoke(app, argv)
     assert (result.exit_code, result.output, gh_argv(gh_edge)) == (0, "1\n2\n3\n", [argv])
     assert gh_edge.calls[-1].argv[0] == CONST_GH_CLI
-
-
-_OPEN_ISSUES = "/repos/octo/repo/issues?state=open&per_page=1"
-
-
-def _route_issue_pages(github_api: GitHubApiFake, pages: list[list[dict[str, Any]]]) -> None:
-    """The open issues of octo/repo on linked pages, one page for each list of `pages`."""
-    urls = [_OPEN_ISSUES] + [
-        f"/repositories/1/issues?state=open&per_page=1&page={n}" for n in range(2, len(pages) + 1)
-    ]
-    for page, url, after in zip(pages, urls, [*urls[1:], None], strict=True):
-        github_api.route("GET", url, github_json(page, headers=next_page(after) if after else None))
-
-
-def test_gh_api_paginate_counts_each_page_it_reads(
-    github_api: GitHubApiFake, otlp: FakeCollector
-) -> None:
-    """`devops gh api --paginate` of a REST GET reads each page through the GitHub session, so
-    each of the 4 pages counts one request with its status, and the items of the pages print as
-    one JSON array (#4737)."""
-    _route_issue_pages(github_api, [[{"number": n}] for n in range(1, 5)])
-
-    result = runner.invoke(app, ["api", _OPEN_ISSUES.removeprefix("/"), "--paginate"])
-
-    assert (result.exit_code, json.loads(result.output)) == (
-        0,
-        [{"number": n} for n in range(1, 5)],
-    )
-    assert otlp.points(GITHUB_REQUESTS_TOTAL.name) == [
-        (
-            {"resource": "core", "method": "GET", "status": "200", "repo": "other", "row": "other"},
-            4.0,
-        )
-    ]
-
-
-def test_gh_api_paginate_runs_the_jq_filter_on_each_page(github_api: GitHubApiFake) -> None:
-    """With `--jq`, the filter runs on each page, as gh runs it (#4737)."""
-    _route_issue_pages(github_api, [[{"number": 1}, {"number": 2}], [{"number": 3}]])
-
-    argv = ["api", _OPEN_ISSUES.removeprefix("/"), "--paginate", "--jq", "length, .[].number"]
-    result = runner.invoke(app, argv)
-
-    assert (result.exit_code, result.output) == (0, "2\n1\n2\n1\n3\n")
-
-
-def test_gh_api_paginate_reads_pages_of_100_as_gh_does(github_api: GitHubApiFake) -> None:
-    """An endpoint with no `per_page` is read in pages of 100, as gh adds `per_page=100`: 150
-    labels take 2 requests, and `--jq length` prints one line for each page, as gh prints
-    them (#5100)."""
-    first, second = (
-        "/repos/octo/repo/labels?per_page=100",
-        "/repositories/1/labels?per_page=100&page=2",
-    )
-    labels = [{"id": n} for n in range(150)]
-    github_api.route("GET", first, github_json(labels[:100], headers=next_page(second)))
-    github_api.route("GET", second, github_json(labels[100:]))
-
-    result = runner.invoke(app, ["api", "repos/octo/repo/labels", "--paginate", "--jq", "length"])
-
-    assert (result.exit_code, result.output, github_api.requested) == (
-        0,
-        "100\n50\n",
-        [
-            "GET https://api.github.com/repos/octo/repo/labels?per_page=100",
-            "GET https://api.github.com/repositories/1/labels?per_page=100&page=2",
-        ],
-    )
-
-
-def test_gh_api_paginate_keeps_the_per_page_of_the_endpoint(github_api: GitHubApiFake) -> None:
-    """An endpoint that sets `per_page` is read with its own page size only (#5100)."""
-    github_api.route("GET", "/repos/octo/repo/labels?per_page=50", github_json([{"id": 1}]))
-
-    argv = ["api", "repos/octo/repo/labels?per_page=50", "--paginate", "--jq", "length"]
-    result = runner.invoke(app, argv)
-
-    assert (result.exit_code, result.output, github_api.requested) == (
-        0,
-        "1\n",
-        ["GET https://api.github.com/repos/octo/repo/labels?per_page=50"],
-    )
-
-
-def test_gh_api_paginate_dry_run_plans_pages_of_100(github_api: GitHubApiFake) -> None:
-    """A dry run plans the first page with the `per_page=100` that the read sends (#5100)."""
-    result = runner.invoke(app, ["api", "repos/octo/repo/labels", "--paginate", "--dry-run"])
-
-    assert (
-        result.exit_code,
-        "/repos/octo/repo/labels?per_page=100" in _flat(result.output),
-        github_api.sent,
-    ) == (0, True, [])
-
-
-def test_gh_api_paginate_exits_1_naming_a_listing_github_does_not_find(
-    github_api: GitHubApiFake,
-) -> None:
-    """A page that GitHub answers with 404 exits 1 and names the endpoint (#4737)."""
-    github_api.route("GET", _OPEN_ISSUES, github_json({"message": "Not Found"}, status=404))
-
-    result = runner.invoke(app, ["api", _OPEN_ISSUES.removeprefix("/"), "--paginate"])
-
-    assert (result.exit_code, "octo/repo/issues" in _flat(result.output)) == (1, True)
-
-
-def test_gh_api_paginate_dry_run_plans_the_session_read(github_api: GitHubApiFake) -> None:
-    """A dry run of `devops gh api --paginate` lists the GET of the first page, which repeats
-    for each page, and sends no request (#4737)."""
-    result = runner.invoke(app, ["api", _OPEN_ISSUES.removeprefix("/"), "--paginate", "--dry-run"])
-
-    assert (result.exit_code, "GET" in result.output, github_api.sent) == (0, True, [])
 
 
 def test_gh_api_prints_the_number_a_jq_filter_selects_from_the_rate_limit(
@@ -1470,3 +1193,28 @@ def test_an_old_name_is_a_usage_error_that_names_the_new_one(
         2,
         True,
     )
+
+
+def test_gh_project_has_no_sync_or_reconcile(cli: Callable[..., Result]) -> None:
+    """`devops gh project` exposes no `sync` or `reconcile` subcommand (#5291)."""
+    import re
+
+    result = cli("gh", "project", "--help")
+    assert result.exit_code == 0
+    for cmd in ("sync", "reconcile"):
+        assert cli("gh", "project", cmd, "--help").exit_code == 2
+    source = (REPO_ROOT / "src/devops_cli/commands/gh.py").read_text(encoding="utf-8")
+    assert not re.search(r"\bsync_remote_project\b", source)
+    assert not re.search(r"\breconcile_project_custom_fields\b", source)
+    assert not re.search(r"\breconcile_dry_run\b", source)
+
+
+def test_help_has_no_board_sync_or_reconcile() -> None:
+    """English help catalog contains no reference to `devops gh project sync` or `reconcile` (#5291)."""
+    from devops_cli.lang.en.help import HELP
+
+    help_text = (REPO_ROOT / "src/devops_cli/lang/en/help.py").read_text(encoding="utf-8")
+    assert "devops gh project sync" not in help_text
+    assert "devops gh project reconcile" not in help_text
+    assert not hasattr(HELP.gh, "project_sync")
+    assert not hasattr(HELP.gh, "project_reconcile")

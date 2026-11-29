@@ -253,3 +253,10 @@ The inbox command SHALL exclude tracker items (`Item.is_tracker` is true) from `
 #### Scenario: Non-tracker item keeps refine, split, alternatives, failed, and owner lines
 - **WHEN** an open item is not a tracker and holds one of those wait keys
 - **THEN** `read_inbox` lists the matching line and counts it in `devops_cli_roadmap_inbox_items`
+
+### Requirement: The inbox lists each open owner question
+`devops roadmap inbox` SHALL list each open owner question as a line of kind `owner` with the item number, the age, the question and the command that answers it.
+
+#### Scenario: One open question
+- **WHEN** One open item holds an open owner question.
+- **THEN** `devops roadmap inbox` shows one line with kind `owner`, the item number, the age, the question and the command `gh issue comment <number> --body "<answer>"`.

@@ -14,10 +14,11 @@ from fastmcp import FastMCP
 from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.mcp import MCPToolset
-from pydantic_ai.messages import ToolReturn
+from pydantic_ai.messages import ToolReturn, ToolReturnPart
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import UsageLimits
 
+from devops_cli.ai.mcp.remote import build_role_server
 from devops_cli.config.settings import (
     RoadmapConfig,
     RoadmapImplementConfig,
@@ -46,6 +47,7 @@ from devops_cli.roadmap.mcp import (
     roadmap_mcp_url,
 )
 from devops_cli.roadmap.refine.refine_investigation import investigate
+from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -185,6 +187,83 @@ async def test_remote_tools_join_toolset_and_trace() -> None:
     assert call.timeout == 10.0
     assert call.chars is not None
     assert call.chars > 0
+
+
+_BRAIN_ENTRY = (
+    '{"records": [{"number": 7, "verdict": "partly", '
+    '"sources": ["https://github.com/acme/widgets/issues/7"]}], "tier": "shared"}'
+)
+
+
+def _mcp_settings(role: str) -> Settings:
+    """The settings that turn on the MCP toolset of `role`. The client replaces the URL and the
+    token of the role server."""
+    if role == ROLE_PLANNING:
+        return Settings(roadmap=RoadmapConfig(stage=RoadmapStageConfig(mcp=True)))
+    return Settings(roadmap=RoadmapConfig(implement=RoadmapImplementConfig(mcp=True)))
+
+
+@pytest.fixture
+def planning_role_server() -> FastMCP:
+    """The in-process role server of the planning job, which holds its read-only tools."""
+    return build_role_server(ROLE_PLANNING)
+
+
+@pytest.fixture
+def implementation_role_server() -> FastMCP:
+    """The in-process role server of the implementation job, which holds its read-only tools."""
+    return build_role_server(ROLE_IMPLEMENTATION)
+
+
+async def _brain_search_through(
+    role: str, server: FastMCP, dispatcher: DispatcherFake
+) -> tuple[list[ToolReturnPart], list[Any]]:
+    """Call `brain_search` through the toolset of `role` against its in-process role server, and
+    give the tool returns and the recorded tool calls."""
+    dispatcher.answer(_BRAIN_ENTRY, command=("brain", "search"))
+    toolset = build_roadmap_mcp_toolset(role, client=server, settings=_mcp_settings(role))
+    assert toolset is not None
+    trace = RunTrace()
+    agent = Agent(TestModel(call_tools=["brain_search"]), toolsets=[toolset])
+    result = await agent.run("Search the project brain for the token budget.")
+    trace.absorb(result.all_messages(), tools=toolset.tool_names)
+    returns = [
+        part
+        for message in result.all_messages()
+        for part in getattr(message, "parts", ())
+        if isinstance(part, ToolReturnPart) and part.tool_name == "brain_search"
+    ]
+    return returns, list(trace.tool_calls)
+
+
+@pytest.mark.asyncio
+async def test_the_planning_job_reaches_brain_search(
+    planning_role_server: FastMCP, mcp_dispatcher: DispatcherFake
+) -> None:
+    """The planning toolset holds `brain_search`: the call reaches the brain through the role
+    server, the tool returns the one entry, and the dispatcher records one `brain search`."""
+    returns, calls = await _brain_search_through(
+        ROLE_PLANNING, planning_role_server, mcp_dispatcher
+    )
+
+    assert (len(returns), [call.name for call in calls]) == (1, ["brain_search"])
+    assert '"number": 7' in str(returns[0].content)
+    assert mcp_dispatcher.last.sub_args[:2] == ("brain", "search")
+
+
+@pytest.mark.asyncio
+async def test_the_implementation_job_reaches_brain_search(
+    implementation_role_server: FastMCP, mcp_dispatcher: DispatcherFake
+) -> None:
+    """The implementation toolset holds `brain_search` too: the call returns the one entry, and the
+    dispatcher records one `brain search`."""
+    returns, calls = await _brain_search_through(
+        ROLE_IMPLEMENTATION, implementation_role_server, mcp_dispatcher
+    )
+
+    assert (len(returns), [call.name for call in calls]) == (1, ["brain_search"])
+    assert '"number": 7' in str(returns[0].content)
+    assert mcp_dispatcher.last.sub_args[:2] == ("brain", "search")
 
 
 @pytest.mark.asyncio

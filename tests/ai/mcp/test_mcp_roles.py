@@ -48,7 +48,7 @@ def _fake_tool(name: str, *, read_only: bool | None) -> Any:
 
 def test_two_connections_with_different_roles_see_different_tool_lists() -> None:
     planning, implementation, review = (_names(role) for role in JOB_ROLES)
-    assert (len(planning), len(implementation), len(review)) == (28, 15, 16)
+    assert (len(planning), len(implementation), len(review)) == (30, 17, 18)
     assert (review < implementation, review < planning, implementation - planning) == (
         False,
         True,
@@ -62,7 +62,7 @@ def test_the_implementation_role_holds_no_security_lookup() -> None:
     names = {tool.name for tool in tools}
     assert "security_intel_network" not in names
     assert "security_intel_package" not in names
-    assert len(names) == 15
+    assert len(names) == 17
 
 
 def test_ops_holds_every_tool_but_the_hydrate_tool() -> None:
@@ -159,7 +159,7 @@ def test_each_job_role_table_equals_the_registry_names() -> None:
         len(_JOB_ROLE_TOOLS[ROLE_PLANNING]),
         len(_JOB_ROLE_TOOLS[ROLE_IMPLEMENTATION]),
         len(_JOB_ROLE_TOOLS[ROLE_REVIEW]),
-    ) == (28, 15, 16)
+    ) == (30, 17, 18)
     assert check_tables(_JOB_ROLE_TOOLS) == []
     assert check_tables({"planning": ["unknown_tool"]}) == [
         "The table 'planning' names the tool 'unknown_tool', which the registry does not hold."

@@ -1,8 +1,7 @@
-"""GitHub Projects v2: the board template, its views, and reconciling Status on its cards.
+"""GitHub Projects v2: the board template and its views.
 
-Neither `devops gh project sync` nor `devops gh project reconcile` adds a card: a person, or the
-board's own workflows, add them, and a pull request gets no card, its progress showing on its
-issue's (#892). No roadmap job reads or writes a board: labels hold an Item's fields (ADR 0042).
+No roadmap job reads or writes a board: labels hold an Item's fields (ADR 0042), and the
+built-in GitHub Projects workflows keep cards synchronized (#5291).
 """
 
 from __future__ import annotations
@@ -10,10 +9,8 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
-from collections.abc import Collection, Mapping, Sequence
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,12 +18,9 @@ from devops_cli.config.constants import (
     CONST_GH_CLI,
     CONST_GH_PROJECT_SCOPE,
     CONST_PROJECT_TEMPLATE_PATH,
-    CONST_URL_GITHUB_API_BASE,
 )
 from devops_cli.config.defaults import (
-    DEFAULT_GH_GRAPHQL_BUDGET_FLOOR,
     DEFAULT_GH_MAX_PAGINATED_PAGES,
-    DEFAULT_GH_MAX_PROJECT_MUTATIONS_PER_SYNC,
     DEFAULT_GH_PROJECT_ITEM_PAGE_POINTS,
     DEFAULT_GH_PROJECT_OPTION_COLOR,
     DEFAULT_GH_REST_PER_PAGE,
@@ -54,17 +48,11 @@ from devops_cli.github.project_read import (
     board_budget_args,
     board_items_args,
     field_list_args,
-    item_edit_args,
     read_cost,
     require_budget,
     require_floor,
-    utc_clock,
 )
-from devops_cli.github.rate_limiter import (
-    extract_json_payload,
-    get_github_rate_limiter,
-    run_gh,
-)
+from devops_cli.github.rate_limiter import extract_json_payload, run_gh
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stores.store import ItemField
@@ -112,28 +100,6 @@ class ProjectTemplate(BaseModel):
     short_name: str = ""
     fields: list[ProjectField] = Field(default_factory=list)
     views: list[ProjectView] = Field(default_factory=list)
-
-
-class MutationBudget:
-    """Bounds the card field writes one reconcile run makes (`DEFAULT_GH_MAX_PROJECT_MUTATIONS_PER_SYNC`)."""
-
-    def __init__(self, limit: int = DEFAULT_GH_MAX_PROJECT_MUTATIONS_PER_SYNC) -> None:
-        self.limit = max(0, limit)
-        self.remaining = self.limit
-        self.total_mutations = 0
-
-    @property
-    def is_exhausted(self) -> bool:
-        """Return True if mutation budget has been reached or exceeded."""
-        return self.remaining <= 0
-
-    def record_mutation(self) -> bool:
-        """Record a successful write mutation. Return True if permitted, False if exhausted."""
-        if self.remaining <= 0:
-            return False
-        self.remaining -= 1
-        self.total_mutations += 1
-        return True
 
 
 def project_template_path(template_path: Path | None = None) -> Path:
@@ -270,8 +236,8 @@ def _project_login(owner: str) -> str:
 
 
 def _gh_command(args: list[str]) -> subprocess.CompletedProcess[str]:
-    """One gh command of a board read, through `run_gh`, never from its response cache."""
-    return run_gh([CONST_GH_CLI, *args], check=False, quiet=True, use_cache=False)
+    """One gh command of a board read, through `run_gh`."""
+    return run_gh([CONST_GH_CLI, *args], check=False, quiet=True)
 
 
 def read_failure(proc: subprocess.CompletedProcess[str], what: str, operation: str) -> Exception:
@@ -931,559 +897,18 @@ def _fetch_repository_list(repo: str, kind: str, state: str) -> list[dict[str, A
     return items
 
 
-def _planned_listing(repo: str, kind: str, state: str) -> PlannedRequest:
-    """The session's read of one repository listing, as a dry run lists it."""
-    url = f"{CONST_URL_GITHUB_API_BASE}{_repository_list_path(repo, kind, state)}"
-    return PlannedRequest(
-        method="GET",
-        target=url,
-        repeat=MESSAGES.project.request_repeat_listing.format(
-            max_pages=DEFAULT_GH_MAX_PAGINATED_PAGES
-        ),
-    )
-
-
 def fetch_repository_issues(repo: str, state: str = "open") -> list[dict[str, Any]]:
     """Retrieve candidate issues from the repository via GitHub API.
 
-    The issues endpoint also returns pull requests, without their merge state; those come
-    from the pulls endpoint instead, so each pull request is reconciled once.
+    The issues endpoint also returns pull requests without their merge state; pull requests are
+    read separately from the pulls endpoint.
     """
     return [it for it in _fetch_repository_list(repo, "issues", state) if "pull_request" not in it]
-
-
-class FieldChange(BaseModel):
-    """One board field change that reconcile plans or makes, and what decided it."""
-
-    url: str
-    field: str
-    old: str | None
-    new: str
-    source: str
-
-    @property
-    def item(self) -> str:
-        """The item as a change table names it: `#` and its number."""
-        return "#" + self.url.rstrip("/").rsplit("/", 1)[-1]
-
-
-# Labels match exactly: `status/ready-to-merge` is not `status/ready`.
-_STATUS_LABELS: dict[str, str] = {
-    "status/backlog": "New",
-    "status/ready": "Ready",
-    "status/in-progress": "In Progress",
-    "status/in-review": "In Review",
-    "status/blocked": "Blocked",
-}
-_DEFAULT_STATUS = "New"
-
-
-def _label_names(labels: Sequence[Any]) -> list[str]:
-    """Return the lower-cased names of an item's labels."""
-    return [
-        str(lbl.get("name", "") if isinstance(lbl, dict) else lbl).lower() for lbl in labels or []
-    ]
-
-
-def _forced_status(item: Mapping[str, Any]) -> tuple[str, str] | None:
-    """Return the status an item's state forces, with its source, or None.
-
-    An issue that an open pull request closes gets In Review from the board's built-in
-    "Pull request linked to issue" workflow, so no pull request text is read here.
-    """
-    url = str(item.get("html_url") or item.get("url") or "")
-    is_pr = "/pull/" in url or "pull_request" in item
-    if str(item.get("state", "OPEN")).upper() in ("CLOSED", "MERGED"):
-        if not is_pr:
-            return "Done", "issue closed"
-        return "Done", "pull request merged" if item.get("merged_at") else "pull request closed"
-    if is_pr:
-        if item.get("draft"):
-            return "In Progress", "draft pull request"
-        return "In Review", "open pull request"
-    return None
-
-
-def initial_status(labels: Sequence[Any], status_options: Collection[str]) -> tuple[str, str]:
-    """Return the status for an item whose Status is unset, with its source."""
-    for name in _label_names(labels):
-        status = _STATUS_LABELS.get(name)
-        if status is not None and status in status_options:
-            return status, f"label {name}"
-    return _DEFAULT_STATUS, "default for an unset status"
-
-
-def plan_item_changes(
-    item: Mapping[str, Any],
-    current: Mapping[str, str | None],
-    *,
-    status_options: Collection[str] = (),
-) -> list[FieldChange]:
-    """Plan one item's board field changes, each with the source that decided it.
-
-    The board owns Status: it is set only when unset, or when the item's state forces Done,
-    In Review or In Progress, so a person's triage is never reverted. Value and Effort are never
-    inferred: an inferred value the board shows as decided is worse than an unset one. The board
-    mirrors the milestone on its own, so it is never written.
-    """
-    labels = item.get("labels", [])
-    status = _forced_status(item)
-    if status is None and not current.get("status"):
-        status = initial_status(labels, status_options)
-
-    if status is None:
-        return []
-    new, source = status
-    old = current.get("status") or None
-    if old is None or old.strip().lower() != new.strip().lower():
-        url = str(item.get("html_url") or item.get("url") or "")
-        return [FieldChange(url=url, field="Status", old=old, new=new, source=source)]
-    return []
 
 
 def fetch_repository_prs(repo: str, state: str = "open") -> list[dict[str, Any]]:
     """Retrieve candidate PRs from the repository via GitHub API."""
     return _fetch_repository_list(repo, "pulls", state)
-
-
-ReconcileMode = Literal["dry-run", "plan", "write"]
-"""`dry-run` makes no request and lists the requests a run makes; `plan` reads the board and the
-repository and lists the changes; `write` makes them."""
-
-
-class ReconcileResult(BaseModel):
-    """What a reconcile run planned and made, what it left, and why it stopped early.
-
-    Changes are applied in the order planned and the run stops at the first it can't make, so
-    the planned changes are always the applied ones followed by the remaining ones.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    project_number: int | None
-    mode: ReconcileMode
-    items_evaluated: int = 0
-    planned: list[FieldChange] = Field(default_factory=list)
-    applied: list[FieldChange] = Field(default_factory=list)
-    stop: str | None = None
-    requests: tuple[PlannedRequest, ...] = ()
-
-    @property
-    def remaining(self) -> list[FieldChange]:
-        """The planned changes a write run did not make."""
-        return self.planned[len(self.applied) :] if self.mode == "write" else []
-
-    @property
-    def shown(self) -> list[FieldChange]:
-        """The changes the run reports: those it plans, or those it made."""
-        return self.applied if self.mode == "write" else self.planned
-
-    def summary(self) -> str:
-        """The run's last line when it planned or made every change."""
-        texts = MESSAGES.project
-        template = texts.summary_write if self.mode == "write" else texts.summary_plan
-        return template.format(
-            items=len({change.url for change in self.shown}),
-            evaluated=self.items_evaluated,
-            number=self.project_number,
-            changes=len(self.shown),
-        )
-
-    def stop_line(self) -> str | None:
-        """Why a write run stopped before making every planned change, and what it left."""
-        if self.stop is None:
-            return None
-        texts = MESSAGES.project
-        count = len(self.remaining)
-        remaining = texts.remaining[count != 1].format(count=count)
-        return texts.stopped.format(reason=self.stop, remaining=remaining)
-
-
-def _item_url(item: Mapping[str, Any]) -> str:
-    return str(item.get("html_url") or item.get("url") or "")
-
-
-def _stop_before_write(budget: MutationBudget) -> str | None:
-    """Why the next write must not run: the mutation budget is spent, or the ledger, which
-    the board's pages and the other runs sharing the identity keep, holds fewer GraphQL points
-    than the floor. An entry that is unknown or past its reset is left to `run_gh`, whose
-    `acquire` refreshes it before the write."""
-    texts = MESSAGES.project
-    if budget.is_exhausted:
-        return texts.stop_budget.format(limit=budget.limit)
-    quota = get_github_rate_limiter().get_quota("graphql")
-    if quota.is_valid() and (quota.remaining or 0) < DEFAULT_GH_GRAPHQL_BUDGET_FLOOR:
-        return texts.stop_quota.format(
-            remaining=quota.remaining,
-            reset=utc_clock(datetime.fromtimestamp(quota.reset_epoch or 0, UTC)),
-            floor=DEFAULT_GH_GRAPHQL_BUDGET_FLOOR,
-        )
-    return None
-
-
-def _require_option(
-    options: Mapping[str, Sequence[str]], field: ItemField, value: str | None
-) -> None:
-    """Refuse a value that is not one of the board field's options."""
-    if field.value not in options:
-        raise GitHubOperationError(
-            f"The board has no {field.value!r} field.",
-            operation="project.reconcile",
-            details={"field": field.value},
-        )
-    if value is not None and value not in options[field.value]:
-        raise GitHubOperationError(
-            f"{value!r} is not a {field.value} option on the board; "
-            f"the options are {', '.join(options[field.value])}.",
-            operation="project.reconcile",
-            details={"field": field.value, "value": value[:256]},
-        )
-
-
-def _item_edit_args(login: str, project_number: int | str, change: FieldChange) -> list[str]:
-    return item_edit_args(login, project_number, change.url, change.field, ["--value", change.new])
-
-
-def _write_change(login: str, project_number: int, change: FieldChange) -> str | None:
-    """Make one planned change; None when it was made, else why it failed."""
-    proc = run_gh(
-        [CONST_GH_CLI, *_item_edit_args(login, project_number, change)], check=False, quiet=True
-    )
-    if proc.returncode == 0:
-        return None
-    error = f"{proc.stderr or ''} {proc.stdout or ''}".strip() or f"exit {proc.returncode}"
-    return MESSAGES.project.stop_write_failed.format(
-        field=change.field, item=change.item, error=error[:256]
-    )
-
-
-def _apply_changes(
-    login: str, project_number: int, planned: list[FieldChange], budget: MutationBudget
-) -> tuple[list[FieldChange], str | None]:
-    """Make the planned changes in order, stopping at the first that can't be made: the
-    changes made, and why the run stopped, or None when it made them all."""
-    applied: list[FieldChange] = []
-    for change in planned:
-        stop = _stop_before_write(budget) or _write_change(login, project_number, change)
-        if stop is not None:
-            return applied, stop
-        budget.record_mutation()
-        applied.append(change)
-    return applied, None
-
-
-def _plan_changes(
-    candidates: list[dict[str, Any]],
-    board: Mapping[str, Mapping[str, str | None]],
-    status_options: Collection[str],
-) -> list[FieldChange]:
-    """Every change the cards already on the board need, in the order the candidates came."""
-    return [
-        change
-        for item in candidates
-        for change in plan_item_changes(
-            item,
-            board[_item_url(item)],
-            status_options=status_options,
-        )
-    ]
-
-
-def reconcile_project_custom_fields(
-    owner: str,
-    repo: str,
-    project_number: int,
-    *,
-    mode: Literal["plan", "write"] = "write",
-    state: str = "open",
-    budget: MutationBudget | None = None,
-) -> ReconcileResult:
-    """Reconcile Status on the cards already on the board, listing every change.
-
-    Reconcile adds no card, and a pull request gets no card. It reads the board (refusing to start when GraphQL's budget can't cover the read), the
-    board's field options and the repository's issues and pull requests in `state`, then plans
-    every change before making any, so `plan` and `write` evaluate the same cards and plan the
-    same changes. A planned value the board's field has no option for refuses the run before
-    any write, naming the value, so a write that would fail on every run never blocks the
-    changes after it. `write` makes the changes in order until the mutation budget is spent,
-    GraphQL's points fall below the floor or a write fails, and the result says which.
-    """
-    login = _project_login(owner)
-    board = read_board(login, project_number)
-    options = read_field_options(login, project_number)
-    issues = fetch_repository_issues(repo, state=state)
-    prs = fetch_repository_prs(repo, state=state)
-    on_board = [item for item in issues + prs if _item_url(item) in board]
-    planned = _plan_changes(on_board, board, options[ItemField.STATUS])
-    for change in planned:
-        _require_option(options, ItemField(change.field), change.new)
-    result = ReconcileResult(
-        project_number=project_number,
-        mode=mode,
-        items_evaluated=len(on_board),
-        planned=planned,
-    )
-    if mode == "plan":
-        return result
-    applied, stop = _apply_changes(login, project_number, planned, budget or MutationBudget())
-    return result.model_copy(update={"applied": applied, "stop": stop})
-
-
-def reconcile_dry_run(
-    owner: str,
-    repo: str,
-    project_number: int | None,
-    *,
-    state: str = "open",
-    template: ProjectTemplate | None = None,
-    writes: bool = True,
-) -> ReconcileResult:
-    """The requests a reconcile run makes, in order, none of them made (#412).
-
-    Without a board number the run first finds the board `template` names. `writes` False
-    lists a `plan` run, which stops before the writes.
-    """
-    from devops_cli.roadmap.request_plan import planned_gh
-
-    texts = MESSAGES.project
-    targets, placeholders = texts.request_targets, texts.request_placeholders
-    board = str(project_number) if project_number else placeholders["board"]
-    login = placeholders["login"] if owner.strip() == "@me" else owner.strip()
-    requests: list[PlannedRequest] = []
-    if project_number is None and template is not None:
-        requests.extend(_find_board_requests(owner, repo, _template_names(template)))
-    if owner.strip() == "@me":
-        requests.append(planned_gh(list(_USER_LOGIN_ARGS), targets["login"]))
-    requests.extend(
-        [
-            planned_gh(board_budget_args(login, board, ""), targets["budget"].format(board=board)),
-            planned_gh(board_items_args(login, board, ""), targets["first"].format(board=board)),
-            planned_gh(
-                board_items_args(login, board, "", after=placeholders["cursor"]),
-                targets["page"].format(board=board),
-                repeat=texts.request_repeat_page,
-            ),
-            planned_gh(field_list_args(login, board), targets["fields"].format(board=board)),
-            _planned_listing(repo, "issues", state),
-            _planned_listing(repo, "pulls", state),
-        ]
-    )
-    if writes:
-        change = FieldChange(
-            url=placeholders["url"],
-            field=placeholders["field"],
-            old=None,
-            new=placeholders["value"],
-            source="",
-        )
-        requests.append(
-            planned_gh(
-                _item_edit_args(login, board, change),
-                targets["edit"].format(board=board),
-                repeat=texts.request_repeat_edit.format(
-                    limit=DEFAULT_GH_MAX_PROJECT_MUTATIONS_PER_SYNC,
-                    floor=DEFAULT_GH_GRAPHQL_BUDGET_FLOOR,
-                ),
-            )
-        )
-    return ReconcileResult(
-        project_number=project_number,
-        mode="dry-run",
-        requests=tuple(requests),
-    )
-
-
-def _find_board_requests(owner: str, repo: str, names: list[str]) -> list[PlannedRequest]:
-    """What `find_project_by_template` reads: for each name, until a board answers to it, the
-    repository's linked boards, then the owner's by REST, then by `gh project list`."""
-    from devops_cli.roadmap.request_plan import planned_gh
-
-    texts = MESSAGES.project
-    targets, conditions = texts.request_targets, texts.request_conditions
-    owner_arg = texts.request_placeholders["owner_arg"].format(owner=owner)
-    requests: list[PlannedRequest] = []
-    for index, name in enumerate(names):
-        earlier = conditions["not_found"].format(names=" or ".join(f"'{n}'" for n in names[:index]))
-        unmatched = conditions["not_found"].format(
-            names=" or ".join(f"'{n}'" for n in names[: index + 1])
-        )
-        found = targets["find"].format(name=name)
-        requests.append(
-            planned_gh(
-                _repository_boards_args(owner, repo),
-                targets["repo_boards"].format(repo=repo, found=found),
-                condition=earlier if index else "",
-            )
-        )
-        requests.extend(
-            planned_gh(
-                _owner_boards_args(endpoint, owner),
-                targets["owner_boards"].format(owner=owner, found=found),
-                condition=unmatched,
-            )
-            for endpoint in _OWNER_BOARD_ENDPOINTS
-        )
-        requests.append(
-            planned_gh(
-                list(_USER_LOGIN_ARGS),
-                targets["login"],
-                condition=f"{unmatched}{conditions['login_unread']}",
-            )
-        )
-        requests.append(
-            planned_gh(
-                _project_list_args(owner_arg),
-                targets["project_list"].format(owner=owner, found=found),
-                condition=unmatched,
-                repeat=texts.request_repeat_owner_fallback,
-            )
-        )
-    return requests
-
-
-class ProjectSyncResult(BaseModel):
-    """What `devops gh project sync` did: the board it found or made, the fields it created,
-    and reconcile's outcome. A dry run reads nothing, so it reports no board."""
-
-    project_number: int | None = None
-    project_title: str
-    owner: str
-    repo: str
-    fields_provisioned: list[str] = Field(default_factory=list)
-    dry_run: bool = False
-    linked: bool = False
-    reconcile: ReconcileResult | None = None
-    requests: tuple[PlannedRequest, ...] = ()
-
-
-def project_sync_requests(
-    owner: str,
-    repo: str,
-    template: ProjectTemplate,
-    reconcile_fields: bool = True,
-) -> list[PlannedRequest]:
-    """Planned requests for synchronizing a remote project with template."""
-    from devops_cli.roadmap.request_plan import planned_gh
-
-    texts = MESSAGES.project
-    targets = texts.request_targets
-    requests: list[PlannedRequest] = [
-        planned_gh(
-            [CONST_GH_CLI, "project", "list", "--owner", "@me", "--format", "json"],
-            "verify project scope",
-        ),
-    ]
-    requests.extend(_find_board_requests(owner, repo, _template_names(template)))
-    clean_owner = owner.strip()
-    owner_arg = texts.request_placeholders["owner_arg"].format(owner=owner)
-    requests.append(
-        planned_gh(
-            [
-                CONST_GH_CLI,
-                "project",
-                "create",
-                "--owner",
-                owner_arg,
-                "--title",
-                template.name,
-                "--format",
-                "json",
-            ],
-            f"create board '{template.name}'",
-            condition=f"no board named '{template.name}' exists",
-        )
-    )
-    clean_repo_name = repo.split("/")[-1] if "/" in repo else repo
-    full_repo = f"{clean_owner}/{clean_repo_name}"
-    requests.append(
-        planned_gh(
-            [
-                CONST_GH_CLI,
-                "project",
-                "link",
-                texts.request_placeholders["board"],
-                "--owner",
-                owner_arg,
-                "--repo",
-                full_repo,
-            ],
-            f"link board to {full_repo}",
-        )
-    )
-    requests.append(
-        planned_gh(
-            field_list_args(clean_owner, texts.request_placeholders["board"]),
-            targets["fields"].format(board=texts.request_placeholders["board"]),
-        )
-    )
-    for field in template.fields:
-        cmd = field_create_args(owner_arg, texts.request_placeholders["board"], field)
-        requests.append(
-            planned_gh(
-                cmd,
-                f"create field '{field.name}'",
-                condition=f"field '{field.name}' is missing",
-            )
-        )
-    if reconcile_fields:
-        reconcile_plan = reconcile_dry_run(owner, repo, None, template=template)
-        requests.extend(reconcile_plan.requests)
-    return requests
-
-
-def _find_or_create_board(owner: str, repo: str, template: ProjectTemplate) -> int:
-    """The number of the board `template` names, created when there is none."""
-    number = find_project_by_template(owner, repo, template)
-    if number is not None:
-        return number
-    created = create_remote_project(owner, template.name).get("number")
-    if not created:
-        raise GitHubOperationError(
-            f"GitHub created board '{template.name}' but returned no number for it.",
-            operation="create_remote_project",
-            details={"owner": owner[:256], "title": template.name[:256]},
-        )
-    return int(created)
-
-
-def sync_remote_project(
-    owner: str,
-    repo: str,
-    template: ProjectTemplate,
-    dry_run: bool = False,
-    reconcile_fields: bool = True,
-) -> ProjectSyncResult:
-    """Find or create the template's board, link it, create the template fields it lacks, and
-    reconcile Status and Priority on the cards already on it. Sync adds no card. A dry run
-    makes no request."""
-    if dry_run:
-        reqs = project_sync_requests(owner, repo, template, reconcile_fields=reconcile_fields)
-        return ProjectSyncResult(
-            project_title=template.name,
-            owner=owner,
-            repo=repo,
-            dry_run=True,
-            requests=tuple(reqs),
-        )
-
-    verify_project_auth_scopes()
-    number = _find_or_create_board(owner, repo, template)
-    linked = link_project_to_repository(number, owner, repo)
-    provisioned = provision_remote_project_fields(number, owner, template.fields)
-    reconciled = (
-        reconcile_project_custom_fields(owner, repo, number, mode="write")
-        if reconcile_fields
-        else None
-    )
-    return ProjectSyncResult(
-        project_title=template.name,
-        owner=owner,
-        repo=repo,
-        project_number=number,
-        fields_provisioned=provisioned,
-        linked=linked,
-        reconcile=reconciled,
-    )
 
 
 def map_view_layout(layout: str) -> str:

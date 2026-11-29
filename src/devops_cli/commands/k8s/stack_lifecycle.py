@@ -288,6 +288,7 @@ _HELM_RELEASES: list[StackRelease] = HELM_RELEASES_BY_STACK["infra"]
 APPLICATIONS_BY_STACK: dict[str, tuple[str, ...]] = {
     "infra": ("argocd", "otel"),
     "logging": ("logging",),
+    "research": ("research",),
     "devops": ("agents",),
     "gitea": ("gitea-manifests",),
 }
@@ -332,27 +333,22 @@ PRODUCT_MANIFESTS_BY_STACK: dict[str, list[Path]] = {
         Path("networkpolicy-rag-ingest.yaml"),
         Path("networkpolicy-infra.yaml"),
         Path("networkpolicy-openrouter-reconcile.yaml"),
+        Path("networkpolicy-research.yaml"),
         Path("serviceaccount.yaml"),
+        Path("configmap.yaml"),
+        Path("configmap-sandbox.yaml"),
+        Path("configmap-overrides.yaml"),
         Path("cronjob.yaml"),
         Path("cronjob-runner.yaml"),
         Path("cronjob-stage.yaml"),
         Path("cronjob-repos-drift.yaml"),
         Path("cronjob-openrouter-reconcile.yaml"),
-        Path("crawl4ai", "deployment.yaml"),
-        Path("crawl4ai", "networkpolicy-client.yaml"),
-        Path("crawl4ai", "networkpolicy.yaml"),
-        Path("crawl4ai", "service.yaml"),
         Path("mcp-server", "serviceaccount.yaml"),
         Path("mcp-server", "clusterrole.yaml"),
         Path("mcp-server", "deployment.yaml"),
         Path("mcp-server", "networkpolicy-client.yaml"),
         Path("mcp-server", "networkpolicy.yaml"),
         Path("mcp-server", "service.yaml"),
-        Path("searxng", "configmap.yaml"),
-        Path("searxng", "deployment.yaml"),
-        Path("searxng", "networkpolicy-client.yaml"),
-        Path("searxng", "networkpolicy.yaml"),
-        Path("searxng", "service.yaml"),
         # A kustomization: the shared Valkey base of dan-petty/infra at a release tag (#7294).
         Path("valkey-roadmap"),
         Path("roadmap-service", "serviceaccount.yaml"),
@@ -394,7 +390,6 @@ PRODUCT_POST_HELM_BY_STACK: dict[str, tuple[Path, ...]] = {
         Path("cronworkflow-rag-ingest.yaml"),
         Path("workflowtemplate-infra-drift.yaml"),
         Path("cronworkflow-infra-drift.yaml"),
-        Path("searxng", "servicemonitor.yaml"),
     ),
 }
 
@@ -1524,10 +1519,10 @@ def _deploy_native_manifests(
     product: Path | None = None,
     reason: str | None = None,
 ) -> None:
-    """Apply the devops ConfigMaps rendered from the active config, then the native manifests,
-    then the builds of the path sources of the Applications."""
-    _apply_devops_configmap(config_map, sandbox_config_map, product, kubectl_ctx, reason=reason)
+    """Apply the native manifests and builds, then overlay active devops ConfigMaps on non-Argo
+    clusters so workstation overrides are preserved."""
     _apply_manifest_files(all_manifests, kubectl_ctx, domain=domain, builds=all_builds)
+    _apply_devops_configmap(config_map, sandbox_config_map, product, kubectl_ctx, reason=reason)
 
 
 def _handle_argo_managed_deployment(
@@ -1540,20 +1535,17 @@ def _handle_argo_managed_deployment(
     product: Path | None = None,
     reason: str | None = None,
 ) -> None:
-    """Supply the values that deploy-stack holds, and leave every manifest to Argo CD. `table` is
-    the Secret table of the push, or None with no push.
+    """Supply the Secrets that deploy-stack holds, and leave every manifest and ConfigMap to Argo
+    CD. `table` is the Secret table of the push, or None with no push.
 
-    Secrets come from the keyring, ConfigMap devops-cli-config from the active config, and the
-    credential-free ConfigMap devops-cli-config-sandbox from it too. The infra repo holds the
-    hosts as patches of the Applications (#7257).
+    The environment repo holds cluster-specific host patches and `devops-cli-config-overrides`
+    patches on the Applications (#7257, #7821).
     """
-    kubectl_ctx = ["--context", effective_context] if effective_context else []
     if table is not None:
         print_info(MESSAGES.k8s.pushing_secrets, prefix=False)
         push_for_stacks(
             _push_stacks_for(selected_stacks, effective_context), effective_context, table=table
         )
-    _apply_devops_configmap(config_map, sandbox_config_map, product, kubectl_ctx, reason=reason)
 
     print_info(
         "Argo CD manages the cluster (Application 'cluster' found in namespace 'argocd'). "
@@ -2062,7 +2054,7 @@ def teardown_stack(
             check=False,
         )
 
-    # 2. Delete the ConfigMaps deploy-stack rendered from config, which no manifest file holds
+    # 2. Delete any legacy history/sandbox ConfigMaps not covered by manifests
     if "devops" in selected_stacks:
         _delete_rendered_configmaps(kubectl_ctx)
 

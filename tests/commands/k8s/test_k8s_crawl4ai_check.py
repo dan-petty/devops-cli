@@ -75,7 +75,7 @@ _ROLES = {
     "<metadata>": "169.254.169.254",
     "<loopback>": "localhost",
     "<kubernetes-api>": "kubernetes.default.svc",
-    "<crawl4ai-service>": "crawl4ai.devops.svc",
+    "<crawl4ai-service>": "crawl4ai.research.svc",
     "<roadmap-service>": "roadmap-service.devops.svc",
 }
 _METADATA_ADDRESSES = ("169.254.169.254",)
@@ -195,7 +195,7 @@ def test_the_requests_go_through_the_local_forward_of_the_service(
         f"{_PORT}:11235" in forward.argv,
         namespace_of(forward.argv),
         {urlsplit(r.url).netloc for r in web.recorded},
-    ) == (("kubectl", "port-forward"), True, True, "devops", {f"127.0.0.1:{_PORT}"})
+    ) == (("kubectl", "port-forward"), True, True, "research", {f"127.0.0.1:{_PORT}"})
     assert cluster.terminated_pids == [(-1, signal.SIGTERM)]
 
 
@@ -344,7 +344,7 @@ def test_the_network_policy_layer_runs_from_a_pod_with_the_label_of_the_service(
         len(probed),
         any(_CLUSTER_IP in " ".join(argv) for argv in probed),
         verb(calls[-1]),
-    ) == ("app.kubernetes.io/name=crawl4ai", "devops", 2, True, "delete")
+    ) == ("app.kubernetes.io/name=crawl4ai", "research", 2, True, "delete")
     roles = ("<metadata>", "<private-cluster-ip>")
     rows = [line for line in result.output.splitlines() if "blocked" in line]
     assert (result.exit_code, len(rows), {r for r in roles for line in rows if r in line}) == (

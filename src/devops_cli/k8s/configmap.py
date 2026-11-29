@@ -185,19 +185,19 @@ def render_active_devops_configmap(
     *,
     drop_secret_keys: bool = False,
 ) -> str:
-    """ConfigMap devops-cli-config rendered in memory from the active config and the template
-    `configmap.example.yaml` of the product base `product_dir` (`k8s/devops`).
+    """ConfigMap devops-cli-config rendered in memory from the active config and the checked-in
+    manifest `configmap.yaml` of the product base `product_dir` (`k8s/devops`).
 
-    The repository holds only its template, so the homelab's repositories and App never enter
-    git; a deploy applies this rendering and refuses when a setting it needs is unset. With
-    `drop_secret_keys`, every key that names a credential leaves the rendered config (#4147).
+    The repository holds safe placeholders for cluster-specific fields (`service.*`), while
+    `homelab` patches `devops-cli-config-overrides`; non-Argo deploys render this manifest from
+    the active workstation config (#4147).
     """
-    template_path = product_dir / "configmap.example.yaml"
+    template_path = product_dir / "configmap.yaml"
 
     if not template_path.is_file():
         raise FileNotFoundError(
-            f"DevOps ConfigMap template not found at {template_path}. "
-            "Ensure k8s/devops/configmap.example.yaml exists."
+            f"DevOps ConfigMap manifest not found at {template_path}. "
+            "Ensure k8s/devops/configmap.yaml exists."
         )
 
     active_settings = settings if settings is not None else load_settings()
@@ -245,7 +245,7 @@ def render_active_devops_sandbox_configmap(
 
 
 _MISSING = object()
-_TEMPLATE_FILENAME = "configmap.example.yaml"
+_TEMPLATE_FILENAME = "configmap.yaml"
 
 
 @dataclass(frozen=True)
@@ -312,7 +312,7 @@ def changed_configmap_settings(
 
 
 def read_devops_configmap_template_commit(product_dir: Path) -> str:
-    """Last commit hash touching `configmap.example.yaml` in `product_dir`, or `""` outside git."""
+    """Last commit hash touching `configmap.yaml` in `product_dir`, or `""` outside git."""
     if not product_dir.is_dir():
         return ""
     res = run_subprocess(

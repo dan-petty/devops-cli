@@ -39,7 +39,7 @@ from devops_cli.k8s.service_probe import (
     service_cluster_ip,
 )
 
-NAMESPACE = "devops"
+NAMESPACE = "research"
 SERVICE = "crawl4ai"
 SERVICE_PORT = 11235
 HEALTH_PATH = "/health"
@@ -47,6 +47,7 @@ POD_LABELS = {"app.kubernetes.io/name": SERVICE}
 POD_NAME_PREFIX = "crawl4ai-check"
 
 _ROADMAP_SERVICE = "roadmap-service"
+_ROADMAP_NAMESPACE = "devops"
 _ROADMAP_PORT = 8000
 _METADATA_PORT = 80
 # A public page for the requests without the token. The service must refuse them before it reads
@@ -87,8 +88,8 @@ def internal_targets() -> dict[str, str]:
     def url(scheme: str, host: str, port: int | None = None, path: str = "/") -> str:
         return str(httpx2.URL(scheme=scheme, host=host, port=port, path=path))
 
-    def service(name: str, port: int) -> str:
-        return url("http", f"{name}.{NAMESPACE}.svc.cluster.local", port)
+    def service(name: str, port: int, namespace: str) -> str:
+        return url("http", f"{name}.{namespace}.svc.cluster.local", port)
 
     return {
         ROLE_METADATA: url(
@@ -96,8 +97,8 @@ def internal_targets() -> dict[str, str]:
         ),
         "<loopback>": url("http", "localhost", SERVICE_PORT),
         "<kubernetes-api>": url("https", "kubernetes.default.svc"),
-        "<crawl4ai-service>": service(SERVICE, SERVICE_PORT),
-        "<roadmap-service>": service(_ROADMAP_SERVICE, _ROADMAP_PORT),
+        "<crawl4ai-service>": service(SERVICE, SERVICE_PORT, NAMESPACE),
+        "<roadmap-service>": service(_ROADMAP_SERVICE, _ROADMAP_PORT, _ROADMAP_NAMESPACE),
     }
 
 
@@ -195,7 +196,7 @@ def check_network_policy(context: str | None = None) -> list[PodProbeRow]:
     """Try a connect to the metadata address and to the ClusterIP of the roadmap Service from a pod
     that carries the label of the service. A row with `reached` false means that the policy blocks
     the destination."""
-    cluster_ip = service_cluster_ip(NAMESPACE, _ROADMAP_SERVICE, context)
+    cluster_ip = service_cluster_ip(_ROADMAP_NAMESPACE, _ROADMAP_SERVICE, context)
     return probe_from_pod(
         namespace=NAMESPACE,
         labels=POD_LABELS,

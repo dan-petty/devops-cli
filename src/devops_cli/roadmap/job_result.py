@@ -108,7 +108,7 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
         # verdict of the alternatives row (#2951), and `edit` on a body edit, because the body
         # stops the design. `retry` and `failed` are failures of the job (#6037).
         RoadmapJob.REFINE: frozenset(
-            {"ready", "person", "split", "blocked", "alternatives", "edit"}
+            {"ready", "person", "split", "blocked", "alternatives", "edit", "cannot_build"}
         ),
         RoadmapJob.REFINE_JUDGE: frozenset({"approved"}),
         RoadmapJob.ALTERNATIVES: frozenset(

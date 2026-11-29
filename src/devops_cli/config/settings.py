@@ -14,6 +14,7 @@ import time
 import types
 import typing
 from collections.abc import Collection, Iterable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
@@ -51,6 +52,9 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS,
     CONST_SERVICE_LANE_NAME_PATTERN,
     CONST_SETTINGS_CACHE_SETTLE_SECONDS,
+)
+from devops_cli.config.constants import (
+    CONST_CONFIG_OVERRIDE_ENV as CONFIG_OVERRIDE_ENV,
 )
 from devops_cli.config.constants import (
     CONST_CONFIG_PATH as CONFIG_PATH,
@@ -2557,7 +2561,7 @@ class Crawl4AIConfig(BaseModel):
     url: Annotated[HttpUrlStr | None, Variable()] = Field(
         default=None,
         description="Address of the Crawl4AI service that returns the text of a web page, such "
-        "as `http://crawl4ai.devops.svc.cluster.local:11235` in the cluster. It has no default",
+        "as `http://crawl4ai.research.svc.cluster.local:11235` in the cluster. It has no default",
     )
 
 
@@ -2576,8 +2580,8 @@ class SearchConfig(BaseModel):
     searxng_url: Annotated[HttpUrlStr | None, Variable()] = Field(
         default=None,
         description="Address of the SearXNG service for web search, such as "
-        "`http://searxng.devops.svc.cluster.local:8080` in the cluster, or `http://127.0.0.1:8080` "
-        "on a workstation after `kubectl port-forward -n devops svc/searxng 8080:8080`. A cluster "
+        "`http://searxng.research.svc.cluster.local:8080` in the cluster, or `http://127.0.0.1:8080` "
+        "on a workstation after `kubectl port-forward -n research svc/searxng 8080:8080`. A cluster "
         "address needs `ai.allow_private_network`. It has no default, and `searxng` is skipped "
         "without it",
     )
@@ -2975,15 +2979,15 @@ class MappingSource(PydanticBaseSettingsSource):
 
 
 _FileStamp = tuple[str, int, int]
-_ConfigCacheEntry = tuple[tuple[_FileStamp, _FileStamp], "ConfigLayers"]
+_ConfigCacheEntry = tuple[tuple[_FileStamp, _FileStamp, _FileStamp], "ConfigLayers"]
 
 _CONFIG_CACHE_LOCK = threading.Lock()
-# Keyed on what selects the project file that is read -- DEVOPS_CLI_CONFIG, the working directory
-# the project lookup walks up from, and whether the rule for a command that reads a tree it does
-# not own holds, which skips that lookup (#972). The global path is one for the whole process, so
-# it is no part of the key. The rule's check of the working directory's repository is cached in
-# `core.repo`, so the key costs no walk of the tree.
-_CONFIG_CACHE: dict[tuple[str, str, bool], _ConfigCacheEntry] = {}
+# Keyed on what selects the project/override files that are read -- DEVOPS_CLI_CONFIG,
+# DEVOPS_CLI_CONFIG_OVERRIDE, the working directory the project lookup walks up from, and whether
+# the rule for a command that reads a tree it does not own holds, which skips that lookup (#972).
+# The global path is one for the whole process, so it is no part of the key. The rule's check of
+# the working directory's repository is cached in `core.repo`, so the key costs no walk of the tree.
+_CONFIG_CACHE: dict[tuple[str, str, str, bool], _ConfigCacheEntry] = {}
 
 
 def _file_stamp(path: Path | None) -> _FileStamp:
@@ -3001,7 +3005,7 @@ def _file_stamp(path: Path | None) -> _FileStamp:
     return (str(path), stat.st_mtime_ns, stat.st_size)
 
 
-def _stamps_are_settled(stamps: tuple[_FileStamp, _FileStamp]) -> bool:
+def _stamps_are_settled(stamps: tuple[_FileStamp, ...]) -> bool:
     """Report whether every stamped file has been still long enough to be trusted."""
     cutoff_ns = (time.time() - CONST_SETTINGS_CACHE_SETTLE_SECONDS) * 1_000_000_000
     return all(mtime_ns < cutoff_ns for _, mtime_ns, _ in stamps)
@@ -3022,6 +3026,29 @@ def _read_config_file(path: Path) -> Any:
     )
 
 
+def _resolve_env_config_path(env_name: str) -> Path | None:
+    """Validate and resolve a config file path from environment variable `env_name`."""
+    raw = os.environ.get(env_name)
+    if not raw:
+        return None
+    from devops_cli.core.paths import is_forbidden_system_path, validate_no_path_traversal
+    from devops_cli.exceptions.security import SecurityError
+
+    validate_no_path_traversal(raw, label=env_name)
+    resolved = Path(raw).resolve()
+    if is_forbidden_system_path(resolved):
+        raise SecurityError(f"{env_name} cannot target forbidden system path: '{raw}'.")
+    return resolved
+
+
+def override_config_path() -> Path | None:
+    """Optional override config file path from `DEVOPS_CLI_CONFIG_OVERRIDE`."""
+    resolved = _resolve_env_config_path(CONFIG_OVERRIDE_ENV)
+    if resolved is not None and resolved.is_dir():
+        return None
+    return resolved
+
+
 def config_layer_paths() -> tuple[Path, Path | None]:
     """The config files that the settings read: the global config file, and the project config
     file or None when there is no project file. A value in the project file wins over the global
@@ -3034,12 +3061,23 @@ def config_layer_paths() -> tuple[Path, Path | None]:
     return CONFIG_PATH, _find_project_config_path()
 
 
-class ConfigLayers(typing.NamedTuple):
+@dataclass(frozen=True)
+class ConfigLayers:
     """The config files of one load, each as its file holds it."""
 
     project_path: Path | None
     project: dict[str, Any]
     global_config: dict[str, Any]
+    override_path: Path | None = None
+    override: dict[str, Any] = field(default_factory=dict)
+
+    def ordered_sources(self) -> tuple[tuple[Path | None, dict[str, Any]], ...]:
+        """Config layers in precedence order (highest first)."""
+        return (
+            (self.override_path, self.override),
+            (self.project_path, self.project),
+            (CONFIG_PATH, self.global_config),
+        )
 
 
 def _read_config_mapping(path: Path | None) -> dict[str, Any]:
@@ -3079,6 +3117,7 @@ def _config_layers() -> ConfigLayers:
     """
     cache_key = (
         os.environ.get(PROJECT_CONFIG_ENV, ""),
+        os.environ.get(CONFIG_OVERRIDE_ENV, ""),
         os.getcwd(),
         reads_untrusted_trees(),
     )
@@ -3086,17 +3125,24 @@ def _config_layers() -> ConfigLayers:
         entry = _CONFIG_CACHE.get(cache_key)
     if entry is not None:
         cached_stamps, cached_layers = entry
-        if cached_stamps == (_file_stamp(CONFIG_PATH), _file_stamp(cached_layers.project_path)):
+        if cached_stamps == (
+            _file_stamp(CONFIG_PATH),
+            _file_stamp(cached_layers.project_path),
+            _file_stamp(cached_layers.override_path),
+        ):
             return copy.deepcopy(cached_layers)
 
     # Stamped before the read, so a write that races the read leaves a stamp that looks
     # older than the content held -- which costs a re-read, never a stale answer.
     global_path, project_path = config_layer_paths()
-    stamps = (_file_stamp(global_path), _file_stamp(project_path))
+    override_path = override_config_path()
+    stamps = (_file_stamp(global_path), _file_stamp(project_path), _file_stamp(override_path))
     layers = ConfigLayers(
         project_path,
         _without_none(_read_config_mapping(project_path)),
         _read_config_mapping(global_path),
+        override_path,
+        _without_none(_read_config_mapping(override_path)),
     )
     if _stamps_are_settled(stamps):
         with _CONFIG_CACHE_LOCK:
@@ -3109,23 +3155,24 @@ def _config_layers() -> ConfigLayers:
 
 def setting_sources(layers: ConfigLayers) -> tuple[PydanticBaseSettingsSource, ...]:
     """The order in which every setting resolves, the first source that holds it winning: its
-    variable, then the project config file, then the global config file. A setting that no source
-    holds keeps the default of its field. A credential resolves in its own chain, which
-    `security.secrets.build_default_resolver` declares: the keyring, Vault, its variable, then the
-    config file."""
+    variable, the override file, the project config file, then the global config file. A setting
+    that no source holds keeps the default of its field. A credential resolves in its own chain,
+    which `security.secrets.build_default_resolver` declares: the keyring, Vault, its variable,
+    then the config file."""
     return (
         SettingVariables(Settings),
+        MappingSource(Settings, layers.override),
         MappingSource(Settings, layers.project),
         MappingSource(Settings, layers.global_config),
     )
 
 
 def _declared_prefix(location: tuple[str, ...], layers: ConfigLayers) -> tuple[int, str] | None:
-    """The project or global layer that holds the longest prefix of `location` as a key, with the
-    length of that prefix, or None when no config file holds one (#4610)."""
+    """The override, project or global layer that holds the longest prefix of `location` as a key,
+    with the length of that prefix, or None when no config file holds one (#4610)."""
     for size in range(len(location), 0, -1):
         prefix = location[:size]
-        if _holds(layers.project, prefix) or _holds(layers.global_config, prefix):
+        if any(_holds(mapping, prefix) for _, mapping in layers.ordered_sources()):
             return size, ".".join(prefix)
     return None
 
@@ -3149,10 +3196,14 @@ def _config_file_error(exc: ValidationError, layers: ConfigLayers) -> Configurat
         if found is None:
             continue
         _, key = found
-        path = (
-            layers.project_path
-            if layers.project_path is not None and _holds(layers.project, tuple(key.split(".")))
-            else CONFIG_PATH
+        key_parts = tuple(key.split("."))
+        path = next(
+            (
+                layer_path
+                for layer_path, mapping in layers.ordered_sources()
+                if layer_path is not None and _holds(mapping, key_parts)
+            ),
+            CONFIG_PATH,
         )
         reason = error["msg"].removeprefix("Value error, ")
         text = ERRORS.config.file_value_error.format(
@@ -3216,7 +3267,7 @@ def load_settings() -> Settings:
         if refused:
             raise unknown_keys.unknown_keys_error(
                 refused,
-                (layers.project_path, CONFIG_PATH),
+                (layers.override_path, layers.project_path, CONFIG_PATH),
                 active=layers.project_path or CONFIG_PATH,
             ) from exc
         # A value that a validator refuses becomes one line with the file and the setting, as a
@@ -3306,17 +3357,8 @@ def _find_project_config_path(base_dir: Path | None = None) -> Path | None:
 
 def get_active_config_path(base_dir: Path | None = None) -> Path:
     """Return active config file path (DEVOPS_CLI_CONFIG > project config > ~/.config)."""
-    env_config = os.environ.get(PROJECT_CONFIG_ENV)
-    if env_config:
-        from devops_cli.core.paths import is_forbidden_system_path, validate_no_path_traversal
-        from devops_cli.exceptions.security import SecurityError
-
-        validate_no_path_traversal(env_config, label="DEVOPS_CLI_CONFIG")
-        resolved = Path(env_config).resolve()
-        if is_forbidden_system_path(resolved):
-            raise SecurityError(
-                f"DEVOPS_CLI_CONFIG cannot target forbidden system path: '{env_config}'."
-            )
+    resolved = _resolve_env_config_path(PROJECT_CONFIG_ENV)
+    if resolved is not None:
         return resolved
     found = _find_project_config_path(base_dir=base_dir)
     return found if found is not None else CONFIG_PATH
@@ -3624,8 +3666,8 @@ def dotted_get(settings: Settings, key: str) -> Any:
 
 def _field_keys(model: type[BaseModel], prefix: str = "") -> Iterator[str]:
     """The dotted key of each field of `model` that holds a value, in its sections at any depth."""
-    for name, field in model.model_fields.items():
-        annotation = field.annotation
+    for name, model_field in model.model_fields.items():
+        annotation = model_field.annotation
         if isinstance(annotation, type) and issubclass(annotation, BaseModel):
             yield from _field_keys(annotation, f"{prefix}{name}.")
         else:

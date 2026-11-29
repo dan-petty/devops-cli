@@ -2,6 +2,93 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.257.0](https://github.com/dan-petty/devops-cli/compare/v0.256.0...v0.257.0) (2026-11-29)
+
+
+### Features
+
+* **telemetry:** propose pass-through entries from usage errors ([#7835](https://github.com/dan-petty/devops-cli/issues/7835)) ([077dfb7](https://github.com/dan-petty/devops-cli/commit/077dfb786d8a6359ad3e925a630d2ec291aed713))
+
+## [0.256.0](https://github.com/dan-petty/devops-cli/compare/v0.255.1...v0.256.0) (2026-11-29)
+
+
+### Features
+
+* **k8s:** parameterize checked-in devops-cli configmaps ([#7827](https://github.com/dan-petty/devops-cli/issues/7827)) ([272275e](https://github.com/dan-petty/devops-cli/commit/272275efe8191f4bc11583a8d3fb7df80fde4ed5))
+* **k8s:** parameterize checked-in devops-cli configmaps ([#7827](https://github.com/dan-petty/devops-cli/issues/7827)) ([08762aa](https://github.com/dan-petty/devops-cli/commit/08762aa97c8781a939bf0ab021cf7f2818febb46))
+
+
+### Code Refactoring
+
+* **github:** remove the board sync and reconcile commands ([#7832](https://github.com/dan-petty/devops-cli/issues/7832)) ([a8369c1](https://github.com/dan-petty/devops-cli/commit/a8369c1c8a656d64b9c6314fead8ac29a66aae8e))
+* **repos:** wait for and merge the onboard template PR with gh ([#7828](https://github.com/dan-petty/devops-cli/issues/7828)) ([56c3050](https://github.com/dan-petty/devops-cli/commit/56c3050e63290334853dd2916bf572660657cd4f))
+
+## [0.255.1](https://github.com/dan-petty/devops-cli/compare/v0.255.0...v0.255.1) (2026-11-29)
+
+
+### Code Refactoring
+
+* **ci:** select the tests of a narrowed run with pytest-testmon ([#7824](https://github.com/dan-petty/devops-cli/issues/7824)) ([f257cd1](https://github.com/dan-petty/devops-cli/commit/f257cd103e94452eb53a915e110f5f32e8efbc39))
+
+## [0.255.0](https://github.com/dan-petty/devops-cli/compare/v0.254.0...v0.255.0) (2026-11-29)
+
+
+### Features
+
+* **k8s:** check an environment tree with product code ([#7817](https://github.com/dan-petty/devops-cli/issues/7817)) ([d191366](https://github.com/dan-petty/devops-cli/commit/d19136686470abf4d58fb8350a57062d8086cd60)), closes [#7387](https://github.com/dan-petty/devops-cli/issues/7387)
+
+
+### Code Refactoring
+
+* **gh:** replace the gh api page reprint and cache with gh ([#7818](https://github.com/dan-petty/devops-cli/issues/7818)) ([5008418](https://github.com/dan-petty/devops-cli/commit/5008418c907fbb62e3ba354068d33a4ebf585c22))
+
+## [0.254.0](https://github.com/dan-petty/devops-cli/compare/v0.253.0...v0.254.0) (2026-11-29)
+
+
+### Features
+
+* **k8s:** move searxng and crawl4ai to research stack ([#7816](https://github.com/dan-petty/devops-cli/issues/7816)) ([cd83121](https://github.com/dan-petty/devops-cli/commit/cd83121737c0ccfa196bad5dcf27d878033cf29a)), closes [#7814](https://github.com/dan-petty/devops-cli/issues/7814)
+
+## [0.253.0](https://github.com/dan-petty/devops-cli/compare/v0.252.0...v0.253.0) (2026-11-29)
+
+
+### Features
+
+* **roadmap:** refine reports an item that cannot be built ([#7810](https://github.com/dan-petty/devops-cli/issues/7810)) ([d91b875](https://github.com/dan-petty/devops-cli/commit/d91b875620d5c5120b2cf5a7cd8d031de7ee1745))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.5.2 ([#7811](https://github.com/dan-petty/devops-cli/issues/7811)) ([bb5d75c](https://github.com/dan-petty/devops-cli/commit/bb5d75c26c43a864c1bed6f916bb7fdf33d0bf65))
+* **security:** judge KSV-0125 in crawl4ai deployment.yaml ([#7809](https://github.com/dan-petty/devops-cli/issues/7809)) ([2165c6e](https://github.com/dan-petty/devops-cli/commit/2165c6ec212a553635d03d823d5e7064e0b43b14))
+
+## [0.252.0](https://github.com/dan-petty/devops-cli/compare/v0.251.2...v0.252.0) (2026-11-29)
+
+
+### Features
+
+* **ai:** give every agent brain tools via MCP, CLI and skill ([#4671](https://github.com/dan-petty/devops-cli/issues/4671)) ([#7744](https://github.com/dan-petty/devops-cli/issues/7744)) ([111c9db](https://github.com/dan-petty/devops-cli/commit/111c9dbf20db0a2e1effc4933f780a012c16d910))
+
+
+### Bug Fixes
+
+* **ci:** run the Service image suite in a service-test stage ([#7786](https://github.com/dan-petty/devops-cli/issues/7786)) ([840db11](https://github.com/dan-petty/devops-cli/commit/840db11851febfb53ce0902536b9794737aa5bb8)), closes [#6408](https://github.com/dan-petty/devops-cli/issues/6408)
+* **docs:** resolve package paths when top-level github dir exists ([#7807](https://github.com/dan-petty/devops-cli/issues/7807)) ([62ab9a3](https://github.com/dan-petty/devops-cli/commit/62ab9a33603b233262a17471ddd1093aa3dfe00b))
+* **repos:** use latest check run per name in onboard row 9 ([#7799](https://github.com/dan-petty/devops-cli/issues/7799)) ([d983574](https://github.com/dan-petty/devops-cli/commit/d9835749c86a897aabc388b79953acc37414cf17))
+
+
+### Code Refactoring
+
+* **ai:** knowledge base pages hold no locked version ([#7806](https://github.com/dan-petty/devops-cli/issues/7806)) ([07018b5](https://github.com/dan-petty/devops-cli/commit/07018b5ac8cc965276fa9d4b60e9ee6e837ae156)), closes [#7232](https://github.com/dan-petty/devops-cli/issues/7232)
+
+## [0.251.2](https://github.com/dan-petty/devops-cli/compare/v0.251.1...v0.251.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **repos:** report check entry diffs in onboard row 10 ([#7790](https://github.com/dan-petty/devops-cli/issues/7790)) ([e54eac3](https://github.com/dan-petty/devops-cli/commit/e54eac3bc66caf72fa7b5f49da1859a8fb9bd30a))
+* **security:** judge DS-0002 in harbor Dockerfile ([#7795](https://github.com/dan-petty/devops-cli/issues/7795)) ([ab385f7](https://github.com/dan-petty/devops-cli/commit/ab385f78d1fa09ec9e08354785be0a6ffcf9a2e9))
+
 ## [0.251.1](https://github.com/dan-petty/devops-cli/compare/v0.251.0...v0.251.1) (2026-11-29)
 
 

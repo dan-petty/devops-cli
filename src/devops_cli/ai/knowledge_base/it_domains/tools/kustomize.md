@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:kustomize@5.8.*"
+  - "tool:kustomize"
 sources:
   - "https://kubectl.docs.kubernetes.io/guides/introduction/kustomize/"
   - "https://github.com/kubernetes-sigs/kustomize"

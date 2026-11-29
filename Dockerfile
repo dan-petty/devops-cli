@@ -13,7 +13,7 @@ FROM node:24.22.3-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4f
 # and the digest of this line, in the devtools group with the devcontainer image (#4361). The runner
 # uses the OpenSpec of this image. The OpenSpec pin of the project reaches a runner Job through the
 # coder bootstrap (#6517) after #6409.
-FROM ghcr.io/dan-petty/devtools:1.5.1@sha256:de15714a50cb8a9b9fe678cc6aa153c132d606cc307881aecc5cf5e33728bab2 AS devtools
+FROM ghcr.io/dan-petty/devtools:1.5.2@sha256:f35ca5d0b970da25692e628b388d0357080e4142bbdc870a52f7b90d46ac8b12 AS devtools
 
 # The runtime requirements of `uv.lock` with the `review` extra, with their hashes and without the
 # project (#4550). A release changes the project version in `pyproject.toml` and `uv.lock`, but not
@@ -269,3 +269,21 @@ USER 1000:1000
 EXPOSE 8000
 ENTRYPOINT ["devops"]
 CMD ["serve", "--host", "0.0.0.0", "--no-docs"]
+
+# Test-only stage for `service-image-test.yml` (#6408): built from `service` with dev test
+# packages installed into `/app/.venv` and `promtool`/`kubectl` copied from `devtools`. Never
+# published by `release-image.yml`; callers always pass an explicit `--target`.
+FROM service AS service-test
+
+USER 0:0
+WORKDIR /app
+
+COPY --link --from=devtools /usr/local/bin/promtool /usr/local/bin/kubectl /usr/local/bin/
+# hadolint ignore=DL3042
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=bind,from=lock,source=/lock/dev.txt,target=/lock/dev.txt \
+    uv pip install --python /app/.venv --link-mode copy --compile-bytecode --require-hashes --no-deps -r /lock/dev.txt
+
+WORKDIR /home/devops
+USER 1000:1000

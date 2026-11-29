@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from devops_cli.commands.k8s.bootstrap import bootstrap
 from devops_cli.commands.k8s.catalog import k8s_catalog
+from devops_cli.commands.k8s.check import k8s_check
 from devops_cli.commands.k8s.cluster_context import (
     apply,
     contexts,
@@ -90,6 +91,7 @@ app.command("audit")(k8s_audit)
 app.command("check-deprecated")(k8s_check_deprecated)
 app.command("image-pins")(k8s_image_pins)
 app.command("catalog", help=HELP.k8s.catalog)(k8s_catalog)
+app.command("check", help=HELP.k8s.check)(k8s_check)
 app.command("crawl4ai-check")(k8s_crawl4ai_check)
 app.command("mcp-server-check")(k8s_mcp_server_check)
 app.command("searxng-check")(k8s_searxng_check)

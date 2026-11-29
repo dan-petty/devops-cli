@@ -365,3 +365,93 @@ def test_refine_and_refine_judge_keep_separate_token_counts(
     by_job = {line["job"]: line for line in result_fields(caplog)}
     assert by_job["refine"].get("tokens") == "100"
     assert by_job["refine_judge"].get("tokens") == "23"
+
+
+def test_cannot_build_round_result_line_names_cannot_build_and_not_form_check(
+    store: InMemoryRoadmapStore,
+    git_repo: Path,
+    model_fake: ModelFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A refine round ending in cannot-build logs `result=cannot_build` and no `form_check`
+    failure (#7266)."""
+    seed_item(store, "New", "P1-High")
+    model_fake.answer(
+        json.dumps(
+            {
+                "cannot_build": {
+                    "reason": "The target moved to another repository.",
+                    "evidence": "Removed in commit abc1234.",
+                }
+            }
+        )
+    )
+
+    with caplog.at_level(logging.INFO):
+        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+
+    (line,) = result_fields(caplog)
+    assert (line["result"], line["success"], line["class"], line.get("failed_1")) == (
+        "cannot_build",
+        "true",
+        "none",
+        None,
+    )
+
+
+def test_failed_acceptance_criteria_form_check_records_stop_reason_and_criterion_count(
+    store: InMemoryRoadmapStore,
+    git_repo: Path,
+    model_fake: ModelFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A failed `acceptance_criteria` form check records `stop_reason` and the count of
+    acceptance criteria on the result line (#7266)."""
+    seed_item(store, "New", "P1-High")
+    model_fake.answer(READY.model_copy(update={"acceptance_criteria": []}))
+
+    with caplog.at_level(logging.INFO):
+        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+
+    (line,) = result_fields(caplog)
+    assert (
+        line["result"],
+        line["class"],
+        line["failed_1"],
+        line.get("stop_reason"),
+        line.get("acceptance_criteria"),
+    ) == ("retry", "form_check", "acceptance_criteria", "none", "0")
+
+
+def test_failed_acceptance_criteria_with_stopped_investigation_records_stop_reason(
+    store: InMemoryRoadmapStore,
+    git_repo: Path,
+    model_fake: ModelFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A failed `acceptance_criteria` form check after a stopped investigation names the
+    investigation stop reason and criterion count on the result line (#7266)."""
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    seed_item(store, "New", "P1-High")
+    open_fact = QuestionAnswer(question="Where is the helper?", answer="?", kind="fact")
+    empty_with_fact = READY.model_copy(
+        update={"acceptance_criteria": [], "key_questions": [open_fact]}
+    )
+    model_fake.answer(empty_with_fact)
+    model_fake.route(
+        lambda prompt: "open_questions" in prompt,
+        UnexpectedModelBehavior("Exceeded maximum output retries (2)"),
+    )
+
+    with caplog.at_level(logging.INFO):
+        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+
+    (line,) = result_fields(caplog)
+    assert (
+        line["result"],
+        line["class"],
+        line["failed_1"],
+        line.get("stop_reason"),
+        line.get("acceptance_criteria"),
+    ) == ("retry", "form_check", "acceptance_criteria", "output_retries_exhausted", "0")

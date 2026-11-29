@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/pydantic-ai@2.*"
+  - "pkg:pypi/pydantic-ai"
 sources:
   - "https://ai.pydantic.dev/"
   - "https://github.com/pydantic/pydantic-ai"
@@ -20,6 +20,7 @@ tags:
 | **Official Documentation** | [ai.pydantic.dev](https://ai.pydantic.dev/) |
 | **Public Git Repository** | [github.com/pydantic/pydantic-ai](https://github.com/pydantic/pydantic-ai) |
 | **Official PyPI Package** | [pypi.org/project/pydantic-ai](https://pypi.org/project/pydantic-ai/) |
+| **Decision Models Reference** | [decision_models.md](decision_models.md) (System One / TypeSafe Jev question and threshold rules) |
 | **DevOps CLI Integration** | [`src/devops_cli/ai/agents/`](../../../../../../src/devops_cli/ai/agents/) • [`src/devops_cli/ai/review/`](../../../../../../src/devops_cli/ai/review/) |
 
 ---

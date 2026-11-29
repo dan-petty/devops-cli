@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:opentofu@1.9.*"
+  - "tool:opentofu"
 sources:
   - "https://opentofu.org/"
   - "https://github.com/opentofu/opentofu"

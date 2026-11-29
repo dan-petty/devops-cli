@@ -30,15 +30,17 @@ GitHub holds the durable copy, so in each other case the block replaces the entr
 answer, a read gives None and a write does not occur, with no error (ADR 0023 section 2).
 
 **Reads of entries.** `items` and `tools` read the hashes of items and tools whole, as the brain
-digest of the alternatives check reads them (#4682). An entry of another schema or with a value
-of a wrong form is no entry. `item_entry_id` and `tool_entry_id` give the id of an entry in
-`alternatives.brain_used`: the kind of its key and its last part, such as `item:7`.
+digest of the alternatives check reads them (#4682). `held_entry` reads one item whole, with the
+name and the URL of its tool and the URL of each of its references, as the brain service reads an
+entry (#4671). An entry of another schema or with a value of a wrong form is no entry.
+`item_entry_id` and `tool_entry_id` give the id of an entry in `alternatives.brain_used`: the kind
+of its key and its last part, such as `item:7`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from itertools import chain
@@ -49,7 +51,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS,
 )
 from devops_cli.roadmap.brain_entries import BrainEntry, reference_key_id, tool_key_id
-from devops_cli.roadmap.stores.store import Verdict, as_utc
+from devops_cli.roadmap.stores.store import GitHubState, Verdict, as_utc
 
 if TYPE_CHECKING:
     from devops_cli.github.repo_ref import RepoRef
@@ -70,6 +72,11 @@ _ID_TOOL: Final[str] = "tool"
 # The most digits of an issue number in a field of the index. `int` refuses a text of more than
 # 4,300 digits, and an issue number has far fewer.
 _NUMBER_MAX_DIGITS: Final[int] = 10
+# The characters of the id of a tool or of a reference in a key, which `brain_entries` builds: 16
+# lowercase hex characters. A field that a person changed holds any text, so a word that is no id
+# names no hash.
+_KEY_ID_CHARS: Final[int] = 16
+_KEY_ID_DIGITS: Final[frozenset[str]] = frozenset("0123456789abcdef")
 # How many fields or keys one step of a scan asks the server for.
 _SCAN_COUNT: Final[int] = 500
 
@@ -129,6 +136,24 @@ class HeldTool:
     name: str
 
 
+@dataclass(frozen=True)
+class HeldEntry:
+    """What a reader takes of the entry of one item whole: the verdict, the time and the state of
+    its check, the canonical id of its tool with the name and the URL that the check wrote for it
+    (each empty for a check with no tool), the URL of each of its reference repositories, and the
+    entries that its check used."""
+
+    number: int
+    verdict: Verdict
+    checked_at: datetime
+    state: GitHubState
+    tool_id: str
+    tool_name: str
+    tool_url: str
+    refs: tuple[str, ...]
+    uses: tuple[str, ...]
+
+
 def item_entry_id(number: int) -> str:
     """The id of the entry of item `number` in `alternatives.brain_used`."""
     return f"{_ID_ITEM}:{number}"
@@ -180,6 +205,44 @@ def _held_item(number: int, fields: Mapping[str, str]) -> HeldItem | None:
     words = fields.get("near", "").split()
     near = tuple(other for other in map(_number, words) if other is not None)
     return HeldItem(number, verdict, checked_at, fields.get("tool_id", ""), near)
+
+
+def _is_key_id(word: str) -> bool:
+    """Whether `word` has the form of the id of a tool or of a reference in a key."""
+    return len(word) == _KEY_ID_CHARS and all(char in _KEY_ID_DIGITS for char in word)
+
+
+def _tool_of(fields: Mapping[str, str], tool_id: str) -> tuple[str, str]:
+    """The name and the URL that the hash of the tool `tool_id` gives; each empty for an item with
+    no tool, and for a hash of another schema or of another id."""
+    if not tool_id or fields.get("schema") != SCHEMA or fields.get("id") != tool_id:
+        return ("", "")
+    return (fields.get("name", ""), fields.get("url", ""))
+
+
+def _held_entry(number: int, fields: Mapping[str, str]) -> HeldEntry | None:
+    """The entry of item `number` that the fields of its hash give, with the ids of its references
+    and no tool name or URL; None for a hash of another schema, or with a verdict, a state or a
+    time of a wrong form. A reference word that is no key id is left out."""
+    checked_at = _time(fields.get(_CHECKED_AT))
+    if fields.get("schema") != SCHEMA or checked_at is None:
+        return None
+    try:
+        verdict = Verdict(fields.get("verdict", ""))
+        state = GitHubState(fields.get("state", ""))
+    except ValueError:
+        return None
+    return HeldEntry(
+        number=number,
+        verdict=verdict,
+        checked_at=checked_at,
+        state=state,
+        tool_id=fields.get("tool_id", ""),
+        tool_name="",
+        tool_url="",
+        refs=tuple(word for word in fields.get("refs", "").split() if _is_key_id(word)),
+        uses=tuple(fields.get("uses", "").split()),
+    )
 
 
 def _watermark_of(fields: Mapping[str, str]) -> Watermark:
@@ -250,6 +313,21 @@ class BrainIndex:
                 found[tool_id] = HeldTool(tool_id, fields.get("name", ""))
         return found
 
+    def held_entry(self, number: int) -> HeldEntry | None:
+        """The entry of item `number` whole, with the name and the URL of its tool and the URL of
+        each of its references; None for an item with no entry, for a hash of another schema or
+        with a value of a wrong form, and while the store does not answer."""
+        fields = self._fields(self._item_key(number))
+        held = None if fields is None else _held_entry(number, fields)
+        if held is None:
+            return None
+        tool = self._tool_fields(held.tool_id)
+        refs = self._reference_urls(held.refs)
+        if tool is None or refs is None:
+            return None
+        name, url = _tool_of(tool, held.tool_id)
+        return replace(held, tool_name=name, tool_url=url, refs=refs)
+
     def advance(self, watermark: Watermark) -> bool:
         """Write `watermark`; False when the store does not answer. A watermark with no place
         writes the time of the sync only, and the place of the earlier write stays. The key has no
@@ -294,6 +372,25 @@ class BrainIndex:
     @property
     def _sync_key(self) -> str:
         return self._repo.valkey_key(_KIND_SYNC)
+
+    def _tool_fields(self, tool_id: str) -> dict[str, str] | None:
+        """Each field of the hash of the tool `tool_id`, empty for an item with no tool and for a
+        key that the store does not hold; None when the store does not answer."""
+        if not tool_id:
+            return {}
+        return self._fields(self._repo.valkey_key(_KIND_TOOL, tool_key_id(tool_id)))
+
+    def _reference_urls(self, ids: Sequence[str]) -> tuple[str, ...] | None:
+        """The URL of each reference hash of `ids`, in order; None when the store does not answer.
+        A reference with no entry, of another schema, or with no URL is left out."""
+        urls: list[str] = []
+        for ident in ids:
+            fields = self._fields(self._repo.valkey_key(_KIND_REFERENCE, ident))
+            if fields is None:
+                return None
+            if fields.get("schema") == SCHEMA and fields.get("url"):
+                urls.append(fields["url"])
+        return tuple(urls)
 
     def _item_key(self, number: int) -> str:
         return self._repo.valkey_key(_KIND_ITEM, str(number))
@@ -361,6 +458,7 @@ def _hash_write(key: str, fields: Mapping[str, str]) -> list[Command]:
 __all__ = [
     "SCHEMA",
     "BrainIndex",
+    "HeldEntry",
     "HeldItem",
     "HeldTool",
     "Related",

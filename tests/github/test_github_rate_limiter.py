@@ -273,34 +273,6 @@ def test_rate_limiter_backoff_calculation() -> None:
     ) == (True, True, False, 0.0)
 
 
-def test_rate_limiter_ephemeral_cache(clock: ClockFake) -> None:
-    """Verify ephemeral read cache stores and returns data within TTL."""
-    limiter = GitHubRateLimiter()
-    key = "gh:rate_limit"
-    assert limiter.get_cached(key) is None
-
-    limiter.set_cached(key, '{"resources": {}}', ttl=1.0)
-    assert limiter.get_cached(key) == '{"resources": {}}'
-
-    clock.sleep(1.05)
-    assert limiter.get_cached(key) is None
-
-
-def test_should_cache_predicates() -> None:
-    """Verify _should_cache correctly differentiates read from mutation commands."""
-    from devops_cli.github.rate_limiter import should_cache
-
-    assert should_cache(["api", "rate_limit"], use_cache=True) is True
-    assert should_cache(["api", "rate_limit"], use_cache=False) is False
-    assert should_cache(["api", "-X", "POST", "issues"], use_cache=True) is False
-    assert should_cache(["pr", "create"], use_cache=True) is False
-    assert should_cache(["issue", "close", "123"], use_cache=True) is False
-    assert should_cache(["pr", "ready", "42"], use_cache=True) is False
-    assert should_cache(["api", "repos/o/r", "-f", "title=bug"], use_cache=True) is False
-    assert should_cache(["api", "graphql"], use_cache=True, input="mutation { ... }") is False
-    assert should_cache([], use_cache=True) is False
-
-
 def test_detect_resource_helper() -> None:
     """Verify _detect_resource accurately identifies graphql vs core endpoints."""
     from devops_cli.github.rate_limiter import detect_resource
@@ -394,28 +366,6 @@ def test_run_gh_normalizes_leading_gh_arg(process_fake: ProcessFake) -> None:
     assert process_fake.calls[0].argv == ("gh", "api", "user")
 
 
-def test_run_gh_cached_read(process_fake: ProcessFake) -> None:
-    """Verify run_gh avoids subprocess execution when cached result is present."""
-    limiter = get_github_rate_limiter()
-    limiter.clear_cache()
-
-    process_fake.answer(
-        ["gh", "api", "rate_limit"],
-        ProcessAnswer(stdout='{"resources": {"core": {"remaining": 5000}}}'),
-    )
-    res1 = run_gh(["api", "rate_limit"], use_cache=True, cache_ttl=5.0)
-    assert res1.returncode == 0
-    assert len(process_fake.calls) == 1
-
-    # Second call should hit the cache without calling run_subprocess
-    res2 = run_gh(["api", "rate_limit"], use_cache=True, cache_ttl=5.0)
-    assert res2.returncode == 0
-    assert res2.stdout == res1.stdout
-    assert len(process_fake.calls) == 1
-
-    limiter.clear_cache()
-
-
 def test_run_gh_passively_updates_graphql_quota(process_fake: ProcessFake) -> None:
     """Verify run_gh passively extracts rateLimit field and updates limiter quota."""
     limiter = get_github_rate_limiter()
@@ -465,7 +415,6 @@ def test_run_gh_rate_limit_retry(
 ) -> None:
     """Verify run_gh retries with backoff on secondary rate limits."""
     limiter = get_github_rate_limiter()
-    limiter.clear_cache()
     monkeypatch.setattr(limiter, "min_interval", 0.01)
 
     answers = iter(
@@ -870,19 +819,6 @@ def test_quota_from_dict_preserves_none_and_rejects_malformed() -> None:
         QuotaState.from_dict({"reset_epoch": -10.0})
 
 
-def test_is_cacheable_api_call_rejects_all_mutations() -> None:
-    """Verify _is_cacheable_api_call rejects all HTTP mutation verbs and field arguments."""
-    from devops_cli.github.rate_limiter import is_cacheable_api_call
-
-    assert is_cacheable_api_call(["api", "repos/owner/repo/pulls"]) is True
-    assert not is_cacheable_api_call(["api", "-X", "POST", "repos/owner/repo/pulls"])
-    assert not is_cacheable_api_call(["api", "-X", "PUT", "repos/owner/repo/pulls"])
-    assert not is_cacheable_api_call(["api", "-X", "PATCH", "repos/owner/repo/pulls"])
-    assert not is_cacheable_api_call(["api", "-X", "DELETE", "repos/owner/repo/pulls"])
-    assert not is_cacheable_api_call(["api", "--method=DELETE", "repos/owner/repo/pulls"])
-    assert not is_cacheable_api_call(["api", "repos/owner/repo/pulls", "-f", "title=foo"])
-
-
 def test_backoff_and_quota_max_age_enforcement() -> None:
     """Verify calculate_backoff_delay pauses for full reset epoch and quota_max_age detects stale quota."""
     limiter = GitHubRateLimiter(quota_max_age=10.0)
@@ -1007,49 +943,6 @@ def test_extract_rate_limit_endpoint_response_malformed_metric_raises() -> None:
     with pytest.raises(GitHubRateLimitError) as exc_info:
         _extract_rate_limit_endpoint_response(bad_payload, limiter)
     assert "Malformed rate limit metric" in str(exc_info.value)
-
-
-def test_rate_limiter_prune_expired_cache_ephemeral_and_disk(
-    tmp_path: Path, clock: ClockFake
-) -> None:
-    """Verify prune_expired_cache purges expired entries from both memory and disk."""
-    quota_file = tmp_path / "gh_quota.json"
-    limiter = GitHubRateLimiter(persist_path=quota_file)
-    limiter.set_cached("valid_key", "valid_data", ttl=3600.0)
-    limiter.set_cached("expired_key", "expired_data", ttl=0.01)
-    clock.sleep(0.05)
-
-    pruned = limiter.prune_expired_cache()
-    valid_res = limiter.get_cached("valid_key")
-    expired_res = limiter.get_cached("expired_key")
-
-    assert (pruned >= 1, valid_res, expired_res) == (True, "valid_data", None)
-
-
-def test_rate_limiter_init_prunes_expired_disk_cache(tmp_path: Path) -> None:
-    """Verify rate limiter initialization prunes stale and corrupt response files on disk."""
-    quota_file = tmp_path / "gh_quota.json"
-    responses_dir = tmp_path / "responses"
-    responses_dir.mkdir(parents=True, exist_ok=True)
-
-    expired_file = responses_dir / "expired.json"
-    expired_file.write_text(
-        json.dumps({"expires_at": time.time() - 100.0, "data": "old"}), encoding="utf-8"
-    )
-    valid_file = responses_dir / "valid.json"
-    valid_file.write_text(
-        json.dumps({"expires_at": time.time() + 3600.0, "data": "fresh"}), encoding="utf-8"
-    )
-    corrupt_file = responses_dir / "corrupt.json"
-    corrupt_file.write_text("invalid json payload", encoding="utf-8")
-
-    _limiter = GitHubRateLimiter(persist_path=quota_file)
-
-    assert (expired_file.exists(), valid_file.exists(), corrupt_file.exists()) == (
-        False,
-        True,
-        False,
-    )
 
 
 def test_server_retry_after_returned_unchanged() -> None:
@@ -1221,14 +1114,10 @@ def test_run_gh_backs_off_on_gh_s_stderr_never_on_github_s_answer_on_stdout(
     )
 
 
-def test_each_identity_keeps_its_own_quota_and_response_cache(
+def test_each_identity_keeps_its_own_quota(
     monkeypatch: pytest.MonkeyPatch, isolate_data_dir: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Tokens A and B write separate ledgers and caches; A's cached read is never served to B.
-
-    The identity directory is named by the token's SHA-256, so no path and no log line the
-    ledger writes holds a token.
-    """
+    """Tokens A and B write separate ledgers, never reuse cached answers, and leak no token."""
     tokens = ("gho_identityAAAA", "gho_identityBBBB")
     caplog.set_level(logging.DEBUG, logger="devops_cli.github.rate_limiter")
     limiters: list[GitHubRateLimiter] = []
@@ -1248,8 +1137,8 @@ def test_each_identity_keeps_its_own_quota_and_response_cache(
                 limiter.update_quota(
                     "core", remaining=5000, limit=5000, reset_epoch=time.time() + 60.0
                 )
-                run_gh(["api", "repos/octo/repo/issues"], use_cache=True)
-                run_gh(["api", "repos/octo/repo/issues"], use_cache=True)
+                run_gh(["api", "repos/octo/repo/issues"])
+                run_gh(["api", "repos/octo/repo/issues"])
                 limiters.append(limiter)
         identity_dirs = [
             limiter.persist_path.parent for limiter in limiters if limiter.persist_path
@@ -1258,13 +1147,13 @@ def test_each_identity_keeps_its_own_quota_and_response_cache(
         assert (
             seen,
             [directory.name for directory in identity_dirs],
-            [len(list((directory / "responses").glob("*.json"))) for directory in identity_dirs],
+            [(directory / "responses").exists() for directory in identity_dirs],
             [(directory / "gh_quota.json").is_file() for directory in identity_dirs],
             [token for token in tokens if token in "\n".join(written) or token in caplog.text],
         ) == (
-            list(tokens),
+            [tokens[0], tokens[0], tokens[1], tokens[1]],
             [hashlib.sha256(token.encode()).hexdigest()[:16] for token in tokens],
-            [1, 1],
+            [False, False],
             [True, True],
             [],
         )
@@ -1762,7 +1651,6 @@ def test_a_retry_waits_its_backoff_through_the_clock_seam(
     """After a secondary rate limit, `run_gh` waits its backoff through the clock seam, which
     `ClockFake` answers, and never through the stdlib `time.sleep` (#4666)."""
     limiter = get_github_rate_limiter()
-    limiter.clear_cache()
     stdlib_waits: list[float] = []
     monkeypatch.setattr(time, "sleep", stdlib_waits.append)
     answers = iter(
@@ -1803,28 +1691,6 @@ def test_a_read_does_not_wait_out_another_resources_quota_reset(clock: ClockFake
         clock.move_to(now)
         sleeps.append(limiter.acquire(resource, is_mutation=is_mutation))
     assert sleeps == [3600.0, 3601.0, pytest.approx(1.72, abs=0.01)]
-
-
-@pytest.mark.parametrize(
-    ("args", "cached"),
-    [
-        (["pr", "create", "--title", "list"], False),
-        (["issue", "edit", "7", "--body", "view"], False),
-        (["project", "item-edit", "--id", "status"], False),
-        (["pr", "list"], True),
-        (["pr", "--repo", "o/r", "view", "1"], True),
-        (["project", "--owner", "o", "item-list", "2"], True),
-    ],
-    ids=["create-titled-list", "edit-body-view", "item-edit", "list", "repo-view", "owner-items"],
-)
-def test_a_cli_read_is_cached_only_by_the_verb_in_the_verb_position(
-    args: list[str], cached: bool
-) -> None:
-    """A read verb anywhere in argv made a write cacheable (`pr create --title list`); the
-    verb-position parser decides instead (#1125)."""
-    from devops_cli.github.rate_limiter import should_cache
-
-    assert should_cache(args, use_cache=True) is cached
 
 
 def _graphql_answer(cost: int, remaining: int) -> str:

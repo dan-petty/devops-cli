@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:minikube@1.35.*"
+  - "tool:minikube"
 sources:
   - "https://minikube.sigs.k8s.io/"
   - "https://github.com/kubernetes/minikube"

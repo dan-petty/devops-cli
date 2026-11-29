@@ -102,7 +102,13 @@ def check_the_runner_pod_is_restricted_and_mounts_no_token() -> None:
         {name: c["securityContext"] for name, c in _runner_containers().items()},
         pod["automountServiceAccountToken"],
         "shareProcessNamespace" in pod,
-        [volume["name"] for volume in pod["volumes"] if "projected" in volume],
+        [
+            s
+            for volume in pod["volumes"]
+            if "projected" in volume
+            for s in volume["projected"]["sources"]
+            if "serviceAccountToken" in s
+        ],
     ) == (
         reference["securityContext"],
         dict.fromkeys(_runner_containers(), reference["containers"][0]["securityContext"]),
@@ -201,7 +207,7 @@ def check_the_service_has_its_own_account_and_mounts_a_token_that_expires_in_an_
     account = _object("ServiceAccount", "roadmap-service")
     pod = _object("Deployment", "roadmap-service")["spec"]["template"]["spec"]
     (container,) = pod["containers"]
-    token_volume = next(v for v in pod["volumes"] if "projected" in v)
+    token_volume = next(v for v in pod["volumes"] if v["name"] == "kube-api-access")
     (token,) = (
         s["serviceAccountToken"]
         for s in token_volume["projected"]["sources"]

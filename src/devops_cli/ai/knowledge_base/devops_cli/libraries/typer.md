@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "pkg:pypi/typer@0.29.*"
+  - "pkg:pypi/typer"
 sources:
   - "https://typer.tiangolo.com/"
   - "https://click.palletsprojects.com/"

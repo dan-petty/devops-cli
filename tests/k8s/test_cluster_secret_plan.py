@@ -373,6 +373,42 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             ("deployment/seaweedfs-s3",),
         ),
         (
+            "research/crawl4ai",
+            "CRAWL4AI_API_TOKEN",
+            "research",
+            True,
+            SecretGenerator(encoding="urlsafe", nbytes=32, prefix=""),
+            None,
+            ("deployment/crawl4ai",),
+        ),
+        (
+            "research/searxng",
+            "SEARXNG_SECRET",
+            "research",
+            True,
+            SecretGenerator(encoding="hex", nbytes=32, prefix=""),
+            None,
+            ("deployment/searxng",),
+        ),
+        (
+            "research/searxng-metrics-auth",
+            "username",
+            "research",
+            True,
+            None,
+            None,
+            ("deployment/searxng",),
+        ),
+        (
+            "research/searxng-metrics-auth",
+            "password",
+            "research",
+            False,
+            None,
+            None,
+            ("deployment/searxng",),
+        ),
+        (
             "llm/valkey-runs-auth",
             "password",
             "llm",
@@ -472,42 +508,6 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             ("deployment/valkey-roadmap", "deployment/roadmap-service"),
         ),
         (
-            "devops/crawl4ai",
-            "CRAWL4AI_API_TOKEN",
-            "devops",
-            True,
-            SecretGenerator(encoding="urlsafe", nbytes=32, prefix=""),
-            None,
-            ("deployment/crawl4ai",),
-        ),
-        (
-            "devops/searxng",
-            "SEARXNG_SECRET",
-            "devops",
-            True,
-            SecretGenerator(encoding="hex", nbytes=32, prefix=""),
-            None,
-            ("deployment/searxng",),
-        ),
-        (
-            "devops/searxng-metrics-auth",
-            "username",
-            "devops",
-            True,
-            None,
-            None,
-            ("deployment/searxng",),
-        ),
-        (
-            "devops/searxng-metrics-auth",
-            "password",
-            "devops",
-            False,
-            None,
-            None,
-            ("deployment/searxng",),
-        ),
-        (
             "devops/mcp-server",
             "DEVOPS_CLI_MCP_TOKEN",
             "devops",
@@ -605,7 +605,7 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             "devops",
             False,
             None,
-            "devops/crawl4ai CRAWL4AI_API_TOKEN",
+            "research/crawl4ai CRAWL4AI_API_TOKEN",
             ("deployment/roadmap-service",),
         ),
         (
@@ -880,7 +880,8 @@ def test_the_crawl4ai_token_is_one_managed_credential_for_two_secrets() -> None:
     from devops_cli.config.env import credential, get_all_env_var_specs
     from devops_cli.security.secrets import build_secret_registry
 
-    service = next(s for s in CLUSTER_SECRETS if s.ref == "devops/crawl4ai")
+    table = load_cluster_secrets_table(k8s_dir=FIXTURES)
+    service = next(s for s in table if s.ref == "research/crawl4ai")
     devops = next(s for s in CLUSTER_SECRETS if s.ref == "devops/devops-cli")
     (token,) = service.entries
     (mirror,) = (e for e in devops.entries if e.key == "DEVOPS_CLI_CRAWL4AI_API_TOKEN")
@@ -906,13 +907,14 @@ def test_the_command_and_the_push_read_one_row() -> None:
     """The generate flag of `devops config set` takes the generator that the push reads (#3998)."""
     from devops_cli.k8s.cluster_secrets import generator_for_option, generator_option_names
 
-    (service,) = [secret for secret in CLUSTER_SECRETS if secret.ref == "devops/crawl4ai"]
+    table = load_cluster_secrets_table(k8s_dir=FIXTURES)
+    (service,) = [secret for secret in table if secret.ref == "research/crawl4ai"]
     (token,) = service.entries
     assert (
-        generator_for_option("crawl4ai.api_token") is token.generator,
-        generator_for_option("crawl4ai.api_token"),
-        generator_for_option("gemini.api_key"),
-        generator_option_names(),
+        generator_for_option("crawl4ai.api_token", table=table) is token.generator,
+        generator_for_option("crawl4ai.api_token", table=table),
+        generator_for_option("gemini.api_key", table=table),
+        generator_option_names(table=table),
     ) == (
         True,
         SecretGenerator("urlsafe", 32),

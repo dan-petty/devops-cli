@@ -62,6 +62,8 @@ spec:
         env:
           - name: DEVOPS_CLI_CONFIG
             value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
           - name: DEVOPS_CLI_DATA_DIR
             value: /home/devops/.data
           - name: OTEL_SERVICE_NAME
@@ -106,5 +108,9 @@ spec:
         - name: home
           emptyDir: {}
         - name: config
-          configMap:
-            name: devops-cli-config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides

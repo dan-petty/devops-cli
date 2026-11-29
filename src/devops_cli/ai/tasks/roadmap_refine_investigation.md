@@ -12,4 +12,4 @@ When the proposal's `existing_tool` names no tool, or names a tool with no sourc
 
 The number of tool calls is limited, so make a small number of calls that each aim at one question. When the tools give no evidence for a fact, keep the fact with no source.
 
-Reply with the whole proposal, revised with what you found. Keep each part that the evidence does not change.
+Reply with the whole `proposal` revised with what you found, or set `cannot_build` with `reason` and `evidence` when the evidence shows the whole issue cannot be built as written. Keep each part that the evidence does not change.

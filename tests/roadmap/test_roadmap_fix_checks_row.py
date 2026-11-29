@@ -506,7 +506,7 @@ def test_the_result_line_is_the_last_line_of_the_step() -> None:
 
 
 def _template_implement() -> RoadmapImplementConfig:
-    document = yaml.safe_load((REPO_ROOT / "k8s/devops/configmap.example.yaml").read_text("utf-8"))
+    document = yaml.safe_load((REPO_ROOT / "k8s/devops/configmap.yaml").read_text("utf-8"))
     text = document["data"]["devops-cli.yaml"]
     return RoadmapImplementConfig.model_validate(yaml.safe_load(text)["roadmap"]["implement"])
 

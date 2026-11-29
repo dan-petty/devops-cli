@@ -1,6 +1,6 @@
 ---
 applies_to:
-  - "tool:kubeconform@0.8.*"
+  - "tool:kubeconform"
 sources:
   - "https://github.com/yannh/kubeconform"
 reviewed: "2026-10-28"
