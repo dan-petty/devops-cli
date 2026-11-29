@@ -129,7 +129,7 @@ class GitHubWebhookPayload(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     action: str | None = None
-    repository: WebhookRepository
+    repository: WebhookRepository | None = None
     sender: WebhookSender | None = None
     issue: WebhookIssue | None = None
     pull_request: WebhookPullRequest | None = None

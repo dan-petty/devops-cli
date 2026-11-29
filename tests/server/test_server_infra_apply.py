@@ -57,7 +57,7 @@ class _FakeServiceManager:
     def __init__(self) -> None:
         self.bot_login = None
         self.managed_repos = {REPO}
-        self.secrets = {REPO: SECRET}
+        self.webhook_secret = SECRET
         self.delivery_cache = DeliveryLRUCache()
         self.config = _ServiceConfig()
 

@@ -322,28 +322,59 @@ def test_the_metrics_row_sends_no_inbox_count_when_the_inbox_cannot_be_read(
 
 
 def test_the_metrics_row_counts_the_failed_deliveries_of_the_hooks_of_its_repository(
+    app_key: str,
+    config: Callable[..., Path],
     process_fake: ProcessFake,
     seeded_store: InMemoryRoadmapStore,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     web: WebFake,
     otlp: FakeCollector,
 ) -> None:
     """A refusal at the Cloudflare edge never gets to the webhook route, so the metrics row reads
-    GitHub's record of the deliveries of each hook of its repository, and sets the gauge of the
-    Service by code to the deliveries of the last 15 minutes that got no 2xx answer (#5017)."""
+    GitHub's App webhook deliveries with the App JWT and sets the gauge of the repository by code
+    to the failed deliveries since the last read (#5017, #4417)."""
     clone = tmp_path / "clone"
     clone.mkdir()
     (clone / ".git").mkdir()
     github = GitHubFake(REPO)
-    github.seed_hook(
-        7,
-        [
-            {"delivered_at": (NOW - timedelta(minutes=minutes)).isoformat(), "status_code": code}
-            for minutes, code in ((1, 403), (2, 202), (4, 403), (30, 403))
-        ],
-    )
     github.install(process_fake)
     github.serve_session(web)
+    expires_at = (datetime.now(UTC) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    web.respond(
+        "POST",
+        f"{API}/app/installations/42/access_tokens",
+        201,
+        {"token": "installation-token", "expires_at": expires_at},
+    )
+    from devops_cli.config.defaults import DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE
+
+    deliveries = [
+        {
+            "id": idx + 1,
+            "delivered_at": (NOW - timedelta(minutes=minutes)).isoformat(),
+            "status_code": code,
+        }
+        for idx, (minutes, code) in enumerate(((1, 403), (2, 202), (4, 403), (30, 403)))
+    ]
+    web.respond(
+        "GET",
+        f"{API}/app/hook/deliveries?per_page={DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE}",
+        200,
+        deliveries,
+    )
+    for item in deliveries:
+        web.respond(
+            "GET",
+            f"{API}/app/hook/deliveries/{item['id']}",
+            200,
+            {"id": item["id"], "request": {"payload": {"repository": {"full_name": REPO}}}},
+        )
+    config(
+        service={"github_app": {"app_id": 1001, "installation_id": 42, "slug": "devops-roadmap"}}
+    )
+    monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, app_key)
+    reset_github_session()
     GLOBAL_METRICS.clear_metric(CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES)
     seeded_store.seed_file(CONST_ROADMAP_LABELS_PATH, LABELS)
 

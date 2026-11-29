@@ -41,9 +41,7 @@ def service_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG", "devops-cli-service")
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_BOT_LOGIN", "devops-cli-service[bot]")
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", "test-app-private-key")
-    monkeypatch.setenv(
-        "DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS", '{"org/repo1": "sec1", "org/repo2": "sec2"}'
-    )
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", "sec1")
 
 
 def test_mattermost_provider_declaration() -> None:

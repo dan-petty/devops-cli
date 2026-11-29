@@ -174,15 +174,15 @@ The render of ConfigMap `devops-cli-config` from `k8s/devops/configmap.example.y
 - **THEN** the render names no unknown key
 
 ### Requirement: The Service rolls with a surge release
-`deployment/roadmap-service` SHALL set `replicas: 1` and `RollingUpdate` with `maxSurge: 1` and `maxUnavailable: 0`, so the old pod gets SIGTERM only after the new pod passes `/readyz`. The new pod SHALL run on the node of the home volume and mount its ReadWriteOnce claim beside the old pod. The readiness of a pod SHALL NOT wait for the Lease `roadmap-service-rows`.
+`deployment/roadmap-service` SHALL set `replicas: 1` and `RollingUpdate` with `maxSurge: 1` and `maxUnavailable: 0`, so the old pod gets SIGTERM only after `/readyz` passes on the new pod. The new pod SHALL run on the home volume node beside the old pod, and readiness SHALL NOT wait for the Lease `roadmap-service-rows`.
 
 #### Scenario: The manifest checks
 - **WHEN** `uv run devops ci --check --only k8s,kube-linter` runs
-- **THEN** both rows pass, and the `kube-linter` row checks `deployment/roadmap-service` with `no-rolling-update-strategy` and `no-readiness-probe`, with no exception annotation
+- **THEN** both rows pass, and `kube-linter` checks `deployment/roadmap-service` with no exception annotation
 
 #### Scenario: A release of the Service
 - **WHEN** a release replaces the pod, and a person runs `kubectl -n devops rollout status deployment/roadmap-service` and `kubectl -n devops get pods -l app.kubernetes.io/name=roadmap-service -w`
-- **THEN** the rollout completes, the new pod is `Ready` before the old pod stops, `kubectl -n devops get lease roadmap-service-rows -o jsonpath='{.spec.holderIdentity}'` names the new pod only after the drain of the old pod ends, and `uv run devops gh api 'repos/<owner>/<repo>/hooks/<id>/deliveries?per_page=100' --jq '[.[] | select(.delivered_at >= "<start of the release>" and .status_code >= 500)] | length'` prints `0`
+- **THEN** the rollout completes, the new pod is `Ready` before the old pod stops, `kubectl -n devops get lease roadmap-service-rows -o jsonpath='{.spec.holderIdentity}'` names the new pod only after the old pod drains, and `uv run devops gh api 'app/hook/deliveries?per_page=100' --jq '[.[] | select(.delivered_at >= "<start of the release>" and .status_code >= 500)] | length'` prints `0`
 
 ### Requirement: The template loosens the stage limits and gives fix-checks the implement window
 The ConfigMap template `k8s/devops/configmap.example.yaml` SHALL set `roadmap.stage.gate_returns` to 8, `roadmap.stage.backlog_interval_minutes` to 4 and `roadmap.stage.backlog_threshold` to 10. It SHALL set the task `ai.tasks.fix_checks` to the DeepSeek group with the `context_window` of the task `implement`.
@@ -224,3 +224,10 @@ The `devops/roadmap-service-llm-key` bullet of the Cluster Secrets section of `k
 #### Scenario: The client reads the answer of OpenRouter
 - **WHEN** the answer holds `id`, `provider` and `usage.cost` next to `model`, `answers` and `usage`
 - **THEN** the client returns the answers and the usage without an error
+
+### Requirement: Deployment injects the App webhook secret
+`deployment/roadmap-service` SHALL read optional `DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET` from Secret `devops/devops-cli` and MUST NOT reference `DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS`.
+
+#### Scenario: Webhook secret environment key
+- **WHEN** `uv run devops ci --check --only k8s` validates `deployment/roadmap-service` and `CLUSTER_SECRETS`
+- **THEN** the deployment sets optional `DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET`, and `DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS` is absent from both

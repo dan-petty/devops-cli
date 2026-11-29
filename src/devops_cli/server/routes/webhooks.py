@@ -87,7 +87,7 @@ _REFUSAL_OUTCOMES: Final[Mapping[str, str]] = {
 
 class HmacSha256(BaseModel):
     """Verifies a body against the hex HMAC-SHA256 digest that a request header carries after an
-    optional prefix, with one secret per subject (a repository, for GitHub)."""
+    optional prefix, using the configured App webhook secret."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -102,14 +102,6 @@ class HmacSha256(BaseModel):
         received = signature[len(self.prefix) :]
         computed = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
         return hmac.compare_digest(received.encode("utf-8"), computed.encode("utf-8"))
-
-    def signers(
-        self, body: bytes, signature: str | None, secrets: Mapping[str, str]
-    ) -> frozenset[str]:
-        """The subjects whose secret `signature` is the digest of `body` under."""
-        return frozenset(
-            subject for subject, secret in secrets.items() if self.verify(body, signature, secret)
-        )
 
 
 class AuthorizationToken(BaseModel):
@@ -422,9 +414,8 @@ def _remember_delivery_issue(repo: str, payload: GitHubWebhookPayload | None) ->
     if payload is not None and payload.issue and payload.issue.number is not None:
         from devops_cli.roadmap.stores.brain_issues import issue_from_event, remember_issue
 
-        remember_issue(
-            repo, issue_from_event(repo, payload.issue), private=payload.repository.private
-        )
+        private = payload.repository.private if payload.repository is not None else None
+        remember_issue(repo, issue_from_event(repo, payload.issue), private=private)
 
 
 def _forget_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> None:
@@ -434,7 +425,8 @@ def _forget_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> None:
     if payload.issue is not None and payload.issue.number is not None:
         from devops_cli.roadmap.stores.brain_issues import forget_issue
 
-        forget_issue(repo, payload.issue.number, private=payload.repository.private)
+        private = payload.repository.private if payload.repository is not None else None
+        forget_issue(repo, payload.issue.number, private=private)
 
 
 def _keep_delivery_issue(
@@ -472,7 +464,7 @@ def _remember_own_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> No
         remember_issue,
     )
 
-    private = payload.repository.private
+    private = payload.repository.private if payload.repository is not None else None
     existing = cached_issue(repo, issue.number, private=private)
     if existing is not None and existing.record.updated_at is not None:
         if issue.updated_at is None or issue.updated_at <= existing.record.updated_at:
@@ -485,7 +477,8 @@ def _own_write_refusal(bot: str | None, payload: GitHubWebhookPayload) -> str | 
     sender = payload.sender
     if not (bot and sender and sender.login.lower() == bot.lower()):
         return None
-    _remember_own_delivery_issue(payload.repository.full_name, payload)
+    if payload.repository is not None:
+        _remember_own_delivery_issue(payload.repository.full_name, payload)
     return CONST_SERVICE_STATUS_OWN_WRITE
 
 
@@ -781,27 +774,30 @@ def invalid_payload_detail(failure: ValidationError) -> str:
 def _authenticated_payload(
     request: Request, provider: WebhookProvider, service_manager: ServiceManager, body: bytes
 ) -> GitHubWebhookPayload | _Reply:
-    """The body's typed payload once its signature matches the secret of the repository it names,
-    or the 401 or 400 that refuses it. It validates only a body that was signed, so a sender
-    without a secret learns nothing of the schema."""
+    """The body's typed payload once its signature matches the App webhook secret and its
+    repository (when present) is managed, or 401/400/403."""
     verifier = cast(HmacSha256, provider.verifier)
     payload_model = cast(type[GitHubWebhookPayload], provider.payload_model)
     signature = request.headers.get(verifier.header)
-    signers = verifier.signers(body, signature, service_manager.secrets)
-    if not signers:
+    if not verifier.verify(body, signature, service_manager.webhook_secret):
         return _rejected(401, "invalid signature")
     try:
         payload = payload_model.model_validate_json(body)
     except ValidationError as failure:
         return _rejected(400, invalid_payload_detail(failure))
-    repo = payload.repository.full_name
-    if repo not in service_manager.managed_repos or repo not in signers:
-        return _rejected(401, "unmanaged repository or signature mismatch")
+    if (
+        payload.repository is not None
+        and payload.repository.full_name not in service_manager.managed_repos
+    ):
+        return _rejected(403, "unmanaged repository")
     return payload
 
 
 def _hand_to_consumers(
-    delivery: _Delivery, payload: GitHubWebhookPayload, subscribed: Sequence[WebhookConsumer]
+    delivery: _Delivery,
+    repo: str,
+    payload: GitHubWebhookPayload,
+    subscribed: Sequence[WebhookConsumer],
 ) -> _Reply:
     """Deliver the event to each subscribed consumer that takes this payload. When none does,
     the answer is the first refusal's status, and the outcome is `self` for the App bot's own
@@ -815,18 +811,16 @@ def _hand_to_consumers(
             p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
             for p in sig.parameters.values()
         ):
-            consumer.deliver(
-                payload.repository.full_name, delivery.event, payload.action or "", payload
-            )
+            consumer.deliver(repo, delivery.event, payload.action or "", payload)
         else:
-            consumer.deliver(payload.repository.full_name, delivery.event, payload.action or "")
+            consumer.deliver(repo, delivery.event, payload.action or "")
     if takers:
         return _Reply(202, {"status": "accepted"}, CONST_SERVICE_OUTCOME_ACCEPTED)
     first = refusals[0]
     return _acknowledged(first, _REFUSAL_OUTCOMES.get(first, CONST_SERVICE_OUTCOME_IGNORED))
 
 
-def _count_closed_roadmap_item(payload: GitHubWebhookPayload) -> None:
+def _count_closed_roadmap_item(repo: str, payload: GitHubWebhookPayload) -> None:
     """Count a closed roadmap item by repository and reason (#4580). An issue that holds no
     `priority/` label is no roadmap item, so it counts nothing. The reason is GitHub's
     `state_reason` when it is a known value, and `unknown` otherwise. The count sits after the
@@ -846,7 +840,7 @@ def _count_closed_roadmap_item(payload: GitHubWebhookPayload) -> None:
     )
     GLOBAL_METRICS.increment_counter(
         CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED,
-        labels={"repo": payload.repository.full_name, "reason": reason},
+        labels={"repo": repo, "reason": reason},
     )
 
 
@@ -857,18 +851,19 @@ def _route(
     service_manager: ServiceManager,
     consumers: Sequence[WebhookConsumer],
 ) -> _Reply:
-    """Answer a ping, acknowledge an event nothing subscribes to, drop a repeated delivery id,
-    and deliver any other event to its subscribers."""
+    """Answer a ping, acknowledge an event nothing subscribes to or without a repository,
+    drop a repeated delivery id, and deliver any other event to its subscribers."""
     if delivery.event == provider.ping_event:
         return _acknowledged("pong", CONST_SERVICE_OUTCOME_IGNORED)
     subscribed = [consumer for consumer in consumers if delivery.event in consumer.events]
-    if not subscribed:
+    if not subscribed or payload.repository is None:
         return _acknowledged("no_subscriber", CONST_SERVICE_OUTCOME_NO_SUBSCRIBER)
     if service_manager.delivery_cache.check_and_add(delivery.delivery):
         return _acknowledged("duplicate", CONST_SERVICE_OUTCOME_IGNORED)
+    repo = payload.repository.full_name
     if delivery.event in CONST_ROADMAP_WEBHOOK_EVENTS:
-        _count_closed_roadmap_item(payload)
-    return _hand_to_consumers(delivery, payload, subscribed)
+        _count_closed_roadmap_item(repo, payload)
+    return _hand_to_consumers(delivery, repo, payload, subscribed)
 
 
 async def _read_and_route(
@@ -885,7 +880,8 @@ async def _read_and_route(
     payload = _authenticated_payload(request, provider, service_manager, body)
     if isinstance(payload, _Reply):
         return payload
-    delivery.repo, delivery.action = payload.repository.full_name, payload.action
+    delivery.repo = payload.repository.full_name if payload.repository is not None else None
+    delivery.action = payload.action
     return _route(delivery, provider, payload, service_manager, consumers)
 
 

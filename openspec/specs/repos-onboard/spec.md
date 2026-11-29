@@ -194,19 +194,8 @@ After the checks of the template pull request pass, row 11 SHALL mark it ready a
 - **WHEN** a commit reaches the template branch after the run reads the checks of its head
 - **THEN** row 11 is `waiting`, and the pull request does not merge and gets no auto-merge
 
-### Requirement: The webhook row writes the hook and keeps its secret
-Row 12 SHALL be `present` when one active hook has `service.webhook_url`, the content type `json`, each event of `CONST_ROADMAP_WEBHOOK_EVENTS` or `*`, and its secret in `service.webhook_secrets`. With `--confirm`, a missing hook SHALL get `POST` with a new secret that goes into the keyring map `service.webhook_secrets` and into no output. A wrong hook SHALL get `PATCH` with a new secret only in a run that does row 13 with its deploy.
-
-#### Scenario: A hook that sends every event
-- **WHEN** the hook sends `*` and the keyring map holds its secret
-- **THEN** row 12 is `present`
-
-#### Scenario: A new hook
-- **WHEN** the repository has no hook and `--confirm` runs
-- **THEN** the fake GitHub gets one `POST` of a hook, the keyring map holds the secret of the hook, and the output does not hold the secret
-
 ### Requirement: The Service row runs only from a clean main
-With `--confirm`, row 13 SHALL add the repository to `service.repos` and, unless `--no-deploy`, push `devops/devops-cli` with `--rotate` and deploy stack `devops` when it changed `service.repos` or a webhook secret. It SHALL do so only from a clean checkout of `origin/main` of devops-cli and, for a deploy, with an environment tree whose checkout is clean at its `origin/main` and which holds an Application and the Secret table. Else the row SHALL be `refused`.
+With `--confirm`, row 13 SHALL add the repository to `service.repos` and, unless `--no-deploy`, push `devops/devops-cli` with `--rotate` and deploy stack `devops` when it added the repository to `service.repos`. It SHALL do so only from a clean checkout of `origin/main` of devops-cli and, for a deploy, with an environment tree whose checkout is clean at its `origin/main` and which holds an Application and the Secret table. Else the row SHALL be `refused`.
 
 #### Scenario: A dirty checkout
 - **WHEN** `git status --porcelain` lists a file and `--confirm` runs
@@ -321,32 +310,6 @@ Row 12 SHALL report the state `person` with one step that names the setting `ser
 #### Scenario: A confirm with the default webhook URL writes no hook
 - **WHEN** a test in `tests/commands/test_repos_onboard.py` runs `devops repos onboard example-org/app --confirm --only 12` over the fake GitHub API with `service.webhook_url` at its default value
 - **THEN** the fake records no POST and no PATCH to a hooks route, and row 12 holds the state `person`
-
-### Requirement: The step of a withheld secret says why
-The step of a withheld secret SHALL name the reason (row 13 is not in `--only`, `--no-deploy`, or the refusal reason of the clean-checkout checks) and the command `devops repos onboard <repo> --confirm --only 12,13`, and SHALL name no deploy-stack.
-
-#### Scenario: A withheld secret with no deploy
-- **WHEN** a test in `tests/github/onboard/test_onboard_rows.py` runs a confirmed row 12 with an existing hook whose secret the map lacks and `--no-deploy`
-- **THEN** the step of row 12 names `--no-deploy` and `--confirm --only 12,13`, and no step of the run names deploy-stack
-
-### Requirement: The webhook secret write needs the Service row
-Row 12 SHALL write a new secret to an existing hook only in a run that does row 13 with its deploy and passes the clean-checkout checks that row 13 makes. With `--no-deploy`, with row 13 out of `--only`, or with a checkout that row 13 refuses, it SHALL report the difference, write nothing, and give one step that names `service.webhook_secrets` and the reason.
-
-#### Scenario: An existing hook with row 13 out of the run
-- **WHEN** a test in `tests/github/onboard/test_onboard_rows.py` runs a confirmed row 12 with a set `service.webhook_url`, an existing hook whose secret the map lacks, and row 13 out of `--only`
-- **THEN** the fake records no PATCH to the hook, row 12 holds the state `pending`, and its step names `service.webhook_secrets`
-
-#### Scenario: An existing hook with no deploy
-- **WHEN** a test in `tests/github/onboard/test_onboard_rows.py` runs a confirmed row 12 with an existing hook whose secret the map lacks and `--no-deploy`
-- **THEN** the fake records no PATCH to the hook, and row 12 holds the state `pending`
-
-#### Scenario: An existing hook with a refused row 13
-- **WHEN** a test in `tests/github/onboard/test_onboard_rows.py` runs a confirmed run with an existing hook whose secret the map lacks and a devops-cli checkout whose `git status` lists one file
-- **THEN** the fake records no PATCH to the hook, row 12 holds the state `pending`, its step names the changed file count, and row 13 is `refused`
-
-#### Scenario: An existing hook with row 13 in the run
-- **WHEN** a test in `tests/github/onboard/test_onboard_rows.py` runs a confirmed run with row 13 in `--only`, a set `service.webhook_url`, clean checkouts, and an existing hook whose secret the map lacks
-- **THEN** the fake records one PATCH to the hook that carries the new secret, the map `service.webhook_secrets` holds that secret, and one `push-secrets` starts
 
 ### Requirement: The OpenSpec row reads present
 `devops repos onboard` SHALL print row 16 `openspec` as `present` when the default branch holds `openspec/config.yaml` with `schema: spec-driven` and the folder `openspec/specs/` exists, and the command SHALL write nothing for that row.
@@ -611,3 +574,14 @@ When running over more than one repository, `devops repos onboard` SHALL print e
 #### Scenario: Two repositories wait for once-only steps
 - **WHEN** `devops repos onboard --all --plan` runs over two repositories lacking both `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`
 - **THEN** the output prints each once-only step once after the last report with count 2 and states one command serves each later repository
+
+### Requirement: The webhook row checks the App webhook config
+Row 12 SHALL read `GET /app/hook/config` with the Service App JWT when `service.webhook_url` differs from its default, and SHALL be `present` when the App webhook is configured for `service.webhook_url` with `content_type == "json"`. Otherwise row 12 SHALL be `person` (or `not_readable` if GitHub cannot be read), and it MUST NOT create or patch `/repos/<owner>/<name>/hooks` or write `service.webhook_secrets`.
+
+#### Scenario: App webhook already configured
+- **WHEN** `GET /app/hook/config` returns `service.webhook_url` and `content_type == "json"`
+- **THEN** row 12 is `present`, no `/repos/<owner>/<name>/hooks` write is sent, and no `service.webhook_secrets` keyring entry is written
+
+#### Scenario: Default webhook URL
+- **WHEN** `service.webhook_url` still holds its default value
+- **THEN** row 12 is `person` naming `service.webhook_url` and sends no hook request

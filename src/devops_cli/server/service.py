@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import math
 import os
@@ -54,7 +53,7 @@ from devops_cli.config.settings import (
     ServiceConfig,
     Settings,
     _resolve,
-    get_service_webhook_secrets,
+    get_service_github_app_webhook_secret,
     load_settings,
 )
 from devops_cli.exceptions import (
@@ -876,10 +875,10 @@ class ServiceManager:
     def __init__(
         self,
         config: ServiceConfig,
-        secrets: dict[str, str],
-        jobs: Mapping[str, LaneJob],
-        clock: Callable[[], datetime],
-        sleep_func: Callable[[float], Coroutine[Any, Any, None]],
+        webhook_secret: str | None = None,
+        jobs: Mapping[str, LaneJob] | None = None,
+        clock: Callable[[], datetime] | None = None,
+        sleep_func: Callable[[float], Coroutine[Any, Any, None]] = asyncio.sleep,
         pause_until: PauseReader = no_round_pause,
         identity_refused: IdentityReader = no_identity_refusal,
         state_dir: Path | None = None,
@@ -895,11 +894,11 @@ class ServiceManager:
         self._last_poll: dict[str, datetime] = {}
         self._drain_seconds = drain_seconds
         self._cut_seconds = cut_seconds
-        self.secrets = secrets
-        self.jobs = jobs
+        self.webhook_secret = webhook_secret or ""
+        self.jobs = dict(jobs or {})
         self.command_token = command_token
         network.set_model_call_limit(config.model_call_concurrency)
-        self.clock = clock
+        self.clock = clock or (lambda: datetime.now(UTC))
         self.sleep_func = sleep_func
         from devops_cli.config.settings import load_settings
 
@@ -910,18 +909,18 @@ class ServiceManager:
         self.state_dir: Path | None = state_dir
         self.bot_login: str | None = config.github_app.bot_login
         self.delivery_cache = DeliveryLRUCache()
-        self.budget = RequestBudget(clock, config.github_requests_per_hour)
+        self.budget = RequestBudget(self.clock, config.github_requests_per_hour)
         self.pause = RoundPause(
-            clock,
+            self.clock,
             pause_until,
             identity_refused,
             self.budget,
             identity=config.github_app.bot_login or "unknown",
         )
         self.workers: dict[tuple[str, str], RepoWorker] = {
-            (repo, lane): RepoWorker(repo, lane, job, clock, self.pause)
+            (repo, lane): RepoWorker(repo, lane, job, self.clock, self.pause)
             for repo in config.repos
-            for lane, job in jobs.items()
+            for lane, job in self.jobs.items()
         }
         prime_service_counters(config.repos, config.lanes)
         self._stop_event = threading.Event()
@@ -1183,33 +1182,19 @@ class ServiceManager:
         return stopped
 
 
-def _resolve_service_secrets(
-    settings: Settings, explicit_secrets: dict[str, str] | None
-) -> dict[str, str]:
-    """Resolve and parse webhook secrets dictionary for managed repositories."""
-    if explicit_secrets is not None:
-        return explicit_secrets
-    raw_secrets = get_service_webhook_secrets(settings)
-    if not raw_secrets:
-        return {}
-    try:
-        parsed = json.loads(raw_secrets)
-        if isinstance(parsed, dict):
-            return {str(k): str(v) for k, v in parsed.items()}
-    except Exception:
-        pass
-    return {}
+def _resolve_webhook_secret(settings: Settings, explicit_secret: str | None) -> str:
+    """Resolve the GitHub App webhook secret."""
+    if explicit_secret is not None:
+        return explicit_secret
+    return get_service_github_app_webhook_secret(settings) or ""
 
 
-def _warn_missing_secrets(repos: list[str], secrets: dict[str, str]) -> None:
-    """Warn for managed repositories lacking configured webhook secrets."""
-    for repo in repos:
-        if repo not in secrets:
-            logger.warning(
-                "No webhook secret configured for managed repository: %s",
-                repo,
-                extra={"repo": repo},
-            )
+def _warn_missing_webhook_secret(webhook_secret: str) -> None:
+    """Warn when no App webhook secret is configured."""
+    if not webhook_secret:
+        logger.warning(
+            "No App webhook secret configured; incoming GitHub webhooks will be refused."
+        )
 
 
 def _append_trace_headers(response: Response, tracer: Any, start_time: float) -> Response:
@@ -1265,7 +1250,7 @@ def rows_lease_of_pod(environ: Mapping[str, str] | None = None) -> LeaseHolder |
 def create_service_app(
     jobs: Mapping[str, LaneJob] | None = None,
     settings: Settings | None = None,
-    secrets: dict[str, str] | None = None,
+    webhook_secret: str | None = None,
     clock: Callable[[], datetime] | None = None,
     sleep_func: Callable[[float], Coroutine[Any, Any, None]] | None = None,
     pause_until: PauseReader | None = None,
@@ -1289,19 +1274,19 @@ def create_service_app(
     window across a restart, which then keeps the halt until a person removes its record.
     `rows_lease` and `read_row_state` go to `ServiceManager` (#6058)."""
     active_settings = settings or load_settings()
-    service_secrets = _resolve_service_secrets(active_settings, secrets)
+    resolved_secret = _resolve_webhook_secret(active_settings, webhook_secret)
     service_clock = clock or (lambda: datetime.now(UTC))
     service_sleep = sleep_func or asyncio.sleep
     lane_jobs = jobs or {CONST_SERVICE_LANE_DEFAULT: default_service_job}
     pause_reader = pause_until or no_round_pause
 
-    _warn_missing_secrets(active_settings.service.repos, service_secrets)
+    _warn_missing_webhook_secret(resolved_secret)
     for http_logger_name in ("httpx", "httpx2", "httpcore"):
         logging.getLogger(http_logger_name).setLevel(logging.WARNING)
 
     manager = ServiceManager(
         config=active_settings.service,
-        secrets=service_secrets,
+        webhook_secret=resolved_secret,
         jobs=lane_jobs,
         clock=service_clock,
         sleep_func=service_sleep,
@@ -1368,12 +1353,12 @@ def validate_service_mode(
     *,
     reload: bool = False,
     workers: int = 1,
-    raw_webhook_secrets: str | None = None,
+    raw_webhook_secret: str | None = None,
     has_private_key: bool | None = None,
-) -> dict[str, str]:
-    """Validate options, target repositories, GitHub App credentials, and webhook secrets.
+) -> str:
+    """Validate options, target repositories, GitHub App credentials, and App webhook secret.
 
-    Returns the parsed webhook secrets mapping {repo: secret}.
+    Returns the configured App webhook secret string.
     Raises ValueError when the configuration or options are invalid.
     """
     if reload:
@@ -1409,22 +1394,13 @@ def validate_service_mode(
             )
         )
 
-    raw_secrets = (
-        get_service_webhook_secrets(settings)
-        if raw_webhook_secrets is None
-        else raw_webhook_secrets
+    secret = (
+        get_service_github_app_webhook_secret(settings)
+        if raw_webhook_secret is None
+        else raw_webhook_secret
     )
-    if not raw_secrets:
+    if not secret:
         raise ValueError(
-            "Configuration error: managed credential 'service.webhook_secrets' is missing or empty."
+            "Configuration error: managed credential 'service.github_app.webhook_secret' is missing or empty."
         )
-
-    try:
-        parsed = json.loads(raw_secrets)
-        if not isinstance(parsed, dict):
-            raise ValueError("Must be a JSON object")
-        return {str(k): str(v) for k, v in parsed.items()}
-    except Exception as exc:
-        raise ValueError(
-            "Configuration error: managed credential 'service.webhook_secrets' must be a valid JSON object."
-        ) from exc
+    return secret

@@ -59,7 +59,7 @@ class _ServiceConfig:
 class _FakeServiceManager:
     state_dir: Path | None = None
     bot_login: str | None = None
-    secrets: Mapping[str, str] = field(default_factory=lambda: {REPO: SECRET})
+    webhook_secret: str = SECRET
     managed_repos: set[str] = field(default_factory=lambda: {REPO})
     jobs: Mapping[str, str] = field(default_factory=lambda: {"status": "watch"})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)

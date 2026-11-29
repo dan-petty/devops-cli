@@ -69,7 +69,7 @@ def _app(job: Any, lease: LeaseHolder, state_dir: Path | None = None, **kwargs: 
     return create_service_app(
         jobs={LANE: job},
         settings=_settings(),
-        secrets={REPO: SECRET},
+        webhook_secret=SECRET,
         state_dir=state_dir,
         rows_lease=lease,
         **kwargs,

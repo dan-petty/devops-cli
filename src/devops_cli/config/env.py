@@ -138,8 +138,8 @@ CREDENTIALS: tuple[Credential, ...] = (
         "OS keyring)",
     ),
     Credential(
-        "service.webhook_secrets",
-        "JSON map of repo to webhook HMAC secret for incoming GitHub webhooks",
+        "service.github_app.webhook_secret",
+        "HMAC-SHA256 webhook secret for incoming GitHub App webhooks",
     ),
     Credential(
         "service.github_app.private_key",

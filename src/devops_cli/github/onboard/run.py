@@ -276,7 +276,7 @@ def onboard_repository(
     _settings_rows(run)
     _pull_rows(run, template)
     deploy = deploy_plan(settings, ctx, wanted=run.wanted)
-    run.put(12, lambda: webhook_row(session, writer, ctx, settings, deploy=deploy))
+    run.put(12, lambda: webhook_row(ctx, settings))
     run.put(13, lambda: service_row(writer, ctx, settings, deploy=deploy))
     run.put(14, lambda: cluster_row(ctx))
     run.put(15, lambda: rag_row(writer, ctx, settings))

@@ -121,7 +121,7 @@ def _manager(
             github_requests_per_hour=per_hour,
             model_call_concurrency=model_call_concurrency,
         ),
-        secrets={},
+        webhook_secret="",
         jobs=jobs,
         clock=clock,
         sleep_func=asyncio.sleep,

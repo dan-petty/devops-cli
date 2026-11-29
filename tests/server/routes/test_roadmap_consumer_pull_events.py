@@ -75,7 +75,7 @@ class _Lanes:
 
     state_dir: Path
     bot_login: str | None = None
-    secrets: Mapping[str, str] = field(default_factory=lambda: {REPO: SECRET})
+    webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
     jobs: Mapping[str, str] = field(default_factory=lambda: {STATUS_LANE: "watch"})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)

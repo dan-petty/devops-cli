@@ -420,6 +420,12 @@ class GitHubFake:
 
         def answer(request: httpx2.Request) -> httpx2.Response | None:
             url = str(request.url)
+            if (
+                request.method == "GET"
+                and url.startswith(f"{API}/app/hook/deliveries")
+                and (request.method, url) not in web.method_routes
+            ):
+                return httpx2.Response(200, json=[])
             if request.method != "GET" or not url.startswith(prefix):
                 return None
             done = self(["api", url.removeprefix(f"{API}/")])

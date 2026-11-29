@@ -81,7 +81,7 @@ def test_service_manager_lane_statuses() -> None:
     )
     manager = ServiceManager(
         config=config,
-        secrets={},
+        webhook_secret="",
         jobs={"status": lambda _batch: None, "model": lambda _batch: None},
         clock=lambda: current_time,
         sleep_func=lambda _s: asyncio.sleep(0),
