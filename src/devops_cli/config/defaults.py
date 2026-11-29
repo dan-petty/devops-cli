@@ -976,6 +976,16 @@ DEFAULT_ROADMAP_PROJECT_REVIEW_MIN_EVENTS: int = 20
 DEFAULT_ROADMAP_PROJECT_REVIEW_BUDGET_USED_PERCENT: float = 50.0
 DEFAULT_ROADMAP_PROJECT_REVIEW_ALERT_MINUTES: float = 30.0
 DEFAULT_ROADMAP_PROJECT_REVIEW_REVERT_ON_MAIN: bool = True
+# Defaults for the Service incident row (docs/guidelines/sre.md, #5477): starts in mode `plan`.
+DEFAULT_ROADMAP_INCIDENT_MODE: Literal["off", "plan", "on"] = "plan"
+DEFAULT_ROADMAP_INCIDENT_INTERVAL_MINUTES: int = 11
+DEFAULT_ROADMAP_INCIDENT_BURN_RATE: float = 13.44
+DEFAULT_ROADMAP_INCIDENT_BURN_RATE_HOURS: float = 1.0
+DEFAULT_ROADMAP_INCIDENT_MIN_EVENTS: int = 20
+DEFAULT_ROADMAP_INCIDENT_BUDGET_USED_PERCENT: float = 50.0
+DEFAULT_ROADMAP_INCIDENT_CRITICAL_ALERT_MINUTES: float = 30.0
+DEFAULT_ROADMAP_INCIDENT_RED_REQUIRED_CHECK: bool = True
+DEFAULT_ROADMAP_INCIDENT_REVERT_ON_MAIN: bool = True
 # `devops roadmap consolidate` (#1127): the most members one shortlist holds, and the most open
 # items that may cite one path or one identifier before it counts as common to every item.
 DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS: int = 10

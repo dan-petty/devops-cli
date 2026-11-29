@@ -173,6 +173,15 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_TOOL_RETRIES,
     DEFAULT_ROADMAP_INBOX_DRAFT_DAYS,
     DEFAULT_ROADMAP_INBOX_WAIT_DAYS,
+    DEFAULT_ROADMAP_INCIDENT_BUDGET_USED_PERCENT,
+    DEFAULT_ROADMAP_INCIDENT_BURN_RATE,
+    DEFAULT_ROADMAP_INCIDENT_BURN_RATE_HOURS,
+    DEFAULT_ROADMAP_INCIDENT_CRITICAL_ALERT_MINUTES,
+    DEFAULT_ROADMAP_INCIDENT_INTERVAL_MINUTES,
+    DEFAULT_ROADMAP_INCIDENT_MIN_EVENTS,
+    DEFAULT_ROADMAP_INCIDENT_MODE,
+    DEFAULT_ROADMAP_INCIDENT_RED_REQUIRED_CHECK,
+    DEFAULT_ROADMAP_INCIDENT_REVERT_ON_MAIN,
     DEFAULT_ROADMAP_INTAKE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_INTAKE_JEV,
     DEFAULT_ROADMAP_JOB_TOOLSET,
@@ -2279,6 +2288,73 @@ class RoadmapIncidentTriggersConfig(BaseModel):
     )
 
 
+class RoadmapIncidentJobTriggersConfig(BaseModel):
+    """Incident trigger settings of the Service incident job (#5477, docs/guidelines/sre.md)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    burn_rate: Annotated[float, Variable()] = Field(
+        description="1h SLO burn rate (x) at or above which an incident fires when held for `burn_rate_hours` with >= `min_events` events",
+        default=DEFAULT_ROADMAP_INCIDENT_BURN_RATE,
+        gt=0,
+    )
+    burn_rate_hours: Annotated[float, Variable()] = Field(
+        description="Minimum hours an SLO burn rate must stay at or above `burn_rate`",
+        default=DEFAULT_ROADMAP_INCIDENT_BURN_RATE_HOURS,
+        gt=0,
+    )
+    min_events: Annotated[int, Variable()] = Field(
+        description="Minimum total events required before SLO burn-rate or budget triggers fire",
+        default=DEFAULT_ROADMAP_INCIDENT_MIN_EVENTS,
+        ge=1,
+    )
+    budget_used_percent: Annotated[float, Variable()] = Field(
+        description="Percentage of 28-day SLO error budget used at or above which an incident fires",
+        default=DEFAULT_ROADMAP_INCIDENT_BUDGET_USED_PERCENT,
+        gt=0,
+        le=100,
+    )
+    critical_alert_minutes: Annotated[float, Variable()] = Field(
+        description="Minimum active minutes of an unsilenced critical alert or NodeNotReady alert",
+        default=DEFAULT_ROADMAP_INCIDENT_CRITICAL_ALERT_MINUTES,
+        gt=0,
+    )
+    red_required_check: Annotated[bool, Variable()] = Field(
+        description="Whether a failed required check on `main` opens an incident issue",
+        default=DEFAULT_ROADMAP_INCIDENT_RED_REQUIRED_CHECK,
+    )
+    revert_on_main: Annotated[bool, Variable()] = Field(
+        description="Whether a revert commit on `main` opens an incident issue",
+        default=DEFAULT_ROADMAP_INCIDENT_REVERT_ON_MAIN,
+    )
+
+
+class RoadmapIncidentConfig(RowCadenceConfig):
+    """Settings of the Service incident row (#5477)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description="Mode of the incident job (`off`, `plan`, or `on`); starts in `plan`",
+        default=DEFAULT_ROADMAP_INCIDENT_MODE,
+    )
+    interval_minutes: Annotated[int, Variable()] = _interval_minutes(
+        DEFAULT_ROADMAP_INCIDENT_INTERVAL_MINUTES
+    )
+    alertmanager_url: Annotated[ServiceUrlStr | None, Variable()] = Field(
+        description="Base URL of Alertmanager API v2 for active alert and silence polling",
+        default=None,
+    )
+    env_tree_repo: Annotated[str | None, Variable()] = Field(
+        description="Environment tree repository (`owner/name`) whose `k8s/` commits feed incident timelines",
+        default=None,
+    )
+    triggers: RoadmapIncidentJobTriggersConfig = Field(
+        description="Incident trigger thresholds with SRE guideline defaults",
+        default_factory=RoadmapIncidentJobTriggersConfig,
+    )
+
+
 class RoadmapProjectReviewConfig(BaseModel):
     """What the project review `devops roadmap review run` reads (#6615)."""
 
@@ -2411,6 +2487,7 @@ class RoadmapConfig(BaseModel):
     stage: RoadmapStageConfig = Field(default_factory=RoadmapStageConfig)
     implement: RoadmapImplementConfig = Field(default_factory=RoadmapImplementConfig)
     inbox: RoadmapInboxConfig = Field(default_factory=RoadmapInboxConfig)
+    incident: RoadmapIncidentConfig = Field(default_factory=RoadmapIncidentConfig)
     intake: RoadmapIntakeConfig = Field(default_factory=RoadmapIntakeConfig)
     metrics: RoadmapMetricsConfig = Field(default_factory=RoadmapMetricsConfig)
     fix_plan: RoadmapFixPlanConfig = Field(default_factory=RoadmapFixPlanConfig)

@@ -1,0 +1,533 @@
+"""SRE incident trigger detection and issue deduplication job (#5477, docs/guidelines/sre.md)."""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Final
+
+from devops_cli.ci.job_time import raise_incident_alarm
+from devops_cli.config.constants import CONST_GIT_MAIN_BRANCH
+from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
+from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.github.check_verdict import CheckBucket, read_check_runs, read_required_check_names
+from devops_cli.github.client import GitHubClient
+from devops_cli.github.session import get_github_session
+from devops_cli.http.egress import EgressLevel
+from devops_cli.http.entry import http_client
+from devops_cli.security.sanitizer import mask_private_hosts, mask_secrets
+
+if TYPE_CHECKING:
+    from devops_cli.config.settings import (
+        RoadmapIncidentConfig,
+        RoadmapIncidentJobTriggersConfig,
+    )
+    from devops_cli.github.session import GitHubSession
+
+logger = logging.getLogger(__name__)
+
+INCIDENT_SEARCH_MARKER: Final[str] = "devops-incident-class"
+ALLOWED_ALERT_LABELS: Final[frozenset[str]] = frozenset(
+    {
+        "alertname",
+        "severity",
+        "namespace",
+        "service",
+        "slo",
+        "node",
+        "job",
+        "component",
+        "env",
+        "tier",
+    }
+)
+_INCIDENT_LABELS: Final[tuple[str, ...]] = (
+    "type/bug",
+    "scope/monitoring",
+    "status/new",
+    "priority/p0-critical",
+)
+_SECURITY_VALUE_RE: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:cve-\d+|exploit|vulnerability|secret|token|password|credential|private[_ ]key|bearer)\b",
+    re.IGNORECASE,
+)
+_REVERT_COMMIT_RE: Final[re.Pattern[str]] = re.compile(r"^revert\b", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class IncidentSignal:
+    """One incident trigger crossing ready for reporting or dry-run planning."""
+
+    incident_class: str
+    class_key: str
+    title: str
+    summary: str
+    details: str
+    occurred_at: str
+
+
+@dataclass(frozen=True)
+class IncidentRunResult:
+    """Outcome of running the incident evaluation pass."""
+
+    mode: str
+    planned_signals: tuple[IncidentSignal, ...] = ()
+    opened: list[int] | None = None
+    commented: list[int] | None = None
+
+    def __post_init__(self) -> None:
+        if self.opened is None:
+            object.__setattr__(self, "opened", [])
+        if self.commented is None:
+            object.__setattr__(self, "commented", [])
+
+
+def sanitize_public_text(text: str) -> str:
+    """Apply secret redaction and private host/IP masking before publishing issue text."""
+    if not text:
+        return ""
+    return mask_private_hosts(mask_secrets(text))
+
+
+def _is_security_class_value(value: str) -> bool:
+    """Report whether `value` appears to carry security-sensitive information or masked secrets."""
+    return bool(_SECURITY_VALUE_RE.search(value)) or mask_secrets(value) != value
+
+
+def allowlisted_alert_labels(labels: Mapping[str, Any]) -> dict[str, str]:
+    """Filter alert labels to `ALLOWED_ALERT_LABELS`, dropping security-class values and masking hosts."""
+    safe: dict[str, str] = {}
+    for key in sorted(labels):
+        if key not in ALLOWED_ALERT_LABELS:
+            continue
+        raw = str(labels[key]).strip()
+        if not raw or _is_security_class_value(raw):
+            continue
+        safe[key] = sanitize_public_text(raw)
+    return safe
+
+
+def _parse_iso_datetime(raw: str | None) -> datetime | None:
+    """Parse an ISO-8601 timestamp string to UTC `datetime`, or None when invalid."""
+    if not raw:
+        return None
+    normalized = raw.strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _matcher_matches(matcher: Mapping[str, Any], labels: Mapping[str, Any]) -> bool:
+    """Evaluate a single Alertmanager silence matcher against alert `labels`."""
+    name = str(matcher.get("name", ""))
+    expected = str(matcher.get("value", ""))
+    actual = str(labels.get(name, ""))
+    is_regex = bool(matcher.get("isRegex", False))
+    is_equal = bool(matcher.get("isEqual", True))
+    if is_regex:
+        matched = bool(re.fullmatch(expected, actual))
+    else:
+        matched = actual == expected
+    return matched if is_equal else not matched
+
+
+def _silence_matches_alert(silence: Mapping[str, Any], labels: Mapping[str, Any]) -> bool:
+    """Report whether an active Alertmanager silence matches `labels`."""
+    status = silence.get("status")
+    if isinstance(status, Mapping) and str(status.get("state", "active")) != "active":
+        return False
+    matchers = silence.get("matchers")
+    if not isinstance(matchers, Sequence) or not matchers:
+        return False
+    return all(_matcher_matches(m, labels) for m in matchers if isinstance(m, Mapping))
+
+
+def is_alert_silenced(alert: Mapping[str, Any], silences: Sequence[Mapping[str, Any]]) -> bool:
+    """Return True if Alertmanager marks the alert silenced or an active silence matches it."""
+    status = alert.get("status")
+    if isinstance(status, Mapping):
+        if status.get("silencedBy") or status.get("inhibitedBy"):
+            return True
+    labels = alert.get("labels")
+    if not isinstance(labels, Mapping):
+        return False
+    return any(_silence_matches_alert(s, labels) for s in silences)
+
+
+def fetch_alertmanager_state(
+    base_url: str, *, timeout: float = DEFAULT_HTTP_TIMEOUT_SECONDS
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read active alerts and silences from Alertmanager HTTP API v2."""
+    clean_base = base_url.rstrip("/")
+    with http_client(level=EgressLevel.PRIVATE, timeout=timeout) as client:
+        alerts_resp = client.get(
+            f"{clean_base}/api/v2/alerts",
+            params={"active": "true", "silenced": "false", "inhibited": "false"},
+        )
+        alerts_resp.raise_for_status()
+        silences_resp = client.get(f"{clean_base}/api/v2/silences")
+        silences_resp.raise_for_status()
+    raw_alerts = alerts_resp.json()
+    raw_silences = silences_resp.json()
+    alerts = (
+        [item for item in raw_alerts if isinstance(item, dict)]
+        if isinstance(raw_alerts, list)
+        else []
+    )
+    silences = (
+        [item for item in raw_silences if isinstance(item, dict)]
+        if isinstance(raw_silences, list)
+        else []
+    )
+    return alerts, silences
+
+
+def _parse_float(value: Any) -> float | None:
+    try:
+        return float(value)
+    except TypeError, ValueError:
+        return None
+
+
+def _alert_duration_minutes(alert: Mapping[str, Any], now: datetime) -> float:
+    started = _parse_iso_datetime(str(alert.get("startsAt") or ""))
+    if started is None:
+        return 0.0
+    return max(0.0, (now - started).total_seconds() / 60.0)
+
+
+def _evaluate_single_alert(
+    alert: Mapping[str, Any],
+    triggers: RoadmapIncidentJobTriggersConfig,
+    *,
+    now: datetime,
+) -> IncidentSignal | None:
+    labels = alert.get("labels")
+    if not isinstance(labels, Mapping):
+        return None
+    safe_labels = allowlisted_alert_labels(labels)
+    alertname = safe_labels.get("alertname") or "Alert"
+    severity = str(labels.get("severity", "")).lower()
+    active_minutes = _alert_duration_minutes(alert, now)
+    occurred = str(alert.get("startsAt") or now.isoformat())
+
+    burn_rate = _parse_float(labels.get("burn_rate"))
+    events = _parse_float(labels.get("events"))
+    slo = safe_labels.get("slo") or str(labels.get("slo") or "")
+    if (
+        burn_rate is not None
+        and slo
+        and (events is None or events >= triggers.min_events)
+        and burn_rate >= triggers.burn_rate
+        and active_minutes >= triggers.burn_rate_hours * 60.0
+    ):
+        return IncidentSignal(
+            incident_class="slo_burn",
+            class_key=f"slo-burn:{slo}",
+            title=sanitize_public_text(f"fix(monitoring): incident on SLO {slo}, trigger 1"),
+            summary=sanitize_public_text(
+                f"SLO `{slo}` burn rate {burn_rate:g}x >= {triggers.burn_rate:g}x trigger "
+                f"for {active_minutes:.0f} min."
+            ),
+            details=f"Labels: {safe_labels}",
+            occurred_at=occurred,
+        )
+
+    is_node_not_ready = alertname == "NodeNotReady"
+    if (
+        severity == "critical" or is_node_not_ready
+    ) and active_minutes >= triggers.critical_alert_minutes:
+        return IncidentSignal(
+            incident_class="critical_alert",
+            class_key=f"alert:{alertname}:{safe_labels.get('node') or safe_labels.get('service') or 'cluster'}",
+            title=sanitize_public_text(f"fix(k8s): incident on alert {alertname}"),
+            summary=sanitize_public_text(
+                f"Alert `{alertname}` active for {active_minutes:.0f} min "
+                f"(>= {triggers.critical_alert_minutes:g} min)."
+            ),
+            details=f"Labels: {safe_labels}",
+            occurred_at=occurred,
+        )
+    return None
+
+
+def evaluate_alertmanager_triggers(
+    alerts: Sequence[Mapping[str, Any]],
+    silences: Sequence[Mapping[str, Any]],
+    triggers: RoadmapIncidentJobTriggersConfig,
+    *,
+    now: datetime,
+) -> list[IncidentSignal]:
+    """Build incident signals for active, unsilenced Alertmanager alerts crossing configured bars."""
+    signals: list[IncidentSignal] = []
+    for alert in alerts:
+        if is_alert_silenced(alert, silences):
+            continue
+        signal = _evaluate_single_alert(alert, triggers, now=now)
+        if signal is not None:
+            signals.append(signal)
+    return signals
+
+
+def evaluate_slo_budget_triggers(
+    budget_states: Sequence[Mapping[str, Any]],
+    triggers: RoadmapIncidentJobTriggersConfig,
+    *,
+    now: datetime,
+) -> list[IncidentSignal]:
+    """Emit Trigger 2 signals when >= `budget_used_percent` (50%) of an SLO's 28-day budget is spent."""
+    signals: list[IncidentSignal] = []
+    for entry in budget_states:
+        slo = sanitize_public_text(str(entry.get("slo") or "").strip())
+        used = _parse_float(entry.get("budget_used_percent"))
+        events = _parse_float(entry.get("events"))
+        if not slo or used is None:
+            continue
+        if events is not None and events < triggers.min_events:
+            continue
+        if used >= triggers.budget_used_percent:
+            signals.append(
+                IncidentSignal(
+                    incident_class="slo_budget",
+                    class_key=f"slo-budget:{slo}",
+                    title=sanitize_public_text(
+                        f"fix(monitoring): incident on SLO {slo}, trigger 2"
+                    ),
+                    summary=sanitize_public_text(
+                        f"SLO `{slo}` spent {used:.1f}% of its 28-day budget "
+                        f"(>= {triggers.budget_used_percent:g}% trigger)."
+                    ),
+                    details=f"SLO `{slo}` budget used: {used:.1f}%",
+                    occurred_at=now.isoformat(),
+                )
+            )
+    return signals
+
+
+def evaluate_required_check_triggers(
+    session: GitHubSession,
+    repo: str,
+    triggers: RoadmapIncidentJobTriggersConfig,
+    *,
+    now: datetime,
+) -> list[IncidentSignal]:
+    """Detect failed required check runs on `main` (ignoring non-required checks)."""
+    if not triggers.red_required_check or "/" not in repo:
+        return []
+    owner, repo_name = repo.split("/", 1)
+    try:
+        branch_info = session.rest("GET", f"/repos/{repo}/branches/{CONST_GIT_MAIN_BRANCH}")
+        required = read_required_check_names(session, repo, CONST_GIT_MAIN_BRANCH)
+    except GitHubOperationError as exc:
+        logger.debug("Skipping required-check evaluation for %s: %s", repo, exc)
+        return []
+    head_sha = str(((branch_info or {}).get("commit") or {}).get("sha") or "")
+    if not head_sha or not required:
+        return []
+    verdict = read_check_runs(owner, repo_name, head_sha, session=session)
+    signals: list[IncidentSignal] = []
+    for item in verdict.items:
+        if item.name in required and item.bucket == CheckBucket.FAIL:
+            safe_name = sanitize_public_text(item.name)
+            signals.append(
+                IncidentSignal(
+                    incident_class="red_required_check",
+                    class_key=f"red-check:{safe_name}",
+                    title=sanitize_public_text(f"fix(ci): incident on required check {safe_name}"),
+                    summary=sanitize_public_text(
+                        f"Required check `{safe_name}` failed on `{CONST_GIT_MAIN_BRANCH}` ({head_sha[:7]})."
+                    ),
+                    details=f"Check `{safe_name}` concluded `{item.state or 'failure'}`",
+                    occurred_at=now.isoformat(),
+                )
+            )
+    return signals
+
+
+def evaluate_revert_commit_triggers(
+    session: GitHubSession,
+    repo: str,
+    triggers: RoadmapIncidentJobTriggersConfig,
+    *,
+    now: datetime,
+) -> list[IncidentSignal]:
+    """Detect recent revert commits on `main`."""
+    if not triggers.revert_on_main or "/" not in repo:
+        return []
+    try:
+        commits = session.rest(
+            "GET", f"/repos/{repo}/commits?sha={CONST_GIT_MAIN_BRANCH}&per_page=20"
+        )
+    except GitHubOperationError as exc:
+        logger.debug("Skipping revert commit check for %s: %s", repo, exc)
+        return []
+    if not isinstance(commits, list):
+        return []
+    signals: list[IncidentSignal] = []
+    for entry in commits:
+        if not isinstance(entry, dict):
+            continue
+        sha = str(entry.get("sha") or "")
+        commit_obj = entry.get("commit") or {}
+        message = str(commit_obj.get("message") or "").splitlines()[0]
+        if sha and _REVERT_COMMIT_RE.search(message):
+            occurred = str(((commit_obj.get("committer") or {}).get("date")) or now.isoformat())
+            short_sha = sha[:7]
+            safe_subject = sanitize_public_text(message)
+            signals.append(
+                IncidentSignal(
+                    incident_class="revert_on_main",
+                    class_key=f"revert:{short_sha}",
+                    title=sanitize_public_text(f"fix(ci): incident on revert commit {short_sha}"),
+                    summary=sanitize_public_text(
+                        f"Revert commit `{short_sha}` on `{CONST_GIT_MAIN_BRANCH}`: {safe_subject}"
+                    ),
+                    details=f"Commit `{short_sha}`",
+                    occurred_at=occurred,
+                )
+            )
+    return signals
+
+
+def _safe_rest_list(session: GitHubSession, path: str) -> list[dict[str, Any]]:
+    try:
+        payload = session.rest("GET", path)
+    except GitHubOperationError:
+        return []
+    if not isinstance(payload, list):
+        return []
+    return [item for item in payload if isinstance(item, dict)]
+
+
+def build_incident_timeline(
+    session: GitHubSession,
+    repo: str,
+    env_tree_repo: str | None,
+    alerts: Sequence[Mapping[str, Any]],
+    *,
+    max_entries: int = 5,
+) -> list[tuple[str, str, str]]:
+    """Build sorted chronological UTC timeline rows `(time_utc, source, event)` from alerts, releases, and env-tree k8s/ commits."""
+    rows: list[tuple[str, str, str]] = []
+    for alert in alerts[:max_entries]:
+        labels = allowlisted_alert_labels(alert.get("labels") or {})
+        name = labels.get("alertname") or "Alert"
+        rows.append(
+            (str(alert.get("startsAt") or ""), "alert", sanitize_public_text(f"Alert {name}"))
+        )
+
+    for rel in _safe_rest_list(session, f"/repos/{repo}/releases?per_page={max_entries}"):
+        tag = str(rel.get("tag_name") or "")
+        published = str(rel.get("published_at") or rel.get("created_at") or "")
+        if tag:
+            rows.append((published, "release", sanitize_public_text(f"Release {tag}")))
+
+    if env_tree_repo:
+        for item in _safe_rest_list(
+            session, f"/repos/{env_tree_repo}/commits?path=k8s&per_page={max_entries}"
+        ):
+            sha = str(item.get("sha") or "")[:7]
+            commit_obj = item.get("commit") or {}
+            subject = str(commit_obj.get("message") or "").splitlines()[0]
+            date_str = str((commit_obj.get("committer") or {}).get("date") or "")
+            if sha:
+                rows.append(
+                    (date_str, "k8s_commit", sanitize_public_text(f"k8s/ commit {sha}: {subject}"))
+                )
+
+    rows.sort(key=lambda row: row[0])
+    return rows
+
+
+def _render_incident_body(
+    signal: IncidentSignal,
+    timeline: Sequence[tuple[str, str, str]],
+) -> str:
+    class_marker = f"<!-- {INCIDENT_SEARCH_MARKER}: {signal.class_key} -->"
+    marker_line = f"<!-- {INCIDENT_SEARCH_MARKER} -->"
+    timeline_lines = (
+        "\n".join(
+            f"| {sanitize_public_text(t)} | {sanitize_public_text(src)} | {sanitize_public_text(ev)} |"
+            for t, src, ev in timeline
+        )
+        or "| - | - | No timeline events collected |"
+    )
+    raw_body = (
+        f"### Incident Trigger ({signal.incident_class})\n\n"
+        f"{signal.summary}\n\n"
+        f"{signal.details}\n\n"
+        "### Timeline (UTC)\n\n"
+        "| Time (UTC) | Source | Event |\n"
+        "| :--- | :--- | :--- |\n"
+        f"{timeline_lines}\n\n"
+        f"{marker_line}\n"
+        f"{class_marker}\n"
+    )
+    return sanitize_public_text(raw_body)
+
+
+def run_incident_job(
+    repo: str,
+    *,
+    config: RoadmapIncidentConfig,
+    now: datetime | None = None,
+    slo_budget_states: Sequence[Mapping[str, Any]] = (),
+    client: GitHubClient | None = None,
+) -> IncidentRunResult:
+    """Evaluate all five incident trigger classes for `repo` and file/comment only in mode `on` (#5477)."""
+    if config.mode == "off":
+        return IncidentRunResult(mode=config.mode)
+
+    current_time = now or datetime.now(UTC)
+    session = get_github_session()
+    gh_client = client or GitHubClient(session)
+
+    alerts: list[dict[str, Any]] = []
+    silences: list[dict[str, Any]] = []
+    if config.alertmanager_url:
+        alerts, silences = fetch_alertmanager_state(config.alertmanager_url)
+
+    signals: list[IncidentSignal] = [
+        *evaluate_alertmanager_triggers(alerts, silences, config.triggers, now=current_time),
+        *evaluate_slo_budget_triggers(slo_budget_states, config.triggers, now=current_time),
+        *evaluate_required_check_triggers(session, repo, config.triggers, now=current_time),
+        *evaluate_revert_commit_triggers(session, repo, config.triggers, now=current_time),
+    ]
+    if config.mode != "on" or not signals:
+        return IncidentRunResult(mode=config.mode, planned_signals=tuple(signals))
+
+    timeline = build_incident_timeline(session, repo, config.env_tree_repo, alerts)
+    opened: list[int] = []
+    commented: list[int] = []
+    for signal in signals:
+        class_marker = f"<!-- {INCIDENT_SEARCH_MARKER}: {signal.class_key} -->"
+        body = _render_incident_body(signal, timeline)
+        repeat_comment = sanitize_public_text(
+            f"Incident trigger `{signal.class_key}` remains active at {current_time.isoformat()}: {signal.summary}"
+        )
+        alarm = raise_incident_alarm(
+            gh_client,
+            repo,
+            search_marker=INCIDENT_SEARCH_MARKER,
+            marker=class_marker,
+            title=signal.title,
+            body=body,
+            repeat_comment=repeat_comment,
+            labels=_INCIDENT_LABELS,
+            replace_report=False,
+        )
+        if alarm.filed:
+            opened.append(alarm.number)
+        else:
+            commented.append(alarm.number)
+    return IncidentRunResult(
+        mode=config.mode,
+        planned_signals=tuple(signals),
+        opened=opened,
+        commented=commented,
+    )
