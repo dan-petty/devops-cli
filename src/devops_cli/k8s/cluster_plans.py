@@ -16,6 +16,7 @@ from devops_cli.config.commands import (
     build_stern_cmd,
 )
 from devops_cli.dry_run.requests import PlannedRequest
+from devops_cli.exceptions.k8s import KubernetesLoggingError
 from devops_cli.k8s.logql import resolve_loki_url
 
 
@@ -109,13 +110,16 @@ def plan_k8s_logs(
 ) -> list[PlannedRequest]:
     """Plan pod log retrieval either via Loki HTTP query or kubectl logs."""
     if query:
-        url = resolve_loki_url(loki_url)
-        return [
-            PlannedRequest(
-                method="GET",
-                target=f"{url.rstrip('/')}/loki/api/v1/query_range?query={query}",
-            )
-        ]
+        try:
+            url = resolve_loki_url(loki_url)
+            return [
+                PlannedRequest(
+                    method="GET",
+                    target=f"{url.rstrip('/')}/loki/api/v1/query_range?query={query}",
+                )
+            ]
+        except KubernetesLoggingError:
+            pass
 
     bounded_tail = max(1, min(tail, 10000))
     cmd = ["kubectl", "logs", pod, f"--tail={bounded_tail}"]

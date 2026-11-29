@@ -16,7 +16,6 @@ from devops_cli.config.defaults import (
     DEFAULT_K8S_NAMESPACE,
     DEFAULT_LOG_QUERY_LIMIT,
     DEFAULT_LOG_QUERY_SINCE,
-    DEFAULT_LOKI_URL,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import run_subprocess
@@ -322,7 +321,7 @@ def execute_kubectl_logql(
 
 def execute_loki_query(
     query: LogQLQuery,
-    loki_url: str = DEFAULT_LOKI_URL,
+    loki_url: str,
     limit: int = DEFAULT_LOG_QUERY_LIMIT,
     since: str = DEFAULT_LOG_QUERY_SINCE,
     *,
@@ -447,13 +446,15 @@ def _json(resp: httpx2.Response, expression: str) -> Any:
 
 
 def resolve_loki_url(loki_url: str | None = None) -> str:
-    """The Loki address: the option, else the `loki.url` setting, else the default Loki."""
+    """The Loki address: the option, else the `loki.url` setting; raise when neither is set."""
     if loki_url:
         return loki_url
     configured = load_settings().loki.url
     if configured:
         return configured
-    return DEFAULT_LOKI_URL
+    raise KubernetesLoggingError(
+        "Loki URL is not configured. Set `loki.url`, or pass `--loki-url`."
+    )
 
 
 def execute_logql_query(
@@ -484,7 +485,6 @@ def execute_logql_query(
             )
 
     target_ns = parsed.selectors.get("namespace", namespace or "default")
-    url = resolve_loki_url(loki_url)
 
     if dry_run or is_dry_run():
         render_dry_run_result(
@@ -504,6 +504,12 @@ def execute_logql_query(
             trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
         )
         return LogQueryResult(query=parsed, entries=[mock_entry], source="dry_run")
+
+    try:
+        url = resolve_loki_url(loki_url)
+    except KubernetesLoggingError:
+        logger.info("No Loki URL configured; falling back to kubectl logs stream")
+        return execute_kubectl_logql(parsed, namespace=target_ns, limit=limit, since=since)
 
     with trace_span("k8s.logql.query", attributes={"query": parsed.raw_query}):
         try:

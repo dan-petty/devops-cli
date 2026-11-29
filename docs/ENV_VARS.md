@@ -194,7 +194,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_K8S_DOMAIN` | `k8s.domain` | No | Base domain name for homelab ingress routes and tunnel services (e.g. example.com) |
 | `DEVOPS_CLI_K8S_TUNNEL_HOST` | `k8s.tunnel_host` | No | Hostname of the Kubernetes API route through the Cloudflare tunnel, which 'devops k8s tunnel start' forwards to a local port (e.g. k8s.example.com) |
 | `DEVOPS_CLI_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS` | `k8s.volume_move_copy_timeout_seconds` | No | Time bound in seconds for the step 5 pv-migrate copy during 'devops k8s volume move'. |
-| `DEVOPS_CLI_LOKI_URL` | `loki.url` | No | Loki service endpoint that a log query dials; unset, a log query dials `http://localhost:3100`, but `devops roadmap review run` dials no default address and skips its Loki facts (#5481) |
+| `DEVOPS_CLI_LOKI_URL` | `loki.url` | No | Loki service endpoint that telemetry and log commands dial (#5481) |
 | `DEVOPS_CLI_MATTERMOST_ALERTS_HOOK` | `mattermost.alerts_hook` | 🔒 Yes | Mattermost incoming webhook token for the alerts channel (stored in OS keyring) |
 | `DEVOPS_CLI_MATTERMOST_DEPLOYS_HOOK` | `mattermost.deploys_hook` | 🔒 Yes | Mattermost incoming webhook token for the deploys channel (stored in OS keyring) |
 | `DEVOPS_CLI_MATTERMOST_TEAM` | `mattermost.team` | No | The Mattermost team that 'devops k8s bootstrap-mattermost' makes or reuses when no --team is given |
