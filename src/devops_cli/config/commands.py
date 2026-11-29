@@ -6,7 +6,12 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-from devops_cli.config.constants import CONST_K8S_MANIFEST_EXTENSIONS, CONST_SEMGREP_JOBS
+from devops_cli.config.constants import (
+    CONST_K8S_MANIFEST_EXTENSIONS,
+    CONST_SEMGREP_JOBS,
+    CONST_TRIVY_CONFIG_SCAN_TYPE,
+    CONST_TRIVY_CONFIG_SKIP_DIRS,
+)
 from devops_cli.config.defaults import (
     DEFAULT_TRIVY_HIGH_SEVERITY,
     DEFAULT_TRIVY_SCAN_TYPE,
@@ -82,7 +87,7 @@ def build_trivy_scan_cmd(
     severity: str = DEFAULT_TRIVY_HIGH_SEVERITY,
 ) -> list[str]:
     """Build an Aqua Trivy security scan command."""
-    return [
+    cmd = [
         BIN_TRIVY,
         scan_type,
         str(target),
@@ -92,6 +97,10 @@ def build_trivy_scan_cmd(
         "json",
         "--quiet",
     ]
+    if scan_type == CONST_TRIVY_CONFIG_SCAN_TYPE:
+        for skip_dir in CONST_TRIVY_CONFIG_SKIP_DIRS:
+            cmd.extend(("--skip-dirs", skip_dir))
+    return cmd
 
 
 def build_trivy_sbom_cmd(

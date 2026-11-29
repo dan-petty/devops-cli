@@ -109,3 +109,11 @@ def test_command_builders() -> None:
         "src",
         "docs",
     ]
+
+
+def test_build_trivy_scan_cmd_config_skips_third_party_and_fixture_dirs() -> None:
+    """A `config` scan skips `.venv`, `**/.venv`, `**/node_modules`, and `tests/fixtures` once (#5790)."""
+    cmd = build_trivy_scan_cmd(Path("."), "config")
+
+    skip_dirs = [cmd[idx + 1] for idx, token in enumerate(cmd) if token == "--skip-dirs"]
+    assert skip_dirs == [".venv", "**/.venv", "**/node_modules", "tests/fixtures"]
