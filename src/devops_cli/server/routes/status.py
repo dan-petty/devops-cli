@@ -23,6 +23,12 @@ class ToolStatus(BaseModel):
     path: str | None = None
 
 
+class PauseStatus(BaseModel):
+    """Active maintenance pause window."""
+
+    until: str
+
+
 class SystemStatusResponse(BaseModel):
     """Workstation status response schema."""
 
@@ -31,6 +37,9 @@ class SystemStatusResponse(BaseModel):
     platform: str = Field(..., description="Host OS platform")
     tools: dict[str, ToolStatus] = Field(..., description="Available CLI tools")
     telemetry_enabled: bool = Field(..., description="Whether OpenTelemetry is enabled")
+    pause: PauseStatus | None = Field(
+        default=None, description="Active maintenance pause end time when paused"
+    )
 
 
 @router.get(
@@ -62,7 +71,11 @@ async def get_system_status() -> SystemStatusResponse:
             path=masked_path,
         )
 
+    from devops_cli.roadmap.pause import format_utc_iso, read_maintenance_pause
+
     tracer = get_tracer()
+    paused_until = read_maintenance_pause()
+    pause = PauseStatus(until=format_utc_iso(paused_until)) if paused_until is not None else None
 
     return SystemStatusResponse(
         version=__version__,
@@ -70,4 +83,5 @@ async def get_system_status() -> SystemStatusResponse:
         platform=platform.platform(),
         tools=tool_status,
         telemetry_enabled=tracer.enabled,
+        pause=pause,
     )

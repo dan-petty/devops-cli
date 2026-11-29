@@ -4527,6 +4527,8 @@ CONST_ROADMAP_RESOLVE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap resolve 
 # a repository that lacks a project dependency (#4664).
 CONST_ROADMAP_ONBOARD_ISSUE_MARKER: Final[str] = "<!-- devops roadmap onboard -->"
 CONST_ROADMAP_ONBOARD_ISSUE_TITLE: Final[str] = "chore(repo): onboard repository dependencies"
+# The Valkey key holding the maintenance window pause end time under `valkey-roadmap` (#7454).
+CONST_ROADMAP_PAUSE_KEY: Final[str] = "roadmap:pause"
 # The marker of every roadmap job's comment: a comment that holds none of them is a person's.
 CONST_ROADMAP_JOB_COMMENT_MARKERS: Final[tuple[str, ...]] = (
     CONST_ROADMAP_RETITLE_COMMENT_MARKER,

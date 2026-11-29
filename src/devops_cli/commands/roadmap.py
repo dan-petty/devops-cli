@@ -41,9 +41,11 @@ from devops_cli.commands.roadmap_jobs import (
     finding_issues_cmd,
     implement_cmd,
     intake_cmd,
+    pause_cmd,
     refine_cmd,
     repair_cmd,
     resolve_cmd,
+    resume_cmd,
     retitle_cmd,
     run_cmd,
     run_roadmap_command,
@@ -77,6 +79,8 @@ app.command("inbox", help=HELP.roadmap.inbox)(inbox_cmd)
 app.command("registries", help=HELP.roadmap.registries)(registries_cmd)
 app.command("repair", help=HELP.roadmap.repair)(repair_cmd)
 app.command("finding-issues", help=HELP.roadmap.finding_issues)(finding_issues_cmd)
+app.command("pause", help=HELP.roadmap.pause)(pause_cmd)
+app.command("resume", help=HELP.roadmap.resume)(resume_cmd)
 app.command("return", help=HELP.roadmap.return_item)(return_cmd)
 app.command("claim", help=HELP.roadmap.claim)(claim_cmd)
 app.command("release", help=HELP.roadmap.release)(release_cmd)

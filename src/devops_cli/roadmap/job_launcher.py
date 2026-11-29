@@ -48,6 +48,7 @@ from devops_cli.k8s.cluster_job import (
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
 from devops_cli.roadmap.implement.implement_size import RunnerSize
+from devops_cli.roadmap.pause import is_service_poll_paused
 
 # The variable of the OpenTelemetry service name. The template sets `roadmap-implement`.
 _SERVICE_NAME_VARIABLE: Final[str] = "OTEL_SERVICE_NAME"
@@ -113,8 +114,14 @@ def launch(jobs: ClusterJobs, unit: RunnerUnit, *, cronjob: dict[str, Any] | Non
     caller read it, and give its name.
 
     Raises ClusterJobExistsError when a Job of the name exists (409), and ClusterJobError when the
-    CronJob is missing or the API refuses the create.
+    CronJob is missing, a Service maintenance pause is active, or the API refuses the create.
     """
+    from devops_cli.exceptions.k8s import ClusterJobError
+
+    if is_service_poll_paused():
+        raise ClusterJobError(
+            "Service maintenance pause is active; refusing to create a new runner Job."
+        )
     return jobs.create(list(unit.args), name=unit.name, cronjob=cronjob, **_options(unit))
 
 
@@ -222,6 +229,7 @@ __all__ = [
     "ModelSlots",
     "RunnerUnit",
     "created_at",
+    "is_service_poll_paused",
     "launch",
     "model_slots",
     "oldest_first",

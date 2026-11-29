@@ -2537,6 +2537,15 @@ class RoadmapCommandHelp:
         "Read GitHub with one search, print planned creates, edits, and closes, and write nothing."
     )
     finding_issues_confirm: str = "Apply planned creates, body edits, comments, and closes."
+    pause: str = (
+        "Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454)."
+    )
+    pause_until: str = "UTC ISO-8601 end time for the maintenance pause, e.g. 2026-11-27T18:00:00Z."
+    pause_dry_run: str = "Print the Valkey pause write plan without contacting Valkey."
+    resume: str = (
+        "Clear the Service maintenance pause key so Service polling resumes launching Jobs (#7454)."
+    )
+    resume_dry_run: str = "Print the Valkey resume unlink plan without contacting Valkey."
     release: str = (
         "Release an item: remove its owner/* label, whoever holds it. No job removes the claim "
         "of an agent or a person."

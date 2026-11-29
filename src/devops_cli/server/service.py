@@ -67,6 +67,11 @@ from devops_cli.github.request_scope import request_scope
 from devops_cli.k8s.lease import LeaseHolder
 from devops_cli.lang import MESSAGES
 from devops_cli.models.webhooks import issue_left
+from devops_cli.roadmap.pause import (
+    format_utc_iso,
+    read_maintenance_pause,
+    service_poll_context,
+)
 from devops_cli.roadmap.service_stop import begin_service_stop
 from devops_cli.server.counter_series import prime_service_counters
 from devops_cli.server.routes.webhooks import (
@@ -757,7 +762,11 @@ class RepoWorker:
             },
         ) as span:
             try:
-                with request_scope(repo=self.repo, row=round_loop(batch.counts)):
+                is_poll = CONST_SERVICE_SOURCE_POLL in {key[0] for key in batch.counts}
+                with (
+                    request_scope(repo=self.repo, row=round_loop(batch.counts)),
+                    service_poll_context(active=is_poll, now_fn=self.clock),
+                ):
                     self.job_func(batch)
             except Exception as exc:
                 if ended_by_stop(exc):
@@ -1022,6 +1031,12 @@ class ServiceManager:
         counted once per repository. A repository with no open work waits for its longer idle
         interval (#3672)."""
         now = self.clock()
+        paused_until = read_maintenance_pause(now=now)
+        if paused_until is not None:
+            logger.info(
+                "Service maintenance pause active until %s; holding new runner Jobs.",
+                format_utc_iso(paused_until),
+            )
         for repo in self.managed_repos:
             interval = self.poll_interval_for(repo)
             last = self._last_poll.get(repo)

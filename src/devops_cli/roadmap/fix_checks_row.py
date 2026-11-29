@@ -98,6 +98,7 @@ from devops_cli.roadmap.job_launcher import (
     ModelSlots,
     RunnerUnit,
     created_at,
+    is_service_poll_paused,
     launch,
     model_slots,
     oldest_first,
@@ -829,6 +830,8 @@ class _Queue:
 
     def start(self, unit: RunnerUnit) -> None:
         """Create the Job of `unit`. A 409 finds the Job of the same unit name."""
+        if is_service_poll_paused():
+            return
         self._cronjob = self._cronjob or self.api.cronjob(RUNNER_TEMPLATE)
         try:
             name = launch(self.api, unit, cronjob=self._cronjob)

@@ -23,6 +23,8 @@ _JOB_COMMANDS = frozenset(
         "implement",
         "repair",
         "finding-issues",
+        "pause",
+        "resume",
     }
 )
 _ITEM_COMMANDS = frozenset(
