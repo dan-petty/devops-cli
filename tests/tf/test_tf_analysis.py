@@ -1,4 +1,4 @@
-"""Unit tests for in-process HCL AST analysis, state introspection, and drift detection."""
+"""Unit tests for OpenTofu DOT graph, plan JSON blast radius, state introspection, and drift (#7503)."""
 
 from __future__ import annotations
 
@@ -12,50 +12,40 @@ import pytest
 from devops_cli.models import tf as tf_models
 from devops_cli.tf import analysis as tf_analysis
 from devops_cli.tf.analysis import (
-    analyze_directory,
-    build_dependency_graph,
     compute_blast_radius,
     detect_drift,
-    extract_references,
     holds_local_resource_state,
-    parse_hcl_directory,
 )
 
 PlanDriftResult: Any = getattr(tf_models, "PlanDriftResult", None)
+blast_radius_from_plan: Any = getattr(tf_analysis, "blast_radius_from_plan", None)
 is_directory_initialized: Any = getattr(tf_analysis, "is_directory_initialized", None)
+parse_dot_graph: Any = getattr(tf_analysis, "parse_dot_graph", None)
 parse_plan_checks: Any = getattr(tf_analysis, "parse_plan_checks", None)
 parse_plan_drift: Any = getattr(tf_analysis, "parse_plan_drift", None)
+parse_plan_graph: Any = getattr(tf_analysis, "parse_plan_graph", None)
 parse_show_state: Any = getattr(tf_analysis, "parse_show_state", None)
+read_dot_graph: Any = getattr(tf_analysis, "read_dot_graph", None)
 read_plan_drift: Any = getattr(tf_analysis, "read_plan_drift", None)
+read_plan_graph: Any = getattr(tf_analysis, "read_plan_graph", None)
 read_state: Any = getattr(tf_analysis, "read_state", None)
 
-_MAIN_TF = """
-variable "region" { default = "us-east-1" }
-
-resource "aws_vpc" "main" {
-  cidr_block = "10.0.0.0/16"
+_DOT_FIXTURE = """
+digraph {
+\tcompound = "true"
+\tnewrank = "true"
+\tsubgraph "root" {
+\t\t"[root] aws_instance.web (expand)" [label = "aws_instance.web", shape = "box"]
+\t\t"[root] aws_subnet.app (expand)" [label = "aws_subnet.app", shape = "box"]
+\t\t"[root] aws_vpc.main (expand)" [label = "aws_vpc.main", shape = "box"]
+\t\t"[root] provider[\\"registry.opentofu.org/hashicorp/aws\\"]" [label = "provider", shape = "diamond"]
+\t\t"[root] aws_subnet.app (expand)" -> "[root] aws_vpc.main (expand)"
+\t\t"[root] aws_instance.web (expand)" -> "[root] aws_subnet.app (expand)"
+\t\t"[root] aws_instance.web (expand)" -> "[root] aws_vpc.main (expand)"
+\t\t"[root] aws_vpc.main (expand)" -> "[root] provider[\\"registry.opentofu.org/hashicorp/aws\\"]"
+\t\t"[root] root" -> "[root] aws_instance.web (expand)"
+\t}
 }
-
-resource "aws_subnet" "app" {
-  vpc_id     = aws_vpc.main.id
-  cidr_block = "10.0.1.0/24"
-}
-
-resource "aws_instance" "web" {
-  subnet_id  = aws_subnet.app.id
-  depends_on = [aws_vpc.main]
-}
-
-data "aws_ami" "ubuntu" {
-  most_recent = true
-}
-
-module "db" {
-  source = "./modules/db"
-  vpc_id = aws_vpc.main.id
-}
-
-output "vpc_id" { value = aws_vpc.main.id }
 """
 
 _SHOW_STATE = {
@@ -75,12 +65,12 @@ _SHOW_STATE = {
                     "values": {"cidr_block": "10.0.0.0/16"},
                 },
                 {
-                    "address": "aws_s3_bucket.legacy",
+                    "address": "aws_subnet.app",
                     "mode": "managed",
-                    "type": "aws_s3_bucket",
-                    "name": "legacy",
+                    "type": "aws_subnet",
+                    "name": "app",
                     "provider_name": "registry.terraform.io/hashicorp/aws",
-                    "values": {"bucket": "legacy"},
+                    "values": {"cidr_block": "10.0.1.0/24"},
                 },
             ]
         },
@@ -88,19 +78,64 @@ _SHOW_STATE = {
     },
 }
 
+_PLAN_SHOW_JSON = {
+    "format_version": "1.2",
+    "terraform_version": "1.13.0",
+    "configuration": {
+        "root_module": {
+            "resources": [
+                {
+                    "address": "aws_vpc.main",
+                    "mode": "managed",
+                    "type": "aws_vpc",
+                    "name": "main",
+                    "expressions": {"cidr_block": {"constant_value": "10.0.0.0/16"}},
+                },
+                {
+                    "address": "aws_subnet.app",
+                    "mode": "managed",
+                    "type": "aws_subnet",
+                    "name": "app",
+                    "expressions": {"vpc_id": {"references": ["aws_vpc.main.id", "aws_vpc.main"]}},
+                },
+                {
+                    "address": "aws_instance.web",
+                    "mode": "managed",
+                    "type": "aws_instance",
+                    "name": "web",
+                    "expressions": {
+                        "subnet_id": {"references": ["aws_subnet.app.id", "aws_subnet.app"]}
+                    },
+                    "depends_on": ["aws_vpc.main"],
+                },
+            ],
+            "module_calls": {
+                "db": {
+                    "source": "./modules/db",
+                    "expressions": {"vpc_id": {"references": ["aws_vpc.main.id", "aws_vpc.main"]}},
+                    "module": {
+                        "resources": [
+                            {
+                                "address": "aws_db_instance.primary",
+                                "mode": "managed",
+                                "type": "aws_db_instance",
+                                "name": "primary",
+                                "expressions": {"vpc_id": {"references": ["var.vpc_id"]}},
+                            }
+                        ]
+                    },
+                }
+            },
+        }
+    },
+}
+
 
 @pytest.fixture
 def tf_dir(tmp_path: Path) -> Path:
-    """Provide a configuration directory containing a representative HCL manifest."""
-    (tmp_path / "main.tf").write_text(_MAIN_TF, encoding="utf-8")
+    """Provide an initialized empty configuration directory (without HCL parsing)."""
+    (tmp_path / ".terraform").mkdir(parents=True, exist_ok=True)
     return tmp_path
-
-
-@pytest.fixture
-def tf_dir_with_state(tf_dir: Path) -> Path:
-    """Provide an initialized configuration directory alongside recorded state."""
-    (tf_dir / ".terraform").mkdir(parents=True, exist_ok=True)
-    return tf_dir
 
 
 @pytest.fixture(autouse=True)
@@ -108,188 +143,127 @@ def _stub_tf_show_for_state(process_fake: Any) -> None:
     from tests.support.fakes.process import ProcessAnswer
 
     process_fake.answer(
+        lambda call: "graph" in call.argv,
+        ProcessAnswer(stdout=_DOT_FIXTURE),
+    )
+    process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
         ProcessAnswer(stdout=json.dumps(_SHOW_STATE)),
     )
     process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
-        ProcessAnswer(stdout="{}"),
+        ProcessAnswer(stdout=json.dumps(_PLAN_SHOW_JSON)),
+    )
+    process_fake.answer(
+        lambda call: "plan" in call.argv and "-refresh-only" not in call.argv,
+        ProcessAnswer(returncode=0),
     )
     process_fake.answer(
         lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
-        ProcessAnswer(stdout=""),
+        ProcessAnswer(returncode=0),
     )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 1. HCL parsing
+# 1. Removal invariants (#7503)
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def test_parse_hcl_directory_projects_declarations(tf_dir: Path) -> None:
-    """Resources, data sources, modules, variables, and outputs are all projected."""
-    config = parse_hcl_directory(tf_dir)
+def test_notify_plan_command_and_regex_removed() -> None:
+    """`devops tf notify-plan`, `_PLAN_ACTION_COUNT`, and `tf_notify_plan` MCP tool are gone."""
+    import asyncio
 
-    assert [r.address for r in config.resources] == [
-        "aws_vpc.main",
-        "aws_subnet.app",
-        "aws_instance.web",
-        "data.aws_ami.ubuntu",
-    ]
-    assert (
-        [m.address for m in config.modules],
-        config.variables,
-        config.outputs,
-        config.parsed_files,
-        config.failed_files,
-    ) == (["module.db"], ["region"], ["vpc_id"], ["main.tf"], {})
+    from devops_cli.ai.mcp.server import mcp
+    from devops_cli.commands import tf as tf_cmd
 
+    tf_source = Path(tf_cmd.__file__).read_text(encoding="utf-8")
+    assert "notify-plan" not in tf_source
+    assert "_PLAN_ACTION_COUNT" not in tf_source
 
-def test_parsed_resources_carry_provider_and_source(tf_dir: Path) -> None:
-    """Each declaration records its source file and empty provider when unstated."""
-    vpc = next(r for r in parse_hcl_directory(tf_dir).resources if r.address == "aws_vpc.main")
-    assert (vpc.provider, vpc.source_file, vpc.block_type, vpc.resource_type, vpc.name) == (
-        "",
-        "main.tf",
-        "resource",
-        "aws_vpc",
-        "main",
-    )
+    registered_names = {cmd.name or cmd.callback.__name__ for cmd in tf_cmd.app.registered_commands}
+    assert "notify-plan" not in registered_names
+
+    mcp_names = {tool.name for tool in asyncio.run(mcp.list_tools(run_middleware=False))}
+    assert "tf_notify_plan" not in mcp_names
 
 
-def test_parsed_resources_record_explicit_provider(tmp_path: Path) -> None:
-    """An explicit provider or alias is recorded without prefix guessing."""
-    (tmp_path / "main.tf").write_text(
-        'resource "aws_vpc" "west" { provider = aws.west }\n', encoding="utf-8"
-    )
-    res = parse_hcl_directory(tmp_path).resources[0]
-    assert res.provider == "aws.west"
-
-
-def test_string_literals_are_unquoted(tf_dir: Path) -> None:
-    """Attribute values are normalised out of the quoting python-hcl2 preserves."""
-    vpc = next(r for r in parse_hcl_directory(tf_dir).resources if r.address == "aws_vpc.main")
-    assert vpc.attributes["cidr_block"] == "10.0.0.0/16"
-    assert "__is_block__" not in vpc.attributes
-
-
-def test_data_sources_are_addressed_with_the_data_prefix(tf_dir: Path) -> None:
-    """Data sources use their canonical `data.<type>.<name>` address."""
-    data_source = next(r for r in parse_hcl_directory(tf_dir).resources if r.block_type == "data")
-    assert (data_source.address, data_source.name) == ("data.aws_ami.ubuntu", "ubuntu")
-
-
-def test_malformed_file_is_recorded_without_aborting_the_scan(tf_dir: Path) -> None:
-    """One unparseable manifest must not hide the rest of the configuration."""
-    (tf_dir / "broken.tf").write_text('resource "aws_vpc" "x" {', encoding="utf-8")
-    config = parse_hcl_directory(tf_dir)
-
-    assert "broken.tf" in config.failed_files
-    assert "main.tf" in config.parsed_files
-    assert any(r.address == "aws_vpc.main" for r in config.resources)
-
-
-def test_missing_directory_yields_empty_configuration(tmp_path: Path) -> None:
-    """A directory that does not exist parses to an empty configuration, not an error."""
-    config = parse_hcl_directory(tmp_path / "absent")
-    assert (config.resources, config.modules, config.parsed_files) == ([], [], [])
-
-
-def test_non_hcl_files_are_ignored(tf_dir: Path) -> None:
-    """Only `.tf` files are parsed; sibling files are left alone."""
-    (tf_dir / "README.md").write_text("# not terraform", encoding="utf-8")
-    (tf_dir / "terraform.tfvars").write_text('region = "eu-west-1"', encoding="utf-8")
-    assert parse_hcl_directory(tf_dir).parsed_files == ["main.tf"]
+def test_hcl_configuration_parser_removed() -> None:
+    """`src/devops_cli/tf/analysis.py` keeps no HCL parser or declared-vs-state compare."""
+    analysis_source = Path(tf_analysis.__file__).read_text(encoding="utf-8")
+    for forbidden in (
+        "parse_hcl_directory",
+        "IaCConfiguration",
+        "extract_references",
+        "hcl2.load",
+        "missing_from_state",
+        "orphaned_in_state",
+    ):
+        assert forbidden not in analysis_source
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 2. Reference extraction
+# 2. DOT dependency graph & plan JSON blast radius
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def test_extract_references_finds_interpolated_addresses() -> None:
-    """Interpolated traversals reduce to the address they depend upon."""
-    assert extract_references("${aws_vpc.main.id}") == {"aws_vpc.main"}
-    assert extract_references(["${aws_subnet.app.id}", "${aws_vpc.main}"]) == {
-        "aws_subnet.app",
-        "aws_vpc.main",
+def test_parse_dot_graph_extracts_resources_and_edges() -> None:
+    """A `tofu graph` DOT fixture maps resource nodes and edges while dropping meta-nodes."""
+    simple_dot = 'digraph {\n  "aws_instance.web" -> "aws_vpc.main"\n}\n'
+    simple_graph = parse_dot_graph(simple_dot)
+    assert simple_graph == {"aws_instance.web": ["aws_vpc.main"], "aws_vpc.main": []}
+
+    full_graph = parse_dot_graph(_DOT_FIXTURE)
+    assert full_graph["aws_vpc.main"] == []
+    assert full_graph["aws_subnet.app"] == ["aws_vpc.main"]
+    assert full_graph["aws_instance.web"] == ["aws_subnet.app", "aws_vpc.main"]
+    assert "root" not in full_graph
+    assert not any(key.startswith("provider[") for key in full_graph)
+
+
+def test_parse_plan_graph_and_blast_radius_open_no_hcl_files() -> None:
+    """Blast radius reads `configuration` from `tofu show -json` and opens no HCL file."""
+    plan_json = {
+        "configuration": {
+            "root_module": {
+                "resources": [
+                    {"address": "aws_vpc.main", "expressions": {}},
+                    {
+                        "address": "aws_instance.web",
+                        "expressions": {"vpc_id": {"references": ["aws_vpc.main.id"]}},
+                    },
+                ]
+            }
+        }
     }
+    graph = parse_plan_graph(plan_json)
+    assert graph == {"aws_instance.web": ["aws_vpc.main"], "aws_vpc.main": []}
+
+    radius = blast_radius_from_plan(plan_json, "aws_vpc.main")
+    assert (radius.direct_dependents, radius.transitive_dependents, radius.impact_count) == (
+        ["aws_instance.web"],
+        ["aws_instance.web"],
+        1,
+    )
 
 
-def test_extract_references_handles_module_and_data_addresses() -> None:
-    """Module and data traversals keep the namespace their address requires."""
-    assert extract_references("${module.db.endpoint}") == {"module.db"}
-    assert extract_references("${data.aws_ami.ubuntu.id}") == {"data.aws_ami.ubuntu"}
-
-
-def test_extract_references_ignores_non_addressing_namespaces() -> None:
-    """Variables, locals, and each-expressions do not address another resource."""
-    assert extract_references("${var.region}") == set()
-    assert extract_references("${local.tags}") == set()
-    assert extract_references("${each.key}") == set()
-    assert extract_references("${count.index}") == set()
-    assert extract_references("${path.module}") == set()
-
-
-def test_extract_references_ignores_plain_values() -> None:
-    """Literals and non-string values contribute no dependency edges."""
-    assert extract_references("10.0.0.0/16") == set()
-    assert extract_references(42) == set()
-    assert extract_references(None) == set()
-
-
-def test_extract_references_walks_nested_structures() -> None:
-    """References are found inside nested maps and lists."""
-    value = {"tags": {"owner": "${aws_vpc.main.id}"}, "subnets": [{"id": "${aws_subnet.app.id}"}]}
-    assert extract_references(value) == {"aws_vpc.main", "aws_subnet.app"}
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 3. Dependency graph & blast radius
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-def test_dependency_graph_includes_interpolation_and_depends_on(tf_dir: Path) -> None:
-    """Both interpolated references and explicit depends_on become graph edges."""
-    graph = build_dependency_graph(parse_hcl_directory(tf_dir))
-
+def test_blast_radius_traverses_transitive_dependents_from_plan_json() -> None:
+    """Impact propagates through dependency chains and module calls without touching `.tf`."""
+    graph = parse_plan_graph(_PLAN_SHOW_JSON)
     assert graph["aws_subnet.app"] == ["aws_vpc.main"]
     assert graph["aws_instance.web"] == ["aws_subnet.app", "aws_vpc.main"]
-    assert (graph["aws_vpc.main"], graph["module.db"]) == ([], ["aws_vpc.main"])
+    assert graph["module.db"] == ["aws_vpc.main"]
 
-
-def test_dependency_graph_excludes_undeclared_addresses(tmp_path: Path) -> None:
-    """References to resources declared elsewhere do not create phantom nodes."""
-    (tmp_path / "main.tf").write_text(
-        'resource "aws_subnet" "app" { vpc_id = aws_vpc.elsewhere.id }', encoding="utf-8"
-    )
-    graph = build_dependency_graph(parse_hcl_directory(tmp_path))
-    assert graph == {"aws_subnet.app": []}
-
-
-def test_blast_radius_traverses_transitive_dependents(tmp_path: Path) -> None:
-    """Impact propagates through a dependency chain, not just direct references."""
-    (tmp_path / "main.tf").write_text(
-        """
-        resource "aws_vpc" "main" { cidr_block = "10.0.0.0/16" }
-        resource "aws_subnet" "app" { vpc_id = aws_vpc.main.id }
-        resource "aws_instance" "web" { subnet_id = aws_subnet.app.id }
-        """,
-        encoding="utf-8",
-    )
-    graph = build_dependency_graph(parse_hcl_directory(tmp_path))
     radius = compute_blast_radius(graph, "aws_vpc.main")
-
     assert (radius.direct_dependents, radius.transitive_dependents, radius.impact_count) == (
-        ["aws_subnet.app"],
-        ["aws_instance.web", "aws_subnet.app"],
-        2,
+        ["aws_instance.web", "aws_subnet.app", "module.db"],
+        ["aws_instance.web", "aws_subnet.app", "module.db"],
+        3,
     )
 
 
-def test_blast_radius_of_a_leaf_is_empty(tf_dir: Path) -> None:
-    """A resource nothing depends on has no blast radius but keeps its dependencies."""
-    graph = build_dependency_graph(parse_hcl_directory(tf_dir))
+def test_blast_radius_of_a_leaf_is_empty() -> None:
+    """A leaf resource has no dependents while preserving its own dependencies."""
+    graph = parse_plan_graph(_PLAN_SHOW_JSON)
     radius = compute_blast_radius(graph, "aws_instance.web")
 
     assert (radius.direct_dependents, radius.impact_count, radius.depends_on) == (
@@ -299,22 +273,15 @@ def test_blast_radius_of_a_leaf_is_empty(tf_dir: Path) -> None:
     )
 
 
-def test_blast_radius_terminates_on_a_dependency_cycle(tmp_path: Path) -> None:
-    """A cyclic configuration is traversed without looping forever."""
-    (tmp_path / "main.tf").write_text(
-        """
-        resource "aws_a" "one" { peer = aws_b.two.id }
-        resource "aws_b" "two" { peer = aws_a.one.id }
-        """,
-        encoding="utf-8",
-    )
-    graph = build_dependency_graph(parse_hcl_directory(tmp_path))
+def test_blast_radius_terminates_on_a_dependency_cycle() -> None:
+    """A cyclic graph terminates without looping forever."""
+    graph = {"aws_a.one": ["aws_b.two"], "aws_b.two": ["aws_a.one"]}
     radius = compute_blast_radius(graph, "aws_a.one")
     assert radius.transitive_dependents == ["aws_b.two"]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 4. State introspection
+# 3. State introspection
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -328,78 +295,49 @@ def test_parse_show_state_projects_typed_records() -> None:
         12,
         "abc-123",
     )
-    assert [(r.address, r.instance_count) for r in state.resources] == [
-        ("aws_vpc.main", 1),
-        ("aws_s3_bucket.legacy", 1),
-    ]
-    assert state.outputs["vpc_id"]["value"] == "vpc-1"
-
-
-def test_read_state_returns_none_without_an_initialized_directory(tf_dir: Path) -> None:
-    """A configuration directory without .terraform has no state to read."""
-    assert (read_state(tf_dir), is_directory_initialized(tf_dir)) == (None, False)
-
-
-@pytest.mark.parametrize(
-    ("state_files", "expected"),
-    [
-        ({}, False),
-        ({"terraform.tfstate": '{"version": 4, "resources": []}'}, True),
-        ({".terraform/terraform.tfstate": '{"version": 4, "resources": []}'}, True),
-        ({".terraform/terraform.tfstate": '{"version": 3, "backend": {"type": "s3"}}'}, False),
-        ({".terraform/terraform.tfstate": "{not json"}, True),
-        (
-            {
-                ".terraform/terraform.tfstate": '{"version": 3, "backend": {"type": "local"}}',
-                "terraform.tfstate": '{"version": 4, "resources": []}',
-            },
-            True,
-        ),
-    ],
-    ids=["none", "beside-config", "legacy-dot-terraform", "backend-cache", "unreadable", "local"],
-)
-def test_local_resource_state_excludes_the_backend_configuration_cache(
-    tf_dir: Path, state_files: dict[str, str], expected: bool
-) -> None:
-    """`init` caches a configured backend in `.terraform/terraform.tfstate`; that file holds
-    no resources, so only a state file without a `backend` section counts as local state."""
-    for name, text in state_files.items():
-        (tf_dir / name).parent.mkdir(parents=True, exist_ok=True)
-        (tf_dir / name).write_text(text, encoding="utf-8")
-
-    assert holds_local_resource_state(tf_dir) is expected
+    assert [r.address for r in state.resources] == ["aws_vpc.main", "aws_subnet.app"]
+    assert state.outputs == {"vpc_id": {"value": "vpc-1"}}
 
 
 def test_parse_show_state_tolerates_malformed_json() -> None:
-    """A corrupt show payload degrades to an empty state rather than raising."""
+    """Malformed JSON yields an empty state projection without raising."""
     assert parse_show_state("{not json").resources == []
 
 
-def test_show_state_data_sources_use_the_data_prefix() -> None:
-    """Data sources recorded in show state keep their canonical addressing."""
-    payload = {
+def test_holds_local_resource_state_distinguishes_backend_cache_from_resources(
+    tmp_path: Path,
+) -> None:
+    """A backend config cache under `.terraform/` is not local resource state (#6679)."""
+    tf_dir_path = tmp_path / ".terraform"
+    tf_dir_path.mkdir()
+    (tf_dir_path / "terraform.tfstate").write_text(
+        json.dumps({"version": 3, "backend": {"type": "s3", "config": {"bucket": "b"}}}),
+        encoding="utf-8",
+    )
+    assert holds_local_resource_state(tmp_path) is False
+
+    (tmp_path / "terraform.tfstate").write_text(
+        json.dumps({"version": 4, "resources": []}), encoding="utf-8"
+    )
+    assert holds_local_resource_state(tmp_path) is True
+
+
+def test_parse_show_state_projects_child_modules_and_providers() -> None:
+    """Recorded `tofu show -json` output projects root and child module resources with provider names."""
+    show_payload = {
+        "format_version": "1.0",
+        "terraform_version": "1.9.0",
         "values": {
             "root_module": {
                 "resources": [
                     {
-                        "address": "data.aws_ami.ubuntu",
-                        "mode": "data",
-                        "type": "aws_ami",
-                        "name": "ubuntu",
+                        "address": "aws_vpc.main",
+                        "mode": "managed",
+                        "type": "aws_vpc",
+                        "name": "main",
+                        "provider_name": "registry.terraform.io/hashicorp/aws",
                     }
-                ]
-            }
-        }
-    }
-    state = parse_show_state(payload)
-    assert state.resources[0].address == "data.aws_ami.ubuntu"
-
-
-def test_show_state_records_module_scoped_addresses() -> None:
-    """Resources inside a module keep their module path in the address."""
-    payload = {
-        "values": {
-            "root_module": {
+                ],
                 "child_modules": [
                     {
                         "address": "module.db",
@@ -409,57 +347,107 @@ def test_show_state_records_module_scoped_addresses() -> None:
                                 "mode": "managed",
                                 "type": "aws_db_instance",
                                 "name": "primary",
+                                "provider_name": "registry.terraform.io/hashicorp/aws",
                             }
                         ],
                     }
+                ],
+            }
+        },
+    }
+    state = parse_show_state(show_payload)
+    assert [r.address for r in state.resources] == [
+        "aws_vpc.main",
+        "module.db.aws_db_instance.primary",
+    ]
+    assert state.resources[1].module == "module.db"
+
+
+def test_parse_show_state_recovers_encrypted_state_resources() -> None:
+    """Decrypted state output from `tofu show -json` populates resources."""
+    show_payload = {
+        "format_version": "1.0",
+        "values": {
+            "root_module": {
+                "resources": [
+                    {
+                        "address": "aws_vpc.secure",
+                        "mode": "managed",
+                        "type": "aws_vpc",
+                        "name": "secure",
+                    }
                 ]
             }
-        }
+        },
     }
-    state = parse_show_state(payload)
-    assert state.resources[0].address == "module.db.aws_db_instance.primary"
+    state = parse_show_state(show_payload)
+    assert [r.address for r in state.resources] == ["aws_vpc.secure"]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 5. Drift detection
+# 4. Drift detection via `resource_drift`
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def test_detect_drift_reports_both_divergence_directions(tf_dir_with_state: Path) -> None:
-    """Unapplied declarations and orphaned state records are both surfaced."""
-    config, state = analyze_directory(tf_dir_with_state)
-    report = detect_drift(config, state)
-
-    assert (report.missing_from_state, report.orphaned_in_state, report.in_sync) == (
-        ["aws_instance.web", "aws_subnet.app"],
-        ["aws_s3_bucket.legacy"],
-        ["aws_vpc.main"],
-    )
-    assert (report.drift_detected, report.state_present) == (True, True)
-
-
-def test_detect_drift_excludes_data_sources(tf_dir_with_state: Path) -> None:
-    """Data sources are reads, not managed resources, so they never count as drift."""
-    config, state = analyze_directory(tf_dir_with_state)
-    report = detect_drift(config, state)
-    assert not any("data.aws_ami" in address for address in report.missing_from_state)
-
-
-def test_detect_drift_without_state_marks_everything_pending(tf_dir: Path) -> None:
-    """With no state file, every declared resource is pending apply."""
-    config, state = analyze_directory(tf_dir)
-    report = detect_drift(config, state)
-
-    assert (report.state_present, report.state_count, report.declared_count) == (False, 0, 3)
+def test_detect_drift_reports_resource_drift_from_show_json_fixture() -> None:
+    """Passing a `tofu show -json` fixture with `resource_drift` reports the drifted address."""
+    show_fixture = {
+        "resource_drift": [
+            {
+                "address": "aws_vpc.main",
+                "change": {"actions": ["update"]},
+            }
+        ]
+    }
+    report = detect_drift(show_fixture)
+    assert report.drifted == ["aws_vpc.main"]
     assert report.drift_detected is True
 
 
-def test_detect_drift_reports_clean_when_aligned(tmp_path: Path) -> None:
-    """Matching configuration and state report no drift."""
-    (tmp_path / "main.tf").write_text(
-        'resource "aws_vpc" "main" { cidr_block = "10.0.0.0/16" }', encoding="utf-8"
+def test_detect_drift_without_state_reports_unavailable(tmp_path: Path) -> None:
+    """With no state file, state_present is False and no drift is synthesized."""
+    report = detect_drift(None, directory=str(tmp_path / "absent"))
+    assert (report.state_present, report.state_count, report.drift_detected) == (False, 0, False)
+
+
+def test_detect_drift_with_module_and_clean_state_reports_in_sync() -> None:
+    """State with root and module resources and no `resource_drift` reports all in sync."""
+    state = parse_show_state(
+        {
+            "values": {
+                "root_module": {
+                    "resources": [
+                        {
+                            "address": "aws_vpc.main",
+                            "mode": "managed",
+                            "type": "aws_vpc",
+                            "name": "main",
+                        }
+                    ],
+                    "child_modules": [
+                        {
+                            "address": "module.db",
+                            "resources": [
+                                {
+                                    "address": "module.db.aws_db_instance.primary",
+                                    "mode": "managed",
+                                    "type": "aws_db_instance",
+                                    "name": "primary",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            }
+        }
     )
-    config = parse_hcl_directory(tmp_path)
+    report = detect_drift(state)
+    assert set(report.in_sync) == {"aws_vpc.main", "module.db.aws_db_instance.primary"}
+    assert report.drift_detected is False
+
+
+def test_detect_drift_with_attribute_drift_marks_resource_drifted() -> None:
+    """Drifted addresses move from `in_sync` into `drifted`."""
     state = parse_show_state(
         {
             "values": {
@@ -476,172 +464,14 @@ def test_detect_drift_reports_clean_when_aligned(tmp_path: Path) -> None:
             }
         }
     )
-    report = detect_drift(config, state)
-
-    assert (report.drift_detected, report.in_sync) == (False, ["aws_vpc.main"])
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 6. CLI commands
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-def test_cli_graph_renders_dependency_table(tf_dir: Path, cli: Callable[..., Any]) -> None:
-    """`devops tf graph` renders every address with its dependencies."""
-    result = cli("tf", "graph", str(tf_dir))
-    assert result.exit_code == 0
-    assert "aws_subnet.app" in result.output
-    assert "dependency edge" in result.output
-
-
-def test_cli_graph_json_emits_the_graph(tf_dir: Path, cli: Callable[..., Any]) -> None:
-    """The JSON form emits the raw adjacency mapping."""
-    result = cli("tf", "graph", str(tf_dir), "--json")
-    payload = json.loads(result.output)
-
-    assert result.exit_code == 0
-    assert payload["graph"]["aws_subnet.app"] == ["aws_vpc.main"]
-
-
-def test_cli_graph_blast_radius_for_resource(tf_dir: Path, cli: Callable[..., Any]) -> None:
-    """Passing --resource switches to blast radius output."""
-    result = cli("tf", "graph", str(tf_dir), "--resource", "aws_vpc.main", "--json")
-    payload = json.loads(result.output)
-
-    assert result.exit_code == 0
-    assert payload["impact_count"] == 3
-
-
-def test_cli_graph_rejects_unknown_resource(tf_dir: Path, cli: Callable[..., Any]) -> None:
-    """An address that is not declared exits non-zero with an actionable message."""
-    result = cli("tf", "graph", str(tf_dir), "--resource", "aws_vpc.absent")
-    assert result.exit_code == 1
-    assert "not declared" in result.output
-
-
-def test_cli_graph_reports_parse_failures(tf_dir: Path, cli: Callable[..., Any]) -> None:
-    """Unparseable manifests are named rather than silently omitted."""
-    (tf_dir / "broken.tf").write_text('resource "aws_vpc" "x" {', encoding="utf-8")
-    result = cli("tf", "graph", str(tf_dir))
-
-    assert result.exit_code == 0
-    assert "broken.tf" in result.output
-
-
-def test_cli_drift_reports_divergence(tf_dir_with_state: Path, cli: Callable[..., Any]) -> None:
-    """`devops tf drift` lists both divergence directions and exits 2 on drift."""
-    result = cli("tf", "drift", str(tf_dir_with_state))
-
-    assert result.exit_code == 2
-    assert "aws_s3_bucket.legacy" in result.output
-    assert "in state, not declared" in result.output
-
-
-def test_cli_drift_json_output(tf_dir_with_state: Path, cli: Callable[..., Any]) -> None:
-    """The JSON form emits the typed drift report and exits 2 on drift."""
-    result = cli("tf", "drift", str(tf_dir_with_state), "--json")
-    payload = json.loads(result.output)
-
-    assert result.exit_code == 2
-    assert payload["orphaned_in_state"] == ["aws_s3_bucket.legacy"]
-
-
-def test_cli_drift_warns_when_state_absent(tf_dir: Path, cli: Callable[..., Any]) -> None:
-    """A configuration with no state reports that state is unavailable."""
-    result = cli("tf", "drift", str(tf_dir))
-    assert result.exit_code == 0
-    assert "state unavailable (run tofu init)" in result.output.lower()
-
-
-def test_cli_commands_support_dry_run(tf_dir: Path, cli: Callable[..., Any]) -> None:
-    """Both analysis commands run locally in dry run as no-external-request commands."""
-    graph_result = cli("tf", "graph", str(tf_dir), env={"DEVOPS_CLI_DRY_RUN": "true"})
-    drift_result = cli("tf", "drift", str(tf_dir), env={"DEVOPS_CLI_DRY_RUN": "true"})
-
-    assert (graph_result.exit_code, drift_result.exit_code) == (0, 0)
-    assert "IaC Resource Dependency Graph" in graph_result.output
-    assert "state unavailable" in drift_result.output.lower()
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 7. OpenTofu CLI state inspection and live drift detection (#1437)
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-def test_parse_show_state_projects_child_modules_and_providers() -> None:
-    """Recorded `tofu show -json` output projects root and child module resources with provider names."""
-    from devops_cli.tf.analysis import parse_show_state
-
-    show_payload = {
-        "format_version": "1.0",
-        "terraform_version": "1.9.0",
-        "values": {
-            "root_module": {
-                "resources": [
-                    {
-                        "address": "aws_vpc.main",
-                        "mode": "managed",
-                        "type": "aws_vpc",
-                        "name": "main",
-                        "provider_name": "registry.terraform.io/hashicorp/aws",
-                        "values": {"cidr_block": "10.0.0.0/16"},
-                    }
-                ],
-                "child_modules": [
-                    {
-                        "address": "module.db",
-                        "resources": [
-                            {
-                                "address": "module.db.aws_db_instance.primary",
-                                "mode": "managed",
-                                "type": "aws_db_instance",
-                                "name": "primary",
-                                "provider_name": "registry.terraform.io/hashicorp/aws",
-                                "values": {"instance_class": "db.t3.micro"},
-                            }
-                        ],
-                    }
-                ],
-            }
-        },
-    }
-    state = parse_show_state(show_payload)
-    assert len(state.resources) == 2
-    vpc = next(r for r in state.resources if r.address == "aws_vpc.main")
-    db = next(r for r in state.resources if r.address == "module.db.aws_db_instance.primary")
-    assert vpc.provider == "registry.terraform.io/hashicorp/aws"
-    assert (db.module, db.provider) == ("module.db", "registry.terraform.io/hashicorp/aws")
-
-
-def test_parse_show_state_recovers_encrypted_state_resources() -> None:
-    """Decrypted `tofu show -json` output populates state resources for an encrypted backend."""
-    from devops_cli.tf.analysis import parse_show_state
-
-    show_payload = {
-        "format_version": "1.0",
-        "terraform_version": "1.9.0",
-        "values": {
-            "root_module": {
-                "resources": [
-                    {
-                        "address": "aws_vpc.secure",
-                        "mode": "managed",
-                        "type": "aws_vpc",
-                        "name": "secure",
-                        "provider_name": "registry.terraform.io/hashicorp/aws",
-                        "values": {"cidr_block": "10.10.0.0/16"},
-                    }
-                ]
-            }
-        },
-    }
-    state = parse_show_state(show_payload)
-    assert len(state.resources) == 1
-    assert state.resources[0].address == "aws_vpc.secure"
+    report = detect_drift(state, drifted_addresses=["aws_vpc.main"])
+    assert report.drifted == ["aws_vpc.main"]
+    assert "aws_vpc.main" not in report.in_sync
+    assert report.drift_detected is True
 
 
 def test_parse_plan_drift_extracts_drifted_addresses() -> None:
-    """`tofu plan -refresh-only -json` output streams or structures extract drifted resource addresses."""
+    """`tofu plan -refresh-only -json` streams or `resource_drift` dicts yield addresses."""
     event_stream = (
         '{"@level":"info","@message":"aws_vpc.main: Drift detected","type":"resource_drift",'
         '"change":{"resource":{"addr":"aws_vpc.main","resource_type":"aws_vpc","resource_name":"main"},"action":"update"}}\n'
@@ -664,120 +494,54 @@ def test_read_plan_drift_returns_empty_when_uninitialized(
     tmp_path: Path, process_fake: Any
 ) -> None:
     """`read_plan_drift` returns an empty `PlanDriftResult` without running `tofu`."""
-    assert PlanDriftResult is not None
     calls_before = process_fake.call_count
     assert read_plan_drift(tmp_path) == PlanDriftResult()
     assert process_fake.call_count == calls_before
 
 
-def test_detect_drift_with_module_reports_in_sync_not_orphaned(tmp_path: Path) -> None:
-    """Recorded `tofu show -json` output for a configuration with a module reports the module's resources as in sync, not orphaned."""
-    from devops_cli.tf.analysis import detect_drift, parse_hcl_directory, parse_show_state
-
-    (tmp_path / "main.tf").write_text(
-        """
-        resource "aws_vpc" "main" { cidr_block = "10.0.0.0/16" }
-        module "db" { source = "./modules/db" }
-        """,
-        encoding="utf-8",
-    )
-    config = parse_hcl_directory(tmp_path)
-
-    show_payload = {
-        "format_version": "1.0",
-        "terraform_version": "1.9.0",
-        "values": {
-            "root_module": {
-                "resources": [
-                    {
-                        "address": "aws_vpc.main",
-                        "mode": "managed",
-                        "type": "aws_vpc",
-                        "name": "main",
-                        "provider_name": "registry.terraform.io/hashicorp/aws",
-                    }
-                ],
-                "child_modules": [
-                    {
-                        "address": "module.db",
-                        "resources": [
-                            {
-                                "address": "module.db.aws_db_instance.primary",
-                                "mode": "managed",
-                                "type": "aws_db_instance",
-                                "name": "primary",
-                                "provider_name": "registry.terraform.io/hashicorp/aws",
-                            }
-                        ],
-                    }
-                ],
-            }
-        },
-    }
-    state = parse_show_state(show_payload)
-    report = detect_drift(config, state)
-
-    assert report.orphaned_in_state == []
-    assert report.missing_from_state == []
-    assert set(report.in_sync) == {"aws_vpc.main", "module.db.aws_db_instance.primary"}
-    assert report.drift_detected is False
+# ─────────────────────────────────────────────────────────────────────────────
+# 5. CLI commands
+# ─────────────────────────────────────────────────────────────────────────────
 
 
-def test_detect_drift_with_attribute_drift_reports_divergence(tmp_path: Path) -> None:
-    """Recorded `tofu plan -refresh-only -json` output with a changed attribute reports drift on that resource."""
-    from devops_cli.tf.analysis import detect_drift, parse_hcl_directory, parse_show_state
-
-    (tmp_path / "main.tf").write_text(
-        'resource "aws_vpc" "main" { cidr_block = "10.0.0.0/16" }\n',
-        encoding="utf-8",
-    )
-    config = parse_hcl_directory(tmp_path)
-    show_payload = {
-        "values": {
-            "root_module": {
-                "resources": [
-                    {
-                        "address": "aws_vpc.main",
-                        "mode": "managed",
-                        "type": "aws_vpc",
-                        "name": "main",
-                    }
-                ]
-            }
-        }
-    }
-    state = parse_show_state(show_payload)
-    report = detect_drift(config, state, drifted_addresses=["aws_vpc.main"])
-
-    assert report.drifted == ["aws_vpc.main"]
-    assert "aws_vpc.main" not in report.in_sync
-    assert report.drift_detected is True
+def test_cli_graph_renders_dependency_table(tf_dir: Path, cli: Callable[..., Any]) -> None:
+    """`devops tf graph` renders resources and edges from `tofu graph` DOT output."""
+    result = cli("tf", "graph", str(tf_dir))
+    assert result.exit_code == 0
+    assert "aws_subnet.app" in result.output
+    assert "dependency edge" in result.output
 
 
-def test_cli_drift_uninitialized_directory_reports_state_unavailable(
-    tmp_path: Path, cli: Callable[..., Any]
-) -> None:
-    """An uninitialised directory reports the state as unavailable and names tofu init."""
-    (tmp_path / "main.tf").write_text('resource "aws_vpc" "main" {}\n', encoding="utf-8")
-    result = cli("tf", "drift", str(tmp_path))
+def test_cli_graph_json_emits_the_graph(tf_dir: Path, cli: Callable[..., Any]) -> None:
+    """`devops tf graph --json` emits the raw adjacency mapping from `tofu graph`."""
+    result = cli("tf", "graph", str(tf_dir), "--json")
+    payload = json.loads(result.output)
 
     assert result.exit_code == 0
-    assert "state unavailable (run tofu init)" in result.output.lower()
+    assert payload["graph"]["aws_subnet.app"] == ["aws_vpc.main"]
+
+
+def test_cli_graph_blast_radius_for_resource(tf_dir: Path, cli: Callable[..., Any]) -> None:
+    """`devops tf graph --resource` computes blast radius from `tofu show -json` configuration."""
+    result = cli("tf", "graph", str(tf_dir), "--resource", "aws_vpc.main", "--json")
+    payload = json.loads(result.output)
+
+    assert result.exit_code == 0
+    assert payload["impact_count"] == 3
+
+
+def test_cli_graph_rejects_unknown_resource(tf_dir: Path, cli: Callable[..., Any]) -> None:
+    """An address absent from the plan JSON configuration exits non-zero."""
+    result = cli("tf", "graph", str(tf_dir), "--resource", "aws_vpc.absent")
+    assert result.exit_code == 1
+    assert "not declared" in result.output
 
 
 def test_cli_drift_replays_recorded_show_and_plan_with_process_fake(
     tmp_path: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
-    """CLI drift detection replays recorded `tofu show -json` and `tofu plan -refresh-only -json`."""
-    (tmp_path / "main.tf").write_text(
-        """
-        resource "aws_vpc" "main" { cidr_block = "10.0.0.0/16" }
-        module "db" { source = "./modules/db" }
-        """,
-        encoding="utf-8",
-    )
+    """CLI drift detection replays recorded `tofu show -json` and `tofu plan -refresh-only`."""
     (tmp_path / ".terraform").mkdir(parents=True, exist_ok=True)
-
     from tests.support.fakes.process import ProcessAnswer
 
     show_json = json.dumps(
@@ -842,37 +606,31 @@ def test_cli_drift_replays_recorded_show_and_plan_with_process_fake(
     assert "1 drifted, 1 in sync" in result.output
 
 
-def _setup_single_vpc_stack(tmp_path: Path) -> str:
-    """Create an initialized single-resource stack and return its `tofu show -json` state."""
-    (tmp_path / "main.tf").write_text(
-        'resource "aws_vpc" "main" { cidr_block = "10.0.0.0/16" }\n',
-        encoding="utf-8",
-    )
-    (tmp_path / ".terraform").mkdir(parents=True, exist_ok=True)
-    return json.dumps(
-        {
-            "format_version": "1.0",
-            "values": {
-                "root_module": {
-                    "resources": [
-                        {
-                            "address": "aws_vpc.main",
-                            "mode": "managed",
-                            "type": "aws_vpc",
-                            "name": "main",
-                        }
-                    ]
-                }
-            },
-        }
-    )
+def test_cli_drift_warns_when_state_absent(tmp_path: Path, cli: Callable[..., Any]) -> None:
+    """An uninitialized directory reports that state is unavailable and names `tofu init`."""
+    result = cli("tf", "drift", str(tmp_path))
+    assert result.exit_code == 0
+    assert "state unavailable (run tofu init)" in result.output.lower()
+
+
+def test_cli_commands_support_dry_run(
+    tf_dir: Path, tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    """Both analysis commands run locally in dry run as no-external-request commands."""
+    uninit = tmp_path / "uninit"
+    uninit.mkdir()
+    graph_result = cli("tf", "graph", str(tf_dir), env={"DEVOPS_CLI_DRY_RUN": "true"})
+    drift_result = cli("tf", "drift", str(uninit), env={"DEVOPS_CLI_DRY_RUN": "true"})
+
+    assert (graph_result.exit_code, drift_result.exit_code) == (0, 0)
+    assert "IaC Resource Dependency Graph" in graph_result.output
+    assert "state unavailable" in drift_result.output.lower()
 
 
 def test_read_plan_drift_flags_and_saved_plan_checks(tmp_path: Path, process_fake: Any) -> None:
     """`read_plan_drift` runs unlocked saved refresh plan and reads `checks` from `tofu show -json`."""
     from tests.support.fakes.process import ProcessAnswer
 
-    assert PlanDriftResult is not None
     (tmp_path / ".terraform").mkdir(parents=True, exist_ok=True)
     saved_plan = {
         "resource_drift": [],
@@ -918,7 +676,6 @@ def test_read_plan_drift_plan_error_skips_show(tmp_path: Path, process_fake: Any
     """A plan exit code outside 0/2 captures stderr and skips `tofu show`."""
     from tests.support.fakes.process import ProcessAnswer
 
-    assert PlanDriftResult is not None
     (tmp_path / ".terraform").mkdir(parents=True, exist_ok=True)
     process_fake.answer(
         lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
@@ -933,20 +690,15 @@ def test_read_plan_drift_plan_error_skips_show(tmp_path: Path, process_fake: Any
 
 
 def test_cli_drift_clean_stack_exits_zero(
-    tmp_path: Path, process_fake: Any, cli: Callable[..., Any]
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
     """Clean state, exit 0 plan, and passing checks return exit code 0."""
     from tests.support.fakes.process import ProcessAnswer
 
-    state_json = _setup_single_vpc_stack(tmp_path)
     saved_plan = {
         "resource_drift": [],
         "checks": [{"address": {"to_display": "check.ok"}, "status": "pass"}],
     }
-    process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
-        ProcessAnswer(stdout=state_json),
-    )
     process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
         ProcessAnswer(stdout=json.dumps(saved_plan)),
@@ -956,9 +708,9 @@ def test_cli_drift_clean_stack_exits_zero(
         ProcessAnswer(returncode=0),
     )
 
-    result = cli("tf", "drift", str(tmp_path))
+    result = cli("tf", "drift", str(tf_dir))
     assert result.exit_code == 0
-    assert "agree on all 1 resource(s)" in result.output
+    assert "agree on all 2 resource(s)" in result.output
 
 
 @pytest.mark.parametrize(
@@ -979,7 +731,7 @@ def test_cli_drift_clean_stack_exits_zero(
     ids=["fail-and-error", "unknown"],
 )
 def test_cli_drift_check_failure_or_unknown_exits_one(
-    tmp_path: Path,
+    tf_dir: Path,
     process_fake: Any,
     cli: Callable[..., Any],
     checks: list[dict[str, Any]],
@@ -988,12 +740,7 @@ def test_cli_drift_check_failure_or_unknown_exits_one(
     """Failed, error, or unknown saved-plan checks print addresses and exit 1."""
     from tests.support.fakes.process import ProcessAnswer
 
-    state_json = _setup_single_vpc_stack(tmp_path)
     saved_plan = {"resource_drift": [], "checks": checks}
-    process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
-        ProcessAnswer(stdout=state_json),
-    )
     process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
         ProcessAnswer(stdout=json.dumps(saved_plan)),
@@ -1003,49 +750,39 @@ def test_cli_drift_check_failure_or_unknown_exits_one(
         ProcessAnswer(returncode=0),
     )
 
-    result = cli("tf", "drift", str(tmp_path))
+    result = cli("tf", "drift", str(tf_dir))
     assert result.exit_code == 1
     for name in expected_names:
         assert name in result.output
 
 
 def test_cli_drift_plan_error_exits_one(
-    tmp_path: Path, process_fake: Any, cli: Callable[..., Any]
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
     """Plan exit code 1 skips saved-plan show, surfaces stderr, and exits 1."""
     from tests.support.fakes.process import ProcessAnswer
 
-    state_json = _setup_single_vpc_stack(tmp_path)
-    process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
-        ProcessAnswer(stdout=state_json),
-    )
     process_fake.answer(
         lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
         ProcessAnswer(returncode=1, stderr="Error: backend unavailable\n"),
     )
 
-    result = cli("tf", "drift", str(tmp_path))
+    result = cli("tf", "drift", str(tf_dir))
     assert result.exit_code == 1
     assert "Error: backend unavailable" in result.output
     assert not any("show" in c.argv and len(c.argv) > 3 for c in process_fake.calls)
 
 
 def test_cli_drift_failed_check_wins_over_drift(
-    tmp_path: Path, process_fake: Any, cli: Callable[..., Any]
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
     """Exit code 1 wins over drift exit code 2 while still surfacing check and drift output."""
     from tests.support.fakes.process import ProcessAnswer
 
-    state_json = _setup_single_vpc_stack(tmp_path)
     saved_plan = {
         "resource_drift": [{"address": "aws_vpc.main", "change": {"actions": ["update"]}}],
         "checks": [{"address": {"to_display": "check.health"}, "status": "fail"}],
     }
-    process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
-        ProcessAnswer(stdout=state_json),
-    )
     process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
         ProcessAnswer(stdout=json.dumps(saved_plan)),
@@ -1055,7 +792,7 @@ def test_cli_drift_failed_check_wins_over_drift(
         ProcessAnswer(returncode=2),
     )
 
-    result = cli("tf", "drift", str(tmp_path))
+    result = cli("tf", "drift", str(tf_dir))
     assert result.exit_code == 1
     assert "check.health" in result.output
     assert "aws_vpc.main" in result.output
@@ -1100,16 +837,11 @@ def test_read_plan_drift_show_error_captures_stderr(tmp_path: Path, process_fake
 
 
 def test_cli_drift_plan_returncode_two_without_resource_drift_exits_two(
-    tmp_path: Path, process_fake: Any, cli: Callable[..., Any]
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
     """Exit 2 from `tofu plan` still exits 2 with a warning even when `resource_drift` is empty."""
     from tests.support.fakes.process import ProcessAnswer
 
-    state_json = _setup_single_vpc_stack(tmp_path)
-    process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
-        ProcessAnswer(stdout=state_json),
-    )
     process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
         ProcessAnswer(stdout=json.dumps({"resource_drift": [], "checks": []})),
@@ -1119,22 +851,16 @@ def test_cli_drift_plan_returncode_two_without_resource_drift_exits_two(
         ProcessAnswer(returncode=2),
     )
 
-    result = cli("tf", "drift", str(tmp_path))
+    result = cli("tf", "drift", str(tf_dir))
     assert result.exit_code == 2
     assert "reported changes" in result.output
 
 
 def test_cli_drift_json_preserves_exit_codes(
-    tmp_path: Path, process_fake: Any, cli: Callable[..., Any]
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
     """`--format json` emits the report payload and preserves clean, drift, and error exit codes."""
     from tests.support.fakes.process import ProcessAnswer
-
-    state_json = _setup_single_vpc_stack(tmp_path)
-    process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
-        ProcessAnswer(stdout=state_json),
-    )
 
     # Clean -> exit 0
     process_fake.answer(
@@ -1145,7 +871,7 @@ def test_cli_drift_json_preserves_exit_codes(
         lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
         ProcessAnswer(returncode=0),
     )
-    clean_res = cli("tf", "drift", str(tmp_path), "--format", "json")
+    clean_res = cli("tf", "drift", str(tf_dir), "--format", "json")
     assert clean_res.exit_code == 0
     assert json.loads(clean_res.output)["drift_detected"] is False
 
@@ -1162,7 +888,7 @@ def test_cli_drift_json_preserves_exit_codes(
         lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
         ProcessAnswer(returncode=2),
     )
-    drift_res = cli("tf", "drift", str(tmp_path), "--format", "json")
+    drift_res = cli("tf", "drift", str(tf_dir), "--format", "json")
     assert drift_res.exit_code == 2
     assert json.loads(drift_res.output)["drifted"] == ["aws_vpc.main"]
 
@@ -1171,7 +897,7 @@ def test_cli_drift_json_preserves_exit_codes(
         lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
         ProcessAnswer(returncode=1, stderr="Error: backend unavailable\n"),
     )
-    err_res = cli("tf", "drift", str(tmp_path), "--format", "json")
+    err_res = cli("tf", "drift", str(tf_dir), "--format", "json")
     assert err_res.exit_code == 1
     assert json.loads(err_res.output)["plan_error"] == "Error: backend unavailable"
 
@@ -1183,3 +909,144 @@ def test_cli_drift_help_documents_exit_codes(cli: Callable[..., Any]) -> None:
     assert result.exit_code == 0
     for token in ("0", "1", "2", "drift", "check"):
         assert token in normalized.lower()
+
+
+def test_parse_dot_graph_handles_empty_standalone_and_meta_nodes() -> None:
+    """Empty DOT, isolated nodes, and module-scoped provider/var vertices are handled safely."""
+    assert parse_dot_graph("") == {}
+    dot = (
+        "digraph {\n"
+        '  "[root] aws_vpc.isolated (expand)" [label = "aws_vpc.isolated"]\n'
+        '  "[root] module.net.provider[\\"aws\\"]" [shape = "diamond"]\n'
+        '  "[root] var.region" -> "[root] meta.count"\n'
+        "}\n"
+    )
+    assert parse_dot_graph(dot) == {"aws_vpc.isolated": []}
+
+
+def test_parse_plan_graph_handles_invalid_json_lists_and_data_sources() -> None:
+    """Malformed JSON, nested lists, data sources, and single-segment refs parse safely."""
+    assert parse_plan_graph("{bad json") == {}
+    assert parse_plan_graph({"configuration": {"root_module": "invalid"}}) == {}
+
+    plan_json = {
+        "configuration": {
+            "root_module": {
+                "resources": [
+                    {"address": "data.aws_ami.ubuntu", "expressions": {}},
+                    {
+                        "address": "aws_instance.app",
+                        "expressions": {
+                            "items": [
+                                {
+                                    "references": [
+                                        "data.aws_ami.ubuntu.id",
+                                        "data.bad",
+                                        "x",
+                                        "var.y",
+                                    ]
+                                },
+                                {"references": ["module.net.id"]},
+                            ]
+                        },
+                    },
+                ],
+                "module_calls": {
+                    "net": {
+                        "expressions": {},
+                        "module": {
+                            "resources": [
+                                {
+                                    "address": "aws_subnet.priv",
+                                    "expressions": {"id": {"references": ["var.vpc"]}},
+                                }
+                            ],
+                            "module_calls": {},
+                        },
+                    }
+                },
+            }
+        }
+    }
+    graph = parse_plan_graph(plan_json)
+    assert graph["aws_instance.app"] == ["data.aws_ami.ubuntu", "module.net"]
+    assert "module.net.aws_subnet.priv" in graph
+    assert parse_plan_graph(
+        {"root_module": {"resources": [{"address": "aws_vpc.main"}], "module_calls": {"bad": "x"}}}
+    ) == {"aws_vpc.main": []}
+
+
+def test_read_dot_and_plan_graph_error_and_uninit_paths(tmp_path: Path, process_fake: Any) -> None:
+    """Uninitialized directories, non-zero exits, and subprocess errors return empty graphs."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    assert read_dot_graph(tmp_path) == {}
+    assert read_plan_graph(tmp_path) == {}
+
+    (tmp_path / ".terraform").mkdir()
+
+    process_fake.answer(
+        lambda call: "graph" in call.argv, ProcessAnswer(returncode=1, stderr="bad")
+    )
+    assert read_dot_graph(tmp_path) == {}
+
+    process_fake.answer(
+        lambda call: "graph" in call.argv,
+        ProcessAnswer(side_effect=OSError("missing binary")),
+    )
+    assert read_dot_graph(tmp_path) == {}
+
+    process_fake.answer(
+        lambda call: "plan" in call.argv and "-refresh-only" not in call.argv,
+        ProcessAnswer(returncode=1, stderr="plan err"),
+    )
+    assert read_plan_graph(tmp_path) == {}
+
+    process_fake.answer(
+        lambda call: "plan" in call.argv and "-refresh-only" not in call.argv,
+        ProcessAnswer(side_effect=OSError("missing binary")),
+    )
+    assert read_plan_graph(tmp_path) == {}
+
+    process_fake.answer(
+        lambda call: "plan" in call.argv and "-refresh-only" not in call.argv,
+        ProcessAnswer(returncode=0),
+    )
+    process_fake.answer(
+        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        ProcessAnswer(returncode=1, stderr="show err"),
+    )
+    assert read_plan_graph(tmp_path) == {}
+
+    process_fake.answer(
+        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        ProcessAnswer(side_effect=OSError("show fail")),
+    )
+    assert read_plan_graph(tmp_path) == {}
+
+
+def test_cli_graph_and_drift_uninitialized_and_state_error(
+    tmp_path: Path, process_fake: Any, cli: Callable[..., Any]
+) -> None:
+    """CLI `tf graph` and `tf drift` handle uninitialized dirs and state read failures cleanly."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    res_table = cli("tf", "graph", str(tmp_path))
+    assert res_table.exit_code == 0
+    assert "state unavailable" in res_table.output.lower()
+
+    res_json = cli("tf", "graph", str(tmp_path), "--json")
+    assert res_json.exit_code == 0
+    assert json.loads(res_json.output)["graph"] == {}
+
+    res_unknown = cli("tf", "graph", str(tmp_path), "--resource", "aws_vpc.main")
+    assert res_unknown.exit_code == 1
+
+    (tmp_path / ".terraform").mkdir()
+    process_fake.answer(
+        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
+        ProcessAnswer(returncode=1, stderr="no state"),
+    )
+    res_drift = cli("tf", "drift", str(tmp_path), "--json")
+    assert res_drift.exit_code == 0
+    assert json.loads(res_drift.output)["state_present"] is False

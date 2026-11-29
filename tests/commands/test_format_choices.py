@@ -69,10 +69,10 @@ def test_every_format_option_uses_enum_and_names_no_csv() -> None:
     assert csv_help_paths == []
 
 
-def test_tf_notify_plan_and_status_help_list_enum_choices_without_csv() -> None:
-    """`devops tf notify-plan --help` and `devops status --help` omit `csv` (#4943)."""
+def test_tf_lint_and_status_help_list_enum_choices_without_csv() -> None:
+    """`devops tf lint --help` and `devops status --help` omit `csv` (#4943, #7503)."""
     runner = CliRunner()
-    for args in (["tf", "notify-plan", "--help"], ["status", "--help"]):
+    for args in (["tf", "lint", "--help"], ["status", "--help"]):
         res = runner.invoke(app, args)
         assert res.exit_code == 0
         assert "json|table|yaml|yml" in res.output
@@ -81,12 +81,8 @@ def test_tf_notify_plan_and_status_help_list_enum_choices_without_csv() -> None:
 
 def test_wrong_format_exits_two_before_normalize_format(tmp_path: Path) -> None:
     """Invalid `--format` exits 2 with choices instead of reaching `normalize_format` (#4943)."""
-    plan_file = tmp_path / "plan.txt"
-    plan_file.write_text("Plan: 0 to add, 0 to change, 0 to destroy.\n", encoding="utf-8")
-
     runner = CliRunner()
     cases = [
-        ["tf", "notify-plan", "--plan-file", str(plan_file), "--format", "csv"],
         ["tf", "lint", str(tmp_path), "--format", "csv"],
         ["gh", "rate-limit", "--format", "jsno"],
     ]

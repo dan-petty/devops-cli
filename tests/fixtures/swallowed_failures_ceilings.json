@@ -104,7 +104,6 @@
   "src/devops_cli/telemetry/logfire.py": 3,
   "src/devops_cli/telemetry/memory_profiler.py": 4,
   "src/devops_cli/telemetry/tracer.py": 10,
-  "src/devops_cli/tf/analysis.py": 1,
   "src/devops_cli/ui/dashboard.py": 1,
   "src/devops_cli/ui/data_providers.py": 8,
   "src/devops_cli/ui/refresh.py": 1,

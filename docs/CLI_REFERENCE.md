@@ -394,11 +394,10 @@ and draft readiness. |
 |  | `devops tf show [OPTIONS] <directory>` | Show OpenTofu state or saved plan output. |
 |  | `devops tf force-unlock [OPTIONS] <directory>` | Release a stuck OpenTofu state lock by lock ID. |
 |  | `devops tf status <directory>` | Show OpenTofu directory state, initialization status, and provider plugins. |
-|  | `devops tf graph [OPTIONS] <directory>` | Inspect the in-memory resource dependency graph and blast radius. |
-|  | `devops tf drift [OPTIONS] <directory>` | Compare declared configuration against recorded state. |
+|  | `devops tf graph [OPTIONS] <directory>` | Inspect the OpenTofu resource dependency graph and plan-JSON blast radius. |
+|  | `devops tf drift [OPTIONS] <directory>` | Detect live infrastructure drift from OpenTofu state and refresh plan. |
 |  | `devops tf deploy-cloud [OPTIONS]` | Deploy cloud Kubernetes infrastructure for AWS, Azure, or GCP from an infra checkout. |
 |  | `devops tf lint [OPTIONS] <directory>` | Run TFLint static analysis on Terraform/OpenTofu configurations. |
-|  | `devops tf notify-plan [OPTIONS]` | Format an OpenTofu plan as a collapsible pull request comment and print it. The command sends no request. |
 |  | `devops tf cost COMMAND [ARGS]...` | Infracost cloud cost estimation and FinOps budget reporting. |
 | [**infra**](commands/infra.md) | `devops infra onboard [OPTIONS] <repo>` | Check an Ansible infra repo for what devops infra needs, and print one row for each check with its state and the next step. The check fetches origin and reads the head of the default branch, not the working tree of the checkout, with local tool output. It installs the pinned collections of the repo into a temporary folder to list their roles. With --confirm, write the entry of the repo in infra.repos, at agent access none unless a person gives --agent-access. |
 |  | `devops infra status [OPTIONS] <repo>` | Show each inventory host of an infra repo with the state of its Kubernetes node: Ready, cordoned, kernel, kubelet, memory capacity and allocatable memory, and GPUs. The hosts come from the head of the default branch at origin, and the nodes from the kube context of the entry. With --ping, also check SSH to each host in service and whether it waits for a reboot. |

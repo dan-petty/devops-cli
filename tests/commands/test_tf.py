@@ -607,7 +607,6 @@ def test_tf_mirror_verbs_forward_trailing_args(
         ["init", "-u"],
         ["deploy-cloud", "-p", "aws"],
         ["deploy-cloud", "--provider", "aws", "-v", "vars.tfvars"],
-        ["notify-plan", "-p", "plan.txt"],
     ],
 )
 def test_tf_removed_short_aliases_are_rejected(
@@ -617,11 +616,7 @@ def test_tf_removed_short_aliases_are_rejected(
     process_fake: ProcessFake,
 ) -> None:
     """Short options `-o`, `-v`, `-p`, and `-u` are rejected before `<directory>` (#5318)."""
-    if argv[0] == "notify-plan":
-        plan_file = temp_tf_dir / "plan.txt"
-        plan_file.write_text("No changes.\n", encoding="utf-8")
-        cmd = ["notify-plan", "-p", str(plan_file)]
-    elif argv[0] == "deploy-cloud":
+    if argv[0] == "deploy-cloud":
         cmd = argv
     else:
         cmd = [*argv, str(temp_tf_dir)]

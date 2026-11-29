@@ -1,9 +1,4 @@
-"""In-process Terraform/OpenTofu HCL AST analysis and state introspection.
-
-Read-only IaC queries — resource graphs, blast radius, and configuration drift — are
-answered by parsing HCL and the state file directly, without paying `tofu`/`terraform`
-binary startup cost or requiring an initialized working directory.
-"""
+"""OpenTofu/Terraform DOT graph, plan JSON blast radius, state, and drift analysis (#7503)."""
 
 from __future__ import annotations
 
@@ -18,24 +13,15 @@ from pathlib import Path
 from typing import Any
 
 from devops_cli.config.constants import (
-    CONST_HCL_BLOCK_DATA,
-    CONST_HCL_BLOCK_MARKER,
-    CONST_HCL_BLOCK_MODULE,
-    CONST_HCL_BLOCK_OUTPUT,
-    CONST_HCL_BLOCK_RESOURCE,
-    CONST_HCL_BLOCK_VARIABLE,
-    CONST_HCL_FILE_EXTENSIONS,
-    CONST_HCL_NON_RESOURCE_NAMESPACES,
     CONST_TF_BACKEND_CACHE_KEY,
+    CONST_TF_GRAPH_META_NODES,
+    CONST_TF_NON_RESOURCE_NAMESPACES,
     CONST_TF_STATE_FILE_NAMES,
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.models.tf import (
     IaCBlastRadius,
-    IaCConfiguration,
     IaCDriftReport,
-    IaCModule,
-    IaCResource,
     IaCState,
     IaCStateResource,
     PlanDriftResult,
@@ -43,194 +29,306 @@ from devops_cli.models.tf import (
 
 logger = logging.getLogger(__name__)
 
-# `${...}` interpolations and bare traversals such as `aws_vpc.main.id`.
-_INTERPOLATION_REGEX = re.compile(r"\$\{([^}]*)\}")
-_TRAVERSAL_REGEX = re.compile(r"\b([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)+)\b")
+_DOT_EDGE_RE = re.compile(r'"((?:[^"\\]|\\.)*)"\s*->\s*"((?:[^"\\]|\\.)*)"')
+_DOT_NODE_RE = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*(?:\[|$)')
+_DOT_ROOT_PREFIX = "[root] "
+_DOT_SUFFIX_RE = re.compile(r"\s+\([^)]+\)$")
 
 
 # =============================================================================
-# HCL Normalisation
+# Address & JSON Helpers
 # =============================================================================
 
 
-def _unquote(value: str) -> str:
-    """Strip the literal quotes `python-hcl2` preserves around strings and block labels."""
-    text = value.strip()
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in {'"', "'"}:
-        return text[1:-1]
-    return text
+def _decode_json_dict(raw_output: str | dict[str, Any]) -> dict[str, Any] | None:
+    """Decode `raw_output` JSON into a mapping, or return None on malformed/non-dict input."""
+    if isinstance(raw_output, str):
+        text = raw_output.strip()
+        if not text:
+            return None
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            return None
+    else:
+        data = raw_output
+    return data if isinstance(data, dict) else None
 
 
-def _strip_block_markers(value: Any) -> Any:
-    """Recursively drop the `__is_block__` marker and unquote string literals."""
-    if isinstance(value, dict):
-        return {
-            _unquote(str(k)): _strip_block_markers(v)
-            for k, v in value.items()
-            if k != CONST_HCL_BLOCK_MARKER
-        }
-    if isinstance(value, list):
-        return [_strip_block_markers(item) for item in value]
-    if isinstance(value, str):
-        return _unquote(value)
-    return value
+def _subprocess_error_text(res: subprocess.CompletedProcess[str], fallback: str) -> str:
+    """Return trimmed stderr/stdout from a failed subprocess run, or a concise fallback."""
+    return (res.stderr or res.stdout or "").strip() or fallback
 
 
-def _reference_root(traversal: str) -> str | None:
-    """Reduce a traversal such as `aws_vpc.main.id` to the address it depends on.
-
-    Returns ``None`` for traversals that do not address another declaration, such as
-    attribute access on a local value or an each/count expression.
-    """
-    parts = [p for p in traversal.split(".") if p]
-    if len(parts) < 2:
-        return None
-
-    head = parts[0]
-    if head in {CONST_HCL_BLOCK_MODULE, CONST_HCL_BLOCK_DATA}:
-        # module.db / data.aws_ami.ubuntu
-        needed = 2 if head == CONST_HCL_BLOCK_MODULE else 3
-        return ".".join(parts[:needed]) if len(parts) >= needed else None
-    if head in CONST_HCL_NON_RESOURCE_NAMESPACES:
-        return None
-    return f"{parts[0]}.{parts[1]}"
-
-
-def extract_references(value: Any) -> set[str]:
-    """Collect every declaration address referenced within an attribute value tree."""
-    references: set[str] = set()
-
-    if isinstance(value, dict):
-        for nested in value.values():
-            references |= extract_references(nested)
-        return references
-    if isinstance(value, list):
-        for item in value:
-            references |= extract_references(item)
-        return references
-    if not isinstance(value, str):
-        return references
-
-    for expression in _INTERPOLATION_REGEX.findall(value):
-        for traversal in _TRAVERSAL_REGEX.findall(expression):
-            address = _reference_root(traversal)
-            if address:
-                references.add(address)
-    return references
-
-
-# =============================================================================
-# Configuration Parsing
-# =============================================================================
-
-
-def _iter_labelled_blocks(entries: Any) -> Any:
-    """Yield `(label, body)` pairs from a `python-hcl2` labelled block list."""
-    for entry in entries if isinstance(entries, list) else []:
-        if not isinstance(entry, dict):
-            continue
-        for label, body in entry.items():
-            yield _unquote(str(label)), body
-
-
-def _parse_resource_blocks(
-    document: dict[str, Any], block_type: str, source_file: str
-) -> list[IaCResource]:
-    """Project `resource` or `data` blocks into typed resource declarations."""
-    resources: list[IaCResource] = []
-    prefix = f"{CONST_HCL_BLOCK_DATA}." if block_type == CONST_HCL_BLOCK_DATA else ""
-
-    for resource_type, named in _iter_labelled_blocks(document.get(block_type)):
-        for name, body in _iter_labelled_blocks([named]) if isinstance(named, dict) else []:
-            attributes = _strip_block_markers(body) if isinstance(body, dict) else {}
-            provider = ""
-            if isinstance(body, dict) and "provider" in body:
-                provider = _unquote(str(body["provider"]))
-                if provider.startswith("${") and provider.endswith("}"):
-                    provider = provider[2:-1].strip()
-            resources.append(
-                IaCResource(
-                    address=f"{prefix}{resource_type}.{name}",
-                    block_type=block_type,
-                    resource_type=resource_type,
-                    name=name,
-                    source_file=source_file,
-                    provider=provider,
-                    references=sorted(extract_references(body)),
-                    attributes=attributes if isinstance(attributes, dict) else {},
-                )
-            )
-    return resources
-
-
-def _parse_module_blocks(document: dict[str, Any], source_file: str) -> list[IaCModule]:
-    """Project `module` blocks into typed module invocations."""
-    return [
-        IaCModule(
-            address=f"{CONST_HCL_BLOCK_MODULE}.{name}",
-            name=name,
-            source=str(_strip_block_markers(body.get("source", "")))
-            if isinstance(body, dict)
-            else "",
-            source_file=source_file,
-            references=sorted(extract_references(body)),
-        )
-        for name, body in _iter_labelled_blocks(document.get(CONST_HCL_BLOCK_MODULE))
-    ]
-
-
-def _hcl_files(directory: Path) -> list[Path]:
-    """List HCL configuration files in a directory, excluding module subdirectories."""
-    return sorted(
-        path
-        for path in directory.iterdir()
-        if path.is_file() and path.suffix in CONST_HCL_FILE_EXTENSIONS
+def _is_resource_address(address: str) -> bool:
+    """Report whether `address` identifies a resource, data source, or module call."""
+    if not address or address in CONST_TF_GRAPH_META_NODES:
+        return False
+    if address.startswith("provider[") or address.startswith("meta."):
+        return False
+    parts = address.split(".")
+    for segment in parts:
+        if segment.startswith("provider["):
+            return False
+    return not any(
+        part in CONST_TF_NON_RESOURCE_NAMESPACES
+        for idx, part in enumerate(parts)
+        if idx == 0 or (idx >= 2 and parts[idx - 2] == "module")
     )
 
 
-def parse_hcl_directory(directory: Path) -> IaCConfiguration:
-    """Parse every HCL file in a directory into a typed configuration projection.
+def _normalize_dot_label(raw_label: str) -> str | None:
+    """Unquote and normalize a DOT node label, dropping OpenTofu graph meta-nodes."""
+    label = raw_label.replace('\\"', '"').strip()
+    if label.startswith(_DOT_ROOT_PREFIX):
+        label = label[len(_DOT_ROOT_PREFIX) :]
+    label = _DOT_SUFFIX_RE.sub("", label).strip()
+    return label if _is_resource_address(label) else None
 
-    A file that fails to parse is recorded rather than aborting the scan, so a single
-    malformed manifest cannot hide the rest of the configuration.
-    """
-    import hcl2
 
-    config = IaCConfiguration(directory=str(directory))
-    if not directory.is_dir():
-        return config
+def _reference_root(traversal: str, *, module_prefix: str = "") -> str | None:
+    """Reduce a plan configuration reference traversal to its target node address."""
+    parts = [part for part in traversal.strip().split(".") if part]
+    if len(parts) < 2:
+        return None
+    head = parts[0]
+    if head in CONST_TF_NON_RESOURCE_NAMESPACES:
+        return None
+    if head == "module":
+        target = f"{parts[0]}.{parts[1]}"
+    elif head == "data":
+        if len(parts) < 3:
+            return None
+        target = f"{parts[0]}.{parts[1]}.{parts[2]}"
+    else:
+        target = f"{parts[0]}.{parts[1]}"
+    return (
+        f"{module_prefix}.{target}"
+        if module_prefix and not target.startswith("module.")
+        else target
+    )
 
-    for path in _hcl_files(directory):
-        try:
-            with path.open(encoding="utf-8") as handle:
-                document = hcl2.load(handle)
-        except Exception as exc:
-            config.failed_files[path.name] = str(exc)[:256]
-            logger.debug("Failed parsing HCL file %s: %s", path, exc)
-            continue
 
-        if not isinstance(document, dict):
-            config.failed_files[path.name] = "Document root is not an HCL body"
-            continue
-
-        config.parsed_files.append(path.name)
-        config.resources.extend(
-            _parse_resource_blocks(document, CONST_HCL_BLOCK_RESOURCE, path.name)
-        )
-        config.resources.extend(_parse_resource_blocks(document, CONST_HCL_BLOCK_DATA, path.name))
-        config.modules.extend(_parse_module_blocks(document, path.name))
-        config.variables.extend(
-            name for name, _ in _iter_labelled_blocks(document.get(CONST_HCL_BLOCK_VARIABLE))
-        )
-        config.outputs.extend(
-            name for name, _ in _iter_labelled_blocks(document.get(CONST_HCL_BLOCK_OUTPUT))
-        )
-
-    return config
+def _collect_expression_references(node: Any) -> set[str]:
+    """Recursively collect all `references` lists within a plan `expressions` structure."""
+    refs: set[str] = set()
+    if isinstance(node, dict):
+        raw_refs = node.get("references")
+        if isinstance(raw_refs, list):
+            refs.update(str(item) for item in raw_refs if isinstance(item, str))
+        for value in node.values():
+            refs |= _collect_expression_references(value)
+    elif isinstance(node, list):
+        for item in node:
+            refs |= _collect_expression_references(item)
+    return refs
 
 
 # =============================================================================
-# State Introspection
+# DOT Dependency Graph & Plan JSON Blast Radius
+# =============================================================================
+
+
+def parse_dot_graph(dot_output: str) -> dict[str, list[str]]:
+    """Parse `tofu graph` DOT output into an address-to-dependencies mapping."""
+    if not dot_output or not dot_output.strip():
+        return {}
+
+    edges: dict[str, set[str]] = {}
+    for line in dot_output.splitlines():
+        edge_match = _DOT_EDGE_RE.search(line)
+        if edge_match:
+            src = _normalize_dot_label(edge_match.group(1))
+            dst = _normalize_dot_label(edge_match.group(2))
+            if src:
+                edges.setdefault(src, set())
+            if dst:
+                edges.setdefault(dst, set())
+            if src and dst and src != dst:
+                edges[src].add(dst)
+            continue
+
+        node_match = _DOT_NODE_RE.match(line)
+        if node_match:
+            node = _normalize_dot_label(node_match.group(1))
+            if node:
+                edges.setdefault(node, set())
+
+    return {address: sorted(deps) for address, deps in sorted(edges.items())}
+
+
+def read_dot_graph(directory: Path, binary: str | None = None) -> dict[str, list[str]]:
+    """Run `tofu graph` in an initialized directory and parse its DOT output."""
+    if not is_directory_initialized(directory):
+        return {}
+
+    tf_binary = binary or "tofu"
+    cmd = [tf_binary, "graph"]
+    try:
+        res = run_subprocess(cmd, cwd=directory, capture_output=True, check=False, local_read=True)
+    except (subprocess.SubprocessError, OSError) as exc:
+        logger.debug("Failed running %s in %s: %s", cmd, directory, exc)
+        return {}
+
+    if res.returncode != 0:
+        logger.debug("%s exited %s: %s", cmd, res.returncode, res.stderr)
+        return {}
+
+    return parse_dot_graph(res.stdout or "")
+
+
+def _extract_node_dependencies(
+    entry: dict[str, Any],
+    *,
+    address: str,
+    module_prefix: str,
+) -> set[str]:
+    """Extract normalized resource/module dependency targets from a plan configuration node."""
+    refs = _collect_expression_references(entry.get("expressions"))
+    depends = entry.get("depends_on")
+    if isinstance(depends, list):
+        refs.update(str(dep) for dep in depends if isinstance(dep, str))
+
+    resolved: set[str] = set()
+    for ref in refs:
+        root = _reference_root(ref, module_prefix=module_prefix)
+        if root and root != address:
+            resolved.add(root)
+    return resolved
+
+
+def _walk_plan_module(
+    module_node: dict[str, Any],
+    raw_edges: dict[str, set[str]],
+    *,
+    module_prefix: str = "",
+) -> None:
+    """Collect resource/module addresses and dependency references from plan `configuration`."""
+    for item in module_node.get("resources", []):
+        if not isinstance(item, dict):
+            continue
+        raw_addr = str(item.get("address", "")).strip()
+        if not raw_addr:
+            continue
+        addr = (
+            f"{module_prefix}.{raw_addr}"
+            if module_prefix and not raw_addr.startswith(f"{module_prefix}.")
+            else raw_addr
+        )
+        raw_edges.setdefault(addr, set()).update(
+            _extract_node_dependencies(item, address=addr, module_prefix=module_prefix)
+        )
+
+    module_calls = module_node.get("module_calls")
+    if not isinstance(module_calls, dict):
+        return
+    for call_name, call_body in module_calls.items():
+        if not isinstance(call_body, dict):
+            continue
+        call_addr = (
+            f"{module_prefix}.module.{call_name}" if module_prefix else f"module.{call_name}"
+        )
+        raw_edges.setdefault(call_addr, set()).update(
+            _extract_node_dependencies(call_body, address=call_addr, module_prefix=module_prefix)
+        )
+        nested_module = call_body.get("module")
+        if isinstance(nested_module, dict):
+            _walk_plan_module(nested_module, raw_edges, module_prefix=call_addr)
+
+
+def parse_plan_graph(payload: dict[str, Any] | str) -> dict[str, list[str]]:
+    """Build a resource dependency graph from `tofu show -json <plan>` `configuration`."""
+    data = _decode_json_dict(payload)
+    if data is None:
+        return {}
+
+    configuration = data.get("configuration")
+    if isinstance(configuration, dict):
+        root_module = configuration.get("root_module")
+    else:
+        root_module = data.get("root_module")
+
+    if not isinstance(root_module, dict):
+        return {}
+
+    raw_edges: dict[str, set[str]] = {}
+    _walk_plan_module(root_module, raw_edges)
+    declared = set(raw_edges)
+    return {addr: sorted(deps & declared) for addr, deps in sorted(raw_edges.items())}
+
+
+def read_plan_graph(directory: Path, binary: str | None = None) -> dict[str, list[str]]:
+    """Generate a temporary unlocked plan and parse its `configuration` dependency graph."""
+    if not is_directory_initialized(directory):
+        return {}
+
+    tf_binary = binary or "tofu"
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        plan_file = Path(tmp_dir) / "graph.plan"
+        plan_cmd = [tf_binary, "plan", "-lock=false", f"-out={plan_file}"]
+        try:
+            plan_res = run_subprocess(plan_cmd, cwd=directory, capture_output=True, check=False)
+        except (subprocess.SubprocessError, OSError) as exc:
+            logger.debug("Failed running %s in %s: %s", plan_cmd, directory, exc)
+            return {}
+
+        if plan_res.returncode not in (0, 2):
+            logger.debug("%s exited %s: %s", plan_cmd, plan_res.returncode, plan_res.stderr)
+            return {}
+
+        show_cmd = [tf_binary, "show", "-json", str(plan_file)]
+        try:
+            show_res = run_subprocess(show_cmd, cwd=directory, capture_output=True, check=False)
+        except (subprocess.SubprocessError, OSError) as exc:
+            logger.debug("Failed running %s in %s: %s", show_cmd, directory, exc)
+            return {}
+
+        if show_res.returncode != 0:
+            logger.debug("%s exited %s: %s", show_cmd, show_res.returncode, show_res.stderr)
+            return {}
+
+        return parse_plan_graph(show_res.stdout or "")
+
+
+def _invert_graph(graph: dict[str, list[str]]) -> dict[str, set[str]]:
+    """Invert dependencies into dependents, so impact can be traversed forwards."""
+    dependents: dict[str, set[str]] = {address: set() for address in graph}
+    for address, dependencies in graph.items():
+        for dependency in dependencies:
+            dependents.setdefault(dependency, set()).add(address)
+    return dependents
+
+
+def compute_blast_radius(graph: dict[str, list[str]], address: str) -> IaCBlastRadius:
+    """Compute every address transitively impacted by changing one resource."""
+    dependents = _invert_graph(graph)
+    direct = sorted(dependents.get(address, set()))
+
+    transitive: set[str] = set()
+    queue = deque(direct)
+    while queue:
+        current = queue.popleft()
+        if current in transitive or current == address:
+            continue
+        transitive.add(current)
+        queue.extend(dependents.get(current, set()))
+
+    return IaCBlastRadius(
+        address=address,
+        direct_dependents=direct,
+        transitive_dependents=sorted(transitive),
+        depends_on=sorted(graph.get(address, [])),
+        impact_count=len(transitive),
+    )
+
+
+def blast_radius_from_plan(payload: dict[str, Any] | str, address: str) -> IaCBlastRadius:
+    """Compute blast radius for `address` directly from `tofu show -json` output."""
+    return compute_blast_radius(parse_plan_graph(payload), address)
+
+
+# =============================================================================
+# State Introspection & Live Drift Detection
 # =============================================================================
 
 
@@ -298,15 +396,8 @@ def _extract_show_resources(
 
 def parse_show_state(payload: dict[str, Any] | str) -> IaCState:
     """Project `tofu show -json` output into typed state models."""
-    if isinstance(payload, str):
-        try:
-            data = json.loads(payload)
-        except json.JSONDecodeError:
-            return IaCState()
-    else:
-        data = payload
-
-    if not isinstance(data, dict):
+    data = _decode_json_dict(payload)
+    if data is None:
         return IaCState()
 
     values = data.get("values")
@@ -335,7 +426,7 @@ def read_state(directory: Path, binary: str | None = None) -> IaCState | None:
     tf_binary = binary or "tofu"
     cmd = [tf_binary, "show", "-json"]
     try:
-        res = run_subprocess(cmd, cwd=directory, capture_output=True, check=False)
+        res = run_subprocess(cmd, cwd=directory, capture_output=True, check=False, local_read=True)
     except (subprocess.SubprocessError, OSError) as exc:
         logger.debug("Failed running %s in %s: %s", cmd, directory, exc)
         return None
@@ -388,7 +479,7 @@ def _drift_from_record(item: Any) -> list[str]:
 
 
 def parse_plan_drift(raw_output: str | dict[str, Any]) -> list[str]:
-    """Extract drifted resource addresses from `tofu plan -refresh-only -json` output."""
+    """Extract drifted resource addresses from `tofu show -json` or plan event JSON."""
     if isinstance(raw_output, dict):
         return _drift_from_record(raw_output)
 
@@ -420,21 +511,6 @@ def _check_display_name(entry: dict[str, Any]) -> str:
     return ""
 
 
-def _decode_json_dict(raw_output: str | dict[str, Any]) -> dict[str, Any] | None:
-    """Decode `raw_output` JSON into a mapping, or return None on malformed/non-dict input."""
-    if isinstance(raw_output, str):
-        text = raw_output.strip()
-        if not text:
-            return None
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError:
-            return None
-    else:
-        data = raw_output
-    return data if isinstance(data, dict) else None
-
-
 def parse_plan_checks(raw_output: str | dict[str, Any]) -> tuple[list[str], list[str]]:
     """Extract `(failed_checks, unknown_checks)` from saved `tofu show -json` data."""
     data = _decode_json_dict(raw_output)
@@ -456,11 +532,6 @@ def parse_plan_checks(raw_output: str | dict[str, Any]) -> tuple[list[str], list
         elif status == "unknown":
             unknown.add(name)
     return sorted(failed), sorted(unknown)
-
-
-def _subprocess_error_text(res: subprocess.CompletedProcess[str], fallback: str) -> str:
-    """Return trimmed stderr/stdout from a failed subprocess run, or a concise fallback."""
-    return (res.stderr or res.stdout or "").strip() or fallback
 
 
 def read_plan_drift(directory: Path, binary: str | None = None) -> PlanDriftResult:
@@ -519,154 +590,83 @@ def read_plan_drift(directory: Path, binary: str | None = None) -> PlanDriftResu
         )
 
 
-# =============================================================================
-# Dependency Graph, Blast Radius & Drift
-# =============================================================================
-
-
-def build_dependency_graph(config: IaCConfiguration) -> dict[str, list[str]]:
-    """Build an address-to-dependencies mapping spanning resources and modules."""
-    declared = {resource.address for resource in config.resources} | {
-        module.address for module in config.modules
-    }
-    graph: dict[str, list[str]] = {}
-
-    for resource in config.resources:
-        graph[resource.address] = sorted(set(resource.references) & declared)
-    for module in config.modules:
-        graph[module.address] = sorted(set(module.references) & declared)
-    return graph
-
-
-def _invert_graph(graph: dict[str, list[str]]) -> dict[str, set[str]]:
-    """Invert dependencies into dependents, so impact can be traversed forwards."""
-    dependents: dict[str, set[str]] = {address: set() for address in graph}
-    for address, dependencies in graph.items():
-        for dependency in dependencies:
-            dependents.setdefault(dependency, set()).add(address)
-    return dependents
-
-
-def compute_blast_radius(graph: dict[str, list[str]], address: str) -> IaCBlastRadius:
-    """Compute every address transitively impacted by changing one resource."""
-    dependents = _invert_graph(graph)
-    direct = sorted(dependents.get(address, set()))
-
-    transitive: set[str] = set()
-    queue = deque(direct)
-    while queue:
-        current = queue.popleft()
-        if current in transitive or current == address:
-            continue
-        transitive.add(current)
-        queue.extend(dependents.get(current, set()))
-
-    return IaCBlastRadius(
-        address=address,
-        direct_dependents=direct,
-        transitive_dependents=sorted(transitive),
-        depends_on=sorted(graph.get(address, [])),
-        impact_count=len(transitive),
-    )
-
-
 def detect_drift(
-    config: IaCConfiguration,
-    state: IaCState | None,
+    state: IaCState | dict[str, Any] | str | None,
     *,
+    directory: str = "",
     drifted_addresses: Sequence[str] | None = None,
     failed_checks: Sequence[str] | None = None,
     unknown_checks: Sequence[str] | None = None,
     plan_error: str = "",
 ) -> IaCDriftReport:
-    """Compare declared configuration against recorded state and live drift.
+    """Build a drift report from OpenTofu `resource_drift` and recorded state.
 
-    State comes from `tofu show -json` and live attribute/check results come from an unlocked
-    `tofu plan -refresh-only -detailed-exitcode -out=<plan>` inspected via `tofu show -json`.
-    An uninitialized directory has state None.
+    Accepts either an `IaCState` paired with `drifted_addresses`, a raw `tofu show -json`
+    mapping/string containing `resource_drift` (and optional `values`/`checks`), or `None` when
+    state is unavailable.
     """
-    declared = {
-        resource.address
-        for resource in config.resources
-        if resource.block_type == CONST_HCL_BLOCK_RESOURCE
-    }
-    failed_list = sorted(set(failed_checks or ()))
-    unknown_list = sorted(set(unknown_checks or ()))
+    drifted_set = set(drifted_addresses or ())
+    failed_set = set(failed_checks or ())
+    unknown_set = set(unknown_checks or ())
 
-    if state is None:
+    resolved_state: IaCState | None
+    if isinstance(state, (dict, str)):
+        resolved_state = parse_show_state(state)
+        drifted_set.update(parse_plan_drift(state))
+        parsed_failed, parsed_unknown = parse_plan_checks(state)
+        failed_set.update(parsed_failed)
+        unknown_set.update(parsed_unknown)
+    else:
+        resolved_state = state
+
+    failed_list = sorted(failed_set)
+    unknown_list = sorted(unknown_set)
+
+    if resolved_state is None:
         return IaCDriftReport(
-            directory=config.directory,
-            declared_count=len(declared),
+            directory=directory,
             state_count=0,
-            missing_from_state=sorted(declared),
-            orphaned_in_state=[],
-            drifted=[],
+            drifted=sorted(drifted_set),
             failed_checks=failed_list,
             unknown_checks=unknown_list,
             in_sync=[],
-            drift_detected=bool(declared),
+            drift_detected=bool(drifted_set),
             state_present=False,
             plan_error=plan_error,
         )
 
-    declared_modules = {module.address for module in config.modules}
-    recorded_resources = [r for r in state.resources if r.mode == "managed"]
-    recorded_addresses = {r.address for r in recorded_resources}
-    drifted_set = set(drifted_addresses or ())
-
-    missing = sorted(declared - recorded_addresses)
-    orphaned: list[str] = []
-    in_sync: list[str] = []
-    drifted: list[str] = []
-
-    for resource in recorded_resources:
-        is_module_resource = bool(resource.module and resource.module in declared_modules) or any(
-            resource.address.startswith(f"{m}.") for m in declared_modules
-        )
-        is_declared = resource.address in declared or is_module_resource
-
-        if not is_declared:
-            orphaned.append(resource.address)
-        elif resource.address in drifted_set:
-            drifted.append(resource.address)
-        else:
-            in_sync.append(resource.address)
+    recorded_addresses = {
+        resource.address for resource in resolved_state.resources if resource.mode == "managed"
+    }
+    in_sync = sorted(recorded_addresses - drifted_set)
+    drifted = sorted(drifted_set)
 
     return IaCDriftReport(
-        directory=config.directory,
-        declared_count=len(declared),
+        directory=directory,
         state_count=len(recorded_addresses),
-        missing_from_state=missing,
-        orphaned_in_state=sorted(orphaned),
-        drifted=sorted(drifted),
+        drifted=drifted,
         failed_checks=failed_list,
         unknown_checks=unknown_list,
-        in_sync=sorted(in_sync),
-        drift_detected=bool(missing or orphaned or drifted),
+        in_sync=in_sync,
+        drift_detected=bool(drifted),
         state_present=True,
         plan_error=plan_error,
     )
 
 
-def analyze_directory(
-    directory: Path, binary: str | None = None
-) -> tuple[IaCConfiguration, IaCState | None]:
-    """Parse a configuration directory and load its state through tofu show -json."""
-    return parse_hcl_directory(directory), read_state(directory, binary=binary)
-
-
 __all__ = [
-    "analyze_directory",
-    "build_dependency_graph",
+    "blast_radius_from_plan",
     "compute_blast_radius",
     "detect_drift",
-    "extract_references",
     "holds_local_resource_state",
     "is_directory_initialized",
-    "parse_hcl_directory",
+    "parse_dot_graph",
     "parse_plan_checks",
     "parse_plan_drift",
+    "parse_plan_graph",
     "parse_show_state",
+    "read_dot_graph",
     "read_plan_drift",
+    "read_plan_graph",
     "read_state",
 ]

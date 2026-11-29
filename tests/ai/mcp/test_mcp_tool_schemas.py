@@ -135,7 +135,7 @@ async def test_pr_and_issue_numbers_publish_a_positive_bound() -> None:
             for branch in _branches(prop)
         )
     )
-    assert (len(numbers), unbounded) == (16, [])
+    assert (len(numbers), unbounded) == (15, [])
 
 
 async def test_every_published_keyword_is_one_a_refusal_can_describe() -> None:

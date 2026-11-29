@@ -148,7 +148,6 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`telemetry_usage_errors`](#telemetry_usage_errors) | `true` | Rank CLI usage errors and assign fix proposal classes. |
 | [`tf_apply`](#tf_apply) | `false` | Create or update OpenTofu infrastructure. |
 | [`tf_cost_breakdown`](#tf_cost_breakdown) | `true` | Estimate monthly and hourly cloud infrastructure costs using Infracost. |
-| [`tf_notify_plan`](#tf_notify_plan) | `true` | Format an OpenTofu plan as a collapsible pull request comment and print it. The command sends no request. |
 | [`tf_output`](#tf_output) | `true` | Read an output variable from the OpenTofu state. |
 | [`tf_plan`](#tf_plan) | `true` | Generate and show an OpenTofu execution plan. |
 | [`tls_inspect`](#tls_inspect) | `true` | Inspect and display metadata of an X.509 certificate. |
@@ -2431,21 +2430,6 @@ Estimate monthly and hourly cloud infrastructure costs using Infracost.
 | `max_monthly_cost` | `number` | No | - | Maximum allowable monthly cost budget threshold |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
-### `tf_notify_plan`
-
-Format an OpenTofu plan as a collapsible pull request comment and print it. The command sends no request.
-
-**Annotations:** `readOnlyHint: true`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `plan_file` | `string` | Yes | - | Path to raw plan output or log file. The file is required and must exist. |
-| `pr_number` | `integer` | No | - | Pull request number for the pr field of the JSON or YAML output. The command sends nothing to the pull request. |
-| `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
-| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 
 ### `tf_output`
 
