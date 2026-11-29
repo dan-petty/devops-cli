@@ -40,7 +40,7 @@ phase in its own container (#3700).
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -359,14 +359,21 @@ def _fixers(path: Path, inputs: AgentInput, item: Item | None, repair: Repair) -
     model = repair.model(_OneItem(item))(
         path, number, inputs.check, inputs.log, verdict.extra_paths
     )
+    counts = {"tokens": model.tokens} if model.tokens is not None else {}
     if not model.done:
         reason = "Model repair failed" + (f": {model.reason}" if model.reason else "")
-        return AgentOutcome(kind=OutcomeKind.STOPPED, result=FixChecksResult.FAILED, reason=reason)
+        return AgentOutcome(
+            kind=OutcomeKind.STOPPED,
+            result=FixChecksResult.FAILED,
+            reason=reason,
+            counts=counts,
+        )
     return AgentOutcome(
         kind=OutcomeKind.DONE,
         result=FixChecksResult.REPAIRED,
         detail=FixTier.MODEL,
         files=tuple(OutcomeFile(path=cause.path, reason=cause.reason) for cause in verdict.caused),
+        counts=counts,
     )
 
 
@@ -602,12 +609,14 @@ def publish_round(
         if isinstance(facts, FixChecksReport):
             return facts
         outcome = read_outcome(folders)
+        outcome_counts = getattr(outcome, "counts", None)
+        tokens = outcome_counts.get("tokens") if isinstance(outcome_counts, Mapping) else None
         result, tier = _result(outcome)
         if result is FixChecksResult.REBASED:
             return _publish_rebase(store, client, facts, folders, repair, judged.onto)
         if tier is None:
             end_round(store, facts, result)
-            return facts.report(result, _text(outcome.reason))
+            return facts.report(result, _text(outcome.reason), tokens=tokens)
         patches = [
             *_branch_patches(folders, facts, judged.onto),
             (_read_patch(folders), _message(facts, tier)),
@@ -647,7 +656,9 @@ def publish_round(
             if tier1
             else "Tier 2 model repaired check"
         )
-        return facts.report(FixChecksResult.REPAIRED, done, head=published.commit, rounds=rounds)
+        return facts.report(
+            FixChecksResult.REPAIRED, done, head=published.commit, rounds=rounds, tokens=tokens
+        )
 
 
 def _judged_from_state(
