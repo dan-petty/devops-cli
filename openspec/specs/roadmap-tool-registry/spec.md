@@ -56,3 +56,10 @@ The stage toolset and the three job role tables SHALL read their names from the 
 #### Scenario: No name outside the registry
 - **WHEN** a test compares every role table and every toolset value with the registry
 - **THEN** no table holds a name that the registry lacks
+
+### Requirement: The brain read tools join the job role tables
+The registry SHALL name `brain_search` and `brain_show` as read-only tools of the planning, implementation and review tables.
+
+#### Scenario: Each job table holds the brain read tools
+- **WHEN** A test asks the tool names of the planning, implementation and review holders.
+- **THEN** Each table holds `brain_search` and `brain_show`, and the registry marks both read-only.
