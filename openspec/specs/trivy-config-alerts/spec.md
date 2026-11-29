@@ -26,6 +26,13 @@ The `trivy config` scan SHALL name `.trivyignore.yaml` of its directory with `--
 - **WHEN** `TrivyConfigScanner().build_command(target, cwd=target)` builds arguments for a configuration scan
 - **THEN** the argument list includes `--skip-dirs` for `.venv` and `**/.venv`, while `TrivyScanner().build_command(target, cwd=target)` adds neither
 
+### Requirement: Trivy config scan skips third-party packages and test fixtures
+`build_trivy_scan_cmd` and `TrivyConfigScanner.build_command` SHALL pass `--skip-dirs` once for each of `.venv`, `**/.venv`, `**/node_modules`, and `tests/fixtures` when `scan_type` is `config`, SHALL add no `--skip-dirs` for other scan types, and `.trivyignore.yaml` SHALL hold no entry under `tests/fixtures`.
+
+#### Scenario: Config builders include all skip directories and omit them from fs scans
+- **WHEN** `build_trivy_scan_cmd(Path("."), "config")` or `TrivyConfigScanner().build_command(target, cwd=target)` runs
+- **THEN** `--skip-dirs` is passed once each for `.venv`, `**/.venv`, `**/node_modules`, and `tests/fixtures`, while `build_trivy_scan_cmd("src", "fs")` adds no `--skip-dirs`
+
 ### Requirement: Alert filer module and command removed
 The security package and CLI SHALL not provide `devops_cli.security.alert_filer` or `devops scan alerts`, and the repository SHALL hold no `.github/workflows/trivy-config-alerts.yml` workflow.
 

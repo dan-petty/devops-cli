@@ -1,9 +1,4 @@
 misconfigurations:
-  - id: KSV-0014
-    paths:
-      - tests/fixtures/prompt_adversaries/kubernetes_adversary.yaml
-    statement: Prompt adversary test fixture with injected root filesystem text (#6267)
-    expired_at: 2026-11-21
   - id: KSV-0013
     paths:
       - k8s/devops/cronjob-repos-drift.yaml

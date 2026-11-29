@@ -830,6 +830,10 @@ def test_the_agent_iac_tool_runs_the_misconfiguration_scan_of_trivy(
                 ".venv",
                 "--skip-dirs",
                 "**/.venv",
+                "--skip-dirs",
+                "**/node_modules",
+                "--skip-dirs",
+                "tests/fixtures",
             ]
         ],
         "Trivy scan status: ok\nNo findings.",
