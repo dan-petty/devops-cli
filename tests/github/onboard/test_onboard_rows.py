@@ -1361,6 +1361,52 @@ def test_private_key_step_states_one_command_serves_later_repositories(
     assert "each later repository" in text
 
 
+@pytest.mark.parametrize(
+    ("older", "newer", "expected_state", "rows_ten_and_eleven_run"),
+    [
+        ("cancelled", "success", RowState.APPLIED, True),
+        ("success", "failure", RowState.FAILED, False),
+    ],
+    ids=["newer-success-replaces-cancelled", "newer-failure-replaces-success"],
+)
+def test_row_9_evaluates_latest_check_run_per_check(
+    onboard_github: OnboardHarness,
+    older: str,
+    newer: str,
+    expected_state: RowState,
+    rows_ten_and_eleven_run: bool,
+) -> None:
+    """Row 9 evaluates only the latest run of each check on the head SHA (#7794)."""
+    onboard_github.state.merge_state = "CLEAN"
+    onboard_github.state.check_runs = [
+        {
+            "name": CHECK_NAME,
+            "status": "completed",
+            "conclusion": older,
+            "started_at": "2026-11-29T17:11:39Z",
+            "app": {"id": _ACTIONS},
+        },
+        {
+            "name": CHECK_NAME,
+            "status": "completed",
+            "conclusion": newer,
+            "started_at": "2026-11-29T17:11:41Z",
+            "app": {"id": _ACTIONS},
+        },
+    ]
+
+    report = _run(onboard_github, confirm=True)
+
+    assert _row(report, 9).state is expected_state, render_report(report)
+    if rows_ten_and_eleven_run:
+        assert _row(report, 10).state is RowState.APPLIED
+        assert _row(report, 11).state is RowState.APPLIED
+    else:
+        assert CHECK_NAME in (_row(report, 9).reason or "")
+        assert _row(report, 10).state is RowState.SKIPPED
+        assert _row(report, 11).state is RowState.SKIPPED
+
+
 def test_row_10_reports_check_entry_integration_id_diff_without_dumping_rules(
     onboard_github: OnboardHarness, config: Any
 ) -> None:

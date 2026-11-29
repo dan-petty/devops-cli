@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
 
 from devops_cli.core import clock
+from devops_cli.github.check_verdict import latest_run_of_each_check
 from devops_cli.github.client import missing_pull_reviewers
 from devops_cli.github.onboard.model import DOC_MERGE, PersonStep, Row, RowContext, RowState
 from devops_cli.github.onboard.routes import TEMPLATE_BRANCH
@@ -110,24 +111,35 @@ def _branch_sha(session: GitHubSession, repo: str, branch: str) -> str | None:
 
 
 def _read_checks(session: GitHubSession, repo: str, head: str) -> _Checks:
-    """The check runs of `head`. A name counts as passed on `success`, `neutral` or `skipped`,
-    and only a run that ended `success` gives a name that a ruleset may require (#7318)."""
-    runs = list(
-        session.paginate(f"/repos/{repo}/commits/{head}/check-runs", iterable_key="check_runs")
-    )
+    """The check runs of `head`, keeping only the latest run per check (`latest_run_of_each_check`,
+    #7794). A name counts as passed on `success`, `neutral` or `skipped`, and only a run that
+    ended `success` gives a name that a ruleset may require (#7318)."""
+    raw = [
+        run
+        for run in session.paginate(
+            f"/repos/{repo}/commits/{head}/check-runs", iterable_key="check_runs"
+        )
+        if isinstance(run, dict)
+    ]
+    runs = latest_run_of_each_check(raw)
     ended = bool(runs) and all(run.get("status") == "completed" for run in runs)
     passed = tuple(
-        sorted(str(run["name"]) for run in runs if run.get("conclusion") in _PASSED_CONCLUSIONS)
+        sorted({str(run["name"]) for run in runs if run.get("conclusion") in _PASSED_CONCLUSIONS})
     )
     successful = tuple(
-        sorted(str(run["name"]) for run in runs if run.get("conclusion") == "success")
+        sorted({str(run["name"]) for run in runs if run.get("conclusion") == "success"})
     )
-    skipped = tuple(sorted(str(run["name"]) for run in runs if run.get("conclusion") == "skipped"))
+    skipped = tuple(
+        sorted({str(run["name"]) for run in runs if run.get("conclusion") == "skipped"})
+    )
     failed = tuple(
         sorted(
-            str(run["name"])
-            for run in runs
-            if run.get("status") == "completed" and run.get("conclusion") not in _PASSED_CONCLUSIONS
+            {
+                str(run["name"])
+                for run in runs
+                if run.get("status") == "completed"
+                and run.get("conclusion") not in _PASSED_CONCLUSIONS
+            }
         )
     )
     return _Checks(
