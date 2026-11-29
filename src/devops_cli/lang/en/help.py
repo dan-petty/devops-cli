@@ -25,7 +25,7 @@ class MainHelp:
 class OptionHelp:
     repo: str = "Repository root directory (default: current directory)."
     base_branch: str = "Base git branch to diff against (default: main)."
-    format_type: str = "Output format type (table, json, yaml, markdown)."
+    format_type: str = "Output format type (json, table, yaml, yml)."
     dry_run: str = "Preview execution plan without mutating external state."
     verbose: str = "Enable detailed logging output."
     timeout: str = "Timeout duration in seconds."

@@ -103,8 +103,8 @@ def test_scan_sbom_missing_trivy_reports_not_installed(
 def test_scan_sbom_unsupported_format(tmp_path: Path, cli: Callable[..., Any]) -> None:
     """Verify devops scan sbom rejects unsupported format."""
     res = cli(["scan", "sbom", str(tmp_path), "--format", "invalid_fmt"])
-    assert res.exit_code == 1
-    assert "Unsupported SBOM format" in res.output
+    assert res.exit_code == 2
+    assert "Unsupported SBOM format" not in res.output
 
 
 def test_scan_sbom_dry_run(

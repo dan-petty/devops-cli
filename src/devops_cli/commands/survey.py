@@ -10,7 +10,6 @@ import typer
 from devops_cli.config.constants import (
     CONST_OUTPUT_FORMAT_TABLE,
 )
-from devops_cli.config.defaults import DEFAULT_TABLE_FORMAT
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
 
@@ -18,7 +17,7 @@ if TYPE_CHECKING:
     from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_info, print_table
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.survey.capabilities import (
     compare_capabilities,
     find_capability_gaps,
@@ -193,9 +192,9 @@ def _render_survey_dry_run(
 def survey_main(
     ctx: typer.Context,
     format_opt: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.survey.format),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.survey.format, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", "-j", help=HELP.survey.json),

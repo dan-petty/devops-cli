@@ -192,7 +192,7 @@ Synthesize whole-repository symbol dependency and reference graph.
 |---|---|---|---|---|
 | `target_dir` | `string` | No | - | Target source directory to verify or analyze. |
 | `max_files` | `integer` | No | `100` | Maximum source files to include. |
-| `fmt` | `string` | No | `json` | Output format for synthesized code graph: 'json' or 'dot'. |
+| `fmt` | `string (json, dot)` | No | `json` | Output format for synthesized code graph: 'json' or 'dot'. |
 
 ### `ai_ast_parse`
 
@@ -223,7 +223,7 @@ Benchmark, evaluate, and peer-grade candidate AI models across engineering tasks
 | `benchmark_type` | `string` | No | `auto` | Benchmark mode: 'auto', 'chat', 'embedding'. |
 | `tasks_filter` | `string` | No | - | Filter specific task categories or IDs (e.g. 'security,kubernetes'). |
 | `concurrency` | `integer` | No | `4` | Number of concurrent model server workers (default: automatic per model count). |
-| `format_type` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `format_type` | `string (table, json, markdown)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 | `explain` | `boolean` | No | `False` | Explain benchmark metrics, terminology, and mathematical formulas. |
 | `samples` | `integer` | No | `5` | Number of document sections or code chunks to run retrieval queries for. |
@@ -246,7 +246,7 @@ Model dependency chaos engineering suite simulating provider faults and validati
 | `fallback_provider` | `string` | No | `ollama` | Fallback AI provider to route execution to upon fault. |
 | `fallback_model` | `string` | No | `qwen3.8:27b` | Fallback AI model to route execution to upon fault. |
 | `prompt` | `string` | No | `def test_health(): return True` | Prompt text or workload payload to evaluate. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `ai_constellation`
@@ -273,7 +273,7 @@ Generate detailed spend and token report across backend services and servers.
 | `until` | `string` | No | - | Filter usage until ISO date or datetime (default: all lifetime). |
 | `reference_model` | `string` | No | - | Reference model for counterfactual pricing (default: the ai.reference_model setting). |
 | `hardware_cost` | `number` | No | - | Hardware purchase cost in USD to track pay-off against. |
-| `format_opt` | `string` | No | `table` | Output format: table, json, yaml, prometheus. |
+| `format_opt` | `string (table, json, yaml, prometheus, prom)` | No | `table` | Output format: table, json, yaml, prometheus. |
 | `json_flag` | `boolean` | No | `False` | First-class alias for --format json. |
 
 ### `ai_diagram`
@@ -288,7 +288,7 @@ Generate visual Mermaid architecture topology or STRIDE threat modeling diagrams
 |---|---|---|---|---|
 | `diagram_type` | `string` | No | `arch` | Diagram type: 'arch' for architecture topology, 'threat' for STRIDE model. |
 | `target_dir` | `string` | No | - | Target source directory to verify or analyze. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `ai_failover`
@@ -303,7 +303,7 @@ Record a fallback route in the constellation flag; `devops ai gateway failover` 
 |---|---|---|---|---|
 | `target_provider` | `string` | No | `ollama` | Fallback AI provider to route execution to upon fault. |
 | `target_model` | `string` | No | `qwen3.8:27b` | Fallback AI model to route execution to upon fault. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `ai_fetch_page`
@@ -384,7 +384,7 @@ Offload AST exploration, symbol cataloging, or file scouting to local sub-agent 
 | `repo` | `string` | No | `.` | Path to repository or source directory. |
 | `symbol` | `string` | No | - | Symbol name (class or function) to inspect or search. |
 | `pattern` | `string` | No | - | File glob pattern to scout. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (table, json)` | No | `table` | Output format type (json, table, yaml, yml). |
 
 ### `ai_harness_status`
 
@@ -396,7 +396,7 @@ Display the harness slots as configured; nothing here checks a model is reachabl
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (table, json)` | No | `table` | Output format type (json, table, yaml, yml). |
 
 ### `ai_ingest_library`
 
@@ -459,7 +459,7 @@ Prewarm local models into GPU VRAM or evict idle models across cluster nodes.
 | `keep_alive` | `string` | No | `1h` | Keep-alive duration for loaded model (e.g. 1h, 24h, forever, or 0 for eviction). |
 | `all_nodes` | `boolean` | No | `True` | Prewarm or evict model across all configured Ollama cluster nodes. |
 | `evict` | `boolean` | No | `False` | Evict the model from GPU VRAM immediately (sets keep_alive to 0). |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output results as structured JSON. |
 
 ### `ai_quiesce`
@@ -473,7 +473,7 @@ Set the constellation quiesce flag with a reason; it stops nothing.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `reason` | `string` | No | `Operator requested emergency quiesce` | Reason recorded with the constellation quiesce flag. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `ai_rag_drift`
@@ -547,7 +547,7 @@ Inspect and read source code across 3 multi-scale focal zoom levels (Topology, S
 | `level` | `integer` | No | - | Focal zoom level: 0 (Topology: classes, functions, exports & hotspots), 1 (Structural Outline: control flow & signatures), 2 (Deep Focal Window: line slice). |
 | `lines` | `string` | No | - | Line range for Level 2 focal window (e.g. '40:80'). |
 | `symbol` | `string` | No | - | Target symbol name to inspect or focus on. |
-| `format` | `string` | No | `markdown` | Output format: 'text', 'markdown', or 'json'. |
+| `format` | `string (text, markdown, json)` | No | `markdown` | Output format: 'text', 'markdown', or 'json'. |
 | `repo` | `string` | No | - | Repository or workspace root directory. |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
@@ -565,7 +565,7 @@ Generate compact whole-repository AST symbol and relationship map.
 | `max_files` | `integer` | No | `100` | Maximum source files to include. |
 | `include_tests` | `boolean` | No | `False` | Include test modules in symbol map. |
 | `multilingual` | `boolean` | No | `False` | Enable multilingual polyglot scanning across Python, TypeScript, JavaScript, Go, Rust, Java, C#, C, C++, HCL, shell and Markdown. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `ai_resume`
@@ -578,7 +578,7 @@ Clear the constellation quiesce or failover flag.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `ai_test_gen`
@@ -593,7 +593,7 @@ Generate failing pytest unit test scaffolds for functions or source files.
 |---|---|---|---|---|
 | `target_file` | `string` | Yes | - | Target source file to generate unit test scaffolds for. |
 | `function_name` | `string` | No | - | Specific function to generate a test scaffold for. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `argo_cd_applications_get`
@@ -710,7 +710,7 @@ Audit OS Keyring token health, backend status, and zero-plaintext secret complia
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `config_output`
@@ -736,7 +736,7 @@ Print every setting that a variable sets and every credential. A credential show
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `docker_images`
@@ -1130,7 +1130,7 @@ Display GitHub REST and GraphQL API rate limits, quotas, and reset countdowns.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (table, json)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `gh_run_list`
@@ -1146,7 +1146,7 @@ List recent workflow runs for the repository or branch.
 | `limit` | `integer` | No | `10` | Maximum number of items to return or display. |
 | `branch` | `string` | No | - | Filter by branch |
 | `repo` | `string` | No | - | Target repository |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (table, json)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `gh_run_view`
@@ -1278,7 +1278,7 @@ Run resilience and chaos experiments against Kubernetes workloads.
 | `namespace` | `string` | No | `default` | Kubernetes namespace. |
 | `duration` | `integer` | No | `30` | Reconciliation monitoring window in seconds. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `k8s_create_tls_secret`
@@ -1496,7 +1496,7 @@ Validate Kubernetes YAML manifests against OpenAPI schemas using Kubeconform.
 | `k8s_version` | `string` | No | `master` | Target Kubernetes OpenAPI version. |
 | `strict` | `boolean` | No | `True` | Disallow additional undeclared properties. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `pr_check_readiness`
@@ -1663,7 +1663,7 @@ closed without a merge; 3: the timeout passed first.
 | `timeout` | `integer` | No | `600` | Maximum time in seconds to wait for checks and reviews. |
 | `settle_timeout` | `integer` | No | `60` | Grace period in seconds to allow Copilot review sessions to initialize. |
 | `require_reviews` | `boolean` | No | `True` | Wait for active Copilot review sessions to conclude and check for unresolved threads. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (table, json, yaml, markdown)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
@@ -1703,7 +1703,7 @@ List PR review discussion threads, file locations, and comments.
 | `number` | `integer` | Yes | - | Pull request number. |
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
 | `unresolved_only` | `boolean` | No | `False` | Filter to display only unresolved review discussion threads. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (table, json)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `pr_threads_reply`
@@ -2137,7 +2137,7 @@ Generate AI Bill of Materials (AIBOM) with model licenses and hardware estimates
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `target` | `string` | No | `.` | Target directory or model repository to analyze for AI models and AIBOM. |
-| `format_type` | `string` | No | `cyclonedx` | AIBOM format output (cyclonedx, json). |
+| `format_type` | `string (cyclonedx, json)` | No | `cyclonedx` | AIBOM format output (cyclonedx, json). |
 
 ### `scan_complexity`
 
@@ -2151,7 +2151,7 @@ Run AST-based cyclomatic complexity analysis.
 |---|---|---|---|---|
 | `target` | `string` | No | `.` | Target directory or Python file to analyze for complexity. |
 | `max_complexity` | `integer` | No | `10` | Maximum acceptable cyclomatic complexity per function (default 10). |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `scan_injection`
@@ -2167,7 +2167,7 @@ Scan target files for prompt-injection smuggling vectors and canary tokens.
 | `target` | `string` | No | `.` | Target file or directory to scan for prompt-injection smuggling vectors. |
 | `min_severity` | `string` | No | - | Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO). |
 | `fail_on` | `string` | No | - | Exit non-zero when a finding at or above this severity is reported. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `scan_sast`
@@ -2183,7 +2183,7 @@ Run static application security testing (SAST) via Semgrep.
 | `target` | `string` | No | `.` | Target directory or file to scan with Semgrep AST rules. |
 | `config` | `string` | No | `p/default` | Semgrep ruleset config: a local path, or a registry id such as p/default. The scan reads a registry id from the ruleset that `devops review rules fetch` cached. The rule pack of devops-cli runs with it. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `scan_sbom`
@@ -2197,7 +2197,7 @@ Generate Software Bill of Materials (SBOM) using Trivy (#1439).
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `target` | `string` | No | `.` | Target directory, file, or repository to scan. |
-| `format_type` | `string` | No | `cyclonedx` | SBOM format output (cyclonedx, spdx, json). |
+| `format_type` | `string (cyclonedx, spdx, spdx-json, json)` | No | `cyclonedx` | SBOM format output (cyclonedx, spdx, json). |
 
 ### `scan_secrets`
 
@@ -2210,7 +2210,7 @@ Run Gitleaks secret pre-filter scan across workspace or targets.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `target` | `string` | No | `.` | Target directory or file to scan for secrets. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `scan_trivy`
@@ -2227,7 +2227,7 @@ Run Aqua Trivy vulnerability, secret, and misconfiguration scan.
 | `scan_type` | `string` | No | `fs` | Trivy scan mode: fs, image, config, repo. The config mode scans IaC files for misconfigurations. |
 | `severity` | `string` | No | `UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL` | Comma-separated severity levels to include. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `scan_uv_audit`
@@ -2303,7 +2303,7 @@ Display the status of the Logfire bridge.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
 ### `telemetry_profile`
@@ -2406,7 +2406,7 @@ Format an OpenTofu plan as a collapsible pull request comment and print it. The 
 | `plan_file` | `string` | Yes | - | Path to raw plan output or log file. The file is required and must exist. |
 | `pr_number` | `integer` | No | - | Pull request number for the pr field of the JSON or YAML output. The command sends nothing to the pull request. |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
-| `output_format` | `string` | No | `table` | Output format (table, json, yaml, csv) |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 
 ### `tf_output`
 
@@ -2420,7 +2420,7 @@ Read an output variable from the OpenTofu state.
 |---|---|---|---|---|
 | `directory` | `string` | No | `.` | Target directory containing OpenTofu configuration. |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
-| `output_format` | `string` | No | `table` | Output format (table, json, yaml, csv) |
+| `output_format` | `string (json, table, yaml, yml)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `raw` | `boolean` | No | `False` | Output raw string without formatting or shell escapes. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 

@@ -29,7 +29,7 @@ from devops_cli.output import (
     print_warning,
     progress_context,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 
 logger = logging.getLogger(__name__)
 
@@ -731,9 +731,9 @@ def drift_cmd(
         typer.Option("--repo", "-r", help=HELP.rag.repo),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -833,9 +833,9 @@ def ingest_cmd(
         typer.Option("--collection", "-c", help=HELP.rag.collection),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),

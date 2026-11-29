@@ -23,7 +23,6 @@ from devops_cli.config.constants import (
     CONST_OUTPUT_FORMAT_TABLE,
     CONST_URL_SCHEME_HTTPS,
 )
-from devops_cli.config.defaults import DEFAULT_TABLE_FORMAT
 from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer, repo_label
 from devops_cli.core.paths import validate_no_path_traversal
@@ -70,7 +69,7 @@ from devops_cli.output import (
     track_progress,
     write_stdout,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.roadmap.claim import claim_as_agent, claim_request_lines, progress_as_agent
 from devops_cli.roadmap.commit_title import commit_type
 from devops_cli.security.sanitizer import mask_secrets
@@ -668,9 +667,9 @@ def worktrees_status(
         typer.Option("--repo-dir", "-r", help=HELP.repos.worktrees_repo_dir),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.repos.worktrees_json),
@@ -882,9 +881,9 @@ def worktrees_add(
         typer.Option("--dry-run", "-n", help=HELP.options.dry_run),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.repos.worktrees_json),
@@ -970,9 +969,9 @@ def worktrees_prune(
         typer.Option("--dry-run", "-n", help=HELP.options.dry_run),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.repos.worktrees_json),

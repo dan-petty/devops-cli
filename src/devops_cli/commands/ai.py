@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Sequence
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -80,9 +81,18 @@ from devops_cli.output import (
     write_stdout,
     write_text_file,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.telemetry.instruments import AI_PREWARMS_TOTAL, bounded_model_label, emit
 from devops_cli.telemetry.tracer import trace_span
+
+
+class ReadFormat(StrEnum):
+    """Supported output formats for `devops ai read`."""
+
+    TEXT = "text"
+    MARKDOWN = "markdown"
+    JSON = "json"
+
 
 logger = logging.getLogger(__name__)
 
@@ -778,13 +788,14 @@ def prewarm(
         ),
     ] = None,
     output_format: Annotated[
-        str,
+        SerializationFormat,
         typer.Option(
             "--format",
             "-f",
             help=HELP.options.format_type,
+            case_sensitive=False,
         ),
-    ] = DEFAULT_TABLE_FORMAT,
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option(
@@ -1465,9 +1476,9 @@ def token_count(
         typer.Option("--budget", "-b", help=HELP.ai.budget),
     ] = DEFAULT_DIFF_CHUNK_BUDGET,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -1540,9 +1551,9 @@ def spec_verify_cmd(
         typer.Option("--target", "-t", help=HELP.ai.target_dir),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -1609,9 +1620,9 @@ def repomap_cmd(
         typer.Option("--multilingual", "-m", help=HELP.ai.multilingual),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -1685,9 +1696,9 @@ def audit_library_usage_cmd(
         typer.Option("--fail-on-breaking", help=HELP.ai.fail_on_breaking),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -1747,9 +1758,9 @@ def pack_context_cmd(
         typer.Option("--skeletonize/--no-skeletonize", help=HELP.ai.skeletonize),
     ] = True,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -1878,9 +1889,14 @@ def read_cmd(
         typer.Option("--symbol", "-s", help=HELP.ai.read_symbol),
     ] = None,
     format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: 'text', 'markdown', or 'json'."),
-    ] = "markdown",
+        ReadFormat,
+        typer.Option(
+            "--format",
+            "-f",
+            help="Output format: 'text', 'markdown', or 'json'.",
+            case_sensitive=False,
+        ),
+    ] = ReadFormat.MARKDOWN,
     repo: Annotated[
         Path | None,
         typer.Option("--repo", "-r", help="Repository or workspace root directory."),
@@ -1986,9 +2002,9 @@ def ask_jev_cmd(
     yes: Annotated[str, typer.Option("--yes", help=HELP.ai.ask_jev_yes)] = "",
     no: Annotated[str, typer.Option("--no", help=HELP.ai.ask_jev_no)] = "",
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -2053,9 +2069,9 @@ def diagram_cmd(
         typer.Option("--target", "-t", "--dir", "-d", help=HELP.ai.target_dir),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -2099,9 +2115,9 @@ def prompt_eval_cmd(
         typer.Option("--include-deterministic", help=HELP.ai.include_deterministic),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -2194,9 +2210,9 @@ def test_gen_cmd(
         typer.Option("--function", "-f", help=HELP.ai.test_function),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),

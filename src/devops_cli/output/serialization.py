@@ -12,6 +12,7 @@ adding a third format is a change here rather than in every caller.
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any
 
 from devops_cli.config.constants import (
@@ -21,6 +22,30 @@ from devops_cli.config.constants import (
     CONST_OUTPUT_FORMATS,
 )
 from devops_cli.exceptions.validation import ValidationError
+
+
+class SerializationFormat(StrEnum):
+    """Structured CLI serialization formats accepted by `normalize_format`."""
+
+    JSON = CONST_OUTPUT_FORMAT_JSON
+    TABLE = CONST_OUTPUT_FORMAT_TABLE
+    YAML = CONST_OUTPUT_FORMAT_YAML
+    YML = "yml"
+
+
+class TableJsonFormat(StrEnum):
+    """CLI output formats limited to human-readable tables or JSON."""
+
+    TABLE = CONST_OUTPUT_FORMAT_TABLE
+    JSON = CONST_OUTPUT_FORMAT_JSON
+
+
+class TableJsonYamlFormat(StrEnum):
+    """CLI output formats supporting table, JSON, and YAML without `yml` alias."""
+
+    TABLE = CONST_OUTPUT_FORMAT_TABLE
+    JSON = CONST_OUTPUT_FORMAT_JSON
+    YAML = CONST_OUTPUT_FORMAT_YAML
 
 
 def normalize_format(requested: str) -> str:
@@ -95,6 +120,9 @@ def emit_serialized(payload: Any, fmt: str) -> None:
 
 
 __all__ = [
+    "SerializationFormat",
+    "TableJsonFormat",
+    "TableJsonYamlFormat",
     "emit_serialized",
     "normalize_format",
     "resolve_format",

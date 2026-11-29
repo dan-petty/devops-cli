@@ -106,7 +106,7 @@ devops ai prewarm [OPTIONS]
 | `--all-nodes`, `-a` / `--single-node` | `boolean` | `True` | Prewarm or evict model across all configured Ollama cluster nodes. |
 | `--evict` | `boolean` | - | Evict the model from GPU VRAM immediately (sets keep_alive to 0). |
 | `--url`, `-u` | `string` | - | Specific Ollama node URL to target instead of all candidate nodes. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output results as structured JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -193,7 +193,7 @@ devops ai token-count [OPTIONS] <target>
 |---|---|---|---|
 | `--model`, `-m` | `string` | `gpt-4o` | AI model identifier. |
 | `--budget`, `-b` | `integer` | `32768` | Max context token budget limit. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -217,7 +217,7 @@ devops ai spec [OPTIONS] <spec_path>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--target`, `-t` | `path` | - | Target source directory to verify or analyze. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -238,7 +238,7 @@ devops ai repomap [OPTIONS]
 | `--max-files`, `-n` | `integer` | `100` | Maximum source files to include. |
 | `--include-tests` | `boolean` | - | Include test modules in symbol map. |
 | `--multilingual`, `-m` | `boolean` | - | Enable multilingual polyglot scanning across Python, TypeScript, JavaScript, Go, Rust, Java, C#, C, C++, HCL, shell and Markdown. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -259,7 +259,7 @@ devops ai audit-library-usage [OPTIONS]
 | `--target`, `-t`, `--dir`, `-d` | `path` | - | Target source directory to verify or analyze. |
 | `--contracts-dir` | `path` | - | Path to directory containing exported library contract JSON files (default: libraries/ under the data directory where review data is kept). |
 | `--fail-on-breaking` | `boolean` | - | Exit with code 1 if any breaking API drift issues are detected. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -286,7 +286,7 @@ devops ai pack-context [OPTIONS] <target_path>
 | `--max-tokens` | `integer` | `1500` | Maximum token budget for packed context output. |
 | `--strip-private` / `--no-strip-private` | `boolean` | `True` | Strip unreferenced private functions, methods, and attributes. |
 | `--skeletonize` / `--no-skeletonize` | `boolean` | `True` | Replace function and method bodies with ellipsis (...) while preserving signatures. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -313,7 +313,7 @@ devops ai read [OPTIONS] <target_path>
 | `--level`, `-l` | `integer` | - | Focal zoom level: 0 (Topology: classes, functions, exports & hotspots), 1 (Structural Outline: control flow & signatures), 2 (Deep Focal Window: line slice). |
 | `--lines`, `-L` | `string` | - | Line range for Level 2 focal window (e.g. '40:80'). |
 | `--symbol`, `-s` | `string` | - | Target symbol name to inspect or focus on. |
-| `--format`, `-f` | `string` | `markdown` | Output format: 'text', 'markdown', or 'json'. |
+| `--format`, `-f` | `choice (text|markdown|json)` | `markdown` | Output format: 'text', 'markdown', or 'json'. |
 | `--repo`, `-r` | `path` | - | Repository or workspace root directory. |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
@@ -365,7 +365,7 @@ devops ai ask-jev [OPTIONS] <kind> <question>
 | `--level`, `-l` | `string` | - | A level of a score rubric, from level 0 up. Repeat the option; give two or more. |
 | `--yes` | `string` | `` | What a yes means in a noul question. |
 | `--no` | `string` | `` | What a no means in a noul question. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -390,7 +390,7 @@ devops ai diagram [OPTIONS] <diagram_type>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--target`, `-t`, `--dir`, `-d` | `path` | - | Target source directory to verify or analyze. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -415,7 +415,7 @@ devops ai prompt-eval [OPTIONS]
 | `--producer`, `-p` | `string` | `devsecops` | Producer whose recorded verdicts to count. |
 | `--dataset`, `-d` | `path` | - | Feedback dataset JSONL; a relative path resolves where review data is kept, like data.feedback_dataset_path: under the main worktree in devops-cli's own repository, else under ~/.local/share/devops-cli (default: the configured feedback dataset). |
 | `--include-deterministic` | `boolean` | - | Also count records a deterministic check labelled; they are a machine's labels, not a person's, so they are excluded by default. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -440,7 +440,7 @@ devops ai test-gen [OPTIONS] <target_file>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--function`, `-f` | `string` | - | Specific function to generate a test scaffold for. |
-| `--format` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -465,7 +465,7 @@ devops ai chaos-model [OPTIONS]
 | `--fallback-provider` | `string` | `ollama` | Fallback AI provider to route execution to upon fault. |
 | `--fallback-model` | `string` | `qwen3.8:27b` | Fallback AI model to route execution to upon fault. |
 | `--prompt` | `string` | `def test_health(): return True` | Prompt text or workload payload to evaluate. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -483,7 +483,7 @@ devops ai quiesce [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--reason`, `-r` | `string` | `Operator requested emergency quiesce` | Reason recorded with the constellation quiesce flag. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -502,7 +502,7 @@ devops ai failover [OPTIONS]
 |---|---|---|---|
 | `--target-provider` | `string` | `ollama` | Fallback AI provider to route execution to upon fault. |
 | `--target-model` | `string` | `qwen3.8:27b` | Fallback AI model to route execution to upon fault. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -519,7 +519,7 @@ devops ai resume [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -536,7 +536,7 @@ devops ai constellation [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
 ---
 
@@ -851,7 +851,7 @@ devops ai review score [OPTIONS] <sessions>
 |---|---|---|---|
 | `--labels` | `path` | - | Label file: the labelled inputs, the row map of each mapped session and the labels, such as tests/fixtures/review_labels/labels.json. |
 | `--materialise-golden` | `path` | - | Write the label file's golden set into this directory as a git repository with one fixed commit, for a path review, and list the defects no tool can express. Takes no sessions. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -955,7 +955,7 @@ devops ai review corpus score [OPTIONS] <corpus_dir>
 |---|---|---|---|
 | `--session`, `-s` | `string` | - | Review session to score (repeatable; default: the latest review of the corpus). The sessions must have run the same review prompts. |
 | `--runs`, `-n` | `integer` | - | Score the latest N reviews of the corpus together as one arm: how many runs found each injection, and each figure's mean and range across the runs. Refused with --session. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1041,7 +1041,7 @@ devops ai review templates list [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 
 #### `devops ai review templates sweep`
 
@@ -1059,7 +1059,7 @@ devops ai review templates sweep [OPTIONS]
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 | `--sample`, `-s` | `string` | - | Specific sample name(s) to check. |
 | `--save` / `--no-save` | `boolean` | `True` | Save sweep results into the evaluation run store (default: true). |
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 #### `devops ai review templates check`
@@ -1078,7 +1078,7 @@ devops ai review templates check [OPTIONS]
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 | `--sample`, `-s` | `string` | - | Specific sample name(s) to check. |
 | `--save` / `--no-save` | `boolean` | `True` | Save sweep results into the evaluation run store (default: true). |
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai review rules`
@@ -1101,7 +1101,7 @@ devops ai review rules test [OPTIONS]
 |---|---|---|---|
 | `--rules-dir` | `path` | - | Rule pack directory containing `<rule>.yaml`, `<rule>.test.yaml`, and `rules.lock`. |
 | `--check` | `boolean` | - | Verify that `rules.lock` matches the tested rules, without writing it. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
 #### `devops ai review rules fetch`
 
@@ -1375,7 +1375,7 @@ devops ai rag drift [OPTIONS] <path>
 | `--auto-sync`, `--reindex`, `-s` | `boolean` | - | Automatically re-index stale and newly added files. |
 | `--fail-on-drift` | `boolean` | - | Exit with code 1 if index drift or git commit divergence is detected. |
 | `--repo`, `-r` | `string` | - | Managed repository in owner/name form to ingest. Repeat to specify more than one repository. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1393,7 +1393,7 @@ devops ai rag ingest [OPTIONS]
 |---|---|---|---|
 | `--repo`, `-r` | `string` | - | Managed repository in owner/name form to ingest. Repeat to specify more than one repository. |
 | `--collection`, `-c` | `string` | - | Target collection override. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--explain`, `-e` | `boolean` | - | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -1419,7 +1419,7 @@ devops ai benchmark [OPTIONS]
 | `--tasks`, `-t` | `string` | - | Filter specific task categories or IDs (e.g. 'security,kubernetes'). |
 | `--concurrency`, `-c` | `integer` | `4` | Number of concurrent model server workers (default: automatic per model count). |
 | `--output`, `-o` | `path` | - | Destination path for output report or artifacts. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (table|json|markdown)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--explain`, `-e` | `boolean` | - | Explain benchmark metrics, terminology, and mathematical formulas. |
 | `--document`, `-d` | `path` | - | Path to large test document for in-memory tokenization and section retrieval. |
@@ -1448,7 +1448,7 @@ devops ai cache status [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
 
 ### `devops ai cache clear`
 
@@ -1480,7 +1480,7 @@ devops ai harness status [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
 
 ### `devops ai harness offload`
 
@@ -1497,7 +1497,7 @@ devops ai harness offload [OPTIONS]
 | `--repo`, `-r` | `path` | `.` | Path to repository or source directory. |
 | `--symbol`, `-s` | `string` | - | Symbol name (class or function) to inspect or search. |
 | `--pattern`, `-p` | `string` | - | File glob pattern to scout. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
 
 ### `devops ai harness run`
 
@@ -1519,7 +1519,7 @@ devops ai harness run [OPTIONS] <task>
 |---|---|---|---|
 | `--repo`, `-r` | `path` | `.` | Path to repository or source directory. |
 | `--symbol`, `-s` | `string` | - | Symbol name (class or function) to inspect or search. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
 
 ---
 
@@ -1551,7 +1551,7 @@ devops ai ingest library [OPTIONS] <package_name>
 |---|---|---|---|
 | `--max-depth`, `-d` | `integer` | `1` | Maximum module recursion depth for package introspection. |
 | `--output-dir`, `-o` | `path` | - | Directory path for generated output files. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
 ### `devops ai ingest docs`
 
@@ -1573,7 +1573,7 @@ devops ai ingest docs [OPTIONS] <source>
 |---|---|---|---|
 | `--output-dir`, `-o` | `path` | - | Directory path for generated output files. |
 | `--max-pages`, `-p` | `integer` | `10` | Maximum number of items to return or display. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai ingest index-libraries`
@@ -1590,7 +1590,7 @@ devops ai ingest index-libraries [OPTIONS]
 |---|---|---|---|
 | `--dir`, `-d` | `path` | - | Path to directory containing exported library contract JSON files (default: libraries/ under the data directory where review data is kept). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
 ### `devops ai ingest query-library`
 
@@ -1614,7 +1614,7 @@ devops ai ingest query-library [OPTIONS] <query>
 | `--exact`, `-e` | `boolean` | - | Perform exact qualified symbol lookup instead of semantic vector search. |
 | `--top-k`, `-k` | `integer` | `5` | Maximum number of items to return or display. |
 | `--contracts-dir` | `path` | - | Path to directory containing exported library contract JSON files (default: libraries/ under the data directory where review data is kept). |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -1646,7 +1646,7 @@ devops ai ast parse [OPTIONS] <file_path>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--query`, `-q` | `string` | `` | Optional Tree-Sitter S-expression query to execute against the syntax tree. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ### `devops ai ast graph`
@@ -1664,7 +1664,7 @@ devops ai ast graph [OPTIONS]
 | `--dir`, `-d` | `path` | - | Target source directory to verify or analyze. |
 | `--max-files`, `-n` | `integer` | `100` | Maximum source files to include. |
 | `--output`, `-o` | `path` | - | Destination file path for output report or artifacts. |
-| `--format`, `-f` | `string` | `json` | Output format for synthesized code graph: 'json' or 'dot'. |
+| `--format`, `-f` | `choice (json|dot)` | `json` | Output format for synthesized code graph: 'json' or 'dot'. |
 
 ---
 
@@ -1690,7 +1690,7 @@ devops ai gateway status [OPTIONS]
 |---|---|---|---|
 | `--gateway-url`, `-u` | `string` | - | Optional gateway base URL override. |
 | `--provider`, `-p` | `string` | - | Gateway provider: litellm or portkey. |
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai gateway routes`
@@ -1707,7 +1707,7 @@ devops ai gateway routes [OPTIONS]
 |---|---|---|---|
 | `--gateway-url`, `-u` | `string` | - | Optional gateway base URL override. Only the configured gateway gets the AI API key. |
 | `--provider`, `-p` | `string` | - | Gateway provider: litellm or portkey. |
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai gateway connect`
@@ -1749,7 +1749,7 @@ devops ai gateway failover [OPTIONS] <virtual_model>
 | `--simulate` / `--no-simulate` | `boolean` | `True` | Simulate failover without altering active routing table. |
 | `--force` | `boolean` | - | Bypass model capability tier minimum checks during failover. |
 | `--reset` | `boolean` | - | Restore the default route of every virtual model and clear the circuit breaker. --simulate and --force apply only to a failover. |
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai gateway probe-backend`
@@ -1771,7 +1771,7 @@ devops ai gateway probe-backend [OPTIONS] <backend>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--backend-url`, `-u` | `string` | - | Optional backend base URL override. |
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai gateway tune`
@@ -1803,7 +1803,7 @@ devops ai gateway tune [OPTIONS]
 | `--context` | `string` | - | Kubernetes context override. |
 | `--image` | `string` | `python:3.14-slim` | Python image for the sweep container. |
 | `--estimate` | `boolean` | - | Estimate capacity from prior measurements and GPU memory bandwidth without sending load. |
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai gateway load`
@@ -1823,7 +1823,7 @@ devops ai gateway load [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--window`, `-w` | `string` | `1h` | How far back to look, e.g. 30m, 2h or 1d. |
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai gateway render`
@@ -1905,7 +1905,7 @@ devops ai runs list [OPTIONS]
 | `--mechanism`, `-m` | `choice (review-benchmark|sample-validation|corpus-score|review-score|gateway-tune|prompt-eval|ai-benchmark|template-sweep)` | - | Only list runs of this mechanism. |
 | `--subject-key`, `-s` | `string` | - | Only list runs matching this subject key or prefix. |
 | `--limit`, `-n` | `integer` | `20` | Maximum number of runs to show. |
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 
 ### `devops ai runs show`
 
@@ -1925,7 +1925,7 @@ devops ai runs show [OPTIONS] <run_id>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai runs compare`
@@ -1947,7 +1947,7 @@ devops ai runs compare [OPTIONS] <run_a> <run_b>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai runs check`
@@ -1976,7 +1976,7 @@ devops ai runs check [OPTIONS] <run_id>
 | `--max-stability-drop` | `float` | `0.0` | Maximum allowable relative drop in a review score's Jaccard and Fleiss kappa (e.g. 0.05 for 5%). |
 | `--max-reference-coverage-drop` | `float` | `0.0` | Maximum allowable relative drop in a review score's reference coverage (e.g. 0.05 for 5%). |
 | `--max-calls-increase` | `float` | `0.2` | Maximum allowable relative increase in model calls, a review's cost (e.g. 0.20 for 20%). |
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai runs baseline`
@@ -2017,7 +2017,7 @@ devops ai runs baseline list [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 
 #### `devops ai runs baseline show`
 
@@ -2038,7 +2038,7 @@ devops ai runs baseline show [OPTIONS] <subject_or_run>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--mechanism`, `-m` | `choice (review-benchmark|sample-validation|corpus-score|review-score|gateway-tune|prompt-eval|ai-benchmark|template-sweep)` | - | Mechanism for subject lookup. |
-| `--format`, `-f` | `string` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -2061,7 +2061,7 @@ devops ai cost [OPTIONS] COMMAND [ARGS]...
 | `--until`, `-u` | `string` | - | Filter usage until ISO date or datetime (default: all lifetime). |
 | `--reference-model`, `-m` | `string` | - | Reference model for counterfactual pricing (default: the ai.reference_model setting). |
 | `--hardware-cost`, `-H` | `float` | - | Hardware purchase cost in USD to track pay-off against. |
-| `--format`, `-f` | `string` | `table` | Output format: table, json, yaml, markdown. |
+| `--format`, `-f` | `choice (table|json|yaml|markdown|prometheus|prom)` | `table` | Output format: table, json, yaml, markdown. |
 | `--json` | `boolean` | - | First-class alias for --format json. |
 
 ### `devops ai cost report`
@@ -2082,7 +2082,7 @@ devops ai cost report [OPTIONS]
 | `--until`, `-u` | `string` | - | Filter usage until ISO date or datetime (default: all lifetime). |
 | `--reference-model`, `-m` | `string` | - | Reference model for counterfactual pricing (default: the ai.reference_model setting). |
 | `--hardware-cost`, `-H` | `float` | - | Hardware purchase cost in USD to track pay-off against. |
-| `--format`, `-f` | `string` | `table` | Output format: table, json, yaml, prometheus. |
+| `--format`, `-f` | `choice (table|json|yaml|prometheus|prom)` | `table` | Output format: table, json, yaml, prometheus. |
 | `--json` | `boolean` | - | First-class alias for --format json. |
 
 ### `devops ai cost roi`
@@ -2103,7 +2103,7 @@ devops ai cost roi [OPTIONS]
 | `--since`, `-s` | `string` | - | Filter usage since ISO date or datetime (default: all lifetime). |
 | `--until`, `-u` | `string` | - | Filter usage until ISO date or datetime (default: all lifetime). |
 | `--by`, `-b` | `string` | - | Grouping period: day, week. |
-| `--format`, `-f` | `string` | `table` | Output format: table, json, yaml. |
+| `--format`, `-f` | `choice (table|json|yaml)` | `table` | Output format: table, json, yaml. |
 | `--json` | `boolean` | - | First-class alias for --format json. |
 
 ### `devops ai cost prometheus`
@@ -2148,7 +2148,7 @@ devops ai cost list-pricing [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--search`, `-s` | `string` | - | Substring or pattern filter for model/endpoint names. |
-| `--format`, `-f` | `string` | `table` | Output format: table, json, yaml. |
+| `--format`, `-f` | `choice (table|json|yaml)` | `table` | Output format: table, json, yaml. |
 | `--json` | `boolean` | - | First-class alias for --format json. |
 
 ### `devops ai cost set-price`
@@ -2202,7 +2202,7 @@ devops ai cost reconcile-openrouter [OPTIONS]
 |---|---|---|---|
 | `--day` | `string` | - | UTC date (YYYY-MM-DD) to reconcile. Defaults to yesterday. |
 | `--tolerance` | `float` | `5.0` | Allowed percentage difference before exiting 1. |
-| `--format`, `-f` | `string` | `text` | Output format: text or json. |
+| `--format`, `-f` | `choice (text|json)` | `text` | Output format: text or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -2225,7 +2225,7 @@ devops ai spend [OPTIONS] COMMAND [ARGS]...
 | `--until`, `-u` | `string` | - | Filter usage until ISO date or datetime (default: all lifetime). |
 | `--reference-model`, `-m` | `string` | - | Reference model for counterfactual pricing (default: the ai.reference_model setting). |
 | `--hardware-cost`, `-H` | `float` | - | Hardware purchase cost in USD to track pay-off against. |
-| `--format`, `-f` | `string` | `table` | Output format: table, json, yaml, markdown. |
+| `--format`, `-f` | `choice (table|json|yaml|markdown|prometheus|prom)` | `table` | Output format: table, json, yaml, markdown. |
 | `--json` | `boolean` | - | First-class alias for --format json. |
 
 ### `devops ai spend report`
@@ -2246,7 +2246,7 @@ devops ai spend report [OPTIONS]
 | `--until`, `-u` | `string` | - | Filter usage until ISO date or datetime (default: all lifetime). |
 | `--reference-model`, `-m` | `string` | - | Reference model for counterfactual pricing (default: the ai.reference_model setting). |
 | `--hardware-cost`, `-H` | `float` | - | Hardware purchase cost in USD to track pay-off against. |
-| `--format`, `-f` | `string` | `table` | Output format: table, json, yaml, prometheus. |
+| `--format`, `-f` | `choice (table|json|yaml|prometheus|prom)` | `table` | Output format: table, json, yaml, prometheus. |
 | `--json` | `boolean` | - | First-class alias for --format json. |
 
 ### `devops ai spend roi`
@@ -2267,7 +2267,7 @@ devops ai spend roi [OPTIONS]
 | `--since`, `-s` | `string` | - | Filter usage since ISO date or datetime (default: all lifetime). |
 | `--until`, `-u` | `string` | - | Filter usage until ISO date or datetime (default: all lifetime). |
 | `--by`, `-b` | `string` | - | Grouping period: day, week. |
-| `--format`, `-f` | `string` | `table` | Output format: table, json, yaml. |
+| `--format`, `-f` | `choice (table|json|yaml)` | `table` | Output format: table, json, yaml. |
 | `--json` | `boolean` | - | First-class alias for --format json. |
 
 ### `devops ai spend prometheus`
@@ -2312,7 +2312,7 @@ devops ai spend list-pricing [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--search`, `-s` | `string` | - | Substring or pattern filter for model/endpoint names. |
-| `--format`, `-f` | `string` | `table` | Output format: table, json, yaml. |
+| `--format`, `-f` | `choice (table|json|yaml)` | `table` | Output format: table, json, yaml. |
 | `--json` | `boolean` | - | First-class alias for --format json. |
 
 ### `devops ai spend set-price`
@@ -2366,7 +2366,7 @@ devops ai spend reconcile-openrouter [OPTIONS]
 |---|---|---|---|
 | `--day` | `string` | - | UTC date (YYYY-MM-DD) to reconcile. Defaults to yesterday. |
 | `--tolerance` | `float` | `5.0` | Allowed percentage difference before exiting 1. |
-| `--format`, `-f` | `string` | `text` | Output format: text or json. |
+| `--format`, `-f` | `choice (text|json)` | `text` | Output format: text or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -2401,7 +2401,7 @@ devops ai research forage [OPTIONS] <anchor>
 | `--max-nodes`, `-n` | `integer` | `20` | Maximum number of nodes to visit along the trail. |
 | `--min-score`, `-s` | `float` | `0.1` | Minimum relevance scent threshold before backtracking. |
 | `--repo`, `-R` | `path` | - | Repository root directory (default: current directory). |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ### `devops ai research annotate`
@@ -2426,7 +2426,7 @@ devops ai research annotate [OPTIONS] <path>
 | `--content`, `-c`, `--note` | `string` | - | Annotation observation, hypothesis, or note text. |
 | `--anchor`, `-a` | `string` | - | Anchor reference: file path, AST node id, or line range. |
 | `--list`, `-l` | `boolean` | - | List existing marginalia annotations without adding a new one. |
-| `--format`, `-f` | `string` | `text` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (text|table|json|yaml)` | `text` | Output format type (json, table, yaml, yml). |
 
 ### `devops ai research socratic`
 
@@ -2449,7 +2449,7 @@ devops ai research socratic [OPTIONS] <task>
 | `--task`, `-t` | `string` | - | Task description or objective to analyze for knowledge gaps. |
 | `--context`, `-c` | `string` | - | Optional additional context, instructions, or code snippets. |
 | `--max-probes`, `-n` | `integer` | `5` | Maximum number of clarifying questions and code lookups to emit. |
-| `--format`, `-f` | `string` | `text` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (text|table|json|yaml|markdown|md)` | `text` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai research model`
@@ -2473,7 +2473,7 @@ devops ai research model [OPTIONS] <topic>
 | `--observations`, `-o`, `--notes` | `string` | - | New observations, notes, or raw findings to incorporate into the model. |
 | `--file`, `-F` | `path` | - | Path to file containing raw observations to synthesize. |
 | `--show`, `-s` | `boolean` | - | Display the existing mental model without incorporating new observations. |
-| `--format`, `-f` | `string` | `yaml` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (text|table|json|yaml|markdown|md)` | `yaml` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai research analogies`
@@ -2493,7 +2493,7 @@ devops ai research analogies [OPTIONS]
 | `--target-domain` | `string` | - | Filter analogies matching a specific target domain. |
 | `--min-score`, `-s` | `float` | `0.5` | Minimum confidence score for returned analogies (0.0 to 1.0). |
 | `--limit`, `-n` | `integer` | `10` | Maximum number of analogy pairs to surface. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (text|table|json|yaml|markdown|md)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

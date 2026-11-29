@@ -10,16 +10,16 @@ from devops_cli.config.constants import (
     CONST_OUTPUT_FORMAT_TABLE,
     CONST_STATUS_COMMAND_SERVICES,
 )
-from devops_cli.config.defaults import DEFAULT_TABLE_FORMAT
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions.telemetry import ServiceStatusError
+from devops_cli.lang import HELP
 from devops_cli.output import (
     print_error,
     print_success,
     print_table,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.telemetry import service_status
 
 app = new_typer(
@@ -105,9 +105,9 @@ def status_main(
         typer.Option("--json", "-j", help="Output status details in JSON format"),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format (table, json, yaml, csv)"),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     emit_telemetry: Annotated[
         bool,
         typer.Option(

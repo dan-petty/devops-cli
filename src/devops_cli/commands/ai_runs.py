@@ -56,7 +56,7 @@ from devops_cli.output import (
     print_table,
     print_warning,
 )
-from devops_cli.output.serialization import emit_serialized, normalize_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, normalize_format
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.telemetry import trace_span
 
@@ -428,9 +428,9 @@ def list_cmd(
         typer.Option("--limit", "-n", help="Maximum number of runs to show."),
     ] = 20,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
 ) -> None:
     """List recorded benchmark and evaluation runs."""
     records = load_runs(mechanism)
@@ -478,9 +478,9 @@ def _fetch_run_or_exit(
 def show_cmd(
     run_id: Annotated[str, typer.Argument(help="Run ID or prefix to show.")],
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -525,9 +525,9 @@ def compare_cmd(
         typer.Argument(help="Second run ID (optional; defaults to subject baseline)."),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -613,9 +613,9 @@ def baseline_set_cmd(
 @trace_span("ai.runs.baseline.list")
 def baseline_list_cmd(
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
 ) -> None:
     """List all configured baselines."""
     baselines = list_baselines()
@@ -642,9 +642,9 @@ def baseline_show_cmd(
         typer.Option("--mechanism", "-m", help="Mechanism for subject lookup."),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -766,9 +766,9 @@ def check_cmd(
         ),
     ] = 0.20,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),

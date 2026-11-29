@@ -13,7 +13,6 @@ from devops_cli.config.constants import (
     CONST_VAULT_AUTH_METHODS,
     CONST_VAULT_LOGIN_KEYRING_KEY,
 )
-from devops_cli.config.defaults import DEFAULT_TABLE_FORMAT
 from devops_cli.config.os_keyring import (
     SecretStorageError,
     keyring_delete,
@@ -40,7 +39,7 @@ from devops_cli.output import (
     print_table,
     print_warning,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.security.vault_broker import VaultSecretBroker
 from devops_cli.security.vault_lease import (
@@ -561,9 +560,9 @@ def vault_leases(
 @dry_run_class("no-external-request")
 def vault_audit(
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool, typer.Option("--json", help="Emit the audit trail as JSON")
     ] = False,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
 from typing import Annotated
 
 import typer
@@ -44,6 +45,36 @@ from devops_cli.output import (
     print_warning,
     write_stdout,
 )
+from devops_cli.output.serialization import TableJsonYamlFormat
+
+
+class CostDefaultFormat(StrEnum):
+    """Supported output formats for `devops ai cost`."""
+
+    TABLE = "table"
+    JSON = "json"
+    YAML = "yaml"
+    MARKDOWN = "markdown"
+    PROMETHEUS = "prometheus"
+    PROM = "prom"
+
+
+class CostReportFormat(StrEnum):
+    """Supported output formats for `devops ai cost report`."""
+
+    TABLE = "table"
+    JSON = "json"
+    YAML = "yaml"
+    PROMETHEUS = "prometheus"
+    PROM = "prom"
+
+
+class CostReconcileFormat(StrEnum):
+    """Supported output formats for `devops ai cost reconcile-openrouter`."""
+
+    TEXT = "text"
+    JSON = "json"
+
 
 app = new_typer(
     help="Track approximate lifetime spend and manage open-source model pricing.",
@@ -458,13 +489,14 @@ def cost_default(
         ),
     ] = None,
     format_opt: Annotated[
-        str,
+        CostDefaultFormat,
         typer.Option(
             "--format",
             "-f",
             help="Output format: table, json, yaml, markdown.",
+            case_sensitive=False,
         ),
-    ] = "table",
+    ] = CostDefaultFormat.TABLE,
     json_flag: Annotated[
         bool,
         typer.Option(
@@ -560,13 +592,14 @@ def cost_report(
         ),
     ] = None,
     format_opt: Annotated[
-        str,
+        CostReportFormat,
         typer.Option(
             "--format",
             "-f",
             help="Output format: table, json, yaml, prometheus.",
+            case_sensitive=False,
         ),
-    ] = "table",
+    ] = CostReportFormat.TABLE,
     json_flag: Annotated[
         bool,
         typer.Option(
@@ -659,13 +692,14 @@ def cost_roi(
         ),
     ] = None,
     format_opt: Annotated[
-        str,
+        TableJsonYamlFormat,
         typer.Option(
             "--format",
             "-f",
             help="Output format: table, json, yaml.",
+            case_sensitive=False,
         ),
-    ] = "table",
+    ] = TableJsonYamlFormat.TABLE,
     json_flag: Annotated[
         bool,
         typer.Option(
@@ -741,9 +775,9 @@ def cost_payoff(
         typer.Option("--by", "-b"),
     ] = None,
     format_opt: Annotated[
-        str,
-        typer.Option("--format", "-f"),
-    ] = "table",
+        TableJsonYamlFormat,
+        typer.Option("--format", "-f", case_sensitive=False),
+    ] = TableJsonYamlFormat.TABLE,
     json_flag: Annotated[
         bool,
         typer.Option("--json"),
@@ -790,9 +824,9 @@ def cost_payback(
         typer.Option("--by", "-b"),
     ] = None,
     format_opt: Annotated[
-        str,
-        typer.Option("--format", "-f"),
-    ] = "table",
+        TableJsonYamlFormat,
+        typer.Option("--format", "-f", case_sensitive=False),
+    ] = TableJsonYamlFormat.TABLE,
     json_flag: Annotated[
         bool,
         typer.Option("--json"),
@@ -896,13 +930,14 @@ def cost_list_pricing(
         ),
     ] = None,
     format_opt: Annotated[
-        str,
+        TableJsonYamlFormat,
         typer.Option(
             "--format",
             "-f",
             help="Output format: table, json, yaml.",
+            case_sensitive=False,
         ),
-    ] = "table",
+    ] = TableJsonYamlFormat.TABLE,
     json_flag: Annotated[
         bool,
         typer.Option(
@@ -1072,9 +1107,9 @@ def cost_reconcile_openrouter(
         ),
     ] = DEFAULT_OPENROUTER_TOLERANCE_PERCENT,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: text or json."),
-    ] = "text",
+        CostReconcileFormat,
+        typer.Option("--format", "-f", help="Output format: text or json.", case_sensitive=False),
+    ] = CostReconcileFormat.TEXT,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),

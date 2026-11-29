@@ -17,7 +17,7 @@ from devops_cli.k8s.gpu_matrix import (
     list_gpu_profiles,
 )
 from devops_cli.output import print_error, print_section, print_table, render_table
-from devops_cli.output.serialization import emit_serialized, normalize_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, normalize_format
 
 
 def _format_profile_row(profile: GpuProfile) -> list[str]:
@@ -128,9 +128,11 @@ def gpu_matrix_cmd(
         typer.Option("--backend", "-b", help="Filter by inference backend (e.g. ollama)."),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table, json, yaml."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option(
+            "--format", "-f", help="Output format: table, json, yaml.", case_sensitive=False
+        ),
+    ] = SerializationFormat.TABLE,
     aliases: Annotated[
         bool,
         typer.Option("--aliases", "-a", help="Include Kubernetes model service aliases mapping."),

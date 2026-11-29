@@ -14,11 +14,10 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 
 from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
-from devops_cli.config.defaults import DEFAULT_TABLE_FORMAT
 from devops_cli.dry_run import PlannedRequest, dry_run_class, is_dry_run, render_request_plan
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import write_stdout
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.roadmap.job_grade import GradeWindow
 
 if TYPE_CHECKING:
@@ -55,8 +54,9 @@ def grades_cmd(
         str | None, typer.Option("--loki-url", help=HELP.roadmap.eval_grades_loki_url)
     ] = None,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool, typer.Option("--json", "-j", help=HELP.options.json_output)
     ] = False,

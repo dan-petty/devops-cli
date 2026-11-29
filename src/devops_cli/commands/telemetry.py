@@ -15,7 +15,6 @@ from devops_cli.config.constants import (
     CONST_OUTPUT_FORMAT_TABLE,
 )
 from devops_cli.config.defaults import (
-    DEFAULT_TABLE_FORMAT,
     DEFAULT_TELEMETRY_PROFILE_POLL_INTERVAL_SECONDS,
     DEFAULT_TELEMETRY_PROFILE_POLL_SECONDS,
     DEFAULT_TELEMETRY_TEST_NAME,
@@ -37,7 +36,7 @@ from devops_cli.output import (
     print_success,
     print_table,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.telemetry.instruments import TELEMETRY_TESTS_TOTAL, emit
 from devops_cli.telemetry.telemetry_plans import (
     plan_telemetry_connect,
@@ -204,9 +203,9 @@ def telemetry_connect_cmd(
 @dry_run_class("no-external-request")
 def telemetry_logfire_cmd(
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -357,9 +356,9 @@ def telemetry_profile_cmd(
         typer.Option("--trace-id", "-t", help=HELP.telemetry.trace_id),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -553,9 +552,9 @@ def telemetry_usage_errors_cmd(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),

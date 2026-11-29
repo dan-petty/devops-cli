@@ -14,7 +14,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ANOMALY_Z_THRESHOLD,
     DEFAULT_PROMETHEUS_QUERY_RANGE_START,
     DEFAULT_PROMETHEUS_QUERY_RANGE_STEP,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.core.cli import new_typer
@@ -30,7 +29,7 @@ from devops_cli.output import (
     print_table,
     print_warning,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.prometheus.client import (
     DurationTooLongError,
     PrometheusClient,
@@ -251,9 +250,9 @@ def analyze(
         float, typer.Option("--threshold", "-t", help=HELP.prometheus.anomaly_threshold)
     ] = DEFAULT_ANOMALY_Z_THRESHOLD,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     dry_run: Annotated[
         bool,

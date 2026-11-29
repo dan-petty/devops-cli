@@ -21,7 +21,6 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.config.env import (
     EnvVarSpec,
@@ -74,7 +73,7 @@ from devops_cli.output import (
     print_table,
     print_warning,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 
 logger = logging.getLogger(__name__)
 
@@ -135,9 +134,9 @@ def _gh_auth_status() -> bool:
 @dry_run_class("no-external-request")
 def show(
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", "-j", help=HELP.options.json_output),
@@ -613,13 +612,14 @@ def output_env_vars(  # noqa: C901
         ),
     ] = False,
     output_format: Annotated[
-        str,
+        SerializationFormat,
         typer.Option(
             "--format",
             "-f",
             help=HELP.options.format_type,
+            case_sensitive=False,
         ),
-    ] = DEFAULT_TABLE_FORMAT,
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option(
@@ -804,9 +804,9 @@ def _detect_keyring_secret_leaks(scanned_files: list[Path]) -> tuple[list[str], 
 @dry_run_class("no-external-request")
 def audit_keys_cmd(
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),

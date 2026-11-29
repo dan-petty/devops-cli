@@ -7,10 +7,10 @@ from typing import Annotated, Any
 
 import typer
 
-from devops_cli.config.defaults import DEFAULT_TABLE_FORMAT
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class
 from devops_cli.lang import HELP, MESSAGES
+from devops_cli.output.serialization import TableJsonFormat
 
 app = new_typer(
     help=HELP.ai_harness.app,
@@ -48,9 +48,9 @@ def _build_status_rows(harness: Any) -> list[list[str]]:
 @app.command(name="status")
 def harness_status(
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        TableJsonFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = TableJsonFormat.TABLE,
 ) -> None:
     """Display the harness slots as configured; nothing here checks a model is reachable."""
     from devops_cli.ai.harness.slots import AgentHarness
@@ -138,9 +138,9 @@ def harness_offload(
         typer.Option("--pattern", "-p", help=HELP.ai_harness.pattern),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        TableJsonFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = TableJsonFormat.TABLE,
 ) -> None:
     """Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot."""
     from devops_cli.ai.harness.slots import AgentHarness
@@ -174,9 +174,9 @@ def harness_run(
         typer.Option("--symbol", "-s", help=HELP.ai_harness.symbol),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        TableJsonFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = TableJsonFormat.TABLE,
 ) -> None:
     """Run the sub-agent's local AST or glob search for a task and report what it found."""
     from devops_cli.ai.harness.slots import AgentHarness

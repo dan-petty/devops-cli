@@ -340,7 +340,7 @@ def test_docs_cli_generate_and_check(runner: CliRunner, tmp_path: Path) -> None:
     inv_res = runner.invoke(
         docs_app, ["generate", "--format", "xml", "--output-dir", str(tmp_path)]
     )
-    assert inv_res.exit_code == 1
+    assert inv_res.exit_code == 2
 
 
 def test_docs_cli_check_fails_on_stale(runner: CliRunner, tmp_path: Path) -> None:

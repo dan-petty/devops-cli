@@ -204,7 +204,7 @@ devops repos worktrees status [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--repo-dir`, `-r` | `path` | - | Repository root directory. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit output as JSON. |
 
 ### `devops repos worktrees add`
@@ -246,7 +246,7 @@ devops repos worktrees add [OPTIONS] <issue>
 | `--repo-dir`, `-r` | `path` | - | Repository root directory. |
 | `--reclaim` / `--no-reclaim` | `boolean` | `True` | First remove the worktrees of merged pull requests, as prune --confirm does. --no-reclaim skips this. |
 | `--dry-run`, `-n` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit output as JSON. |
 
 ### `devops repos worktrees prune`
@@ -276,7 +276,7 @@ devops repos worktrees prune [OPTIONS]
 | `--force`, `-f` | `boolean` | - | Remove every worktree but the main worktree and the worktree that holds the current directory, whatever its state or folder. Needs --confirm. |
 | `--confirm` | `boolean` | - | Remove the worktrees. Without it, prune only lists what it would remove. |
 | `--dry-run`, `-n` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit output as JSON. |
 
 ---

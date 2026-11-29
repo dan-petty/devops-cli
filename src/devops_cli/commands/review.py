@@ -34,7 +34,6 @@ from devops_cli.config.defaults import (
     DEFAULT_REVIEW_BENCHMARK_RUNS,
     DEFAULT_REVIEW_CORPUS_SEED,
     DEFAULT_SEMGREP_CONFIG,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.core.cli import new_typer
 from devops_cli.core.repo import find_repo_root
@@ -162,6 +161,7 @@ from devops_cli.output import (
     print_table,
     print_warning,
 )
+from devops_cli.output.serialization import SerializationFormat
 from devops_cli.review.session import (
     ReviewSessionStore,
     load_session_payload,
@@ -1938,9 +1938,9 @@ def review_score(
         ),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -2307,9 +2307,9 @@ def corpus_score(
         typer.Option("--runs", "-n", min=1, help=HELP.review.corpus_runs),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help=HELP.options.json_output),
@@ -2725,9 +2725,9 @@ def _render_sweep_failures(report: TemplateSweepReport) -> None:
 @dry_run_class("no-external-request")
 def templates_list(
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
 ) -> None:
     """List registered synthetic defect templates and their supported languages."""
     resolved = normalize_format(output_format)
@@ -2767,9 +2767,9 @@ def templates_check(
         typer.Option("--save/--no-save", help=HELP.review.templates_save),
     ] = True,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format: table or json."),
-    ] = "table",
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -2927,9 +2927,9 @@ def rules_test(
         typer.Option("--check", help=HELP.review.rules_check),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
 ) -> None:
     """Run `semgrep --test` on the review rule pack and write or check `rules.lock` (#1145)."""
     from devops_cli.review.rules_pack import RULE_PACK_DIR, RULES_LOCK_FILENAME, run_rule_pack_tests

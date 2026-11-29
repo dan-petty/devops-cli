@@ -20,7 +20,6 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.core.binaries import check_binary
 from devops_cli.core.cli import new_typer
@@ -48,7 +47,7 @@ from devops_cli.output import (
     print_warning,
     write_stdout,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.tf.tf_plans import (
     build_tf_apply_cmd,
     build_tf_deploy_cloud_cmds,
@@ -341,9 +340,9 @@ def tf_output(
         bool, typer.Option("--json", "-j", help=HELP.options.json_output)
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format (table, json, yaml, csv)"),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     raw: Annotated[bool, typer.Option("--raw", "-r", help=HELP.options.raw)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
@@ -594,9 +593,9 @@ def tf_graph(
     ] = None,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format (table, json, yaml, csv)"),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
 ) -> None:
     """Inspect the in-memory resource dependency graph and blast radius."""
     from devops_cli.tf.analysis import (
@@ -772,9 +771,9 @@ def tf_drift(
     directory: Annotated[Path, typer.Argument(help=HELP.tf.target_dir)] = DEFAULT_CURRENT_PATH,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format (table, json, yaml, csv)"),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
 ) -> None:
     """Compare declared configuration against recorded state.
 
@@ -962,9 +961,9 @@ def tf_lint(
         typer.Option("--json", help=HELP.options.json_output),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format (table, json, yaml, csv)"),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
 ) -> None:
     """Run TFLint static analysis on Terraform/OpenTofu configurations."""
     from devops_cli.output import print_muted
@@ -1051,9 +1050,9 @@ def tf_notify_plan(
         typer.Option("--json", help=HELP.options.json_output),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format (table, json, yaml, csv)"),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
 ) -> None:
     """Format an OpenTofu plan as a collapsible pull request comment and print it. The command sends no request."""
     resolved_format = resolve_format(output_format, json_output=json_output)
@@ -1114,9 +1113,9 @@ def tf_cost_breakdown(
         bool, typer.Option("--json", "-j", help=HELP.options.json_output)
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format (table, json, yaml, csv)"),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Estimate monthly and hourly cloud infrastructure costs using Infracost."""
@@ -1178,9 +1177,9 @@ def tf_cost_diff(
         bool, typer.Option("--json", "-j", help=HELP.options.json_output)
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help="Output format (table, json, yaml, csv)"),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Calculate cost delta between local Terraform code and baseline state using Infracost."""

@@ -19,7 +19,7 @@ from devops_cli.commands.roadmap_shared import (
     _target,
 )
 from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
-from devops_cli.config.defaults import DEFAULT_LOG_TAIL_LINES, DEFAULT_TABLE_FORMAT
+from devops_cli.config.defaults import DEFAULT_LOG_TAIL_LINES
 from devops_cli.core.repo import find_repo_root
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions.config import ConfigurationError
@@ -33,7 +33,7 @@ from devops_cli.output import (
     write_stderr,
     write_stdout,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.roadmap.claim import (
     Claimant,
     apply_claim,
@@ -394,8 +394,9 @@ def registries_cmd(
         typer.Option("--path", exists=True, file_okay=False, help=HELP.roadmap.registries_path),
     ] = None,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool, typer.Option("--json", "-j", help=HELP.options.json_output)
     ] = False,

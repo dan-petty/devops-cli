@@ -16,7 +16,6 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_GRAFANA_FOLDER_ID,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.config.settings import Settings, get_grafana_token, load_settings
 from devops_cli.core.cli import new_typer
@@ -50,7 +49,7 @@ from devops_cli.output import (
     print_warning,
     write_json_file,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 
 # A refusal at the connect ends each command with its message and no traceback.
 app = new_typer(help=HELP.grafana.app, no_args_is_help=True)
@@ -418,9 +417,9 @@ def dashboards_lint(
     ] = None,
     k8s_dir: Annotated[Path | None, typer.Option("--k8s-dir", help=HELP.k8s.k8s_dir)] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
 ) -> None:
     """Statically check dashboard JSON for layout, query, and binding defects.

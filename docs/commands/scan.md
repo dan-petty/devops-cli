@@ -38,7 +38,7 @@ devops scan trivy [OPTIONS] <target>
 | `--type` | `string` | `fs` | Trivy scan mode: fs, image, config, repo. The config mode scans IaC files for misconfigurations. |
 | `--severity`, `-s` | `string` | `UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL` | Comma-separated severity levels to include. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -61,7 +61,7 @@ devops scan secrets [OPTIONS] <target>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -85,7 +85,7 @@ devops scan workflows [OPTIONS] <target>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -110,7 +110,7 @@ devops scan sast [OPTIONS] <target>
 |---|---|---|---|
 | `--config`, `-c` | `string` | `p/default` | Semgrep ruleset config: a local path, or a registry id such as p/default. The scan reads a registry id from the ruleset that `devops review rules fetch` cached. The rule pack of devops-cli runs with it. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -134,7 +134,7 @@ devops scan complexity [OPTIONS] <target>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--max-complexity`, `-c` | `integer` | `10` | Maximum acceptable cyclomatic complexity per function (default 10). |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -157,7 +157,7 @@ devops scan sbom [OPTIONS] <target>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `cyclonedx` | SBOM format output (cyclonedx, spdx, json). |
+| `--format`, `-f` | `choice (cyclonedx|spdx|spdx-json|json)` | `cyclonedx` | SBOM format output (cyclonedx, spdx, json). |
 | `--output`, `-o` | `path` | - | Destination file path for generated SBOM document. |
 
 ---
@@ -180,7 +180,7 @@ devops scan aibom [OPTIONS] <target>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `cyclonedx` | AIBOM format output (cyclonedx, json). |
+| `--format`, `-f` | `choice (cyclonedx|json)` | `cyclonedx` | AIBOM format output (cyclonedx, json). |
 | `--output`, `-o` | `path` | - | Destination file path for generated AIBOM manifest. |
 
 ---
@@ -206,7 +206,7 @@ devops scan injection [OPTIONS] <target>
 | `--sarif` | `path` | - | Write findings to this path as a SARIF 2.1.0 document. |
 | `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO). |
 | `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity is reported. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -234,7 +234,7 @@ devops scan report [OPTIONS] <target>
 | `--sarif` | `path` | - | Write findings to this path as a SARIF 2.1.0 document. |
 | `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO). |
 | `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity is reported. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -260,7 +260,7 @@ devops scan sarif [OPTIONS] <document>
 |---|---|---|---|
 | `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO). |
 | `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity is reported. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---

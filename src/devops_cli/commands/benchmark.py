@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -11,7 +12,6 @@ from devops_cli.ai.benchmark.model_spec import parse_model_list
 from devops_cli.config.constants import CONST_BENCHMARK_TYPES
 from devops_cli.config.defaults import (
     DEFAULT_BENCHMARK_CONCURRENCY,
-    DEFAULT_BENCHMARK_FORMAT,
     DEFAULT_BENCHMARK_SAMPLES,
     DEFAULT_BENCHMARK_TYPE,
 )
@@ -20,6 +20,15 @@ from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import ERRORS, HELP
 from devops_cli.output import print_error
+
+
+class BenchmarkFormat(StrEnum):
+    """Supported output formats for `devops benchmark`."""
+
+    TABLE = "table"
+    JSON = "json"
+    MARKDOWN = "markdown"
+
 
 app = new_typer(
     help=HELP.ai.benchmark,
@@ -159,9 +168,9 @@ def run_benchmark(
         typer.Option("--output", "-o", help=HELP.options.output),
     ] = None,
     format_type: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_BENCHMARK_FORMAT,
+        BenchmarkFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = BenchmarkFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),

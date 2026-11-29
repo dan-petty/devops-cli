@@ -14,6 +14,7 @@ from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.infra.access import AgentAccess, refuse_agent_raise
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import write_stdout
+from devops_cli.output.serialization import SerializationFormat
 from devops_cli.telemetry import trace_span
 
 if TYPE_CHECKING:
@@ -111,8 +112,9 @@ def status(
     path: Annotated[Path | None, typer.Option("--path", help=HELP.infra.onboard_path)] = None,
     ping: Annotated[bool, typer.Option("--ping", help=HELP.infra.status_ping)] = False,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = CONST_OUTPUT_FORMAT_TABLE,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Show the hosts of an infra repo with the state of their nodes."""
@@ -176,8 +178,9 @@ def plan(
     ref: Annotated[str | None, typer.Option("--ref", help=HELP.infra.plan_ref)] = None,
     path: Annotated[Path | None, typer.Option("--path", help=HELP.infra.onboard_path)] = None,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = CONST_OUTPUT_FORMAT_TABLE,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Plan a playbook of an infra repo in check mode and keep the plan record."""
@@ -306,8 +309,9 @@ def apply(
         bool, typer.Option("--auto-approve", help=HELP.infra.apply_auto_approve)
     ] = False,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = CONST_OUTPUT_FORMAT_TABLE,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Apply a saved plan of an infra repo, one disruptive node at a time."""
@@ -409,8 +413,9 @@ def node_drain(
     force: Annotated[bool, typer.Option("--force", help=HELP.infra.node_force)] = False,
     path: Annotated[Path | None, typer.Option("--path", help=HELP.infra.onboard_path)] = None,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = CONST_OUTPUT_FORMAT_TABLE,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Drain the node of each host of an infra repo, one host at a time."""
@@ -427,8 +432,9 @@ def node_uncordon(
     hosts: Annotated[list[str], typer.Argument(help=HELP.infra.node_hosts)],
     path: Annotated[Path | None, typer.Option("--path", help=HELP.infra.onboard_path)] = None,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = CONST_OUTPUT_FORMAT_TABLE,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Uncordon the node of each host of an infra repo, one host at a time."""
@@ -452,8 +458,9 @@ def node_restart(
     force: Annotated[bool, typer.Option("--force", help=HELP.infra.node_force)] = False,
     path: Annotated[Path | None, typer.Option("--path", help=HELP.infra.onboard_path)] = None,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = CONST_OUTPUT_FORMAT_TABLE,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Drain each host of an infra repo and restart its node service, one host at a time."""
@@ -471,8 +478,9 @@ def node_reboot(
     force: Annotated[bool, typer.Option("--force", help=HELP.infra.node_force)] = False,
     path: Annotated[Path | None, typer.Option("--path", help=HELP.infra.onboard_path)] = None,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = CONST_OUTPUT_FORMAT_TABLE,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Drain and reboot each host of an infra repo, one host at a time."""

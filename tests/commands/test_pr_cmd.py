@@ -326,8 +326,8 @@ class TestPrCommands:
         assert res_timeout.exit_code != 0
 
         res_fmt = runner.invoke(app, ["monitor", "168", "--format", "invalid_fmt"])
-        assert res_fmt.exit_code != 0
-        assert "Unsupported format" in res_fmt.output
+        assert res_fmt.exit_code == 2
+        assert "Unsupported format" not in res_fmt.output
 
     def test_pr_diff_success(self, runner: CliRunner, gh_edge: ProcessFake) -> None:
         """devops pr diff outputs unified diff."""

@@ -18,7 +18,7 @@ devops config show [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -128,7 +128,7 @@ devops config env-vars [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--export`, `-e` | `boolean` | - | Print environment variables as shell export statements. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Print environment variables as JSON. |
 
 ---
@@ -146,7 +146,7 @@ devops config env [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--export`, `-e` | `boolean` | - | Print environment variables as shell export statements. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Print environment variables as JSON. |
 
 ---
@@ -164,7 +164,7 @@ devops config output [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--export`, `-e` | `boolean` | - | Print environment variables as shell export statements. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Print environment variables as JSON. |
 
 ---
@@ -214,7 +214,7 @@ devops config audit-keys [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---

@@ -652,9 +652,9 @@ def test_k8s_catalog_covers_statefulset_cronjob_backup_and_error_branches(
     assert "Default UI" in full_md
     assert "tsdb-data" in full_md
 
-    # Invalid CLI format exits 1 cleanly.
+    # Invalid CLI format exits 2 cleanly as a usage error.
     bad_fmt = cli("k8s", "catalog", "--format", "xml", "--k8s-dir", str(k8s_dir))
-    assert (bad_fmt.exit_code, "xml" in bad_fmt.output) == (1, True)
+    assert (bad_fmt.exit_code, "xml" in bad_fmt.output) == (2, True)
 
     # Catalog error branches: missing catalog.toml, malformed TOML, wrong table type, invalid tier, missing app.
     no_toml_dir = tmp_path / "no_toml" / "k8s"

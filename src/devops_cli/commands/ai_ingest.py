@@ -14,11 +14,10 @@ from devops_cli.ai.rag.library_store import (
     load_local_contracts,
 )
 from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
-from devops_cli.config.defaults import DEFAULT_TABLE_FORMAT
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.lang import HELP
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 
 app = new_typer(
     help=HELP.ai.ingest,
@@ -35,8 +34,9 @@ def ingest_library(
         Path | None, typer.Option("--output-dir", "-o", help=HELP.options.output_dir)
     ] = None,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
 ) -> None:
     """Introspect an installed Python package and extract its public API contract."""
     from devops_cli.ai.library.introspector import PackageIntrospector
@@ -81,8 +81,9 @@ def ingest_docs(
     ] = None,
     max_pages: Annotated[int, typer.Option("--max-pages", "-p", help=HELP.options.limit)] = 10,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Ingest local or remote documentation into chunked markdown knowledge files."""
@@ -239,8 +240,9 @@ def index_libraries(
     ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
 ) -> None:
     """Index exported library API contracts into Qdrant vector collection and Valkey cache."""
     if dry_run or is_dry_run():
@@ -298,8 +300,9 @@ def query_library(
         Path | None, typer.Option("--contracts-dir", help=HELP.ai.contracts_dir)
     ] = None,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Search library contracts and documentation via semantic search or exact symbol lookup."""

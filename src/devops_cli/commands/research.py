@@ -24,7 +24,7 @@ from devops_cli.exceptions.git import (
 from devops_cli.exceptions.research import InventoryError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error, print_info, print_table, print_warning, write_stdout
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.research.advisories import advisory_requests, find_advisories
 from devops_cli.research.github_advisories import GitHubAdvisoryClient
 from devops_cli.research.mapping import mapped_inventory
@@ -54,9 +54,9 @@ def inventory(
         typer.Option("--root", help=HELP.research.inventory_root),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", "-j", help=HELP.options.json_output),
@@ -107,9 +107,9 @@ def advisories(
         typer.Option("--root", help=HELP.research.inventory_root),
     ] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", "-j", help=HELP.options.json_output),
@@ -225,9 +225,9 @@ def sweep(
         typer.Option("--confirm", help=HELP.research.sweep_confirm),
     ] = False,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", "-j", help=HELP.options.json_output),

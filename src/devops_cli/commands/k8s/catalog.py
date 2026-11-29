@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -23,6 +24,14 @@ from devops_cli.k8s.environment import resolve_environment, resolve_product_root
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error, print_info, print_success, print_warning
 from devops_cli.output.serialization import emit_serialized
+
+
+class CatalogFormat(StrEnum):
+    """Supported output formats for `devops k8s catalog`."""
+
+    MARKDOWN = "markdown"
+    JSON = "json"
+
 
 _FORMAT_MARKDOWN = "markdown"
 _FORMAT_JSON = "json"
@@ -53,8 +62,8 @@ def k8s_catalog(
     k8s_dir: Annotated[Path | None, typer.Option("--k8s-dir", help=HELP.k8s.k8s_dir)] = None,
     check: Annotated[bool, typer.Option("--check", help=HELP.k8s.catalog_check)] = False,
     output_format: Annotated[
-        str, typer.Option("--format", help=HELP.k8s.catalog_format)
-    ] = _FORMAT_MARKDOWN,
+        CatalogFormat, typer.Option("--format", help=HELP.k8s.catalog_format, case_sensitive=False)
+    ] = CatalogFormat.MARKDOWN,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Build or check the Kubernetes service catalog from rendered Applications (#5535)."""

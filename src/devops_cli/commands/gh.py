@@ -27,7 +27,6 @@ from devops_cli.config.defaults import (
     DEFAULT_GH_LABEL_LIST_LIMIT,
     DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
     DEFAULT_PROJECT_METRICS_RELEASE_LIMIT,
-    DEFAULT_TABLE_FORMAT,
 )
 from devops_cli.core.cli import new_typer
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
@@ -121,7 +120,12 @@ from devops_cli.output import (
     print_warning,
     write_stream,
 )
-from devops_cli.output.serialization import emit_serialized, resolve_format
+from devops_cli.output.serialization import (
+    SerializationFormat,
+    TableJsonFormat,
+    emit_serialized,
+    resolve_format,
+)
 from devops_cli.roadmap.stores import store as roadmap_store
 from devops_cli.roadmap.stores.store import GitHubState
 
@@ -757,9 +761,9 @@ def list_project_workflows(
     ] = None,
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     dry_run: Annotated[
         bool,
@@ -1713,9 +1717,9 @@ def _api_pages_through_session(endpoint: str, jq_filter: str | None, *, dry_run:
 @dry_run_class("request-plan")
 def rate_limit_cmd(
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = "table",
+        TableJsonFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = TableJsonFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -1776,9 +1780,9 @@ def rate_limit_cmd(
 @dry_run_class("request-plan")
 def gh_status_cmd(
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON service status summary"),
@@ -1872,8 +1876,9 @@ def runs_list_cmd(
     branch: Annotated[str | None, typer.Option("--branch", "-b", help="Filter by branch")] = None,
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
     output_format: Annotated[
-        str, typer.Option("--format", "-f", help=HELP.options.format_type)
-    ] = "table",
+        TableJsonFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = TableJsonFormat.TABLE,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -1999,9 +2004,9 @@ def audit_branch_protection_cmd(
         typer.Option("--policy-file", "-f", help=HELP.gh.branch_protection_policy_file),
     ] = Path(".github/branch-protection.yml"),
     output_format: Annotated[
-        str,
-        typer.Option("--format", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     dry_run: Annotated[
         bool,
@@ -2426,9 +2431,9 @@ def project_metrics_cmd(
     ] = None,
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
     output_format: Annotated[
-        str,
-        typer.Option("--format", "-f", help=HELP.options.format_type),
-    ] = DEFAULT_TABLE_FORMAT,
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="Emit structured JSON metrics report"),
