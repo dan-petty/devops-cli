@@ -1359,3 +1359,50 @@ def test_private_key_step_states_one_command_serves_later_repositories(
 
     assert "devops config set github.release_app_private_key --from-file <file>" in text
     assert "each later repository" in text
+
+
+def test_row_10_reports_check_entry_integration_id_diff_without_dumping_rules(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """Differing `integration_id` on matching check contexts emits a concise line (#7787)."""
+    _onboarded(onboard_github, config)
+    ruleset = copy.deepcopy(RULESET)
+    for rule in ruleset["rules"]:
+        if rule["type"] == "required_status_checks":
+            rule["parameters"]["required_status_checks"] = [
+                {"context": CHECK_NAME, "integration_id": _ACTIONS}
+            ]
+    serve_template(onboard_github.processes, extra={"rulesets": [ruleset]})
+    _live_rule(onboard_github, "required_status_checks")["parameters"]["required_status_checks"] = [
+        {"context": CHECK_NAME}
+    ]
+
+    report = _run(onboard_github, only=frozenset({10}))
+    row = _row(report, 10)
+    joined = "\n".join(row.changes)
+
+    assert row.state is RowState.PENDING
+    assert CHECK_NAME in joined
+    assert f"integration_id: {_ACTIONS}" in joined
+    assert not any(line.startswith("ruleset main: rules:") for line in row.changes), row.changes
+    assert not any("required checks" in line for line in row.changes), row.changes
+
+
+def test_row_10_reports_duplicate_live_check_entries_without_dumping_rules(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """Duplicate live check entries emit a concise change line without dumping `rules` (#7787)."""
+    _onboarded(onboard_github, config)
+    _live_rule(onboard_github, "required_status_checks")["parameters"]["required_status_checks"] = [
+        {"context": CHECK_NAME, "integration_id": _ACTIONS},
+        {"context": CHECK_NAME, "integration_id": _ACTIONS},
+    ]
+
+    report = _run(onboard_github, only=frozenset({10}))
+    row = _row(report, 10)
+    joined = "\n".join(row.changes)
+
+    assert row.state is RowState.PENDING
+    assert CHECK_NAME in joined
+    assert "duplicate" in joined.lower()
+    assert not any(line.startswith("ruleset main: rules:") for line in row.changes), row.changes
