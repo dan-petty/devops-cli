@@ -101,6 +101,7 @@ RESEARCH_RULE_TESTS = FIXTURES / "prometheus_rules" / "research_tests.yaml"
 REPOS_DRIFT_RULE_TESTS = FIXTURES / "prometheus_rules" / "repos_drift_tests.yaml"
 AI_SPEND_RULE_TESTS = FIXTURES / "prometheus_rules" / "ai_spend_tests.yaml"
 OPENROUTER_RECONCILE_RULE_TESTS = FIXTURES / "prometheus_rules" / "openrouter_reconcile_tests.yaml"
+LLM_GATEWAY_RULE_TESTS = FIXTURES / "prometheus_rules" / "llm_gateway_tests.yaml"
 # The SLO groups of #4709: the render of the Sloth specs of k8s/devops/monitoring/slos/, one case
 # file for each.
 SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS = (
@@ -152,6 +153,8 @@ REPOS_DRIFT_GROUP = "repos-drift"
 AI_SPEND_GROUP = "ai-spend"
 # The rule over failed daily OpenRouter spend reconciliation Jobs (#6165).
 OPENROUTER_RECONCILE_GROUP = "openrouter-reconcile"
+# The rules over gateway calls missing or delaying their first token (#5999).
+LLM_GATEWAY_GROUP = "llm-gateway"
 # The four SLO groups of #4709, one for each Sloth spec of k8s/devops/monitoring/slos/: the row
 # runs of the roadmap Service, the duration of its runner Jobs and the requests and the latency of
 # the LLM gateway.
@@ -167,6 +170,7 @@ RULE_GROUP_TESTS = (
     (REPOS_DRIFT_GROUP, REPOS_DRIFT_RULE_TESTS),
     (AI_SPEND_GROUP, AI_SPEND_RULE_TESTS),
     (OPENROUTER_RECONCILE_GROUP, OPENROUTER_RECONCILE_RULE_TESTS),
+    (LLM_GATEWAY_GROUP, LLM_GATEWAY_RULE_TESTS),
     (SLO_ROADMAP_SERVICE_ROUNDS_GROUP, SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS),
     (SLO_RUNNER_JOBS_DURATION_GROUP, SLO_RUNNER_JOBS_DURATION_RULE_TESTS),
     (SLO_LLM_GATEWAY_REQUESTS_GROUP, SLO_LLM_GATEWAY_REQUESTS_RULE_TESTS),
@@ -356,6 +360,8 @@ SERVED_SERIES = frozenset(
         "litellm_proxy_total_requests_metric_total",
         "litellm_proxy_failed_requests_metric_total",
         "litellm_request_total_latency_metric_bucket",
+        "litellm_llm_api_time_to_first_token_metric_count",
+        "litellm_llm_api_time_to_first_token_metric_bucket",
         # The series that the four SLO groups record, one group for each Sloth spec (#4709).
         *SLO_RECORD_NAMES,
         # The resource attributes of each stream that the OTLP receiver of Prometheus writes, one
@@ -509,14 +515,31 @@ def test_missing_do_this_row_fails_naming_the_alert() -> None:
 @pytest.mark.live("promtool")
 def test_promtool_accepts_every_alert_rule(tmp_path: Path) -> None:
     """`promtool check rules` accepts each rule file of the product values, with each expression
-    and each annotation template (#2472, #5292)."""
+    and each annotation template (#2472, #5292), and `promtool test rules` passes
+    `llm_gateway_tests.yaml` (#5999)."""
+    rule_files = _rule_files()
     paths = []
-    for key, rules in _rule_files().items():
+    for key, rules in rule_files.items():
         path = tmp_path / key
         path.write_text(yaml.safe_dump(rules), encoding="utf-8")
         paths.append(path)
     result = promtool("check", "rules", *paths)
     assert (len(paths) > 0, result.returncode) == (True, 0), result.stdout + result.stderr
+
+    llm_groups = [
+        group
+        for rules in rule_files.values()
+        for group in rules["groups"]
+        if group["name"] == LLM_GATEWAY_GROUP
+    ]
+    assert len(llm_groups) == 1
+    unit_tests = yaml.safe_load(LLM_GATEWAY_RULE_TESTS.read_text(encoding="utf-8"))
+    (rule_file,) = unit_tests["rule_files"]
+    (tmp_path / rule_file).write_text(yaml.safe_dump({"groups": llm_groups}), encoding="utf-8")
+    copy = tmp_path / LLM_GATEWAY_RULE_TESTS.name
+    copy.write_text(LLM_GATEWAY_RULE_TESTS.read_text(encoding="utf-8"), encoding="utf-8")
+    unit_result = promtool("test", "rules", copy)
+    assert unit_result.returncode == 0, unit_result.stdout + unit_result.stderr
 
 
 @pytest.mark.parametrize(("group", "rule_tests"), RULE_GROUP_TESTS, ids=RULE_TEST_IDS)
