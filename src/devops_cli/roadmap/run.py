@@ -1,7 +1,7 @@
 """Roadmap job evaluation, scheduling, checkout management, and execution.
 
 The due table runs the rows that call no model, metrics, implement, plan_drift, watch, stage, open,
-release_comments, github_status and cloudflare_status, before the rows that call it,
+release_comments, onboard, github_status and cloudflare_status, before the rows that call it,
 intake, retitle, fix_plan, refine and alternatives, so a burst of candidates never holds back the
 metrics (#1360), and a slow model never holds back the implement, watch or stage row
 (#2757, #2865, #4559, #5024). The row watch monitors open plan and delivery pull requests,
@@ -106,6 +106,7 @@ from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
     DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_INTAKE_LIMIT,
+    DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_PLAN_DRIFT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES,
@@ -1236,6 +1237,23 @@ def _run_cloudflare_status_adapter(**_: Any) -> JobOutcome:
     return JobOutcome()
 
 
+def _run_onboard_adapter(
+    store: RoadmapStore,
+    repo: str = "",
+    **_: Any,
+) -> JobOutcome:
+    """Check onboarding dependencies for a managed repository, write missing labels and a draft
+    template PR without polling checks, and maintain one onboarding issue (#4664)."""
+    from devops_cli.github.onboard.service_onboard import run_onboard_for_repo
+    from devops_cli.github.session import get_github_session
+
+    settings = load_settings()
+    if not repo or repo not in settings.service.repos:
+        return JobOutcome()
+    run_onboard_for_repo(repo, session=get_github_session(), settings=settings)
+    return JobOutcome()
+
+
 STATUS_LANE_ROWS: tuple[JobRow, ...] = (
     JobRow(
         name="metrics",
@@ -1290,6 +1308,12 @@ STATUS_LANE_ROWS: tuple[JobRow, ...] = (
         name="redeliver",
         interval=timedelta(minutes=DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES),
         runner=_run_redeliver_adapter,
+        first_run_due=True,
+    ),
+    JobRow(
+        name="onboard",
+        interval=timedelta(minutes=DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES),
+        runner=_run_onboard_adapter,
         first_run_due=True,
     ),
     JobRow(
@@ -1648,6 +1672,7 @@ def build_stub_table(
         "plan_drift": add_plan_drift,
         "watch": add_watch,
         "release_comments": add_release_comments,
+        "onboard": "onboard" in r,
         "github_status": "github_status" in r,
         "cloudflare_status": "cloudflare_status" in r,
         "fix_plan": "fix_plan" in r,

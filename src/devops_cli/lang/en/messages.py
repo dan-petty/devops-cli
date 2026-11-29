@@ -3065,6 +3065,7 @@ class RoadmapMessages:
     follow_command: str = "devops roadmap follow {number}"
     inbox_follow: str = "Follow it with `{command}`."
     explain_follow: str = "Follow the run with `{command}`."
+    explain_onboarding_issue: str = "Onboarding issue: #{number}."
     explain_tracker_sub_issues_heading: str = "Open sub-issues of tracker #{number}:"
     explain_tracker_sub_issue_line: str = "- #{number} ({status}, {block_state}): {title}"
     explain_tracker_unblocked: str = "unblocked"

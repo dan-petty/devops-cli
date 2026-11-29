@@ -321,6 +321,7 @@ class RepositoryState:
     scopes: str | None = "repo, workflow"
     schema: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(SETTINGS_SCHEMA))
     graphql: list[str] = field(default_factory=list)
+    issues: list[dict[str, Any]] = field(default_factory=list)
     _ids: itertools.count[int] = field(default_factory=lambda: itertools.count(100))
 
     def __post_init__(self) -> None:
@@ -483,6 +484,9 @@ class RepositoryState:
             ("POST", rf"{repo}/pulls", self._create_pull),
             ("POST", rf"{repo}/pulls/(?P<number>\d+)/requested_reviewers", self._request_reviewers),
             ("GET", rf"{repo}/pulls/(?P<number>\d+)", self._pull),
+            ("GET", rf"{repo}/issues", self._issues),
+            ("POST", rf"{repo}/issues", self._create_issue),
+            ("PATCH", rf"{repo}/issues/(?P<number>\d+)", self._update_issue),
             ("GET", rf"{repo}/git/ref/heads/(?P<branch>.+)", self._ref),
             (
                 "GET",
@@ -692,6 +696,31 @@ class RepositoryState:
     def _create_label(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
         self.labels.append(dict(body))
         return github_json(body, status=201)
+
+    def _issues(self, _found: Any, query: dict[str, str], _body: Any) -> httpx2.Response:
+        state = query.get("state", "open")
+        return github_json([issue for issue in self.issues if state in {issue["state"], "all"}])
+
+    def _create_issue(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
+        number = len(self.issues) + 1
+        issue = {
+            "number": number,
+            "state": "open",
+            "title": body["title"],
+            "body": body.get("body", ""),
+            "labels": [{"name": str(label)} for label in body.get("labels", ())],
+        }
+        self.issues.append(issue)
+        return github_json(issue, status=201)
+
+    def _update_issue(
+        self, found: re.Match[str], _query: Any, body: dict[str, Any]
+    ) -> httpx2.Response:
+        issue = self.issues[int(found["number"]) - 1]
+        for field_name in ("body", "title", "state"):
+            if field_name in body:
+                issue[field_name] = body[field_name]
+        return github_json(issue)
 
     def _pulls(self, _found: Any, query: dict[str, str], _body: Any) -> httpx2.Response:
         head = query.get("head", "").partition(":")[2]

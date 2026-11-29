@@ -119,6 +119,7 @@ class OnboardOptions:
     deploy: bool = True
     service: bool = False
     only: frozenset[int] | None = None
+    wait_for_checks: bool = True
 
 
 @dataclass(frozen=True)

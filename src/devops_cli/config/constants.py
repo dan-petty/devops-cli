@@ -4516,6 +4516,11 @@ CONST_ROADMAP_REVIEW_COMMENT_MARKER: Final[str] = "<!-- devops roadmap review --
 # The marker of the comment of `devops roadmap resolve` (#4805): one comment holding resolved
 # answers and owner-only escalations for each item round.
 CONST_ROADMAP_RESOLVE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap resolve -->"
+
+# The marker and title of the single onboarding issue that the `onboard` Service row maintains in
+# a repository that lacks a project dependency (#4664).
+CONST_ROADMAP_ONBOARD_ISSUE_MARKER: Final[str] = "<!-- devops roadmap onboard -->"
+CONST_ROADMAP_ONBOARD_ISSUE_TITLE: Final[str] = "chore(repo): onboard repository dependencies"
 # The marker of every roadmap job's comment: a comment that holds none of them is a person's.
 CONST_ROADMAP_JOB_COMMENT_MARKERS: Final[tuple[str, ...]] = (
     CONST_ROADMAP_RETITLE_COMMENT_MARKER,

@@ -1250,6 +1250,8 @@ DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES: int = 3
 # How often the release_comments row is due on its own, besides its first run (#2917). Image
 # Updater checks the registry every two minutes, so a roll is seen within this time plus the sync.
 DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES: int = 11
+# How often the onboard row checks managed repositories for missing project dependencies (#4664).
+DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES: int = 241
 # The tokens that the inputs of one implementation step may hold: the step's instructions, the
 # `AGENTS.md` of the repository and the sections of the documents it routes the group to, the
 # item, the change folder and the packed files of one task group. It is half of the default window

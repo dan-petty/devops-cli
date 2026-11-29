@@ -1,0 +1,274 @@
+"""The Service `onboard` row: read-only checks, Labels and draft PR writes, and one
+marker-identified onboarding issue across `service.repos` (#4664)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from devops_cli.config.constants import (
+    CONST_OPENSPEC_CONFIG_PATH,
+    CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
+)
+from devops_cli.config.defaults import DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES
+from devops_cli.config.settings import load_settings
+from devops_cli.github.onboard.service_onboard import (
+    run_onboard_for_repo,
+    run_onboard_managed_repos,
+)
+from devops_cli.github.session import get_github_session
+from devops_cli.roadmap.run import STATUS_LANE_ROWS, run_due_jobs
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.github_repository import (
+    APP_SETTINGS,
+    REPO,
+    OnboardHarness,
+    RepositoryState,
+)
+from tests.support.roadmap_run import POLL_KEY, lane_table
+
+
+def _post_json(harness: OnboardHarness, path_suffix: str) -> list[dict[str, Any]]:
+    return [
+        json.loads(req.content)
+        for req in harness.api.sent
+        if req.method == "POST" and req.url.path.endswith(path_suffix)
+    ]
+
+
+def test_onboard_row_lives_on_status_lane_without_clone() -> None:
+    row = next(row for row in STATUS_LANE_ROWS if row.name == "onboard")
+
+    assert (row.needs_clone, row.first_run_due, row.interval) == (
+        False,
+        True,
+        timedelta(minutes=DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES),
+    )
+
+
+def test_managed_repos_run_once_per_configured_repository(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    second_repo = "example-org/worker"
+    second_state = RepositoryState(second_repo)
+    second_state.onboard(release_flow=True)
+    onboard_github.api.serve(second_state.answer)
+    config(
+        service={
+            "repos": [REPO, second_repo],
+            "webhook_url": "https://webhooks.example.com/github",
+            "github_app": APP_SETTINGS,
+        },
+        github={
+            "template_repository": "example-org/templates",
+            "release_app_client_id": "Iv23example",
+        },
+    )
+
+    results = run_onboard_managed_repos(
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    assert [item.repo for item in results] == [REPO, second_repo]
+    assert len(results) == 2
+
+
+def test_missing_dependencies_create_labels_draft_pr_and_issue_keeping_agents_and_no_settings_writes(
+    onboard_github: OnboardHarness,
+) -> None:
+    tree = onboard_github.state.commits[onboard_github.state.refs["main"]]
+    custom_agents = "# custom agent instructions\nKeep local rules.\n"
+    tree["AGENTS.md"] = custom_agents
+
+    result = run_onboard_for_repo(
+        REPO,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    writes = onboard_github.writes()
+    pulls = _post_json(onboard_github, "/pulls")
+    issues = _post_json(onboard_github, "/issues")
+    label_writes = [w for w in writes if w == f"POST /repos/{REPO}/labels"]
+    issue_writes = [w for w in writes if w == f"POST /repos/{REPO}/issues"]
+
+    assert CONST_OPENSPEC_CONFIG_PATH in result.missing_dependencies
+    assert "AGENTS.md" in result.kept_files
+    assert label_writes
+    assert len(pulls) == 1
+    assert pulls[0]["draft"] is True
+    assert len(issue_writes) == 1
+    assert CONST_ROADMAP_ONBOARD_ISSUE_MARKER in issues[0]["body"]
+    assert not any(
+        "check-runs" in str(req.url) or "statuses" in str(req.url)
+        for req in onboard_github.api.sent
+    )
+    assert not any(w.startswith(f"PATCH /repos/{REPO}") and "/issues/" not in w for w in writes)
+    assert not any("rulesets" in w and w.startswith(("POST", "PUT", "PATCH")) for w in writes)
+    assert not onboard_github.state.graphql
+    assert not any(
+        entry["path"] == "AGENTS.md"
+        for tree_req in _post_json(onboard_github, "/git/trees")
+        for entry in tree_req["tree"]
+    )
+
+
+def test_second_unchanged_round_sends_zero_writes_and_changed_rows_patch_issue(
+    onboard_github: OnboardHarness,
+) -> None:
+    session = get_github_session()
+    settings = load_settings()
+
+    first = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    onboard_github.api.sent.clear()
+
+    second = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    assert onboard_github.writes() == []
+    assert second.issue_number == first.issue_number
+    assert second.issue_action == "none"
+
+    # Change missing dependency state on GitHub: fix repository settings so missing rows shrink.
+    onboard_github.state.onboard(release_flow=True)
+    onboard_github.state.commits[onboard_github.state.refs["main"]].pop(CONST_OPENSPEC_CONFIG_PATH)
+    onboard_github.api.sent.clear()
+
+    third = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    writes = onboard_github.writes()
+
+    assert third.issue_number == first.issue_number
+    assert third.issue_action == "updated"
+    assert f"PATCH /repos/{REPO}/issues/{first.issue_number}" in writes
+    assert f"POST /repos/{REPO}/issues" not in writes
+
+
+def test_complete_repository_sends_zero_writes(onboard_github: OnboardHarness, config: Any) -> None:
+    onboard_github.state.onboard(release_flow=True)
+    config(
+        service={
+            "repos": [REPO],
+            "webhook_url": "https://webhooks.example.com/github",
+            "github_app": APP_SETTINGS,
+        },
+        github={
+            "template_repository": "example-org/templates",
+            "release_app_client_id": "Iv23example",
+        },
+    )
+    onboard_github.api.sent.clear()
+
+    result = run_onboard_for_repo(
+        REPO,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    assert onboard_github.writes() == []
+    assert result.issue_number is None
+    assert result.issue_action == "none"
+
+
+def test_onboarding_issue_redacts_secrets_and_lists_person_steps(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    secret_token = "ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"
+    onboard_github.state.installed = False
+    onboard_github.state.reasons = []
+    config(
+        service={
+            "repos": [REPO],
+            "webhook_url": "https://service.example.com/hooks",
+            "github_app": APP_SETTINGS,
+        },
+        github={
+            "template_repository": "example-org/templates",
+            "release_app_client_id": "Iv23example",
+        },
+    )
+    onboard_github.state.app_hook_config = {
+        "url": "https://other.example.com/hook",
+        "content_type": "json",
+        "secret": secret_token,
+    }
+
+    result = run_onboard_for_repo(
+        REPO,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    body = onboard_github.state.issues[result.issue_number - 1]["body"]
+    assert "App check" in body or "Webhook" in body
+    assert "Settings > Applications" in body
+    assert secret_token not in body
+
+
+def test_unreadable_baseline_does_not_fail_row_and_sends_only_issue(
+    onboard_github: OnboardHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_which = shutil.which
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name, *a, **k: None if name == "copier" else real_which(name, *a, **k),
+    )
+
+    result = run_onboard_for_repo(
+        REPO,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    writes = onboard_github.writes()
+    assert result.issue_number is not None
+    body = onboard_github.state.issues[result.issue_number - 1]["body"]
+    assert "uv tool install copier" in body
+    assert not any("/labels" in w or "/pulls" in w for w in writes)
+
+
+def test_due_table_runs_onboard_row_for_managed_repo(
+    onboard_github: OnboardHarness,
+    config: Any,
+    tmp_path: Path,
+) -> None:
+    onboard_github.state.onboard(release_flow=True)
+    config(
+        service={
+            "repos": [REPO],
+            "webhook_url": "https://webhooks.example.com/github",
+            "github_app": APP_SETTINGS,
+        },
+        github={
+            "template_repository": "example-org/templates",
+            "release_app_client_id": "Iv23example",
+        },
+    )
+    onboard_row = next(row for row in STATUS_LANE_ROWS if row.name == "onboard")
+    store = InMemoryRoadmapStore()
+
+    ran = run_due_jobs(
+        REPO,
+        store,
+        {POLL_KEY: 1},
+        table=lane_table(STATUS_LANE_ROWS, onboard=onboard_row.runner),
+        data_dir=tmp_path,
+    )
+
+    assert "onboard" in ran
+    assert onboard_github.writes() == []
