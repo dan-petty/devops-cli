@@ -745,8 +745,8 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 value_prefix=LITELLM_KEY_PREFIX,
             ),
             SecretEntry(
-                "DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS",
-                KeyringSource.for_credential("service.webhook_secrets"),
+                "DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET",
+                KeyringSource.for_credential("service.github_app.webhook_secret"),
                 required=False,
             ),
             SecretEntry(

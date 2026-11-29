@@ -347,14 +347,10 @@ def test_serve_service_mode_config_validation(
     _set_github_app(monkeypatch, key=False)
     res_key = runner.invoke(serve_app, ["--service"])
 
-    # 4. Missing webhook_secrets
+    # 4. Missing webhook_secret
     _set_github_app(monkeypatch)
-    monkeypatch.delenv("DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS", raising=False)
-    res_no_secrets = runner.invoke(serve_app, ["--service"])
-
-    # 5. Invalid JSON webhook_secrets
-    monkeypatch.setenv("DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS", "not-a-json-object")
-    res_bad_secrets = runner.invoke(serve_app, ["--service"])
+    monkeypatch.delenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", raising=False)
+    res_no_secret = runner.invoke(serve_app, ["--service"])
 
     assert (
         res_repos.exit_code,
@@ -365,11 +361,9 @@ def test_serve_service_mode_config_validation(
         res_key.exit_code,
         CONST_GITHUB_APP_PRIVATE_KEY_ENV in " ".join(res_key.output.split()),
         "devops-roadmap[bot]" in " ".join(res_key.output.split()),
-        res_no_secrets.exit_code,
-        "service.webhook_secrets" in res_no_secrets.output,
-        res_bad_secrets.exit_code,
-        "service.webhook_secrets" in res_bad_secrets.output,
-    ) == (1, True, 1, True, 1, True, True, 1, True, 1, True)
+        res_no_secret.exit_code,
+        "service.github_app.webhook_secret" in res_no_secret.output,
+    ) == (1, True, 1, True, 1, True, True, 1, True)
 
 
 def test_serve_service_mode_success(
@@ -378,7 +372,7 @@ def test_serve_service_mode_success(
     """Test valid --service invocation starts the server without banner."""
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example-org/repo1"]')
     _set_github_app(monkeypatch)
-    monkeypatch.setenv("DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS", '{"example-org/repo1":"secret-1"}')
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", "secret-1")
 
     result = runner.invoke(serve_app, ["--service", "--host", "::1", "--port", "8787"])
 
@@ -403,7 +397,7 @@ def test_serve_service_mode_leaves_logging_to_the_server(
     """
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example-org/repo1"]')
     _set_github_app(monkeypatch)
-    monkeypatch.setenv("DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS", '{"example-org/repo1":"secret-1"}')
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", "secret-1")
 
     result = runner.invoke(serve_app, ["--service"])
     logging.getLogger("devops_cli.server").warning("a record after the service command")
@@ -420,30 +414,22 @@ def test_serve_service_mode_hands_the_starter_an_app_factory_and_the_json_log_co
     """The command gives the starter a factory and the JSON `log_config`, and builds no app itself.
 
     uvicorn builds the service app from a factory after it applies the `log_config`, so the warning
-    of each managed repository with no webhook secret is logged as JSON. The fake builds exactly one
-    app, inside the start.
+    of an empty webhook secret is logged as JSON. The fake builds exactly one app, inside the start.
     """
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example-org/repo1", "example-org/repo2"]')
     _set_github_app(monkeypatch)
-    monkeypatch.setenv("DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS", '{"example-org/repo1":"secret-1"}')
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", "secret-1")
 
     result = runner.invoke(serve_app, ["--service"])
 
-    missing_secret = [
-        record.getMessage()
-        for record in caplog.records
-        if record.getMessage().startswith("No webhook secret configured")
-    ]
     assert (
         result.exit_code,
         [(call.factory, call.log_config) for call in server_starter.calls],
         len(server_starter.apps),
-        missing_secret,
     ) == (
         0,
         [(True, service_log_config("info"))],
         1,
-        ["No webhook secret configured for managed repository: example-org/repo2"],
     )
 
 

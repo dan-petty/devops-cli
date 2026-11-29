@@ -145,7 +145,7 @@ def serve(
         from devops_cli.server.service import validate_service_mode
 
         try:
-            parsed_secrets = validate_service_mode(settings, reload=reload, workers=workers)
+            parsed_secret = validate_service_mode(settings, reload=reload, workers=workers)
         except ValueError as exc:
             msg = str(exc)
             print_error(msg, prefix=False, safe=True)
@@ -168,13 +168,13 @@ def serve(
             failures.keep_in(state_dir / CONST_SERVICE_FAILURES_FILENAME)
             retire_lane_state(state_dir, settings.service.repos, settings.service.lanes)
 
-        # The server calls this factory after it applies log_config, so the warnings building the
-        # app logs (a managed repository with no webhook secret) are JSON too.
+        # The server calls this factory after it applies log_config, so any startup warnings log
+        # as JSON too.
         service_app = partial(
             create_service_app,
             jobs=jobs,
             settings=settings,
-            secrets=parsed_secrets,
+            webhook_secret=parsed_secret,
             identity_refused=identity_refused,
             state_dir=state_dir,
             idle=idle,

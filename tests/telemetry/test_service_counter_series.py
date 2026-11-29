@@ -50,7 +50,7 @@ def _manager(repos: list[str], lanes: dict[str, list[str]] | None = None) -> Ser
     now = datetime(2026, 11, 5, 12, 0, 0, tzinfo=UTC)
     return ServiceManager(
         config=config,
-        secrets={},
+        webhook_secret="",
         jobs={"status": lambda _batch: None, "model": lambda _batch: None},
         clock=lambda: now,
         sleep_func=lambda _seconds: _noop(),

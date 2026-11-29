@@ -230,7 +230,6 @@ class RowContext:
     template_pull: int | None = None
     template_head: str | None = None
     checks_passed: bool = False
-    service_changed: bool = False
     stopped: str | None = None
     notes: list[str] = field(default_factory=list)
 

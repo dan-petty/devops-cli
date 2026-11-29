@@ -1,32 +1,4 @@
-"""The deliveries of the webhooks of a repository that got no 2xx answer, as GitHub records them
-(#5017).
-
-A refusal at the Cloudflare edge, such as an Access application that does not let a GitHub
-address through, answers before Traefik and the webhook route. So the deliveries counter of the
-route, `devops_cli_service_webhook_deliveries_total`, cannot show it, and GitHub does not send a
-failed delivery again. GitHub records the status code of each delivery. The metrics row of the
-Service reads the active hooks of its repository and the failed deliveries of each one, newest
-first, and sets the gauge `devops_cli_service_webhook_delivery_failures` by `repo` and `code` to
-the deliveries whose code is not 2xx since the start of the read.
-
-The row runs when a trigger comes after its interval, so the time between two reads is the
-interval and the wait for the next trigger, and one page can hold less than that time (#6012). So
-a read starts at the last good read of the repository in this process, or
-`DEFAULT_SERVICE_HOOK_DELIVERY_WINDOW_MINUTES` before the read when that is earlier, and follows
-the `Link` of each page until a delivery is older than its start. GitHub lists only the failed
-deliveries (`status=failure`), so one page holds a longer time. A failed read leaves the start of
-the next read where it was, and the first read of a process starts at the window. A read reads at
-most `DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES` pages of one hook and then logs a warning that
-names the hook, so a long stop of the row costs a bounded number of requests.
-
-The reads go through `gh api`, so the request budget of the Service counts each one: one for the
-hooks and one for each page of each active hook. gh prints the headers of a page of deliveries
-(`--include`), and the stdlib header parser and httpx read its `Link`. The installation token
-reads them with the permission `repository_hooks: read` (ADR 0015). A code that the last read of
-the repository set and this read does not find is set to 0, because the metrics hold no call that
-removes a series. A read that fails raises, so the row fails, and the gauge keeps the value of the
-last read.
-"""
+"""App webhook deliveries that got no 2xx answer, as GitHub records them (#5017, #4417)."""
 
 from __future__ import annotations
 
@@ -34,11 +6,11 @@ import logging
 from collections import Counter
 from collections.abc import Iterator
 from datetime import datetime, timedelta
-from email.parser import HeaderParser
 from http import HTTPStatus
+from typing import Any
 
 import httpx2
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
@@ -50,7 +22,7 @@ from devops_cli.config.defaults import (
     DEFAULT_SERVICE_HOOK_DELIVERY_WINDOW_MINUTES,
 )
 from devops_cli.exceptions.git import GitHubOperationError
-from devops_cli.github.client import GhCliClient
+from devops_cli.github.app_installation import GitHubApp, app_get_page, configured_app
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 
@@ -59,30 +31,34 @@ logger = logging.getLogger(__name__)
 _API_ORIGIN = httpx2.URL(CONST_URL_GITHUB_API_BASE).origin
 
 
-class Hook(BaseModel):
-    """A webhook of a repository, as `GET /repos/{owner}/{repo}/hooks` lists it."""
+class HookDelivery(BaseModel):
+    """One delivery of the App webhook, as `GET /app/hook/deliveries` lists it."""
 
     id: int
-    active: bool
-
-
-class HookDelivery(BaseModel):
-    """One delivery of a webhook, as `GET /repos/{owner}/{repo}/hooks/{id}/deliveries` lists it."""
-
     delivered_at: datetime
     status_code: int
 
 
-_HOOKS: TypeAdapter[list[Hook]] = TypeAdapter(list[Hook])
+class _DeliveryRepository(BaseModel):
+    full_name: str | None = None
+
+
+class _DeliveryPayload(BaseModel):
+    repository: _DeliveryRepository | None = None
+
+
+class _DeliveryRequest(BaseModel):
+    payload: _DeliveryPayload = Field(default_factory=_DeliveryPayload)
+
+
+class _DeliveryDetail(BaseModel):
+    request: _DeliveryRequest = Field(default_factory=_DeliveryRequest)
+
+
 _DELIVERIES: TypeAdapter[list[HookDelivery]] = TypeAdapter(list[HookDelivery])
 
 _set_codes: dict[str, set[str]] = {}
-"""The codes that the last read of each repository set above 0 in this process, by the key of the
-repository."""
-
 _read_at: dict[str, datetime] = {}
-"""The time of the last good read of each repository in this process, by the key of the
-repository: where its next read starts (#6012)."""
 
 
 def reset_set_codes() -> None:
@@ -91,15 +67,11 @@ def reset_set_codes() -> None:
     _read_at.clear()
 
 
-def _next_endpoint(headers: str, repo: RepoRef) -> str | None:
-    """The endpoint of the page that the `Link` of `headers` names as next, or None on the last
-    page. A next page on another origin raises, so the token goes to GitHub's API only."""
-    fields = HeaderParser().parsestr(headers)
-    link = httpx2.Response(HTTPStatus.OK, headers=[("link", v) for v in fields.get_all("link", [])])
-    target = link.links.get("next", {}).get("url")
-    if target is None:
+def _next_endpoint(next_url: str | None, repo: RepoRef) -> str | None:
+    """Relative endpoint of `next_url`, or None on the last page; rejects other origins."""
+    if next_url is None:
         return None
-    url = httpx2.URL(target)
+    url = httpx2.URL(next_url)
     if url.origin != _API_ORIGIN:
         raise GitHubOperationError(
             f"GitHub linked the next page of the deliveries of {repo.display} to another origin.",
@@ -109,61 +81,61 @@ def _next_endpoint(headers: str, repo: RepoRef) -> str | None:
     return url.raw_path.decode().lstrip("/")
 
 
-def _pages(client: GhCliClient, repo: RepoRef, hook: int) -> Iterator[list[HookDelivery]]:
-    """The pages of the failed deliveries of `hook`, newest first, each read when it is asked
-    for, at most `DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES`."""
-    endpoint: str | None = (
-        f"repos/{repo.display}/hooks/{hook}/deliveries"
-        f"?per_page={DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE}&status=failure"
-    )
+def _service_app() -> GitHubApp:
+    """Configured Service App with private key from environment or keyring."""
+    from dataclasses import replace
+
+    from devops_cli.config.settings import get_service_github_app_private_key, load_settings
+
+    app = configured_app()
+    if app.private_key:
+        return app
+    return replace(app, private_key=get_service_github_app_private_key(load_settings()) or "")
+
+
+def _pages(app: GitHubApp, repo: RepoRef) -> Iterator[list[HookDelivery]]:
+    """Pages of App webhook deliveries, newest first, up to the configured page cap."""
+    endpoint: str | None = f"app/hook/deliveries?per_page={DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE}"
     for _ in range(DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES):
         if endpoint is None:
             return
-        answer = client.api(endpoint, include=True).replace("\r\n", "\n")
-        head, _, body = answer.partition("\n\n")
-        yield _DELIVERIES.validate_json(body)
-        endpoint = _next_endpoint(head.partition("\n")[2], repo)
+        data, next_url = app_get_page(app, f"/{endpoint}")
+        yield _DELIVERIES.validate_python(data)
+        endpoint = _next_endpoint(next_url, repo)
     if endpoint is not None:
         logger.warning(
-            "The read of the failed deliveries of hook %d of %s stopped after %d pages: older "
+            "The read of the failed deliveries of %s stopped after %d pages: older "
             "failed deliveries are not counted.",
-            hook,
             repo.display,
             DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES,
         )
 
 
-def _hook_failures(client: GhCliClient, repo: RepoRef, hook: int, since: datetime) -> Counter[str]:
-    """The failed deliveries of `hook` at `since` or later, by code: the pages until a delivery
-    is older than `since`."""
+def _delivery_belongs_to(app: GitHubApp, delivery_id: int, repo: RepoRef) -> bool:
+    """Whether `GET /app/hook/deliveries/{delivery_id}` belongs to `repo`."""
+    raw: Any
+    raw, _ = app_get_page(app, f"/app/hook/deliveries/{delivery_id}")
+    detail = _DeliveryDetail.model_validate(raw)
+    owner_repo = detail.request.payload.repository
+    return owner_repo is not None and owner_repo.full_name == repo.display
+
+
+def read_delivery_failures(repo: RepoRef, since: datetime) -> Counter[str]:
+    """Failed App deliveries belonging to `repo` at `since` or later, keyed by HTTP status."""
+    app = _service_app()
     failed: Counter[str] = Counter()
-    for page in _pages(client, repo, hook):
+    for page in _pages(app, repo):
         for delivery in page:
             if delivery.delivered_at < since:
                 return failed
             if not HTTPStatus.OK <= delivery.status_code < HTTPStatus.MULTIPLE_CHOICES:
-                failed[str(delivery.status_code)] += 1
-    return failed
-
-
-def read_delivery_failures(repo: RepoRef, since: datetime) -> Counter[str]:
-    """The failed deliveries of each active hook of `repo` at `since` or later, by code. A failed
-    read raises `GitHubOperationError`, and an answer that is not a list of hooks or deliveries
-    raises `pydantic.ValidationError`."""
-    client = GhCliClient()
-    hooks = _HOOKS.validate_json(client.api(f"repos/{repo.display}/hooks"))
-    failed: Counter[str] = Counter()
-    for hook in hooks:
-        if hook.active:
-            failed.update(_hook_failures(client, repo, hook.id, since))
+                if _delivery_belongs_to(app, delivery.id, repo):
+                    failed[str(delivery.status_code)] += 1
     return failed
 
 
 def report_delivery_failures(repo: str, now: datetime) -> Counter[str]:
-    """Read the failed deliveries of the hooks of `repo` since the last good read, or in the
-    window before `now` when that is earlier, set the gauge of each code, set the codes of the
-    last read that this read does not find to 0, keep `now` as the start of the next read, and
-    return the counts by code."""
+    """Read failed App deliveries of `repo` since the last good read (or window), update gauges."""
     ref = RepoRef(repo)
     since = now - timedelta(minutes=DEFAULT_SERVICE_HOOK_DELIVERY_WINDOW_MINUTES)
     last = _read_at.get(ref.key)
@@ -187,7 +159,6 @@ def _set_gauge(repo: RepoRef, code: str, value: float) -> None:
 
 
 __all__ = [
-    "Hook",
     "HookDelivery",
     "read_delivery_failures",
     "report_delivery_failures",

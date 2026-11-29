@@ -5,8 +5,6 @@ onboard` (#1359, #3771, #3772), which this command replaces.
 
 from __future__ import annotations
 
-import json
-import secrets
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -46,15 +44,13 @@ if TYPE_CHECKING:
     from devops_cli.ai.rag.qdrant import QdrantClient
     from devops_cli.config.settings import Settings
     from devops_cli.github.app_installation import GitHubApp
-    from devops_cli.github.client import RepositoryHook
     from devops_cli.github.onboard.baseline import Baseline
     from devops_cli.github.onboard.routes import RouteWriter
     from devops_cli.github.session import GitHubSession
     from devops_cli.k8s.environment import EnvironmentTree
 
-_WEBHOOK_SECRETS: Final[str] = "service.webhook_secrets"
+_WEBHOOK_SECRET: Final[str] = "service.github_app.webhook_secret"
 _WEBHOOK_URL: Final[str] = "service.webhook_url"
-_ALL_EVENTS: Final[str] = "*"
 _SERVICE_SECRET: Final[str] = "devops/devops-cli"
 _SERVICE_STACK: Final[str] = "devops"
 _DEPLOY_TIMEOUT_SECONDS: Final[float] = 1800.0
@@ -65,27 +61,33 @@ def _write_state(writer: RouteWriter) -> RowState:
     return RowState.APPLIED if writer.confirm else RowState.PENDING
 
 
-def configured_apps(settings: Settings) -> list[GitHubApp]:
-    """The Apps whose ID, installation and key the configuration holds: the Service App and the
-    Renovate App."""
-    from devops_cli.config.settings import (
-        get_renovate_github_app_private_key,
-        get_service_github_app_private_key,
-    )
+def configured_service_app(settings: Settings) -> GitHubApp | None:
+    """The configured Service GitHub App, or None when ID, installation, slug, or key is unset."""
+    from devops_cli.config.settings import get_service_github_app_private_key
     from devops_cli.github.app_installation import GitHubApp
 
-    apps: list[GitHubApp] = []
     service = settings.service.github_app
     service_key = get_service_github_app_private_key(settings)
     if service.app_id and service.installation_id and service.slug and service_key:
-        apps.append(
-            GitHubApp(
-                app_id=service.app_id,
-                installation_id=service.installation_id,
-                slug=service.slug,
-                private_key=service_key,
-            )
+        return GitHubApp(
+            app_id=service.app_id,
+            installation_id=service.installation_id,
+            slug=service.slug,
+            private_key=service_key,
         )
+    return None
+
+
+def configured_apps(settings: Settings) -> list[GitHubApp]:
+    """The Apps whose ID, installation and key the configuration holds: the Service App and the
+    Renovate App."""
+    from devops_cli.config.settings import get_renovate_github_app_private_key
+    from devops_cli.github.app_installation import GitHubApp
+
+    apps: list[GitHubApp] = []
+    service_app = configured_service_app(settings)
+    if service_app is not None:
+        apps.append(service_app)
     renovate = settings.renovate
     renovate_key = get_renovate_github_app_private_key(settings)
     if renovate.github_app_id and renovate.github_app_installation_id and renovate_key:
@@ -170,37 +172,24 @@ def labels_row(
 
 
 def webhook_step(settings: Settings) -> PersonStep:
-    """The step for a person that adds the repository webhook by hand. It names no secret."""
+    """The step for a person that configures the GitHub App webhook by hand. It names no secret."""
     events = ", ".join(sorted(CONST_ROADMAP_WEBHOOK_EVENTS))
     return PersonStep(
-        f"Add the webhook {settings.service.webhook_url} with content type application/json and at "
-        f"least the events {events}, set it active, and store its secret in "
-        f"`devops config set {_WEBHOOK_SECRETS}`.",
+        f"Configure the GitHub App webhook at {settings.service.webhook_url} with content type "
+        f"application/json and at least the events {events}, activate it, and store its secret in "
+        f"`devops config set {_WEBHOOK_SECRET}`.",
         DOC_WEBHOOKS,
     )
 
 
 def webhook_url_step() -> PersonStep:
     """The step for a person that sets `service.webhook_url` to the URL that the cluster holds. A
-    workstation that holds no cluster values has the default, so the row reads and writes no
-    hook (#7308)."""
+    workstation that holds no cluster values has the default, so the row reads no hook (#7308)."""
     return PersonStep(
         f"Set `{_WEBHOOK_URL}` to the public URL of the Service webhook route, as the cluster "
         f"holds it, with `devops config set {_WEBHOOK_URL} <url>`, then run "
         f"`devops repos onboard <repo> --confirm` again. The setting still holds the default "
-        f"value of the field, so no repository hook was read or written.",
-        DOC_WEBHOOKS,
-    )
-
-
-def webhook_secret_step(repo: str, withheld: str) -> PersonStep:
-    """The step for a person that writes a withheld hook secret. The run that writes the secret
-    must also do row 13 and its deploy, so that the cluster gets the secret in the same run
-    (#7308)."""
-    return PersonStep(
-        f"From a clean checkout of origin/main, run `devops repos onboard {repo} --confirm --only "
-        f"12,13`, so that the run which writes the new secret of the hook of {repo} also pushes it "
-        f"to the cluster. This run wrote no secret: {withheld}.",
+        f"value of the field, so the App webhook was not checked.",
         DOC_WEBHOOKS,
     )
 
@@ -213,74 +202,10 @@ def _webhook_url_is_default(settings: Settings) -> bool:
     return settings.service.webhook_url == str(setting_default(_WEBHOOK_URL))
 
 
-def _sends_events(hook: RepositoryHook) -> bool:
-    """Whether the hook sends each event that the Service takes; `*` sends every event (#6662)."""
-    return _ALL_EVENTS in hook.events or set(CONST_ROADMAP_WEBHOOK_EVENTS) <= set(hook.events)
+def webhook_row(ctx: RowContext, settings: Settings) -> Row:
+    """Row 12: checks the GitHub App webhook config via `GET /app/hook/config` (#4417)."""
+    from devops_cli.github.app_installation import app_webhook_config
 
-
-def _wrong_fields(hook: RepositoryHook) -> list[str]:
-    """The fields of a hook of the Service URL that do not match."""
-    wrong = [] if hook.active else ["active"]
-    if hook.content_type != "json":
-        wrong.append("content_type")
-    if not _sends_events(hook):
-        wrong.append("events")
-    return wrong
-
-
-def _stored_secrets(settings: Settings) -> dict[str, str]:
-    """The keyring map of the webhook secrets, by repository."""
-    from devops_cli.config.settings import get_service_webhook_secrets
-
-    text = get_service_webhook_secrets(settings)
-    if not text:
-        return {}
-    try:
-        loaded = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise DevOpsCLIError(f"{_WEBHOOK_SECRETS} holds no JSON map: {exc.msg}") from None
-    return (
-        {str(key): str(value) for key, value in loaded.items()} if isinstance(loaded, dict) else {}
-    )
-
-
-def _hook_body(settings: Settings, secret: str) -> dict[str, Any]:
-    """The body of the Service webhook, with its secret."""
-    return {
-        "name": "web",
-        "active": True,
-        "events": sorted(CONST_ROADMAP_WEBHOOK_EVENTS),
-        "config": {
-            "url": settings.service.webhook_url,
-            "content_type": "json",
-            "insecure_ssl": "0",
-            "secret": secret,
-        },
-    }
-
-
-def _store_secret(settings: Settings, repo: str, secret: str) -> None:
-    """Put the secret of the hook of `repo` into the keyring map."""
-    from devops_cli.config.settings import dotted_set
-
-    stored = _stored_secrets(settings)
-    stored[repo] = secret
-    dotted_set(settings, _WEBHOOK_SECRETS, json.dumps(stored, sort_keys=True))
-
-
-def webhook_row(
-    session: GitHubSession,
-    writer: RouteWriter,
-    ctx: RowContext,
-    settings: Settings,
-    *,
-    deploy: Callable[[], DeployPlan],
-) -> Row:
-    """Row 12: the repository webhook of the Service, until #4417. A missing hook gets `POST`, and
-    a wrong hook or a hook whose secret the keyring map lacks gets `PATCH`, each with a new secret
-    that goes into the keyring map and into no output. A `service.webhook_url` that still holds its
-    default is a person step, and the row reads and writes no hook (#7308). A new secret of an
-    existing hook is withheld unless the same run deploys it (#7308)."""
     name = "Webhook"
     if _webhook_url_is_default(settings):
         return Row(
@@ -290,40 +215,35 @@ def webhook_row(
             reason=f"{_WEBHOOK_URL} holds its default",
             steps=(webhook_url_step(),),
         )
+    app = configured_service_app(settings)
+    if app is None:
+        return Row(
+            12,
+            name,
+            RowState.NOT_READABLE,
+            reason="no Service App ID, installation and key is set",
+            steps=(webhook_step(settings),),
+        )
     try:
-        hooks = session.client.get_repository_hooks(ctx.repo)
+        config = app_webhook_config(app)
     except DevOpsCLIError as exc:
         return Row(
             12, name, RowState.NOT_READABLE, reason=exc.message, steps=(webhook_step(settings),)
         )
     url = settings.service.webhook_url
-    hook = next((item for item in hooks if item.url == url), None)
-    known = ctx.repo in _stored_secrets(settings)
-    if hook is not None and not _wrong_fields(hook) and known:
+    if (
+        config.get("url") == url
+        and config.get("content_type") == "json"
+        and ("secret" not in config or bool(config["secret"]))
+    ):
         return Row(12, name, RowState.PRESENT)
-    secret = secrets.token_hex(32)
-    if hook is None:
-        writer.rest("hook-create", f"/repos/{ctx.repo}/hooks", _hook_body(settings, secret))
-        change = f"create the hook of {url}"
-    else:
-        fields = _wrong_fields(hook) or ["secret"]
-        change = f"update the hook of {url}: {', '.join(fields)}"
-        plan = deploy()
-        if not plan.deploy:
-            return Row(
-                12,
-                name,
-                RowState.PENDING,
-                reason=plan.withheld,
-                changes=(change, f"secret in {_WEBHOOK_SECRETS}"),
-                steps=(webhook_secret_step(ctx.repo, plan.withheld),),
-            )
-        writer.rest(
-            "hook-update", f"/repos/{ctx.repo}/hooks/{hook.id}", _hook_body(settings, secret)
-        )
-    writer.run("webhook-secret", lambda: _store_secret(settings, ctx.repo, secret))
-    ctx.service_changed = True
-    return Row(12, name, _write_state(writer), changes=(change, f"secret in {_WEBHOOK_SECRETS}"))
+    return Row(
+        12,
+        name,
+        RowState.PERSON,
+        reason=f"App webhook does not match {url}",
+        steps=(webhook_step(settings),),
+    )
 
 
 def _git(workdir: Path, *args: str) -> str | None:
@@ -475,7 +395,7 @@ def service_row(
     shares."""
     name = "Service"
     listed = ctx.repo in settings.service.repos
-    if listed and not ctx.service_changed:
+    if listed:
         return Row(13, name, RowState.PRESENT)
     changes = ([] if listed else [f"add {ctx.repo} to service.repos"]) + (
         [f"devops {' '.join(_PUSH_ARGS)}", f"devops {' '.join(_DEPLOY_ARGS)}"]
@@ -621,7 +541,6 @@ __all__ = [
     "rag_row",
     "service_row",
     "webhook_row",
-    "webhook_secret_step",
     "webhook_step",
     "webhook_url_step",
 ]

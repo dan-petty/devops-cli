@@ -127,9 +127,9 @@ def _reset_metrics() -> None:
     reset_tracer()
 
 
-def test_hmac_sha256_verifier_checks_the_header_digest_against_each_subjects_secret() -> None:
-    """The verifier accepts only the digest of the body under a subject's own secret, compared
-    in constant time, and names every subject whose secret matches."""
+def test_hmac_sha256_verifier_checks_the_header_digest_against_the_app_secret() -> None:
+    """The verifier accepts only the digest of the body under the App secret, compared
+    in constant time."""
     verifier = HmacSha256(header=CONST_GH_WEBHOOK_SIGNATURE_HEADER, prefix="sha256=")
     payload = b'{"hello":"world"}'
     secret = "test-secret-key"
@@ -140,21 +140,18 @@ def test_hmac_sha256_verifier_checks_the_header_digest_against_each_subjects_sec
         verifier.verify(payload, "sha256=invalidhash", secret),
         verifier.verify(payload, "invalid_format", secret),
         verifier.verify(payload, sig, ""),
+        verifier.verify(payload, sig, "other-secret"),
         verifier.verify(payload, None, secret),
         verifier.verify(payload, "sha256=\u00e9", secret),
     )
-    secrets = {"example-org/repo1": secret, "example-org/repo2": "other-secret", "no-secret": ""}
 
-    assert (checks, verifier.signers(payload, sig, secrets)) == (
-        (True, False, False, False, False, False),
-        frozenset({"example-org/repo1"}),
-    )
+    assert checks == (True, False, False, False, False, False, False)
 
 
 def test_webhook_delivery_and_batch_coalescing() -> None:
     """Test that incoming deliveries queue and coalesce into a TriggerBatch while job is active."""
     settings = _make_settings(repos=["example-org/repo1"], lanes={LANE: ["intake", "stage"]})
-    secrets = {"example-org/repo1": "secret-1"}
+    webhook_secret = "secret-1"
     job_started = threading.Event()
     job_unblock = threading.Event()
     job_2_done = threading.Event()
@@ -171,7 +168,9 @@ def test_webhook_delivery_and_batch_coalescing() -> None:
         elif ("webhook", "issues", "labeled") in batch.counts:
             job_2_done.set()
 
-    app = create_service_app(jobs={LANE: service_job}, settings=settings, secrets=secrets)
+    app = create_service_app(
+        jobs={LANE: service_job}, settings=settings, webhook_secret=webhook_secret
+    )
 
     with TestClient(app) as client:
         # First delivery: triggers the job
@@ -226,18 +225,10 @@ def test_webhook_delivery_and_batch_coalescing() -> None:
 
 
 def test_webhook_authentication_rejections(caplog: pytest.LogCaptureFixture) -> None:
-    """Test 401 rejections for missing/invalid signatures, wrong repos, and unmanaged repos."""
-    settings = _make_settings(
-        repos=["example-org/repo1", "example-org/repo2", "example-org/no-secret-repo"]
-    )
-    secrets = {"example-org/repo1": "secret-1", "example-org/repo2": "secret-2"}
+    """Test 401 signature rejections, 403 unmanaged repository refusal, and empty secret refusal."""
+    settings = _make_settings(repos=["example-org/repo1", "example-org/repo2"])
 
-    with caplog.at_level(logging.WARNING):
-        app = create_service_app(settings=settings, secrets=secrets)
-    assert any(
-        "No webhook secret configured for managed repository" in rec.message
-        for rec in caplog.records
-    )
+    app = create_service_app(settings=settings, webhook_secret="secret-1")
 
     with TestClient(app) as client:
         payload = json.dumps(
@@ -252,17 +243,17 @@ def test_webhook_authentication_rejections(caplog: pytest.LogCaptureFixture) -> 
             CONST_GH_WEBHOOK_DELIVERY_HEADER: "deliv-auth",
         }
 
-        # 1. Missing signature
+        # 1. Missing signature -> 401
         res_missing = client.post("/webhooks/github", content=payload, headers=base_headers)
-        # 2. Wrong signature
+        # 2. Wrong signature -> 401
         h_wrong = dict(base_headers, **{CONST_GH_WEBHOOK_SIGNATURE_HEADER: "sha256=badhash"})
         res_wrong = client.post("/webhooks/github", content=payload, headers=h_wrong)
-        # 3. Signature from another managed repo
+        # 3. Signed with another secret -> 401 (no payload parse)
         h_other = dict(
             base_headers, **{CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(payload, "secret-2")}
         )
         res_other = client.post("/webhooks/github", content=payload, headers=h_other)
-        # 4. Unmanaged repo payload
+        # 4. Validly signed unmanaged repo payload -> 403
         payload_unmanaged = json.dumps(
             {
                 "repository": {"full_name": "example-org/unmanaged"},
@@ -276,23 +267,72 @@ def test_webhook_authentication_rejections(caplog: pytest.LogCaptureFixture) -> 
         res_unmanaged = client.post(
             "/webhooks/github", content=payload_unmanaged, headers=h_unmanaged
         )
-        # 5. Managed repo with no secret
-        payload_nosecret = json.dumps(
-            {
-                "repository": {"full_name": "example-org/no-secret-repo"},
-                "action": "opened",
-            }
-        ).encode("utf-8")
-        h_nosecret = dict(base_headers, **{CONST_GH_WEBHOOK_SIGNATURE_HEADER: "sha256=any"})
-        res_nosecret = client.post("/webhooks/github", content=payload_nosecret, headers=h_nosecret)
 
-        assert (
-            res_missing.status_code,
-            res_wrong.status_code,
-            res_other.status_code,
-            res_unmanaged.status_code,
-            res_nosecret.status_code,
-        ) == (401, 401, 401, 401, 401)
+    with caplog.at_level(logging.WARNING):
+        unconfigured = create_service_app(settings=settings, webhook_secret="")
+    with TestClient(unconfigured) as client_empty:
+        h_empty = dict(
+            base_headers, **{CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(payload, "secret-1")}
+        )
+        res_nosecret = client_empty.post("/webhooks/github", content=payload, headers=h_empty)
+
+    assert (
+        res_missing.status_code,
+        res_wrong.status_code,
+        res_other.status_code,
+        res_unmanaged.status_code,
+        res_nosecret.status_code,
+        any("webhook secret" in rec.message.lower() for rec in caplog.records),
+    ) == (401, 401, 401, 403, 401, True)
+
+
+def test_app_level_webhook_events_without_repository() -> None:
+    """Validly signed ping and installation events without repository return 200 and start no round."""
+    settings = _make_settings(repos=["example-org/repo1"])
+    received_batches: list[TriggerBatch] = []
+
+    def _record_webhook_batch(batch: TriggerBatch) -> None:
+        if ("poll", "", "") in batch.counts and len(batch.counts) == 1:
+            return
+        received_batches.append(batch)
+
+    app = create_service_app(
+        jobs={LANE: _record_webhook_batch}, settings=settings, webhook_secret="secret-1"
+    )
+
+    with TestClient(app) as client:
+        ping_body = json.dumps({"zen": "Keep it logically awesome."}).encode("utf-8")
+        ping_res = client.post(
+            "/webhooks/github",
+            content=ping_body,
+            headers={
+                "Content-Type": "application/json",
+                CONST_GH_WEBHOOK_EVENT_HEADER: "ping",
+                CONST_GH_WEBHOOK_DELIVERY_HEADER: "app-ping-1",
+                CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(ping_body, "secret-1"),
+            },
+        )
+        install_body = json.dumps({"action": "created", "sender": {"login": "octocat"}}).encode(
+            "utf-8"
+        )
+        install_res = client.post(
+            "/webhooks/github",
+            content=install_body,
+            headers={
+                "Content-Type": "application/json",
+                CONST_GH_WEBHOOK_EVENT_HEADER: "installation",
+                CONST_GH_WEBHOOK_DELIVERY_HEADER: "app-install-1",
+                CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(install_body, "secret-1"),
+            },
+        )
+
+    assert (
+        ping_res.status_code,
+        ping_res.json(),
+        install_res.status_code,
+        install_res.json(),
+        received_batches,
+    ) == (200, {"status": "pong"}, 200, {"status": "no_subscriber"}, [])
 
 
 def test_the_replay_guard_refuses_a_seen_id_and_drops_the_least_recently_used_at_capacity() -> None:
@@ -317,11 +357,11 @@ def test_the_replay_guard_refuses_a_seen_id_and_drops_the_least_recently_used_at
 def test_webhook_duplicate_and_ignored_deliveries() -> None:
     """Test 200 responses for duplicate deliveries, ping events, and the App bot's own writes."""
     settings = _make_settings(repos=["example-org/repo1"], app_slug="bot-account")
-    secrets = {"example-org/repo1": "secret-1"}
+    webhook_secret = "secret-1"
     received_batches: list[TriggerBatch] = []
 
     app = create_service_app(
-        jobs={LANE: received_batches.append}, settings=settings, secrets=secrets
+        jobs={LANE: received_batches.append}, settings=settings, webhook_secret=webhook_secret
     )
 
     with TestClient(app) as client:
@@ -383,8 +423,8 @@ def test_webhook_duplicate_and_ignored_deliveries() -> None:
 def test_webhook_payload_size_and_bad_request() -> None:
     """Test 413 for oversized payloads, 415 for invalid content type, and 400 for bad headers/body."""
     settings = _make_settings(repos=["example-org/repo1"])
-    secrets = {"example-org/repo1": "secret-1"}
-    app = create_service_app(settings=settings, secrets=secrets)
+    webhook_secret = "secret-1"
+    app = create_service_app(settings=settings, webhook_secret=webhook_secret)
 
     with TestClient(app) as client:
         base_headers = {
@@ -437,7 +477,7 @@ def test_multi_concurrency_coalescing_and_multi_repo() -> None:
         repos=["example-org/repo1", "example-org/repo2"],
         lanes={LANE: ["intake", "stage"]},
     )
-    secrets = {"example-org/repo1": "secret-1", "example-org/repo2": "secret-2"}
+    webhook_secret = "secret-1"
 
     repo1_blocked = threading.Event()
     repo1_release = threading.Event()
@@ -477,7 +517,9 @@ def test_multi_concurrency_coalescing_and_multi_repo() -> None:
             batches_by_repo[batch.repo].append(batch)
             repo2_done.set()
 
-    app = create_service_app(jobs={LANE: concurrent_job}, settings=settings, secrets=secrets)
+    app = create_service_app(
+        jobs={LANE: concurrent_job}, settings=settings, webhook_secret=webhook_secret
+    )
 
     with TestClient(app) as client:
         # Trigger Repo 1 initial job
@@ -501,7 +543,7 @@ def test_multi_concurrency_coalescing_and_multi_repo() -> None:
             "Content-Type": "application/json",
             CONST_GH_WEBHOOK_EVENT_HEADER: "issues",
             CONST_GH_WEBHOOK_DELIVERY_HEADER: "r2-deliv",
-            CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(p2, "secret-2"),
+            CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(p2, "secret-1"),
         }
         res_r2 = client.post("/webhooks/github", content=p2, headers=h2)
         # Repo 2's round ran while Repo 1's was still running, not after it ended.
@@ -542,7 +584,7 @@ def test_multi_concurrency_coalescing_and_multi_repo() -> None:
 def test_polling_tick_advances_with_injected_fixtures() -> None:
     """Test polling tick loop schedules poll trigger at startup and after interval."""
     settings = _make_settings(repos=["example-org/repo1"], poll_interval=60)
-    secrets = {"example-org/repo1": "secret-1"}
+    webhook_secret = "secret-1"
     tick_batches: list[TriggerBatch] = []
     tick_event = threading.Event()
     job_ran = threading.Event()
@@ -566,7 +608,7 @@ def test_polling_tick_advances_with_injected_fixtures() -> None:
     app = create_service_app(
         jobs={LANE: tick_job},
         settings=settings,
-        secrets=secrets,
+        webhook_secret=webhook_secret,
         clock=fake_clock,
         sleep_func=fake_sleep,
     )
@@ -585,7 +627,7 @@ def test_polling_tick_advances_with_injected_fixtures() -> None:
 def test_job_error_handling_and_metrics() -> None:
     """Test that job exceptions record jobs_total error metric and allow subsequent runs."""
     settings = _make_settings(repos=["example-org/repo1"], lanes={LANE: ["stage"]})
-    secrets = {"example-org/repo1": "secret-1"}
+    webhook_secret = "secret-1"
     should_fail = True
 
     job_failed = threading.Event()
@@ -601,7 +643,9 @@ def test_job_error_handling_and_metrics() -> None:
             raise RuntimeError("Deliberate test failure")
         job_succeeded.set()
 
-    app = create_service_app(jobs={LANE: flake_job}, settings=settings, secrets=secrets)
+    app = create_service_app(
+        jobs={LANE: flake_job}, settings=settings, webhook_secret=webhook_secret
+    )
 
     with TestClient(app) as client:
         payload = json.dumps(
@@ -643,8 +687,8 @@ def test_job_error_handling_and_metrics() -> None:
 def test_readyz_and_healthz_lifecycle() -> None:
     """Test /readyz (503 pre-start, 200 ready, 503 draining) and /healthz status."""
     settings = _make_settings(repos=["example-org/repo1"])
-    secrets = {"example-org/repo1": "secret-1"}
-    app = create_service_app(settings=settings, secrets=secrets)
+    webhook_secret = "secret-1"
+    app = create_service_app(settings=settings, webhook_secret=webhook_secret)
 
     # 1. Prior to startup completion
     client_raw = TestClient(app)
@@ -673,8 +717,8 @@ def test_service_app_strict_routes() -> None:
     """Test that only the service routes are served: the probes, the metrics and one webhook
     route for each declared provider. Any other route, and a provider nothing declares, is 404."""
     settings = _make_settings(repos=["example-org/repo1"])
-    secrets = {"example-org/repo1": "secret-1"}
-    app = create_service_app(settings=settings, secrets=secrets)
+    webhook_secret = "secret-1"
+    app = create_service_app(settings=settings, webhook_secret=webhook_secret)
     served = set(app.openapi()["paths"])
 
     with TestClient(app) as client:
@@ -717,8 +761,8 @@ def test_service_app_strict_routes() -> None:
 def test_prometheus_metrics_export() -> None:
     """Test GET /metrics output contains all required service metric families."""
     settings = _make_settings(repos=["example-org/repo1"])
-    secrets = {"example-org/repo1": "secret-1"}
-    app = create_service_app(settings=settings, secrets=secrets)
+    webhook_secret = "secret-1"
+    app = create_service_app(settings=settings, webhook_secret=webhook_secret)
 
     with TestClient(app) as client:
         payload = json.dumps(
@@ -820,8 +864,8 @@ def test_service_tracing_middleware_adds_headers_and_skips_probes(
     monkeypatch.setattr(tracer, "_send_payload", lambda path, p: sent_payloads.append((path, p)))
 
     settings = _make_settings(repos=["example-org/repo1"])
-    secrets = {"example-org/repo1": "secret-1"}
-    app = create_service_app(settings=settings, secrets=secrets)
+    webhook_secret = "secret-1"
+    app = create_service_app(settings=settings, webhook_secret=webhook_secret)
 
     with TestClient(app) as client:
         res_health = client.get("/healthz")
@@ -896,8 +940,10 @@ def test_service_creates_single_server_span_and_no_probe_spans(
     monkeypatch.setattr(trace, "get_tracer_provider", lambda: provider)
 
     settings = _make_settings(repos=["example-org/repo1"])
-    secrets = {"example-org/repo1": "secret-1"}
-    app = create_service_app(settings=settings, secrets=secrets, tracer_provider=provider)
+    webhook_secret = "secret-1"
+    app = create_service_app(
+        settings=settings, webhook_secret=webhook_secret, tracer_provider=provider
+    )
 
     with TestClient(app) as client:
         client.get("/healthz")
@@ -1410,7 +1456,7 @@ def _service(
     poll loop."""
     manager = ServiceManager(
         config=_make_settings(repos=[REPO_A, REPO_B]).service,
-        secrets={},
+        webhook_secret="",
         jobs=jobs,
         clock=clock,
         sleep_func=asyncio.sleep,
@@ -1740,7 +1786,7 @@ class _Lanes:
 def _lanes_app(lanes: _Lanes) -> FastAPI:
     """The Service over one repository with the two lanes' jobs."""
     return create_service_app(
-        jobs=lanes.jobs(), settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"}
+        jobs=lanes.jobs(), settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1"
     )
 
 
@@ -1894,7 +1940,7 @@ def test_service_app_quiets_httpx_loggers() -> None:
 
     for name in ("httpx", "httpx2", "httpcore"):
         logging.getLogger(name).setLevel(logging.INFO)
-    create_service_app(settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"})
+    create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     log_cfg = service_log_config("INFO")["loggers"]
     assert (
         logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING,
@@ -2136,7 +2182,7 @@ def test_a_scoped_update_reads_every_issue_through_the_snapshot_in_the_state_dir
     app = create_service_app(
         jobs=_unblocked_lanes().jobs(),
         settings=_make_settings(repos=[REPO_A]),
-        secrets={REPO_A: "secret-1"},
+        webhook_secret="secret-1",
         state_dir=state_dir,
     )
     with TestClient(app) as client:
@@ -2197,7 +2243,7 @@ def test_a_wake_reaches_the_rows_that_share_the_lane_of_the_scoped_update(
     app = create_service_app(
         jobs=lanes.jobs(),
         settings=_make_settings(repos=[REPO_A], lanes={"model": ["intake", "refine"]}),
-        secrets={REPO_A: "secret-1"},
+        webhook_secret="secret-1",
     )
     with TestClient(app) as client:
         response = _github_post(
@@ -2386,7 +2432,7 @@ def test_a_consumer_receives_only_the_events_it_subscribes_to() -> None:
     received: list[tuple[str, str, str]] = []
     recorder = _recording_consumer(frozenset({"issue_comment"}), received)
     app = create_service_app(
-        settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"}, consumers=[recorder]
+        settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1", consumers=[recorder]
     )
     with TestClient(app) as client:
         answers = [
@@ -2408,7 +2454,7 @@ def test_each_event_that_the_service_takes_is_an_event_that_the_hook_must_send()
     hook. A consumer of an event that the hook does not send would never get a delivery."""
     manager = ServiceManager(
         config=_make_settings(repos=[REPO_A]).service,
-        secrets={},
+        webhook_secret="",
         jobs={"lane": lambda _batch: None},
         clock=lambda: datetime(2026, 11, 16, tzinfo=UTC),
         sleep_func=asyncio.sleep,
@@ -2437,7 +2483,7 @@ def test_each_event_that_the_service_takes_is_an_event_that_the_hook_must_send()
 @pytest.mark.parametrize(
     ("payload", "field"),
     [
-        ({"action": "opened"}, "repository"),
+        ({"action": "opened", "sender": {}}, "sender.login"),
         ({"action": "opened", "repository": {}}, "repository.full_name"),
         (
             {"action": 7, "repository": {"full_name": REPO_A}, "sender": {}},
@@ -2451,7 +2497,7 @@ def test_a_payload_missing_a_field_the_service_reads_gets_400_naming_the_field(
     """A body that is signed but does not validate gets 400 naming the failing fields' paths,
     within the bound on error details. An unsigned one gets 401 before validation, so the
     schema can't be probed without a secret."""
-    app = create_service_app(settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"})
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     with TestClient(app) as client:
         invalid = _github_post(client, "issues", payload, "invalid-1")
         unsigned = _github_post(client, "issues", payload, "invalid-2", secret="wrong")
@@ -2467,7 +2513,7 @@ def test_a_payload_missing_a_field_the_service_reads_gets_400_naming_the_field(
 
 def test_whole_error_text_for_a_payload_without_a_repository_name() -> None:
     """The 400 names the field and why, and nothing from the body."""
-    app = create_service_app(settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"})
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     with TestClient(app) as client:
         response = _github_post(client, "issues", {"repository": {}, "zen": "x" * 500}, "bare-1")
     assert (response.status_code, response.json()) == (
@@ -2479,7 +2525,7 @@ def test_whole_error_text_for_a_payload_without_a_repository_name() -> None:
 def test_a_signature_header_with_non_ascii_text_is_refused_with_401() -> None:
     """A digest is hex, so a header that carries other text can't match, and the check says so
     rather than failing the request (the header's bytes, which HTTP does not limit to ASCII)."""
-    app = create_service_app(settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"})
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     with TestClient(app) as client:
         response = _github_post(
             client,
@@ -2496,7 +2542,7 @@ def test_one_delivery_writes_one_record_with_its_six_keys_and_no_secret(
 ) -> None:
     """A delivery's record carries the provider, event, action, delivery, repository and outcome.
     It never carries the body, the signature or an Authorization header's value."""
-    app = create_service_app(settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"})
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     payload = _event_payload("opened", issue={"body": "body-marker-5678"})
     signature = _sign(json.dumps(payload).encode("utf-8"), "secret-1")
     with caplog.at_level(logging.INFO, logger=ROUTER_LOGGER), TestClient(app) as client:
@@ -2534,7 +2580,7 @@ def test_header_values_in_the_record_and_the_counter_are_bounded(
     """The event and delivery headers are text any sender can choose. The record keeps their
     first 256 characters, and the counter files an event no consumer subscribes to under
     "other", so a flood of event names grows no series."""
-    app = create_service_app(settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"})
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     with caplog.at_level(logging.INFO, logger=ROUTER_LOGGER), TestClient(app) as client:
         response = _github_post(client, "e" * 1000, _event_payload(), "d" * 1000)
         series = _delivery_series(client)
@@ -2552,7 +2598,7 @@ def test_every_path_counts_its_delivery_by_provider_event_and_outcome() -> None:
     all count under the provider, the event (an undeclared one as "other") and the outcome. The
     App bot's own write counts as `self`, apart from the other ignored deliveries, so an echo
     loop with another bot shows in the counter (#2475)."""
-    app = create_service_app(settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"})
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     with TestClient(app) as client:
         statuses = [
             _github_post(client, "issues", _event_payload(), "count-1").status_code,
@@ -2580,7 +2626,9 @@ def test_every_path_counts_its_delivery_by_provider_event_and_outcome() -> None:
                     CONST_GH_WEBHOOK_EVENT_HEADER: "issues",
                 },
             ).status_code,
-            _github_post(client, "issues", {"action": "opened"}, "count-9").status_code,
+            _github_post(
+                client, "issues", {"action": "opened", "repository": {}}, "count-9"
+            ).status_code,
         ]
     statuses.append(_github_post(client, "issues", _event_payload(), "count-10").status_code)
     assert (statuses, _delivery_series(client)) == (
@@ -2604,7 +2652,7 @@ def test_a_content_length_over_the_cap_gets_413_whatever_its_number_of_digits(
     """A declared length above the cap is refused before the body is read, however many digits it
     has: it writes its one record and counts once. Python converts no more than 4300 digits to an
     integer, so the digits are counted first."""
-    app = create_service_app(settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"})
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     with caplog.at_level(logging.INFO, logger=ROUTER_LOGGER), TestClient(app) as client:
         response = _github_post(
             client, "issues", _event_payload(), "length-1", headers={"Content-Length": "9" * digits}
@@ -2622,7 +2670,7 @@ def test_a_content_length_over_the_cap_gets_413_whatever_its_number_of_digits(
 def test_a_content_length_padded_with_zeros_is_judged_by_its_value() -> None:
     """Leading zeros are part of a valid Content-Length, so a small number written with thousands
     of them is no larger than the cap."""
-    app = create_service_app(settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"})
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     with TestClient(app) as client:
         response = _github_post(
             client,
@@ -2666,7 +2714,7 @@ def test_the_route_reads_the_body_only_of_a_signed_delivery_within_the_cap(
     of a signed delivery within the cap, to check its signature. The TestClient reads a body only
     when the app asks for it, so the body records whether the route read it."""
     recorded: list[str] = []
-    app = create_service_app(settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"})
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     with TestClient(app) as client:
         response = client.post(
             "/webhooks/github",
@@ -2730,7 +2778,7 @@ def test_the_app_bots_event_is_refused_by_the_roadmap_consumer_alone() -> None:
     received: list[tuple[str, str, str]] = []
     manager = ServiceManager(
         config=_make_settings(repos=[REPO_A]).service,
-        secrets={REPO_A: "secret-1"},
+        webhook_secret="secret-1",
         jobs=lanes.jobs(),
         clock=lambda: datetime.now(UTC),
         sleep_func=asyncio.sleep,
@@ -2783,7 +2831,7 @@ def test_when_every_subscribed_consumer_refuses_the_first_refusals_status_answer
     delivered: list[str] = []
     consumers = [_refusing_consumer(name, f"refused_by_{name}", delivered) for name in order]
     app = create_service_app(
-        settings=_make_settings(repos=[REPO_A]), secrets={REPO_A: "secret-1"}, consumers=consumers
+        settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1", consumers=consumers
     )
     with TestClient(app) as client:
         response = _github_post(client, "issues", _event_payload(), "refused-1")
@@ -2802,7 +2850,7 @@ def test_a_consumer_whose_refusal_is_empty_text_still_refuses_the_payload() -> N
     delivered: list[str] = []
     app = create_service_app(
         settings=_make_settings(repos=[REPO_A]),
-        secrets={REPO_A: "secret-1"},
+        webhook_secret="secret-1",
         consumers=[_refusing_consumer("empty", "", delivered)],
     )
     with TestClient(app) as client:
@@ -2817,16 +2865,16 @@ def test_a_consumer_whose_refusal_is_empty_text_still_refuses_the_payload() -> N
 
 
 def test_validate_service_mode_accepts_valid_configuration() -> None:
-    """Validate that valid service settings return the parsed webhook secrets."""
+    """Validate that valid service settings return the configured webhook secret."""
     from devops_cli.server.service import validate_service_mode
 
     settings = _make_settings(repos=[REPO_A])
-    secrets = validate_service_mode(
+    secret = validate_service_mode(
         settings,
-        raw_webhook_secrets=json.dumps({REPO_A: "sec-123"}),
+        raw_webhook_secret="sec-123",
         has_private_key=True,
     )
-    assert secrets == {REPO_A: "sec-123"}
+    assert secret == "sec-123"
 
 
 def test_validate_service_mode_rejects_reload_flag() -> None:
@@ -2853,7 +2901,7 @@ def test_validate_service_mode_rejects_multiple_workers() -> None:
 def _idle_manager(idle: IdleRepos, now: list[datetime], poll_interval: int = 300) -> ServiceManager:
     return ServiceManager(
         config=_make_settings(repos=["example-org/repo1"], poll_interval=poll_interval).service,
-        secrets={},
+        webhook_secret="",
         jobs={"lane": lambda _batch: None},
         clock=lambda: now[0],
         sleep_func=asyncio.sleep,
@@ -2954,7 +3002,7 @@ def _closed_app() -> Any:
     return create_service_app(
         jobs={LANE: lambda batch: None},
         settings=settings,
-        secrets={"example-org/repo1": "secret-1"},
+        webhook_secret="secret-1",
     )
 
 

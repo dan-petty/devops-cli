@@ -93,7 +93,7 @@ def service(tmp_path: Path, requests: _Requests) -> Iterator[ServiceManager]:
             github_app=GitHubAppConfig(app_id=1001, installation_id=42, slug="bot-account"),
             github_requests_per_hour=5000,
         ),
-        secrets={},
+        webhook_secret="",
         jobs=service_jobs(tmp_path / "roadmap", {}, idle.update),
         clock=lambda: datetime.now(UTC),
         sleep_func=asyncio.sleep,

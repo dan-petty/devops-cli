@@ -313,6 +313,9 @@ class RepositoryState:
     # A person pushes to the template branch while the run reads the checks of its head.
     push_during_checks: bool = False
     hooks: list[dict[str, Any]] = field(default_factory=list)
+    app_hook_config: dict[str, Any] | None = field(
+        default_factory=lambda: {"url": WEBHOOK_URL, "content_type": "json", "secret": "********"}
+    )
     installed: bool = True
     actions_secrets: list[str] = field(default_factory=list)
     scopes: str | None = "repo, workflow"
@@ -497,6 +500,15 @@ class RepositoryState:
             ("GET", rf"{repo}/hooks", lambda *_: github_json(self.hooks)),
             ("POST", rf"{repo}/hooks", self._create_hook),
             ("PATCH", rf"{repo}/hooks/(?P<id>\d+)", self._update_hook),
+            (
+                "GET",
+                r"/app/hook/config",
+                lambda *_: (
+                    github_json(self.app_hook_config)
+                    if self.app_hook_config is not None
+                    else github_json({"message": "Not Found"}, status=404)
+                ),
+            ),
             ("POST", r"/graphql", self._graphql),
         ]
 

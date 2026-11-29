@@ -1153,8 +1153,11 @@ def _run_metrics_adapter(
         item_ages=True,
         label_times_record=item_label_times_path(repo_dir) if repo_dir is not None else None,
     )
+    from devops_cli.github.onboard.service_rows import configured_service_app
+
     emit_project_metrics_telemetry(report)
-    report_delivery_failures(report.repo, at)
+    if configured_service_app(load_settings()) is not None:
+        report_delivery_failures(report.repo, at)
     _emit_inbox_gauges(store, report.repo, at)
     return JobOutcome()
 

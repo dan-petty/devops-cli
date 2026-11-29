@@ -574,7 +574,7 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
         ),
         (
             "devops/devops-cli",
-            "DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS",
+            "DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET",
             "devops",
             False,
             None,
@@ -1195,7 +1195,7 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
     }
     requests = dry_run_push(selected, options).requests
     planned = [r for r in requests if not r.condition or r.condition in holds]
-    stub_keyring.values["service_webhook_secrets"] = "service-secrets-value-0001"
+    stub_keyring.values["service_github_app_webhook_secret"] = "service-secrets-value-0001"
     stub_keyring.values["firecrawl_api_key"] = "firecrawl-secrets-value-0001"
     stub_keyring.values["mattermost_command_token"] = "mattermost-secrets-value-0001"
     stub_keyring.values["crawl4ai_api_token"] = "crawl4ai-secrets-value-0001"

@@ -637,7 +637,7 @@ def test_an_unknown_stack_exits_2(cluster: FakeCluster, stub_keyring: FakeKeyrin
     assert _push("--stack", "nope").exit_code == 2
 
 
-def test_stack_devops_reads_the_app_key_gateway_key_and_webhook_secrets_and_runs_no_gh(
+def test_stack_devops_reads_the_app_key_gateway_key_and_webhook_secret_and_runs_no_gh(
     cluster: FakeCluster, stub_keyring: FakeKeyring
 ) -> None:
     result = _push("--stack", "devops")
@@ -651,7 +651,7 @@ def test_stack_devops_reads_the_app_key_gateway_key_and_webhook_secrets_and_runs
         {
             "service_github_app_private_key",
             LLM_GATEWAY_MASTER_KEY,
-            "service_webhook_secrets",
+            "service_github_app_webhook_secret",
             "firecrawl_api_key",
             DEVOPS_CACHE_VALKEY_AUTH_KEY,
             "mattermost_command_token",

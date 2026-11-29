@@ -59,7 +59,7 @@ class _Service:
     the subject of each wake from the shared tier, as a row of a public repository does."""
 
     bot_login: str | None = "service-bot[bot]"
-    secrets: Mapping[str, str] = field(default_factory=lambda: {REPO: SECRET})
+    webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     jobs: tuple[str, ...] = ("model",)

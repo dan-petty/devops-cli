@@ -93,7 +93,7 @@ def test_config_audit_keys_json_output() -> None:
         "runs.index_password" in keys,
         "gitea.admin_password" in keys,
         "cloudflare.api_token" in keys,
-        "service.webhook_secrets" in keys,
+        "service.github_app.webhook_secret" in keys,
         "service.github_app.private_key" in keys,
         "firecrawl.api_key" in keys,
         "mattermost.alerts_hook" in keys,

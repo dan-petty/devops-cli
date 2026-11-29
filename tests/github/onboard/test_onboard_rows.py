@@ -66,22 +66,12 @@ def _row(report: OnboardReport, number: int) -> Any:
 
 
 def _store_hook_secret(harness: OnboardHarness) -> None:
-    """A Service hook on the repository whose secret the keyring map holds."""
-    harness.state.hooks = [
-        {
-            "id": 9,
-            "active": True,
-            "events": ["*"],
-            "config": {"url": WEBHOOK_URL, "content_type": "json"},
-        }
-    ]
-    harness.keyring.values["service_webhook_secrets"] = json.dumps({REPO: "stored-secret"})
-
-
-def _forget_hook_secret(harness: OnboardHarness) -> None:
-    """The keyring map with no secret of REPO, as a workstation that holds no cluster values has
-    it."""
-    harness.keyring.values["service_webhook_secrets"] = json.dumps({})
+    """The App webhook configured for the Service URL."""
+    harness.state.app_hook_config = {
+        "url": WEBHOOK_URL,
+        "content_type": "json",
+        "secret": "********",
+    }
 
 
 def _onboarded(harness: OnboardHarness, config: Any) -> None:
@@ -111,7 +101,7 @@ def test_a_second_confirmed_run_on_a_new_repository_writes_nothing(
         9: RowState.APPLIED,
         10: RowState.APPLIED,
         11: RowState.APPLIED,
-        12: RowState.APPLIED,
+        12: P,
         13: RowState.APPLIED,
         14: RowState.SKIPPED,
         15: P,
@@ -420,103 +410,55 @@ def test_a_hollow_environment_tree_refuses_the_service_row(
     assert onboard_github.calls("push-secrets") == onboard_github.calls("deploy-stack") == []
 
 
-def test_a_hook_that_sends_every_event_is_present(onboard_github: OnboardHarness) -> None:
+def test_row_12_checks_app_hook_config_without_writing_repo_hooks_or_secret(
+    onboard_github: OnboardHarness,
+) -> None:
+    """Row 12 reads GET /app/hook/config with the App JWT and never writes per-repo hooks or
+    service.webhook_secrets (#4417)."""
     _store_hook_secret(onboard_github)
 
-    report = _run(onboard_github, only=frozenset({12}))
-
-    assert _states(report) == {12: P}
-
-
-def test_a_new_hook_keeps_its_secret_in_the_keyring_only(onboard_github: OnboardHarness) -> None:
     report = _run(onboard_github, confirm=True, only=frozenset({12}))
 
-    secret = json.loads(onboard_github.keyring.values["service_webhook_secrets"])[REPO]
-    assert onboard_github.state.hooks[0]["config"]["secret"] == secret
-    assert len(secret) == 64
-    assert secret not in render_report(report)
+    assert _states(report) == {12: P}
+    assert any(req.url.path == "/app/hook/config" for req in onboard_github.api.sent)
+    assert not any("/hooks" in req.url.path for req in onboard_github.api.sent)
+    assert "service_webhook_secrets" not in onboard_github.keyring.values
 
 
-def test_a_secret_write_needs_the_service_row(onboard_github: OnboardHarness, config: Any) -> None:
-    _onboarded(onboard_github, config)
-    _forget_hook_secret(onboard_github)
+def test_row_12_returns_person_when_app_hook_config_differs(
+    onboard_github: OnboardHarness,
+) -> None:
+    """A mismatching App webhook URL or content type reports RowState.PERSON with step text."""
+    onboard_github.state.app_hook_config = {
+        "url": "https://other.example.com/hook",
+        "content_type": "json",
+    }
 
     report = _run(onboard_github, confirm=True, only=frozenset({12}))
 
     row = _row(report, 12)
-    assert row.state is RowState.PENDING, render_report(report)
-    assert any("secret" in change for change in row.changes)
-    assert f"PATCH /repos/{REPO}/hooks/9" not in onboard_github.writes()
-    assert json.loads(onboard_github.keyring.values["service_webhook_secrets"]) == {}
+    assert row.state is RowState.PERSON
+    assert not any("/hooks" in req.url.path for req in onboard_github.api.sent)
+    assert any("service.github_app.webhook_secret" in step.text for step in report.person_steps)
 
 
-def test_a_no_deploy_run_writes_no_hook_secret(onboard_github: OnboardHarness, config: Any) -> None:
-    _onboarded(onboard_github, config)
-    _forget_hook_secret(onboard_github)
-
-    report = _run(onboard_github, confirm=True, only=frozenset({12, 13}), deploy=False)
-
-    assert _row(report, 12).state is RowState.PENDING
-    assert f"PATCH /repos/{REPO}/hooks/9" not in onboard_github.writes()
-    assert json.loads(onboard_github.keyring.values["service_webhook_secrets"]) == {}
-    assert any("--no-deploy" in step.text for step in report.person_steps)
-
-
-def test_a_refused_service_row_writes_no_hook_secret(
-    onboard_github: OnboardHarness, config: Any
+def test_row_12_is_not_readable_when_app_hook_config_fails(
+    onboard_github: OnboardHarness,
 ) -> None:
-    _onboarded(onboard_github, config)
-    _forget_hook_secret(onboard_github)
-    onboard_github.processes.answer(
-        _in_workdir(onboard_github, "git", "status"), ProcessAnswer(stdout=" M src/a.py\n")
-    )
+    """An unreadable GET /app/hook/config makes row 12 NOT_READABLE with a setup step."""
+    onboard_github.state.app_hook_config = None
 
-    report = _run(onboard_github, confirm=True, only=frozenset({12, 13}))
+    report = _run(onboard_github, only=frozenset({12}))
 
-    assert _row(report, 12).state is RowState.PENDING
-    assert _row(report, 13).state is RowState.PRESENT
-    assert f"PATCH /repos/{REPO}/hooks/9" not in onboard_github.writes()
-    assert any("changed files" in step.text for step in report.person_steps)
-    assert onboard_github.calls("deploy-stack") == []
-
-
-def test_the_service_row_writes_the_secret(onboard_github: OnboardHarness, config: Any) -> None:
-    _onboarded(onboard_github, config)
-    _forget_hook_secret(onboard_github)
-
-    report = _run(onboard_github, confirm=True, only=frozenset({12, 13}))
-
-    secret = json.loads(onboard_github.keyring.values["service_webhook_secrets"])[REPO]
-    assert len(secret) == 64
-    assert onboard_github.state.hooks[0]["config"]["secret"] == secret
-    assert [write for write in onboard_github.writes() if "hooks" in write] == [
-        f"PATCH /repos/{REPO}/hooks/9"
-    ]
-    assert _row(report, 12).state is RowState.APPLIED
-
-
-def test_the_deploy_plan_reads_the_checkout_once(
-    onboard_github: OnboardHarness, config: Any
-) -> None:
-    _onboarded(onboard_github, config)
-    _forget_hook_secret(onboard_github)
-
-    _run(onboard_github, confirm=True, only=frozenset({12, 13}))
-
-    fetches = [
-        call
-        for call in onboard_github.processes.calls
-        if call.argv[:2] == ("git", "fetch") and call.cwd == onboard_github.workdir
-    ]
-    assert len(fetches) == 1
+    row = _row(report, 12)
+    assert row.state is RowState.NOT_READABLE
+    assert row.steps
 
 
 def test_a_confirm_with_nothing_to_change_starts_no_git(
     onboard_github: OnboardHarness, config: Any
 ) -> None:
     _onboarded(onboard_github, config)
-    _forget_hook_secret(onboard_github)
-    _run(onboard_github, confirm=True, only=frozenset({12, 13}))
     onboard_github.processes.calls.clear()
 
     report = _run(onboard_github, confirm=True)
@@ -641,7 +583,6 @@ def test_a_drifted_repository_gets_one_write_for_each_difference(
     state = onboard_github.state
     state.rulesets[0]["enforcement"] = "disabled"
     state.environments["release"].variables["RELEASE_APP_CLIENT_ID"] = "Iv23old"
-    state.hooks[0]["active"] = False
     state.workflow_permissions["default_workflow_permissions"] = "write"
 
     report = _run(onboard_github, confirm=True, deploy=False)
@@ -652,7 +593,7 @@ def test_a_drifted_repository_gets_one_write_for_each_difference(
         "PUT /repos/example-org/app/rulesets/7",
     ]
     assert state.rulesets[0]["enforcement"] == "active"
-    assert _row(report, 12).state is RowState.PENDING
+    assert _row(report, 12).state is RowState.PRESENT
     assert _row(report, 13).state is RowState.PRESENT
     assert onboard_github.calls("deploy-stack") == []
     assert not any("deploy-stack" in step.text for step in report.person_steps)

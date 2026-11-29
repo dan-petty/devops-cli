@@ -27,18 +27,9 @@ MINT = "/app/installations/42/access_tokens"
 
 
 def _onboarded(harness: OnboardHarness, state: RepositoryState) -> None:
-    """`state` as a confirmed run leaves it, with its hook secret in the keyring map."""
+    """`state` as a confirmed run leaves it, with the App webhook configured."""
     state.onboard(release_flow=True)
-    state.hooks = [
-        {
-            "id": 9,
-            "active": True,
-            "events": ["*"],
-            "config": {"url": WEBHOOK_URL, "content_type": "json"},
-        }
-    ]
-    stored = json.loads(harness.keyring.values.get("service_webhook_secrets", "{}"))
-    harness.keyring.values["service_webhook_secrets"] = json.dumps({**stored, state.repo: "s"})
+    state.app_hook_config = {"url": WEBHOOK_URL, "content_type": "json", "secret": "********"}
 
 
 def test_a_dry_run_sends_no_request_and_lists_the_routes(

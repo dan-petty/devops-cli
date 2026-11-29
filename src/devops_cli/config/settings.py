@@ -1875,7 +1875,7 @@ class ServiceConfig(BaseModel):
         ge=60,
     )
     webhook_url: Annotated[str, Variable()] = Field(
-        description="Public URL of the Service's GitHub webhook route, which onboarding compares with the repository hooks",
+        description="Public URL of the Service's GitHub App webhook route, which onboarding compares with GET /app/hook/config",
         default=DEFAULT_SERVICE_WEBHOOK_URL,
     )
     github_requests_per_hour: Annotated[int, Variable()] = Field(
@@ -3534,9 +3534,9 @@ def get_cloudflare_api_token(settings: Settings) -> str | None:
     return _resolve("cloudflare.api_token", settings)
 
 
-def get_service_webhook_secrets(settings: Settings) -> str | None:
-    """Resolve the JSON mapping of repo to webhook secret."""
-    return _resolve("service.webhook_secrets", settings)
+def get_service_github_app_webhook_secret(settings: Settings) -> str | None:
+    """Resolve the GitHub App webhook HMAC secret."""
+    return _resolve("service.github_app.webhook_secret", settings)
 
 
 def get_mcp_token(settings: Settings) -> str | None:

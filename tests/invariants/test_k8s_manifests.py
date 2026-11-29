@@ -82,7 +82,7 @@ def test_env_name_keys_of_devops_cli_feed_their_options() -> None:
     assert {key: option_of.get(key) for key in option_keys} == {
         "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY": "service.github_app.private_key",
         "DEVOPS_CLI_AI_API_KEY": "ai.api_key",
-        "DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS": "service.webhook_secrets",
+        "DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET": "service.github_app.webhook_secret",
         "DEVOPS_CLI_FIRECRAWL_API_KEY": "firecrawl.api_key",
         "DEVOPS_CLI_VALKEY_PASSWORD": "valkey.password",
         "DEVOPS_CLI_MATTERMOST_COMMAND_TOKEN": "mattermost.command_token",

@@ -288,23 +288,6 @@ ROUTES: Final[tuple[Route, ...]] = (
         "enablePullRequestAutoMerge, or mergePullRequest when GitHub has nothing to wait for",
         ("enablePullRequestAutoMerge", "mergePullRequest"),
     ),
-    Route("hook-create", 12, "POST", "/repos/{repo}/hooks", RouteOwner.COMMAND, "Service webhook"),
-    Route(
-        "hook-update",
-        12,
-        "PATCH",
-        "/repos/{repo}/hooks/{hook}",
-        RouteOwner.COMMAND,
-        "Service webhook",
-    ),
-    Route(
-        "webhook-secret",
-        12,
-        "KEYRING",
-        "service.webhook_secrets",
-        RouteOwner.PERSON_CONFIG,
-        "secret of the webhook in the keyring map",
-    ),
     Route(
         "service-repos",
         13,
@@ -378,7 +361,7 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (10, "GET /repos/{repo}/rulesets/{ruleset}"),
     (11, "GET /repos/{repo}/pulls/{pull}"),
     (11, "POST /graphql mergeStateStatus (a read that --confirm sends after the ready mark)"),
-    (12, "GET /repos/{repo}/hooks"),
+    (12, "GET /app/hook/config (JWT of the Service App)"),
     (13, "git fetch origin main; git rev-parse HEAD origin/main; git status --porcelain"),
     (15, "Qdrant count and scroll of the points of the repository"),
     (

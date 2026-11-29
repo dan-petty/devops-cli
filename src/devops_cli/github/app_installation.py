@@ -36,6 +36,7 @@ from datetime import datetime
 from http import HTTPStatus
 from types import MappingProxyType
 from typing import Any, Final
+from urllib.parse import urlsplit
 
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
@@ -293,19 +294,16 @@ def mint_row_installation_token(
     return mint_installation_token(scoped)
 
 
-def repository_installed(app: GitHubApp, repo: str) -> bool:
-    """Whether `app` is installed on `repo`: one `GET /repos/<repo>/installation` that the JWT of
-    the App signs, so a person whose gh token cannot list installations can still read it (#6773).
+def app_get_page(app: GitHubApp, path: str) -> tuple[Any, str | None]:
+    """Send one App-JWT-authenticated GET request to `path` and return `(decoded_json, next_url)`.
 
-    200 gives True and 404 gives False. A key that is no RSA key raises `ConfigurationError` and
-    sends no request; any other failure raises the error that `classify_http_error` gives.
+    Raises `ConfigurationError` if the App key is invalid and no HTTP request is sent, or
+    `classify_http_error` on HTTP / transport failure (#4417, #6773).
     """
     import httpx2
     from anyio.from_thread import start_blocking_portal
-    from gidgethub import HTTPException
-    from gidgethub.httpx import GitHubAPI
+    from gidgethub import HTTPException, apps, sansio
 
-    from devops_cli.exceptions.git import GitHubNotFoundError
     from devops_cli.github.error_classifier import classify_http_error
     from devops_cli.github.session_transport import session_client
 
@@ -313,27 +311,55 @@ def repository_installed(app: GitHubApp, repo: str) -> bool:
         raise ConfigurationError(
             _token_failed(app, ERRORS.git.github_app_key_unreadable), key=app.key_source
         )
-    path = f"/repos/{repo}/installation"
+    token = apps.get_jwt(app_id=str(app.app_id), private_key=app.private_key)
+    url = (
+        path
+        if urlsplit(path).scheme
+        else f"{CONST_URL_GITHUB_API_BASE.rstrip('/')}/{path.lstrip('/')}"
+    )
 
-    async def read() -> None:
+    async def read() -> tuple[Any, str | None]:
         async with session_client() as client:
-            api = GitHubAPI(
-                client,
-                CONST_GITHUB_USER_AGENT,
-                base_url=CONST_URL_GITHUB_API_BASE,
-                app_id=str(app.app_id),
-                private_key=app.private_key,
+            response = await client.get(
+                url,
+                headers={
+                    "Accept": "application/vnd.github+json",
+                    "Authorization": f"Bearer {token}",
+                    "User-Agent": CONST_GITHUB_USER_AGENT,
+                },
             )
-            await api.getitem(path)
+            data, _, next_url = sansio.decipher_response(
+                response.status_code, response.headers, response.content
+            )
+            return data, next_url
 
     try:
         with start_blocking_portal() as portal:
-            portal.call(read)
+            page: tuple[Any, str | None] = portal.call(read)
+            return page
     except (HTTPException, httpx2.HTTPError, ValueError, LookupError) as error:
-        failure = classify_http_error(error, method="GET", path=path)
-        if isinstance(failure, GitHubNotFoundError):
-            return False
-        raise failure from error
+        raise classify_http_error(error, method="GET", path=path) from error
+
+
+def app_webhook_config(app: GitHubApp) -> dict[str, Any]:
+    """Read the GitHub App webhook configuration via `GET /app/hook/config` (#4417)."""
+    data, _ = app_get_page(app, "/app/hook/config")
+    return dict(data) if isinstance(data, Mapping) else {}
+
+
+def repository_installed(app: GitHubApp, repo: str) -> bool:
+    """Whether `app` is installed on `repo`: one `GET /repos/<repo>/installation` that the JWT of
+    the App signs, so a person whose gh token cannot list installations can still read it (#6773).
+
+    200 gives True and 404 gives False. A key that is no RSA key raises `ConfigurationError` and
+    sends no request; any other failure raises the error that `classify_http_error` gives.
+    """
+    from devops_cli.exceptions.git import GitHubNotFoundError
+
+    try:
+        app_get_page(app, f"/repos/{repo}/installation")
+    except GitHubNotFoundError:
+        return False
     return True
 
 

@@ -122,3 +122,19 @@ def test_a_delivery_numbers_the_issue_its_pull_requests_and_nothing() -> None:
     assert issue.delivery_numbers == (7,)
     assert suite.delivery_numbers == (42, 43)
     assert ping.delivery_numbers == ()
+
+
+def test_an_app_level_payload_without_repository_validates() -> None:
+    """App-level payloads without a top-level repository validate cleanly (#4417)."""
+    payload = GitHubWebhookPayload.model_validate(
+        {
+            "action": "created",
+            "sender": {"login": "example-person"},
+        },
+    )
+
+    assert payload.action == "created"
+    assert payload.repository is None
+    assert payload.sender is not None
+    assert payload.sender.login == "example-person"
+    assert payload.delivery_numbers == ()

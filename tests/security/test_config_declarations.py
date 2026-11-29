@@ -90,6 +90,7 @@ _VARIABLES_BEFORE = frozenset(
         "DEVOPS_CLI_QDRANT_API_KEY",
         "DEVOPS_CLI_QDRANT_COLLECTION_PREFIX",
         "DEVOPS_CLI_QDRANT_READ_ONLY_API_KEY",  # #3823
+        "DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET",  # #4417
         "DEVOPS_CLI_QDRANT_TIMEOUT",
         "DEVOPS_CLI_QDRANT_URL",
         "DEVOPS_CLI_REPOS_BASE_DIR",
@@ -101,7 +102,6 @@ _VARIABLES_BEFORE = frozenset(
         "DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG",
         "DEVOPS_CLI_SERVICE_POLL_INTERVAL_SECONDS",
         "DEVOPS_CLI_SERVICE_REPOS",
-        "DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS",
         "DEVOPS_CLI_SSH_KEY_DIR",
         "DEVOPS_CLI_SSH_KEY_PREFIX",
         "DEVOPS_CLI_SSH_ROTATION_DAYS",
@@ -417,7 +417,6 @@ _KEYRING_BEFORE = {
     "qdrant.api_key": "qdrant_api_key",
     "runs.index_password": "runs_index_password",
     "service.github_app.private_key": "service_github_app_private_key",
-    "service.webhook_secrets": "service_webhook_secrets",
     "telemetry.logfire_token": "logfire_token",
     "valkey.password": "valkey_password",
 }
@@ -440,6 +439,7 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "roadmap_service.llm_key": "roadmap_service_llm_key",  # #3685
     "renovate.github_app_private_key": "renovate_github_app_private_key",  # #4897
     "github.release_app_private_key": "github_release_app_private_key",  # #6773
+    "service.github_app.webhook_secret": "service_github_app_webhook_secret",  # #4417
     "gitea.token": "gitea_token",  # #1090
     "gitea.argocd_token": "gitea_argocd_token",  # #1082
     "store.access_key_id": "store_access_key_id",  # #4761

@@ -92,7 +92,7 @@ class _Service:
     a test sees which row the route picked for which lane without starting a roadmap round."""
 
     bot_login: str | None = BOT
-    secrets: Mapping[str, str] = field(default_factory=lambda: {REPO: SECRET})
+    webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     delivery_cache: DeliveryLRUCache = field(default_factory=DeliveryLRUCache)
