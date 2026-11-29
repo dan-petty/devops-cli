@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 
 from devops_cli.config.constants import CONST_OUTPUT_FORMATS
 from devops_cli.exceptions.validation import ValidationError
-from devops_cli.main import _COMMAND_SPECS, app
+from devops_cli.main import app
 from devops_cli.output import serialization
 
 
@@ -30,10 +30,15 @@ def _walk_format_params() -> list[tuple[str, Any]]:
         for sub_name, sub_cmd in getattr(cmd, "commands", {}).items():
             _visit(sub_cmd, f"{path} {sub_name}".strip())
 
-    _visit(get_command(app), "devops")
-    for group_name, (mod_path, _) in _COMMAND_SPECS.items():
+    root = get_command(app)
+    _visit(root, "devops")
+    for group_name, sub_cmd in getattr(root, "commands", {}).items():
+        target = getattr(getattr(sub_cmd, "callback", None), "target", None)
+        if not target:
+            continue
+        mod_path, _, attr = target.partition(":")
         mod = importlib.import_module(mod_path)
-        _visit(get_command(mod.app), f"devops {group_name}")
+        _visit(get_command(getattr(mod, attr)), f"devops {group_name}")
     return found
 
 
