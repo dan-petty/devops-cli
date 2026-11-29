@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -453,3 +454,86 @@ def test_the_dry_run_names_the_folder_and_branch_of_a_real_run(
     assert "Would create openspec/changes/3203-alpha on branch fix/3203-alpha." in result.output
     assert "Branch: fix/3203-alpha" in result.output
     assert not (tree / "openspec/changes/3203-alpha").exists()
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+def _init_git_repo(path: Path, *, origin: str | None = None) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    _git(path, "init", "-q")
+    _git(path, "config", "user.email", "tester@example.com")
+    _git(path, "config", "user.name", "Tester")
+    if origin is not None:
+        _git(path, "remote", "add", "origin", origin)
+    _git(path, "commit", "--allow-empty", "-q", "-m", "init")
+
+
+def test_new_writes_linked_worktree_of_nested_clone(
+    cli: Cli,
+    openspec_fake: OpenSpecFake,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """`devops openspec new` writes inside a linked worktree of another repository below a workspace."""
+    outer = tmp_path / "outer"
+    _init_git_repo(outer)
+    (outer / "pyproject.toml").write_text('[project]\nname = "outer"\n', encoding="utf-8")
+
+    clone = outer / "repos" / "dan-petty" / "homelab"
+    _init_git_repo(clone, origin="https://github.com/dan-petty/homelab.git")
+    wt = outer / ".data" / "agent" / "worktrees" / "h-284"
+    wt.parent.mkdir(parents=True, exist_ok=True)
+    _git(clone, "worktree", "add", "-q", "-b", "feat/284-fit-ollama", str(wt))
+
+    monkeypatch.chdir(wt)
+    result = cli(
+        "openspec",
+        "new",
+        "284",
+        "--repo",
+        "dan-petty/homelab",
+        "--title",
+        "feat: fit ollama",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert (wt / "openspec/changes/284-fit-ollama").is_dir()
+    assert not (outer / "openspec").exists()
+
+
+def test_new_with_repo_mismatch_stops_before_writing(
+    cli: Cli,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """`devops openspec new --repo` refuses when the working checkout origin names another repo."""
+    checkout = tmp_path / "homelab"
+    _init_git_repo(checkout, origin="https://github.com/dan-petty/homelab.git")
+
+    monkeypatch.chdir(checkout)
+    result = cli("openspec", "new", "284", "--repo", "dan-petty/other")
+
+    assert result.exit_code == 1
+    assert "dan-petty/other" in result.output
+    assert "dan-petty/homelab" in result.output
+    assert not (checkout / "openspec").exists()
+
+
+def test_new_with_repo_and_no_origin_stops_before_writing(
+    cli: Cli,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """`devops openspec new --repo` refuses when the working checkout has no origin remote."""
+    checkout = tmp_path / "local-only"
+    _init_git_repo(checkout, origin=None)
+
+    monkeypatch.chdir(checkout)
+    result = cli("openspec", "new", "284", "--repo", "dan-petty/homelab")
+
+    assert result.exit_code == 1
+    assert "dan-petty/homelab" in result.output
+    assert "no origin" in result.output.lower()
+    assert not (checkout / "openspec").exists()

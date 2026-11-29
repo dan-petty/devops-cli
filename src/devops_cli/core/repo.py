@@ -280,11 +280,12 @@ def find_worktree_root(start_path: Path | str | None = None) -> Path:
 
 
 def find_gate_root(start_path: Path | str | None = None) -> Path:
-    """The quality gate root enclosing `start_path` (#7369).
+    """The nearest checkout root enclosing `start_path` (#7369, #7311).
 
     Resolves the nearest ancestor holding `.git`, so a linked worktree of a clone under `repos/`
-    checks itself instead of the outer workspace and a stale linked worktree still resolves to
-    itself. Raises `GitOperationError` outside any git work tree without spawning a subprocess.
+    operates on itself instead of the outer workspace and a stale linked worktree still resolves to
+    itself. Used by quality gates and checkout-scoped commands (`openspec new`, `archive`, `check`).
+    Raises `GitOperationError` outside any git work tree without spawning a subprocess.
     """
     from devops_cli.exceptions.git import GitOperationError
     from devops_cli.lang import MESSAGES

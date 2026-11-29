@@ -569,6 +569,8 @@ class OpenSpecMessages:
     new_suggestion: str = (
         "The branch {branch} is a suggestion for this change. This checkout is not on it."
     )
+    new_repo_no_origin: str = "Refused --repo {requested}: this checkout has no origin remote."
+    new_repo_mismatch: str = "Refused --repo {requested}: this checkout has origin {origin}."
 
 
 @dataclass(frozen=True)

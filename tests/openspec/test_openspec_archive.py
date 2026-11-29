@@ -144,3 +144,43 @@ def test_archive_with_the_dry_run_option_does_not_report_archived(
     assert "Archived" not in result.output
     assert (tree / SOURCE).is_dir()
     assert openspec_fake.calls == []
+
+
+def _nested_clone_worktree(tmp_path: Path, openspec_fake: OpenSpecFake) -> tuple[Path, Path]:
+    """Create an outer workspace holding a linked worktree of a nested clone."""
+    outer = tmp_path / "outer"
+    (outer / ".git").mkdir(parents=True)
+    (outer / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (outer / "pyproject.toml").write_text('[project]\nname = "outer"\n', encoding="utf-8")
+
+    clone = outer / "repos" / "dan-petty" / "homelab"
+    wt = outer / ".data" / "agent" / "worktrees" / "h-284"
+    wt_git = clone / ".git" / "worktrees" / "h-284"
+    wt_git.mkdir(parents=True)
+    wt.mkdir(parents=True)
+    (clone / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (wt / ".git").write_text(f"gitdir: {wt_git}\n", encoding="utf-8")
+    (wt_git / "gitdir").write_text(f"{wt / '.git'}\n", encoding="utf-8")
+    (wt_git / "commondir").write_text("../..\n", encoding="utf-8")
+
+    scenario_tree = openspec_fake.tree("archive-adds-a-spec")
+    shutil.copytree(scenario_tree, wt, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
+    return outer, wt
+
+
+def test_archive_uses_linked_worktree_below_workspace(
+    cli: Cli,
+    openspec_fake: OpenSpecFake,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """`devops openspec archive` archives the change in the linked worktree of another repository."""
+    outer, wt = _nested_clone_worktree(tmp_path, openspec_fake)
+    monkeypatch.chdir(wt)
+
+    result = cli("openspec", "archive", CHANGE)
+
+    assert result.exit_code == 0, result.output
+    assert (wt / SOURCE).exists() is False
+    assert any(p.is_dir() for p in (wt / ARCHIVED).iterdir())
+    assert not (outer / ARCHIVED).exists()

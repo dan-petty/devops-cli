@@ -766,3 +766,60 @@ def test_requirement_delta_without_text_field_does_not_crash(
     findings = check_openspec(tree)
 
     assert [f for f in findings if f.check == GateCheck.REQUIREMENT_LENGTH] == []
+
+
+def test_check_validates_linked_worktree_of_nested_clone(
+    cli: Cli,
+    openspec_fake: OpenSpecFake,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """`devops openspec check` validates a linked worktree of another repository below a workspace."""
+    outer = tmp_path / "outer"
+    (outer / ".git").mkdir(parents=True)
+    (outer / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (outer / "pyproject.toml").write_text('[project]\nname = "outer"\n', encoding="utf-8")
+    empty_tree = openspec_fake.tree("empty")
+    shutil.copytree(empty_tree, outer, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
+    outer_proposal = outer / "openspec/changes/999-outer-bad/proposal.md"
+    outer_proposal.parent.mkdir(parents=True)
+    outer_proposal.write_text(f"Outer {CONST_OPENSPEC_SCAFFOLD_MARKER}\n", encoding="utf-8")
+
+    clone = outer / "repos" / "dan-petty" / "homelab"
+    wt = outer / ".data" / "agent" / "worktrees" / "h-284"
+    wt_git = clone / ".git" / "worktrees" / "h-284"
+    wt_git.mkdir(parents=True)
+    wt.mkdir(parents=True)
+    (clone / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (wt / ".git").write_text(f"gitdir: {wt_git}\n", encoding="utf-8")
+    (wt_git / "gitdir").write_text(f"{wt / '.git'}\n", encoding="utf-8")
+    (wt_git / "commondir").write_text("../..\n", encoding="utf-8")
+
+    shutil.copytree(empty_tree, wt, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
+    wt_proposal = wt / "openspec/changes/284-bad/proposal.md"
+    wt_proposal.parent.mkdir(parents=True)
+    wt_proposal.write_text(f"Worktree {CONST_OPENSPEC_SCAFFOLD_MARKER}\n", encoding="utf-8")
+
+    monkeypatch.chdir(wt)
+    result = cli("openspec", "check")
+
+    assert result.exit_code == 1
+    assert "openspec/changes/284-bad/proposal.md" in result.output
+    assert "999-outer-bad" not in result.output
+    assert any(call.cwd == wt.resolve() for call in openspec_fake.calls)
+
+
+def test_check_exits_1_outside_git_work_tree(
+    cli: Cli,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """`devops openspec check` exits 1 with a clear message outside any git work tree."""
+    plain_dir = tmp_path / "plain"
+    plain_dir.mkdir()
+    monkeypatch.chdir(plain_dir)
+
+    result = cli("openspec", "check")
+
+    assert result.exit_code == 1
+    assert "git" in result.output.lower()

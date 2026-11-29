@@ -26,3 +26,10 @@ In a dry run, `devops openspec archive <change>` SHALL start no process. It SHAL
 #### Scenario: Dry run by variable
 - **WHEN** `DEVOPS_CLI_DRY_RUN=1` is set and the user runs `devops openspec archive <change>`
 - **THEN** the output lists the archive and validate commands and says `Would archive <change>`, and no `openspec` process starts
+
+### Requirement: Archive reads the working checkout
+`devops openspec archive` SHALL archive the change of the checkout that holds the current working directory, including a linked worktree of another repository below a workspace.
+
+#### Scenario: Archive from a linked worktree
+- **WHEN** `devops openspec archive <change>` runs from a linked worktree of a temporary clone below a temporary workspace
+- **THEN** the change is archived under `openspec/changes/archive/` in that linked worktree and not in the outer workspace checkout

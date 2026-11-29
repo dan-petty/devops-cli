@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from devops_cli.config.commands import BIN_OPENSPEC
 from devops_cli.core.cli import new_typer
-from devops_cli.core.repo import find_worktree_root
+from devops_cli.core.repo import find_gate_root, find_worktree_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import render_request_plan
 from devops_cli.exceptions import DevOpsCLIError
@@ -22,6 +23,15 @@ from devops_cli.output import print_error, print_info, print_success
 from devops_cli.telemetry import trace_span
 
 app = new_typer(help=HELP.openspec.app, no_args_is_help=True)
+
+
+def _checkout_root() -> Path:
+    """Resolve the nearest enclosing checkout or exit cleanly outside a git work tree."""
+    try:
+        return find_gate_root()
+    except DevOpsCLIError as exc:
+        print_error(str(exc), prefix=False)
+        raise typer.Exit(1) from exc
 
 
 @app.command("check", help=HELP.openspec.check)
@@ -39,7 +49,7 @@ def check() -> None:
             [MESSAGES.openspec.check_dry_run_output],
         )
         return
-    findings = check_openspec(find_worktree_root())
+    findings = check_openspec(_checkout_root())
     for finding in findings:
         print_error(finding.line(), prefix=False)
     if findings:
@@ -82,7 +92,7 @@ def archive(
             [MESSAGES.openspec.archive_dry_run_output.format(change=change)],
         )
         return
-    root = find_worktree_root()
+    root = _checkout_root()
     with isolated_openspec(root) as tool:
         archive_change(tool, root, change)
     print_success(MESSAGES.openspec.archived.format(change=change))
@@ -116,8 +126,17 @@ def new_cmd(
 ) -> None:
     """Create an OpenSpec change folder in project form for an issue."""
     try:
+        root = find_gate_root()
+        if repo is not None:
+            origin = get_repo_origin_name(root)
+            if origin is None:
+                raise DevOpsCLIError(MESSAGES.openspec.new_repo_no_origin.format(requested=repo))
+            if origin != repo:
+                raise DevOpsCLIError(
+                    MESSAGES.openspec.new_repo_mismatch.format(requested=repo, origin=origin)
+                )
         res = scaffold_change(
-            find_worktree_root(),
+            root,
             issue,
             title=title,
             paths=paths,

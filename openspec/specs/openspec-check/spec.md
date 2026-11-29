@@ -104,3 +104,10 @@ The OpenSpec gate SHALL inspect active changes only and MUST NOT fail on a long 
 #### Scenario: Archived long requirement
 - **WHEN** an archived change under `openspec/changes/archive/` holds a `MODIFIED` requirement of 523 characters and no active change holds a long requirement, and `uv run devops openspec check` runs
 - **THEN** the command exits 0
+
+### Requirement: Check reads the working checkout
+`devops openspec check` SHALL validate the checkout that holds the current working directory, including a linked worktree of another repository below a workspace.
+
+#### Scenario: Check from a linked worktree
+- **WHEN** `devops openspec check` runs from a linked worktree holding an invalid active change below an outer workspace checkout
+- **THEN** the command reports findings under the linked worktree and no finding from the outer workspace checkout
