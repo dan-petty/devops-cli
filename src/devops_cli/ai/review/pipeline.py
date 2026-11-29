@@ -2399,6 +2399,7 @@ class ReviewPipelineOrchestrator:
                     *(("bandit",) if py_paths else ()),
                     *(("kube-linter", "pluto") if yaml_paths else ()),
                     *(("semgrep",) if buckets.any_files else ()),
+                    *(("golangci-lint",) if buckets.go else ()),
                 ]
             )
 

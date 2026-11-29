@@ -171,3 +171,68 @@ def test_run_static_scanners_executes_golangci_lint_for_go_files(
     findings_by_file = orchestrator._run_static_scanners(["pkg/worker.go"])
 
     assert [f.title for f in findings_by_file["pkg/worker.go"]] == ["[govet] lost cancel"]
+
+
+def test_failed_golangci_lint_canary_withholds_go_findings(
+    tmp_path: Path,
+    scanner_fake: ScannerFake,
+    process_fake: ProcessFake,
+) -> None:
+    """A failed golangci-lint canary withholds Go review findings and marks the analyzer failed (#7091)."""
+    (tmp_path / "go.mod").write_text("module example.com/test\ngo 1.24\n", encoding="utf-8")
+    pkg_dir = tmp_path / "pkg"
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    (pkg_dir / "worker.go").write_text("package pkg\n", encoding="utf-8")
+    (tmp_path / "goroot" / "bin").mkdir(parents=True)
+    (tmp_path / "gomodcache").mkdir()
+    process_fake.answer(
+        lambda call: Path(call.argv[0]).name == "go" and call.argv[1:2] == ("env",),
+        ProcessAnswer(
+            stdout=json.dumps(
+                {"GOROOT": str(tmp_path / "goroot"), "GOMODCACHE": str(tmp_path / "gomodcache")}
+            )
+        ),
+    )
+    drifted_canary = {
+        "version": "2.1.0",
+        "runs": [{"tool": {"driver": {"name": "golangci-lint"}}, "results": []}],
+    }
+    scanner_fake.canaries.script("golangci-lint", ToolAnswer(stdout=json.dumps(drifted_canary)))
+    report = {
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {"driver": {"name": "golangci-lint"}},
+                "results": [
+                    {
+                        "ruleId": "govet",
+                        "level": "error",
+                        "message": {"text": "lost cancel"},
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": "pkg/worker.go"},
+                                    "region": {"startLine": 1},
+                                }
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    scanner_fake.script(BIN_GOLANGCI_LINT, ToolAnswer(stdout=json.dumps(report)))
+    orchestrator = ReviewPipelineOrchestrator(
+        session_id="test-go-canary-fail", target_dir=tmp_path, tool_executor=scanner_fake
+    )
+
+    by_file = orchestrator._run_static_scanners(["pkg/worker.go"])
+
+    assert (
+        by_file,
+        orchestrator.admitted_scanner_findings,
+        orchestrator.rejection_counts.get("canary-failed"),
+        orchestrator.static_analyzers.get("golangci-lint"),
+        orchestrator.static_analyzer_reasons.get("golangci-lint"),
+        orchestrator.canary_results.get("golangci-lint"),
+    ) == ({}, [], 1, ANALYZER_FAILED, "canary failed", False)
