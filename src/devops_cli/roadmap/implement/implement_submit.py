@@ -128,7 +128,7 @@ from devops_cli.roadmap.implement.implement import (
 from devops_cli.roadmap.implement.implement_deadline import manage_deadlines
 from devops_cli.roadmap.implement.implement_parallel import change_files, conflicts
 from devops_cli.roadmap.implement.implement_size import RunnerSize, plan_file_count, runner_size
-from devops_cli.roadmap.job_launcher import RunnerUnit, launch, model_slots
+from devops_cli.roadmap.job_launcher import RunnerUnit, is_service_poll_paused, launch, model_slots
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from devops_cli.roadmap.plan_read import tasks_at, tree_files
 from devops_cli.roadmap.planned import PlannedChanges, read_planned_changes
@@ -813,9 +813,13 @@ def run_implement_round(
         planned=planned,
     )
     needs_fix = _note_needs_fix(store, plan)
-    if not plan.selected:
+    if not plan.selected or is_service_poll_paused():
         return SubmitResult(
-            reported=reported, status_failed=failed, cleared=stops.cleared, needs_fix=needs_fix
+            reported=reported,
+            waiting=bool(active_jobs),
+            status_failed=failed,
+            cleared=stops.cleared,
+            needs_fix=needs_fix,
         )
 
     latest_jobs = api.list_jobs({CONST_ROADMAP_IMPLEMENT_JOB_LABEL: label})

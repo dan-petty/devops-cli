@@ -411,6 +411,39 @@ devops roadmap finding-issues [OPTIONS]
 
 ---
 
+## `devops roadmap pause`
+
+**Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454).**
+
+```bash
+devops roadmap pause [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--until` | `string` | - | UTC ISO-8601 end time for the maintenance pause, e.g. 2026-11-27T18:00:00Z. |
+| `--dry-run` | `boolean` | - | Print the Valkey pause write plan without contacting Valkey. |
+
+---
+
+## `devops roadmap resume`
+
+**Clear the Service maintenance pause key so Service polling resumes launching Jobs (#7454).**
+
+```bash
+devops roadmap resume [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--dry-run` | `boolean` | - | Print the Valkey resume unlink plan without contacting Valkey. |
+
+---
+
 ## `devops roadmap return`
 
 **Return a leaf item to New with an evidence comment, handing it back to refinement when it cannot be built as specified or needs a refactor beyond its scope. Refuses trackers (type/epic or items with sub-issues), whose open sub-issues or related issues should be worked instead. The item gets the label status/new in place of its other status/* label.**

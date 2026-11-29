@@ -1210,3 +1210,45 @@ def finding_issues_cmd(
     write_stdout(render_finding_issues_plan(result) + "\n")
     if not confirm:
         print_info(MESSAGES.roadmap.preview_only)
+
+
+@dry_run_class("request-plan")
+def pause_cmd(
+    until: Annotated[str | None, typer.Option("--until", help=HELP.roadmap.pause_until)] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.pause_dry_run)] = False,
+) -> None:
+    """Pause new Service runner Jobs until `--until` in shared Valkey state (#7454)."""
+    if until is None:
+        raise typer.BadParameter("Missing option '--until'.", param_hint="'--until'")
+    from devops_cli.config.constants import CONST_ROADMAP_PAUSE_KEY
+    from devops_cli.roadmap.pause import format_utc_iso, parse_pause_until, pause_service
+
+    if dry_run or is_dry_run():
+        with _exit_on_failure("Could not plan pause"):
+            parsed, ttl = parse_pause_until(until, now=datetime.now(UTC))
+        write_stdout(
+            f"Would write {CONST_ROADMAP_PAUSE_KEY}={format_utc_iso(parsed)} (TTL {ttl} s)\n"
+        )
+        return
+    with _exit_on_failure("Could not pause Service work"):
+        paused_until = pause_service(until, now=datetime.now(UTC))
+    print_success(f"Paused Service runner Jobs until {format_utc_iso(paused_until)}.")
+
+
+@dry_run_class("request-plan")
+def resume_cmd(
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.resume_dry_run)] = False,
+) -> None:
+    """Clear the Service maintenance pause key in shared Valkey state (#7454)."""
+    from devops_cli.config.constants import CONST_ROADMAP_PAUSE_KEY
+    from devops_cli.roadmap.pause import resume_service
+
+    if dry_run or is_dry_run():
+        write_stdout(f"Would unlink {CONST_ROADMAP_PAUSE_KEY}\n")
+        return
+    with _exit_on_failure("Could not resume Service work"):
+        cleared = resume_service()
+    if cleared:
+        print_success("Cleared roadmap maintenance pause.")
+    else:
+        print_info("No roadmap maintenance pause was active.")
