@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.252.0](https://github.com/dan-petty/devops-cli/compare/v0.251.2...v0.252.0) (2026-11-29)
+
+
+### Features
+
+* **ai:** give every agent brain tools via MCP, CLI and skill ([#4671](https://github.com/dan-petty/devops-cli/issues/4671)) ([#7744](https://github.com/dan-petty/devops-cli/issues/7744)) ([111c9db](https://github.com/dan-petty/devops-cli/commit/111c9dbf20db0a2e1effc4933f780a012c16d910))
+
+
+### Bug Fixes
+
+* **ci:** run the Service image suite in a service-test stage ([#7786](https://github.com/dan-petty/devops-cli/issues/7786)) ([840db11](https://github.com/dan-petty/devops-cli/commit/840db11851febfb53ce0902536b9794737aa5bb8)), closes [#6408](https://github.com/dan-petty/devops-cli/issues/6408)
+* **docs:** resolve package paths when top-level github dir exists ([#7807](https://github.com/dan-petty/devops-cli/issues/7807)) ([62ab9a3](https://github.com/dan-petty/devops-cli/commit/62ab9a33603b233262a17471ddd1093aa3dfe00b))
+* **repos:** use latest check run per name in onboard row 9 ([#7799](https://github.com/dan-petty/devops-cli/issues/7799)) ([d983574](https://github.com/dan-petty/devops-cli/commit/d9835749c86a897aabc388b79953acc37414cf17))
+
+
+### Code Refactoring
+
+* **ai:** knowledge base pages hold no locked version ([#7806](https://github.com/dan-petty/devops-cli/issues/7806)) ([07018b5](https://github.com/dan-petty/devops-cli/commit/07018b5ac8cc965276fa9d4b60e9ee6e837ae156)), closes [#7232](https://github.com/dan-petty/devops-cli/issues/7232)
+
 ## [0.251.2](https://github.com/dan-petty/devops-cli/compare/v0.251.1...v0.251.2) (2026-11-29)
 
 
