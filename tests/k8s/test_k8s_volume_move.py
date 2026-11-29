@@ -156,6 +156,7 @@ class Cluster:
     claim_exists: bool = True
     owner_kind: str | None = None
     tracked: bool = True
+    namespace_application: str | None = None
     known_applications: tuple[str, ...] = ("bootstrap", "cluster", "grafana", "loki")
     application_owners: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     application_sets: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
@@ -245,7 +246,12 @@ class Cluster:
 
     def _get_namespace(self, args: list[str]) -> str:
         labels = {"pod-security.kubernetes.io/enforce": self.pod_security}
-        return json.dumps({"metadata": {"name": args[2], "labels": labels}})
+        metadata: dict[str, Any] = {"name": args[2], "labels": labels}
+        if self.namespace_application:
+            metadata["annotations"] = {
+                TRACKING: f"{self.namespace_application}:/Namespace:argocd/{args[2]}"
+            }
+        return json.dumps({"metadata": metadata})
 
     def _get_csi_driver(self, args: list[str]) -> str:
         policy = self.csi_drivers.get(args[2])
@@ -2004,6 +2010,68 @@ def test_allow_baseline_on_privileged_namespace_is_a_noop(cluster: Cluster, tmp_
         False,
         [],
         "privileged",
+    )
+
+
+def test_allow_baseline_pauses_namespace_tracking_application(
+    cluster: Cluster, tmp_path: Path
+) -> None:
+    """When `--allow-baseline` opens a baseline window on a `restricted` namespace tracked by a
+    separate Argo CD Application, that Application is paused before relabeling and resumed only
+    after `restricted` is restored (#7847)."""
+    cluster.pod_security = "restricted"
+    cluster.namespace_application = "base"
+    cluster.known_applications = ("bootstrap", "cluster", "base", "grafana")
+
+    plan = plan_volume_move(
+        NAMESPACE,
+        CLAIM,
+        parents=PARENTS,
+        storage_class=LONGHORN,
+        allow_baseline=True,
+        context=CONTEXT,
+    )
+    _move(tmp_path, storage_class=LONGHORN, allow_baseline=True)
+
+    pause_base = cluster.changes.index("patch application base enabled=false")
+    set_baseline = cluster.changes.index(
+        f"label namespace {NAMESPACE} pod-security.kubernetes.io/enforce=baseline"
+    )
+    restore_restricted = cluster.changes.index(
+        f"label namespace {NAMESPACE} pod-security.kubernetes.io/enforce=restricted"
+    )
+    resume_base = cluster.changes.index("patch application base enabled=true")
+    assert (
+        plan.paused,
+        pause_base < set_baseline,
+        restore_restricted < resume_base,
+    ) == (
+        ("bootstrap", "cluster", "base", "grafana"),
+        True,
+        True,
+    )
+
+
+def test_default_move_does_not_pause_namespace_tracking_application(cluster: Cluster) -> None:
+    """Without `--allow-baseline`, the Application tracking the namespace itself is not paused
+    because the namespace labels are not modified (#7847)."""
+    cluster.pod_security = "restricted"
+    cluster.namespace_application = "base"
+    cluster.known_applications = ("bootstrap", "cluster", "base", "grafana")
+
+    plan = plan_volume_move(
+        NAMESPACE,
+        CLAIM,
+        parents=PARENTS,
+        storage_class=LONGHORN,
+        allow_baseline=False,
+        context=CONTEXT,
+    )
+
+    assert (plan.baseline_window, plan.applications, plan.paused) == (
+        False,
+        ("grafana",),
+        ("bootstrap", "cluster", "grafana"),
     )
 
 

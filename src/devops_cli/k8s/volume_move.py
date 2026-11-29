@@ -687,11 +687,12 @@ def _leftover_problems(namespace: str, claim: str, context: str | None) -> list[
     return [MESSAGES.k8s.volume_move_leftovers.format(names=", ".join(found))] if found else []
 
 
-def _enforces_restricted(namespace: str, context: str | None) -> bool:
-    """True when the namespace enforces Pod Security restricted, which refuses a pod as root."""
+def _namespace_state(namespace: str, context: str | None) -> tuple[bool, str | None]:
+    """Return `(enforces_restricted, tracking_application)` for `namespace`."""
     found = _read_json(["get", "namespace", namespace, "-o", "json"], context)
     labels = (found.get("metadata") or {}).get("labels") or {}
-    return labels.get(CONST_K8S_POD_SECURITY_ENFORCE_LABEL) == CONST_K8S_POD_SECURITY_RESTRICTED
+    enforces = labels.get(CONST_K8S_POD_SECURITY_ENFORCE_LABEL) == CONST_K8S_POD_SECURITY_RESTRICTED
+    return enforces, _tracked_application(found)
 
 
 def _free_bytes(node: str, context: str | None) -> int:
@@ -977,7 +978,7 @@ def plan_volume_move(
     problems = _retention_problems(states, claim) + _leftover_problems(namespace, claim, context)
     if shutil.which(BIN_PV_MIGRATE) is None:
         problems.append(MESSAGES.k8s.volume_move_no_pv_migrate)
-    enforces_restricted = _enforces_restricted(namespace, context)
+    enforces_restricted, namespace_application = _namespace_state(namespace, context)
     baseline_window = allow_baseline and enforces_restricted
     non_root = enforces_restricted and not baseline_window
     old_class = spec.get("storageClassName", "")
@@ -1008,11 +1009,16 @@ def plan_volume_move(
         problems += _non_root_problems(
             namespace, states, new_class or _target_class(name, context), name
         )
+    namespace_apps = (namespace_application,) if baseline_window and namespace_application else ()
     applications = tuple(
         sorted(
             {
                 name
-                for name in (_tracked_application(found), *(s.application for s in states))
+                for name in (
+                    _tracked_application(found),
+                    *(s.application for s in states),
+                    *namespace_apps,
+                )
                 if name
             }
         )
