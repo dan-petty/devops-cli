@@ -64,6 +64,7 @@ from devops_cli.telemetry.instruments import (
     InstrumentKind,
     backend_name,
     emit,
+    sent_series,
 )
 from devops_cli.telemetry.tracer import OTelTelemetryClient
 from tests.support.fakes.keyring import FakeKeyring
@@ -106,7 +107,7 @@ SERVICE_SERIES: dict[str, InstrumentKind] = {
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES: InstrumentKind.GAUGE,
     CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES: InstrumentKind.GAUGE,
 }
-SENT_SERIES = {instrument.name for instrument in INSTRUMENTS} | set(SERVICE_SERIES)
+SENT_SERIES = sent_series()
 
 
 def _queries(dashboard: Path) -> list[str]:

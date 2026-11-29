@@ -491,9 +491,26 @@ def failure_lines(
     )
 
 
+FAILURE_CLASS_VALUES: Final[frozenset[str]] = frozenset(klass.value for klass in FailureClass)
+# Matcher for the label `class` and its value: `class="oom"` or `class=~"oom|timeout"`.
+_CLASS_MATCHER = re.compile(r'\bclass\s*(?:=~|!~|=|!=)\s*"([^"]*)"')
+
+
+def failure_class_values(expression: str) -> list[str]:
+    """Return failure-class values matched on `devops_cli_service_implement_failures_total`."""
+    from devops_cli.config.constants import CONST_SERVICE_METRIC_IMPLEMENT_FAILURES
+
+    if CONST_SERVICE_METRIC_IMPLEMENT_FAILURES not in expression:
+        return []
+    return [
+        part for found in _CLASS_MATCHER.findall(expression) for part in found.split("|") if part
+    ]
+
+
 __all__ = [
     "ACTION_BY_CLASS",
     "CLASS_BY_EXCEPTION",
+    "FAILURE_CLASS_VALUES",
     "FailureAction",
     "FailureClass",
     "FailureEvidence",
@@ -501,6 +518,7 @@ __all__ = [
     "action_for",
     "classify_failure",
     "failure_class_of",
+    "failure_class_values",
     "failure_lines",
     "left_action",
 ]

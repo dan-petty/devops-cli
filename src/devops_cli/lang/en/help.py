@@ -520,6 +520,10 @@ class K8sCommandHelp:
         "A kustomization folder to render in place of the Argo CD Applications of the environment "
         "tree, such as k8s/devops."
     )
+    check: str = (
+        "Check an environment tree against declared devops_cli_ metrics, failure taxonomy, "
+        "dashboard promtool cases, and cluster-secrets.toml rows."
+    )
     catalog: str = (
         "Generate or check the Kubernetes service catalog from rendered Argo CD Applications, "
         "catalog.toml, Sloth SLO specs (devops/monitoring/slos and k8s/devops/monitoring/slos), "
