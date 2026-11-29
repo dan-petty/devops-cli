@@ -11,12 +11,16 @@ root, and a source path of an Application is relative to the repository that hol
 
 from __future__ import annotations
 
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from devops_cli.config.constants import CONST_GIT_CLI
+from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.lang import ERRORS
+from devops_cli.output.console import print_warning
 from devops_cli.project.profile import PROJECT_FILE, resolve_profile
 
 if TYPE_CHECKING:
@@ -50,6 +54,8 @@ class EnvironmentTree:
 
     root: Path
     repo: Path
+    checkout: Path | None = None
+    branch: str | None = None
 
     def path(self, relative: str | Path) -> Path:
         """`relative`, a path in the tree, under the root."""
@@ -182,17 +188,21 @@ def tree_at(root: Path) -> EnvironmentTree:
 
 
 def resolve_environment(
-    k8s_dir: Path | None = None, *, settings: Settings | None = None, start: Path | None = None
+    k8s_dir: Path | None = None,
+    *,
+    settings: Settings | None = None,
+    start: Path | None = None,
+    write: bool = False,
 ) -> EnvironmentTree:
     """The environment tree that a command reads.
 
     `k8s_dir` (the option `--k8s-dir`) wins. Else the profile of the repository that holds `start`
     (the current folder), else the one infra repo of `settings.infra.repos` whose checkout has a
-    profile with `kubernetes.dir`. The reads are local files only.
+    profile with `kubernetes.dir`. The reads are local files and local git metadata only.
 
     Raises:
-        ConfigurationError: no source gives a tree, two infra repos give one, or a project file
-            does not fit the profile.
+        ConfigurationError: no source gives a tree, two infra repos give one, a project file
+            does not fit the profile, or `write=True` hits a stale, dirty, or bare checkout.
     """
     if k8s_dir is not None:
         return tree_at(k8s_dir)
@@ -221,7 +231,85 @@ def resolve_environment(
             ERRORS.k8s.environment_root_not_found.format(option=OPTION, file=PROJECT_FILE),
             key="kubernetes.dir",
         )
-    return trees[0]
+    return _finalize_infra_tree(trees[0], write=write)
+
+
+def _git_read(checkout: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
+    """Run one local read-only git command against `checkout`, returning None on OS failure."""
+    try:
+        return run_subprocess(
+            [CONST_GIT_CLI, "-C", str(checkout), *args],
+            cwd=checkout,
+            quiet=True,
+            local_read=True,
+            check=False,
+        )
+    except OSError:
+        return None
+
+
+def _behind_count(checkout: Path) -> int:
+    """Number of commits HEAD is behind its local upstream tracking branch."""
+    upstream = _git_read(
+        checkout, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"
+    )
+    if upstream is None or upstream.returncode != 0:
+        return 0
+    counts = _git_read(checkout, "rev-list", "--left-right", "--count", "HEAD...@{upstream}")
+    if counts is None or counts.returncode != 0:
+        return 0
+    parts = counts.stdout.split()
+    return int(parts[1]) if len(parts) == 2 and parts[1].isdigit() else 0
+
+
+def _dirty_count(checkout: Path) -> int:
+    """Number of changed or untracked entries reported by `git status --porcelain`."""
+    status = _git_read(checkout, "status", "--porcelain")
+    if status is None or status.returncode != 0:
+        return 0
+    return len([line for line in status.stdout.splitlines() if line])
+
+
+def _inspect_infra_checkout(checkout: Path) -> tuple[str | None, list[str]]:
+    """Inspect local git state of `checkout` without network calls."""
+    bare = _git_read(checkout, "config", "--get", "core.bare")
+    if bare is None or bare.returncode not in (0, 1):
+        return None, []
+    has_worktree = any(entry.name != _GIT for entry in checkout.iterdir())
+    if bare.returncode == 0 and bare.stdout.strip().lower() == "true" and has_worktree:
+        return None, [ERRORS.k8s.environment_checkout_bare.format(checkout=checkout)]
+
+    branch_proc = _git_read(checkout, "branch", "--show-current")
+    if branch_proc is None or branch_proc.returncode != 0:
+        return None, []
+    branch = branch_proc.stdout.strip() or None
+    branch_label = branch or "HEAD"
+    issues: list[str] = []
+    if (behind := _behind_count(checkout)) > 0:
+        issues.append(
+            ERRORS.k8s.environment_checkout_behind.format(
+                checkout=checkout, branch=branch_label, count=behind
+            )
+        )
+    if (dirty := _dirty_count(checkout)) > 0:
+        issues.append(
+            ERRORS.k8s.environment_checkout_dirty.format(
+                checkout=checkout, branch=branch_label, count=dirty
+            )
+        )
+    return branch, issues
+
+
+def _finalize_infra_tree(tree: EnvironmentTree, *, write: bool) -> EnvironmentTree:
+    """Attach checkout/branch provenance and warn or refuse when `tree.repo` is stale/dirty."""
+    checkout = tree.repo
+    branch, issues = _inspect_infra_checkout(checkout)
+    if issues:
+        message = " ".join(issues)
+        if write:
+            raise ConfigurationError(message, key="infra.repos")
+        print_warning(message, prefix=False, to_stderr=True)
+    return EnvironmentTree(tree.root, tree.repo, checkout=checkout, branch=branch)
 
 
 def resolve_product_root(product_dir: Path | None = None, *, start: Path | None = None) -> Path:

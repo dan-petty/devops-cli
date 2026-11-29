@@ -4,10 +4,12 @@ of the repository of the current folder, else of the one infra repo that gives i
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from devops_cli.config.settings import InfraConfig, InfraRepoConfig, ReposConfig, Settings
+from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.k8s.environment import (
     EnvironmentTree,
@@ -15,6 +17,8 @@ from devops_cli.k8s.environment import (
     resolve_product_root,
     tree_at,
 )
+from tests.support.fakes.kubernetes import FakeCluster
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 
 def _checkout(folder: Path, *, project_file: str | None = None) -> Path:
@@ -76,7 +80,7 @@ def test_the_one_infra_repo_with_a_kubernetes_folder_gives_the_tree(tmp_path: Pa
     )
 
     assert resolve_environment(start=current, settings=settings) == EnvironmentTree(
-        infra / "k8s", infra
+        infra / "k8s", infra, checkout=infra
     )
 
 
@@ -264,3 +268,287 @@ def test_require_value_files_names_every_missing_in_tree_file_and_skips_outside(
     (env / "missing-a.yaml").write_text("", encoding="utf-8")
     (env / "missing-b.yaml").write_text("", encoding="utf-8")
     tree.require_value_files(trees)
+
+
+def _infra_checkout(tmp_path: Path, *, name: str = "env") -> tuple[Path, Settings]:
+    """Create a work folder and an `infra.repos` checkout containing `k8s/` with base manifests."""
+    current = _checkout(tmp_path / "work")
+    infra = _checkout(tmp_path / name, project_file='[kubernetes]\ndir = "k8s"\n')
+    k8s = infra / "k8s"
+    (k8s / "argocd" / "bootstrap").mkdir(parents=True)
+    (k8s / "argocd" / "bootstrap" / "bootstrap.yaml").write_text(
+        "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: root\n",
+        encoding="utf-8",
+    )
+    settings = _settings(tmp_path, InfraRepoConfig(repo="example/infra", path=infra))
+    return current, settings
+
+
+def _script_checkout_git(
+    process_fake: ProcessFake,
+    checkout: Path,
+    *,
+    bare: bool = False,
+    branch: str = "main",
+    upstream: str | None = "origin/main",
+    behind: int = 0,
+    dirty_lines: tuple[str, ...] = (),
+) -> None:
+    """Answer local git inspection calls for `checkout` via `process_fake`."""
+
+    def _matches(call: Any, *sub: str) -> bool:
+        return (
+            len(call.argv) >= 3 + len(sub)
+            and call.argv[0] == "git"
+            and call.argv[1:3] == ("-C", str(checkout))
+            and call.argv[3 : 3 + len(sub)] == sub
+        )
+
+    process_fake.answer(
+        lambda c: _matches(c, "config", "--get", "core.bare"),
+        ProcessAnswer(returncode=0, stdout="true\n" if bare else "false\n"),
+    )
+    process_fake.answer(
+        lambda c: _matches(c, "branch", "--show-current"),
+        ProcessAnswer(returncode=0, stdout=f"{branch}\n"),
+    )
+    if upstream is not None:
+        process_fake.answer(
+            lambda c: _matches(c, "rev-parse", "--abbrev-ref"),
+            ProcessAnswer(returncode=0, stdout=f"{upstream}\n"),
+        )
+        process_fake.answer(
+            lambda c: _matches(c, "rev-list", "--left-right", "--count"),
+            ProcessAnswer(returncode=0, stdout=f"0\t{behind}\n"),
+        )
+    else:
+        process_fake.answer(
+            lambda c: _matches(c, "rev-parse", "--abbrev-ref"),
+            ProcessAnswer(returncode=128, stderr="fatal: no upstream configured\n"),
+        )
+    process_fake.answer(
+        lambda c: _matches(c, "status", "--porcelain"),
+        ProcessAnswer(returncode=0, stdout="".join(f"{line}\n" for line in dirty_lines)),
+    )
+
+
+def test_infra_checkout_sets_checkout_and_branch(tmp_path: Path, process_fake: ProcessFake) -> None:
+    """An environment tree resolved from `infra.repos` carries checkout and active branch (#7295)."""
+    current, settings = _infra_checkout(tmp_path)
+    infra = tmp_path / "env"
+    _script_checkout_git(process_fake, infra, branch="main")
+
+    tree = resolve_environment(start=current, settings=settings)
+
+    assert (tree.checkout, tree.branch) == (infra.resolve(), "main")
+    assert all(call.local_read for call in process_fake.calls)
+
+
+def test_stale_infra_checkout_warns_to_stderr_on_read(
+    tmp_path: Path, process_fake: ProcessFake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A read warns on stderr when the `infra.repos` checkout is behind its upstream (#7295)."""
+    current, settings = _infra_checkout(tmp_path)
+    infra = tmp_path / "env"
+    _script_checkout_git(process_fake, infra, branch="main", behind=2)
+
+    tree = resolve_environment(start=current, settings=settings)
+    stderr = capsys.readouterr().err
+
+    assert tree.root == (infra / "k8s").resolve()
+    assert str(infra.resolve()) in stderr
+    assert "main" in stderr
+    assert "2" in stderr
+    assert f"git -C {infra.resolve()} pull --ff-only" in stderr
+
+
+def test_dirty_infra_checkout_warns_to_stderr_on_read(
+    tmp_path: Path, process_fake: ProcessFake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A read warns on stderr when the `infra.repos` checkout holds uncommitted changes (#7295)."""
+    current, settings = _infra_checkout(tmp_path)
+    infra = tmp_path / "env"
+    _script_checkout_git(
+        process_fake,
+        infra,
+        branch="main",
+        dirty_lines=(" M k8s/values.yaml", "?? k8s/extra.yaml"),
+    )
+
+    resolve_environment(start=current, settings=settings)
+    stderr = capsys.readouterr().err
+
+    assert str(infra.resolve()) in stderr
+    assert "main" in stderr
+    assert "2" in stderr
+    assert f"git -C {infra.resolve()} stash --include-untracked" in stderr
+
+
+def test_write_refuses_stale_and_dirty_infra_checkout(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A write refuses a behind or dirty checkout with key `infra.repos` and repair command (#7295)."""
+    current, settings = _infra_checkout(tmp_path)
+    infra = tmp_path / "env"
+    _script_checkout_git(process_fake, infra, behind=2)
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_environment(start=current, settings=settings, write=True)
+
+    assert caught.value.details.get("key") == "infra.repos"
+    assert f"git -C {infra.resolve()} pull --ff-only" in caught.value.message
+
+
+def test_bare_infra_checkout_with_worktree_warns_and_refuses(
+    tmp_path: Path, process_fake: ProcessFake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A checkout with `core.bare=true` and files on disk warns on read and refuses on write (#7295)."""
+    current, settings = _infra_checkout(tmp_path)
+    infra = tmp_path / "env"
+    _script_checkout_git(process_fake, infra, bare=True)
+    fix_cmd = f"git -C {infra.resolve()} config core.bare false"
+
+    resolve_environment(start=current, settings=settings)
+    stderr = capsys.readouterr().err
+    assert fix_cmd in stderr
+
+    with pytest.raises(ConfigurationError) as caught:
+        resolve_environment(start=current, settings=settings, write=True)
+    assert caught.value.details.get("key") == "infra.repos"
+    assert fix_cmd in caught.value.message
+
+
+def test_stale_checkout_check_uses_local_git_data_only(
+    tmp_path: Path, refuse_requests: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Real local git reads detect behind commits without contacting an unreachable origin (#7295)."""
+    upstream_repo = tmp_path / "upstream.git"
+    checkout = tmp_path / "infra"
+    run_subprocess(
+        ["git", "init", "--bare", "-b", "main", str(upstream_repo)], quiet=True, check=True
+    )
+    run_subprocess(["git", "clone", str(upstream_repo), str(checkout)], quiet=True, check=True)
+    run_subprocess(
+        ["git", "-C", str(checkout), "config", "user.name", "Test"], quiet=True, check=True
+    )
+    run_subprocess(
+        ["git", "-C", str(checkout), "config", "user.email", "t@example.com"],
+        quiet=True,
+        check=True,
+    )
+    (checkout / ".devops").mkdir()
+    (checkout / ".devops" / "project.toml").write_text('[kubernetes]\ndir = "k8s"\n')
+    (checkout / "k8s").mkdir()
+    run_subprocess(["git", "-C", str(checkout), "add", "."], quiet=True, check=True)
+    run_subprocess(["git", "-C", str(checkout), "commit", "-m", "init"], quiet=True, check=True)
+    run_subprocess(["git", "-C", str(checkout), "branch", "-M", "main"], quiet=True, check=True)
+    run_subprocess(
+        ["git", "-C", str(checkout), "push", "-u", "origin", "main"], quiet=True, check=True
+    )
+
+    # Advance upstream by 2 commits, fetch locally, then point origin at an unreachable URL.
+    advancer = tmp_path / "advancer"
+    run_subprocess(["git", "clone", str(upstream_repo), str(advancer)], quiet=True, check=True)
+    run_subprocess(
+        ["git", "-C", str(advancer), "config", "user.name", "Test"], quiet=True, check=True
+    )
+    run_subprocess(
+        ["git", "-C", str(advancer), "config", "user.email", "t@example.com"],
+        quiet=True,
+        check=True,
+    )
+    for n in (1, 2):
+        (advancer / f"file{n}.txt").write_text(f"{n}\n")
+        run_subprocess(["git", "-C", str(advancer), "add", "."], quiet=True, check=True)
+        run_subprocess(
+            ["git", "-C", str(advancer), "commit", "-m", f"c{n}"], quiet=True, check=True
+        )
+    run_subprocess(["git", "-C", str(advancer), "push", "origin", "main"], quiet=True, check=True)
+    run_subprocess(["git", "-C", str(checkout), "fetch", "origin"], quiet=True, check=True)
+    run_subprocess(
+        [
+            "git",
+            "-C",
+            str(checkout),
+            "remote",
+            "set-url",
+            "origin",
+            "https://example.invalid/env.git",
+        ],
+        quiet=True,
+        check=True,
+    )
+
+    work = _checkout(tmp_path / "work")
+    settings = _settings(tmp_path, InfraRepoConfig(repo="example/infra", path=checkout))
+    tree = resolve_environment(start=work, settings=settings)
+    stderr = capsys.readouterr().err
+
+    assert tree.branch == "main"
+    assert "2" in stderr
+    assert f"git -C {checkout.resolve()} pull --ff-only" in stderr
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["argo", "cd", "apps", "bootstrap-gitops"],
+        ["k8s", "deploy-stack", "--stack", "infra"],
+        ["k8s", "teardown-stack", "--stack", "infra"],
+        ["k8s", "bootstrap"],
+        ["k8s", "ollama", "prune"],
+        ["k8s", "push-secrets"],
+        ["k8s", "bootstrap-mattermost", "--push-secrets"],
+        ["grafana", "dashboards", "sync"],
+    ],
+)
+def test_writing_commands_refuse_stale_infra_checkout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cluster: FakeCluster,
+    cli: Any,
+    config: Any,
+    argv: list[str],
+) -> None:
+    """Every cluster-writing command refuses a stale `infra.repos` checkout before touching k8s (#7295)."""
+    current, _ = _infra_checkout(tmp_path)
+    infra = tmp_path / "env"
+    _script_checkout_git(process_fake, infra, behind=2)
+    monkeypatch.chdir(current)
+    config(
+        repos={"base_dir": str(tmp_path / "repos")},
+        infra={"repos": [{"repo": "example/infra", "path": str(infra)}]},
+    )
+
+    result = cli(argv)
+
+    assert result.exit_code == 1
+    assert str(infra.resolve()) in result.output
+    assert f"git -C {infra.resolve()} pull --ff-only" in result.output
+    assert cluster.core.calls == []
+    assert cluster.custom_objects.calls == []
+    assert all(call.local_read for call in process_fake.calls)
+
+
+def test_dry_run_of_writing_command_warns_and_succeeds(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Any,
+    config: Any,
+) -> None:
+    """A dry run warns on a stale checkout and exits 0 with its plan (#7295)."""
+    current, _ = _infra_checkout(tmp_path)
+    infra = tmp_path / "env"
+    _script_checkout_git(process_fake, infra, behind=2)
+    monkeypatch.chdir(current)
+    config(
+        repos={"base_dir": str(tmp_path / "repos")},
+        infra={"repos": [{"repo": "example/infra", "path": str(infra)}]},
+    )
+
+    result = cli(["argo", "cd", "apps", "bootstrap-gitops", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    assert f"git -C {infra.resolve()} pull --ff-only" in result.output
