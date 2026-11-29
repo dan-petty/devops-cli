@@ -1,0 +1,14 @@
+# Design
+
+## Decisions
+- **Deterministic ADR 0020 rule chain (`FORM`, `WAIT`, `P_STEP`, `OWNER`, `ANSWERABLE`)**: Classify extracted questions cleanly in rule order before any model answering step (`docs/adr/0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md`), recording `wake_at` for `WAIT` items.
+- **Explicit project-record citations in `OWNER_ONLY_CLASSES`**: Hold all nine owner-only classes (`merges`, `secrets`, `repository settings`, `hardware`, `hosts`, `releases`, `spend caps`, `thresholds`, `private data`) with verbatim quotes citing `AGENTS.md:11`, `AGENTS.md:16`, `AGENTS.md:21`, `CONTRIBUTING.md`, ADR 0013, and ADR 0021.
+- **Owner-decision index reads ADR 0038 first, then dated comments without job markers**: Read `#decision-1` through `#decision-5` from `docs/adr/0038-owner-decisions-on-what-agents-may-do.md`, then trusted comments holding explicit dated owner-decision lines and exact quotes while ignoring any job comment in `CONST_ROADMAP_JOB_COMMENT_MARKERS` and ignoring bare `OWNER` author associations (`src/devops_cli/roadmap/trust.py`).
+- **Selection over `service.repos`, sorted by `(priority, -blocked_count, -wait_age)`**: Reuse `Item.is_tracker`, `is_trusted`, `CONSOLIDATE_SECTION_START`, `RefineRecordKey`, `StageRecordKey`, and `ResolveRecordKey` so unchanged/cooldown/started/claimed/untrusted items are skipped without extra API writes.
+- **Dedicated marker and resumable single-write persistence**: Add `CONST_ROADMAP_RESOLVE_COMMENT_MARKER` to `CONST_ROADMAP_JOB_COMMENT_MARKERS` and `COMMENT_JOBS` (`src/devops_cli/roadmap/stores/comment_repeat.py:53`), and add `ResolveRecordKey` (`resolve.input_hash`, `resolve.answers`, `resolve.owner_asked`, `resolve.commented_at`, `resolve.failed_reason`) to `src/devops_cli/roadmap/stores/store.py` so interrupted runs resume cleanly without duplicate comments or records.
+
+## Rejected alternatives
+- **Use an LLM to classify open questions**: Rejected because classification must match deterministic rule order and zero-request `--plan` execution (`ARCHITECTURE.md`, `tests/roadmap/test_roadmap_resolve.py`).
+- **Treat `author_association == "OWNER"` comments as owner decisions**: Rejected because informal owner comments without a dated owner-decision line and quote are not formal decisions (723 informal comments since 2026-11-04 noted in #4805).
+- **Reuse the refine marker `<!-- devops roadmap refine: next step -->`**: Rejected because `refine` comment readers (`src/devops_cli/roadmap/refine/refine.py:2987`) track refine comments by that marker and would misread resolve comments as refine state.
+- **Add CronWorkflow schedules or `roadmap.resolve.repos` config in this PR**: Rejected because k8s CronWorkflow and ConfigMap edits belong to #4809 (`docs/adr/0021-...`).

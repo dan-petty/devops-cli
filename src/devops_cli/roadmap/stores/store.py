@@ -551,6 +551,16 @@ class ClaimRecordKey(StrEnum):
     REPLACED_STATUS = "claim.replaced_status"
 
 
+class ResolveRecordKey(StrEnum):
+    """Job record keys written by `devops roadmap resolve` (#4805)."""
+
+    INPUT_HASH = "resolve.input_hash"
+    ANSWERS = "resolve.answers"
+    OWNER_ASKED = "resolve.owner_asked"
+    COMMENTED_AT = "resolve.commented_at"
+    FAILED_REASON = "resolve.failed_reason"
+
+
 JobRecord = dict[
     ItemField
     | RefineRecordKey
@@ -565,7 +575,8 @@ JobRecord = dict[
     | ConsolidateRecordKey
     | OwnerQuestionRecordKey
     | FixConflictRecordKey
-    | ClaimRecordKey,
+    | ClaimRecordKey
+    | ResolveRecordKey,
     str | None,
 ]
 
@@ -1003,6 +1014,7 @@ _JOB_RECORD_KEYS = frozenset(
         *OwnerQuestionRecordKey,
         *FixConflictRecordKey,
         *ClaimRecordKey,
+        *ResolveRecordKey,
     )
 )
 
@@ -1755,6 +1767,7 @@ __all__ = [
     "ReferenceFacts",
     "RefineRecordKey",
     "RepositoryFacts",
+    "ResolveRecordKey",
     "RetitleRecordKey",
     "ReviewRecordKey",
     "RoadmapStore",

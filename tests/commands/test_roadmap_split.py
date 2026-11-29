@@ -16,6 +16,7 @@ _JOB_COMMANDS = frozenset(
         "refine",
         "alternatives",
         "retitle",
+        "resolve",
         "consolidate",
         "stage",
         "run",

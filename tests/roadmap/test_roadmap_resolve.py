@@ -1,0 +1,483 @@
+"""Tests for `devops roadmap resolve`: selection, extraction, classification, owner index, and
+resumable writes (#4805)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from devops_cli.config.constants import (
+    CONST_ROADMAP_JOB_COMMENT_MARKERS,
+    CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
+)
+from devops_cli.github.repo_ref import ServiceRow
+from devops_cli.roadmap.consolidate_apply import CONSOLIDATE_SECTION_START
+from devops_cli.roadmap.resolve import (
+    ALLOWED_OWNER_CLASS_SOURCES,
+    OWNER_ONLY_CLASSES,
+    QuestionClass,
+    classify_question,
+    extract_questions,
+    read_owner_decisions,
+    resolve_input_hash,
+    run_resolve,
+    select_resolve_candidates,
+)
+from devops_cli.roadmap.stores.comment_repeat import COMMENT_JOBS
+from devops_cli.roadmap.stores.store import (
+    Item,
+    JudgeVerdict,
+    RefineRecordKey,
+    ResolveRecordKey,
+    StageRecordKey,
+    install_roadmap_store,
+)
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+
+REPO = "example/repo"
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+
+
+def _seed_trusted_item(
+    store: InMemoryRoadmapStore,
+    title: str = "feat(roadmap): handle open question",
+    *,
+    body: str = "",
+    labels: tuple[str, ...] = ("status/new", "priority/p2-medium"),
+    marks: dict[Any, str | None] | None = None,
+    updated_at: datetime | None = None,
+    author_association: str = "OWNER",
+    author_login: str = "owner",
+    sub_issues: int = 0,
+) -> Item:
+    full_labels = (
+        tuple(labels)
+        if any(label.startswith("priority/") for label in labels)
+        else (*labels, "priority/p2-medium")
+    )
+    number = store.seed_issue(
+        title,
+        body=body,
+        labels=full_labels,
+        author_association=author_association,
+        author_login=author_login,
+        sub_issues=sub_issues,
+        updated_at=updated_at or (NOW - timedelta(days=5)),
+    )
+    item = store.item(number)
+    assert item is not None
+    if marks:
+        store.set_marks(item, marks)
+        updated = store.item(number)
+        assert updated is not None
+        return updated
+    return item
+
+
+def test_resolve_cli_help_lists_options(cli: Callable[..., Any]) -> None:
+    result = cli("roadmap", "resolve", "--help")
+
+    assert result.exit_code == 0
+    for option in ("--item", "--limit", "--plan", "--dry-run"):
+        assert option in result.output
+
+
+def test_resolve_dry_run_sends_zero_requests(
+    cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    def fail_open(repo: str, **_: Any) -> Any:
+        calls.append(repo)
+        raise AssertionError("dry run must not open the store")
+
+    install_roadmap_store(fail_open)
+    result = cli("roadmap", "resolve", "--repo", REPO, "--dry-run", "--limit", "1")
+
+    assert result.exit_code == 0
+    assert calls == []
+
+
+def test_resolve_plan_mode_writes_nothing(cli: Callable[..., Any]) -> None:
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
+    item = _seed_trusted_item(
+        store,
+        body="### Key questions\n\n- Which storage backend should store blobs?\n",
+        marks={RefineRecordKey.NEXT_STEP: "person"},
+    )
+    install_roadmap_store(lambda *_, **__: store)
+    store.writes.clear()
+
+    result = cli("roadmap", "resolve", "--repo", REPO, "--plan", "--item", str(item.number))
+
+    assert result.exit_code == 0
+    assert store.writes == []
+    assert f"#{item.number}" in result.output
+    assert QuestionClass.ANSWERABLE.value in result.output
+
+
+def test_selection_filters_skip_all_excluded_items() -> None:
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=5))
+    cause_marks = {RefineRecordKey.NEXT_STEP: "person"}
+    cause_body = "### Key questions\n\n- Which port should this listen on?\n"
+    cause_body_pending = (
+        f"{cause_body}\n### Acceptance Criteria\n"
+        "- [ ] Pending a person after the merge: confirm metrics.\n"
+    )
+
+    # Excluded items:
+    _seed_trusted_item(
+        store, "fix(a): blocked", body=cause_body, labels=("status/blocked",), marks=cause_marks
+    )
+    _seed_trusted_item(
+        store,
+        "fix(a): started",
+        body=cause_body,
+        labels=("status/in-progress",),
+        marks=cause_marks,
+    )
+    _seed_trusted_item(
+        store,
+        "fix(a): claimed",
+        body=cause_body,
+        labels=("status/new", "owner/agent"),
+        marks=cause_marks,
+    )
+    _seed_trusted_item(
+        store,
+        "fix(a): untrusted",
+        body=cause_body,
+        author_association="NONE",
+        author_login="stranger",
+        marks=cause_marks,
+    )
+    _seed_trusted_item(
+        store,
+        "feat(a): tracker",
+        body=cause_body,
+        labels=("status/new", "type/epic"),
+        marks=cause_marks,
+    )
+    _seed_trusted_item(
+        store,
+        "fix(a): group member",
+        body=f"{cause_body}\n{CONSOLIDATE_SECTION_START}\n<!-- devops-roadmap-consolidate:end -->\n",
+        marks=cause_marks,
+    )
+    _seed_trusted_item(
+        store,
+        "fix(a): person edit 1h ago",
+        body=cause_body_pending,
+        updated_at=NOW - timedelta(hours=1),
+    )
+    _seed_trusted_item(
+        store,
+        "fix(a): resolve answered 2h ago",
+        body=cause_body,
+        marks={
+            **cause_marks,
+            ResolveRecordKey.COMMENTED_AT: (NOW - timedelta(hours=2)).isoformat(),
+        },
+    )
+    _seed_trusted_item(
+        store,
+        "fix(a): refine read 5m ago",
+        body=cause_body,
+        marks={**cause_marks, RefineRecordKey.READ_AT: (NOW - timedelta(minutes=5)).isoformat()},
+    )
+    unchanged = _seed_trusted_item(store, "fix(a): unchanged", body=cause_body, marks=cause_marks)
+    store.set_marks(
+        unchanged,
+        {ResolveRecordKey.INPUT_HASH: resolve_input_hash(unchanged, ())},
+    )
+
+    eligible_a = _seed_trusted_item(
+        store, "fix(a): eligible one", body=cause_body, marks=cause_marks
+    )
+    eligible_b = _seed_trusted_item(
+        store, "fix(a): eligible two", body=cause_body, marks=cause_marks
+    )
+
+    selected = select_resolve_candidates(store, now=NOW)
+
+    assert {item.number for item in selected} == {eligible_a.number, eligible_b.number}
+
+
+def test_selection_orders_by_priority_then_blocked_count_then_wait_age() -> None:
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=5))
+    marks = {RefineRecordKey.NEXT_STEP: "person"}
+    body = "### Key questions\n\n- Which timeout applies?\n"
+
+    older_p2 = _seed_trusted_item(
+        store,
+        "fix(a): older p2",
+        body=body,
+        labels=("status/new", "priority/p2-medium"),
+        marks=marks,
+        updated_at=NOW - timedelta(days=10),
+    )
+    newer_blocker_p2 = _seed_trusted_item(
+        store,
+        "fix(a): blocker p2",
+        body=body,
+        labels=("status/new", "priority/p2-medium"),
+        marks=marks,
+        updated_at=NOW - timedelta(days=2),
+    )
+    highest_p1 = _seed_trusted_item(
+        store,
+        "fix(a): p1 item",
+        body=body,
+        labels=("status/new", "priority/p1-high"),
+        marks=marks,
+        updated_at=NOW - timedelta(days=1),
+    )
+    # Two dependents declare they are blocked by newer_blocker_p2:
+    dep1 = _seed_trusted_item(store, "fix(a): dependent one")
+    dep2 = _seed_trusted_item(store, "fix(a): dependent two")
+    store.add_blocked_by(dep1.number, newer_blocker_p2.number)
+    store.add_blocked_by(dep2.number, newer_blocker_p2.number)
+
+    selected = select_resolve_candidates(store, now=NOW)
+
+    assert [item.number for item in selected] == [
+        highest_p1.number,
+        newer_blocker_p2.number,
+        older_p2.number,
+    ]
+
+
+def test_selection_captures_all_seven_record_causes() -> None:
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
+
+    premise = _seed_trusted_item(
+        store,
+        "fix(a): premise doubt",
+        body="Premise doubt: the endpoint may already exist.",
+        marks={RefineRecordKey.NEXT_STEP: "premise"},
+    )
+    poor_fit = _seed_trusted_item(
+        store,
+        "fix(a): poor fit",
+        body="<!-- devops-roadmap-refine:start -->\n### Fit\nDoes not fit in one PR.\n<!-- devops-roadmap-refine:end -->",
+        marks={RefineRecordKey.NEEDS_SPLIT: "true"},
+    )
+    person_step = _seed_trusted_item(
+        store, "fix(a): person step", marks={RefineRecordKey.NEXT_STEP: "person"}
+    )
+    refused_judge = _seed_trusted_item(
+        store,
+        "fix(a): refused judge",
+        marks={RefineRecordKey.JUDGE: JudgeVerdict.REFUSED.value},
+    )
+    pending_person = _seed_trusted_item(
+        store,
+        "fix(a): pending criterion",
+        body="### Acceptance Criteria\n- [ ] Pending a person after the merge: confirm metrics.",
+    )
+    stage_pending = _seed_trusted_item(
+        store,
+        "fix(a): stage pending",
+        marks={StageRecordKey.PENDING: '{"branch":"stage/1","at":"2026-11-20T00:00:00+00:00"}'},
+    )
+    comment_item = _seed_trusted_item(store, "fix(a): trusted comment question")
+    store.seed_comment(
+        comment_item.number,
+        "Should we also emit a gauge here?",
+        author_association="COLLABORATOR",
+        author_login="maintainer",
+    )
+    no_cause = _seed_trusted_item(
+        store, "fix(a): plain item", body="Clear description without questions."
+    )
+
+    selected = select_resolve_candidates(store, now=NOW)
+    ids = {item.number for item in selected}
+
+    assert ids == {
+        premise.number,
+        poor_fit.number,
+        person_step.number,
+        refused_judge.number,
+        pending_person.number,
+        stage_pending.number,
+        comment_item.number,
+    }
+    assert no_cause.number not in ids
+
+
+def test_deterministic_extraction_reads_five_sources_and_skips_untrusted() -> None:
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=2))
+    body = (
+        "### Key questions\n\n"
+        "- Which cache backend should store entries?\n\n"
+        "### Acceptance Criteria\n\n"
+        "- [ ] Pending a person after the merge: verify the pod logs.\n"
+    )
+    item = _seed_trusted_item(
+        store,
+        body=body,
+        marks={
+            RefineRecordKey.JUDGE_FINDINGS: "Missing source citation on rule 2.",
+            StageRecordKey.PENDING: '{"branch":"feat/1-stage","at":"2026-11-25T00:00:00+00:00"}',
+        },
+    )
+    store.seed_comment(
+        item.number,
+        "Can we reuse the Valkey helper from cache.py?",
+        author_association="OWNER",
+        author_login="alice",
+    )
+    store.seed_comment(
+        item.number,
+        "Why not rewrite everything in Go?",
+        author_association="NONE",
+        author_login="stranger",
+    )
+
+    questions = extract_questions(item, store.comments_on(item.number))
+    sources = {q.source for q in questions}
+    texts = [q.text for q in questions]
+
+    assert len(questions) == 5
+    assert sources == {
+        "key_questions",
+        "pending_person",
+        "judge_findings",
+        "stage_pending",
+        "comment",
+    }
+    assert all("rewrite everything in Go" not in text for text in texts)
+
+
+def test_rule_chain_classes_in_order_with_wake_at_and_answerable_examples() -> None:
+    q_form = classify_question(
+        "See Open questions in the section Proposed design of the body.", source="key_questions"
+    )
+    q_wait = classify_question(
+        "Wait after #4809 merges before enabling the schedule (2026-12-01).", source="key_questions"
+    )
+    q_pstep = classify_question(
+        "Pending a person after the merge: confirm the live proof.", source="pending_person"
+    )
+    q_owner = classify_question(
+        "May we lower the branch coverage threshold from 80%?", source="key_questions"
+    )
+    q_hosts = classify_question(
+        "Which web hosts and API endpoints should release watch poll (#3907)?",
+        source="key_questions",
+    )
+    q_velero = classify_question(
+        "How should Velero backup schedules be configured (#2144)?", source="key_questions"
+    )
+
+    assert q_form.question_class is QuestionClass.FORM
+    assert q_wait.question_class is QuestionClass.WAIT
+    assert q_wait.wake_at is not None
+    assert q_pstep.question_class is QuestionClass.P_STEP
+    assert q_owner.question_class is QuestionClass.OWNER
+    assert q_hosts.question_class is QuestionClass.ANSWERABLE
+    assert q_velero.question_class is QuestionClass.ANSWERABLE
+
+
+def test_owner_only_classes_hold_all_nine_classes_with_allowed_sources() -> None:
+    expected = {
+        "merges",
+        "secrets",
+        "repository settings",
+        "hardware",
+        "hosts",
+        "releases",
+        "spend caps",
+        "thresholds",
+        "private data",
+    }
+
+    assert {entry.kind for entry in OWNER_ONLY_CLASSES} == expected
+    assert all(entry.source_path in ALLOWED_OWNER_CLASS_SOURCES for entry in OWNER_ONLY_CLASSES)
+    assert all(entry.quote.strip() for entry in OWNER_ONLY_CLASSES)
+
+
+def test_owner_decision_index_reads_adr_0038_then_dated_comments_ignoring_bare_owner() -> None:
+    store = InMemoryRoadmapStore(clock=lambda: NOW)
+    num = store.seed_issue("owner decisions")
+    store.seed_comment(
+        num,
+        'Owner decision 2026-11-10: "Use the single queue for resolve."',
+        author_association="OWNER",
+        author_login="owner",
+    )
+    store.seed_comment(
+        num,
+        "Looks good to me, let us discuss tomorrow.",
+        author_association="OWNER",
+        author_login="owner",
+    )
+    store.comment(
+        num,
+        f'{CONST_ROADMAP_RESOLVE_COMMENT_MARKER}\nOwner decision 2026-11-11: "Ignored job quote."',
+    )
+
+    decisions = read_owner_decisions(comments=store.comments_on(num))
+
+    sources = [d.source for d in decisions]
+    quotes = [d.quote for d in decisions]
+    assert sources[0].startswith("docs/adr/0038")
+    assert any(
+        d.date == "2026-11-10" and "Use the single queue for resolve." in d.quote for d in decisions
+    )
+    assert not any("Looks good to me" in q for q in quotes)
+    assert not any("Ignored job quote." in q for q in quotes)
+
+
+def test_marker_record_keys_and_service_row_hold_resolve() -> None:
+    assert CONST_ROADMAP_RESOLVE_COMMENT_MARKER == "<!-- devops roadmap resolve -->"
+    assert CONST_ROADMAP_RESOLVE_COMMENT_MARKER in CONST_ROADMAP_JOB_COMMENT_MARKERS
+    assert (CONST_ROADMAP_RESOLVE_COMMENT_MARKER, "resolve") in COMMENT_JOBS
+    assert ServiceRow.RESOLVE.value == "resolve"
+    assert [key.value for key in ResolveRecordKey] == [
+        "resolve.input_hash",
+        "resolve.answers",
+        "resolve.owner_asked",
+        "resolve.commented_at",
+        "resolve.failed_reason",
+    ]
+
+
+def test_resolve_stop_after_each_write_resumes_cleanly() -> None:
+    class _StopAfterEachWriteStore(InMemoryRoadmapStore):
+        def __init__(self) -> None:
+            super().__init__(clock=lambda: NOW - timedelta(days=2))
+            self.fail_on_next_write = False
+
+        def set_marks(self, item: Item, marks: dict[Any, str | None], **kwargs: Any) -> Item:
+            result = super().set_marks(item, marks, **kwargs)
+            if self.fail_on_next_write:
+                self.fail_on_next_write = False
+                raise RuntimeError("simulated stop after mark write")
+            return result
+
+    store = _StopAfterEachWriteStore()
+    item = _seed_trusted_item(
+        store,
+        body="### Key questions\n\n- Which timeout applies?\n",
+        marks={RefineRecordKey.NEXT_STEP: "person"},
+    )
+    store.fail_on_next_write = True
+
+    with pytest.raises(RuntimeError, match="simulated stop after mark write"):
+        run_resolve(store, repo=REPO, item_number=item.number, now=NOW)
+
+    # Resume with write interruption cleared; should complete cleanly without duplicate comment.
+    result = run_resolve(store, repo=REPO, item_number=item.number, now=NOW)
+    second = run_resolve(store, repo=REPO, item_number=item.number, now=NOW)
+
+    resolve_comments = [
+        c for c in store.comments_on(item.number) if CONST_ROADMAP_RESOLVE_COMMENT_MARKER in c.body
+    ]
+    assert result.processed == 1
+    assert second.processed == 0
+    assert len(resolve_comments) == 1

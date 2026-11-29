@@ -815,6 +815,33 @@ def retitle_requests(
     return tuple(reads), tuple(writes)
 
 
+def resolve_requests(
+    repo: str,
+    *,
+    item: int | None = None,
+    limit: int | None = None,
+) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
+    """What `devops roadmap resolve` reads, in order, and the writes it makes after them (#4805)."""
+    del limit
+    store = StoreRequests(repo)
+    texts = MESSAGES.roadmap
+    cond, rep = texts.plan_conditions, texts.plan_repeat
+    subject = f"#{item}" if item is not None else _p("item")
+    each_item = rep["resolve_item"]
+    reads = [
+        *store.every_issue(),
+        *within(store.comments_on(subject), repeat=each_item),
+    ]
+    writes = [
+        *within(
+            [*store.set_marks(subject), *store.comment(subject)],
+            cond["resolve_commented"],
+            each_item,
+        ),
+    ]
+    return tuple(reads), tuple(writes)
+
+
 def _openspec_config_read(clone: str) -> PlannedRequest:
     """The read of whether the default branch holds `openspec/config.yaml` (#4629): with no file,
     the stage job holds every item."""
@@ -1759,6 +1786,7 @@ __all__ = [
     "planned_session_read",
     "refine_requests",
     "render_dry_run",
+    "resolve_requests",
     "retitle_requests",
     "stage_requests",
     "within",

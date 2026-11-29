@@ -2144,6 +2144,17 @@ class RoadmapCommandHelp:
     )
     retitle_confirm: str = "Write each new title to GitHub, and a comment on the item."
     retitle_dry_run: str = "Make no request: print the requests a run makes, with placeholders."
+    resolve: str = (
+        "Find open questions on trusted items, classify them, and record answers and owner-only "
+        "questions. Reads the Key questions section, pending person criteria, judge findings, "
+        "staged handoffs and trusted comments, and stops cleanly after any write."
+    )
+    resolve_item: str = "Specific issue number to resolve instead of selecting from the queue."
+    resolve_limit: str = "Maximum number of eligible items to process in this run."
+    resolve_plan: str = (
+        "Read GitHub and classify open questions without writing any comment or record mark."
+    )
+    resolve_dry_run: str = "Make no request: print the requests a run makes, with placeholders."
     implement: str = (
         "Implement a Staged or Planned item in bounded steps: with --group, run one task group in a "
         "checkout; without it, run the job, which takes items, runs their steps, and opens or "

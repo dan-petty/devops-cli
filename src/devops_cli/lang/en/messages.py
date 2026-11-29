@@ -6473,6 +6473,9 @@ class RoadmapMessages:
             "planned": "the item is Planned",
             "unplanned": "the item is not Planned",
             "retitled": "a person did not change the title since the last job comment",
+            "resolve_commented": (
+                "open questions were found or the input changed since the last resolve round"
+            ),
             "retitle_skipped": (
                 "the run leaves the item: a person changed its title, its plan pull request has "
                 "no usable title, the model gave no summary that passes the title form, or the "
@@ -6507,6 +6510,7 @@ class RoadmapMessages:
             "retitle_item": (
                 "for each item with a long title or an unlisted title type, at most --limit"
             ),
+            "resolve_item": "for each eligible item with open questions, at most --limit",
             "consolidate_member": "for each member of a shortlist that GitHub marks as reopened",
             "consolidate_shortlist": "for each shortlist the cache lacks, at most --limit",
             "consolidate_citation": "for each path with a line that the model cites",

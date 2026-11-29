@@ -113,6 +113,26 @@ devops roadmap retitle [OPTIONS]
 
 ---
 
+## `devops roadmap resolve`
+
+**Find open questions on trusted items, classify them, and record answers and owner-only questions. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write.**
+
+```bash
+devops roadmap resolve [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--item` | `integer` | - | Specific issue number to resolve instead of selecting from the queue. |
+| `--limit` | `integer` | - | Maximum number of eligible items to process in this run. |
+| `--plan` | `boolean` | - | Read GitHub and classify open questions without writing any comment or record mark. |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, with placeholders. |
+
+---
+
 ## `devops roadmap consolidate`
 
 **Propose groups of open items that share a root cause, and write the plan to a local file. A model proposes and then tries to refute each shortlist, code checks the answers, and nothing changes on GitHub. Details: docs/roadmap/consolidate.md.**
