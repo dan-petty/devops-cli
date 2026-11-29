@@ -18,7 +18,7 @@ tags:
 GitHub project governance in `devops-cli` standardizes repository metadata across six foundational pillars:
 1. **GitHub Pages Publishing**: Inspection of deployment status, build type, custom domain status and HTTPS enforcement, a manual deploy with the `pages.yml` workflow, and readiness verification of `zensical.toml`, the one file of site settings that the site build reads, and `docs/`.
 2. **GitHub Issues Lifecycle & Triage**: Intake (`devops roadmap intake`), the one way new work becomes an item, taxonomy label enforcement (`type/*`, `scope/*`, `priority/*`), and proactive triage auditing to guarantee zero unclassified open issues; a backlog item has no milestone. The labels of an item hold its Status, Priority, Value and Effort (`status/*`, `priority/*`, `value/*`, `effort/*`; ADR 0042), and no roadmap job reads or writes a project board.
-3. **GitHub Projects v2 Lifecycle**: Board creation, multi-board listing, reconciliation of Status and Priority on the board's cards from issue and pull request state and labels, and automated drift auditing against standardized template schemas.
+3. **GitHub Projects v2 Lifecycle**: Listing boards, linking a board to the repository, and auditing drift against standardized template schemas while built-in workflows update cards.
 4. **Standardized Projects v2 Views**: Continuous auditing and synchronization of the 4 canonical views (`Sprint Kanban`, `Roadmap Timeline`, `Triage & Quality Table`, and `Value vs Effort Priority Matrix`) ensuring full alignment across `https://github.com/dan-petty/devops-cli/projects` and `https://github.com/dan-petty/devops-cli/issues/views`.
 5. **Roadmap Milestones**: GitHub is the roadmap's source of truth (ADR 0042). A milestone is a planning bucket with issue completion ratios and health metrics. A milestone never names a version, and no release reads one.
 6. **Declarative Label Taxonomy & PR Auditing**: Repository label synchronization from two sources. The package declares the workflow labels that the roadmap code reads or writes (`type/*`, `status/*`, `priority/*`, `value/*`, `effort/*`, `owner/*`, `verdict/mergeable`, `verdict/fix-plan`, `verdict/discard-plan`, `verdict/issue-changed`, `verdict/fix-implementation`, `verdict/discard-implementation`, `needs-split` and `source/agent`, in `roadmap/workflow_labels.py`). `.github/labels.yml` declares the labels of the repository, such as `scope/*`.
@@ -30,7 +30,7 @@ GitHub project governance in `devops-cli` standardizes repository metadata acros
 ```mermaid
 graph TD
     A[Declarative Schemas<br/>.github/labels.yml & project-template.json] -->|devops gh label sync| B[Remote GitHub Labels]
-    E[Issues placed by devops roadmap intake] -->|devops gh project sync| F[GitHub Projects v2 Items]
+    E[Issues placed by devops roadmap intake] -->|Built-in board workflows| F[GitHub Projects v2 Items]
     G[zensical.toml] -->|"pages.yml: devops docs site build --strict"| H[GitHub Pages Deployment]
     I[Open Issues Queue] -->|devops gh issue triage| J[Triage Audit & Taxonomies]
     B --> K[devops gh label audit]
@@ -96,15 +96,6 @@ devops gh project status
 # Audit project board health and alignment against standardized template
 devops gh project audit
 
-# Provision fields, link the board, and reconcile Status and Priority on its cards (adds no card)
-devops gh project sync
-
-# Describe a sync without making any request
-devops gh project sync --dry-run
-
-# List the Status and Priority changes reconcile would make, making none
-devops gh project reconcile --plan
-
 # Link an existing project board to the repository
 devops gh project link 1
 
@@ -146,24 +137,18 @@ devops gh milestones list
    - Regularly execute `devops gh issue triage` to catch issues missing labels, and `devops roadmap intake` for those awaiting intake.
 3. **Task-to-Issue Grounding**:
    - Ground every user task to a corresponding GitHub issue that is a roadmap item: it holds a `priority/*` label.
-   - If an open issue exists: verify its taxonomy labels. `devops gh project sync` moves the card to In Progress when a draft pull request is open.
+   - If an open issue exists: verify its taxonomy labels; the built-in GitHub Projects workflows update cards automatically.
     - Without a matching issue: file the task as a candidate with `devops roadmap intake --title … --body-file … --confirm` (or FastMCP `roadmap_intake` with `mode="confirm"`); intake files it, names a possible duplicate for an agent or a person to close with `devops gh issue close`, gives it its type, Priority, Value and Effort, and puts it in the backlog.
-4. **Projects v2 Board Linkage & Real-Time Card Lifecycle Transitions**:
+4. **Projects v2 Board Linkage & Built-In Card Workflows**:
    - Ensure the project board is linked to the repository via `devops gh project link <number>`, surfacing the project board under `https://github.com/dan-petty/devops-cli/projects` and its 4 canonical views under `https://github.com/dan-petty/devops-cli/issues/views`.
-   - Issue cards on the board progress across canonical lifecycle states (the `status/*` label of the issue holds the Status per ADR 0042, and the board shows it through label filters; an OpenSpec change folder carries no status, and only the delivering PR writes and archives it):
+   - Issue cards on the board progress across canonical lifecycle states via the built-in GitHub Projects workflows (and the `status/*` label of the issue holds the Status per ADR 0042; an OpenSpec change folder carries no status, and only the delivering PR writes and archives it):
      - `Backlog`: Queued items not yet assigned to a milestone.
      - `Ready`: Scoped items with concrete acceptance criteria and tests designed.
-     - `In Progress (WIP)`: Active implementation. `devops gh project sync` sets it when a draft pull request is open.
+     - `In Progress (WIP)`: Active implementation.
      - `In Review`: Pull Request opened with automated review and CI checks running.
      - `Done`: PR squash-merged, remote CI checks green, and issue closed.
    - Run `devops gh project audit` and `devops gh views audit` to detect missing fields, invalid options, or misconfigured view filters.
-5. **Custom Field Reconciliation (`devops gh project sync`, `devops gh project reconcile`)**:
-   - The board owns Status: reconcile sets it only when it is unset (from an exact `status/*` label, otherwise New) or when issue or pull request state forces Done, In Review or In Progress, so manual triage is never reverted.
-   - The `priority/*` label holds Priority, and intake sets it; no roadmap job reads or writes the board. The board mirrors the issue's milestone itself, so reconcile never writes it, and Value and Effort are never inferred; they stay as set by hand.
-   - Reconcile and sync add no card: a person or the board's own workflows add the cards, and a pull request gets no card, its progress showing on its issue's card.
-   - `devops gh project reconcile --plan` lists every change with its old and new value and the source that decided it; `--dry-run` makes no request and lists the requests a run makes. A planned value the board's field has no option for is refused before any write, naming the value and the options. A run that stops early (mutation budget, GraphQL quota or a failed write) says why and how many planned changes remain, and exits 1; running it again continues from there, after the reset for a quota stop and once the cause is fixed for a failed write.
-   - Run `devops gh project sync` (or FastMCP `gh_project_sync`) after creating issues, pushing branches, or opening PRs to keep the cards' fields up to date.
-6. **Strict Remote Branch Lifecycle & PR Governance**:
+5. **Strict Remote Branch Lifecycle & PR Governance**:
    - **Sequential PR Processing**: Process pull requests as [`docs/SDLC.md`](../../../../../../docs/SDLC.md), Phase 6, says.
    - Every remote topic branch on `origin` must have an associated open PR targeting `main`, which `devops pr create` opens as a draft.
    - Remote branches must be deleted immediately upon PR merge or supersession (`git push origin --delete <branch>` and `git fetch --prune origin`).
@@ -181,7 +166,7 @@ devops gh milestones list
 - **Granular Token Scopes**:
   - Labels, Milestones, Issues, and Pages require standard `repo` scope.
   - Projects v2 mutations require `project` or `read:project` scopes. When scopes are restricted, `devops gh` falls back gracefully with clear instructions (`gh auth refresh -s project,read:project`) and preserves read-only/offline functionality.
-- **Dry-Run Mode for Mutations**: `devops gh project sync --dry-run` and `devops gh project reconcile --dry-run` make no request at all; `reconcile --plan` reads, and writes nothing.
+- **Dry-Run Mode for Mutations**: Built-in GitHub Projects workflows update cards on issue and pull request events; views and template commands support `--dry-run`.
 
 ---
 
@@ -192,7 +177,7 @@ AI coding agents have native access to GitHub project management through the Fas
 ### Registered FastMCP Tools
 - **Pages**: `gh_pages_status`, `gh_pages_verify`
 - **Issues**: `gh_issue_list`, `gh_issue_view`, `gh_issue_create`, `gh_issue_edit`, `gh_issue_triage`, `gh_issue_status`
-- **Projects**: `gh_project_list`, `gh_project_status`, `gh_project_audit`, `gh_project_sync`, `gh_project_reconcile` (`mode="plan"` by default; `"write"` makes the changes and `"dry-run"` makes no request)
+- **Projects**: `gh_project_list`, `gh_project_status`, `gh_project_audit`, `gh_project_link`
 - **Views**: `gh_views_audit`, `gh_views_sync`, `gh_views_spec`
 - **Milestones**: `gh_milestones_list`, `gh_milestones_close`, `gh_milestones_edit`.
 - **Roadmap**: `roadmap_intake` (`"confirm"` writes): its `mode` default, `"plan"`, reads GitHub and writes nothing, and its `"dry-run"` makes no request. An agent files a new issue through `roadmap_intake`, not `gh_issue_create`.
