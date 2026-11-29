@@ -5488,11 +5488,6 @@ class RoadmapMessages:
         "A gate test skips a case, and the plan does not state a non-goal. "
         "The plan must state the skipped case as a non-goal in the decisions, rejected alternatives or spec delta."
     )
-    # A plan that changes a planner prompt lists and verifies the prompt-rule test (#3347).
-    stage_problem_prompt_rule: str = (
-        "A group changes `{path}`, and does not list `{test}` in `reads` or `changes` or verify it. "
-        "List `{test}` in `reads` or `changes`, and give a `verify` command that names `{test}`."
-    )
     # A plan that adds a field to StageProposal updates the prompt reply keys (#3328).
     stage_problem_prompt_key: str = (
         "A group adds the field `{field}` to `StageProposal`, and no group updates `{path}` with "
