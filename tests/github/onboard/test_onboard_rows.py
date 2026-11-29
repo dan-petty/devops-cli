@@ -1570,3 +1570,65 @@ def test_legacy_check_poll_and_graphql_merge_symbols_removed() -> None:
     source = Path(template_pr.__file__).read_text(encoding="utf-8")
     assert "enablePullRequestAutoMerge" not in source
     assert "mergePullRequest" not in source
+
+
+@pytest.mark.parametrize(
+    ("attribute", "key", "status"),
+    [
+        ("private_reporting", "private_vulnerability_reporting", 404),
+        ("immutable_releases", "immutable_releases", 403),
+    ],
+    ids=["pvr-404", "immutable-releases-403"],
+)
+def test_unavailable_security_toggle_is_not_available_not_drift(
+    onboard_github: OnboardHarness,
+    config: Any,
+    attribute: str,
+    key: str,
+    status: int,
+) -> None:
+    """An unavailable empty_answer=False toggle (403/404) is not available, not drift (#7789)."""
+    _onboarded(onboard_github, config)
+    setattr(onboard_github.state, attribute, status)
+
+    planned = _run(onboard_github, only=frozenset({3}))
+    row = _row(planned, 3)
+
+    assert (row.state, row.changes, row.reason) == (
+        P,
+        (),
+        f"not available on this plan: {key}",
+    ), render_report(planned)
+    assert planned.failing is False
+    assert drift_counts(planned).drift == 0
+
+    confirmed = _run(onboard_github, confirm=True, only=frozenset({3}))
+    assert _row(confirmed, 3).state is P
+    assert onboard_github.writes() == []
+
+
+def test_disabled_vulnerability_alerts_404_still_reports_pending(
+    onboard_github: OnboardHarness,
+    config: Any,
+) -> None:
+    """vulnerability_alerts returns 404 when disabled and must remain pending drift (#7789)."""
+    _onboarded(onboard_github, config)
+    onboard_github.state.vulnerability_alerts = False
+
+    report = _run(onboard_github, only=frozenset({3}))
+    row = _row(report, 3)
+
+    assert (row.state, row.changes) == (RowState.PENDING, ("vulnerability_alerts: true",))
+
+
+def test_security_toggle_server_error_makes_row_3_not_readable(
+    onboard_github: OnboardHarness,
+    config: Any,
+) -> None:
+    """A non-403/404 error on a toggle GET is not treated as unavailable or disabled (#7789)."""
+    _onboarded(onboard_github, config)
+    onboard_github.state.private_reporting = 500
+
+    report = _run(onboard_github, only=frozenset({3}))
+
+    assert _row(report, 3).state is RowState.NOT_READABLE
