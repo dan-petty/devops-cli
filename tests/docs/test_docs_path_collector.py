@@ -5,8 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from devops_cli.docs.generator import DocGenerator
-from devops_cli.docs.path_collector import check_documented_paths
+from devops_cli.docs.path_collector import (
+    check_documented_env_vars,
+    check_documented_flags,
+    check_documented_paths,
+    check_documented_settings,
+)
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from tests.support.paths import REPO_ROOT
 
 
 def _seed_tracked(process_fake: ProcessFake, tracked_paths: list[str]) -> None:
@@ -177,3 +183,86 @@ def test_doc_generator_check_docs_reports_code_span_path_findings(
         1,
         True,
     )
+
+
+def test_documented_env_vars_reports_unknown_and_skips_placeholders_and_shell_vars(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """Unknown `DEVOPS_CLI_*` fails while known specs, `<placeholder>`, and `$VAR` pass (#4910)."""
+    _write(tmp_path, "pyproject.toml", "[project]\nname = 'sample'\n")
+    _write(
+        tmp_path,
+        "docs/GUIDE.md",
+        "Bad `DEVOPS_CLI_NOT_A_SETTING`.\n"
+        "Good `DEVOPS_CLI_CONFIG` and `DEVOPS_CLI_AI_MODEL`.\n"
+        "Placeholder `DEVOPS_CLI_<NAME>` and shell `$DEVOPS_CLI_HOME`.\n",
+    )
+    _seed_tracked(process_fake, ["pyproject.toml", "docs/GUIDE.md"])
+
+    findings = check_documented_env_vars(tmp_path)
+    ok, errors = DocGenerator(tmp_path).check_docs(
+        tmp_path, docs={}, check_argv=False, check_paths=True
+    )
+
+    assert len(findings) == 1
+    assert "docs/GUIDE.md:1" in findings[0]
+    assert "DEVOPS_CLI_NOT_A_SETTING" in findings[0]
+    assert ok is False
+    assert any("DEVOPS_CLI_NOT_A_SETTING" in e for e in errors)
+
+
+def test_documented_settings_reports_unknown_span_and_yaml_fence_and_skips_domains(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """Unknown dotted settings fail in code spans and `config.yaml` fences (#4910)."""
+    _write(tmp_path, "pyproject.toml", "[project]\nname = 'sample'\n")
+    _write(
+        tmp_path,
+        "docs/CONFIG.md",
+        "Domain `example.com` and file `ci.yml`.\n"
+        "Valid `ai.model`, `service.github_app.bot_login`, and `grafana.token`.\n"
+        "```yaml\n"
+        "# config.yaml\n"
+        "ai:\n"
+        "  not_a_setting: true\n"
+        "  tasks:\n"
+        "    review:\n"
+        "      model: local\n"
+        "```\n",
+    )
+    _seed_tracked(process_fake, ["pyproject.toml", "docs/CONFIG.md"])
+
+    findings = check_documented_settings(tmp_path)
+
+    assert len(findings) == 1
+    assert "docs/CONFIG.md:" in findings[0]
+    assert "ai.not_a_setting" in findings[0]
+
+
+def test_documented_flags_reports_unknown_flag_on_table_row_and_skips_prose_flags(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """Unknown flags on rows naming a `devops` command fail; prose `--help` alone skips (#4910)."""
+    _write(tmp_path, "pyproject.toml", "[project]\nname = 'sample'\n")
+    _write(
+        tmp_path,
+        "docs/COMMANDS.md",
+        "| Command | Option |\n"
+        "| --- | --- |\n"
+        "| `devops docs check` | `--output-dir` and `--not-a-flag` |\n"
+        "General prose example `--help` without any command.\n",
+    )
+    _seed_tracked(process_fake, ["pyproject.toml", "docs/COMMANDS.md"])
+
+    findings = check_documented_flags(tmp_path)
+
+    assert len(findings) == 1
+    assert "docs/COMMANDS.md:3" in findings[0]
+    assert "--not-a-flag" in findings[0]
+
+
+def test_repo_handwritten_docs_have_zero_env_setting_and_flag_findings() -> None:
+    """The live repository has zero findings across env vars, settings, and flags (#4910)."""
+    assert check_documented_env_vars(REPO_ROOT) == []
+    assert check_documented_settings(REPO_ROOT) == []
+    assert check_documented_flags(REPO_ROOT) == []

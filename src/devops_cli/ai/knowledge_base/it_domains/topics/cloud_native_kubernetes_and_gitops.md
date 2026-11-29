@@ -51,7 +51,7 @@ graph TD
 
 ### One-Command Stack Deployments
 `devops-cli` provides automated Helm stack orchestration:
-- `devops k8s bootstrap`: Provisions a Docker-driven Minikube cluster with GPU passthrough (`--gpus all`).
+- `devops k8s bootstrap`: Provisions a Docker-driven Minikube cluster with Docker GPU passthrough (`--gpus all`).
 - `devops k8s deploy-stack --stack infra`: Deploys Prometheus, Grafana, Tempo, OpenTelemetry collectors, and cluster infrastructure.
 - `devops k8s deploy-stack --stack llm`: Deploys Ollama, Open-WebUI, Qdrant, and Valkey.
 - `devops k8s deploy-stack --stack all`: Deploys all infrastructure and LLM workloads.

@@ -1718,7 +1718,12 @@ class DocGenerator:
     ) -> tuple[bool, list[str]]:
         """Verify on-disk docs match generated docs and every devops argv and path resolves."""
         from devops_cli.docs.markdown_argv_collector import check_documented_argv
-        from devops_cli.docs.path_collector import check_documented_paths
+        from devops_cli.docs.path_collector import (
+            check_documented_env_vars,
+            check_documented_flags,
+            check_documented_paths,
+            check_documented_settings,
+        )
         from devops_cli.docs.source_argv_collector import check_source_argv
 
         doc_set = docs if docs is not None else self.generate_all_docs(output_dir)
@@ -1731,6 +1736,9 @@ class DocGenerator:
             errors.extend(check_documented_argv(self.root_dir))
         if should_check_paths:
             errors.extend(check_documented_paths(self.root_dir))
+            errors.extend(check_documented_env_vars(self.root_dir))
+            errors.extend(check_documented_settings(self.root_dir))
+            errors.extend(check_documented_flags(self.root_dir))
 
         for rel_path, expected_content in doc_set.items():
             target_path = output_dir / rel_path
