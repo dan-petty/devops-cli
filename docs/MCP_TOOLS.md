@@ -507,7 +507,7 @@ Scan and index workspace code and documentation into Qdrant vector database.
 | `path` | `string` | No | `.` | Directory or file to index into vector store. |
 | `project` | `string` | No | - | Project / repository name override. |
 | `force` | `boolean` | No | `False` | Force execution ignoring non-blocking warnings. |
-| `include_kb` | `boolean` | No | `True` | Include bundled DevOps CLI Knowledge Base in docs collection. |
+| `include_kb` | `boolean` | No | `True` | Keep CLI compatibility; knowledge base docs come from the repository tree. |
 | `collection` | `string` | No | - | Target collection override. |
 | `explain` | `boolean` | No | `False` | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |

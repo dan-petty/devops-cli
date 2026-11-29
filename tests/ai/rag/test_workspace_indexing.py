@@ -73,10 +73,9 @@ def test_indexing_the_workspace_and_the_knowledge_base_do_not_purge_each_other(
     workspace_again = indexer.index_workspace(workspace, project="my-workspace")
 
     assert workspace_stats["indexed_files"] == 1
-    assert (kb_stats["indexed_files"] > 0, kb_stats["removed_files"]) == (True, 0)
+    assert (kb_stats["indexed_files"], kb_stats["removed_files"]) == (0, 0)
     assert len(qdrant.collections[indexer.code_collection]) == code_points
     assert workspace_again["removed_files"] == 0
-    assert len(qdrant.collections[indexer.docs_collection]) >= 1
 
 
 def test_indexing_skips_ignored_lock_and_hidden_files(

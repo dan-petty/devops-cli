@@ -159,14 +159,14 @@ def test_index_reports_the_files_it_pruned(
     assert (result.exit_code, "pruned 1 stale chunks" in result.output) == (0, True)
 
 
-def test_index_kb_stores_the_knowledge_base(
+def test_index_kb_stores_no_duplicate_bundled_knowledge_base(
     cli: Callable[..., Any], qdrant: Any, embedder: Any
 ) -> None:
     result = cli(*RAG, "index-kb")
 
     assert result.exit_code == 0
-    assert "Knowledge Base indexing complete" in result.output
-    assert len(qdrant.collections["devops_docs"]) > 0
+    assert "Indexed 0 KB file(s)" in result.output
+    assert qdrant.collections == {}
 
 
 @pytest.mark.usefixtures("kb_ready")
@@ -248,20 +248,6 @@ def test_index_and_query_fail_with_the_embedding_error(
     assert [(r.exit_code, MODEL_ERROR in r.output, type(r.exception)) for r in results] == [
         (1, True, SystemExit)
     ] * 2
-
-
-def test_index_kb_fails_with_the_embedding_error(
-    cli: Callable[..., Any], qdrant: Any, embedder: Any
-) -> None:
-    embedder.fail(MODEL_ERROR)
-
-    result = cli(*RAG, "index-kb")
-
-    assert (result.exit_code, MODEL_ERROR in result.output, type(result.exception)) == (
-        1,
-        True,
-        SystemExit,
-    )
 
 
 def test_drift_of_an_unindexed_workspace_fails_on_demand_and_reports_json(

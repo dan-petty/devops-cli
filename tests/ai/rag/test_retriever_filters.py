@@ -55,9 +55,14 @@ def test_retriever_faceted_filtering(qdrant: Any, embedder: Any) -> None:
     assert 'project="backend-service"' in context.formatted_text
     assert 'language="go"' in context.formatted_text
     searches = [call for call in qdrant.calls if call[0] == "search_points"]
-    assert {tuple(sorted(call[2]["filter_payload"].items())) for call in searches} == {
-        (("category", "code"), ("language", "go"), ("project_name", "backend-service"))
-    }
+    assert [call[2]["filter_payload"] for call in searches] == [
+        {
+            "category": "code",
+            "language": "go",
+            "project_name": "backend-service",
+            "must_not": {"default_excluded": True},
+        }
+    ]
 
 
 def _result(chunk_id: str, file_path: str, start: int, end: int, content: str, score: float):
@@ -153,3 +158,35 @@ def test_retriever_unscoped_search_excludes_private_visibility(qdrant: Any, embe
     scoped_ids = [res.chunk.id for res in ctx_scoped.results]
     assert "p-private" in scoped_ids
     assert "p-public" not in scoped_ids
+
+
+def test_retriever_allows_default_excluded_when_requested(qdrant: Any, embedder: Any) -> None:
+    query_vector = embedder.embed_query("change notes")
+    seed_scored_chunk(
+        qdrant,
+        query_vector,
+        0.95,
+        "openspec change draft",
+        point_id="p-excluded",
+        file_path="openspec/changes/x/proposal.md",
+        default_excluded=True,
+    )
+    seed_scored_chunk(
+        qdrant,
+        query_vector,
+        0.85,
+        "canonical guide",
+        point_id="p-included",
+        file_path="docs/guide.md",
+        default_excluded=False,
+    )
+
+    retriever = _retriever(qdrant, embedder)
+    default_ids = [r.chunk.id for r in retriever.retrieve_context("change notes").results]
+    all_ids = [
+        r.chunk.id
+        for r in retriever.retrieve_context("change notes", include_excluded=True).results
+    ]
+
+    assert default_ids == ["p-included"]
+    assert set(all_ids) == {"p-included", "p-excluded"}

@@ -3108,13 +3108,24 @@ CONST_RAG_CIRCUIT_BREAKER_PAUSE_SECONDS: Final[float] = 60.0
 # Project identifier used for bundled DevOps CLI Knowledge Base chunks in Qdrant
 CONST_RAG_KB_PROJECT: Final[str] = "devops-cli-kb"
 
-# Payload fields indexed when ensuring collections in Qdrant (#1388, #1389). The datetime index of
+# Repository path prefixes excluded from default RAG search (#4921).
+CONST_RAG_DEFAULT_EXCLUDED_PREFIXES: Final[tuple[str, ...]] = (
+    "openspec/changes/",
+    "docs/agent/archive/",
+    "tests/fixtures/",
+)
+
+# Payload fields indexed when ensuring collections in Qdrant (#1388, #1389, #4921). The datetime index of
 # `indexed_at` is the range index that a scroll ordered by `indexed_at` needs (#6774).
 CONST_RAG_PAYLOAD_INDEXES: Final[tuple[dict[str, Any], ...]] = (
     {"field_name": "project_name", "field_schema": "keyword", "is_tenant": True},
     {"field_name": "file_path", "field_schema": "keyword"},
     {"field_name": "visibility", "field_schema": "keyword"},
     {"field_name": "indexed_at", "field_schema": "datetime"},
+    {"field_name": "commit", "field_schema": "keyword"},
+    {"field_name": "doc_class", "field_schema": "keyword"},
+    {"field_name": "adr_status", "field_schema": "keyword"},
+    {"field_name": "default_excluded", "field_schema": "bool"},
 )
 
 # Helm releases that deploy DaemonSets across all cluster nodes

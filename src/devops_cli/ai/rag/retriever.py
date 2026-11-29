@@ -69,15 +69,22 @@ def _build_rag_filter_payload(
     project: str | None,
     language: str | None,
     category: str | None,
+    *,
+    include_excluded: bool = False,
 ) -> dict[str, Any] | None:
     """Build filter payload dict for Qdrant search."""
     filter_payload: dict[str, Any] = {}
     if file_filter:
         filter_payload["file_path"] = file_filter
+    must_not: dict[str, Any] = {}
     if project:
         filter_payload["project_name"] = project
     else:
-        filter_payload["must_not"] = {"visibility": "private"}
+        must_not["visibility"] = "private"
+    if not include_excluded:
+        must_not["default_excluded"] = True
+    if must_not:
+        filter_payload["must_not"] = must_not
     if language:
         filter_payload["language"] = language
     if category:
@@ -157,6 +164,12 @@ def _search_collections(
     return [point for points in replies for point in points]
 
 
+def _optional_str(payload: dict[str, Any], key: str) -> str | None:
+    """Return a non-empty string field from a Qdrant payload mapping, or None."""
+    value = payload.get(key)
+    return str(value) if value else None
+
+
 def _project_search_results(raw_results: list[dict[str, Any]]) -> list[SearchResult]:
     """Project raw Qdrant points into typed search results.
 
@@ -178,6 +191,11 @@ def _project_search_results(raw_results: list[dict[str, Any]]) -> list[SearchRes
                     doc_type=str(payload.get("doc_type", "code")),
                     category=str(payload.get("category", "code")),
                     project_name=str(payload.get("project_name", "default")),
+                    commit=_optional_str(payload, "commit"),
+                    doc_class=_optional_str(payload, "doc_class"),
+                    generated_from=_optional_str(payload, "generated_from"),
+                    adr_status=_optional_str(payload, "adr_status"),
+                    default_excluded=bool(payload.get("default_excluded", False)),
                     section_path=list(payload.get("section_path", [])),
                     symbol_names=list(payload.get("symbol_names", [])),
                     metadata=dict(payload.get("metadata", {})),
@@ -467,6 +485,7 @@ class SemanticRetriever:
         file_filter: str | None = None,
         rerank: bool = True,
         hybrid: bool = True,
+        include_excluded: bool = False,
     ) -> list[SearchResult]:
         """Search vector collections with faceted filters, hybrid fusion, and re-ranking.
 
@@ -499,7 +518,13 @@ class SemanticRetriever:
                 query_vec = _embed_search_query(self.embedder, query)
             search_span.set_attribute("rag.collections", target_collections)
 
-            active_filter = _build_rag_filter_payload(file_filter, project, language, category)
+            active_filter = _build_rag_filter_payload(
+                file_filter,
+                project,
+                language,
+                category,
+                include_excluded=include_excluded,
+            )
             self._verify_collections_for_search(target_collections)
             with _timed_stage("search"):
                 raw_results = _search_collections(
@@ -591,6 +616,7 @@ class SemanticRetriever:
         file_filter: str | None = None,
         rerank: bool = True,
         max_chars: int = DEFAULT_RAG_MAX_CHARS,
+        include_excluded: bool = False,
     ) -> RAGContext:
         """Search and format results into a validated, structured prompt context block.
 
@@ -606,6 +632,7 @@ class SemanticRetriever:
             category=category,
             file_filter=file_filter,
             rerank=rerank,
+            include_excluded=include_excluded,
         )
 
         valid_results = self.filter_and_validate_results(results, max_chars=max_chars)
@@ -628,11 +655,19 @@ class SemanticRetriever:
                 )
                 sec_tags = chunk.metadata.get("security_tags", [])
                 sec_info = f' security="{",".join(sec_tags)}"' if sec_tags else ""
+                commit_info = f' commit="{chunk.commit}"' if chunk.commit else ""
+                doc_class_info = f' doc_class="{chunk.doc_class}"' if chunk.doc_class else ""
+                generated_from_info = (
+                    f' generated_from="{chunk.generated_from}"' if chunk.generated_from else ""
+                )
+                adr_status_info = f' adr_status="{chunk.adr_status}"' if chunk.adr_status else ""
                 formatted_parts.append(
                     f'<chunk index="{idx}" project="{chunk.project_name}" '
                     f'file="{chunk.file_path}" language="{chunk.language}" '
                     f'lines="{chunk.start_line}-{chunk.end_line}" '
-                    f'score="{display_score}"{symbols_info}{section_info}{sec_info}>\n'
+                    f'score="{display_score}"{commit_info}{doc_class_info}'
+                    f"{generated_from_info}{adr_status_info}"
+                    f"{symbols_info}{section_info}{sec_info}>\n"
                     f"{chunk.content}\n"
                     f"</chunk>"
                 )

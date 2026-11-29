@@ -68,18 +68,22 @@ def test_the_same_file_has_a_different_chunk_id_in_each_project(tmp_path: Path) 
     assert (len(first) > 0, len(second) > 0, first[0].id != second[0].id) == (True, True, True)
 
 
-def test_a_readme_of_the_tree_and_one_of_the_knowledge_base_keep_their_own_points(
+def test_a_readme_of_the_tree_and_knowledge_base_stay_in_the_tree_project(
     tmp_path: Path, qdrant: Any, embedder: Any
 ) -> None:
     repo = tmp_path / "repo"
-    repo.mkdir()
+    kb = repo / "src" / "devops_cli" / "ai" / "knowledge_base"
+    kb.mkdir(parents=True)
     (repo / "README.md").write_text(
         "# Project\n" + "\n".join(f"line {i}" for i in range(1, 50)), encoding="utf-8"
     )
+    (kb / "guide.md").write_text("# KB Guide\nTree copy knowledge base.\n", encoding="utf-8")
 
     _indexer(tmp_path, qdrant, embedder).index_workspace(repo, include_kb=True)
 
-    assert {"repo", CONST_RAG_KB_PROJECT} <= _projects(qdrant, "test_docs")
+    projects = _projects(qdrant, "test_docs")
+    assert "repo" in projects
+    assert CONST_RAG_KB_PROJECT not in projects
 
 
 def test_two_projects_with_one_readme_keep_their_points_when_one_is_deleted(

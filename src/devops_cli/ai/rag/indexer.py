@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter, defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,12 +34,16 @@ if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
 from devops_cli.ai.kb import knowledge_base_digest
 from devops_cli.config.constants import (
+    CONST_DOCS_CLASS_GENERATED,
     CONST_EXIT_FAILURE,
+    CONST_GIT_CLI,
     CONST_INDEX_CACHE_FILENAME,
     CONST_INDEX_COUNTS_FILENAME,
+    CONST_RAG_DEFAULT_EXCLUDED_PREFIXES,
     CONST_RAG_INCOMPLETE_FILE_MARKER,
     CONST_RAG_KB_PROJECT,
     CONST_RAG_SKIPPED_LOCKFILES,
+    CONST_ROADMAP_ADR_DIRECTORY,
 )
 from devops_cli.config.defaults import (
     DEFAULT_DRY_RUN_EMBEDDING_DIMENSION,
@@ -49,8 +53,10 @@ from devops_cli.config.defaults import (
     DEFAULT_RAG_DOCS_COLLECTION,
 )
 from devops_cli.core import clock
+from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import is_ignored_by_git
-from devops_cli.exceptions import ConfigurationError, DevOpsCLIError
+from devops_cli.docs.inventory import document_class
+from devops_cli.exceptions import ConfigurationError, DevOpsCLIError, ValidationError
 from devops_cli.git.operations import git_show_toplevel, paths_with_attributes
 from devops_cli.lang.en.errors import ERRORS
 from devops_cli.output.file_writer import write_json_file
@@ -189,6 +195,19 @@ def _is_lockfile(p: Path) -> bool:
     return p.name.endswith(".lock") or p.name in CONST_RAG_SKIPPED_LOCKFILES
 
 
+def _is_explicit_skill_file(p: Path, root: Path) -> bool:
+    """Return True if path is a `.agents/skills/**/SKILL.md` file under `root` (#4921)."""
+    if p.name != "SKILL.md" or not p.is_relative_to(root):
+        return False
+    parts = p.relative_to(root).parts
+    return (
+        len(parts) >= 3
+        and parts[0] == ".agents"
+        and parts[1] == "skills"
+        and all(not part.startswith(".") for part in parts[2:-1])
+    )
+
+
 def _is_indexable_file(p: Path, root: Path, *, gitignore_spec: Any = None) -> bool:
     """Determine if a path is an indexable code/doc file under root."""
     if not p.is_file() or p.is_symlink():
@@ -199,7 +218,7 @@ def _is_indexable_file(p: Path, root: Path, *, gitignore_spec: Any = None) -> bo
             return False
     except OSError:
         return False
-    if _is_lockfile(p) or _is_hidden_file_path(p, root):
+    if _is_lockfile(p) or (not _is_explicit_skill_file(p, root) and _is_hidden_file_path(p, root)):
         return False
     if gitignore_spec is not None:
         rel = str(p.relative_to(root)) if p.is_relative_to(root) else p.name
@@ -231,19 +250,9 @@ def _without_marked_files(root: Path, files: list[Path]) -> list[Path]:
 def _collect_all_indexing_files(
     collector: Callable[[Path], list[Path]], root_dir: Path, include_kb: bool
 ) -> list[Path]:
-    """Collect workspace and optional knowledge base files."""
-    files = collector(root_dir)
-    if not include_kb:
-        return files
-    from devops_cli.ai.kb import get_knowledge_base_dir
-
-    kb_dir = get_knowledge_base_dir()
-    if kb_dir.is_dir() and kb_dir.resolve() != root_dir.resolve():
-        existing_set = {f.resolve() for f in files}
-        for kbf in collector(kb_dir):
-            if kbf.resolve() not in existing_set:
-                files.append(kbf)
-    return files
+    """Collect workspace files from the tree copy only (#3917, #4921)."""
+    del include_kb
+    return collector(root_dir)
 
 
 def _update_incremental_cache(
@@ -513,9 +522,18 @@ def _build_chunk_point(
         _FILE_CHUNKS_KEY: file_chunks,
         "indexed_at": datetime.now(UTC).isoformat(),
         "embedding_model": embedding_model or "",
+        "default_excluded": chunk.default_excluded,
     }
     if chunk.visibility:
         payload["visibility"] = chunk.visibility
+    if chunk.commit:
+        payload["commit"] = chunk.commit
+    if chunk.doc_class:
+        payload["doc_class"] = chunk.doc_class
+    if chunk.generated_from:
+        payload["generated_from"] = chunk.generated_from
+    if chunk.adr_status:
+        payload["adr_status"] = chunk.adr_status
     if chunk.project_name == CONST_RAG_KB_PROJECT:
         payload["kb_digest"] = kb_digest or ""
     return {"id": chunk.id, "vector": vector, "payload": payload}
@@ -605,50 +623,105 @@ class _StoredFiles:
 
 
 def _resolve_indexing_target_metadata(
-    file_path: Path, root_dir: Path, kb_dir: Path, project: str | None
+    file_path: Path, root_dir: Path, project: str | None
 ) -> tuple[str, Path, str]:
     """Determine project name, relative base directory, and relative path for indexing target."""
     f_resolved = file_path.resolve()
-    is_kb = False
-    try:
-        is_kb = kb_dir.is_dir() and f_resolved.is_relative_to(kb_dir)
-    except Exception:
-        pass
-
-    if is_kb:
-        proj_name = CONST_RAG_KB_PROJECT
-        rel_base = kb_dir
-    else:
-        proj_name = project or detect_project_name(file_path, root_dir)
-        rel_base = root_dir.resolve()
+    proj_name = project or detect_project_name(file_path, root_dir)
+    rel_base = root_dir.resolve()
 
     try:
-        rel_path = str(f_resolved.relative_to(rel_base))
+        rel_path = f_resolved.relative_to(rel_base).as_posix()
     except ValueError:
         rel_path = file_path.name
 
     return proj_name, rel_base, rel_path
 
 
+def _resolve_index_commit(root_dir: Path, commit: str | None) -> str:
+    """Return explicit ingest commit or resolve git HEAD for `root_dir`, else empty string."""
+    if commit is not None:
+        return commit
+    if git_show_toplevel(root_dir) is None:
+        return ""
+    proc = run_subprocess(
+        [CONST_GIT_CLI, "-C", str(root_dir), "rev-parse", "HEAD"],
+        check=False,
+        quiet=True,
+    )
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def _load_generated_from_map() -> Mapping[str, str]:
+    """Load the generated page -> source module mapping from #4889."""
+    from devops_cli.docs.generator import generated_from
+
+    return generated_from
+
+
+def _read_adr_status(rel_posix: str, content: str) -> str | None:
+    """Read MADR frontmatter status for an ADR under `docs/adr/`, or None."""
+    if not rel_posix.startswith(f"{CONST_ROADMAP_ADR_DIRECTORY}/"):
+        return None
+    from devops_cli.roadmap.adr import adr_of
+
+    try:
+        adr = adr_of(rel_posix, content)
+    except ValidationError as exc:
+        logger.debug("Skipping invalid ADR front matter for %s: %s", rel_posix, exc)
+        return None
+    if adr is None or adr.front_matter.status is None:
+        return None
+    return str(adr.front_matter.status)
+
+
+def _apply_chunk_provenance(
+    chunks: list[CodeChunk],
+    rel_path: str,
+    content: str,
+    *,
+    commit: str,
+    generated_map: Mapping[str, str],
+) -> None:
+    """Populate provenance and default-exclusion fields on chunks of one indexed file (#4921)."""
+    rel_posix = Path(rel_path).as_posix()
+    doc_class = document_class(rel_posix)
+    if rel_posix.startswith("docs/"):
+        gen_from = generated_map.get(rel_posix.removeprefix("docs/"))
+    elif doc_class == CONST_DOCS_CLASS_GENERATED:
+        gen_from = generated_map.get(rel_posix)
+    else:
+        gen_from = None
+    adr_status = _read_adr_status(rel_posix, content)
+    default_excluded = rel_posix.startswith(CONST_RAG_DEFAULT_EXCLUDED_PREFIXES)
+    resolved_commit = commit or None
+    for chunk in chunks:
+        chunk.commit = resolved_commit
+        chunk.doc_class = doc_class
+        chunk.generated_from = gen_from
+        chunk.adr_status = adr_status
+        chunk.default_excluded = default_excluded
+
+
 def _scan_single_file_for_indexing(
     file_path: Path,
     root_dir: Path,
-    kb_dir: Path,
     project: str | None,
     chunker: SemanticChunker,
     cache: dict[str, str],
     file_hashes: dict[str, str],
     force: bool,
     stored_files: _StoredFiles | None = None,
+    *,
+    commit: str = "",
+    generated_map: Mapping[str, str] | None = None,
 ) -> tuple[tuple[Path, str, str], list[CodeChunk]] | None:
     """Read and chunk a single file if content has changed or force is True.
 
     When the cache does not hold the content hash of the file, the skip state that the store
     holds for the file takes its place in the cache, read from `stored_files`.
     """
-    proj_name, rel_base, rel_path = _resolve_indexing_target_metadata(
-        file_path, root_dir, kb_dir, project
-    )
+    proj_name, rel_base, rel_path = _resolve_indexing_target_metadata(file_path, root_dir, project)
     cache_key = f"{proj_name}:{rel_path}"
 
     try:
@@ -667,6 +740,13 @@ def _scan_single_file_for_indexing(
         return None
 
     file_chunks = chunker.chunk_file(file_path, relative_to=rel_base, project_name=proj_name)
+    _apply_chunk_provenance(
+        file_chunks,
+        rel_path,
+        content,
+        commit=commit,
+        generated_map=generated_map if generated_map is not None else {},
+    )
     return (file_path, rel_path, proj_name), file_chunks
 
 
@@ -1095,7 +1175,10 @@ class WorkspaceIndexer:
         for dirpath, dirnames, filenames in os.walk(root):
             dp = Path(dirpath)
             dirnames[:] = [
-                d for d in dirnames if not d.startswith(".") and not is_ignored_by_git(root, dp / d)
+                d
+                for d in dirnames
+                if (not d.startswith(".") or (dp == root and d == ".agents"))
+                and not is_ignored_by_git(root, dp / d)
             ]
             for fname in filenames:
                 p = dp / fname
@@ -1110,29 +1193,17 @@ class WorkspaceIndexer:
         force: bool = False,
         progress_callback: Callable[[str, int, int], None] | None = None,
     ) -> dict[str, Any]:
-        """Index the bundled DevOps CLI Knowledge Base markdown files into the docs collection."""
-        from devops_cli.ai.kb import get_knowledge_base_dir
-
-        kb_dir = get_knowledge_base_dir()
-        if not kb_dir.is_dir():
-            logger.warning("Knowledge base directory not found at %s", kb_dir)
-            return {
-                "indexed_files": 0,
-                "total_chunks": 0,
-                "code_chunks": 0,
-                "doc_chunks": 0,
-                "removed_files": 0,
-                "skipped_files": 0,
-                "collections": [self.docs_collection],
-            }
-
-        return self.index_workspace(
-            kb_dir,
-            project=CONST_RAG_KB_PROJECT,
-            force=force,
-            include_kb=False,
-            progress_callback=progress_callback,
-        )
+        """Retain CLI/API compatibility; KB files live in and index from the repository tree (#4921)."""
+        del force, progress_callback
+        return {
+            "indexed_files": 0,
+            "total_chunks": 0,
+            "code_chunks": 0,
+            "doc_chunks": 0,
+            "removed_files": 0,
+            "skipped_files": 0,
+            "collections": [self.docs_collection],
+        }
 
     def _ensure_collections(self) -> None:
         """Ensure collections exist and have payload schema indexes."""
@@ -1150,21 +1221,14 @@ class WorkspaceIndexer:
         self,
         files: Sequence[Path],
         root_dir: Path,
-        kb_dir: Path,
         project: str | None,
-        include_kb: bool,
     ) -> set[str]:
         """Determine unique project names across collected files."""
         if project:
-            scanned = {project}
-        else:
-            scanned = {
-                _resolve_indexing_target_metadata(f, root_dir, kb_dir, None)[0] for f in files
-            }
-            if not scanned:
-                scanned = {detect_project_name(root_dir, root_dir)}
-        if include_kb:
-            scanned.add(CONST_RAG_KB_PROJECT)
+            return {project}
+        scanned = {_resolve_indexing_target_metadata(f, root_dir, None)[0] for f in files}
+        if not scanned:
+            return {detect_project_name(root_dir, root_dir)}
         return scanned
 
     def _prepare_force_projects(self, scanned_projects: set[str], *, force: bool) -> set[str]:
@@ -1207,13 +1271,14 @@ class WorkspaceIndexer:
         self,
         files: Sequence[Path],
         root_dir: Path,
-        kb_dir: Path,
         project: str | None,
         cache: dict[str, str],
         force_projects: set[str],
         *,
         force: bool,
         stored_files: _StoredFiles,
+        commit: str = "",
+        generated_map: Mapping[str, str] | None = None,
         progress_callback: Callable[[str, int, int], None] | None,
     ) -> tuple[dict[str, str], list[CodeChunk], list[tuple[Path, str, str]]]:
         """Scan and chunk all indexable workspace files."""
@@ -1225,20 +1290,19 @@ class WorkspaceIndexer:
             if progress_callback:
                 progress_callback("Scanning files", idx, len(files))
 
-            proj_name, _, _ = _resolve_indexing_target_metadata(
-                file_path, root_dir, kb_dir, project
-            )
+            proj_name, _, _ = _resolve_indexing_target_metadata(file_path, root_dir, project)
             file_forced = force or (proj_name in force_projects)
             scanned = _scan_single_file_for_indexing(
                 file_path,
                 root_dir,
-                kb_dir,
                 project,
                 self.chunker,
                 cache,
                 file_hashes,
                 file_forced,
                 stored_files,
+                commit=commit,
+                generated_map=generated_map,
             )
             if scanned is not None:
                 file_info, file_chunks = scanned
@@ -1294,6 +1358,7 @@ class WorkspaceIndexer:
         force: bool = False,
         include_kb: bool = False,
         visibility: str | None = None,
+        commit: str | None = None,
         progress_callback: Callable[[str, int, int], None] | None = None,
     ) -> dict[str, Any]:
         """Incrementally index workspace files into Qdrant."""
@@ -1309,12 +1374,9 @@ class WorkspaceIndexer:
             },
         ) as root_span:
             files = _collect_all_indexing_files(self.collect_files, root_dir, include_kb)
-            from devops_cli.ai.kb import get_knowledge_base_dir
-
-            kb_dir = get_knowledge_base_dir().resolve()
-            scanned_projects = self._resolve_scanned_projects(
-                files, root_dir, kb_dir, project, include_kb
-            )
+            resolved_commit = _resolve_index_commit(root_dir, commit)
+            generated_map = _load_generated_from_map()
+            scanned_projects = self._resolve_scanned_projects(files, root_dir, project)
             force_projects = self._prepare_force_projects(scanned_projects, force=force)
 
             cache = self._load_cache()
@@ -1327,12 +1389,13 @@ class WorkspaceIndexer:
             file_hashes, all_chunks, files_to_reindex = self._scan_workspace_files(
                 files,
                 root_dir,
-                kb_dir,
                 project,
                 cache,
                 force_projects,
                 force=force,
                 stored_files=stored_files,
+                commit=resolved_commit,
+                generated_map=generated_map,
                 progress_callback=progress_callback,
             )
             read_store = stored_files.merge_into(cache)

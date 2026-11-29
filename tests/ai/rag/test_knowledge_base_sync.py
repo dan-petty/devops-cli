@@ -107,7 +107,7 @@ def test_is_kb_rebuild_needed_empty_and_mismatch(qdrant: Any) -> None:
 def test_ensure_knowledge_base_ready_rebuilds_and_emits_telemetry(
     capsys: pytest.CaptureFixture[str], qdrant: Any, embedder: Any, otlp: Any
 ) -> None:
-    """Verify ensure_knowledge_base_ready prints progress and emits devops_cli_rag_points."""
+    """Verify ensure_knowledge_base_ready skips bundled rebuild and emits devops_cli_rag_points."""
     success = ensure_knowledge_base_ready(
         qdrant, embedder, "devops_docs", code_collection="devops_code"
     )
@@ -115,27 +115,10 @@ def test_ensure_knowledge_base_ready_rebuilds_and_emits_telemetry(
     captured = capsys.readouterr()
     points = otlp.points(RAG_POINTS.name)
     assert success is True
-    assert len(qdrant.collections["devops_docs"]) > 0
-    assert "Rebuilding knowledge base index..." in captured.out
+    assert qdrant.collections.get("devops_docs", []) == []
+    assert "Rebuilding knowledge base index..." not in captured.out
     assert any(attrs.get("collection") == "devops_docs" for attrs, _ in points)
     assert any(attrs.get("collection") == "devops_code" for attrs, _ in points)
-
-
-def test_ensure_knowledge_base_ready_cooldown_and_single_warning(
-    capsys: pytest.CaptureFixture[str], qdrant: Any, embedder: Any
-) -> None:
-    """Failure triggers a 30m cooldown and emits at most one warning."""
-    embedder.fail("Embedding explosion")
-
-    first = ensure_knowledge_base_ready(qdrant, embedder, "devops_docs")
-    second = ensure_knowledge_base_ready(qdrant, embedder, "devops_docs")
-
-    captured = capsys.readouterr()
-    combined = captured.out + captured.err
-    assert (first, second) == (False, False)
-    # Exactly one warning emitted despite two calls
-    assert combined.count("Failed rebuilding knowledge base index:") == 1
-    assert "Embedding explosion" in combined
 
 
 def test_rag_drift_detects_wiped_qdrant_collection_with_intact_cache(

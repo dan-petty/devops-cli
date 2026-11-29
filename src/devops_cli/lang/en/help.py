@@ -3048,7 +3048,7 @@ class RAGCommandHelp:
     reset_cache: str = "Reset local RAG indexing cache."
     target: str = "Directory or file to index into vector store."
     project: str = "Project / repository name override."
-    include_kb: str = "Include bundled DevOps CLI Knowledge Base in docs collection."
+    include_kb: str = "Keep CLI compatibility; knowledge base docs come from the repository tree."
     collection: str = "Target collection override."
     query: str = "Natural language query or code search term."
     category: str = "Filter by category (code, docs, topics, tasks)."
