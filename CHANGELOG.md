@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.257.1](https://github.com/dan-petty/devops-cli/compare/v0.257.0...v0.257.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.5.3 ([#7841](https://github.com/dan-petty/devops-cli/issues/7841)) ([e48da98](https://github.com/dan-petty/devops-cli/commit/e48da987230ef041a78176b2fb55c87af07ac61d))
+* **repos:** treat unavailable Row 3 security toggles as not available ([#7793](https://github.com/dan-petty/devops-cli/issues/7793)) ([4326151](https://github.com/dan-petty/devops-cli/commit/432615129da3ff04bd1455d49581e40c956e002f))
+
 ## [0.257.0](https://github.com/dan-petty/devops-cli/compare/v0.256.0...v0.257.0) (2026-11-29)
 
 
