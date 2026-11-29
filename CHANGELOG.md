@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.251.2](https://github.com/dan-petty/devops-cli/compare/v0.251.1...v0.251.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **repos:** report check entry diffs in onboard row 10 ([#7790](https://github.com/dan-petty/devops-cli/issues/7790)) ([e54eac3](https://github.com/dan-petty/devops-cli/commit/e54eac3bc66caf72fa7b5f49da1859a8fb9bd30a))
+* **security:** judge DS-0002 in harbor Dockerfile ([#7795](https://github.com/dan-petty/devops-cli/issues/7795)) ([ab385f7](https://github.com/dan-petty/devops-cli/commit/ab385f78d1fa09ec9e08354785be0a6ffcf9a2e9))
+
 ## [0.251.1](https://github.com/dan-petty/devops-cli/compare/v0.251.0...v0.251.1) (2026-11-29)
 
 
