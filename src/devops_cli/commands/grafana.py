@@ -57,6 +57,12 @@ app = new_typer(help=HELP.grafana.app, no_args_is_help=True)
 dashboards_app = new_typer(help=HELP.grafana.dashboards)
 app.add_typer(dashboards_app, name="dashboards")
 
+alert_rules_app = new_typer(help=HELP.grafana.alert_rules, no_args_is_help=True)
+app.add_typer(alert_rules_app, name="alert-rules")
+
+datasources_app = new_typer(help=HELP.grafana.datasources, no_args_is_help=True)
+app.add_typer(datasources_app, name="datasources")
+
 
 # =============================================================================
 # Grafana Client Arguments Helper
@@ -148,13 +154,13 @@ def dashboards_list(
 
 
 # =============================================================================
-# Command: devops grafana dashboards export
+# Command: devops grafana dashboards get
 # =============================================================================
 
 
-@dashboards_app.command("export")
+@dashboards_app.command("get")
 @dry_run_class("request-plan")
-def dashboards_export(
+def dashboards_get(
     uid: Annotated[str, typer.Argument(help=HELP.grafana.uid)],
     output: Annotated[Path | None, typer.Option("--output", "-o", help=HELP.options.output)] = None,
     dry_run: Annotated[
@@ -162,10 +168,10 @@ def dashboards_export(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Export a dashboard to JSON."""
+    """Get a dashboard JSON by UID."""
     if dry_run or is_dry_run():
         render_request_plan(
-            "devops grafana dashboards export",
+            "devops grafana dashboards get",
             plan_grafana_dashboards_export(_dry_run_base_url(), uid),
         )
         return
@@ -200,13 +206,13 @@ def dashboards_export(
 
 
 # =============================================================================
-# Command: devops grafana dashboards import
+# Command: devops grafana dashboards update
 # =============================================================================
 
 
-@dashboards_app.command("import")
+@dashboards_app.command("update")
 @dry_run_class("request-plan")
-def dashboards_import(
+def dashboards_update(
     file: Annotated[Path, typer.Argument(help=HELP.grafana.import_file)],
     folder_id: Annotated[
         int, typer.Option("--folder-id", help=HELP.grafana.folder_id)
@@ -216,10 +222,10 @@ def dashboards_import(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Import a dashboard from JSON."""
+    """Create or update a dashboard from JSON."""
     if dry_run or is_dry_run():
         render_request_plan(
-            "devops grafana dashboards import",
+            "devops grafana dashboards update",
             plan_grafana_dashboards_import(_dry_run_base_url(), file, folder_id),
         )
         return
@@ -503,13 +509,13 @@ def search(
 
 
 # =============================================================================
-# Command: devops grafana datasources
+# Command: devops grafana datasources list
 # =============================================================================
 
 
-@app.command()
+@datasources_app.command("list")
 @dry_run_class("request-plan")
-def datasources(
+def datasources_list(
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -518,7 +524,7 @@ def datasources(
     """List configured datasources."""
     if dry_run or is_dry_run():
         render_request_plan(
-            "devops grafana datasources", plan_grafana_datasources(_dry_run_base_url())
+            "devops grafana datasources list", plan_grafana_datasources(_dry_run_base_url())
         )
         return
 
@@ -547,13 +553,13 @@ def datasources(
 
 
 # =============================================================================
-# Command: devops grafana alerts
+# Command: devops grafana alert-rules list
 # =============================================================================
 
 
-@app.command()
+@alert_rules_app.command("list")
 @dry_run_class("request-plan")
-def alerts(
+def alert_rules_list(
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -561,7 +567,9 @@ def alerts(
 ) -> None:
     """List alert rules (Grafana 9+ unified alerting)."""
     if dry_run or is_dry_run():
-        render_request_plan("devops grafana alerts", plan_grafana_alerts(_dry_run_base_url()))
+        render_request_plan(
+            "devops grafana alert-rules list", plan_grafana_alerts(_dry_run_base_url())
+        )
         return
 
     settings = load_settings()

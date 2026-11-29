@@ -109,7 +109,7 @@ def test_targets_prints_the_scrape_targets(cli: Callable[..., Any], web: WebFake
     }
     _serve(web, "/api/v1/targets", httpx2.Response(200, json=targets))
 
-    result = cli("prometheus", "targets", env=PROMETHEUS_ENV)
+    result = cli("prometheus", "targets", "list", env=PROMETHEUS_ENV)
 
     assert (result.exit_code, "node-exporter" in result.output) == (0, True)
 
@@ -128,7 +128,7 @@ def test_rules_prints_each_rule_with_its_health(cli: Callable[..., Any], web: We
     }
     _serve(web, "/api/v1/rules", httpx2.Response(200, json=rules))
 
-    result = cli("prometheus", "rules", env=PROMETHEUS_ENV)
+    result = cli("prometheus", "rules", "list", env=PROMETHEUS_ENV)
 
     assert (result.exit_code, "HighCPU" in result.output, "node-alerts" in result.output) == (
         0,

@@ -48,6 +48,12 @@ from devops_cli.prometheus.prometheus_plans import (
 # A refusal at the connect ends each command with its message and no traceback.
 app = new_typer(help=HELP.prometheus.app, no_args_is_help=True)
 
+rules_app = new_typer(help=HELP.prometheus.rules, no_args_is_help=True)
+app.add_typer(rules_app, name="rules")
+
+targets_app = new_typer(help=HELP.prometheus.targets, no_args_is_help=True)
+app.add_typer(targets_app, name="targets")
+
 
 # =============================================================================
 # Prometheus URL & Request Validation Helpers
@@ -315,13 +321,13 @@ def analyze(
 
 
 # =============================================================================
-# Command: devops prometheus rules
+# Command: devops prometheus rules list
 # =============================================================================
 
 
-@app.command()
+@rules_app.command("list")
 @dry_run_class("request-plan")
-def rules(
+def rules_list(
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -330,7 +336,7 @@ def rules(
     """List Prometheus recording and alerting rules."""
     if dry_run or is_dry_run():
         render_request_plan(
-            "devops prometheus rules",
+            "devops prometheus rules list",
             plan_prometheus_rules(_dry_run_base_url()),
         )
         return
@@ -365,13 +371,13 @@ def rules(
 
 
 # =============================================================================
-# Command: devops prometheus targets
+# Command: devops prometheus targets list
 # =============================================================================
 
 
-@app.command()
+@targets_app.command("list")
 @dry_run_class("request-plan")
-def targets(
+def targets_list(
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -380,7 +386,7 @@ def targets(
     """List active Prometheus scrape targets."""
     if dry_run or is_dry_run():
         render_request_plan(
-            "devops prometheus targets",
+            "devops prometheus targets list",
             plan_prometheus_targets(_dry_run_base_url()),
         )
         return

@@ -23,38 +23,6 @@ devops grafana search [OPTIONS]
 
 ---
 
-## `devops grafana datasources`
-
-**List configured datasources.**
-
-```bash
-devops grafana datasources [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
-## `devops grafana alerts`
-
-**List alert rules (Grafana 9+ unified alerting).**
-
-```bash
-devops grafana alerts [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
 ## `devops grafana dashboards`
 
 ```bash
@@ -75,12 +43,12 @@ devops grafana dashboards list [OPTIONS]
 |---|---|---|---|
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-### `devops grafana dashboards export`
+### `devops grafana dashboards get`
 
-**Export a dashboard to JSON.**
+**Get a dashboard JSON by UID.**
 
 ```bash
-devops grafana dashboards export [OPTIONS] <uid>
+devops grafana dashboards get [OPTIONS] <uid>
 ```
 
 **Arguments:**
@@ -96,12 +64,12 @@ devops grafana dashboards export [OPTIONS] <uid>
 | `--output`, `-o` | `path` | - | Destination path for output report or artifacts. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-### `devops grafana dashboards import`
+### `devops grafana dashboards update`
 
-**Import a dashboard from JSON.**
+**Create or update a dashboard from JSON.**
 
 ```bash
-devops grafana dashboards import [OPTIONS] <file>
+devops grafana dashboards update [OPTIONS] <file>
 ```
 
 **Arguments:**
@@ -167,5 +135,49 @@ devops grafana dashboards lint [OPTIONS] <paths>
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
+
+---
+
+## `devops grafana alert-rules`
+
+```bash
+devops grafana alert-rules COMMAND [ARGS]...
+```
+
+### `devops grafana alert-rules list`
+
+**List alert rules (Grafana 9+ unified alerting).**
+
+```bash
+devops grafana alert-rules list [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
+## `devops grafana datasources`
+
+```bash
+devops grafana datasources COMMAND [ARGS]...
+```
+
+### `devops grafana datasources list`
+
+**List configured datasources.**
+
+```bash
+devops grafana datasources list [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

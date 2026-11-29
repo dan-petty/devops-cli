@@ -163,16 +163,16 @@ def test_each_read_command_prints_what_grafana_holds_and_import_saves_a_dashboar
         cli(
             "grafana",
             "dashboards",
-            "export",
+            "get",
             "cluster-overview",
             "--output",
             str(export_out),
             env=GRAFANA_ENV,
         ),
-        cli("grafana", "dashboards", "import", str(sample), env=GRAFANA_ENV),
+        cli("grafana", "dashboards", "update", str(sample), env=GRAFANA_ENV),
         cli("grafana", "search", "--query", "cluster", env=GRAFANA_ENV),
-        cli("grafana", "datasources", env=GRAFANA_ENV),
-        cli("grafana", "alerts", env=GRAFANA_ENV),
+        cli("grafana", "datasources", "list", env=GRAFANA_ENV),
+        cli("grafana", "alert-rules", "list", env=GRAFANA_ENV),
     ]
 
     listed, _, imported, searched, datasources, alerts = results
@@ -226,6 +226,7 @@ def test_a_masked_stored_token_is_replaced_by_a_minted_token(
     result = cli(
         "grafana",
         "datasources",
+        "list",
         env={
             "DEVOPS_CLI_GRAFANA_URL": "http://example.com:3000",
             "DEVOPS_CLI_GRAFANA_TOKEN": "******",

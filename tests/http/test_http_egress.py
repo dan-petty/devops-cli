@@ -881,7 +881,7 @@ def _k8s_service_calls() -> dict[str, Callable[[], Any]]:
     """
     prometheus_env = {"DEVOPS_CLI_PROMETHEUS_URL": _PROMETHEUS_URL}
     return {
-        "grafana command": _with_env(_grafana_env(token="glsa-test"), grafana.datasources),
+        "grafana command": _with_env(_grafana_env(token="glsa-test"), grafana.datasources_list),
         "prometheus command": _with_env(prometheus_env, lambda: prometheus.query("up")),
         "argo cd command": _with_env(
             _argocd_env(token="argocd-test"), lambda: argo.cd_apps_sync("web")

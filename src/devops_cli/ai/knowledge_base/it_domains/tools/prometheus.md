@@ -40,10 +40,10 @@ Prometheus is an open-source systems monitoring and alerting toolkit. It collect
 devops prometheus query "rate(devops_cli_command_total[5m])"
 
 # Check status of scrape targets and reachability
-devops prometheus targets
+devops prometheus targets list
 
 # List recording and alerting rules
-devops prometheus rules
+devops prometheus rules list
 ```
 
 ### Standard PromQL Queries & Commands

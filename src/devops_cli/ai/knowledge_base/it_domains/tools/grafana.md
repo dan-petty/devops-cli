@@ -35,7 +35,7 @@ Grafana is the open-source analytics and interactive visualization web applicati
 devops grafana dashboards list
 
 # List configured Grafana datasources
-devops grafana datasources
+devops grafana datasources list
 ```
 
 ### Standard Grafana API & Port-Forwarding Commands
