@@ -254,18 +254,6 @@ class K8sErrorMessages:
         "Two or more infra repos give an environment tree: {roots}. Keep one of them in "
         "infra.repos, or, if the command has the option {option}, give the one to read with it."
     )
-    environment_checkout_behind: str = (
-        "The environment checkout {checkout} on branch {branch} is {count} commit(s) behind "
-        "its upstream. Run: git -C {checkout} pull --ff-only"
-    )
-    environment_checkout_dirty: str = (
-        "The environment checkout {checkout} on branch {branch} has {count} uncommitted "
-        "change(s). Run: git -C {checkout} stash --include-untracked"
-    )
-    environment_checkout_bare: str = (
-        "The environment checkout {checkout} has core.bare=true with a worktree. "
-        "Run: git -C {checkout} config core.bare false"
-    )
     chart_version_not_pinned: str = (
         "No Argo CD Application under {folders} pins the chart of release {release}. Add the "
         "Application of the chart with its targetRevision in the infra repo, or give --k8s-dir "

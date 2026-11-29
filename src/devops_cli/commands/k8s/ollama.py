@@ -108,7 +108,7 @@ def ollama_prune_cmd(
 ) -> None:
     """Remove Ollama models that no tier of a node serves. The tiers are those of the gateway
     config and the Services of the environment tree."""
-    env = resolve_environment(k8s_dir, write=not (plan or dry_run or is_dry_run()))
+    env = resolve_environment(k8s_dir)
     gateway_path = env.require(env.gateway_config)
     services_path = env.require(env.llm_services)
 

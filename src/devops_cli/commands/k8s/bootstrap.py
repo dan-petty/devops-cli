@@ -40,7 +40,7 @@ def bootstrap(
     """Bootstrap homelab Kubernetes cluster with Minikube, Calico, and ingress."""
     from devops_cli.k8s.environment import resolve_environment
 
-    env = resolve_environment(k8s_dir, write=not (dry_run or is_dry_run()))
+    env = resolve_environment(k8s_dir)
     # deploy-stack, the last step, refuses an empty tree: refuse it before minikube starts.
     env.require_applications()
     if dry_run or is_dry_run():

@@ -224,7 +224,7 @@ def push_secrets(
     effective_context = runtime.resolve_effective_context(context)
     if effective_context:
         runtime._validate_kubeconfig_context_name(effective_context, "context")
-    table = load_cluster_secrets_table(k8s_dir=k8s_dir, write=not (plan or dry_run or is_dry_run()))
+    table = load_cluster_secrets_table(k8s_dir=k8s_dir)
     selected = _select(stack, only or [], table=table)
     options = PushOptions(
         context=effective_context,
