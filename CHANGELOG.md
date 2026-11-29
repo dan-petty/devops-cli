@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.253.0](https://github.com/dan-petty/devops-cli/compare/v0.252.0...v0.253.0) (2026-11-29)
+
+
+### Features
+
+* **roadmap:** refine reports an item that cannot be built ([#7810](https://github.com/dan-petty/devops-cli/issues/7810)) ([d91b875](https://github.com/dan-petty/devops-cli/commit/d91b875620d5c5120b2cf5a7cd8d031de7ee1745))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.5.2 ([#7811](https://github.com/dan-petty/devops-cli/issues/7811)) ([bb5d75c](https://github.com/dan-petty/devops-cli/commit/bb5d75c26c43a864c1bed6f916bb7fdf33d0bf65))
+* **security:** judge KSV-0125 in crawl4ai deployment.yaml ([#7809](https://github.com/dan-petty/devops-cli/issues/7809)) ([2165c6e](https://github.com/dan-petty/devops-cli/commit/2165c6ec212a553635d03d823d5e7064e0b43b14))
+
 ## [0.252.0](https://github.com/dan-petty/devops-cli/compare/v0.251.2...v0.252.0) (2026-11-29)
 
 
