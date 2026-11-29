@@ -11,16 +11,10 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from devops_cli.config.constants import (
     CONST_BRANCH_TYPES,
-    CONST_SERVICE_CHAT_COMMAND_ROADMAP,
-    CONST_SERVICE_CHAT_RESULT_ERROR,
-    CONST_SERVICE_CHAT_RESULT_STATUS,
-    CONST_SERVICE_CHAT_RESULT_UNKNOWN_REPO,
-    CONST_SERVICE_CHAT_RESULT_USAGE,
     CONST_SERVICE_JOB_RESULT_ERROR,
     CONST_SERVICE_JOB_RESULT_STOPPED,
     CONST_SERVICE_JOB_RESULT_SUCCESS,
     CONST_SERVICE_METRIC_BUDGET_HOLDS,
-    CONST_SERVICE_METRIC_CHAT_COMMANDS,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
@@ -73,15 +67,6 @@ line, and `round_error` for a round that a Kubernetes or a configuration error s
 _SERVICE_TRIGGER_SOURCES = (CONST_SERVICE_SOURCE_WEBHOOK, CONST_SERVICE_SOURCE_POLL)
 """The values of the label `source` of a trigger, as the Service enqueues it."""
 
-_SERVICE_CHAT_RESULTS = (
-    CONST_SERVICE_CHAT_RESULT_USAGE,
-    CONST_SERVICE_CHAT_RESULT_STATUS,
-    CONST_SERVICE_CHAT_RESULT_UNKNOWN_REPO,
-    CONST_SERVICE_CHAT_RESULT_ERROR,
-)
-"""The values of the label `result` of a `/roadmap` chat command, as the webhook router counts
-them."""
-
 
 def prime_service_counters(
     repos: Iterable[str], lanes: Mapping[str, Sequence[str]] | None = None
@@ -89,7 +74,7 @@ def prime_service_counters(
     """Create the bounded label sets of the Service counters at zero for the repositories
     `repos`: each failure class for each repository on the failure counter, each repository,
     lane, row and result on the job counter, each repository and lane on the job seconds, each
-    repository and source on the trigger counter, each result of the chat command, and the one
+    repository and source on the trigger counter, and the one
     series of the budget holds, which has no label. The lanes are those that `lanes`, the setting
     `service.lanes`, gives (`service_lanes`, #5553)."""
     # The roadmap run imports the Service, so the lane table is read when the counters are
@@ -164,13 +149,6 @@ def prime_service_counters(
             {"repo": repo, "source": source}
             for repo in repo_names
             for source in _SERVICE_TRIGGER_SOURCES
-        ),
-    )
-    GLOBAL_METRICS.prime_counter(
-        CONST_SERVICE_METRIC_CHAT_COMMANDS,
-        (
-            {"command": CONST_SERVICE_CHAT_COMMAND_ROADMAP, "result": result}
-            for result in _SERVICE_CHAT_RESULTS
         ),
     )
     GLOBAL_METRICS.prime_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS, [{}])

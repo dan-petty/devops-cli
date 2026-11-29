@@ -654,7 +654,6 @@ def test_stack_devops_reads_the_app_key_gateway_key_and_webhook_secret_and_runs_
             "service_github_app_webhook_secret",
             "firecrawl_api_key",
             DEVOPS_CACHE_VALKEY_AUTH_KEY,
-            "mattermost_command_token",
             "crawl4ai_api_token",
             "roadmap_service_llm_key",
             "searxng_secret_key",

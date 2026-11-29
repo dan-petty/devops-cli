@@ -73,7 +73,7 @@ def test_config_audit_keys_json_output() -> None:
         "keys" in data,
         "is_compliant" in data,
         len(data["keys"]),
-    ) == (True, True, True, 36)
+    ) == (True, True, True, 35)
 
     keys = {k["key"] for k in data["keys"]}
     assert (
@@ -100,13 +100,12 @@ def test_config_audit_keys_json_output() -> None:
         "mattermost.deploys_hook" in keys,
         "store.access_key_id" in keys,
         "store.secret_access_key" in keys,
-        "mattermost.command_token" in keys,
         "crawl4ai.api_token" in keys,
         "mcp.stage_token" in keys,
         "mcp.implement_token" in keys,
         "tf.github_reader.private_key" in keys,
         "infra.ssh_private_key" in keys,
-    ) == (True,) * 28
+    ) == (True,) * 27
 
 
 def test_config_audit_keys_table_rendering() -> None:

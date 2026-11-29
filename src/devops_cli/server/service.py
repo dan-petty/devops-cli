@@ -52,7 +52,6 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import (
     ServiceConfig,
     Settings,
-    _resolve,
     get_service_github_app_webhook_secret,
     load_settings,
 )
@@ -882,7 +881,6 @@ class ServiceManager:
         pause_until: PauseReader = no_round_pause,
         identity_refused: IdentityReader = no_identity_refusal,
         state_dir: Path | None = None,
-        command_token: str | None = None,
         drain_seconds: float = CONST_SERVICE_STOP_DRAIN_SECONDS,
         cut_seconds: float = CONST_SERVICE_STOP_CUT_SECONDS,
         idle: IdleRepos | None = None,
@@ -896,7 +894,6 @@ class ServiceManager:
         self._cut_seconds = cut_seconds
         self.webhook_secret = webhook_secret or ""
         self.jobs = dict(jobs or {})
-        self.command_token = command_token
         network.set_model_call_limit(config.model_call_concurrency)
         self.clock = clock or (lambda: datetime.now(UTC))
         self.sleep_func = sleep_func
@@ -1257,7 +1254,6 @@ def create_service_app(
     identity_refused: IdentityReader | None = None,
     consumers: Sequence[WebhookConsumer] | None = None,
     state_dir: Path | None = None,
-    command_token: str | None = None,
     idle: IdleRepos | None = None,
     rows_lease: LeaseHolder | None = None,
     read_row_state: Callable[[], None] | None = None,
@@ -1293,11 +1289,6 @@ def create_service_app(
         pause_until=pause_reader,
         identity_refused=identity_refused or no_identity_refusal,
         state_dir=state_dir,
-        command_token=(
-            command_token
-            if command_token is not None
-            else _resolve("mattermost.command_token", active_settings)
-        ),
         idle=idle,
         rows_lease=rows_lease,
         read_row_state=read_row_state,

@@ -14,7 +14,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_WEBHOOK_EVENTS,
     CONST_SERVICE_EVENT_OTHER,
     CONST_SERVICE_METRIC_BUDGET_HOLDS,
-    CONST_SERVICE_METRIC_CHAT_COMMANDS,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
     CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
@@ -198,18 +197,6 @@ def test_trigger_counter_exists_at_zero_for_each_repository_and_source() -> None
         frozenset({("repo", repo), ("source", source)})
         for repo in REPOS
         for source in (CONST_SERVICE_SOURCE_WEBHOOK, CONST_SERVICE_SOURCE_POLL)
-    }
-
-    assert {key: series.get(key) for key in expected} == dict.fromkeys(expected, 0.0)
-
-
-def test_chat_command_counter_exists_at_zero_for_each_result() -> None:
-    _manager(REPOS)
-
-    series = _series(CONST_SERVICE_METRIC_CHAT_COMMANDS)
-    expected = {
-        frozenset({("command", "/roadmap"), ("result", result)})
-        for result in ("usage", "status", "unknown_repo", "error")
     }
 
     assert {key: series.get(key) for key in expected} == dict.fromkeys(expected, 0.0)

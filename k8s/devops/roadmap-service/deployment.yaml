@@ -130,12 +130,6 @@ spec:
                   name: valkey-roadmap-auth
                   key: brain
                   optional: true
-            - name: DEVOPS_CLI_MATTERMOST_COMMAND_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: devops-cli
-                  key: DEVOPS_CLI_MATTERMOST_COMMAND_TOKEN
-                  optional: true
             - name: DEVOPS_CLI_CRAWL4AI_API_TOKEN
               valueFrom:
                 secretKeyRef:

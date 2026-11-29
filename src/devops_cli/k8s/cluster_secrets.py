@@ -762,11 +762,6 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 generator=_DEVOPS_CACHE_VALKEY_GENERATOR,
                 adopt_from=SecretKeyRef("llm", "valkey-devops-auth", "password"),
             ),
-            SecretEntry(
-                "DEVOPS_CLI_MATTERMOST_COMMAND_TOKEN",
-                KeyringSource.for_credential("mattermost.command_token"),
-                required=False,
-            ),
             # The client of the roadmap Service sends the token of Secret devops/crawl4ai.
             SecretEntry(
                 "DEVOPS_CLI_CRAWL4AI_API_TOKEN",

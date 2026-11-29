@@ -104,7 +104,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 |  | `devops k8s logs [OPTIONS] <pod> <query_arg>` | Stream pod logs or execute LogQL queries across cluster log streams. |
 |  | `devops k8s bootstrap [OPTIONS]` | Bootstrap homelab Kubernetes cluster with Minikube, Calico, and ingress. |
 |  | `devops k8s bootstrap-openwebui [OPTIONS]` | Bootstrap or activate a local administrator account for Open-WebUI. |
-|  | `devops k8s bootstrap-mattermost [OPTIONS]` | Bootstrap Mattermost teams, channels, webhooks, and slash commands in Kubernetes. |
+|  | `devops k8s bootstrap-mattermost [OPTIONS]` | Bootstrap Mattermost teams, channels, and incoming webhooks in Kubernetes. |
 |  | `devops k8s bootstrap-roadmap-key [OPTIONS]` | Bootstrap LiteLLM virtual key and Secret for roadmap-service. |
 |  | `devops k8s deploy-stack [OPTIONS]` | Deploy one stack (infra, llm, logging, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize. |
 |  | `devops k8s sync-secrets [OPTIONS]` | Copy chart-generated admin credentials (Argo CD, Grafana) from the cluster into the OS keyring. |

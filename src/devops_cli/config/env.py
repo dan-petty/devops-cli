@@ -204,10 +204,6 @@ CREDENTIALS: tuple[Credential, ...] = (
         "(stored in OS keyring)",
     ),
     Credential(
-        "mattermost.command_token",
-        "Mattermost slash command token for the /roadmap command (stored in OS keyring)",
-    ),
-    Credential(
         "store.access_key_id",
         "Content store S3 access key ID (stored in OS keyring)",
     ),
