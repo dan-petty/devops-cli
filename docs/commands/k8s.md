@@ -574,7 +574,7 @@ devops k8s image-pins [OPTIONS] <target>
 
 ## `devops k8s catalog`
 
-**Generate or check the Kubernetes service catalog from rendered Argo CD Applications, catalog.toml, Sloth SLO specs, service dashboards, and UI annotations.**
+**Generate or check the Kubernetes service catalog from rendered Argo CD Applications, catalog.toml, Sloth SLO specs (devops/monitoring/slos and k8s/devops/monitoring/slos), service dashboards, and UI annotations.**
 
 ```bash
 devops k8s catalog [OPTIONS]

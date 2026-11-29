@@ -132,13 +132,6 @@ The catalog command SHALL write JSON with `--format json`.
 - **WHEN** `uv run devops docs generate` runs and then `uv run devops ci --check --only docs` runs
 - **THEN** the docs check passes and the command page lists `devops k8s catalog`
 
-### Requirement: A tree with no SLO folder is said
-When the environment tree has no `devops/monitoring/slos/`, `devops k8s catalog` SHALL warn on standard error that it names that folder and that the catalog holds no SLO.
-
-#### Scenario: A tree with no SLO folder
-- **WHEN** `devops k8s catalog --format json` runs on a fixture tree with no `devops/monitoring/slos/`
-- **THEN** it exits 0, names the folder on standard error, and its JSON holds an empty list of SLOs
-
 ### Requirement: The catalog reads a plain equals of a render as a string
 `devops k8s catalog` SHALL read a plain scalar `=` of a render as the string `"="`, as Kubernetes reads it. PyYAML resolves such a scalar to the YAML 1.1 tag `tag:yaml.org,2002:value`. The shared safe loader SHALL construct that tag as a string on a subclass of the PyYAML loader, and `yaml.SafeLoader` and `yaml.CSafeLoader` SHALL stay unchanged.
 
@@ -149,3 +142,28 @@ When the environment tree has no `devops/monitoring/slos/`, `devops k8s catalog`
 #### Scenario: The shared loader reads a plain equals
 - **WHEN** `yaml.load_all` with `YAML_SAFE_LOADER` reads two documents, and the second holds the block sequence `- '!='`, `- =`, `- =~` and the flow sequence `[=, a]`
 - **THEN** the second object holds the lists `["!=", "=", "=~"]` and `["=", "a"]`
+
+### Requirement: Catalog reads product and tree SLO specs
+`devops k8s catalog` SHALL read Sloth specs from both `<tree>/devops/monitoring/slos` and `<product_root>/monitoring/slos` (`resolve_product_root()`), overriding any matching `(service, name)` product spec with the environment tree spec.
+
+#### Scenario: Product SLO listed when tree has no devops folder
+- **WHEN** `devops k8s catalog --format json` runs from a repository holding `k8s/devops/monitoring/slos/roadmap-service-rounds.yaml` against a tree with `roadmap-service` and no `devops/monitoring/slos`
+- **THEN** `slos` includes the `roadmap-service` SLO with source `product:monitoring/slos/roadmap-service-rounds.yaml`
+
+#### Scenario: Environment tree overrides matching product SLO
+- **WHEN** the environment tree defines an objective of `99.9` and the product base defines `99` for the same `(service, name)` pair
+- **THEN** the catalog includes one SLO entry with objective `99.9%` and source starting with `tree:`
+
+### Requirement: Catalog records SLO source and warns only when both roots are empty
+Each listed SLO SHALL carry its root-labelled relative path in a `Source` column and `source` JSON field, and `devops k8s catalog` SHALL warn naming `devops/monitoring/slos` and `k8s/devops/monitoring/slos` only when both roots hold no specs.
+
+#### Scenario: Both SLO roots hold no spec
+- **WHEN** `devops k8s catalog --format json` runs with neither `<tree>/devops/monitoring/slos` nor `k8s/devops/monitoring/slos`
+- **THEN** `slos` is empty and standard error names both `devops/monitoring/slos` and `k8s/devops/monitoring/slos`
+
+### Requirement: Generated command page names both SLO roots
+The `devops k8s catalog` help text and generated CLI documentation SHALL state both `devops/monitoring/slos` and `k8s/devops/monitoring/slos`.
+
+#### Scenario: Docs generation after help text update
+- **WHEN** `uv run devops docs generate` runs after updating `HELP.k8s.catalog`
+- **THEN** `uv run devops ci --check --only docs` exits 0

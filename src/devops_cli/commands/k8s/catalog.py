@@ -12,12 +12,14 @@ from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.exceptions.k8s import CatalogError
 from devops_cli.k8s.catalog import (
     CATALOG_MD_NAME,
+    PRODUCT_SLO_DISPLAY_PATH,
     SLO_SPEC_FOLDER,
     build_catalog,
     collect_catalog_charts,
+    has_slo_specs,
     render_catalog_markdown,
 )
-from devops_cli.k8s.environment import resolve_environment
+from devops_cli.k8s.environment import resolve_environment, resolve_product_root
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error, print_info, print_success, print_warning
 from devops_cli.output.serialization import emit_serialized
@@ -70,11 +72,14 @@ def k8s_catalog(
         return
 
     env = resolve_environment(k8s_dir)
-    catalog = build_catalog(env)
-    if not env.path(SLO_SPEC_FOLDER).is_dir():
+    product_root = resolve_product_root()
+    catalog = build_catalog(env, product_root=product_root)
+    if not has_slo_specs(env, product_root):
         # To stderr, so `--format json` keeps its output whole.
         print_warning(
-            MESSAGES.k8s.catalog_no_slo_folder.format(root=env.root, path=SLO_SPEC_FOLDER),
+            MESSAGES.k8s.catalog_no_slo_folder.format(
+                root=env.root, path=SLO_SPEC_FOLDER, product_path=PRODUCT_SLO_DISPLAY_PATH
+            ),
             to_stderr=True,
         )
 
