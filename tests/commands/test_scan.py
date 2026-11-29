@@ -214,3 +214,17 @@ def test_scan_serialized_output_with_findings(
     assert data["reason"] == ""
     assert len(data["findings"]) == 1
     assert data["findings"][0]["title"] == "[CVE-2026-0001] Test Flaw"
+
+
+def test_alert_filer_module_is_absent() -> None:
+    """`devops_cli.security.alert_filer` is removed in favor of code scanning alerts (#7502)."""
+    import importlib.util
+
+    assert importlib.util.find_spec("devops_cli.security.alert_filer") is None
+
+
+def test_scan_alerts_command_is_absent(runner: CliRunner) -> None:
+    """`devops scan alerts` is removed from the scan CLI (#7502)."""
+    result = runner.invoke(scan_app, ["alerts", "--repo", "example/repo", "--dry-run"])
+    assert result.exit_code != 0
+    assert "No such command 'alerts'" in result.output

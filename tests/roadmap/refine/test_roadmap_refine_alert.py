@@ -108,7 +108,7 @@ def test_alert_number_of_extracts_alert_number() -> None:
 
 
 def test_read_code_scanning_alert_reads_with_one_get(github_api: GitHubApiFake) -> None:
-    from devops_cli.security.alert_filer import read_alert
+    from devops_cli.security.code_scanning import read_alert
 
     alert_raw = {
         "number": 213,
@@ -139,7 +139,7 @@ def test_read_code_scanning_alert_reads_with_one_get(github_api: GitHubApiFake) 
 
 
 def test_read_code_scanning_alert_returns_none_on_error(github_api: GitHubApiFake) -> None:
-    from devops_cli.security.alert_filer import read_alert
+    from devops_cli.security.code_scanning import read_alert
 
     github_api.route(
         "GET",
@@ -322,7 +322,7 @@ def test_refine_judge_injects_alert_rule_description_into_verification_body(
     git_repo: Path,
 ) -> None:
     from devops_cli.roadmap.refine.refine_judge import judge
-    from devops_cli.security.alert_filer import CodeScanningAlert
+    from devops_cli.security.code_scanning import CodeScanningAlert
 
     alert = CodeScanningAlert(
         number=213,

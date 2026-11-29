@@ -35,7 +35,7 @@ from devops_cli.roadmap.stores.store import Item, JudgeVerdict, RefineRecordKey
 if TYPE_CHECKING:
     from devops_cli.roadmap.refine.refine import RefinementProposal
     from devops_cli.roadmap.stage.stage import StageClient
-    from devops_cli.security.alert_filer import CodeScanningAlert
+    from devops_cli.security.code_scanning import CodeScanningAlert
 
 # The open types of this review (#3039). A proposal of refine holds no task group and no verify
 # command, so a `task_order`, a `verify_form` or a `criterion_dropped` finding on it is advice and
