@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.242.0](https://github.com/dan-petty/devops-cli/compare/v0.241.1...v0.242.0) (2026-11-29)
+
+
+### Features
+
+* **roadmap:** file, update and close finding issues ([#7658](https://github.com/dan-petty/devops-cli/issues/7658)) ([e09ce62](https://github.com/dan-petty/devops-cli/commit/e09ce62415c367a72822ffcdbff7f8090fc92c38))
+
+
+### Bug Fixes
+
+* **repos:** exclude agent scratch in worktree prune and name kept data ([#7659](https://github.com/dan-petty/devops-cli/issues/7659)) ([04667dd](https://github.com/dan-petty/devops-cli/commit/04667dd09f6bf71174fce9691cba3eea2601dcbb))
+* **roadmap:** complete 300-file compare via local three-dot diff ([#7662](https://github.com/dan-petty/devops-cli/issues/7662)) ([572f3f9](https://github.com/dan-petty/devops-cli/commit/572f3f912de2c0bb93f2e9fe1893de20715ead97))
+* **security:** handle punycode OverflowError in host suffix ([#7660](https://github.com/dan-petty/devops-cli/issues/7660)) ([dce0b96](https://github.com/dan-petty/devops-cli/commit/dce0b96a7c5a46cc93a0389cb6fbd94e3605cd48))
+
 ## [0.241.1](https://github.com/dan-petty/devops-cli/compare/v0.241.0...v0.241.1) (2026-11-28)
 
 
