@@ -39,7 +39,9 @@ class Call:
 class FakeCluster:
     """Namespaces, Secrets and workloads, answering the commands run against them."""
 
-    namespaces: set[str] = field(default_factory=lambda: {"llm", "cloudflared", "devops"})
+    namespaces: set[str] = field(
+        default_factory=lambda: {"llm", "cloudflared", "devops", "research"}
+    )
     secrets: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     workloads: set[tuple[str, str]] = field(default_factory=set)
     fail: set[str] = field(default_factory=set)

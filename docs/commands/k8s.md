@@ -154,7 +154,7 @@ devops k8s bootstrap [OPTIONS]
 |---|---|---|---|
 | `--dir`, `-d` | `path` | - | The environment tree: the Kubernetes folder of the infra repo (default: kubernetes.dir of the project profile). |
 | `--auto-start` / `--no-auto-start` | `boolean` | `True` | Auto-start minikube if stopped. |
-| `--stack`, `-s` | `string` | `all` | Stack to operate on: infra | llm | logging | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `all` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -226,9 +226,9 @@ devops k8s bootstrap-roadmap-key [OPTIONS]
 
 ## `devops k8s deploy-stack`
 
-**Deploy one stack (infra, llm, logging, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.**
+**Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.**
 
-Deploy one stack (infra, llm, logging, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.
+Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.
 
 Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything.
 
@@ -242,7 +242,7 @@ devops k8s deploy-stack [OPTIONS]
 |---|---|---|---|
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--product-dir` | `path` | - | The product base that devops-cli ships (default: k8s/devops of the current repository). |
-| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--domain`, `-d` | `string` | - | Domain to substitute for template (defaults to k8s.domain in config.yaml). |
 | `--wait` / `--no-wait` | `boolean` | `True` | Wait for Helm releases and workloads to become ready before returning. |
@@ -274,7 +274,7 @@ devops k8s sync-secrets [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -292,7 +292,7 @@ devops k8s push-secrets [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--stack`, `-s` | `string` | `all` | Push the Secrets of one stack: base, infra, llm, logging, devops, gitea, chat, or all (default). |
+| `--stack`, `-s` | `string` | `all` | Push the Secrets of one stack: base, infra, llm, logging, research, devops, gitea, chat, or all (default). |
 | `--only` | `string` | - | Push only this Secret, as NAMESPACE/NAME. Repeatable; replaces --stack. |
 | `--rotate` | `boolean` | - | Replace live values that differ from the keyring's. |
 | `--restart` / `--no-restart` | `boolean` | `True` | Restart the workloads of each created or changed Secret; --no-restart prints the commands instead. |
@@ -343,7 +343,7 @@ devops k8s configure-urls [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--addressing`, `-a` | `string` | - | How to record endpoints: 'nodeport' writes a cluster-specific host and port, 'proxy' writes portable k8s:// service addresses needing no port-forward, only for the Services that the API server reaches, 'fqdn' discovers Ingress hostnames and writes domain-based URLs. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -392,7 +392,7 @@ devops k8s port-forward [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--argocd-port` | `integer` | `8080` | Local port for ArgoCD. |
 | `--grafana-port` | `integer` | `8030` | Local port for Grafana. |
@@ -451,7 +451,7 @@ devops k8s teardown-stack [OPTIONS]
 |---|---|---|---|
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--product-dir` | `path` | - | The product base that devops-cli ships (default: k8s/devops of the current repository). |
-| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -736,7 +736,7 @@ devops k8s enable-tls [OPTIONS]
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--tls-dir` | `path` | `~/.config/devops-cli/tls` | Directory with generated TLS certificates. |
 | `--secret-name` | `string` | `homelab-tls` | Name of the Kubernetes TLS secret to create or update. |
-| `--stack`, `-s` | `string` | `all` | Stack to operate on: infra | llm | logging | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `all` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
 | `--overwrite`, `-f` | `boolean` | - | Overwrite existing files or resources if they exist. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

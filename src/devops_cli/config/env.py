@@ -160,7 +160,7 @@ CREDENTIALS: tuple[Credential, ...] = (
     Credential(
         "crawl4ai.api_token",
         "Bearer token of the Crawl4AI service, which `devops k8s push-secrets` writes to Secret "
-        "devops/crawl4ai and to Secret devops/devops-cli (stored in OS keyring)",
+        "research/crawl4ai and to Secret devops/devops-cli (stored in OS keyring)",
         aliases=("CRAWL4AI_API_TOKEN",),
     ),
     Credential(

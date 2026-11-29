@@ -255,7 +255,7 @@ spec:
       reason: Forbidden
     # The NetworkPolicies select pods by this label (networkpolicy-egress.yaml admits the label of
     # the Service to the API server), so the label of a Job pod stays the label of a Job. The
-    # component `roadmap-stage` admits a pod to SearXNG (searxng/networkpolicy-client.yaml), so
+    # component `roadmap-stage` admits a pod to SearXNG (networkpolicy-research.yaml), so
     # only the pod of a stage Job carries it, and `project-review` (Argo project-review workflow,
     # Prometheus/Loki egress in homelab#276) is refused on non-stage Service Jobs (#7402).
     - expression: >-

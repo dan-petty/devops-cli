@@ -49,15 +49,6 @@
       "commitMessagePrefix": "fix(deps):"
     },
     {
-      "description": "SearXNG publishes many tags a day. A tag has no minimum release age (CONTRIBUTING.md, Dependency Versions). Each tag ends in a commit hash, which the versioning ignores.",
-      "matchPackageNames": ["searxng/searxng", "docker.io/searxng/searxng"],
-      "commitMessageTopic": "searxng",
-      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-[0-9a-f]+$",
-      "prBodyNotes": [
-        "Before the merge, read the notes of the release on the engines that the settings keep, and run `devops k8s searxng-check` against the new image on the cluster (`docs/CLUSTER.md`, section SearXNG)."
-      ]
-    },
-    {
       "description": "An update of a base image of the root Dockerfile is a fix, so release-please releases it. The devtools image is the base of the runner image. The Python, uv and Node images are the bases of the Service and MCP server images. Other updates stay chore and release nothing alone.",
       "matchManagers": ["dockerfile"],
       "matchFileNames": ["Dockerfile"],
@@ -133,13 +124,6 @@
       "prBodyNotes": [
         "Before the merge, run `devcontainer upgrade --workspace-folder . --config .devcontainer/image/devcontainer.json` in the devcontainer on this branch and push `.devcontainer/image/devcontainer-lock.json`; Renovate runs no upgrade task until #6020."
       ]
-    },
-    {
-      "description": "A person runs devops k8s searxng-check against each new SearXNG image on the cluster, so a SearXNG update waits for an approval on the Dependency Dashboard. It gets its own branch, so that the other container images do not wait for it (#6029, #6051).",
-      "matchPackageNames": ["searxng/searxng", "docker.io/searxng/searxng"],
-      "groupName": "searxng",
-      "commitMessageTopic": "searxng",
-      "dependencyDashboardApproval": true
     },
     {
       "description": "google-genai <= 2.34.0 (via pydantic-ai[spec]) restricts tenacity to <9.2.0.",
