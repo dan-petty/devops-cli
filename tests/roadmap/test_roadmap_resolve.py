@@ -509,3 +509,9 @@ def test_read_owner_decisions_uses_repo_root_when_installed_outside_src_tree(
             "Decision 1: Keep owner gates.",
         )
     ]
+
+    empty_root = tmp_path / "no-adr"
+    empty_root.mkdir()
+    monkeypatch.setattr(resolve_mod, "find_repo_root", lambda: empty_root)
+    monkeypatch.setattr(resolve_mod, "_DEFAULT_ADR_0038", adr)
+    assert read_owner_decisions() == decisions
