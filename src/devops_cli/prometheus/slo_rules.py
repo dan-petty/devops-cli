@@ -170,7 +170,7 @@ def _alerting_name(slo: Any, path: Path) -> str:
     return "".join(part.capitalize() for part in path.stem.split("-"))
 
 
-def _load_slo_spec(path: Path) -> SloSpec:
+def load_slo_spec(path: Path) -> SloSpec:
     """The one spec of one file of the folder."""
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
     slos = _field(document, path, "slos")
@@ -195,7 +195,7 @@ def load_slo_specs(directory: Path) -> list[SloSpec]:
     Two specs with one service and one SLO name record one series name twice, so the load refuses
     the pair.
     """
-    specs = [_load_slo_spec(path) for path in sorted(directory.glob("*.yaml"))]
+    specs = [load_slo_spec(path) for path in sorted(directory.glob("*.yaml"))]
     seen: dict[tuple[str, str], Path] = {}
     for spec in specs:
         holder = seen.setdefault((spec.service, spec.name), spec.path)
