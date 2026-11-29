@@ -28,6 +28,8 @@ from typing import Any
 import pytest
 from _pytest.mark.structures import Mark, ParameterSet
 
+from devops_cli.ci.gate_runner import empty_gate_modules
+
 
 def _check_modules(package: ModuleType) -> list[ModuleType]:
     """Import every module of the package."""
@@ -106,29 +108,48 @@ def _run_case(
     return None
 
 
+def _module_cases(module: ModuleType) -> list[tuple[str, Callable[..., None], dict[str, Any]]]:
+    """Collect and expand every check case of one gate module."""
+    short = module.__name__.rpartition(".")[2]
+    cases: list[tuple[str, Callable[..., None], dict[str, Any]]] = []
+    for check in _checks(module):
+        for label, arguments in expand(check):
+            name = f"{short}.{check.__name__}"
+            label_name = f"{name}[{label}]" if label else name
+            cases.append((label_name, check, arguments))
+    return cases
+
+
 def run_checks(
     package: ModuleType, fixtures: Mapping[str, Callable[[], Any]]
 ) -> Iterator[tuple[str, str | None]]:
     """Yield (name, failure) for each case of each check of the package."""
     shared = {name: functools.cache(make) for name, make in fixtures.items()}
     for module in _check_modules(package):
-        for check in _checks(module):
-            for label, arguments in expand(check):
-                name = f"{module.__name__.rpartition('.')[2]}.{check.__name__}"
-                label_name = f"{name}[{label}]" if label else name
-                yield label_name, _run_case(check, arguments, shared)
+        for label_name, check, arguments in _module_cases(module):
+            yield label_name, _run_case(check, arguments, shared)
 
 
 def main(
     row: str, package: ModuleType, fixtures: Mapping[str, Callable[[], Any]] | None = None
 ) -> int:
-    """Print each failing check of the package, and return 1 when one fails."""
+    """Print each failing check of the package, fail any empty gate module, and return 1 when any
+    fails."""
+    shared = {name: functools.cache(make) for name, make in (fixtures or {}).items()}
+    cases_by_module = {
+        module.__name__.rpartition(".")[2]: _module_cases(module)
+        for module in _check_modules(package)
+    }
     count = 0
     failed = 0
-    for name, failure in run_checks(package, fixtures or {}):
-        count += 1
-        if failure is not None:
-            failed += 1
-            print(f"{row}: {name} failed:\n{failure}", file=sys.stderr)
+    for cases in cases_by_module.values():
+        for label_name, check, arguments in cases:
+            count += 1
+            if (failure := _run_case(check, arguments, shared)) is not None:
+                failed += 1
+                print(f"{row}: {label_name} failed:\n{failure}", file=sys.stderr)
+    empty = empty_gate_modules(cases_by_module)
+    for module_name in empty:
+        print(f"{row}: {module_name} failed: no cases collected", file=sys.stderr)
     print(f"{row}: {count} cases, {failed} failed")
-    return 1 if failed else 0
+    return 1 if failed or empty else 0

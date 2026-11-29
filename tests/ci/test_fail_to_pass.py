@@ -2417,18 +2417,26 @@ def head_source_interpreter(
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
     runner_source = (REPO_ROOT / "tests" / "gate" / "runner.py").read_text(encoding="utf-8")
+    gate_runner_path = REPO_ROOT / "src" / "devops_cli" / "ci" / "gate_runner.py"
+    gate_runner_source = gate_runner_path.read_text(encoding="utf-8")
     _write_files(
         repo,
         {
             "src/devops_cli/__init__.py": 'MANIFESTS = ("a.yaml", "b.yaml")\n',
+            "src/devops_cli/ci/__init__.py": "",
+            "src/devops_cli/ci/gate_runner.py": gate_runner_source,
             "k8s/a.yaml": "",
             "k8s/b.yaml": "",
             "tests/gate/runner.py": runner_source,
             **_PROBE_GATE,
         },
     )
-    replay_state.base_files = {"src/devops_cli/__init__.py": 'MANIFESTS = ("a.yaml",)\n'}
-    replay_state.base_files["k8s/a.yaml"] = ""
+    replay_state.base_files = {
+        "src/devops_cli/__init__.py": 'MANIFESTS = ("a.yaml",)\n',
+        "src/devops_cli/ci/__init__.py": "",
+        "src/devops_cli/ci/gate_runner.py": gate_runner_source,
+        "k8s/a.yaml": "",
+    }
     replay_state.changed_test_files = ("src/devops_cli/__init__.py", "k8s/b.yaml", ADDED_CHECK)
     head_source = {
         "PYTHONPATH": os.pathsep.join(
@@ -2538,20 +2546,30 @@ def test_a_base_only_problem_line_of_a_changed_gate_module_proves_the_fix(
 
     repo_unowned = tmp_path / "unowned"
     (repo_unowned / ".git").mkdir(parents=True)
-    replay_state.changed_test_files = ("tests/gate/runner.py",)
+    replay_state.changed_test_files = ("tests/gate/k8s_render.py",)
 
     unowned_report = run_fail_to_pass(repo_unowned, base="main")
+
+    repo_runner = tmp_path / "runner"
+    (repo_runner / ".git").mkdir(parents=True)
+    replay_state.changed_test_files = ("tests/gate/runner.py",)
+
+    runner_report = run_fail_to_pass(repo_runner, base="main")
 
     assert (
         proved_report.satisfied,
         proved_report.gate_modules[0].proved,
         unowned_report.satisfied,
         unowned_report.gate_modules[0].refused,
+        runner_report.satisfied,
+        runner_report.gate_modules,
     ) == (
         True,
         ("ruff configuration: linter.mccabe.max_complexity: 5, not 10",),
         False,
         True,
+        True,
+        (),
     )
 
 
@@ -2568,7 +2586,7 @@ def test_the_report_of_a_proved_gate_module_names_the_module_and_its_problem_lin
     replay_state.gate_head = ProcessAnswer(returncode=0)
     proved_text = format_fail_to_pass_report(run_fail_to_pass(tmp_path, base="main"))
 
-    replay_state.changed_test_files = ("tests/gate/runner.py",)
+    replay_state.changed_test_files = ("tests/gate/k8s_render.py",)
     unowned_text = format_fail_to_pass_report(run_fail_to_pass(tmp_path, base="main"))
 
     replay_state.changed_test_files = ("tests/gate/swallowed_failures.py",)
@@ -2595,7 +2613,7 @@ def test_the_report_of_a_proved_gate_module_names_the_module_and_its_problem_lin
         "tests/gate/ruff_config.py" in proved_text,
         line in proved_text,
         "no changed test files" in proved_text,
-        "tests/gate/runner.py" in unowned_text,
+        "tests/gate/k8s_render.py" in unowned_text,
         no_base_report.satisfied,
         "tests/gate/swallowed_failures.py" in no_base_text and "no problem line" in no_base_text,
         head_only_report.satisfied,

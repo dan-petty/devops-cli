@@ -73,6 +73,7 @@ from devops_cli.config.constants import (
     CONST_GATE_CHECKS_PACKAGE_SUFFIX,
     CONST_GATE_DIR,
     CONST_GATE_MODULE_ROWS,
+    CONST_GATE_SHARED_HARNESS_FILES,
     CONST_GIT_NAME_STATUS_CHANGE_TYPES,
     CONST_KNOWLEDGE_BASE_DIR,
     CONST_MAX_ERROR_DETAIL_LENGTH,
@@ -474,11 +475,12 @@ def is_gate_check(path: PurePosixPath) -> bool:
 
 
 def is_gate_module(path: PurePosixPath) -> bool:
-    """Whether `path` is a module directly under `tests/gate/` (#4596)."""
+    """Whether `path` is a runnable module directly under `tests/gate/` (#4596, #7315)."""
     return (
         path.parent == PurePosixPath(CONST_GATE_DIR)
         and path.suffix == CONST_PYTHON_FILE_SUFFIX
         and path.name != CONST_PYTHON_PACKAGE_INIT_FILE
+        and path.name not in CONST_GATE_SHARED_HARNESS_FILES
     )
 
 
