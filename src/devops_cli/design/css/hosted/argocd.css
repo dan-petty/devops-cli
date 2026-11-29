@@ -1,0 +1,103 @@
+/* Argo CD custom styles map (#5186, ui.cssurl). Uses design token CSS variables only. */
+
+:root {
+  color-scheme: light dark;
+}
+
+body,
+.page__content-wrapper,
+.sliding-panel__body {
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-family-sans);
+}
+
+.top-bar,
+.sliding-panel__header {
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  border-bottom: var(--border-width-hairline) solid var(--color-border);
+}
+
+.top-bar__title,
+.argo-table-list__head,
+.white-box__details p {
+  color: var(--color-fg-muted);
+}
+
+.sidebar {
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  border-right: var(--border-width-hairline) solid var(--color-border);
+}
+
+.sidebar__nav-item,
+.sidebar a {
+  color: var(--color-fg);
+}
+
+.sidebar__nav-item--active {
+  background-color: var(--color-bg);
+  color: var(--color-accent);
+  border-left: var(--border-width-focus) solid var(--color-accent);
+}
+
+a,
+.argo-button--base-o {
+  color: var(--color-accent);
+}
+
+.argo-button--base {
+  background-color: var(--color-accent);
+  color: var(--color-bg);
+  border-radius: var(--radius-sm);
+}
+
+.white-box,
+.argo-table-list__row,
+.application-summary,
+.settings-overview__redirect-panel {
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  border: var(--border-width-hairline) solid var(--color-border);
+  border-radius: var(--radius-none);
+}
+
+.argo-field,
+input,
+select,
+textarea {
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+  border-color: var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+:focus-visible {
+  outline: var(--border-width-focus) solid var(--color-focus);
+  outline-offset: var(--border-width-focus);
+}
+
+code,
+pre,
+.application-resource-tree__node-kind {
+  font-family: var(--font-family-mono);
+}
+
+.health-status--healthy,
+.sync-status--synced {
+  color: var(--color-status-ok);
+  background-color: var(--color-status-ok-bg);
+}
+
+.health-status--progressing,
+.sync-status--outofsync {
+  color: var(--color-status-warn);
+  background-color: var(--color-status-warn-bg);
+}
+
+.health-status--degraded,
+.sync-status--unknown {
+  color: var(--color-status-error);
+  background-color: var(--color-status-error-bg);
+}

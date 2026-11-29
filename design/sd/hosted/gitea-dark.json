@@ -1,0 +1,36 @@
+{
+  "log": {
+    "warnings": "error",
+    "verbosity": "verbose"
+  },
+  "source": [
+    "design/tokens/dark.tokens.json"
+  ],
+  "platforms": {
+    "hosted": {
+      "transformGroup": "css",
+      "buildPath": "src/devops_cli/design/hosted/",
+      "files": [
+        {
+          "destination": "tokens-gitea-dark.css",
+          "format": "css/variables",
+          "options": {
+            "selector": [
+              "@media (prefers-color-scheme: dark)",
+              ":root"
+            ],
+            "outputReferences": true
+          }
+        },
+        {
+          "destination": "tokens-gitea-dark-explicit.css",
+          "format": "css/variables",
+          "options": {
+            "selector": ":root",
+            "outputReferences": true
+          }
+        }
+      ]
+    }
+  }
+}

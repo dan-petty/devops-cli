@@ -36,9 +36,45 @@ def test_each_media_width_is_a_breakpoint_token() -> None:
     """The spec and the hand-written CSS of the design package write each breakpoint as a literal
     in `@media`, and each literal is the value of `breakpoint.md` or `breakpoint.lg`."""
     texts = [DESIGN_SPEC.read_text(encoding="utf-8")] + [
-        path.read_text(encoding="utf-8") for path in sorted(PACKAGE_DESIGN_DIR.glob("css/*.css"))
+        path.read_text(encoding="utf-8")
+        for path in sorted((PACKAGE_DESIGN_DIR / "css").rglob("*.css"))
     ]
     widths = {width for text in texts for width in _MEDIA_WIDTH.findall(text)}
     breakpoints = {tokens("light")["breakpoint-md"], tokens("light")["breakpoint-lg"]}
 
     assert (sorted(widths), sorted(widths - breakpoints)) == (["40rem", "75rem"], [])
+
+
+def test_design_spec_lists_hosted_service_uis_and_their_upstream_options() -> None:
+    """docs/DESIGN.md defines the Hosted service UIs target rule and all 9 hosted UIs (#5186)."""
+    spec_tables = list(tables(DESIGN_SPEC))
+    target_table = next(
+        rows for header, *rows in spec_tables if header == ["Target", "Rules", "Item"]
+    )
+    targets = {row[0]: row for row in target_table}
+    assert "Hosted service UIs" in targets
+    assert "#5186" in targets["Hosted service UIs"][2]
+
+    inventory_table = next(
+        rows
+        for header, *rows in spec_tables
+        if header == ["Service", "Supported option", "Source", "Decision"]
+    )
+    by_service = {row[0]: row for row in inventory_table}
+    expected = {
+        "Argo CD",
+        "Gitea",
+        "Grafana",
+        "Open WebUI",
+        "LiteLLM",
+        "Qdrant",
+        "Mattermost",
+        "Prometheus",
+        "Traefik",
+    }
+    assert set(by_service) == expected
+    for service in expected:
+        _, option, source, decision = by_service[service]
+        assert option.strip()
+        assert "https://" in source
+        assert decision.strip()

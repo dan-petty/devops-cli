@@ -3,12 +3,15 @@ the built values of each theme (WCAG 2.x, docs/DESIGN.md, "Palette")."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 
 from coloraide import Color
 
-from devops_cli.design import THEME_MODES, ThemeMode, TokenValue, tokens
-from tests.support.design_tokens import GRAFANA_BACKGROUNDS, contrast_rules
+from devops_cli.design import HOSTED_UIS, THEME_MODES, ThemeMode, TokenValue, tokens
+from tests.support.design_tokens import GRAFANA_BACKGROUNDS, PACKAGE_DESIGN_DIR, contrast_rules
+
+_VAR_REF_RE = re.compile(r"var\(--([a-z0-9-]+)\)")
 
 
 def _failures(
@@ -42,3 +45,37 @@ def test_a_token_under_its_declared_minimum_fails_its_rule() -> None:
         ("light", "color-fg", "color-bg", 2.32),
         ("light", "color-fg", "color-surface", 2.15),
     ]
+
+
+def test_hosted_ui_mapped_pairs_pass_wcag_aa_in_both_themes() -> None:
+    """Every color token referenced by a hosted-UI map passes WCAG 2.2 AA contrast in both themes."""
+    hosted_dir = PACKAGE_DESIGN_DIR / "css" / "hosted"
+    for service in HOSTED_UIS:
+        css_text = (hosted_dir / f"{service}.css").read_text(encoding="utf-8")
+        referenced = set(_VAR_REF_RE.findall(css_text))
+        assert {"color-bg", "color-surface", "color-fg", "color-accent"} <= referenced
+
+        text_pairs = [
+            ("color-fg", "color-bg", 4.5),
+            ("color-fg", "color-surface", 4.5),
+            ("color-fg-muted", "color-bg", 4.5),
+            ("color-fg-muted", "color-surface", 4.5),
+            ("color-accent", "color-bg", 4.5),
+            ("color-accent", "color-surface", 4.5),
+            ("color-bg", "color-accent", 4.5),
+            ("color-status-ok", "color-status-ok-bg", 4.5),
+            ("color-status-warn", "color-status-warn-bg", 4.5),
+            ("color-status-error", "color-status-error-bg", 4.5),
+            ("color-border-strong", "color-bg", 3.0),
+            ("color-border-strong", "color-surface", 3.0),
+            ("color-focus", "color-bg", 3.0),
+        ]
+        for theme in THEME_MODES:
+            values = tokens(theme)
+            for fg, bg, minimum in text_pairs:
+                if fg not in referenced or bg not in referenced:
+                    continue
+                ratio = Color(str(values[fg])).contrast(str(values[bg]), method="wcag21")
+                assert ratio >= minimum, (
+                    f"{service} {theme}: {fg} on {bg} is {ratio:.2f} < {minimum}"
+                )
