@@ -43,11 +43,11 @@ With `--confirm`, each row SHALL write only the values that differ from the base
 - **THEN** the first run sends the writes of the routes, and the second run sends only GET requests and exits 0
 
 ### Requirement: Each write goes through the route table
-Each write of the command SHALL go through one route of `ROUTES`, which names its row, method, path form and owner. No route SHALL write a setting of another owner: an organization or transfer route of OpenTofu, a status label or a comment of the Service, or a direct write of a file to the default branch. A route of `POST /graphql` SHALL name its mutations, and the writer SHALL refuse a document with another top field.
+Each write of the command SHALL go through one route of `ROUTES`, which names its row, method, path form and owner. No route SHALL write a setting of another owner: an organization settings route or transfer route of OpenTofu, a status label or a comment of the Service, or a direct write of a file to the default branch. A route of `POST /graphql` SHALL name its mutations, and the writer SHALL refuse a document with another top field.
 
 #### Scenario: The table holds no route of another owner
 - **WHEN** the route-ownership test reads `ROUTES`
-- **THEN** no route matches an organization, transfer, issue label, issue comment or contents route
+- **THEN** no route matches an organization settings/team route (other than `/orgs/{org}/repos` for repository creation), transfer, issue label, issue comment, or contents route
 
 #### Scenario: Each request of a run is a route
 - **WHEN** `--confirm` runs on a new repository of the fake GitHub
@@ -98,11 +98,23 @@ When the process acts as the GitHub App, row 0 SHALL send no `GET /user`, becaus
 - **THEN** the fake GitHub gets no `GET /user`, row 0 is `present` with the reason `the token reports no OAuth scopes`, and each request is a GET or the token exchange
 
 ### Requirement: The create row runs with create only
-Row 1 SHALL be `present` for a repository that exists. For a missing repository, it SHALL send `POST /user/repos` with `auto_init` and the visibility of `--visibility` only with `--create` and `--confirm`. Without `--create`, the row SHALL be `failed` with the step, and the later rows SHALL be `skipped`.
+Row 1 SHALL be `present` when the repository exists. With `--create` and `--confirm` for a missing repository, Row 1 SHALL send `POST /user/repos` for the session login or `POST /orgs/{org}/repos` for another owner, with `auto_init`, `license_template: "mit"`, and `--visibility`. `PATCH /repos/{repo}` SHALL NOT carry `license_template`. Without `--create`, Row 1 SHALL be `failed` and later rows SHALL be `skipped`.
 
 #### Scenario: A missing repository without create
 - **WHEN** the fake GitHub has no repository and `--plan` runs
 - **THEN** row 1 is `failed` and names `--create`, and rows 2 to 15 are `skipped`
+
+#### Scenario: An organization owner uses the organization endpoint
+- **WHEN** the session login is `dan-petty`, GitHub answers 404 for `GET /repos/retric-ai/devtools`, and `devops repos onboard retric-ai/devtools --create --visibility public --confirm` runs
+- **THEN** the command sends one `POST /orgs/retric-ai/repos` request with `license_template: "mit"` and `private: false`, and no `POST /user/repos` request
+
+#### Scenario: A new repository gets the MIT license
+- **WHEN** the session login matches the owner, GitHub answers 404 for the repository, and `--create --visibility public --confirm` runs
+- **THEN** the command sends one `POST /user/repos` request with `license_template: "mit"` and `private: false`
+
+#### Scenario: The license stays out of an update request
+- **WHEN** the repository already exists with drifted settings and `--confirm` runs
+- **THEN** no `PATCH /repos/<owner>/<name>` request contains a `license_template` key
 
 ### Requirement: The settings rows follow the baseline
 Row 2 SHALL compare the `repository` body of the baseline and `has_issues: true` with `GET /repos/<repo>` and SHALL send one `PATCH` with the keys that differ. Row 3 SHALL compare `vulnerability_alerts`, `private_vulnerability_reporting`, `immutable_releases`, `code_scanning_default_setup` and `actions_workflow_permissions` with their endpoints. A key of `security_and_analysis` that the live answer does not hold, and a default setup that answers 403 or 404, SHALL be `not available`.

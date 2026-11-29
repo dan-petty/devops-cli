@@ -99,6 +99,14 @@ ROUTES: Final[tuple[Route, ...]] = (
     Route(
         "create-repository", 1, "POST", "/user/repos", RouteOwner.COMMAND, "create the repository"
     ),
+    Route(
+        "create-org-repository",
+        1,
+        "POST",
+        "/orgs/{org}/repos",
+        RouteOwner.COMMAND,
+        "create the repository of an organization",
+    ),
     Route("repository", 2, "PATCH", "/repos/{repo}", RouteOwner.COMMAND, "repository settings"),
     Route(
         "vulnerability-alerts-on",

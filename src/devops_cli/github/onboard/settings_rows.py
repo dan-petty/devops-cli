@@ -25,7 +25,6 @@ from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubNotFoundError
 from devops_cli.github.onboard.baseline import read_repository_settings
 from devops_cli.github.onboard.model import (
-    DOC_CREATE_REPOSITORY,
     DOC_ENVIRONMENTS,
     DOC_GET_REPOSITORY,
     DOC_GET_RULESET,
@@ -203,7 +202,8 @@ def read_repository(session: GitHubSession, ctx: RowContext) -> None:
 
 
 def create_row(session: GitHubSession, writer: RouteWriter, ctx: RowContext) -> Row:
-    """Row 1: the repository exists, or `--create` makes it with `POST /user/repos`."""
+    """Row 1: the repository exists, or `--create` makes it with `POST /user/repos` or
+    `POST /orgs/{org}/repos` (#6377)."""
     options = ctx.options
     if ctx.repo_payload is not None:
         return Row(1, "Create", RowState.PRESENT)
@@ -216,22 +216,18 @@ def create_row(session: GitHubSession, writer: RouteWriter, ctx: RowContext) -> 
             changes=("Run with --create --visibility public|private.",),
         )
     login = session.login
-    if login.casefold() != options.repo.owner.casefold():
-        return Row(
-            1,
-            "Create",
-            RowState.FAILED,
-            reason=f"--create makes a repository of the login {login} only",
-            steps=(
-                PersonStep("Create the repository of the organization.", DOC_CREATE_REPOSITORY),
-            ),
-        )
     body = {
         "name": options.repo.name,
         "private": options.visibility == "private",
         "auto_init": True,
+        "license_template": "mit",
     }
-    answer = writer.rest("create-repository", "/user/repos", body)
+    if login.casefold() != options.repo.owner.casefold():
+        answer = writer.rest(
+            "create-org-repository", f"/orgs/{quote(options.repo.owner, safe='')}/repos", body
+        )
+    else:
+        answer = writer.rest("create-repository", "/user/repos", body)
     if isinstance(answer, dict):
         ctx.repo_payload = answer
     state = RowState.APPLIED if writer.confirm else RowState.PENDING

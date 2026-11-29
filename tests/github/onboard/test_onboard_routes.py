@@ -23,7 +23,7 @@ from tests.support.github_repository import REPO, OnboardHarness
 # or of the default branch, which only the template pull request makes, and a repository secret,
 # which any branch can read (D2).
 _OTHER_OWNERS = {
-    "OpenTofu": (r"^/orgs/", r"/transfer$"),
+    "OpenTofu": (r"^/orgs/(?!\{org\}/repos$)", r"/transfer$"),
     "App installations": (r"/installations?(/|$)",),
     "the Service": (r"/issues", r"/labels/", r"/comments"),
     "the template": (r"/contents/", r"/git/refs/heads/main$"),

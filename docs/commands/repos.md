@@ -171,7 +171,7 @@ devops repos onboard [OPTIONS] <repo>
 | `--plan` | `boolean` | - | Read and compare only: GET requests and the clone of the template. The default. |
 | `--dry-run` | `boolean` | - | Send no request and start no program; list the reads and the write routes. |
 | `--confirm` | `boolean` | - | Write each difference, open the template pull request and connect the Service. |
-| `--create` | `boolean` | - | Create the repository of the login when it does not exist. Needs --visibility. |
+| `--create` | `boolean` | - | Create the repository when it does not exist. Needs --visibility. |
 | `--visibility` | `choice (public|private)` | - | The visibility of a repository that --create makes. |
 | `--scope` | `string` | - | A Conventional Commit scope of the repository, for its scope/* label. Give it once for each scope. An answer: it applies before .copier-answers.yml exists. |
 | `--release-flow` / `--no-release-flow` | `boolean` | - | Give the repository the release flow of release-please, or not. The default: yes. A repository that can have no environment gets none, also with this flag (D2). An answer. |

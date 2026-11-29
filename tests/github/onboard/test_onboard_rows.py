@@ -320,6 +320,77 @@ def test_create_makes_the_repository_of_the_login(onboard_github: OnboardHarness
 
     assert _row(report, 1).state is RowState.APPLIED
     assert onboard_github.writes()[0] == "POST /user/repos"
+    create_req = next(
+        req
+        for req in onboard_github.api.sent
+        if req.method == "POST" and req.url.path == "/user/repos"
+    )
+    body = json.loads(create_req.content)
+    assert body["license_template"] == "mit"
+    assert body["private"] is False
+
+
+def test_create_makes_an_organization_repository_via_orgs_endpoint(
+    onboard_github: OnboardHarness,
+) -> None:
+    """When repo.owner differs from session.login, `--create` sends `POST /orgs/{org}/repos`
+    with `license_template: "mit"` and never `POST /user/repos` (#6377)."""
+    from devops_cli.github.onboard.model import OnboardOptions
+    from devops_cli.github.onboard.run import onboard_repository
+    from devops_cli.github.repo_ref import RepoRef
+    from devops_cli.github.session import get_github_session
+
+    org_repo = "retric-ai/devtools"
+    onboard_github.state.login = "dan-petty"
+    onboard_github.state.repo = org_repo
+    onboard_github.state.exists = False
+    onboard_github.state.payload.update(
+        name="devtools", full_name=org_repo, owner={"login": "retric-ai"}
+    )
+
+    options = OnboardOptions(
+        repo=RepoRef(org_repo),
+        create=True,
+        visibility="public",
+        confirm=True,
+        workdir=onboard_github.workdir,
+    )
+    report = onboard_repository(options, session=get_github_session(), settings=load_settings())
+
+    org_posts = [
+        req
+        for req in onboard_github.api.sent
+        if req.method == "POST" and req.url.path == "/orgs/retric-ai/repos"
+    ]
+    user_posts = [
+        req
+        for req in onboard_github.api.sent
+        if req.method == "POST" and req.url.path == "/user/repos"
+    ]
+    assert _row(report, 1).state is RowState.APPLIED
+    assert len(org_posts) == 1
+    assert user_posts == []
+    body = json.loads(org_posts[0].content)
+    assert body["license_template"] == "mit"
+    assert body["private"] is False
+
+
+def test_update_of_existing_repository_sends_no_license_template(
+    onboard_github: OnboardHarness,
+) -> None:
+    """`license_template` applies only on create and never appears in `PATCH /repos/{repo}`
+    (#6377)."""
+    onboard_github.state.payload["allow_merge_commit"] = True
+
+    _run(onboard_github, confirm=True)
+
+    patches = [
+        json.loads(req.content)
+        for req in onboard_github.api.sent
+        if req.method == "PATCH" and req.url.path.startswith("/repos/")
+    ]
+    assert patches
+    assert all("license_template" not in patch for patch in patches)
 
 
 def test_a_dirty_checkout_refuses_the_service_row(

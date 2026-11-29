@@ -370,7 +370,11 @@ def planned_requests(
     repo = options.repo.display
 
     def fill(text: str) -> str:
-        return text.replace("{repo}", repo).replace("{template}", template)
+        return (
+            text.replace("{repo}", repo)
+            .replace("{org}", options.repo.owner)
+            .replace("{template}", template)
+        )
 
     def selected(row: int) -> bool:
         return options.only is None or row in options.only
