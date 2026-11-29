@@ -146,7 +146,7 @@ def run_test_cmd(
     ] = None,
     changed: Annotated[
         bool,
-        typer.Option("--changed", "-c", help=HELP.test.changed),
+        typer.Option("--changed", help=HELP.test.changed),
     ] = False,
     coverage: Annotated[
         bool,
@@ -232,7 +232,7 @@ def load_test_cmd(
     ] = "30s",
     summary_export: Annotated[
         Path | None,
-        typer.Option("--summary-export", "-s", help=HELP.test.summary_export),
+        typer.Option("--summary-export", help=HELP.test.summary_export),
     ] = None,
     dry_run: Annotated[
         bool,
