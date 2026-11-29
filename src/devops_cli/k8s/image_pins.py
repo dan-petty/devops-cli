@@ -37,7 +37,7 @@ import ipaddress
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -91,8 +91,9 @@ class ImagePins:
 
     `pinned` maps each image to resolve to the Applications that name it. `managed` holds the
     repositories that an `ImageUpdater` object names. `local` holds the images of a registry that
-    only the cluster or this host reaches, and `latest` the images on the `latest` tag, each with
-    its Applications. `planned` holds the render commands of a dry run, which renders nothing, and
+    only the cluster or this host reaches, `latest` the images on the `latest` tag, and `unpinned`
+    the non-local, non-managed images that name a tag and no `sha256` digest, each with its
+    Applications. `planned` holds the render commands of a dry run, which renders nothing, and
     `fetches` holds the git fetch commands of another repository planned in a dry run.
     """
 
@@ -100,6 +101,7 @@ class ImagePins:
     managed: tuple[str, ...]
     local: dict[str, tuple[str, ...]]
     latest: dict[str, tuple[str, ...]]
+    unpinned: dict[str, tuple[str, ...]] = field(default_factory=dict)
     planned: tuple[tuple[str, ...], ...] = ()
     fetches: tuple[tuple[str, ...], ...] = ()
 
@@ -126,6 +128,16 @@ def names_latest(image: str) -> bool:
     name, _, digest = image.partition("@")
     _, colon, tag = name.rsplit("/", 1)[-1].rpartition(":")
     return not digest and (not colon or tag == _DEFAULT_TAG)
+
+
+def names_digest(image: str) -> bool:
+    """Whether `image` names a 64-character lowercase hex `sha256` digest."""
+    _, _, digest = image.partition("@")
+    return (
+        len(digest) == 71
+        and digest.startswith("sha256:")
+        and all(ch in "0123456789abcdef" for ch in digest[7:])
+    )
 
 
 def is_local_registry(registry: str) -> bool:
@@ -204,6 +216,21 @@ def _with_tag(image: str, tag: str | None) -> str:
     return image
 
 
+def _image_entries(rendered: str) -> list[tuple[str, int, bool]]:
+    """Every `image` value of the objects in `rendered`, with its line (from 1) and whether the
+    tag came from an operator `version` field rather than the `image` string itself."""
+    found: list[tuple[str, int, bool]] = []
+    for document in yaml.compose_all(rendered, Loader=YAML_SAFE_LOADER):
+        plan_tags = _plan_tags(document)
+        for mapping in yaml_mappings(document) if document is not None else ():
+            image = yaml_scalar(mapping, "image")
+            if image:
+                tag = yaml_scalar(mapping, "version") or plan_tags.get(id(mapping))
+                resolved = _with_tag(image, tag)
+                found.append((resolved, key_line(mapping, "image"), resolved != image))
+    return found
+
+
 def image_nodes(rendered: str) -> list[tuple[str, int]]:
     """Every `image` value of the objects in `rendered`, in order, with its line (from 1).
 
@@ -214,15 +241,7 @@ def image_nodes(rendered: str) -> list[tuple[str, int]]:
     The YAML is composed and not constructed, so a scalar keeps its text whatever tag YAML 1.1
     gives it, such as the `value` tag of a lone `=` that a CRD schema writes.
     """
-    found: list[tuple[str, int]] = []
-    for document in yaml.compose_all(rendered, Loader=YAML_SAFE_LOADER):
-        plan_tags = _plan_tags(document)
-        for mapping in yaml_mappings(document) if document is not None else ():
-            image = yaml_scalar(mapping, "image")
-            if image:
-                tag = yaml_scalar(mapping, "version") or plan_tags.get(id(mapping))
-                found.append((_with_tag(image, tag), key_line(mapping, "image")))
-    return found
+    return [(image, line) for image, line, _ in _image_entries(rendered)]
 
 
 def image_values(rendered: str) -> list[str]:
@@ -345,6 +364,7 @@ class _Render:
     images: tuple[str, ...]
     managed: tuple[str, ...]
     planned: tuple[tuple[str, ...], ...]
+    operator_versioned: tuple[str, ...] = ()
 
 
 def _render_application(
@@ -353,12 +373,15 @@ def _render_application(
     images: list[str] = []
     managed: list[str] = []
     planned: list[tuple[str, ...]] = []
+    operator_versioned: list[str] = []
     for rendered, command in application_renders(trees, name, doc, workdir):
         if command is not None and not rendered:
             planned.append(tuple(command))
-        images.extend(image_values(rendered))
+        entries = _image_entries(rendered)
+        images.extend(image for image, _, _ in entries)
+        operator_versioned.extend(image for image, _, is_op in entries if is_op)
         managed.extend(updater_repositories(rendered))
-    return _Render(name, tuple(images), tuple(managed), tuple(planned))
+    return _Render(name, tuple(images), tuple(managed), tuple(planned), tuple(operator_versioned))
 
 
 def collect_image_pins(
@@ -392,11 +415,13 @@ def collect_kustomization_pins(path: Path, *, managed: Iterable[str] = ()) -> Im
     target = path.resolve()
     rendered = build_manifest_path(target)
     planned = () if rendered else ((*_KUSTOMIZE, str(target)),)
+    entries = _image_entries(rendered)
     render = _Render(
         str(path),
-        tuple(image_values(rendered)),
+        tuple(image for image, _, _ in entries),
         tuple(updater_repositories(rendered)),
         planned,
+        tuple(image for image, _, is_op in entries if is_op),
     )
     _require_images([render], str(path))
     return _sorted_pins([render], managed)
@@ -423,16 +448,31 @@ def _sorted_pins(renders: list[_Render], extra_managed: Iterable[str] = ()) -> I
     pinned: dict[str, tuple[str, ...]] = {}
     local: dict[str, tuple[str, ...]] = {}
     latest: dict[str, tuple[str, ...]] = {}
+    unpinned: dict[str, tuple[str, ...]] = {}
+    operator_versioned: set[str] = set()
+    for render in renders:
+        operator_versioned.update(render.operator_versioned)
     for image, applications in sorted(named.items()):
         registry, repository = image_reference(image)
         if f"{registry}/{repository}" in managed:
             continue
         if names_latest(image):
             target = latest
+        elif is_local_registry(registry):
+            target = local
+        elif not names_digest(image) and image not in operator_versioned:
+            target = unpinned
         else:
-            target = local if is_local_registry(registry) else pinned
+            target = pinned
         target[image] = tuple(sorted(applications))
-    return ImagePins(pinned, tuple(sorted(managed)), local, latest, tuple(planned))
+    return ImagePins(
+        pinned=pinned,
+        managed=tuple(sorted(managed)),
+        local=local,
+        latest=latest,
+        unpinned=unpinned,
+        planned=tuple(planned),
+    )
 
 
 def resolve_image(

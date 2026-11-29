@@ -546,11 +546,11 @@ devops k8s check-deprecated [OPTIONS] <target>
 TARGET, and resolve each image it pins in its registry, as an anonymous client, without pulling
 it: a HEAD request of its manifest, which Docker Hub does not count against the anonymous
 allowance of the network's public address. A git source of another public repository is
-fetched at its revision. Exits 1, before it resolves an image, when an image has no digest and
-the latest tag or no tag, unless Image Updater moves it or --managed names its repository.
-Exits 1 when a registry does not hold an image or refuses the read. Exits 1 too when the tree
-holds no Application, or the renders name no image. The CI job `image-pins` runs the check of
-the folder `k8s/devops` on a pull request that changes it.**
+fetched at its revision. Exits 1, before it resolves an image, when a non-cluster image has
+no digest and is not untagged under an operator version field, unless Image Updater moves it or
+--managed names its repository. Exits 1 when a registry does not hold an image or refuses the
+read. Exits 1 too when the tree holds no Application, or the renders name no image. The CI job
+`image-pins` runs the check of the folder `k8s/devops` on a pull request that changes it.**
 
 ```bash
 devops k8s image-pins [OPTIONS] <target>

@@ -31,17 +31,30 @@ from tests.support.fakes.oci_registry import ANONYMOUS_TOKEN, RegistryFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 _CHART_RENDER = files("tests").joinpath("fixtures", "image_pins", "chart_render.yaml")
+_DIGESTS = yaml.safe_load(
+    files("tests").joinpath("fixtures", "image_pins", "digests.yaml").read_text(encoding="utf-8")
+)
+
+
+def _digest(name: str) -> str:
+    """Return the test digest named *name* from `tests/fixtures/image_pins/digests.yaml`."""
+    return str(_DIGESTS[name])
+
+
 _SERVICE = "ghcr.io/example/service"
 _LOCAL = "registry.example.svc:5000/team/tool:1.0"
-_ALERTMANAGER = "quay.io/example/alertmanager:v1.0.0"
-_CLOUDFLARED = "cloudflare/cloudflared:2026.10.4"
+_CHART_ALERTMANAGER_TAG = "quay.io/example/alertmanager:v1.0.0"
+_ALERTMANAGER = f"{_CHART_ALERTMANAGER_TAG}@{_digest('alertmanager')}"
+_CLOUDFLARED = f"cloudflare/cloudflared:2026.10.4@{_digest('cloudflared')}"
+_PRODUCT_PIN = f"ghcr.io/example/product:2.0@{_digest('product')}"
 _HUB = "registry-1.docker.io"
 _ORIGIN = "https://github.com/example/repo"
-_DIGEST = "sha256:" + "a" * 64
+_DIGEST = _digest("default")
+_ALT_DIGEST = _digest("alt")
 _CRAWL4AI = "unclecode/crawl4ai"
-_CRAWL4AI_DIGEST = "sha256:0b05666882bfb67f45d559a5b827839c54127b74aedd723f8ab338a3571b5fc9"
+_CRAWL4AI_DIGEST = _digest("crawl4ai")
 _SEARXNG = "searxng/searxng"
-_SEARXNG_DIGEST = "sha256:aecad882e86eeb022b76351c8dce4eb48d0cbb16a5f1691f77ea32c96d317502"
+_SEARXNG_DIGEST = _digest("searxng")
 _K3S_UPGRADE = "rancher/k3s-upgrade"
 
 _PATH_APPLICATION = """apiVersion: argoproj.io/v1alpha1
@@ -143,7 +156,9 @@ def _chart_answers(
     lone `=` of a CRD schema of `prometheus-operator-crds`. `kubectl kustomize` of the chart's
     output writes it again as YAML that PyYAML reads, which the committed fixture holds.
     `alertmanager` is the image that the value files give the StatefulSet."""
-    normalized = _CHART_RENDER.read_text(encoding="utf-8").replace(_ALERTMANAGER, alertmanager)
+    normalized = _CHART_RENDER.read_text(encoding="utf-8").replace(
+        _CHART_ALERTMANAGER_TAG, alertmanager
+    )
     rendered = normalized.replace("- apiVersion: v1\n", "- apiVersion: v1\t\n", 1).replace(
         '- "="\n', "- =\n", 1
     )
@@ -336,8 +351,8 @@ def test_a_registry_that_only_the_cluster_or_this_host_reaches_is_local(
         ("example/app:1.0", False),
         ("example/app:latest-alpine", False),
         ("registry.example.com:5000/team/app:1.0", False),
-        ("example/app@sha256:" + "d" * 64, False),
-        ("example/app:latest@sha256:" + "d" * 64, False),
+        (f"example/app@{_ALT_DIGEST}", False),
+        (f"example/app:latest@{_ALT_DIGEST}", False),
     ],
 )
 def test_an_image_with_no_digest_and_the_latest_tag_or_no_tag_names_latest(
@@ -354,14 +369,14 @@ def test_the_pins_are_the_rendered_images_less_the_managed_and_the_local_ones(
     """A path source renders with kustomize and a chart source with `helm template` and the value
     files of the repository, less its test manifests, which Argo CD does not apply. The image that
     the chart's ImageUpdater names and the image of a cluster-only registry are not pins."""
-    root = _tree(tmp_path, "cloudflare/cloudflared:2026.10.4", _SERVICE, _LOCAL)
+    root = _tree(tmp_path, _CLOUDFLARED, _SERVICE, _LOCAL)
     _chart_answers(process_fake)
 
     pins = collect_image_pins(_env(root))
 
     helm = [call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "template")]
     assert (pins.pinned, pins.managed, pins.local, pins.latest, helm) == (
-        {"cloudflare/cloudflared:2026.10.4": ("web",), _ALERTMANAGER: ("monitoring",)},
+        {_CLOUDFLARED: ("web",), _ALERTMANAGER: ("monitoring",)},
         (_SERVICE,),
         {_LOCAL: ("web",)},
         {},
@@ -406,14 +421,14 @@ def test_a_value_file_that_sets_the_latest_tag_names_a_latest_image(
 ) -> None:
     """A tag that a chart's value file sets is in the render, which a check of the raw files does
     not see."""
-    root = _tree(tmp_path, "cloudflare/cloudflared:2026.10.4")
+    root = _tree(tmp_path, _CLOUDFLARED)
     _chart_answers(process_fake, alertmanager="quay.io/example/alertmanager:latest")
 
     pins = collect_image_pins(_env(root))
 
     assert (pins.latest, pins.pinned) == (
         {"quay.io/example/alertmanager:latest": ("monitoring",)},
-        {"cloudflare/cloudflared:2026.10.4": ("web",)},
+        {_CLOUDFLARED: ("web",)},
     )
 
 
@@ -421,7 +436,7 @@ def test_a_chart_that_does_not_render_stops_the_check_with_helms_error(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
     """A failed render is not an empty list of images."""
-    root = _tree(tmp_path, "cloudflare/cloudflared:2026.10.4")
+    root = _tree(tmp_path, _CLOUDFLARED)
     _chart_answers(process_fake, returncode=1, stderr="Error: chart example 1.2.3 not found\n")
 
     with pytest.raises(ImagePinError) as caught:
@@ -587,9 +602,10 @@ def test_an_image_with_a_registry_host_a_date_tag_and_a_digest_resolves_by_its_d
 def test_each_image_resolves_as_an_anonymous_client(web: WebFake) -> None:
     """The cluster pulls without credentials. The first request of a pin has no `Authorization`
     header, and the only one sent later is the anonymous token that the registry gave."""
-    web.serve(RegistryFake({f"{_HUB}/{_CLOUDFLARED}": _DIGEST}, host=_HUB))
+    cloudflared_tag = "cloudflare/cloudflared:2026.10.4"
+    web.serve(RegistryFake({f"{_HUB}/{cloudflared_tag}": _DIGEST}, host=_HUB))
 
-    _resolve(_CLOUDFLARED)
+    _resolve(cloudflared_tag)
 
     assert [(r.method, r.url.path, r.headers.get("authorization")) for r in web.sent] == [
         ("HEAD", "/v2/cloudflare/cloudflared/manifests/2026.10.4", None),
@@ -602,12 +618,12 @@ def test_a_manifest_with_no_digest_does_not_resolve(web: WebFake) -> None:
     """A reply of 200 alone is not a resolved image."""
     web.respond("HEAD", "https://quay.io/v2/example/alertmanager/manifests/v1.0.0", 200)
 
-    assert _resolve(_ALERTMANAGER) == [
+    assert _resolve(_CHART_ALERTMANAGER_TAG) == [
         (
-            _ALERTMANAGER,
+            _CHART_ALERTMANAGER_TAG,
             "quay.io",
             None,
-            f"The registry reply for {_ALERTMANAGER} names no digest.",
+            f"The registry reply for {_CHART_ALERTMANAGER_TAG} names no digest.",
         )
     ]
 
@@ -619,14 +635,25 @@ def test_a_registry_that_does_not_answer_is_an_error_of_the_pin(web: WebFake) ->
         httpx2.ReadTimeout("The read operation timed out"),
     )
 
-    [(_, _, digest, error)] = _resolve(_ALERTMANAGER)
+    [(_, _, digest, error)] = _resolve(_CHART_ALERTMANAGER_TAG)
 
     assert (digest, error) == (None, "The read operation timed out")
 
 
 def _serve_registries(web: WebFake) -> None:
-    web.serve(RegistryFake({f"{_HUB}/{_CLOUDFLARED}": _DIGEST}, host=_HUB))
-    web.serve(RegistryFake({_ALERTMANAGER: _DIGEST}, host="quay.io"))
+    cloudflared_digest = _digest("cloudflared")
+    alertmanager_digest = _digest("alertmanager")
+    web.serve(
+        RegistryFake(
+            {f"{_HUB}/cloudflare/cloudflared:{cloudflared_digest}": cloudflared_digest}, host=_HUB
+        )
+    )
+    web.serve(
+        RegistryFake(
+            {f"quay.io/example/alertmanager:{alertmanager_digest}": alertmanager_digest},
+            host="quay.io",
+        )
+    )
 
 
 def test_the_command_reports_each_pin_and_passes_when_each_resolves(
@@ -661,25 +688,32 @@ def test_the_command_follows_the_redirect_of_a_registry_to_its_storage(
     cli: Callable[..., Any],
 ) -> None:
     """registry.k8s.io answers a manifest request with HTTP 307 to the host that stores the image."""
-    image = "registry.k8s.io/example/tool:v1.0.0"
+    tool_digest = _digest("tool")
+    alertmanager_digest = _digest("alertmanager")
+    image = f"registry.k8s.io/example/tool:v1.0.0@{tool_digest}"
     root = _tree(tmp_path, image)
     _chart_answers(process_fake)
     web.redirect(
-        "https://registry.k8s.io/v2/example/tool/manifests/v1.0.0",
-        "https://storage.example.com/v2/example/tool/manifests/v1.0.0",
+        f"https://registry.k8s.io/v2/example/tool/manifests/{tool_digest}",
+        f"https://storage.example.com/v2/example/tool/manifests/{tool_digest}",
         status=307,
     )
-    web.serve(RegistryFake({_ALERTMANAGER: _DIGEST}, host="quay.io"))
+    web.serve(
+        RegistryFake(
+            {f"quay.io/example/alertmanager:{alertmanager_digest}": alertmanager_digest},
+            host="quay.io",
+        )
+    )
     web.answer(
-        "https://storage.example.com/v2/example/tool/manifests/v1.0.0",
+        f"https://storage.example.com/v2/example/tool/manifests/{tool_digest}",
         200,
         method="HEAD",
-        headers={"docker-content-digest": _DIGEST},
+        headers={"docker-content-digest": tool_digest},
     )
 
     result = cli("k8s", "image-pins", "--k8s-dir", str(root / "k8s"))
 
-    assert (result.exit_code, f"registry.k8s.io  {_DIGEST}" in result.output) == (0, True)
+    assert (result.exit_code, f"registry.k8s.io  {tool_digest}" in result.output) == (0, True)
 
 
 def test_the_command_fails_on_an_image_that_its_registry_does_not_hold(
@@ -689,18 +723,25 @@ def test_the_command_fails_on_an_image_that_its_registry_does_not_hold(
     cli: Callable[..., Any],
 ) -> None:
     """The error names the image, its Applications, its registry and the resolver's error."""
-    root = _tree(tmp_path, "ollama/ollama:0.0.0-does-not-exist")
+    missing = f"ollama/ollama:0.0.0-does-not-exist@{_digest('ollama')}"
+    alertmanager_digest = _digest("alertmanager")
+    root = _tree(tmp_path, missing)
     _chart_answers(process_fake)
     web.serve(RegistryFake({}, host=_HUB))
-    web.serve(RegistryFake({_ALERTMANAGER: _DIGEST}, host="quay.io"))
+    web.serve(
+        RegistryFake(
+            {f"quay.io/example/alertmanager:{alertmanager_digest}": alertmanager_digest},
+            host="quay.io",
+        )
+    )
 
     result = cli("k8s", "image-pins", "--k8s-dir", str(root / "k8s"))
 
     assert (
         result.exit_code,
         "1 image(s) that the Argo CD Applications pin do not resolve: "
-        "ollama/ollama:0.0.0-does-not-exist (Application web, registry docker.io): "
-        "The registry gives no manifest for ollama/ollama:0.0.0-does-not-exist (HTTP 404)."
+        f"{missing} (Application web, registry docker.io): "
+        f"The registry gives no manifest for {missing} (HTTP 404)."
         in " ".join(result.output.split()),
     ) == (1, True)
 
@@ -876,7 +917,7 @@ def test_a_source_of_another_public_repository_is_fetched_once_at_its_revision(
     (apps / "devops.yaml").write_text(_FOREIGN_PATH_APPLICATION, encoding="utf-8")
     (apps / "monitoring.yaml").write_text(_TWO_REF_APPLICATION, encoding="utf-8")
     _chart_answers(process_fake)
-    fetches = _serve_product(process_fake, "ghcr.io/example/product:2.0")
+    fetches = _serve_product(process_fake, _PRODUCT_PIN)
 
     pins = collect_image_pins(_env(root))
 
@@ -891,7 +932,7 @@ def test_a_source_of_another_public_repository_is_fetched_once_at_its_revision(
         {
             _CLOUDFLARED: ("web",),
             _ALERTMANAGER: ("monitoring",),
-            "ghcr.io/example/product:2.0": ("devops",),
+            _PRODUCT_PIN: ("devops",),
         },
         ("--end-of-options", _PRODUCT, "main"),
         (
@@ -1014,8 +1055,9 @@ def test_a_kustomization_folder_renders_in_place_of_the_applications(
 ) -> None:
     """`devops k8s image-pins k8s/devops` renders the product base alone, with no Application and
     no environment tree, and names the folder as the Application of each image."""
-    _product_files(tmp_path, "ghcr.io/example/product:2.0")
-    web.serve(RegistryFake({"ghcr.io/example/product:2.0": _DIGEST}))
+    product_digest = _digest("product")
+    _product_files(tmp_path, _PRODUCT_PIN)
+    web.serve(RegistryFake({f"ghcr.io/example/product:{product_digest}": product_digest}))
     base = tmp_path / "k8s" / "devops"
 
     result = cli("k8s", "image-pins", str(base))
@@ -1024,7 +1066,7 @@ def test_a_kustomization_folder_renders_in_place_of_the_applications(
         result.exit_code,
         "Each of the 1 image(s) that the Argo CD Applications pin resolves" in result.output,
         collect_kustomization_pins(base).pinned,
-    ) == (0, True, {"ghcr.io/example/product:2.0": (str(base),)})
+    ) == (0, True, {_PRODUCT_PIN: (str(base),)})
 
 
 def test_managed_names_a_repository_whose_tag_the_deploy_sets(
@@ -1045,3 +1087,82 @@ def test_managed_names_a_repository_whose_tag_the_deploy_sets(
         web.sent,
         f"so they are not pins: {_SERVICE}" in " ".join(result.output.split()),
     ) == (1, 0, [], True)
+
+
+def test_the_command_refuses_a_fixed_tag_with_no_digest_and_resolves_nothing(
+    tmp_path: Path,
+    web: WebFake,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """A third-party image with a fixed tag and no sha256 digest fails before resolving any
+    image, and names the image, its Application, and the missing digest without claiming latest
+    (#6067)."""
+    image = "example.com/team/app:1.2.3"
+    root = _tree(tmp_path, image)
+    _chart_answers(process_fake)
+
+    result = cli("k8s", "image-pins", "--k8s-dir", str(root / "k8s"))
+    joined = " ".join(result.output.split())
+
+    assert (
+        result.exit_code,
+        web.sent,
+        image in joined,
+        "Application web" in joined,
+        "digest" in joined.lower(),
+        "latest tag" in joined.lower(),
+    ) == (1, [], True, True, True, False)
+
+
+def test_the_command_passes_for_a_fixed_tag_with_a_digest(
+    tmp_path: Path,
+    web: WebFake,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """A third-party image naming a tag and its sha256 digest resolves and passes (#6067)."""
+    app_digest = _digest("app")
+    alertmanager_digest = _digest("alertmanager")
+    image = f"example.com/team/app:1.2.3@{app_digest}"
+    root = _tree(tmp_path, image)
+    _chart_answers(process_fake)
+    web.serve(RegistryFake({f"example.com/team/app:{app_digest}": app_digest}, host="example.com"))
+    web.serve(
+        RegistryFake(
+            {f"quay.io/example/alertmanager:{alertmanager_digest}": alertmanager_digest},
+            host="quay.io",
+        )
+    )
+
+    result = cli("k8s", "image-pins", "--k8s-dir", str(root / "k8s"))
+
+    assert (result.exit_code, app_digest in result.output) == (0, True)
+
+
+def test_the_command_names_a_cluster_only_registry_image_without_digest_and_exits_zero(
+    tmp_path: Path,
+    web: WebFake,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """A cluster-only registry image with a fixed tag and no digest is named as a local registry
+    image and does not fail (#6067)."""
+    root = _tree(tmp_path, _LOCAL)
+    _chart_answers(process_fake)
+    alertmanager_digest = _digest("alertmanager")
+    web.serve(
+        RegistryFake(
+            {f"quay.io/example/alertmanager:{alertmanager_digest}": alertmanager_digest},
+            host="quay.io",
+        )
+    )
+
+    result = cli("k8s", "image-pins", "--k8s-dir", str(root / "k8s"))
+    joined = " ".join(result.output.split())
+
+    assert (
+        result.exit_code,
+        "Only the cluster or this host reaches the registry of these images" in joined,
+        _LOCAL in joined,
+    ) == (0, True, True)
