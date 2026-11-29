@@ -459,9 +459,6 @@ DEFAULT_TIKTOKEN_FALLBACK_CACHE_DIRS: tuple[str, ...] = (
     "/usr/local/share/tiktoken",
 )
 DEFAULT_TRUNCATION_SUFFIX: str = "\n...[truncated due to context budget]"
-DEFAULT_RERANKER_VECTOR_WEIGHT: float = 0.5
-DEFAULT_RERANKER_LEXICAL_WEIGHT: float = 0.2
-DEFAULT_RERANKER_INTENT_BOOST: float = 0.1
 DEFAULT_RAG_MAX_CHARS: int = 32000
 DEFAULT_RAG_INVESTIGATION_MAX_CHARS: int = 24000
 DEFAULT_RAG_INVESTIGATION_MAX_QUERY_CHARS: int = 2048  # Longer lookup queries are cut
@@ -575,8 +572,6 @@ DEFAULT_TABLE_FORMAT: str = "table"
 DEFAULT_MAX_RETRIES: int = 3
 DEFAULT_EMBEDDING_BATCH_SIZE: int = 64
 DEFAULT_RAG_MAX_CHUNKS_PER_FILE: int = 20
-DEFAULT_RERANKER_DECLARATION_BONUS: float = 0.2
-DEFAULT_RERANKER_SYMBOL_BONUS: float = 0.1
 DEFAULT_FILE_FORMAT_AUTO: Literal["text", "bytes", "json", "yaml", "yml", "auto"] = "auto"
 DEFAULT_CURRENT_PATH: Path = Path(".")
 # The directory `devops scan workflows` audits: GitHub Actions workflows and composite actions.

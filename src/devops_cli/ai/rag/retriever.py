@@ -1,4 +1,4 @@
-"""Semantic code and documentation retriever for RAG context augmentation with re-ranking."""
+"""Semantic code and documentation retriever for RAG context augmentation."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from devops_cli.ai.lexical import bm25_scores
 from devops_cli.ai.personas import Persona
 from devops_cli.ai.rag.embeddings import EmbedderProtocol, EmbeddingsError
 from devops_cli.ai.rag.models import CodeChunk, RAGContext, SearchResult
-from devops_cli.ai.rag.reranker import SearchReranker
 
 if TYPE_CHECKING:
     from devops_cli.ai.rag.qdrant import QdrantClient
@@ -400,7 +399,6 @@ class SemanticRetriever:
         docs_collection: str = DEFAULT_RAG_DOCS_COLLECTION,
         default_top_k: int | None = None,
         default_score_threshold: float | None = None,
-        reranker: SearchReranker | None = None,
     ) -> None:
         """A default that is not given is `ai.rag.top_k` or `ai.rag.score_threshold` of the
         loaded settings (#2447)."""
@@ -418,7 +416,6 @@ class SemanticRetriever:
         self.docs_collection = docs_collection
         self.default_top_k = default_top_k
         self.default_score_threshold = default_score_threshold
-        self.reranker = reranker or SearchReranker()
 
     def _resolve_collections(self, collection: str | None, category: str | None) -> list[str]:
         """Select which collections a query should target."""
@@ -432,16 +429,12 @@ class SemanticRetriever:
 
     def _rank_results(
         self,
-        query: str,
         results: list[SearchResult],
         k: int,
         *,
-        rerank: bool,
         hybrid: bool,
     ) -> list[SearchResult]:
         """Produce the final ordering from the candidate pool."""
-        if rerank and results:
-            return list(self.reranker.rerank(query, results, top_k=k))
         if hybrid:
             # Fusion already ordered the candidates; re-sorting by raw score would
             # discard the lexical contribution entirely.
@@ -449,14 +442,14 @@ class SemanticRetriever:
         return sorted(results, key=lambda r: r.score, reverse=True)[:k]
 
     def _search_limits(
-        self, top_k: int | None, score_threshold: float | None, *, rerank: bool
+        self, top_k: int | None, score_threshold: float | None, *, hybrid: bool
     ) -> tuple[int, int, float | None]:
         """The result count, the points fetched per collection, and the score threshold.
 
-        Reranking fetches three times the result count, and at least 10, to choose from.
+        Hybrid fusion fetches three times the result count, and at least 10, to choose from.
         """
         k = max(1, min(top_k if top_k is not None else self.default_top_k, 100))
-        fetch_limit = max(k * 3, 10) if rerank else k
+        fetch_limit = max(k * 3, 10) if hybrid else k
         raw_threshold = (
             score_threshold if score_threshold is not None else self.default_score_threshold
         )
@@ -483,11 +476,10 @@ class SemanticRetriever:
         language: str | None = None,
         category: str | None = None,
         file_filter: str | None = None,
-        rerank: bool = True,
         hybrid: bool = True,
         include_excluded: bool = False,
     ) -> list[SearchResult]:
-        """Search vector collections with faceted filters, hybrid fusion, and re-ranking.
+        """Search vector collections with faceted filters and hybrid fusion.
 
         `hybrid` additionally scores the dense candidate pool lexically and fuses the two
         rankings, so exact symbol and identifier matches are not lost to embedding
@@ -500,7 +492,7 @@ class SemanticRetriever:
         Raises EmbeddingsError when the query cannot be embedded.
         """
         target_collections = self._resolve_collections(collection, category)
-        k, fetch_limit, threshold = self._search_limits(top_k, score_threshold, rerank=rerank)
+        k, fetch_limit, threshold = self._search_limits(top_k, score_threshold, hybrid=hybrid)
 
         with (
             _timed_stage("total"),
@@ -510,7 +502,6 @@ class SemanticRetriever:
                     "query_length": len(query),
                     "top_k": k,
                     "project": project or "all",
-                    "rag.rerank": rerank,
                 },
             ) as search_span,
         ):
@@ -541,7 +532,7 @@ class SemanticRetriever:
                 if hybrid and results:
                     results = hybrid_search_results(query, results)
                     search_span.set_attribute("rag.hybrid", True)
-                final_results = self._rank_results(query, results, k, rerank=rerank, hybrid=hybrid)
+                final_results = self._rank_results(results, k, hybrid=hybrid)
 
             search_span.set_attribute("rag.results_count", len(final_results))
             if final_results:
@@ -614,7 +605,6 @@ class SemanticRetriever:
         language: str | None = None,
         category: str | None = None,
         file_filter: str | None = None,
-        rerank: bool = True,
         max_chars: int = DEFAULT_RAG_MAX_CHARS,
         include_excluded: bool = False,
     ) -> RAGContext:
@@ -631,7 +621,6 @@ class SemanticRetriever:
             language=language,
             category=category,
             file_filter=file_filter,
-            rerank=rerank,
             include_excluded=include_excluded,
         )
 
@@ -699,7 +688,6 @@ class SemanticRetriever:
             project=project,
             language=language,
             category=category,
-            rerank=True,
         )
 
 
