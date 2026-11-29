@@ -89,6 +89,7 @@ from devops_cli.roadmap.agent_run import (
     StopReason,
     ToolErrorClass,
     bounded_text,
+    completed_messages,
     cut_answer,
     drain_events,
     empty_answer,
@@ -730,6 +731,8 @@ def investigate[T: BaseModel](
     window: int | None = None,
     row: str | None = None,
     toolset: str | None = None,
+    message_history: Sequence[ModelMessage] | None = None,
+    include_call_index: bool = False,
 ) -> T | InvestigationStopped:
     """Run one investigation and return its reply, or `InvestigationStopped` when the run ends
     with none.
@@ -790,7 +793,12 @@ def investigate[T: BaseModel](
     finished = False
     with capture_run_messages() as messages:
         try:
-            result = agent.run_sync(request, usage_limits=limits, event_stream_handler=drain_events)
+            result = agent.run_sync(
+                None if message_history else request,
+                message_history=list(message_history) if message_history else None,
+                usage_limits=limits,
+                event_stream_handler=drain_events,
+            )
             finished = True
         except (UsageLimitExceeded, UnexpectedModelBehavior) as stopped:
             finished = True
@@ -807,14 +815,19 @@ def investigate[T: BaseModel](
             )
         except ModelAPIError as exc:
             # Raised outside this handler, so a logged traceback holds no reply text.
-            error = model_call_error(exc, "The investigation's")
+            call_index = None
+            if include_call_index:
+                clean = completed_messages(messages, finished=False)
+                call_index = sum(isinstance(msg, ModelResponse) for msg in clean) + 1
+            error = model_call_error(exc, "The investigation's", call_index=call_index)
         else:
             return cast(T, result.output)
         finally:
             if active_trace is not None:
+                recorded = completed_messages(messages, finished=finished)
                 all_tools = tool_names | _toolset_names(toolsets)
                 active_trace.absorb(
-                    messages,
+                    recorded,
                     tools=all_tools,
                     offered=offered,
                     limit=limits_hit[0] if limits_hit else None,
