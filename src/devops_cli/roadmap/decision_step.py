@@ -277,6 +277,62 @@ async def adecide_all(
     return await _decide_gathered(requests, model, model_name, settings, timeout)
 
 
+def _subject_item_number(subject: object) -> int | None:
+    """Return integer roadmap item number from `subject`, or None when not an issue number."""
+    if isinstance(subject, int) and not isinstance(subject, bool):
+        return subject if subject > 0 else None
+    if isinstance(subject, str):
+        stripped = subject.strip().lstrip("#")
+        if stripped.isdigit():
+            val = int(stripped)
+            return val if val > 0 else None
+    return None
+
+
+def jev_result_failure_class(exc: BaseException) -> Any:
+    """Map a failed Jev decision error to the shared roadmap `FailureClass` taxonomy."""
+    from devops_cli.roadmap.failure import FailureClass as JobFailureClass
+
+    if isinstance(exc, TimeoutError):
+        return JobFailureClass.TIMEOUT
+    if isinstance(exc, ModelAPIError):
+        return JobFailureClass.PROVIDER
+    if isinstance(exc, UnexpectedModelBehavior | UserError | DecisionStepError):
+        return JobFailureClass.PARSER
+    return JobFailureClass.CI_INFRA
+
+
+def log_jev_decision(
+    point: str,
+    *,
+    item: object | None = None,
+    answer: str | None = None,
+    error: BaseException | None = None,
+) -> None:
+    """Log one `jev` attempt line through `log_job_result` without exposing question/answer text."""
+    from devops_cli.roadmap.job_result import JevResult, RoadmapJob, log_job_result
+
+    if error is None:
+        log_job_result(
+            RoadmapJob.JEV,
+            "",
+            _subject_item_number(item),
+            JevResult.DECIDED.value,
+            counts={"retries": 0},
+            names={"point": point, "answer": answer or "none"},
+        )
+        return
+    log_job_result(
+        RoadmapJob.JEV,
+        "",
+        _subject_item_number(item),
+        JevResult.FAILED_OPEN.value,
+        failure=jev_result_failure_class(error),
+        counts={"retries": 0},
+        names={"point": point, "answer": "none"},
+    )
+
+
 __all__ = [
     "FAILED",
     "Band",
@@ -290,5 +346,7 @@ __all__ = [
     "band_of",
     "decide_all",
     "failure_class",
+    "jev_result_failure_class",
+    "log_jev_decision",
     "probabilities_of",
 ]

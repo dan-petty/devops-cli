@@ -78,6 +78,14 @@ class RoadmapJob(StrEnum):
     FIX_CONFLICT = "fix_conflict"
     RETITLE = "retitle"
     REVIEW = "review"
+    JEV = "jev"
+
+
+class JevResult(StrEnum):
+    """Outcomes written by Jev decision requests on the `jev` job result line (#5171)."""
+
+    DECIDED = "decided"
+    FAILED_OPEN = "failed_open"
 
 
 # The intended result of each job (owner rule 2026-11-11): a stage attempt opens a plan pull
@@ -111,6 +119,7 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
         RoadmapJob.FIX_CONFLICT: frozenset({"resolved", "no_conflict"}),
         RoadmapJob.RETITLE: frozenset({"retitled", "kept"}),
         RoadmapJob.REVIEW: frozenset({"judged"}),
+        RoadmapJob.JEV: frozenset({JevResult.DECIDED.value}),
     }
 )
 
@@ -151,6 +160,7 @@ FIRST_PASS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyTyp
         RoadmapJob.RETITLE: (CountLimit("model_calls", 1),),
         RoadmapJob.FIX_CHECKS: (CountLimit("attempt", 1),),
         RoadmapJob.FIX_CONFLICT: (CountLimit("attempt", 1),),
+        RoadmapJob.JEV: (CountLimit("retries", 0),),
     }
 )
 
@@ -171,6 +181,7 @@ FIRST_PASS_LIMITS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingP
             CountLimit("verify_rounds", 1),
             CountLimit("after", 0),
         ),
+        RoadmapJob.JEV: (CountLimit("retries", 0),),
     }
 )
 
@@ -345,6 +356,7 @@ __all__ = [
     "SUCCESS_RESULTS",
     "AttemptContext",
     "CountLimit",
+    "JevResult",
     "RoadmapJob",
     "attempt_context",
     "is_first_pass",

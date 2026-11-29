@@ -74,6 +74,7 @@ def test_json_gives_one_object_for_each_workflow_and_repository(
         ("fix_conflict", None, "too few"),
         ("retitle", None, "too few"),
         ("review", None, "too few"),
+        ("jev", None, "too few"),
     ]
 
 

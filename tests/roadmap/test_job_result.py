@@ -11,7 +11,12 @@ import pytest
 from devops_cli import __version__
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.intake.intake import CandidateResult
-from devops_cli.roadmap.job_result import SUCCESS_RESULTS, RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import (
+    SUCCESS_RESULTS,
+    JevResult,
+    RoadmapJob,
+    log_job_result,
+)
 from devops_cli.roadmap.refine.refine import NextStep
 from devops_cli.roadmap.stage.stage import StageResult
 from devops_cli.roadmap.steps.fix_conflict import FixConflictResult
@@ -110,6 +115,7 @@ def test_each_intended_result_is_a_result_of_its_job() -> None:
         RoadmapJob.FIX_CHECKS: {result.value for result in FixChecksResult},
         RoadmapJob.FIX_CONFLICT: {result.value for result in FixConflictResult},
         RoadmapJob.REVIEW: {result.value for result in ReviewResult},
+        RoadmapJob.JEV: {result.value for result in JevResult},
     }
     if RetitleResult is not None and hasattr(RoadmapJob, "RETITLE"):
         results[RoadmapJob.RETITLE] = {result.value for result in RetitleResult}

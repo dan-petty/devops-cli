@@ -53,6 +53,7 @@ from devops_cli.config.settings import Settings, load_settings
 from devops_cli.exceptions.ai import LLMInferenceError, ModelGatewayUnreachableError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.decision_step import log_jev_decision
 from devops_cli.security.sanitizer import mask_secrets
 
 __all__ = ["ask_jev", "build_jev_request", "jev_request_body"]
@@ -235,23 +236,30 @@ def ask_jev(
     model = create_jev_model(settings=active)
     try:
         response = decide_with_jev(request, model=model)
+        usage = response.usage
+        typed = _typed_answer(
+            kind,
+            response.answers[_QUESTION_NAME],
+            response.model_name,
+            usage.input_tokens,
+            usage.output_tokens,
+        )
     except ModelAPIError as exc:
+        log_jev_decision("ask-jev", error=exc)
         raise ModelGatewayUnreachableError(
             str(getattr(model, "base_url", CONST_AI_JEV_MODEL)),
             exc,
             consequence=MESSAGES.ai.ask_jev_consequence,
         ) from exc
-    except (UnexpectedModelBehavior, UserError) as exc:
+    except (UnexpectedModelBehavior, UserError, KeyError, TypeError, ValueError) as exc:
+        log_jev_decision("ask-jev", error=exc)
         raise LLMInferenceError(
             MESSAGES.ai.ask_jev_unreadable.format(cause=mask_secrets(str(exc))[:200]),
             provider=active.ai.provider,
             model=CONST_AI_JEV_MODEL,
         ) from exc
-    usage = response.usage
-    return _typed_answer(
-        kind,
-        response.answers[_QUESTION_NAME],
-        response.model_name,
-        usage.input_tokens,
-        usage.output_tokens,
-    )
+    except BaseException as exc:
+        log_jev_decision("ask-jev", error=exc)
+        raise
+    log_jev_decision("ask-jev", answer=typed.answer)
+    return typed
