@@ -2,6 +2,56 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.247.0](https://github.com/dan-petty/devops-cli/compare/v0.246.0...v0.247.0) (2026-11-29)
+
+
+### Features
+
+* **argo:** align argo cd commands with API routes ([#5230](https://github.com/dan-petty/devops-cli/issues/5230)) ([#7719](https://github.com/dan-petty/devops-cli/issues/7719)) ([bd5415a](https://github.com/dan-petty/devops-cli/commit/bd5415aa24f15f2a1f2e99c6735816f3d309a2e8))
+* **docs:** check code-span paths in docs ([#4904](https://github.com/dan-petty/devops-cli/issues/4904)) ([#7700](https://github.com/dan-petty/devops-cli/issues/7700)) ([f3ceee8](https://github.com/dan-petty/devops-cli/commit/f3ceee80250400b8af7fa45fe75a5852d64c09a9))
+* **k8s:** register trivy-operator in deploy-stack ([#4998](https://github.com/dan-petty/devops-cli/issues/4998)) ([#7706](https://github.com/dan-petty/devops-cli/issues/7706)) ([19bc619](https://github.com/dan-petty/devops-cli/commit/19bc6193e7aeba8fd6fa02f67bf03f0f62421a7e))
+* **monitoring:** support good/valid events and Sloth SLOs ([#5475](https://github.com/dan-petty/devops-cli/issues/5475)) ([#7749](https://github.com/dan-petty/devops-cli/issues/7749)) ([680e19a](https://github.com/dan-petty/devops-cli/commit/680e19aa8cb012daba850a87cea27e4964492b9c))
+* **roadmap:** add pages-health step for Pages faults ([#5154](https://github.com/dan-petty/devops-cli/issues/5154)) ([#7712](https://github.com/dan-petty/devops-cli/issues/7712)) ([1bb9e46](https://github.com/dan-petty/devops-cli/commit/1bb9e4607e9c5477bbfa87cca7f232318b10783f))
+* **roadmap:** measure intake effort answers against closing PR ([#5274](https://github.com/dan-petty/devops-cli/issues/5274)) ([#7729](https://github.com/dan-petty/devops-cli/issues/7729)) ([bae36b3](https://github.com/dan-petty/devops-cli/commit/bae36b332ef0f7f7735d58a089becc1129c5f93c))
+
+
+### Bug Fixes
+
+* **ai:** a connection reset ends a case of the verify eval ([#5527](https://github.com/dan-petty/devops-cli/issues/5527)) ([#7715](https://github.com/dan-petty/devops-cli/issues/7715)) ([2e20590](https://github.com/dan-petty/devops-cli/commit/2e205902b5ada7595232f10fe7f45c825001b7d2))
+* **ai:** drop localhost fallbacks from AI dry-run plans ([#7730](https://github.com/dan-petty/devops-cli/issues/7730)) ([376e396](https://github.com/dan-petty/devops-cli/commit/376e396a0cc4c974a39c774c1f0bb7f02146c07f))
+* **ai:** rank RAG hits by fusion order instead of score ([#7736](https://github.com/dan-petty/devops-cli/issues/7736)) ([3665d88](https://github.com/dan-petty/devops-cli/commit/3665d88e4189ddf634962d7aa6da2e7d37cc3022)), closes [#4965](https://github.com/dan-petty/devops-cli/issues/4965)
+* **ai:** reconcile daily OpenRouter and gateway spend ([#7718](https://github.com/dan-petty/devops-cli/issues/7718)) ([f1bfc7c](https://github.com/dan-petty/devops-cli/commit/f1bfc7cc613be49dc1c80020e1b562ac90d200e0))
+* **ai:** require context and report unsure in ask-jev ([#7732](https://github.com/dan-petty/devops-cli/issues/7732)) ([32fabe2](https://github.com/dan-petty/devops-cli/commit/32fabe2588361a250dc49b008fdaa4910c274ec8))
+* **ci:** count settings loads under mutmut trampoline ([#7750](https://github.com/dan-petty/devops-cli/issues/7750)) ([8977808](https://github.com/dan-petty/devops-cli/commit/8977808f166b3c6f6aa3be135bd25be8d3de8dd0))
+* **ci:** prove openspec version gate branches ([#5373](https://github.com/dan-petty/devops-cli/issues/5373)) ([#7731](https://github.com/dan-petty/devops-cli/issues/7731)) ([5edf55c](https://github.com/dan-petty/devops-cli/commit/5edf55c3a95e41c5515576f33d964b1c9f4521a7))
+* **ci:** replay base versions of support files ([#4908](https://github.com/dan-petty/devops-cli/issues/4908)) ([#7702](https://github.com/dan-petty/devops-cli/issues/7702)) ([38be35c](https://github.com/dan-petty/devops-cli/commit/38be35c346b4634e7e29b40a6e46fb081d6ab2ca))
+* **ci:** resolve main CI failures after colliding merges ([#7760](https://github.com/dan-petty/devops-cli/issues/7760)) ([ec0b6f4](https://github.com/dan-petty/devops-cli/commit/ec0b6f468f4a3eee990647aea7851c989518b130))
+* **cli:** prevent wrapper short-flag collisions ([#5229](https://github.com/dan-petty/devops-cli/issues/5229)) ([#7717](https://github.com/dan-petty/devops-cli/issues/7717)) ([2ba6e7e](https://github.com/dan-petty/devops-cli/commit/2ba6e7eaae5ea966d0932eb3cb66036284f2ab9e))
+* **cli:** validate enable-k8s context as kubeconfig name ([#7739](https://github.com/dan-petty/devops-cli/issues/7739)) ([f387269](https://github.com/dan-petty/devops-cli/commit/f387269c896c8f64a65f59ecb703f6579b55eda8))
+* **k8s:** make volume move copy timeout configurable ([#7708](https://github.com/dan-petty/devops-cli/issues/7708)) ([3f61e3f](https://github.com/dan-petty/devops-cli/commit/3f61e3fa8c410e293786acf2bc742421033f6c8c))
+* **k8s:** read GPU family label as architecture fallback ([#7743](https://github.com/dan-petty/devops-cli/issues/7743)) ([c1a9522](https://github.com/dan-petty/devops-cli/commit/c1a95227f0e2cb2e7d7ebe958f56875ee249b4b0)), closes [#7640](https://github.com/dan-petty/devops-cli/issues/7640)
+* **k8s:** remove emptyDir sizeLimit from Job policy ([#7740](https://github.com/dan-petty/devops-cli/issues/7740)) ([f060f4a](https://github.com/dan-petty/devops-cli/commit/f060f4a72043277b7d8178612bee763b1bb2a4a7))
+* **mcp:** in-process tool errors return the masked message ([#7723](https://github.com/dan-petty/devops-cli/issues/7723)) ([9c704e3](https://github.com/dan-petty/devops-cli/commit/9c704e3157976357c6e24e4c22533da55f1006d7))
+* **monitoring:** name each embedding backend in the savings bars ([#7701](https://github.com/dan-petty/devops-cli/issues/7701)) ([189462a](https://github.com/dan-petty/devops-cli/commit/189462af34221e92275bcedff54acba1763f411b))
+* **repos:** onboard reads template answers from repository ([#7696](https://github.com/dan-petty/devops-cli/issues/7696)) ([a6c599b](https://github.com/dan-petty/devops-cli/commit/a6c599b1871f4a2af8fcce0308ce018606f9fdb2))
+* **review:** read a merged pull request from its merged state ([#7727](https://github.com/dan-petty/devops-cli/issues/7727)) ([2e9b787](https://github.com/dan-petty/devops-cli/commit/2e9b787b98888e3ab093897f3e3f65e6395dc91d))
+* **review:** the corpus generate dry run lists no request ([#7728](https://github.com/dan-petty/devops-cli/issues/7728)) ([6566c8f](https://github.com/dan-petty/devops-cli/commit/6566c8f7c5d12760a2bbe9b85c0c424619cd0038))
+* **roadmap:** grade refine judge by verdicts that hold ([#7707](https://github.com/dan-petty/devops-cli/issues/7707)) ([d908d9c](https://github.com/dan-petty/devops-cli/commit/d908d9ce5bdc442720de3df1a7085bdb12a32cc1))
+* **roadmap:** log tokens on fix-checks result lines ([#7746](https://github.com/dan-petty/devops-cli/issues/7746)) ([f4a5c06](https://github.com/dan-petty/devops-cli/commit/f4a5c066cccf38a8082b35a59eea47860a93b252))
+* **roadmap:** log tokens on intake result lines ([#7747](https://github.com/dan-petty/devops-cli/issues/7747)) ([99d1f6e](https://github.com/dan-petty/devops-cli/commit/99d1f6ea7dbb528f7fcddb16968eada16acac9ab)), closes [#7150](https://github.com/dan-petty/devops-cli/issues/7150)
+* **roadmap:** mark item-named covering tools as in-use ([#7699](https://github.com/dan-petty/devops-cli/issues/7699)) ([bb76c26](https://github.com/dan-petty/devops-cli/commit/bb76c26df6682647c91092fbc19b960bc17746c4)), closes [#6443](https://github.com/dan-petty/devops-cli/issues/6443)
+* **roadmap:** order search_code code-first and skip archive ([#7721](https://github.com/dan-petty/devops-cli/issues/7721)) ([e4989a7](https://github.com/dan-petty/devops-cli/commit/e4989a755ee8ae485e1abfe0a51981c9b19fc805)), closes [#5462](https://github.com/dan-petty/devops-cli/issues/5462)
+* **roadmap:** raise ADR budget cap to preserve 1000-token headroom ([#7734](https://github.com/dan-petty/devops-cli/issues/7734)) ([3f9178d](https://github.com/dan-petty/devops-cli/commit/3f9178d001004bf2a56c96287e3836e5c2a06f04)), closes [#5049](https://github.com/dan-petty/devops-cli/issues/5049)
+* **roadmap:** write one result line per implement Job ([#7720](https://github.com/dan-petty/devops-cli/issues/7720)) ([ababf4c](https://github.com/dan-petty/devops-cli/commit/ababf4c2069b6710bc7fd03bd66c91f45c05090c))
+* **security:** skip node_modules and fixtures in trivy ([#7745](https://github.com/dan-petty/devops-cli/issues/7745)) ([549dbfc](https://github.com/dan-petty/devops-cli/commit/549dbfc0e6f41b43d4d74f7d737b1c4a21a6675b))
+* **telemetry:** add prime_counter zero-sample helper ([#7733](https://github.com/dan-petty/devops-cli/issues/7733)) ([f2892d4](https://github.com/dan-petty/devops-cli/commit/f2892d4a0a6f0d6ed6b4cbfc6f0c765cb5e9c995))
+
+
+### Code Refactoring
+
+* **adr:** consolidate roadmap-state into ADR 0042 ([#5235](https://github.com/dan-petty/devops-cli/issues/5235)) ([#7722](https://github.com/dan-petty/devops-cli/issues/7722)) ([2cad07e](https://github.com/dan-petty/devops-cli/commit/2cad07eadcff2fd9471f6220cb7a0768e0f604c6))
+* **service:** remove Mattermost webhook provider ([#5257](https://github.com/dan-petty/devops-cli/issues/5257)) ([#7725](https://github.com/dan-petty/devops-cli/issues/7725)) ([f9e8ce3](https://github.com/dan-petty/devops-cli/commit/f9e8ce3bc3ac7769440ea107e9213ca4aa4bbfde))
+
 ## [0.246.0](https://github.com/dan-petty/devops-cli/compare/v0.245.0...v0.246.0) (2026-11-29)
 
 
