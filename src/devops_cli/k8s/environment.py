@@ -73,7 +73,7 @@ class EnvironmentTree:
 
     @property
     def root_application(self) -> Path:
-        """The file of the root Application, which `devops argo cd apps bootstrap-gitops` applies."""
+        """The file of the root Application, which `devops argo cd applications bootstrap-gitops` applies."""
         return self.root / _ROOT_APPLICATION
 
     @property

@@ -28,7 +28,7 @@ COMMAND_SPECS = [
     (main_app, ["--dry-run", "repos", "sync"]),
     (main_app, ["--dry-run", "k8s", "status"]),
     (main_app, ["--dry-run", "k8s", "port-forward"]),
-    (main_app, ["--dry-run", "argo", "cd", "apps", "list"]),
+    (main_app, ["--dry-run", "argo", "cd", "applications", "list"]),
     (main_app, ["--dry-run", "argo", "rollouts", "list"]),
     (main_app, ["--dry-run", "tls", "homelab"]),
     (main_app, ["--dry-run", "telemetry", "status"]),

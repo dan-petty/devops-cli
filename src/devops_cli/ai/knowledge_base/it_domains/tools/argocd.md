@@ -32,13 +32,13 @@ ArgoCD is a declarative, GitOps continuous delivery tool for Kubernetes. It foll
 ### DevOps CLI ArgoCD Commands
 ```bash
 # List all registered ArgoCD applications with sync and health status
-devops argo cd apps list
+devops argo cd applications list
 
 # Check detailed status of a specific application
-devops argo cd apps status devops-monitoring
+devops argo cd applications get devops-monitoring
 
 # Trigger synchronization of an application
-devops argo cd apps sync devops-monitoring
+devops argo cd applications sync devops-monitoring
 ```
 
 ### Standard `argocd` CLI Commands

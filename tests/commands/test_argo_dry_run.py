@@ -15,7 +15,6 @@ import pytest
 from typer.testing import CliRunner
 
 from devops_cli.commands.argo import (
-    argo_sync_cmd,
     cd_apps_bootstrap_gitops,
     cd_apps_list,
     cd_apps_status,
@@ -43,17 +42,25 @@ runner = CliRunner()
 
 REQUEST_PLAN_COMMANDS = [
     (
-        "argo cd apps bootstrap-gitops",
+        "argo cd applications bootstrap-gitops",
         cd_apps_bootstrap_gitops,
-        ["argo", "cd", "apps", "bootstrap-gitops", "--dry-run"],
+        ["argo", "cd", "applications", "bootstrap-gitops", "--dry-run"],
     ),
-    ("argo cd apps list", cd_apps_list, ["argo", "cd", "apps", "list", "--dry-run"]),
     (
-        "argo cd apps status",
-        cd_apps_status,
-        ["argo", "cd", "apps", "status", "test-app", "--dry-run"],
+        "argo cd applications list",
+        cd_apps_list,
+        ["argo", "cd", "applications", "list", "--dry-run"],
     ),
-    ("argo cd apps sync", cd_apps_sync, ["argo", "cd", "apps", "sync", "test-app", "--dry-run"]),
+    (
+        "argo cd applications get",
+        cd_apps_status,
+        ["argo", "cd", "applications", "get", "test-app", "--dry-run"],
+    ),
+    (
+        "argo cd applications sync",
+        cd_apps_sync,
+        ["argo", "cd", "applications", "sync", "test-app", "--dry-run"],
+    ),
     ("argo cd fleet sync", fleet_sync, ["argo", "cd", "fleet", "sync", "test-app", "--dry-run"]),
     (
         "argo cd gitops sync",
@@ -64,17 +71,6 @@ REQUEST_PLAN_COMMANDS = [
         "argo cd gitops watch",
         gitops_watch,
         ["argo", "cd", "gitops", "watch", "--app-name", "test-app", "--once", "--dry-run"],
-    ),
-    ("argo fleet sync", fleet_sync, ["argo", "fleet", "sync", "test-app", "--dry-run"]),
-    (
-        "argo gitops sync",
-        gitops_sync,
-        ["argo", "gitops", "sync", "--app-name", "test-app", "--dry-run"],
-    ),
-    (
-        "argo gitops watch",
-        gitops_watch,
-        ["argo", "gitops", "watch", "--app-name", "test-app", "--once", "--dry-run"],
     ),
     (
         "argo rollouts abort",
@@ -102,7 +98,6 @@ REQUEST_PLAN_COMMANDS = [
         rollouts_status,
         ["argo", "rollouts", "status", "test-rollout", "--dry-run"],
     ),
-    ("argo sync", argo_sync_cmd, ["argo", "sync", "test-app", "--dry-run"]),
     ("argo workflows list", workflows_list, ["argo", "workflows", "list", "--dry-run"]),
     ("argo workflows logs", workflows_logs, ["argo", "workflows", "logs", "test-wf", "--dry-run"]),
     (
@@ -114,7 +109,6 @@ REQUEST_PLAN_COMMANDS = [
 
 NO_EXTERNAL_REQUEST_COMMANDS = [
     ("argo cd gitops drift", gitops_drift, ["--dry-run", "argo", "cd", "gitops", "drift"]),
-    ("argo gitops drift", gitops_drift, ["--dry-run", "argo", "gitops", "drift"]),
 ]
 
 
@@ -185,12 +179,11 @@ def test_token_request_listed_before_argocd_request(
 ) -> None:
     """Criterion 11: The plan for Argo CD commands lists the token request before the Argo CD request."""
     argocd_cmds = [
-        ["argo", "cd", "apps", "list", "--dry-run"],
-        ["argo", "cd", "apps", "status", "test-app", "--dry-run"],
-        ["argo", "cd", "apps", "sync", "test-app", "--dry-run"],
+        ["argo", "cd", "applications", "list", "--dry-run"],
+        ["argo", "cd", "applications", "get", "test-app", "--dry-run"],
+        ["argo", "cd", "applications", "sync", "test-app", "--dry-run"],
         ["argo", "cd", "fleet", "sync", "test-app", "--dry-run"],
         ["argo", "cd", "gitops", "sync", "--app-name", "test-app", "--dry-run"],
-        ["argo", "sync", "test-app", "--dry-run"],
     ]
     for cmd in argocd_cmds:
         res = runner.invoke(app, cmd)
@@ -217,7 +210,7 @@ def test_json_dry_run_output_returns_real_result_type(
     """Criterion 4: request-plan commands with --format json or --json return real result type marked dry_run: true."""
     # 1. fleet sync
     res_fleet = runner.invoke(
-        app, ["argo", "fleet", "sync", "test-app", "--format", "json", "--dry-run"]
+        app, ["argo", "cd", "fleet", "sync", "test-app", "--format", "json", "--dry-run"]
     )
     assert res_fleet.exit_code == 0, res_fleet.output
     data_fleet = json.loads(res_fleet.output)
@@ -227,7 +220,7 @@ def test_json_dry_run_output_returns_real_result_type(
 
     # 2. gitops sync
     res_gitops = runner.invoke(
-        app, ["argo", "gitops", "sync", "--app-name", "test-app", "--json", "--dry-run"]
+        app, ["argo", "cd", "gitops", "sync", "--app-name", "test-app", "--json", "--dry-run"]
     )
     assert res_gitops.exit_code == 0, res_gitops.output
     data_gitops = json.loads(res_gitops.output)

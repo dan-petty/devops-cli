@@ -198,12 +198,9 @@ the probe measured nothing. |
 |  | `devops prometheus analyze [OPTIONS] <expr>` | Detect anomalies and project the trend of a metric series, computed locally. |
 |  | `devops prometheus rules [OPTIONS]` | List Prometheus recording and alerting rules. |
 |  | `devops prometheus targets [OPTIONS]` | List active Prometheus scrape targets. |
-| [**argo**](commands/argo.md) | `devops argo sync [OPTIONS] <name>` | Synchronize an ArgoCD application (or multi-cluster fleet when --fleet is passed). |
-|  | `devops argo cd COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |
+| [**argo**](commands/argo.md) | `devops argo cd COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |
 |  | `devops argo workflows COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |
 |  | `devops argo rollouts COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |
-|  | `devops argo fleet COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |
-|  | `devops argo gitops COMMAND [ARGS]...` | Argo CD, Workflows, and Rollouts management. |
 | [**config**](commands/config.md) | `devops config show [OPTIONS]` | Print every setting that a variable sets and every credential. A credential shows as set or not set, never its value. |
 |  | `devops config get <key>` | Print a single configuration value. |
 |  | `devops config set [OPTIONS] <key> <value>` | Set a configuration value. Credentials go to the OS keyring; omit VALUE to type one hidden. |

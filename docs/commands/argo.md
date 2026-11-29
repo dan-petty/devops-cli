@@ -6,36 +6,6 @@ Argo CD, Workflows, and Rollouts management.
 
 ## Commands
 
-## `devops argo sync`
-
-**Synchronize an ArgoCD application (or multi-cluster fleet when --fleet is passed).**
-
-```bash
-devops argo sync [OPTIONS] <name>
-```
-
-**Arguments:**
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `<name>` | `string` | Yes | Application name. |
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--fleet` | `boolean` | - | Synchronize application across multi-cluster fleet |
-| `--clusters`, `-c` | `string` | `dev,staging,prod` | Comma-separated list of target cluster names (e.g. dev,staging,prod) |
-| `--fleet-name` | `string` | `default-fleet` | Fleet identifier group name |
-| `--concurrency`, `-p` | `integer` | `3` | Maximum concurrent cluster synchronization workers |
-| `--prune` | `boolean` | - | Allow deletion of resources omitted from the source repository. |
-| `--force` | `boolean` | - | Force execution ignoring non-blocking warnings. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
-| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
 ## `devops argo cd`
 
 ```bash
@@ -142,22 +112,22 @@ devops argo cd gitops sync [OPTIONS]
 | `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 
-### `devops argo cd apps`
+### `devops argo cd applications`
 
 ```bash
-devops argo cd apps COMMAND [ARGS]...
+devops argo cd applications COMMAND [ARGS]...
 ```
 
-#### `devops argo cd apps list`
+#### `devops argo cd applications list`
 
-**List all ArgoCD applications.**
+**devops argo cd applications list: List all ArgoCD applications.**
 
-List all ArgoCD applications.
+devops argo cd applications list: List all ArgoCD applications.
 
 The Repo column shows the first source of an Application with several sources.
 
 ```bash
-devops argo cd apps list [OPTIONS]
+devops argo cd applications list [OPTIONS]
 ```
 
 **Options:**
@@ -168,12 +138,12 @@ devops argo cd apps list [OPTIONS]
 | `--interval`, `-i` | `float` | `3.0` | Auto-refresh polling interval in seconds. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-#### `devops argo cd apps sync`
+#### `devops argo cd applications sync`
 
 **Trigger a sync for an ArgoCD application.**
 
 ```bash
-devops argo cd apps sync [OPTIONS] <name>
+devops argo cd applications sync [OPTIONS] <name>
 ```
 
 **Arguments:**
@@ -190,18 +160,18 @@ devops argo cd apps sync [OPTIONS] <name>
 | `--force` | `boolean` | - | Force execution ignoring non-blocking warnings. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-#### `devops argo cd apps status`
+#### `devops argo cd applications get`
 
-**Show the sync and health of an Argo CD application, and check each image it pins.**
+**devops argo cd applications get: Show the sync and health of an Argo CD application, and check each image it pins.**
 
-Show the sync and health of an Argo CD application, and check each image it pins.
+devops argo cd applications get: Show the sync and health of an Argo CD application, and check each image it pins.
 
 An image the application pins as `<image>:<tag>@<digest>` in its kustomize images is checked
 against the digest its tag names in the registry now. Without --watch, the command exits 1
 when the status cannot be read, a tag names another digest, or a registry gives no digest.
 
 ```bash
-devops argo cd apps status [OPTIONS] <name>
+devops argo cd applications get [OPTIONS] <name>
 ```
 
 **Arguments:**
@@ -218,12 +188,12 @@ devops argo cd apps status [OPTIONS] <name>
 | `--interval`, `-i` | `float` | `3.0` | Auto-refresh polling interval in seconds. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-#### `devops argo cd apps bootstrap-gitops`
+#### `devops argo cd applications bootstrap-gitops`
 
 **Apply the GitOps root Application to bootstrap local project orchestration.**
 
 ```bash
-devops argo cd apps bootstrap-gitops [OPTIONS]
+devops argo cd applications bootstrap-gitops [OPTIONS]
 ```
 
 **Options:**
@@ -234,7 +204,7 @@ devops argo cd apps bootstrap-gitops [OPTIONS]
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-#### `devops argo cd apps retire-helm-records`
+#### `devops argo cd applications retire-helm-records`
 
 **Delete the Helm release records of the charts that Argo CD renders.**
 
@@ -244,7 +214,7 @@ Helm then forgets those releases, and every object stays. A release qualifies wh
 applied each of its objects. Without --confirm the command prints the plan only.
 
 ```bash
-devops argo cd apps retire-helm-records [OPTIONS]
+devops argo cd applications retire-helm-records [OPTIONS]
 ```
 
 **Options:**
@@ -517,109 +487,5 @@ devops argo rollouts analyze [OPTIONS] <name>
 | `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
-## `devops argo fleet`
-
-```bash
-devops argo fleet COMMAND [ARGS]...
-```
-
-### `devops argo fleet sync`
-
-**Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency.**
-
-```bash
-devops argo fleet sync [OPTIONS] <app_name>
-```
-
-**Arguments:**
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `<app_name>` | `string` | Yes | Application name. |
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--clusters`, `-c` | `string` | `dev,staging,prod` | Comma-separated list of target cluster names (e.g. dev,staging,prod) |
-| `--fleet` | `string` | `default-fleet` | Fleet identifier group name |
-| `--concurrency`, `-p` | `integer` | `3` | Maximum concurrent cluster synchronization workers |
-| `--prune` | `boolean` | - | Allow deletion of resources omitted from the source repository. |
-| `--force` | `boolean` | - | Force execution ignoring non-blocking warnings. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
-| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
-## `devops argo gitops`
-
-```bash
-devops argo gitops COMMAND [ARGS]...
-```
-
-### `devops argo gitops watch`
-
-**Monitor Kubernetes and Helm manifests for drift and trigger instant ArgoCD sync.**
-
-```bash
-devops argo gitops watch [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--path`, `-p` | `string` | - | Comma-separated paths or directories of manifests to monitor (default: the environment tree) |
-| `--app-name`, `-a` | `string` | - | Name of the ArgoCD Application to sync (default: the last of argocd.root_applications). |
-| `--debounce-ms` | `integer` | `500` | Debounce delay in milliseconds to aggregate rapid modifications |
-| `--interval`, `-i` | `float` | `1.0` | Watch polling interval in seconds |
-| `--max-events` | `integer` | - | Maximum change events to process before exiting |
-| `--once` | `boolean` | - | Check manifest drift once, trigger sync if drifted, and exit immediately |
-| `--mode`, `-m` | `string` | `api` | Synchronization trigger mode ('api' or 'webhook') |
-| `--prune` | `boolean` | - | Allow deletion of resources omitted from the source repository. |
-| `--force` | `boolean` | - | Force execution ignoring non-blocking warnings. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
-| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
-
-### `devops argo gitops drift`
-
-**Inspect and report local manifest state and detect any unstaged or modified files.**
-
-```bash
-devops argo gitops drift [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--path`, `-p` | `string` | - | Comma-separated paths or directories of manifests to inspect (default: the environment tree) |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
-| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
-
-### `devops argo gitops sync`
-
-**Trigger an immediate GitOps synchronization for an ArgoCD application.**
-
-```bash
-devops argo gitops sync [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--app-name`, `-a` | `string` | - | Name of the ArgoCD Application to sync (default: the last of argocd.root_applications). |
-| `--mode`, `-m` | `string` | `api` | Synchronization trigger mode ('api' or 'webhook') |
-| `--prune` | `boolean` | - | Allow deletion of resources omitted from the source repository. |
-| `--force` | `boolean` | - | Force execution ignoring non-blocking warnings. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
-| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---

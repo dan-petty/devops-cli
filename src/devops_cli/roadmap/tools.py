@@ -181,8 +181,8 @@ TOOLS: Final[dict[str, ToolEntry]] = {
         "Looks up the advisories of a package in OSV.dev.", _PLANNING_AND_REVIEW
     ),
     # The reads of the cluster, which the planning role holds.
-    "argo_cd_apps_list": _read("Lists the applications of Argo CD.", _PLANNING),
-    "argo_cd_apps_status": _read(
+    "argo_cd_applications_list": _read("Lists the applications of Argo CD.", _PLANNING),
+    "argo_cd_applications_get": _read(
         "Shows the synchronization state of the applications of Argo CD.", _PLANNING
     ),
     "grafana_dashboards_list": _read("Lists the Grafana dashboards.", _PLANNING),

@@ -273,6 +273,7 @@ def test_cli_gitops_watch_dry_run_once(tmp_path: Path, cli: Callable[..., Any]) 
 
     result = cli(
         "argo",
+        "cd",
         "gitops",
         "watch",
         "--path",
@@ -288,23 +289,24 @@ def test_cli_gitops_watch_dry_run_once(tmp_path: Path, cli: Callable[..., Any]) 
 
 
 def test_cli_gitops_watch_once_execution(tmp_path: Path, cli: Callable[..., Any]) -> None:
-    """Test CLI command devops argo gitops watch with --once."""
+    """Test CLI command devops argo cd gitops watch with --once."""
     manifest = tmp_path / "app.yaml"
     manifest.write_text("apiVersion: v1", encoding="utf-8")
 
     result = cli(
-        "argo", "gitops", "watch", "--path", str(tmp_path), "--app-name", "root-app", "--once"
+        "argo", "cd", "gitops", "watch", "--path", str(tmp_path), "--app-name", "root-app", "--once"
     )
     assert (result.exit_code, "No manifest drift detected" in result.output) == (0, True)
 
 
 def test_cli_gitops_watch_json_output(tmp_path: Path, cli: Callable[..., Any]) -> None:
-    """Test CLI command devops argo gitops watch with --json."""
+    """Test CLI command devops argo cd gitops watch with --json."""
     manifest = tmp_path / "app.yaml"
     manifest.write_text("apiVersion: v1", encoding="utf-8")
 
     result = cli(
         "argo",
+        "cd",
         "gitops",
         "watch",
         "--path",
@@ -325,7 +327,7 @@ def test_cli_gitops_drift_command(tmp_path: Path, cli: Callable[..., Any]) -> No
     manifest = tmp_path / "app.yaml"
     manifest.write_text("apiVersion: v1", encoding="utf-8")
 
-    result = cli("argo", "gitops", "drift", "--path", str(tmp_path))
+    result = cli("argo", "cd", "gitops", "drift", "--path", str(tmp_path))
     assert (result.exit_code, "No manifest drift detected" in result.output) == (0, True)
 
 
@@ -346,7 +348,7 @@ def test_a_given_path_with_no_manifest_and_no_change_is_not_reported_clean(
     if folder == "empty":
         (tmp_path / folder).mkdir()
 
-    result = cli("argo", "gitops", *command, "--path", f"{held},{tmp_path / folder}")
+    result = cli("argo", "cd", "gitops", *command, "--path", f"{held},{tmp_path / folder}")
 
     error = getattr(result.exception, "message", "")
     text = "".join(f"{result.output}{error}".split())
@@ -368,7 +370,7 @@ def test_drift_reports_the_manifests_that_left_a_watched_folder(
     save_persisted_manifest_state([tmp_path], compute_manifest_state([tmp_path]))
     manifest.unlink()
 
-    result = cli("argo", "gitops", "drift", "--path", str(tmp_path), "--json")
+    result = cli("argo", "cd", "gitops", "drift", "--path", str(tmp_path), "--json")
 
     changes = [event["change_type"] for event in json.loads(result.output)["manifests"]]
     assert (result.exit_code, changes) == (0, ["deleted"])
@@ -393,6 +395,7 @@ def test_a_refused_watch_keeps_the_saved_baseline(tmp_path: Path, cli: Callable[
 
     result = cli(
         "argo",
+        "cd",
         "gitops",
         "watch",
         "--once",
@@ -423,7 +426,7 @@ def test_inspect_git_manifest_drift_reports_a_deletion_that_removed_the_folder(
 
 def test_cli_gitops_sync_command(cli: Callable[..., Any]) -> None:
     """Test CLI command devops argo gitops sync with --dry-run."""
-    result = cli("argo", "gitops", "sync", "--app-name", "root-app", "--dry-run")
+    result = cli("argo", "cd", "gitops", "sync", "--app-name", "root-app", "--dry-run")
     assert (result.exit_code, "Plan for GitOps sync on 'root-app'" in result.output) == (0, True)
 
 
@@ -446,7 +449,7 @@ def test_cli_gitops_subcommand_under_cd(tmp_path: Path, cli: Callable[..., Any])
 
 def test_cli_gitops_invalid_app_name(cli: Callable[..., Any]) -> None:
     """Test validation rejection of invalid Kubernetes name."""
-    result = cli("argo", "gitops", "watch", "--app-name", "INVALID_NAME!!!")
+    result = cli("argo", "cd", "gitops", "watch", "--app-name", "INVALID_NAME!!!")
     assert result.exit_code != 0
 
 
@@ -497,7 +500,7 @@ def test_cli_gitops_watch_once_failure_exits_nonzero(
     web.respond("POST", SYNC_URL, 500, {"error": "sync refused"})
 
     result = cli(
-        "argo", "gitops", "watch", "--path", str(tmp_path), "--app-name", "root-app", "--once"
+        "argo", "cd", "gitops", "watch", "--path", str(tmp_path), "--app-name", "root-app", "--once"
     )
 
     assert (result.exit_code, web.requested) == (1, [SYNC_URL])

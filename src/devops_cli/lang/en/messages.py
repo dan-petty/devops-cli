@@ -6170,7 +6170,7 @@ class RoadmapMessages:
     )
     inbox_footer: str = (
         "Not listed: an image digest that is not rolled yet. "
-        "Run `devops argo cd apps status devops` to read it."
+        "Run `devops argo cd applications get devops` to read it."
     )
     inbox_headings: dict[str, str] = field(
         default_factory=lambda: {

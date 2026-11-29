@@ -4,7 +4,7 @@
 
 This folder holds `k8s/devops/`, the product base that devops-cli ships. This document tells what the cluster commands of devops-cli do, and the decisions about the product base. The [Kubernetes guideline](../docs/guidelines/kubernetes.md) sets the performance targets of a cluster and the method to tune the requests, the limits, the placement and the runtimes.
 
-A command that reads the environment tree (`deploy-stack`, `teardown-stack`, `push-secrets`, `bootstrap-mattermost`, `catalog`, `image-pins` and `lint` with no target, `ollama prune`, `devops grafana dashboards` and `devops ai gateway render`) takes its root from `--k8s-dir`, else from the project profile fact `kubernetes.dir` of the repository of the current folder, else from the one entry of `infra.repos` whose checkout gives `kubernetes.dir`. This repository declares no `kubernetes.dir`. So from a checkout of devops-cli, give `--k8s-dir <homelab-checkout>/k8s`, or add the checkout of dan-petty/homelab to `infra.repos`. `devops k8s bootstrap` takes the tree as `--dir`. `devops k8s check-deprecated`, `devops argo cd apps bootstrap-gitops`, `devops argo gitops drift` and `watch`, and `devops config set <key> --generate` for a key of the environment have no `--k8s-dir`: they read the tree of `infra.repos`, or the path of their own argument or option (the target, `--root-app`, `--path`). Keep that checkout at the current `main`. A command that needs a path that the tree does not hold fails, and its message names the path. `deploy-stack` and `teardown-stack` read the product base from `--product-dir`, else from `k8s/devops` of the repository of the current folder. A path in the environment tree is relative to its root, such as `llm/gateway/config.yaml`.
+A command that reads the environment tree (`deploy-stack`, `teardown-stack`, `push-secrets`, `bootstrap-mattermost`, `catalog`, `image-pins` and `lint` with no target, `ollama prune`, `devops grafana dashboards` and `devops ai gateway render`) takes its root from `--k8s-dir`, else from the project profile fact `kubernetes.dir` of the repository of the current folder, else from the one entry of `infra.repos` whose checkout gives `kubernetes.dir`. This repository declares no `kubernetes.dir`. So from a checkout of devops-cli, give `--k8s-dir <homelab-checkout>/k8s`, or add the checkout of dan-petty/homelab to `infra.repos`. `devops k8s bootstrap` takes the tree as `--dir`. `devops k8s check-deprecated`, `devops argo cd applications bootstrap-gitops`, `devops argo cd gitops drift` and `watch`, and `devops config set <key> --generate` for a key of the environment have no `--k8s-dir`: they read the tree of `infra.repos`, or the path of their own argument or option (the target, `--root-app`, `--path`). Keep that checkout at the current `main`. A command that needs a path that the tree does not hold fails, and its message names the path. `deploy-stack` and `teardown-stack` read the product base from `--product-dir`, else from `k8s/devops` of the repository of the current folder. A path in the environment tree is relative to its root, such as `llm/gateway/config.yaml`.
 
 ## Stacks Overview
 
@@ -369,7 +369,7 @@ A trial deploys transient workloads into a fenced cluster namespace from a Gitea
   ```
 - **Lifecycle**:
   - Start: `uv run devops argo cd trial start --branch <branch> --path <path>` validates the branch and path on Gitea, creates Namespace `trial-<name>`, and applies Application `trial-<name>`.
-  - Follow: `uv run devops argo cd apps status trial-<name>` monitors synchronization and health.
+  - Follow: `uv run devops argo cd applications get trial-<name>` monitors synchronization and health.
   - End: `uv run devops argo cd trial end <name>` deletes Application `trial-<name>`, waits for resources to be removed, and deletes Namespace `trial-<name>`.
 - **Network policies**: A trial namespace has no NetworkPolicy by default. A trial must supply its own NetworkPolicy if network isolation is needed.
 - **Mainline safety**: Every Application of the environment reads GitHub, not Gitea. If Gitea degrades or fails, production GitOps continues without interruption.
@@ -457,7 +457,7 @@ On a cluster that Argo CD manages, the hosts are patches of the Applications. `k
 1. The Applications track `main`. A pull request here that adds, removes, renames or reorders an Ingress, an IngressRoute or a host in `k8s/devops`, or that adds or changes a value there that holds the placeholder domain, needs a change of the patch in the infra repo. Merge the two close together: until both are in, the Application shows the ComparisonError `testing value <pointer> failed` and its live Ingresses stay as they were. When a pull request changes `k8s/devops/configmap.example.yaml`, run `devops k8s deploy-stack --stack devops` after the merge, because the ConfigMap follows only deploy-stack.
 2. Merge. Argo CD builds `main`.
 3. The service image changes only with a release. When the release pull request merges, the `Release` workflow's run on `main` builds the service image and pushes it by digest, smoke-tests, scans and attests that digest, then tags it with the release tag and `latest` ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)). Within one poll of `latest` moving, Image Updater puts the `devops` Application on the new digest ([docs/CLUSTER.md](../docs/CLUSTER.md#service-image-updates), Service Image Updates), and roadmap-service rolls with a surge release, so its old pod takes the webhooks until the new pod is ready. Until then both workloads keep the previous release's digest: the merge's own sync changes no image, and nothing is committed. A person who re-runs a failed publish job moves both tags when it passes, and Image Updater rolls the workloads onto the new digest.
-4. Check: `devops argo cd apps status devops` and `devops argo cd apps status ingress` are Synced and Healthy and exit 0. For `devops`, the command also reads the digest that `service:latest` names in GHCR and exits 1 when the Application's `spec.source.kustomize.images` pins another one, so ImageUpdater `devops` stopped updating ([docs/CLUSTER.md](../docs/CLUSTER.md#service-image-updates), Service Image Updates). `kubectl get ingress,ingressroute -A -o yaml | grep example.com` prints nothing, and `kubectl -n devops get configmap devops-cli-config -o yaml` holds the configured repositories and the template values of `main` (gateway URL, models, context windows).
+4. Check: `devops argo cd applications get devops` and `devops argo cd applications get ingress` are Synced and Healthy and exit 0. For `devops`, the command also reads the digest that `service:latest` names in GHCR and exits 1 when the Application's `spec.source.kustomize.images` pins another one, so ImageUpdater `devops` stopped updating ([docs/CLUSTER.md](../docs/CLUSTER.md#service-image-updates), Service Image Updates). `kubectl get ingress,ingressroute -A -o yaml | grep example.com` prints nothing, and `kubectl -n devops get configmap devops-cli-config -o yaml` holds the configured repositories and the template values of `main` (gateway URL, models, context windows).
 
 ### Bootstrap & Adoption
 
@@ -465,7 +465,7 @@ To bootstrap GitOps on a running cluster, use the bootstrap file of a checkout o
 
 ```bash
 git -C <homelab-checkout> pull --ff-only origin main
-devops argo cd apps bootstrap-gitops --root-app <homelab-checkout>/k8s/argocd/bootstrap/bootstrap.yaml
+devops argo cd applications bootstrap-gitops --root-app <homelab-checkout>/k8s/argocd/bootstrap/bootstrap.yaml
 
 # From a checkout of main of this repository:
 # Once the Applications devops and ingress exist, set the homelab hosts and ConfigMap
@@ -473,8 +473,8 @@ kubectl -n argocd get application devops ingress
 devops k8s deploy-stack --stack devops --k8s-dir <homelab-checkout>/k8s
 
 # Once the Applications have synced, retire the Helm release records of the charts they adopted
-devops argo cd apps retire-helm-records            # the plan: it reads only
-devops argo cd apps retire-helm-records --confirm
+devops argo cd applications retire-helm-records            # the plan: it reads only
+devops argo cd applications retire-helm-records --confirm
 ```
 
 A chart that `helm upgrade --install` deployed before Argo CD adopted it keeps its Helm release records: Secrets labelled `owner=helm`, such as `sh.helm.release.v1.prometheus.v48`. Argo CD only renders a chart with `helm template`, so `helm list` still shows the release as `deployed`, and `helm rollback` or `helm uninstall` would act on objects that Argo CD owns. `retire-helm-records` deletes the records of a release when an Application renders it and Argo CD applied each of its top-level objects: the object carries the Application's tracking id, or names the field manager `argocd-controller` (Argo CD writes no tracking id on a CustomResourceDefinition). Every object stays. For a release that does not qualify, the plan names each object that Argo CD did not apply; sync that Application, then run the command again. A record with an owner reference, such as those of the Alloy operator, stays. Argo CD shows a record that is left over as an orphaned resource.
@@ -489,13 +489,13 @@ Inspect and manage GitOps state using native `devops argo` commands:
 
 ```bash
 # List all managed Applications and their sync/health statuses
-devops argo cd apps list
+devops argo cd applications list
 
 # Check detailed status of an Application
-devops argo cd apps status <app-name>
+devops argo cd applications get <app-name>
 
 # Manually trigger reconciliation / sync for an Application
-devops argo cd apps sync <app-name>
+devops argo cd applications sync <app-name>
 ```
 
 ### Pausing an Application

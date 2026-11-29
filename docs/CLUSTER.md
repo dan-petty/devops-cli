@@ -332,6 +332,6 @@ Read what it deployed:
 kubectl -n argocd get imageupdater devops          # Ready, and when it last checked
 kubectl -n argocd get imageupdater devops -o jsonpath='{.status.recentUpdates}'
 kubectl -n argocd get application devops -o jsonpath='{.spec.source.kustomize.images}'
-devops argo cd apps status devops                   # exits 1 when the pinned digest is not the one latest names
+devops argo cd applications get devops               # exits 1 when the pinned digest is not the one latest names
 kubectl -n argocd logs deploy/argocd-image-updater-controller --tail=50
 ```
