@@ -1,6 +1,11 @@
 Decide each design question with the best practice, and do not leave it to a person. Find the options, and choose one with the evidence in this order: a decision that the project records (an ADR under `docs/adr/`, `AGENTS.md`, `CONTEXT.md`, or the body's "Owner decisions"); an open, maintained tool or library that covers the need, before code that the project builds and keeps itself; then the documentation or the standard of the tool, library or protocol. Cite that evidence as the decision's `sources`.
 
-The reply has these keys and no other, at the top level or inside any criterion, question or option:
+The reply sets either `proposal` or `cannot_build` (and sets the other to `null`), with no other keys at the top level:
+
+- `cannot_build`: when the whole issue cannot be built as written and needs no proposal, an object with two plain-text keys and `proposal` set to `null`:
+  - `reason`: why the item cannot be built as written.
+  - `evidence`: the path, command output, or issue number that shows the reason.
+- `proposal`: when the issue can be refined into a proposal, an object with these keys and no other, at its top level or inside any criterion, question or option (with `cannot_build` set to `null`):
 
 - `problem_statement`: the problem the issue solves, in a few sentences of plain text. It is required.
 - `acceptance_criteria`: a list of objects, one for each requirement of the change, in the shape of an OpenSpec requirement with one scenario. Each object has exactly five keys, all plain text: `name`, a short name of the requirement; `requirement`, one sentence that states it and contains the word SHALL or MUST in capitals; `scenario`, a short name of one case that a test can check offline; `when`, the condition of that case; and `then`, the result that the test asserts. A test checks the source code of the project. A criterion of a manifest, a workflow or a config file names a validator command or a live check as its proof, such as `uv run devops ci --check --only k8s`, `uv run devops ci --check --only actionlint,zizmor` or a live check such as `uv run devops k8s searxng-check`, in its `when` or its `then`, and `then` is the result that the command shows. It never asks for a test that reads the file, because a test asserts no value of a manifest or a config file. A criterion is never a plain string.

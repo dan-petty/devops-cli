@@ -572,3 +572,98 @@ def test_the_report_counts_the_items_that_go_on_without_a_person(
         f"- #{ready} Ready item",
         f"- #{retry} Retry item",
     ]
+
+
+def test_person_question_precedes_missing_acceptance_criteria(
+    git_repo: Path, store: InMemoryRoadmapStore
+) -> None:
+    """An open `(a person decides)` question waits on a person even when `acceptance_criteria` is
+    empty, with no `form_check` failure and no retry (#7266)."""
+    number = _seed(store)
+    proposal = _NO_CRITERION.model_copy(update={"key_questions": [_PERSON_QUESTION]})
+
+    plan = _round(store, git_repo, {number: proposal})
+
+    comments = store.comments_on(number)
+    assert plan.refined_items[0].next_step is NextStep.PERSON
+    assert len(comments) == 1
+    assert "Open questions" in comments[0].body
+    assert _record(store, number) == {
+        "refine.next_step": "person",
+        "refine.tries": None,
+        "refine.failed_check": None,
+        "refine.failure": None,
+    }
+
+
+def test_cannot_build_reply_posts_reason_and_evidence_and_waits_for_body_edit(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: Any
+) -> None:
+    """A cannot-build reply posts one comment with reason and evidence, writes no proposal, and
+    makes no model call until the issue body changes (#7266)."""
+    from devops_cli.roadmap.refine.refine import CannotBuild
+
+    store.seed_visibility(is_private=True)
+    number = _seed(store)
+    model_fake.answer(
+        CannotBuild(
+            reason="The deploy script left this repository.",
+            evidence="scripts/deploy.sh is absent in the checkout.",
+        )
+    )
+
+    first = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, first)
+
+    comments_after_first = store.comments_on(number)
+    assert first.refined_items[0].next_step is NextStep.PERSON
+    assert store.read_issue_body(number) == "Body"
+    assert len(comments_after_first) == 1
+    assert "The deploy script left this repository." in comments_after_first[0].body
+    assert "scripts/deploy.sh is absent in the checkout." in comments_after_first[0].body
+    assert _record(store, number)["refine.next_step"] == "person"
+    assert _item(store, number).job_record.get(RefineRecordKey.CANNOT_BUILD) == "true"
+
+    # Same body on a second round (even after a comment): no model call and no second comment.
+    store.as_actor("alice").comment(number, "Can we reconsider without editing the body?")
+    second = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, second)
+
+    assert len(model_fake.sent) == 1
+    assert second.refined_items == []
+    assert len(store.comments_on(number)) == 2
+    assert [(w.item.number, w.step) for w in second.waiting_items] == [(number, NextStep.PERSON)]
+
+    # Editing the body allows refine to run again and clears the cannot-build mark.
+    store.as_actor("alice").write_issue_body(number, "Body edited for new target")
+    model_fake.answer(_WHOLE)
+    third = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, third)
+
+    assert len(model_fake.sent) == 2
+    assert third.refined_items[0].next_step is NextStep.READY
+    assert _item(store, number).job_record.get(RefineRecordKey.CANNOT_BUILD) is None
+
+
+def test_investigation_cannot_build_posts_reason_and_evidence(
+    git_repo: Path, store: InMemoryRoadmapStore
+) -> None:
+    """When investigation returns `CannotBuild`, refine posts one comment with reason and
+    evidence and writes no proposal (#7266)."""
+    from devops_cli.roadmap.refine.refine import CannotBuild
+
+    number = _seed(store)
+    verdict = CannotBuild(
+        reason="Target module was deleted.",
+        evidence="src/missing.py does not exist in git.",
+    )
+    script = Script(call("read_file", path="src/sample.py"), verdict)
+
+    plan = _round(store, git_repo, {number: _UNSOURCED}, script)
+
+    comments = store.comments_on(number)
+    assert plan.refined_items[0].next_step is NextStep.PERSON
+    assert store.read_issue_body(number) == "Body"
+    assert len(comments) == 1
+    assert "Target module was deleted." in comments[0].body
+    assert "src/missing.py does not exist in git." in comments[0].body

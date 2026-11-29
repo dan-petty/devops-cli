@@ -79,6 +79,7 @@ _REFINE_BLOCK: tuple[RefineRecordKey, ...] = (
     RefineRecordKey.TRIES,
     RefineRecordKey.FAILED_CHECK,
     RefineRecordKey.FAILURE,
+    RefineRecordKey.CANNOT_BUILD,
 )
 
 

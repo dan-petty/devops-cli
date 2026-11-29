@@ -121,11 +121,13 @@ A part of an item can be one that nobody can build or decide now. When the rest 
 
 An item that is too big for one pull request still waits for a person to split it.
 
+When a proposal has an empty `acceptance_criteria` list alongside an open `(a person decides)` question, refine records the person wait and posts the owner-question comment without failing `acceptance_criteria`. When an item cannot be built as written, the model returns `cannot_build` with a `reason` and `evidence` instead of a proposal: refine writes no proposal to the body, posts one comment with the reason and evidence, records `refine.next_step` as `person` and `refine.cannot_build` as `true`, waits with no retry until the body changes, and logs `result=cannot_build` (not `class=form_check`).
+
 ## Job failures
 
 A person has nothing to do for a failed job. These cases are job failures, not person waits:
 
-- The proposal fails a form check. The checks are `problem_statement`, `existing_tool` and `acceptance_criteria`. The failure names each failed check and, for each failed acceptance criterion, the index of the criterion and the part that failed, such as `acceptance_criteria[0].then`. A proposal that needs a split has no criterion to check.
+- The proposal fails a form check. The checks are `problem_statement`, `existing_tool` and `acceptance_criteria`. The failure names each failed check and, for each failed acceptance criterion, the index of the criterion and the part that failed, such as `acceptance_criteria[0].then`. A proposal that needs a split, or that has an open `(a person decides)` question with an empty `acceptance_criteria` list, has no empty criterion failure.
 - A quoted title in the Dependencies section names no item, or two items (`dependencies`). The error names the title and asks for the issue as `#<number>`.
 - A question has no verified source after the investigation (`missing_source`), or a question of the body has no answer (`unanswered_question`).
 - The investigation ended with no proposal while such a question is open (`investigation_stopped`).
@@ -141,7 +143,7 @@ A job failure writes no body and no comment. A refusal of the review is the one 
 | `refine.failure` | The last error, with the calls of the read tools when they found no source. For a form check, each failed criterion with its index and part, such as `acceptance_criteria[0].then`. For `judge_refused`, the first open finding |
 | `refine.judge_findings` | Each open finding of the last refusal of the review, one on each line. The next request gives the model the whole failure of the earlier try beside them, with no character cap. A round that does not fail clears it |
 
-The result line of a round that fails a form check names the class `form_check` and each failed part, such as `failed_1=acceptance_criteria.0.then`.
+The result line of a round that fails a form check names the class `form_check` and each failed part, such as `failed_1=acceptance_criteria.0.then`. A failed `acceptance_criteria` check also records `stop_reason` and the count of `acceptance_criteria` on the result line.
 
 With the step `retry`, the next round refines the item again. At 3 tries (`CONST_ROADMAP_REFINE_MAX_TRIES`) the step is `failed`: refine sends no model request for the item until a person edits its body, and [the inbox](inbox.md) lists it in the class `failed` with the checks, the count and the last error. A proposal that passes clears the keys. A job failure comes before a question for a person: a proposal that is not valid asks nobody.
 
