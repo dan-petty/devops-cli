@@ -120,6 +120,13 @@ def test_plan_k8s_logs_names_the_setting(config: Callable[..., Path]) -> None:
     ]
 
 
+def test_plan_k8s_logs_plans_kubectl_when_loki_url_unset() -> None:
+    """When `loki.url` is unset and no URL is passed, `plan_k8s_logs` falls back to kubectl (#5481)."""
+    requests = plan_k8s_logs("api-pod", query='{app="web"}')
+
+    assert [(request.method, request.target) for request in requests] == [("kubectl", "logs")]
+
+
 @pytest.mark.parametrize("address", ["127.0.0.1", "192.0.2.10"])
 def test_the_setting_dials_a_loopback_or_private_host(
     address: str,
