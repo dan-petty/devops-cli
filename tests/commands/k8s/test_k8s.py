@@ -1637,6 +1637,132 @@ def test_k8s_lint_of_the_tree_lints_the_build_of_each_application(
     )
 
 
+_LINTED_CHART_APPLICATION = """apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.example.com
+      chart: example
+      targetRevision: 1.2.3
+      helm:
+        valueFiles:
+          - $values/k8s/example/values.yaml
+    - repoURL: https://github.com/example/repo
+      ref: values
+  destination:
+    namespace: monitoring
+"""
+
+
+def _chart_lint_tree(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    (root / "k8s" / "argocd" / "apps").mkdir(parents=True)
+    (root / "k8s" / "argocd" / "apps" / "monitoring.yaml").write_text(
+        _LINTED_CHART_APPLICATION, "utf-8"
+    )
+    (root / "k8s" / "example").mkdir()
+    (root / "k8s" / "example" / "values.yaml").write_text("replicas: 1\n", "utf-8")
+    (root / ".kube-linter.yaml").write_text("checks: {}\n", "utf-8")
+    write_cluster_secrets(root / "k8s")
+    return root
+
+
+def test_k8s_lint_of_the_tree_renders_helm_charts_with_value_files(
+    tmp_path: Path, scanner_fake: ScannerFake, process_fake: ProcessFake
+) -> None:
+    """With no target, `k8s lint` renders each Helm chart source with `helm template` and the
+    repository value files alongside path builds, and passes them to kube-linter (#6106)."""
+    root = _chart_lint_tree(tmp_path)
+    process_fake.answer(
+        ("helm", "template"), ProcessAnswer(stdout="apiVersion: apps/v1\nkind: Deployment\n")
+    )
+    process_fake.answer(
+        ("kubectl", "kustomize"), ProcessAnswer(stdout="apiVersion: apps/v1\nkind: Deployment\n")
+    )
+    process_fake.answer(
+        lambda call: "remote.origin.url" in call.argv,
+        ProcessAnswer(stdout="https://github.com/example/repo.git\n"),
+    )
+    linted: list[list[str]] = []
+
+    def kube_linter(request: Any) -> ToolAnswer:
+        folder = Path(request.arguments[1])
+        linted.append([f"{p.name}: {p.read_text('utf-8')}" for p in sorted(folder.iterdir())])
+        return ToolAnswer(stdout=json.dumps({"Reports": []}))
+
+    scanner_fake.answer_with("kube-linter", kube_linter)
+
+    res = runner.invoke(app, ["lint", "--k8s-dir", str(root / "k8s")])
+
+    helm = [call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "template")]
+    assert (
+        res.exit_code,
+        len(helm),
+        str(root / "k8s" / "example" / "values.yaml") in helm[0] if helm else False,
+        linted,
+    ) == (0, 1, True, [["monitoring-0.yaml: apiVersion: apps/v1\nkind: Deployment\n"]])
+
+
+def test_k8s_lint_of_the_tree_fails_on_chart_finding(
+    tmp_path: Path, scanner_fake: ScannerFake, process_fake: ProcessFake
+) -> None:
+    """A kube-linter finding in a rendered Helm chart exits 1 and names the finding (#6106)."""
+    root = _chart_lint_tree(tmp_path)
+    process_fake.answer(("helm", "template"), ProcessAnswer(stdout="kind: Deployment\n"))
+    process_fake.answer(("kubectl", "kustomize"), ProcessAnswer(stdout="kind: Deployment\n"))
+    process_fake.answer(
+        lambda call: "remote.origin.url" in call.argv,
+        ProcessAnswer(stdout="https://github.com/example/repo.git\n"),
+    )
+    scanner_fake.script("kube-linter", ToolAnswer(exit_code=1, stdout=_KUBE_LINTER_FINDING))
+
+    res = runner.invoke(app, ["lint", "--k8s-dir", str(root / "k8s")])
+
+    assert (res.exit_code, "run-as-non-root" in res.output) == (1, True)
+
+
+def test_k8s_lint_of_the_tree_fails_on_empty_chart_render(
+    tmp_path: Path, scanner_fake: ScannerFake, process_fake: ProcessFake
+) -> None:
+    """A Helm chart source that renders no Kubernetes object fails `k8s lint` (#6106)."""
+    root = _chart_lint_tree(tmp_path)
+    process_fake.answer(("helm", "template"), ProcessAnswer(stdout=""))
+    process_fake.answer(("kubectl", "kustomize"), ProcessAnswer(stdout=""))
+    process_fake.answer(
+        lambda call: "remote.origin.url" in call.argv,
+        ProcessAnswer(stdout="https://github.com/example/repo.git\n"),
+    )
+    linter_calls: list[Any] = []
+    scanner_fake.answer_with(
+        "kube-linter",
+        lambda req: linter_calls.append(req) or ToolAnswer(stdout=json.dumps({"Reports": []})),
+    )
+
+    res = runner.invoke(app, ["lint", "--k8s-dir", str(root / "k8s")])
+
+    assert (res.exit_code, "has no object" in res.output.lower(), linter_calls) == (1, True, [])
+
+
+def test_k8s_lint_product_base_makes_no_helm_template_call(
+    tmp_path: Path, scanner_fake: ScannerFake, process_fake: ProcessFake
+) -> None:
+    """`k8s lint` on `k8s/devops` stays Kustomize-only with no `helm template` call (#6106)."""
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "k8s" / "devops").mkdir(parents=True)
+    (repo / ".kube-linter.yaml").write_text("checks: {}\n", "utf-8")
+    scanner_fake.script("kube-linter", ToolAnswer(stdout=json.dumps({"Reports": []})))
+
+    res = runner.invoke(app, ["lint", str(repo / "k8s" / "devops")])
+
+    helm = [call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "template")]
+    assert (res.exit_code, helm) == (0, [])
+
+
 def test_k8s_apply_logs_and_urls(
     tmp_path: Path, cluster: FakeCluster, process_fake: ProcessFake, tcp_probe: TcpProbe
 ) -> None:

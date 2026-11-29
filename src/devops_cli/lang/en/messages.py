@@ -812,8 +812,12 @@ class K8sMessages:
     kube_linter_passed: str = "Kube-linter audit passed: no security warnings."
     kube_linter_not_run: str = "Kube-linter audit {status}: {reason}. The manifest was not audited, so the check did not pass."
     kube_linter_tree: str = (
-        "[dim]Executing Kube-linter on the builds of {count} path sources of the Argo CD "
+        "[dim]Executing Kube-linter on the builds of {count} sources of the Argo CD "
         "Applications of '{root}'...[/dim]"
+    )
+    kube_linter_empty_chart: str = (
+        "The chart render of Application {application} ({chart}) has no object, so the lint did "
+        "not pass."
     )
     catalog_no_slo_folder: str = (
         "Neither {root}/{path} nor {product_path} holds a Sloth SLO spec, so the catalog holds no "

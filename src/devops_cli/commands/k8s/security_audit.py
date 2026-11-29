@@ -114,13 +114,15 @@ def k8s_lint(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Lint Kubernetes manifests with kube-linter. With no TARGET, build each path source of the
-    Argo CD Applications of the environment tree as Argo CD builds it, and lint the builds in one
-    run with the .kube-linter.yaml of the repository that holds the tree. A git source of another
-    public repository is fetched at its revision. With TARGET, lint it with the .kube-linter.yaml
-    of the repository that holds it. Exits 1 on a finding, when kube-linter did not run, and when
-    it found no Kubernetes object. The kube-linter row of devops ci lints k8s/devops."""
+    """Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart
+    source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the
+    builds in one run with the .kube-linter.yaml of the repository that holds the tree. A git
+    source of another public repository is fetched at its revision. With TARGET, lint it with the
+    .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
+    renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
+    kube-linter row of devops ci lints k8s/devops."""
     from devops_cli.dry_run.state import set_dry_run
+    from devops_cli.exceptions.k8s import KubernetesError
     from devops_cli.k8s.environment import find_repository, resolve_environment
 
     set_dry_run(dry_run)
@@ -144,11 +146,15 @@ def k8s_lint(
     env.require_applications()
     if is_dry_run():
         return
-    from devops_cli.k8s.app_render import write_path_renders
+    from devops_cli.k8s.image_pins import write_application_renders
 
     config = env.repo / CONST_KUBE_LINTER_CONFIG_FILE
     with tempfile.TemporaryDirectory(prefix="devops-k8s-lint-") as workdir:
-        renders = write_path_renders(env, Path(workdir))
+        try:
+            renders = write_application_renders(env, Path(workdir))
+        except KubernetesError as exc:
+            print_error(exc.message, safe=True)
+            raise typer.Exit(1) from exc
         print_info(
             MESSAGES.k8s.kube_linter_tree.format(
                 count=sum(1 for _ in renders.iterdir()), root=env.root

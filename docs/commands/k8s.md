@@ -476,12 +476,13 @@ devops k8s rbac-audit [OPTIONS]
 
 ## `devops k8s lint`
 
-**Lint Kubernetes manifests with kube-linter. With no TARGET, build each path source of the
-Argo CD Applications of the environment tree as Argo CD builds it, and lint the builds in one
-run with the .kube-linter.yaml of the repository that holds the tree. A git source of another
-public repository is fetched at its revision. With TARGET, lint it with the .kube-linter.yaml
-of the repository that holds it. Exits 1 on a finding, when kube-linter did not run, and when
-it found no Kubernetes object. The kube-linter row of devops ci lints k8s/devops.**
+**Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart
+source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the
+builds in one run with the .kube-linter.yaml of the repository that holds the tree. A git
+source of another public repository is fetched at its revision. With TARGET, lint it with the
+.kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
+renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
+kube-linter row of devops ci lints k8s/devops.**
 
 ```bash
 devops k8s lint [OPTIONS] <target>
