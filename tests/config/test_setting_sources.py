@@ -175,3 +175,75 @@ def test_a_config_file_that_holds_no_mapping_stops_the_load_and_names_the_file(
     assert str(refused.value) == (
         f"Cannot load the settings: {path} does not hold a mapping of keys to values."
     )
+
+
+def test_an_override_file_merges_over_project_and_global_and_preserves_nested_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Path],
+    global_config: Callable[[dict[str, Any]], None],
+    tmp_path: Path,
+) -> None:
+    """`DEVOPS_CLI_CONFIG_OVERRIDE` wins over project and global config while keeping nested keys."""
+    monkeypatch.delenv("DEVOPS_CLI_AI_REFERENCE_MODEL", raising=False)
+    global_config({"ai": {"reference_model": "global-model"}})
+    config(
+        ai={"reference_model": "project-model"},
+        roadmap={"implement": {"request_timeout_seconds": 1200}},
+    )
+    override = tmp_path / "overrides.yaml"
+    override.write_text(
+        "ai:\n  reference_model: override-model\nroadmap:\n  implement:\n    repair_rounds: 5\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("DEVOPS_CLI_CONFIG_OVERRIDE", str(override))
+    reset_settings_cache()
+
+    loaded = load_settings()
+
+    assert (
+        loaded.ai.reference_model,
+        loaded.roadmap.implement.request_timeout_seconds,
+        loaded.roadmap.implement.repair_rounds,
+    ) == ("override-model", 1200.0, 5)
+
+
+def test_an_override_file_with_invalid_value_names_the_override_file(
+    monkeypatch: pytest.MonkeyPatch, config: Callable[..., Path], tmp_path: Path
+) -> None:
+    """Validation and unknown-key errors in `DEVOPS_CLI_CONFIG_OVERRIDE` name the override file."""
+    monkeypatch.delenv("DEVOPS_CLI_QDRANT_TIMEOUT", raising=False)
+    config(qdrant={"timeout": 30})
+    override = tmp_path / "overrides.yaml"
+    override.write_text("qdrant:\n  timeout: 0\n", encoding="utf-8")
+    monkeypatch.setenv("DEVOPS_CLI_CONFIG_OVERRIDE", str(override))
+    reset_settings_cache()
+
+    with pytest.raises(ConfigurationError) as refused:
+        load_settings()
+
+    assert (refused.value.key, str(override) in str(refused.value)) == ("qdrant.timeout", True)
+
+
+def test_override_file_rejects_traversal_and_forbidden_paths(
+    monkeypatch: pytest.MonkeyPatch, config: Callable[..., Path]
+) -> None:
+    from devops_cli.exceptions.security import SecurityError
+
+    config()
+    monkeypatch.setenv("DEVOPS_CLI_CONFIG_OVERRIDE", "../escape.yaml")
+    reset_settings_cache()
+    with pytest.raises(SecurityError) as traversal_err:
+        load_settings()
+    assert traversal_err.value.message == (
+        "Path traversal detected in DEVOPS_CLI_CONFIG_OVERRIDE: "
+        "'../escape.yaml' (cannot contain '..' traversal sequences)."
+    )
+
+    monkeypatch.setenv("DEVOPS_CLI_CONFIG_OVERRIDE", "/etc/passwd")
+    reset_settings_cache()
+    with pytest.raises(SecurityError) as forbidden_err:
+        load_settings()
+    assert (
+        forbidden_err.value.message
+        == "DEVOPS_CLI_CONFIG_OVERRIDE cannot target forbidden system path: '/etc/passwd'."
+    )

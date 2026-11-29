@@ -70,10 +70,6 @@ secrets/
 # The copies a write of config.yaml keeps beside it, newest ten (#1921)
 /config.yaml.bak-*
 
-# devops-cli's in-cluster config: `devops k8s deploy-stack` renders it from config.yaml at deploy
-# time (k8s/devops/configmap.example.yaml is the template), so a copy never belongs in git
-/k8s/devops/configmap.yaml
-
 # Local data directory — reports, review output, computed artefacts
 .data/*
 !.data/.gitkeep

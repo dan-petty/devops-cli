@@ -98,6 +98,8 @@ spec:
               env:
                 - name: DEVOPS_CLI_CONFIG
                   value: /config/devops-cli.yaml
+                - name: DEVOPS_CLI_CONFIG_OVERRIDE
+                  value: /config/overrides.yaml
                 - name: DEVOPS_CLI_DATA_DIR
                   value: /home/devops/.data
                 - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
@@ -147,5 +149,9 @@ spec:
               emptyDir:
                 sizeLimit: 1Gi
             - name: config
-              configMap:
-                name: devops-cli-config
+              projected:
+                sources:
+                  - configMap:
+                      name: devops-cli-config
+                  - configMap:
+                      name: devops-cli-config-overrides

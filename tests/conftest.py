@@ -20,6 +20,7 @@ os.environ["TEXTUAL_ANIMATIONS"] = "none"
 # it before the per-test fixture set its own: the host path guard then failed the setup (#5268).
 # The fixture below sets the variable of every test, so the shell value never reaches one.
 os.environ.pop("DEVOPS_CLI_CONFIG", None)
+os.environ.pop("DEVOPS_CLI_CONFIG_OVERRIDE", None)
 
 import errno
 import functools
@@ -1226,6 +1227,7 @@ def isolate_devops_cli_config(
         encoding="utf-8",
     )
     monkeypatch.setenv("DEVOPS_CLI_CONFIG", str(test_config))
+    monkeypatch.delenv("DEVOPS_CLI_CONFIG_OVERRIDE", raising=False)
     monkeypatch.setenv("DEVOPS_CLI_TELEMETRY_ENDPOINT", f"http://{side_channel}")
     monkeypatch.setenv("DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK", "true")
     monkeypatch.delenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER", raising=False)

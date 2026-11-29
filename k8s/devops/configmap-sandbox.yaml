@@ -1,0 +1,265 @@
+# Credential-free devops-cli configuration for sandbox planner-run Jobs (#4147).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: devops-cli-config-sandbox
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli
+    app.kubernetes.io/part-of: devops-cli-stack
+data:
+  devops-cli.yaml: "ai:\n  # The gateway in namespace llm, reached directly instead\
+    \ of through the tunnel's edge,\n  # which cuts long calls at about 125 s. Its\
+    \ address is private, hence the allowance.\n  provider: gateway\n  gateway_url:\
+    \ http://llm-gateway.llm.svc.cluster.local:4000/v1\n  allow_private_network: true\n\
+    \  # Each roadmap job has a task of its own in ai.tasks, so a model trial moves\
+    \ one job\n  # (#5903). A new job starts on DeepSeek, the model of ai.model (owner\
+    \ decisions of\n  # 2026-11-07, #3874, and 2026-11-16). After its grade reaches\
+    \ 80%, a person can try it on\n  # local/qwen3.8:27b with a revert rule. A job\
+    \ stays on local/qwen3.8:27b only while its\n  # grade is above 90% over 7 days\
+    \ and its largest request stays under 256,000 tokens (owner\n  # decision of 2026-11-13).\
+    \ A task that sets no model uses ai.model. The embedding slot stays\n  # the embedding\
+    \ model, because a chat model cannot embed.\n  # Each prompt of a DeepSeek slot\
+    \ leaves the cluster to OpenRouter (SECURITY.md rule 13).\n  # The DeepSeek slots\
+    \ name the gateway group deepseek-v4.1-flash-1017. On 2026-11-16 its\n  # dated\
+    \ model waited about 300 s for its first token on OpenRouter, and every job call\n\
+    \  # failed until a person moved the slots to deepseek-v4.1-flash (#5988). The\
+    \ group now does\n  # this itself (#5990): a failed call or a failed health check\
+    \ takes the dated model out of\n  # the routing, the next calls go to order 2\
+    \ (the undated model, about 4 times the input\n  # price), and the dated model\
+    \ gets its calls back when its checks pass. A call in flight\n  # when the stall\
+    \ begins still fails, and the client sends it again (#5965).\n  model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \  # `model` and `tasks.*.model` name generative models: they write the plans,\
+    \ comments, code\n  # and findings, and they use tools. A decision model is a\
+    \ different kind: it answers one\n  # closed question (yes/no, one option or a\
+    \ rubric) with a calibrated probability and writes\n  # no text. TypeSafe Jev\
+    \ (`typesafe/jev-1.14`) is the decision model of this project. A\n  # workflow\
+    \ uses the model that `ai.decision_model` names, only at a registered decision\n\
+    \  # point, and a deterministic rule goes first (ADR 0020). With `ai.decision_model`\
+    \ empty,\n  # every point does what it does today. `devops ai ask-jev` asks Jev\
+    \ directly. This section\n  # refuses a key that it does not know, and the Service,\
+    \ runner and MCP server images all\n  # load this ConfigMap. Each image knows\
+    \ the key since #4397: on 2026-11-15 the Service, a\n  # runner Job and the MCP\
+    \ server printed an empty value and no error for `devops config get\n  # ai.decision_model`\
+    \ (#4446). docs/roadmap/stage.md gives the order.\n  # A point in the mode `shadow`\
+    \ records the answer of the model and keeps the rule, and a\n  # point in the\
+    \ mode `on` takes the answer when its fitted cut exists (ADR 0020).\n  decision_model:\
+    \ typesafe/jev-1.14\n  # A model call is sent at most two times. The gateway owns\
+    \ the retries: it retries a failed\n  # call of the group up to 5 times and then\
+    \ falls back (router_settings in\n  # llm/gateway/config.yaml of dan-petty/homelab).\
+    \ The client sends a call again only when\n  # the call did not reach the gateway,\
+    \ or when its stream failed before its first event\n  # (#5965), and each send\
+    \ is a call that the provider bills (k8s/README.md of\n  # dan-petty/homelab,\
+    \ LLM Gateway).\n  max_retries: 1\n  # The spend reports value local tokens at\
+    \ the hosted price of these two models, by the\n  # owner decision of 2026-11-09\
+    \ (#4241). The prices are the OpenRouter quotes: 0.035 USD\n  # input and 1.50\
+    \ USD output for chat, and 0.01 USD for embeddings, per million tokens.\n  # genai-prices\
+    \ does not know both names, so `price_overrides` below holds their prices\n  #\
+    \ (#4242). A price that `devops ai cost set-price` saved in the file pricing_overrides.json\n\
+    \  # of the data volume wins over the price here for the same model.\n  reference_model:\
+    \ qwen3.8:27b\n  reference_embedding_model: qwen/qwen3-embedding-8b\n  price_overrides:\n\
+    \    qwen3.8:27b:\n      prompt_usd_per_million: 0.035\n      completion_usd_per_million:\
+    \ 1.50\n    qwen/qwen3-embedding-8b:\n      prompt_usd_per_million: 0.01\n   \
+    \   completion_usd_per_million: 0.0\n    # Jev bills by input token at 0.042 USD\
+    \ per million and charges no output (k8s/README.md of\n    # dan-petty/homelab,\
+    \ #4296). The client records the tokens of each Jev decision call in the\n   \
+    \ # spend ledger.\n    typesafe/jev-1.14:\n      prompt_usd_per_million: 0.042\n\
+    \      completion_usd_per_million: 0.0\n  tasks:\n    # The roadmap jobs plan\
+    \ with DeepSeek through the gateway group deepseek-v4.1-flash-1017\n    # (#3155),\
+    \ which moves a call to the undated model while the dated model stalls (#5990).\n\
+    \    # By the owner decision of 2026-11-10 the planner names\n    # DeepSeek again\
+    \ (#4369), and the one-model rule of #3874 holds for each job that has no\n  \
+    \  # trial. Sonnet was the planner's model from 2026-11-09 (#4204) and cost about\n\
+    \    # 67 USD a week there. A later trial may name Sonnet again with context_window\
+    \ 200000;\n    # the Sonnet group allows 1,000,000 input tokens.\n    # A plan\
+    \ run needs about 38,000 tokens for its first request and 1.5 million input tokens\n\
+    \    # in 23 requests, and the run ends its tools at three quarters of the window.\
+    \ At 65,536\n    # tokens the tools ended after 2 or 3 requests, and the model\
+    \ answered with a placeholder\n    # (#3880). No provider limit sets 256,000 tokens\
+    \ now: on 2026-11-19 each fp8 endpoint of\n    # the group offered 1,000,000 tokens\
+    \ or more, and the group allows 1,048,576. The stage\n    # run reached its window\
+    \ stop in 5 of the 28 six-hour periods of the 7 days to 2026-11-19\n    # (devops_cli_roadmap_tool_limit_hits_total,\
+    \ limit \"window\").\n    stage:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    # The review run of a plan has the read tools\
+    \ of the planner, so it takes the default\n    # window of 32,768 tokens when\
+    \ it sets none. The run ends its tools at three quarters of\n    # the window,\
+    \ which is 24,576 tokens: too soon for the first request and 8 tool calls\n  \
+    \  # (#3911). A run that the window ends too soon fails the item.\n    stage_review:\n\
+    \      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n      context_window:\
+    \ 256000\n    # The step fix-plan repairs a plan with the stage planner and its\
+    \ review, on tasks of its\n    # own, so a trial of the stage job does not move\
+    \ it.\n    fix_plan:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    fix_plan_review:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    # Refine ran a trial on the local model from\
+    \ 2026-11-16, and returned to DeepSeek on the\n    # same day: 2 of its first\
+    \ 8 runs ended with no structured reply (UnexpectedModelBehavior).\n    refine:\n\
+    \      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n      context_window:\
+    \ 256000\n    refine_review:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    # The alternatives check ran a trial on the\
+    \ local model from 2026-11-16, and returned to\n    # DeepSeek on the same day:\
+    \ it passed 8 of 20 runs, and 11 ended with no structured reply\n    # (UnexpectedModelBehavior)\
+    \ (#5933).\n    alternatives:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    consolidate:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    # The implement job runs every step on the\
+    \ same group (#3573). Its prompts, which hold\n    # the code of the repository,\
+    \ leave the cluster to OpenRouter (SECURITY.md rule 13). The\n    # window is\
+    \ 256,000 tokens. No provider limit sets it: on 2026-11-19 each fp8 endpoint of\n\
+    \    # the group offered 1,000,000 tokens or more, and the group allows 1,048,576.\
+    \ The task\n    # implement_split is the call that splits a task group of the\
+    \ job.\n    implement:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    implement_split:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    # The fix-checks Job runs a step of the implement\
+    \ job, so its task gets the window of the\n    # implement task. With no entry,\
+    \ its window is the code default of 128,000 tokens.\n    # fix_checks passed 1\
+    \ of 8 runs in the 7 days to 2026-11-19, and a limit of a job under\n    # 80%\
+    \ goes up. No failure of the 8 is a window stop.\n    fix_checks:\n      model:\
+    \ openrouter/deepseek/deepseek-v4.1-flash-1017\n      context_window: 256000\n\
+    \    # Intake and retitle run on the local model in the cluster, by the owner\
+    \ decision of\n    # 2026-11-15, so their prompts stay in the cluster.\n    intake:\n\
+    \      model: local/qwen3.8:27b\n    retitle:\n      model: local/qwen3.8:27b\n\
+    \    chat:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n    embedding:\n\
+    \      model: local/qwen3-embedding:0.6b\n# devops-cli's cache Valkey in namespace\
+    \ llm (llm/valkey-devops.yaml of dan-petty/homelab):\n# the embedding cache and\
+    \ the threat-intelligence cache. Its password reaches the pod from\n# Secret devops-cli\
+    \ as DEVOPS_CLI_VALKEY_PASSWORD, never from this ConfigMap.\nvalkey:\n  url: valkey://valkey-devops.llm.svc.cluster.local:6379/0\n\
+    # Qdrant in namespace llm, the vector store of the RAG index. The pods send the\
+    \ read-only key\n# from Secret devops-cli as DEVOPS_CLI_QDRANT_API_KEY, never\
+    \ from this ConfigMap (#3823).\nqdrant:\n  url: http://qdrant.llm.svc.cluster.local:6333\n\
+    # The Crawl4AI service in namespace research, which gives the text of a web page.\
+    \ Its token\n# reaches the pod from Secret devops-cli as DEVOPS_CLI_CRAWL4AI_API_TOKEN,\
+    \ never from this\n# ConfigMap.\ncrawl4ai:\n  url: http://crawl4ai.research.svc.cluster.local:11235\n\
+    # The SearXNG service in namespace research, which searches the web with no key.\
+    \ The cluster\n# address needs ai.allow_private_network. On a workstation, set\
+    \ the address to\n# http://127.0.0.1:8080 after `kubectl port-forward -n research\
+    \ svc/searxng 8080:8080`.\nsearch:\n  searxng_url: http://searxng.research.svc.cluster.local:8080\n\
+    # Argo CD and Grafana cluster service URLs read by Deployment mcp-server (#7348).\
+    \ Their bearer\n# tokens come from Secret devops/mcp-server (`devops k8s push-secrets`),\
+    \ never this ConfigMap.\nargocd:\n  url: http://argocd-server.argocd.svc.cluster.local:80\n\
+    grafana:\n  url: http://grafana.monitoring.svc.cluster.local:80\ntelemetry:\n\
+    \  enabled: true\n  endpoint: http://otel-collector-opentelemetry-collector.otel.svc.cluster.local:4318\n\
+    service:\n  repos:\n    - owner/repo\n  # The GitHub App the Service and the cluster\
+    \ jobs act as (ADR 0015). Its private key\n  # reaches the pods from Secret devops-cli,\
+    \ never from this ConfigMap.\n  github_app:\n    app_id: 1\n    installation_id:\
+    \ 1\n    slug: devops-cli-service\n# The stage job of the Service (docs/CLUSTER.md,\
+    \ Roadmap service): it stages the Ready items\n# that this filter names, one stage\
+    \ Job for each free slot of `jobs` and `model_jobs`, in\n# task groups that each\
+    \ fit `step_tokens`. `limit` applies only to a `devops roadmap stage`\n# run that\
+    \ a person starts. At `planned_limit` open Planned items it plans only items with\
+    \ the priority\n# P0-Critical or P1-High. A repository's ConfigMap changes the\
+    \ filter; an entry is\n# `family=value` over status, priority, type, value or\
+    \ effort. The `toolset` names the tools\n# of a plan run: `extended` adds `references`,\
+    \ `read_issue` and `find_issues`, which read\n# GitHub with the token of the Service;\
+    \ `base` has the nine tools that read the staged\n# commit only.\nroadmap:\n \
+    \ # The MCP server that the stage and implement jobs call at `<url>/<role>/mcp`.\
+    \ A job adds\n  # the remote tools of its role only when `roadmap.stage.mcp` or\
+    \ `roadmap.implement.mcp` is\n  # true. A stage Job and a runner Job hold no MCP\
+    \ token (#6518), so with the setting alone\n  # the client sends no token and\
+    \ the server answers 401. The change that turns a client on\n  # also adds its\
+    \ key (DEVOPS_CLI_MCP_STAGE_TOKEN or DEVOPS_CLI_MCP_IMPLEMENT_TOKEN of Secret\n\
+    \  # devops/devops-cli) to the Job template and to the key list of the admission\
+    \ policy\n  # (k8s/README.md, Cluster Secrets). Both are false, so no job calls\
+    \ this URL now.\n  mcp:\n    url: http://mcp-server.devops.svc.cluster.local:8001\n\
+    \  # valkey-roadmap in this namespace (k8s/devops/valkey-roadmap): the store of\
+    \ the shared state\n  # of the roadmap jobs, with the brain index as its first\
+    \ data (ADR 0021 section 3, #7294).\n  # Its user default is off. `username` names\
+    \ the ACL user brain, which writes the brain\n  # index: the alternatives row\
+    \ of the Service pod is the writer (#4676). A pod sends the\n  # user only with\
+    \ its password, which the pod reads from Secret devops/valkey-roadmap-auth\n \
+    \ # as DEVOPS_CLI_ROADMAP_STATE_PASSWORD, never from this ConfigMap. Only the\
+    \ Service pod has\n  # that variable, the label valkey-client: \"true\" and an\
+    \ egress rule to the store, so no\n  # other pod reaches it. A pod that only reads\
+    \ the index sets\n  # DEVOPS_CLI_ROADMAP_STATE_USER to agent in its template,\
+    \ which wins over this value, with\n  # the password of that user (docs/CLUSTER.md,\
+    \ valkey-roadmap).\n  state:\n    url: valkey://valkey-roadmap.devops.svc.cluster.local:6379/0\n\
+    \    username: brain\n  # The brain digest of the alternatives check (#4682):\
+    \ `on` reads the near items of an item\n  # from the brain index of valkey-roadmap\
+    \ before the model call, and `off` makes no read. A\n  # store that does not answer\
+    \ gives an empty digest, and the check runs as before.\n  brain:\n    digest:\
+    \ \"on\"\n  stage:\n    filter:\n      - status=ready\n    limit: 3\n    planned_limit:\
+    \ 20\n    step_tokens: 64000\n    toolset: extended\n    # The stage Jobs that\
+    \ run at once in the cluster, for every repository together (#4559).\n    # Each\
+    \ Job plans one item in a pod of its own, with one model call in flight.\n   \
+    \ jobs: 1\n    # While the stage queue holds 10 or more items, the next stage\
+    \ round starts 4 minutes\n    # after the last one, not at the interval of the\
+    \ row, so a free slot gets its next Job at\n    # the next poll. In the 7 days\
+    \ to 2026-11-19 the next Job started a median of 9.1 minutes\n    # after a Job\
+    \ ended, while the queue grew from 186 to 207 items in one day. A stage round\n\
+    \    # costs about 6 counted GitHub requests.\n    backlog_interval_minutes: 4\n\
+    \    backlog_threshold: 10\n    # The limits that end a stage attempt (#5440)\
+    \ are twice the code defaults, by the owner\n    # decision of 2026-11-13 for\
+    \ the jobs under 80%, and again on 2026-11-16 (#5583).\n    # `gate_returns` is\
+    \ 8 since 2026-11-19: from 2026-11-16, 5 of the 6 gate refusals ended at\n   \
+    \ # return 6, and stage passed 49% of its attempts in 7 days. The settings refuse\
+    \ a value\n    # above 12.\n    verify_repair_rounds: 4\n    verify_repair_rounds_ceiling:\
+    \ 8\n    gate_returns: 8\n    gate_return_extensions: 2\n    plan_defect_limit:\
+    \ 6\n    max_requests: 500\n    max_tool_calls: 400\n  # What TypeSafe Jev does\
+    \ in intake (#4395, ADR 0019): `off` makes no request, `shadow` keeps\n  # the\
+    \ triage model for every label and records the Jev answers in the job record of\
+    \ each\n  # issue (`devops roadmap eval jev --from-shadow` reads them), `on` lets\
+    \ Jev decide. Jev\n  # must not decide yet.\n  intake:\n    jev: \"off\"\n  #\
+    \ The row fix_plan repairs one plan pull request with the label verdict/fix-plan\
+    \ in a round\n  # (#5061, ADR 0021 section 8). `off` sends no request, `plan`\
+    \ logs the pull request that it\n  # would take and writes nothing, and `on` revises\
+    \ the plan with the models of the tasks\n  # fix_plan and fix_plan_review and\
+    \ pushes a better revision. Each new row starts in `plan`, and a person sets `on`.\n\
+    \  fix_plan:\n    mode: plan\n    # The limits of an attempt, twice the code defaults\
+    \ (#5583).\n    time_budget_seconds: 7200\n    head_attempts: 4\n    revisions:\
+    \ 6\n  # The row open opens the pull request of a pushed delivery branch that\
+    \ the job record of an\n  # open item names and that has no pull request (#5974).\
+    \ `off` sends no request, `plan` logs\n  # each branch and writes nothing, and\
+    \ `on` runs the open step, which checks the title, the\n  # body and the labels\
+    \ with the rules of CI. It starts in `plan`, and a person sets `on`.\n  open:\n\
+    \    mode: plan\n  # The watch row starts one fix-checks Job from CronJob devops-cli-runner\
+    \ for a bot pull\n  # request whose check fails with the class test, lint, types\
+    \ or plan check (#5027). `off`\n  # starts none, `plan` runs the step without\
+    \ --confirm, so the Job logs the repair that it\n  # would make and writes nothing,\
+    \ and `on` repairs the check and pushes. The code starts in\n  # `plan`; by the\
+    \ owner direction of 2026-11-16 this cluster runs `on`, with no week in `plan`.\n\
+    \  fix_checks:\n    mode: \"on\"\n  # The step review gives a bot pull request\
+    \ one verdict (#5969). `off` sends no request,\n  # `plan` judges and logs the\
+    \ verdict and writes nothing, and `on` lets\n  # `devops roadmap step review --confirm`\
+    \ write the label and the comment and take the next\n  # action. A pull request\
+    \ gets at most `rounds` verdicts, and one review at most\n  # `token_budget` new\
+    \ tokens. It starts in `plan`, and a person sets `on`. The code default\n  # of\
+    \ the task `ai.tasks.review` is DeepSeek with a 256,000-token window, so this\
+    \ file does\n  # not set it.\n  review:\n    mode: plan\n    rounds: 3\n    token_budget:\
+    \ 16000000\n  # The most model Jobs that run at once in the cluster, for all repositories\
+    \ together: the\n  # implement, stage and fix-checks Jobs, with the fix-checks\
+    \ Jobs first (#6017). The owner\n  # chose 6 on 2026-11-16. The code default is\
+    \ 2.\n  model_jobs: 6\n  # The mode of each decision point (ADR 0020): `off`,\
+    \ `shadow` or `on`. The verify screen\n  # (`stage.verify_screen`) asks the decision\
+    \ model before the model review of a plan. In\n  # `shadow` the review always\
+    \ runs and the log records the band and the result of the review.\n  # A point\
+    \ asks no model while `ai.decision_model` is empty. Turn a point `on` only after\
+    \ a\n  # person reads its shadow records and its fit.\n  decisions:\n    stage.verify_screen:\
+    \ shadow\n  # The alternatives row takes `first_pass_limit` items in a round while\
+    \ an item has no\n  # check, and `limit` items after, when every item has a check\
+    \ and a round only rechecks.\n  alternatives:\n    limit: 5\n    first_pass_limit:\
+    \ 20\n    # The reference step after the verdict of an item (#4672): `off`, `plan`\
+    \ or `on`. `plan`\n    # writes the verified links to the log and counts them,\
+    \ and changes no issue. The switch\n    # to `on` is #6588.\n    references: plan\n\
+    \  # Every step class of the implement job has one tier (#3573), as the cluster\
+    \ ConfigMap has\n  # it: a failure that selects `change_tier` ends the step. The\
+    \ owner decided on 2026-11-10\n  # (#4371) to use DeepSeek first. The code of\
+    \ #4274 supports more tiers for each class, and a\n  # Sonnet tier is a later\
+    \ trial, after a Sonnet investigation. A Sonnet tier sends the prompts\n  # of\
+    \ a step to Anthropic (SECURITY.md rule 13).\n  implement:\n    # The effort values\
+    \ of the passes of the job (#3385): the job takes a low-effort item, and a\n \
+    \   # medium-effort item only when no low-effort item is selectable.\n    effort:\n\
+    \      - low\n      - medium\n    ladder:\n      edit: [openrouter/deepseek/deepseek-v4.1-flash-1017]\n\
+    \      repair: [openrouter/deepseek/deepseek-v4.1-flash-1017]\n    # The limits\
+    \ that end an implement attempt (#5440) are twice the code defaults, by the\n\
+    \    # owner decision of 2026-11-13 for the jobs under 80%, and again on 2026-11-16\
+    \ (#5583).\n    # The token budgets count new tokens: input that the cache does\
+    \ not hold, and output.\n    # The times nest: a command ends before its step,\
+    \ and a step before its item. The item\n    # time is not twice its default of\
+    \ 12600 s: it stops at the 14400 s ceiling of the\n    # deadline of the Job.\n\
+    \    repair_rounds: 6\n    # The two token budgets are four times the code defaults:\
+    \ the owner rule of 2026-11-16\n    # gives every job generous token limits while\
+    \ the jobs are not yet reliable (#5970).\n    step_token_budget: 32000000\n  \
+    \  item_token_budget: 80000000\n    command_timeout_seconds: 3600\n    request_timeout_seconds:\
+    \ 2400\n    step_time_limit_seconds: 10800\n    item_time_limit_seconds: 14400\n\
+    \    deadline_stall_seconds: 8400\n    deadline_extension_seconds: 10800\n   \
+    \ digest_clears_per_class: 2\n    digest_clears_per_item: 6\n    continuations_per_item:\
+    \ 4\n    max_requests: 1000\n    max_tool_calls: 3000\n    tool_retries: 10\n\
+    \    model_resends: 2\n"
