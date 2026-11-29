@@ -20,7 +20,7 @@ permissions: {}
 # The event is part of the group: a push to main and the schedule run of main have the same ref, and
 # a merge must not cancel the schedule run, which holds the job-time check (#4634). The group of a
 # push to main is its commit, so the next merge cancels no push run: each merge gets one test run
-# that ends, and the release pull request reads the result of that run (ADR 0014, #4639). A new
+# that ends, and the release pull request reads the result of that run (ADR 0043, #4639). A new
 # push to a pull request cancels the run of the push before it.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
@@ -138,7 +138,7 @@ jobs:
   # pytest, so no worker collects the whole suite (#2371).
   # The job `Tests & Coverage` below joins the data and checks the floor. The matrix lists the
   # shards and `strategy.job-total` gives their number, so another shard is one more entry. The
-  # shard jobs are no required check: ADR 0004 binds the ruleset to the aggregate.
+  # shard jobs are no required check: ADR 0043 binds the ruleset to the aggregate.
   #
   # A pull request that only adds a plan under openspec/changes/<issue>-<slug>/ changes no line the
   # suite tests, so shard 1 runs tests/invariants, which read the change folders, and no shard
@@ -356,7 +356,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # The release pull request runs no test shard (ADR 0014, #4639). After each merge, release-please
+  # The release pull request runs no test shard (ADR 0043, #4639). After each merge, release-please
   # bases it on the new commit of main (`always-update`), and it adds only the version lines,
   # CHANGELOG.md and the manifest. First this job checks out the base commit of main and runs
   # `devops_cli.release.release_files` to refuse any commit adding changes outside those files

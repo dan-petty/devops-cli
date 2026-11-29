@@ -8,7 +8,7 @@ name: Fail-to-Pass Test Replay
 # a test of it would read a value (#6207). So the workflow runs for a pull request that changes
 # source code or a path under tests/gate/**, and its job runs only for a fix title. `devops ci fail-to-pass` reads the same
 # rule (`is_source_code`), so a local run agrees. A pull request that the filter skips gets no check run; a job that its condition skips
-# reports Success. Neither is a required check of main (ADR 0004), so neither blocks a merge
+# reports Success. Neither is a required check of main (ADR 0043), so neither blocks a merge
 # (#1879).
 on:
   pull_request:

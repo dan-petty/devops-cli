@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-24
 decision-makers: [owner]
 issue: 1752
+superseded-by: ["0043"]
 amends: ["0004"]
 body-hash: 5c5254f62a5e9dc6fc77a4875ff82d7ab4ba27e1b5a95a0bd36866b8de0b5cf2
 ---
@@ -100,3 +101,4 @@ ADR 0014 amends [ADR 0004](0004-ci-is-the-authoritative-gate.md). It replaces wh
 2026-11-15: Fact out of date: the option `--sync-readme` is deleted, so the command is `devops docs generate` (#5244).
 2026-11-28: Fact out of date: the scheduled `Dependency Freshness` job is removed; dependency freshness runs in the homelab cluster from Renovate via `devops ci freshness` (#4911).
 2026-11-29: Fact out of date: the pre-push hook also runs `constructs`, `swallowed-failures`, `deps`, and `uv-check` (#4776).
+2026-11-29: Superseded by ADR 0043.

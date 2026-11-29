@@ -1754,7 +1754,7 @@ def test_an_adr_number_with_a_verdict_of_no_tool_keeps_the_verdict(
 
 
 def _seed_replaced_adr(store: InMemoryRoadmapStore) -> None:
-    """ADR 4, which rejected Temporal, and ADR 5, which supersedes it and chose it."""
+    """Synthetic record 4, which rejected Temporal, and record 5, which supersedes it and chose it."""
     _adr(
         store,
         4,

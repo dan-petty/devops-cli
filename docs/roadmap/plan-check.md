@@ -108,7 +108,7 @@ reports that check as a problem. The job holds the permissions `checks`, `conten
 The job is advisory. It shows form problems of the plan in its check run. It is not the independent
 review of the Service pull request, which runs outside this repository, and its pass does not mean
 that the plan is vetted. Only a person can make `Plan Check` a required check, in the ruleset of
-`main` ([ADR 0014](../adr/0014-required-checks-gate-the-merge-and-the-pre-push-hook-runs-the-fast-static-checks.md)).
+`main` ([ADR 0043](../adr/0043-required-checks-and-main-ruleset-gate-merges.md)).
 Make it required after the plan reader gives no false alarm.
 
 ## Output and exit code
