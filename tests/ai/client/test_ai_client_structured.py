@@ -667,27 +667,31 @@ def test_the_validation_error_holds_no_key_the_model_invented(
 
 
 def test_model_proposal_schema_forbids_extra_and_requires_fields() -> None:
-    """Verify ModelProposal forbids extra fields and requires priority, value, and effort."""
+    """Verify ModelProposal forbids extra fields, defaults priority, and requires value/effort."""
     from pydantic import ValidationError
 
-    from devops_cli.roadmap.intake.intake_model import ModelProposal
+    from devops_cli.roadmap.intake.intake_model import ModelProposal, proposal_schema
 
     assert ModelProposal.model_config.get("extra") == "forbid"
 
     # Extra fields are rejected
-    with pytest.raises(ValidationError) as raised:
+    with pytest.raises(ValidationError, match="Extra inputs") as raised:
         ModelProposal.model_validate(
             {"priority": "P1", "value": "High", "effort": "Low", "unrecognized_extra": "bad"}
         )
     assert len(raised.value.errors()) > 0
 
-    # Missing required fields (priority, value, effort) are rejected
-    with pytest.raises(ValidationError) as raised:
-        ModelProposal.model_validate({"value": "High", "effort": "Low"})
-    assert len(raised.value.errors()) > 0
-    with pytest.raises(ValidationError) as raised:
+    # Priority defaults to empty when omitted (e.g. Jev intake); value and effort remain required
+    without_priority = ModelProposal.model_validate({"value": "High", "effort": "Low"})
+    assert without_priority.priority == ""
+    with pytest.raises(ValidationError, match="Field required") as raised:
         ModelProposal.model_validate({"priority": "P1", "effort": "Low"})
     assert len(raised.value.errors()) > 0
-    with pytest.raises(ValidationError) as raised:
+    with pytest.raises(ValidationError, match="Field required") as raised:
         ModelProposal.model_validate({"priority": "P1", "value": "High"})
     assert len(raised.value.errors()) > 0
+
+    # The generative intake schema still requires priority alongside value and effort
+    chat_schema = proposal_schema([])
+    with pytest.raises(ValidationError, match="Field required"):
+        chat_schema.model_validate({"value": "High", "effort": "Low"})
