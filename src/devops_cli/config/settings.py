@@ -100,6 +100,7 @@ from devops_cli.config.defaults import (
     DEFAULT_INFRA_NODE_READY_TIMEOUT_SECONDS,
     DEFAULT_INFRA_PLAN_MAX_AGE_HOURS,
     DEFAULT_INFRA_SSH_KEY_PREFIX,
+    DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS,
     DEFAULT_LLM_CACHE_ENABLED,
     DEFAULT_LLM_CACHE_MAX_ENTRIES,
     DEFAULT_LLM_CACHE_TTL_SECONDS,
@@ -702,6 +703,13 @@ class KubernetesConfig(BaseModel):
     addressing: str | None = Field(
         default=None,
         description="Default addressing mode for cluster services: nodeport, proxy, or fqdn.",
+    )
+    volume_move_copy_timeout_seconds: Annotated[float, Variable()] = Field(
+        default=DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS,
+        gt=0,
+        description=(
+            "Time bound in seconds for the step 5 pv-migrate copy during 'devops k8s volume move'."
+        ),
     )
 
 

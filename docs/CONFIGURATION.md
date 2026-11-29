@@ -198,6 +198,7 @@ Kubernetes context, ingress domain, and service addressing settings.
 | `domain` | `Union` | - | `DEVOPS_CLI_K8S_DOMAIN` | Base domain name for homelab ingress routes and tunnel services (e.g. example.com) |
 | `tunnel_host` | `Union` | - | `DEVOPS_CLI_K8S_TUNNEL_HOST` | Hostname of the Kubernetes API route through the Cloudflare tunnel, which 'devops k8s tunnel start' forwards to a local port (e.g. k8s.example.com) |
 | `addressing` | `Union` | - | - | Default addressing mode for cluster services: nodeport, proxy, or fqdn. |
+| `volume_move_copy_timeout_seconds` | `float` | `3600.0` | `DEVOPS_CLI_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS` | Time bound in seconds for the step 5 pv-migrate copy during 'devops k8s volume move'. |
 
 ## Cloudflare Configuration (`cloudflare`)
 

@@ -67,7 +67,6 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_ARGOCD_NAMESPACE,
-    DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS,
     DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_POLL_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_WAIT_SECONDS,
@@ -76,6 +75,7 @@ from devops_cli.config.defaults import (
     DEFAULT_K8S_VOLUME_MOVE_SYNC_WAIT_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_WAIT_SECONDS,
 )
+from devops_cli.config.settings import load_settings
 from devops_cli.core import clock
 from devops_cli.core.process import run_subprocess
 from devops_cli.dry_run.requests import PlannedRequest
@@ -1282,11 +1282,12 @@ class _MoveRun:
         that, and its rsync pod would hold `<claim>-move`: then the undo removes them first.
         """
         plan = self.plan
+        copy_timeout = load_settings().k8s.volume_move_copy_timeout_seconds
         try:
             self._run_pv_migrate(
                 pv_migrate_argv(plan, self.context, self.operation),
                 stdin=json.dumps(pv_migrate_values(plan)),
-                timeout=DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS,
+                timeout=copy_timeout,
             )
         except (KeyboardInterrupt, VolumeMoveError) as exc:
             if isinstance(exc, KeyboardInterrupt) or isinstance(

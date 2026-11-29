@@ -625,7 +625,8 @@ class K8sCommandHelp:
         "with --non-root and rsync with --no-perms, so a file keeps no owner. Before it "
         "deletes the old claim, a failure undoes its steps; after that, a failure leaves Argo CD "
         "paused and names the saved claim. The old volume stays, with reclaim policy Retain, "
-        "until a person deletes it."
+        "until a person deletes it. Set k8s.volume_move_copy_timeout_seconds to change the time "
+        "limit of the step 5 copy."
     )
     volume_move_ref: str = "The claim to move, as NAMESPACE/CLAIM."
     volume_move_to_node: str = (
