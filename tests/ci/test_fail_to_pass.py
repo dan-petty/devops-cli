@@ -2412,8 +2412,8 @@ def head_source_interpreter(
     of #5306 does, and changes a check module of the gate row `probe`. The gate row runs for real,
     with an interpreter that finds `devops_cli` in the `src/` of the head, as the editable install
     of the checkout does: PYTHONPATH holds that `src/`, after the folder that the row runs in and
-    before `site-packages`. The PYTHONPATH of the test run follows it: in the Service image, its
-    `sitecustomize` gives the row pytest (`service-image-test.yml`). Returns the checkout."""
+    before `site-packages`. The PYTHONPATH of the test run follows it: in the Service test image,
+    `/app/.venv` holds pytest (`service-image-test.yml`). Returns the checkout."""
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
     runner_source = (REPO_ROOT / "tests" / "gate" / "runner.py").read_text(encoding="utf-8")

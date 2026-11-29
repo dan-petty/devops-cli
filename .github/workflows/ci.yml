@@ -544,6 +544,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          target: service
           load: true
           push: false
           tags: devops-cli-service:local

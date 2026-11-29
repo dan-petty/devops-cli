@@ -5,10 +5,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+import devops_cli.roadmap.resolve as resolve_mod
 from devops_cli.config.constants import (
     CONST_ROADMAP_JOB_COMMENT_MARKERS,
     CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
@@ -481,3 +483,35 @@ def test_resolve_stop_after_each_write_resumes_cleanly() -> None:
     assert result.processed == 1
     assert second.processed == 0
     assert len(resolve_comments) == 1
+
+
+def test_read_owner_decisions_uses_repo_root_when_installed_outside_src_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Service-container installs put `resolve.py` under site-packages outside the checkout;
+    `read_owner_decisions` still resolves ADR 0038 from `find_repo_root()` (#6408)."""
+    adr = tmp_path / "docs" / "adr" / "0038-owner-decisions-on-what-agents-may-do.md"
+    adr.parent.mkdir(parents=True)
+    adr.write_text(
+        "### Decision 1\n\n- **Date:** 2026-10-03\n- **Decision:** Keep owner gates.\n",
+        encoding="utf-8",
+    )
+    missing_package_path = tmp_path / "venv" / "lib" / "python3.14" / "docs" / "adr" / adr.name
+    monkeypatch.setattr(resolve_mod, "_DEFAULT_ADR_0038", missing_package_path)
+    monkeypatch.setattr(resolve_mod, "find_repo_root", lambda: tmp_path)
+
+    decisions = read_owner_decisions()
+
+    assert [(d.source, d.date, d.quote) for d in decisions] == [
+        (
+            "docs/adr/0038-owner-decisions-on-what-agents-may-do.md#decision-1",
+            "2026-10-03",
+            "Decision 1: Keep owner gates.",
+        )
+    ]
+
+    empty_root = tmp_path / "no-adr"
+    empty_root.mkdir()
+    monkeypatch.setattr(resolve_mod, "find_repo_root", lambda: empty_root)
+    monkeypatch.setattr(resolve_mod, "_DEFAULT_ADR_0038", adr)
+    assert read_owner_decisions() == decisions
