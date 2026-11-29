@@ -856,57 +856,57 @@ serverFiles:
       - name: slo-runner-jobs-duration
         rules:
         - record: slo:sli_error:ratio_rate5m
-          expr: (count((last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m])
-            - on (job_name) last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m]))
-            >= 3600) or vector(0)) / (count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m])
+          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m]))
+            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m])))
+            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m]))
             > 0))
           labels:
             service: runner-jobs
             slo: duration
         - record: slo:sli_error:ratio_rate30m
-          expr: (count((last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m])
-            - on (job_name) last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m]))
-            >= 3600) or vector(0)) / (count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m])
+          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m]))
+            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m])))
+            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m]))
             > 0))
           labels:
             service: runner-jobs
             slo: duration
         - record: slo:sli_error:ratio_rate1h
-          expr: (count((last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])
-            - on (job_name) last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h]))
-            >= 3600) or vector(0)) / (count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])
+          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h]))
+            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])))
+            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h]))
             > 0))
           labels:
             service: runner-jobs
             slo: duration
         - record: slo:sli_error:ratio_rate2h
-          expr: (count((last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h])
-            - on (job_name) last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h]))
-            >= 3600) or vector(0)) / (count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h])
+          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h]))
+            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h])))
+            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h]))
             > 0))
           labels:
             service: runner-jobs
             slo: duration
         - record: slo:sli_error:ratio_rate6h
-          expr: (count((last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])
-            - on (job_name) last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h]))
-            >= 3600) or vector(0)) / (count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])
+          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h]))
+            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])))
+            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h]))
             > 0))
           labels:
             service: runner-jobs
             slo: duration
         - record: slo:sli_error:ratio_rate1d
-          expr: (count((last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])
-            - on (job_name) last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d]))
-            >= 3600) or vector(0)) / (count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])
+          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d]))
+            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])))
+            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d]))
             > 0))
           labels:
             service: runner-jobs
             slo: duration
         - record: slo:sli_error:ratio_rate3d
-          expr: (count((last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])
-            - on (job_name) last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d]))
-            >= 3600) or vector(0)) / (count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])
+          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d]))
+            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])))
+            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d]))
             > 0))
           labels:
             service: runner-jobs
@@ -933,7 +933,7 @@ serverFiles:
               and
               slo:sli_error:ratio_rate5m{service="runner-jobs", slo="duration"} > (13.44 * 0.1)
             )
-            and on () (count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h]) > 0) >= 20)
+            and on (job_name) (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])) > 0) >= 20)
           labels:
             severity: critical
         - alert: RunnerJobsDurationPage6h
@@ -943,7 +943,7 @@ serverFiles:
               and
               slo:sli_error:ratio_rate30m{service="runner-jobs", slo="duration"} > (5.6 * 0.1)
             )
-            and on () (count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h]) > 0) >= 20)
+            and on (job_name) (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])) > 0) >= 20)
           labels:
             severity: critical
         - alert: RunnerJobsDurationTicket1d
@@ -953,7 +953,7 @@ serverFiles:
               and
               slo:sli_error:ratio_rate2h{service="runner-jobs", slo="duration"} > (2.8 * 0.1)
             )
-            and on () (count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d]) > 0) >= 20)
+            and on (job_name) (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])) > 0) >= 20)
           labels:
             severity: warning
         - alert: RunnerJobsDurationTicket3d
@@ -963,7 +963,7 @@ serverFiles:
               and
               slo:sli_error:ratio_rate6h{service="runner-jobs", slo="duration"} > (0.93 * 0.1)
             )
-            and on () (count(last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d]) > 0) >= 20)
+            and on (job_name) (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])) > 0) >= 20)
           labels:
             severity: warning
       # END slo-rules
