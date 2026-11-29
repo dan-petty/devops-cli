@@ -1,6 +1,11 @@
 misconfigurations:
   - id: KSV-0013
     paths:
+      - k8s/devops/cronjob-openrouter-reconcile.yaml
+    statement: Untagged runner image; Argo CD Image Updater sets digest in Application devops (#7778)
+    expired_at: 2026-12-02
+  - id: KSV-0013
+    paths:
       - k8s/devops/cronjob-repos-drift.yaml
     statement: Untagged runner image; Argo CD Image Updater sets digest in Application devops (#7562)
     expired_at: 2026-12-01
