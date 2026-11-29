@@ -1512,3 +1512,36 @@ def test_search_code_path_filters_archive_subdir_and_rejects_outside_paths(
         True,
         True,
     )
+
+
+def test_investigate_carries_style_request(git_repo: Path) -> None:
+    """`investigate` sends the ASD-STE100 style request in model instructions (#5424)."""
+    from pydantic_ai.models.function import FunctionModel
+
+    from devops_cli.ai.task_loader import load_task_prompt
+
+    style = load_task_prompt("style_ste100.md")
+    seen: list[str] = []
+    script = Script(_SETTLED)
+
+    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[Any]:
+        seen.append(info.instructions or "")
+        async for chunk in script.stream(messages, info):
+            yield chunk
+
+    def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append(info.instructions or "")
+        return script.answer(messages, info)
+
+    sha = inspect_checkout(git_repo, REPO)
+    investigate(
+        FunctionModel(reply, stream_function=stream),
+        "Investigate instructions.",
+        "Investigate item.",
+        InvestigationTools(source=git_repo, sha=sha),
+        RefinementProposal,
+    )
+
+    assert len(seen) >= 1
+    assert "Investigate instructions." in seen[0]
+    assert style in seen[0]

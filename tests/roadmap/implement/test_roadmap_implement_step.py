@@ -2605,3 +2605,40 @@ def test_issue_inputs_stops_last_section_before_job_blocks() -> None:
     assert "The reader SHALL stop at markers." in rendered
     assert "No marker awareness" not in rendered
     assert "Alternatives check" not in rendered
+
+
+def test_implement_step_build_agent_carries_style_request(tmp_path: Path, checkout: Path) -> None:
+    """`implement_step.build_agent` attaches the ASD-STE100 style request to its instructions (#5424)."""
+    from collections.abc import AsyncIterator
+
+    from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+    from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+    from devops_cli.ai.task_loader import load_task_prompt
+
+    style = load_task_prompt("style_ste100.md")
+    seen: list[str] = []
+
+    def reply(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append(info.instructions or "")
+        return ModelResponse(parts=[TextPart("ok")])
+
+    async def stream_reply(_messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        seen.append(info.instructions or "")
+        yield "ok"
+
+    log = ToolCallLog()
+    agent = build_agent(
+        FunctionModel(reply, stream_function=stream_reply),
+        checkout,
+        "Base step instructions.",
+        WINDOW,
+        tmp_path / "home",
+        log,
+        StepBudget(progress=log.progress),
+    )
+    agent.run_sync("go")
+
+    assert len(seen) >= 1
+    assert "Base step instructions." in seen[0]
+    assert style in seen[0]

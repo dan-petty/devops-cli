@@ -820,8 +820,10 @@ def build_agent(
     from pydantic_ai_harness.skills import Skills
     from pydantic_ai_harness.wrap_up_at_limits import WrapUpAtLimits
 
+    from devops_cli.ai.client.style_request import with_style_request
+
     coder = Coder[None](
-        instructions=instructions,
+        instructions=with_style_request(instructions),
         autonomy="max",
         repo_context=True,
         sub_agents=False,

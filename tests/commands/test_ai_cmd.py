@@ -810,3 +810,41 @@ def test_ai_chat_persona_auto_records_telemetry_and_selects_lens(
         attrs == {"caller": "chat", "lens": "devsecops", "source": "rule"} and value == 1.0
         for attrs, value in points
     )
+
+
+def test_ai_chat_agent_carries_style_request(
+    model_fake: ModelFake,
+    refusing_port: int,
+    unserved_side_channel_port: int,
+    config: Callable[..., Path],
+    cli: Callable[..., Any],
+) -> None:
+    """`devops ai chat` sends the ASD-STE100 style request in model calls (#5424)."""
+    from devops_cli.ai.task_loader import load_task_prompt
+
+    style = load_task_prompt("style_ste100.md")
+    config(
+        telemetry={"endpoint": f"http://127.0.0.1:{unserved_side_channel_port}"},
+        qdrant={"url": f"http://127.0.0.1:{refusing_port}"},
+        ai={"ollama_urls": ["http://localhost:11434"]},
+    )
+    model_fake.answer("r1")
+
+    res = cli(
+        "ai",
+        "chat",
+        "--persona",
+        "architect",
+        "--no-stream",
+        "--no-rag",
+        "--no-prewarm",
+        "--no-tools",
+        input="p1\nexit\n",
+    )
+
+    assert res.exit_code == 0
+    assert len(model_fake.calls) >= 1
+    instructions = "\n".join(
+        getattr(msg, "instructions", None) or "" for msg in model_fake.calls[0].messages
+    )
+    assert style in instructions
