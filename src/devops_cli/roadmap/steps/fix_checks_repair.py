@@ -369,9 +369,10 @@ def model_fix(store: ItemReader) -> ModelFixer:
             )
         except RoadmapImplementError as exc:
             return Fixed(done=False, reason=str(exc))
+        tokens = outcome.input_tokens + outcome.output_tokens
         if outcome.status is StepStatus.DONE:
-            return Fixed(done=True)
-        return Fixed(done=False, reason=outcome.reason)
+            return Fixed(done=True, tokens=tokens)
+        return Fixed(done=False, reason=outcome.reason, tokens=tokens)
 
     return fix
 

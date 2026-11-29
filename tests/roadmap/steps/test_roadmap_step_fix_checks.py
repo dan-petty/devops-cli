@@ -852,6 +852,7 @@ def test_report_to_json() -> None:
         rounds=2,
         errors=3,
         reason="tier 2 repaired",
+        tokens=123,
     )
     data = json.loads(report.to_json())
     assert data["job"] == "fix_checks"
@@ -859,6 +860,12 @@ def test_report_to_json() -> None:
     assert data["rounds"] == 2
     assert data["errors"] == 3
     assert data["reason"] == "tier 2 repaired"
+    assert data["tokens"] == 123
+
+    without_tokens = json.loads(
+        FixChecksReport(repo=REPO, pull=42, result=FixChecksResult.REPAIRED).to_json()
+    )
+    assert "tokens" not in without_tokens
 
 
 # ── The phases ────────────────────────────────────────────────────────────────────────────
@@ -904,6 +911,28 @@ def test_the_three_phases_on_a_run_folder_repair_as_one_round_does(
         BOT_USER,
     )
     assert not (folders.work / "state.json").exists()
+
+
+def test_the_phases_carry_model_tokens_and_omit_tier1_tokens(
+    world: PullWorld, tmp_path: Path
+) -> None:
+    """`agent_phase` writes model repair tokens into `outcome.json` and `publish` includes them on
+    `FixChecksReport`, while Tier 1 leaves `tokens` unset (#7151)."""
+    pull = world.item()
+    world.pull(pull)
+    repair = FakeRepair(tmp_path / "checkout", model=Fixed(done=True, tokens=123))
+    folders = RunFolders(tmp_path / "run")
+
+    report, _ = _phases(world, pull, repair.build(), folders)
+
+    assert (report.tokens, json.loads(report.to_json())["tokens"]) == (123, 123)
+
+    pull_tier1 = world.item()
+    world.pull(pull_tier1)
+    tier1_repair = FakeRepair(tmp_path / "checkout2", tier1=Fixed(done=True, files=("src/a.py",)))
+    tier1_report, _ = _phases(world, pull_tier1, tier1_repair.build(), RunFolders(tmp_path / "r2"))
+
+    assert (tier1_report.tokens, "tokens" in json.loads(tier1_report.to_json())) == (None, False)
 
 
 def test_a_round_that_prepare_ends_is_reported_by_prepare(world: PullWorld, tmp_path: Path) -> None:
