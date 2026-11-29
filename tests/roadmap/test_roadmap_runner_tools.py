@@ -614,3 +614,9 @@ def test_ansible_runner_in_runner_tools() -> None:
     runner_tool = next((t for t in RUNNER_TOOLS if t.name == "ansible-runner"), None)
     assert runner_tool is not None
     assert any(reason.startswith("job:") for reason in runner_tool.needed_by)
+
+
+def test_gitleaks_is_needed_by_hook_and_static_gate() -> None:
+    """`gitleaks` in `RUNNER_TOOLS` backs both the `gitleaks` commit hook and `gate:static` (#7221)."""
+    gitleaks_tool = next(tool for tool in RUNNER_TOOLS if tool.name == "gitleaks")
+    assert {"job", "gate:static", "hook:gitleaks"} <= set(gitleaks_tool.needed_by)
