@@ -15,6 +15,8 @@ on:
     - cron: "0 5 * * *"
   workflow_dispatch:
 
+permissions: {}
+
 # The event is part of the group: a push to main and the schedule run of main have the same ref, and
 # a merge must not cancel the schedule run, which holds the job-time check (#4634). The group of a
 # push to main is its commit, so the next merge cancels no push run: each merge gets one test run
