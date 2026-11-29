@@ -197,6 +197,17 @@ When `GET /model/info` answers, `devops ai gateway status` SHALL authenticate wi
 - **WHEN** a threshold names an architecture that the label does not have
 - **THEN** the load fails and names the value
 
+### Requirement: GPU family label fallback for threshold selection
+`_newest_architecture` SHALL read `nvidia.com/gpu.architecture` from DaemonSet `nodeSelectorTerms` first, and SHALL fall back to `nvidia.com/gpu.family` only when the template holds no `nvidia.com/gpu.architecture` expression.
+
+#### Scenario: A tier uses the GPU family label as fallback
+- **WHEN** a tier template holds `nvidia.com/gpu.family` with `ampere` and no `nvidia.com/gpu.architecture` expression
+- **THEN** the threshold reader returns `ampere`
+
+#### Scenario: A tier holds both architecture and family labels
+- **WHEN** a tier template holds both `nvidia.com/gpu.architecture` and `nvidia.com/gpu.family` with different values
+- **THEN** the threshold reader returns the `nvidia.com/gpu.architecture` value
+
 ### Requirement: A render writes only the rendered regions
 `devops ai gateway render` SHALL write only the regions between the `rendered` lines of the profiles, the services and the gateway config of the tree. Without `--apply`, it SHALL show the diff and write no file.
 
