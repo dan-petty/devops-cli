@@ -270,8 +270,8 @@ def _project_login(owner: str) -> str:
 
 
 def _gh_command(args: list[str]) -> subprocess.CompletedProcess[str]:
-    """One gh command of a board read, through `run_gh`, never from its response cache."""
-    return run_gh([CONST_GH_CLI, *args], check=False, quiet=True, use_cache=False)
+    """One gh command of a board read, through `run_gh`."""
+    return run_gh([CONST_GH_CLI, *args], check=False, quiet=True)
 
 
 def read_failure(proc: subprocess.CompletedProcess[str], what: str, operation: str) -> Exception:
