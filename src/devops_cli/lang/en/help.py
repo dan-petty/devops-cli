@@ -761,9 +761,7 @@ class ReposCommandHelp:
     onboard_confirm: str = (
         "Write each difference, open the template pull request and connect the Service."
     )
-    onboard_create: str = (
-        "Create the repository of the login when it does not exist. Needs --visibility."
-    )
+    onboard_create: str = "Create the repository when it does not exist. Needs --visibility."
     onboard_visibility: str = "The visibility of a repository that --create makes."
     onboard_scope: str = (
         "A Conventional Commit scope of the repository, for its scope/* label. Give it once for "

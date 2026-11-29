@@ -319,6 +319,7 @@ class RepositoryState:
     installed: bool = True
     actions_secrets: list[str] = field(default_factory=list)
     scopes: str | None = "repo, workflow"
+    login: str | None = None
     schema: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(SETTINGS_SCHEMA))
     graphql: list[str] = field(default_factory=list)
     issues: list[dict[str, Any]] = field(default_factory=list)
@@ -419,6 +420,7 @@ class RepositoryState:
         return [
             ("GET", r"/user", self._user),
             ("POST", r"/user/repos", self._create),
+            ("POST", rf"/orgs/{re.escape(self.repo.partition('/')[0])}/repos", self._create),
             ("GET", repo, self._repo),
             ("PATCH", repo, self._patch_repo),
             (
@@ -559,7 +561,9 @@ class RepositoryState:
 
     def _user(self, *_: Any) -> httpx2.Response:
         headers = {} if self.scopes is None else {"x-oauth-scopes": self.scopes}
-        return github_json({"login": self.repo.partition("/")[0], "id": 1}, headers=headers)
+        return github_json(
+            {"login": self.login or self.repo.partition("/")[0], "id": 1}, headers=headers
+        )
 
     def _create(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
         self.exists = True
