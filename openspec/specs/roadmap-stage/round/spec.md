@@ -37,10 +37,10 @@ The job SHALL open a draft pull request whose title is `docs(spec): plan #<issue
 
 #### Scenario: The title of a bug and of a feature
 - **WHEN** the job stages item 12, a bug, and item 13, a feature
-- **THEN** the title of each draft starts with `docs(spec): plan #12 ` and `docs(spec): plan #13 `, and the branch of each keeps the type of its issue
+- **THEN** the title of each draft starts with `docs(spec): plan #12` and `docs(spec): plan #13` (each followed by a space), and the branch of each keeps the type of its issue
 
 #### Scenario: A summary at the limit
-- **WHEN** the model gives a summary of the most characters that the schema accepts (47: the room after `plan #<issue> ` for an issue number of 6 digits) for item 7 and for item 3249
+- **WHEN** the model gives a summary of the most characters that the schema accepts (47: the room after `plan #<issue>` followed by a space for an issue number of 6 digits) for item 7 and for item 3249
 - **THEN** the title holds the whole summary, ends with no `...`, and passes the form check of titles, and the planner prompt names the same limit
 
 #### Scenario: A long summary

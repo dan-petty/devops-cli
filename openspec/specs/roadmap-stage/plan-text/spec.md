@@ -164,7 +164,7 @@ The stage job SHALL refuse an item whose issue title has a Conventional Commit t
 - **THEN** the title is `docs(spec): plan #3 Block &lt;!-- hidden`
 
 #### Scenario: A summary of the most characters with a tag
-- **WHEN** the model gives a summary of the most characters that the schema accepts, and the summary ends with ` <b>`
+- **WHEN** the model gives a summary of the most characters that the schema accepts, and the summary ends with `<b>` preceded by a space
 - **THEN** the schema accepts the reply, and the title passes the form check
 
 ### Requirement: The plan body passes the plan form before the draft opens

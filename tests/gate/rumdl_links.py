@@ -17,6 +17,7 @@ from devops_cli.config.constants import (
     CONST_DOCS_CLASS_PROMPT,
     CONST_DOCS_CLASS_TOOL_GENERATED,
 )
+from devops_cli.core.repo import list_repo_files
 from devops_cli.docs.inventory import documents_of_class
 from tests.support.paths import REPO_ROOT
 
@@ -28,14 +29,21 @@ _IN_SCOPE_CLASSES: Final[tuple[str, ...]] = (
 )
 _RUMDL_TIMEOUT_SECONDS: Final[int] = 40
 _RULE_CODE_RE: Final[re.Pattern[str]] = re.compile(r"\bMD\d{3}\b")
-_EXPECTED_RULES: Final[frozenset[str]] = frozenset({"MD051", "MD057"})
+_EXPECTED_RULES: Final[frozenset[str]] = frozenset({"MD038", "MD051", "MD057"})
 
 
 def in_scope_documents(root: Path = REPO_ROOT) -> list[Path]:
-    """Return the sorted Markdown paths in the four classes checked for links and anchors."""
-    return sorted(
-        {path for doc_class in _IN_SCOPE_CLASSES for path in documents_of_class(root, doc_class)}
-    )
+    """Return the sorted Markdown paths in the four classes plus tracked living specs."""
+    specs_root = root / "openspec" / "specs"
+    class_docs = {
+        path for doc_class in _IN_SCOPE_CLASSES for path in documents_of_class(root, doc_class)
+    }
+    living_specs = {
+        path
+        for path in list_repo_files(root)
+        if path.suffix == ".md" and path.is_relative_to(specs_root)
+    }
+    return sorted(class_docs | living_specs)
 
 
 def _resolve_rumdl_binary() -> str:
@@ -67,7 +75,7 @@ def run_rumdl_check(
 
 
 def check_rumdl_reports_each_defect() -> None:
-    """Prove `.rumdl.toml` reports MD051 (same-file & cross-file) and MD057, and no other rule."""
+    """Prove `.rumdl.toml` reports MD038, MD051 (same-file & cross-file), and MD057, and no other rule."""
     with tempfile.TemporaryDirectory() as scratch:
         scratch_dir = Path(scratch)
         config_copy = scratch_dir / ".rumdl.toml"
@@ -84,6 +92,7 @@ def check_rumdl_reports_each_defect() -> None:
             "# Source\n\n"
             "## Local Heading\n\n"
             f"{long_line}\n\n"
+            "- `x `\n"
             "- [dead file](missing.md)\n"
             "- [bad cross fragment](target.md#missing-anchor)\n"
             "- [bad same anchor](#nowhere-heading)\n",

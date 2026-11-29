@@ -267,7 +267,7 @@ When a verification command that is no negative search exits 1, or a static chec
 
 #### Scenario: The extra turn shares the budget
 - **WHEN** the first turn used all but one of the model requests and the extra turn needs two
-- **THEN** the step reports stopped with a reason that starts with `UsageLimitExceeded: `
+- **THEN** the step reports stopped with a reason that starts with `UsageLimitExceeded:` (followed by a space)
 
 #### Scenario: A hook fails
 - **WHEN** the `pre-commit` stage exits 1 for a test that calls a raising function with no match, in a changed test, and the model adds the match in the extra turn

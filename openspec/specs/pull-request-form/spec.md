@@ -190,7 +190,7 @@ Before opening a pull request, `devops pr create` SHALL check `--title`, and `--
 - **THEN** the exit status is 1, no create request is sent, and stderr says that the title is not in the form
 
 #### Scenario: Every problem at once
-- **WHEN** the title is `feat(zzz)!: ` followed by 61 characters and the body is empty
+- **WHEN** the title is `feat(zzz)!:` followed by a space and 61 characters and the body is empty
 - **THEN** stderr names the `!`, the scope `zzz`, the limit 60, the missing `Closes` line and the missing `Change:` line
 
 #### Scenario: A body that is not given

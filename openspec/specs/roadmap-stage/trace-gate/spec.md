@@ -182,15 +182,15 @@ The stage job SHALL judge a Feasibility read claim by the path of its code span:
 - **THEN** `check_proposal` returns a problem that names `src/y.py` without the line numbers.
 
 #### Scenario: A listed directory with a trailing slash
-- **WHEN** the trace holds a `list_files` call for the directory `tests/telemetry` and the feasibility section says `the run read `tests/telemetry/``.
+- **WHEN** the trace holds a `list_files` call for the directory `tests/telemetry` and the feasibility section says `` the run read `tests/telemetry/` ``.
 - **THEN** `check_proposal` returns no trace problem.
 
 #### Scenario: A line range of an unread file
-- **WHEN** the trace holds a `read_file` call for `src/x.py` and the feasibility section says `the run read `src/y.py:10-20``.
+- **WHEN** the trace holds a `read_file` call for `src/x.py` and the feasibility section says `` the run read `src/y.py:10-20` ``.
 - **THEN** `check_proposal` returns a problem that names `src/y.py`.
 
 #### Scenario: A quoted probe line
-- **WHEN** the trace holds no call, the probe lines hold `The path `src/x.py` is a file of the staging commit.`, and the feasibility section says `The probe line reads: The path `src/x.py` is a file of the staging commit.`
+- **WHEN** the trace holds no call, the probe lines hold ``The path `src/x.py` is a file of the staging commit.``, and the feasibility section says ``The probe line reads: The path `src/x.py` is a file of the staging commit.``
 - **THEN** `check_proposal` returns no trace problem.
 
 ### Requirement: The trace gate reads the subject and the object of a read word
@@ -265,7 +265,7 @@ The trace gate SHALL treat `cannot` as a negation word in read claims.
 - **THEN** `check_proposal` returns no trace problem.
 
 ### Requirement: Trailing line ranges stripped from citations
-The trace gate SHALL strip trailing ` <start>-<end>` line ranges from path citations.
+The trace gate SHALL strip trailing `<start>-<end>` line ranges (preceded by a space) from path citations.
 
 #### Scenario: Citation with trailing line range
 - **WHEN** the trace holds `src/devops_cli/sample.py` and the feasibility section says `` I read `src/devops_cli/sample.py 590-610` and found the function. ``

@@ -59,7 +59,7 @@ When the throughput sweep refuses a backend URL that is not an http or https URL
 
 #### Scenario: A URL with a password and a query token
 - **WHEN** `run_level` gets the URL `ftp://user:s3cr3t@example.com/x?token=t0k3n`
-- **THEN** the level counts one error, and its `last_error` starts with `ValueError: ` and holds neither `s3cr3t` nor `t0k3n`
+- **THEN** the level counts one error, and its `last_error` starts with `ValueError:` (followed by a space) and holds neither `s3cr3t` nor `t0k3n`
 
 ### Requirement: The tune report recommends no routing weight and no concurrency
 `devops ai gateway tune` SHALL report what it measures for each deployment: the engine, the GPUs, the capacity, the cost and the capabilities. It SHALL NOT recommend a routing weight or a concurrency, and it SHALL NOT tell the reader to set `litellm_params.weight`, because the gateway routes with `least-busy` and reads neither. Its footer SHALL say that the gateway routes with `least-busy` and reads none of the numbers.

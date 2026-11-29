@@ -148,7 +148,7 @@ The stage prompt and the split prompt SHALL name each value of the kind and each
 The `title`, `test`, `implementation`, `documentation`, `verify` and `process` of a task group, and the `criterion` and the `reason` of a criterion, SHALL be written to `tasks.md` on one line, and a text set after validation SHALL be validated again. A line break in one of them SHALL add no line, no task, no group and no `Verification:` line.
 
 #### Scenario: A line break and a command
-- **WHEN** the `implementation` of a group holds a line break and a line `- Verification: ` with a command
+- **WHEN** the `implementation` of a group holds a line break and a line starting with `- Verification:` and a space with a command
 - **THEN** the `verification_commands` of the parsed group are the `verify` of the group and the check of the documents, and no more
 
 #### Scenario: A line break in a title
@@ -373,7 +373,7 @@ A documentation task SHALL end with the command `uv run devops docs generate` on
 - **THEN** `check_proposal` returns a duplicate-task problem for task 1.1 and task 1.2
 
 ### Requirement: The stage writes the mark before each verification command
-The stage job SHALL write the code span of each `Verification:` line it writes as `$ ` followed by the command, for a task that tests, a task that implements and a task that documents, so that the implement step reads the command.
+The stage job SHALL write the code span of each `Verification:` line it writes as `$` and a space followed by the command, for a task that tests, a task that implements and a task that documents, so that the implement step reads the command.
 
 #### Scenario: A staged group
 - **WHEN** the stage job writes the tasks of a `behavior` group with the `verify` command `uv run devops ci test tests/test_sample.py`
@@ -409,7 +409,7 @@ The stage form check MUST refuse a group of kind `other` that creates or changes
 - **THEN** `form_problems` returns no problem for the group.
 
 ### Requirement: The manifest verify runs a case of the group
-The stage form check MUST refuse a `manifest` verify command that is not `uv run devops ci test ` followed by a path of the group.
+The stage form check MUST refuse a `manifest` verify command that is not `uv run devops ci test` (followed by a space) followed by a path of the group.
 
 #### Scenario: A devops command that runs no case
 - **WHEN** A `manifest` group gives `uv run devops ci mutate tests/prometheus` as its verify command.
@@ -446,7 +446,7 @@ The job SHALL judge the proposal that a split gives with the same call as the fi
 
 #### Scenario: A manifest group writes its kind
 - **WHEN** `group_text` renders a `manifest` group
-- **THEN** the line under its heading starts with `Kind: manifest. Reads: `
+- **THEN** the line under its heading starts with `Kind: manifest. Reads:` (followed by a space)
 
 ### Requirement: The problem of a behavior group with no source names the other kinds
 The problem text of a `behavior` group that changes no path under `src/` SHALL name the kind `manifest` for a group that changes only a rule, a dashboard or a case file, and the kind `other` for a group with no test.

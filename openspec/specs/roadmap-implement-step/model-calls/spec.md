@@ -97,7 +97,7 @@ When a model call fails with a `ModelHTTPError` of the status 400 inside an open
 - **THEN** the reason holds no such line
 
 ### Requirement: A reply that reaches the output cap stops the step with its cause
-A model reply with the finish reason `length` SHALL end the run at once, without a further request or tool call. The step SHALL end as stopped, and SHALL reset the checkout. The reason SHALL start with `OutputCapReached: ` and SHALL hold the cap. The request SHALL count in the requests and the spend of the step, and the step SHALL not send it again. A reply of a size under the cap SHALL pass.
+A model reply with the finish reason `length` SHALL end the run at once, without a further request or tool call. The step SHALL end as stopped, and SHALL reset the checkout. The reason SHALL start with `OutputCapReached:` (followed by a space) and SHALL hold the cap. The request SHALL count in the requests and the spend of the step, and the step SHALL not send it again. A reply of a size under the cap SHALL pass.
 
 #### Scenario: A reply that the cap ends
 - **WHEN** the model answers with a text and the finish reason `length`
@@ -157,7 +157,7 @@ The agent of a step SHALL set the model settings `max_tokens` to the context win
 
 #### Scenario: A call that never ends
 - **WHEN** a model call does not answer within the deadline
-- **THEN** the step reports stopped with a reason that starts with `ModelRequestTimeout: ` and holds the deadline, the model got one request, and the checkout is reset
+- **THEN** the step reports stopped with a reason that starts with `ModelRequestTimeout:` (followed by a space) and holds the deadline, the model got one request, and the checkout is reset
 
 ### Requirement: An error of the generation inside a stream is sent again, and a stop keeps no work
 When a model call fails with a `ModelHTTPError` of the status 400 inside an open stream that is no context window error, the step SHALL send the request again, at most `roadmap.implement.model_resends` times in a row. The first such failure on a tier SHALL add a message that asks for a smaller edit to the request. The next one on the same tier SHALL end the turn with no send. After the last send, the step SHALL stop with the reason of the failed call and the class `parser`.
