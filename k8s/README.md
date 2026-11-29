@@ -298,6 +298,8 @@ To rotate a generated value, store a new one at a hidden prompt with `uv run key
 
 Gateway model requests send `x-litellm-end-user-id` for caller attribution and, inside an automated agent run, send `x-litellm-trace-id` with a per-run id of the form `<job>-<item>-<attempt>-<8 hex>` (at most 64 characters and free of `@`) so LiteLLM groups every call of that run under one session.
 
+Hosted trial groups in `llm/gateway/config.yaml` of `dan-petty/homelab` (`#5568`, `homelab#303`) add `qwen3.8-flash`, `qwen3.8-max-0902`, and `auto-code` alongside `deepseek-v4.1-flash-1017` and `deepseek-v4.1-flash`. All three ask OpenRouter for `data_collection: deny`, no pool, fallback, or Service setting names them, the Qwen groups carry OpenRouter list prices with no quantization filter, and `auto-code` excludes `anthropic/*` and `*/claude-*` with no fixed price so LiteLLM records the billed cost of the picked model.
+
 ## Agent sessions
 
 Agents may apply manifests, restart workloads, and exercise workloads in the lab cluster (secrets and hardware stay with the owner; see [ADR 0038](../docs/adr/0038-owner-decisions-on-what-agents-may-do.md#decision-1)). `agents/` of the environment tree defines one read-only identity for agent sessions that need read-only access: namespace `agents`, ServiceAccount `devops-agent` with no mounted token, and its binding to ClusterRole `view`. It is not the limit of agent access. `k8s/README.md` of dan-petty/homelab (Agent sessions) gives the details.

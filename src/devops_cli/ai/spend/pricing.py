@@ -74,6 +74,20 @@ _DEEPSEEK_V4_1_FLASH_PRICE = ModelPricing(
     completion_usd_per_million=1.2,
     source=_HOSTED_GROUP_PRICE_SOURCE,
 )
+# OpenRouter list rates on 2026-11-13 for the Qwen trial groups (#5568). `auto-code` keeps no
+# fixed entry here so LiteLLM records the billed cost per call without an upper-bound mask.
+_QWEN3_8_FLASH_PRICE = ModelPricing(
+    prompt_usd_per_million=0.15,
+    cache_read_usd_per_million=0.016,
+    completion_usd_per_million=0.47,
+    source=_HOSTED_GROUP_PRICE_SOURCE,
+)
+_QWEN3_8_MAX_0902_PRICE = ModelPricing(
+    prompt_usd_per_million=2.0,
+    cache_read_usd_per_million=0.25,
+    completion_usd_per_million=6.0,
+    source=_HOSTED_GROUP_PRICE_SOURCE,
+)
 # The price of each hosted gateway group that genai-prices does not price, under the route name
 # and under the deployment model of each deployment of the group. Both chat calls and gateway
 # agent runs read the deployment model from the gateway's served-model response header, falling back
@@ -88,6 +102,10 @@ _HOSTED_GROUP_PRICES: Mapping[str, ModelPricing] = MappingProxyType(
         "openrouter/deepseek/deepseek-v4.1-flash-1017": _DEEPSEEK_V4_1_FLASH_1017_PRICE,
         "deepseek-v4.1-flash": _DEEPSEEK_V4_1_FLASH_PRICE,
         "openrouter/deepseek/deepseek-v4.1-flash": _DEEPSEEK_V4_1_FLASH_PRICE,
+        "qwen3.8-flash": _QWEN3_8_FLASH_PRICE,
+        "openrouter/qwen/qwen3.8-flash": _QWEN3_8_FLASH_PRICE,
+        "qwen3.8-max-0902": _QWEN3_8_MAX_0902_PRICE,
+        "openrouter/qwen/qwen3.8-max-0902": _QWEN3_8_MAX_0902_PRICE,
         "typesafe/jev-1.14": _JEV_PRICE,
     }
 )

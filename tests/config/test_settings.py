@@ -122,6 +122,21 @@ def test_the_implement_ladder_accepts_a_hosted_group_that_it_names() -> None:
     assert ladder["repair"] == ["devops-coder", "claude-haiku-5-5"]
 
 
+def test_hosted_model_constant_includes_qwen_and_auto_code_trial_groups() -> None:
+    """`CONST_AI_GATEWAY_HOSTED_MODELS` names the three trial groups and their routes (#5568)."""
+    expected = {
+        "qwen3.8-flash",
+        "qwen3.8-max-0902",
+        "auto-code",
+        "openrouter/qwen/qwen3.8-flash",
+        "openrouter/qwen/qwen3.8-max-0902",
+        "openrouter/openrouter/auto-code",
+    }
+    assert expected <= set(CONST_AI_GATEWAY_HOSTED_MODELS)
+    ladder = RoadmapImplementConfig(ladder={"edit": ["devops-coder", "qwen3.8-flash"]}).ladder
+    assert ladder["edit"] == ["devops-coder", "qwen3.8-flash"]
+
+
 def test_the_implement_ladder_refuses_a_step_class_that_does_not_exist() -> None:
     with pytest.raises(ValidationError, match="no step class design"):
         RoadmapImplementConfig(ladder={"design": ["devops-coder"]})
