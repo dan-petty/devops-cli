@@ -218,6 +218,9 @@ The review workflow runs as `ReviewPipelineOrchestrator` methods (pre-analysis, 
 ### 6. Files
 Check the size of a file before you read it into memory (`MAX_REPOMAP_FILE_SIZE_BYTES`, 50 MiB). Resolve a path inside a root with `safe_resolve_subpath` (`devops_cli.core.paths`), which refuses a symlink or `..` that leaves the root.
 
+### 6a. RAG Index & Provenance
+`WorkspaceIndexer` (`src/devops_cli/ai/rag/indexer.py`) and `ingest_repository` (`src/devops_cli/ai/rag/ingest.py`) store chunks across `devops_code` and `devops_docs` in Qdrant from the repository tree copy alone (including `src/devops_cli/ai/knowledge_base/` and explicit `.agents/skills/**/SKILL.md` files). Each point payload records the ingest `commit`, `doc_class` (`document_class()`), `generated_from` (`docs/generator.py`), `adr_status` (`roadmap/adr.py`), and `default_excluded` for `openspec/changes/`, `docs/agent/archive/`, and `tests/fixtures/`. `SemanticRetriever` (`src/devops_cli/ai/rag/retriever.py`) excludes `default_excluded: true` points via a Qdrant `must_not` filter by default and outputs `commit`, `doc_class`, `generated_from`, and `adr_status` in retrieved context blocks.
+
 ### 7. Service Work and Shared State
 - **Service design patterns**: [docs/SERVICE_PATTERNS.md](docs/SERVICE_PATTERNS.md) gives the rules of each service and workload in the cluster, with the reason and the check of each rule. The bullets below are the rules of the code.
 - **Jobs and Workflows**: Design new Service work as a Kubernetes Job or an Argo Workflow that an event or a CronWorkflow starts. Do not add a loop to the Service pod ([ADR 0021](docs/adr/0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md)).

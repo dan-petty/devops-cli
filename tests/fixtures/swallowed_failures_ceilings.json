@@ -23,7 +23,7 @@
   "src/devops_cli/ai/personas/__init__.py": 1,
   "src/devops_cli/ai/rag/drift.py": 3,
   "src/devops_cli/ai/rag/embeddings.py": 5,
-  "src/devops_cli/ai/rag/indexer.py": 8,
+  "src/devops_cli/ai/rag/indexer.py": 6,
   "src/devops_cli/ai/rag/investigator.py": 2,
   "src/devops_cli/ai/rag/library_store.py": 2,
   "src/devops_cli/ai/rag/metadata.py": 2,

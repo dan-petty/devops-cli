@@ -526,6 +526,10 @@ Off the home network, `kubectl` reaches the API server through the tunnel as a T
 
 devops-cli tracks only the product base `k8s/devops` and Markdown documents under `k8s/`. The environment tree is the `k8s/` folder of dan-petty/homelab.
 
+### RAG Ingest (`rag-ingest`)
+
+CronWorkflow `rag-ingest` (`k8s/devops/cronworkflow-rag-ingest.yaml`) runs WorkflowTemplate `rag-ingest` (`k8s/devops/workflowtemplate-rag-ingest.yaml`) every 3 minutes to index configured repositories from their tree checkouts into Qdrant (`devops_code` and `devops_docs`). Each point payload records `commit`, `doc_class`, `generated_from`, `adr_status`, and `default_excluded` (`openspec/changes/`, `docs/agent/archive/`, `tests/fixtures/`). Knowledge base articles (`src/devops_cli/ai/knowledge_base/`) and skill files (`.agents/skills/**/SKILL.md`) are indexed from the repository tree copy only, with no second bundled copy in `devops-cli-kb`. After a change to point provenance fields, run one reindex across the configured repositories.
+
 ```
 k8s/
 ├── devops/                   # The product base: the in-cluster devops-cli runtime. Application devops and `deploy-stack --product-dir` read it

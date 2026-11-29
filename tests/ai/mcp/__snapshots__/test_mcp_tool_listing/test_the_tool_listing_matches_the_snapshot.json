@@ -874,7 +874,7 @@
         },
         "include_kb": {
           "default": true,
-          "description": "Include bundled DevOps CLI Knowledge Base in docs collection.",
+          "description": "Keep CLI compatibility; knowledge base docs come from the repository tree.",
           "type": "boolean"
         },
         "path": {

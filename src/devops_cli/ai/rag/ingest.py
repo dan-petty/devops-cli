@@ -268,6 +268,7 @@ def ingest_repository(
         force=(not intact),
         include_kb=False,
         visibility=visibility,
+        commit=head,
     )
 
     repo_indexer.write_project_state(repo, head=head, branch=branch, visibility=visibility)

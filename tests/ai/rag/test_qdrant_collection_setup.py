@@ -57,6 +57,10 @@ _PAYLOAD_INDEXES: list[tuple[str, Any]] = [
     ("file_path", "keyword"),
     ("visibility", "keyword"),
     ("indexed_at", "datetime"),
+    ("commit", "keyword"),
+    ("doc_class", "keyword"),
+    ("adr_status", "keyword"),
+    ("default_excluded", "bool"),
 ]
 
 

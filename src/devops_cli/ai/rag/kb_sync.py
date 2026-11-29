@@ -9,39 +9,24 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from collections.abc import Sequence
 from typing import Any
 
-from devops_cli.ai.kb import knowledge_base_digest
 from devops_cli.config.constants import CONST_RAG_KB_PROJECT
-from devops_cli.config.defaults import DEFAULT_RAG_KB_SYNC_FAILURE_COOLDOWN_SECONDS
 from devops_cli.exceptions import DevOpsCLIError
-from devops_cli.output.console import print_info, print_warning
 from devops_cli.telemetry.instruments import RAG_POINTS, emit
 
 logger = logging.getLogger(__name__)
 
 _KB_SYNCED: bool = False
-_KB_LAST_FAILURE_TIME: float | None = None
-_KB_FAILURE_WARNED: bool = False
 _KB_LOCK = threading.Lock()
 
 
 def reset_kb_sync_state() -> None:
     """Reset process-local knowledge base synchronisation state (for testing)."""
-    global _KB_SYNCED, _KB_LAST_FAILURE_TIME, _KB_FAILURE_WARNED
+    global _KB_SYNCED
     with _KB_LOCK:
         _KB_SYNCED = False
-        _KB_LAST_FAILURE_TIME = None
-        _KB_FAILURE_WARNED = False
-
-
-def _is_cooldown_active(now: float) -> bool:
-    """Check whether the failure retry cooldown window is currently active."""
-    if _KB_LAST_FAILURE_TIME is None:
-        return False
-    return (now - _KB_LAST_FAILURE_TIME) < DEFAULT_RAG_KB_SYNC_FAILURE_COOLDOWN_SECONDS
 
 
 def _count_kb_points(qdrant: Any, coll: str) -> int | None:
@@ -121,19 +106,6 @@ def is_kb_rebuild_needed(qdrant: Any, docs_collection: str, installed_digest: st
     return recorded != installed_digest
 
 
-def _execute_kb_rebuild(qdrant: Any, embedder: Any, docs_collection: str) -> None:
-    """Print one progress line and execute knowledge base indexing into Qdrant."""
-    print_info("Rebuilding knowledge base index...", prefix=False)
-    from devops_cli.ai.rag.indexer import WorkspaceIndexer
-
-    indexer = WorkspaceIndexer(
-        qdrant=qdrant,
-        embedder=embedder,
-        docs_collection=docs_collection,
-    )
-    indexer.index_knowledge_base(force=True)
-
-
 def _fetch_coll_points(qdrant: Any, coll: str) -> int | None:
     """Fetch point count for a vector collection safely."""
     if hasattr(qdrant, "count_points"):
@@ -188,21 +160,13 @@ def ensure_knowledge_base_ready(
     *,
     force_check: bool = False,
 ) -> bool:
-    """Ensure the knowledge base is indexed in Qdrant on first RAG use in this process.
-
-    Re-indexes before retrieval with a single progress line if the collection holds
-    no KB points or if its digest differs from the installed KB digest. On failure,
-    warns once and enters a 30-minute cooldown before retrying.
-    """
-    global _KB_SYNCED, _KB_LAST_FAILURE_TIME, _KB_FAILURE_WARNED
+    """Emit RAG collection point gauges on first RAG use in this process (#974, #4921)."""
+    del embedder
+    global _KB_SYNCED
 
     with _KB_LOCK:
         if _KB_SYNCED and not force_check:
             return True
-
-        now = time.monotonic()
-        if _is_cooldown_active(now):
-            return False
 
         if hasattr(qdrant, "is_alive"):
             alive = qdrant.is_alive()
@@ -214,32 +178,9 @@ def ensure_knowledge_base_ready(
             target_colls.append(code_collection)
         _emit_rag_points_gauge(qdrant, target_colls)
 
-        installed_digest = knowledge_base_digest()
-        if not installed_digest:
-            _KB_SYNCED = True
-            return True
-
-        try:
-            if is_kb_rebuild_needed(qdrant, docs_collection, installed_digest):
-                _execute_kb_rebuild(qdrant, embedder, docs_collection)
-            _KB_SYNCED = True
-            _KB_LAST_FAILURE_TIME = None
-            _KB_FAILURE_WARNED = False
-            return True
-        except (
-            DevOpsCLIError,
-            OSError,
-            RuntimeError,
-            ValueError,
-            KeyError,
-            AttributeError,
-            TypeError,
-        ) as exc:
-            _KB_LAST_FAILURE_TIME = now
-            if not _KB_FAILURE_WARNED:
-                print_warning(f"Failed rebuilding knowledge base index: {exc}", prefix=False)
-                _KB_FAILURE_WARNED = True
-            return False
+        # Knowledge base files live in and are indexed from the repository tree copy (#3917, #4921).
+        _KB_SYNCED = True
+        return True
 
 
 __all__ = [
