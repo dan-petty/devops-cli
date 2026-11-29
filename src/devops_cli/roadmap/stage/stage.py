@@ -3936,13 +3936,18 @@ def _grouped_run_calls(trace: RunTrace) -> str:
             grouped[call.run_index] = (call.row or "plan", [])
         grouped[call.run_index][1].append(call)
     sections: list[str] = []
+    call_number = 0
     for run_index, (row, group_calls) in grouped.items():
-        lines = [
-            texts.stage_comment_call.format(
-                index=index, name=call.name, argument=call.argument.replace("`", "'")
+        lines = []
+        for call in group_calls:
+            call_number += 1
+            lines.append(
+                texts.stage_comment_call.format(
+                    index=call_number,
+                    name=call.name,
+                    argument=call.argument.replace("`", "'"),
+                )
             )
-            for index, call in enumerate(group_calls, start=1)
-        ]
         sections.append(
             texts.stage_comment_run_group.format(
                 run_index=run_index, row=row, calls="\n".join(lines)
