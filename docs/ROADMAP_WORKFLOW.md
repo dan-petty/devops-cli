@@ -46,6 +46,7 @@ Notes on the table:
 - Refine moves a part of an Item that cannot be built or decided now to new issues when the rest of the Item is Ready (#2423). [The refine page](roadmap/refine.md) tells how.
 - When refine needs a decision from the owner, it posts one owner-question frame for the first open question. The record keys `owner_question.hash` and `owner_question.text` store the question hash and text. An item with the same question hash links to the existing frame. A trusted reply records `owner_question.answer` and resumes the item.
 - Each Service job logs one result line for each attempt. [The job success page](roadmap/job-success.md) gives the success ratio of each job, the job grades with the action of each grade, and the 80% rule that a job meets before its caps go down for cost. `devops roadmap eval grades` prints the grade of each job.
+- The decision model routes roadmap choices through rules and a resolver chain ([the decision points page](roadmap/decision-points.md), [ADR 0044](adr/0044-the-decision-model-holds-rules-and-a-resolver-chain.md)).
 
 ## The transitions
 
