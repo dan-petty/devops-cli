@@ -76,8 +76,8 @@ until a person judges it, and `--no-group-analysis` makes zero model calls.
 ### Verdicts
 
 `devops review verify` records a person's verdict and runs nothing (`commands/review.py:1162`). It
-names one finding: `--index` takes the number `devops review findings` shows, its place in
-`findings.json` whatever filter the list applied, and `--candidate` the number
+names one finding: `devops review verify --index` takes the number `devops review findings` shows, its place in
+`findings.json` whatever filter the list applied, and `devops review verify --candidate` the number
 `devops review findings --candidates` shows. A candidate given VERIFIED or MITIGATED moves into
 `findings.json`, and a verdict on either copy is recorded on both
 (`ai/review/adjudication.py:138-178`). Every verdict records `verified_by="human"`; no command or
@@ -293,7 +293,7 @@ Before altering implementation code in `src/`:
 
 - The automated review pipeline records no verdict on its own findings. When evaluating findings, an agent or a person records one on each finding the work settled:
   `devops review verify <session> --index <n> --status <STATUS> --reason "..."`, where `<n>` is
-  the number `devops review findings` shows, or `--candidate <n>` for a candidate. The status is
+  the number the findings list shows, or `--candidate <n>` of `devops review verify` for a candidate. The status is
   VERIFIED for a real defect, MITIGATED when a guard now limits it, or INVALIDATED for a false
   positive. The verdict labels the session and ranks review history (section 1).
 - `devops review export-feedback --status ALL` appends the verdicts the dataset does not hold yet

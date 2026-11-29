@@ -536,6 +536,30 @@ CONST_DOCS_NAME_CHECKED_CLASSES: Final[tuple[str, ...]] = (
     CONST_DOCS_CLASS_PROMPT,
     CONST_DOCS_CLASS_HAND_WRITTEN,
 )
+# Internal runtime variables written and read directly by subprocess boundaries (`gate_slots`,
+# `implement_shell`) rather than user `Settings` or `CREDENTIALS` (#4910).
+CONST_DOCS_RUNTIME_ENV_VARS: Final[frozenset[str]] = frozenset(
+    {
+        "DEVOPS_CLI_GATE_SLOT_HELD",
+        "DEVOPS_CLI_BROKER_URL",
+        "DEVOPS_CLI_BROKER_TOKEN",
+    }
+)
+# Dotted identifiers in hand-written docs owned by external tools, OTel attributes, audit records,
+# or review fact catalogs whose prefix matches a top-level `Settings` section (#4910).
+CONST_DOCS_EXTERNAL_DOTTED_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "infra.apply",
+        "k8s.cluster.name",
+        "k8s.namespace.name",
+        "prometheus.stage_sli",
+        "search.exclude",
+        "search.formats",
+        "service.instance.id",
+        "service.name",
+        "ui.cssurl",
+    }
+)
 # The list methods that add tokens to a `devops` argv built up in a variable.
 CONST_ARGV_EXTENDING_METHODS: Final[frozenset[str]] = frozenset({"append", "extend"})
 # Bound on the length of command output returned to an MCP client.
