@@ -1077,3 +1077,31 @@ def test_analyze_pr_dry_run_previews_and_contacts_no_service(
     assert not (tmp_path / ".data" / "analysis").exists()
     assert github_api.sent == []
     assert git_fake.calls == []
+
+
+def test_analyze_merged_pr_with_empty_compare_reads_pull_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    github_api: GitHubApiFake,
+) -> None:
+    """`devops ai analyze pr` reads `pulls/{n}/files` when a merged PR's compare is empty (#5397)."""
+    pull = pull_request_payload(base_repo="owner/repo", head_sha="abc123", merged=True)
+    route_pull_request(
+        github_api,
+        "owner/repo",
+        42,
+        pull,
+        files=[pull_request_file_payload("alpha.py"), pull_request_file_payload("beta.py")],
+    )
+    route_compare_files(github_api, "owner/repo", "main", "abc123", merge_base="abc123")
+    _a_checkout_of(tmp_path, monkeypatch, "owner/repo")
+    (tmp_path / "alpha.py").write_text("def alpha() -> int:\n    return 1\n", encoding="utf-8")
+    (tmp_path / "beta.py").write_text("def beta() -> int:\n    return 2\n", encoding="utf-8")
+
+    res = runner.invoke(analyze_app, ["pr", "42", "--no-enhanced"])
+    assert res.exit_code == 0, res.output
+    assert (
+        "GET https://api.github.com/repos/owner/repo/pulls/42/files?per_page=100"
+        in github_api.requested
+    )
+    assert [entry.path for entry in _saved_analysis(tmp_path, 42).files] == ["alpha.py", "beta.py"]
