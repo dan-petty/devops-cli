@@ -52,6 +52,7 @@ from devops_cli.config.constants import (
     CONST_K8S_LAST_APPLIED_ANNOTATION,
     CONST_K8S_POD_PHASE_RUNNING,
     CONST_K8S_POD_PHASES_ENDED,
+    CONST_K8S_POD_SECURITY_BASELINE,
     CONST_K8S_POD_SECURITY_ENFORCE_LABEL,
     CONST_K8S_POD_SECURITY_RESTRICTED,
     CONST_K8S_RECLAIM_DELETE,
@@ -68,8 +69,10 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_ARGOCD_NAMESPACE,
     DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS,
+    DEFAULT_K8S_VOLUME_MOVE_GRACE_BUFFER_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_POLL_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_WAIT_SECONDS,
+    DEFAULT_K8S_VOLUME_MOVE_POD_GRACE_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_ROLLOUT_SECONDS,
     DEFAULT_K8S_VOLUME_MOVE_SYNC_WAIT_SECONDS,
@@ -118,6 +121,7 @@ class Workload:
     kind: str
     name: str
     replicas: int
+    termination_grace_seconds: int = DEFAULT_K8S_VOLUME_MOVE_POD_GRACE_SECONDS
 
     @property
     def ref(self) -> str:
@@ -149,6 +153,9 @@ class VolumeMovePlan:
     # True when the namespace enforces Pod Security restricted: pv-migrate copies as a user that
     # is not root (`--non-root`), and keeps no owner and no group of a file (#7449).
     non_root: bool = False
+    # True when the operator approved a temporary Pod Security baseline window while Argo CD is
+    # paused (#7843).
+    baseline_window: bool = False
     # The class of the new volume when the move changes the class; empty when it keeps the class.
     target_storage_class: str = ""
     # The access modes of the new claims when the move changes them; empty when it keeps them.
@@ -319,6 +326,27 @@ def _claim_ref_args(volume: str, namespace: str, claim: str) -> list[str]:
 
 def _scale_args(workload: str, namespace: str, replicas: int | str) -> list[str]:
     return ["scale", workload, "-n", namespace, f"--replicas={replicas}"]
+
+
+def _label_pod_security_args(namespace: str, level: str) -> list[str]:
+    return [
+        "label",
+        "namespace",
+        namespace,
+        f"{CONST_K8S_POD_SECURITY_ENFORCE_LABEL}={level}",
+        "--overwrite",
+    ]
+
+
+def _stop_wait_seconds(workloads: Sequence[Workload]) -> int:
+    grace = max(
+        (w.termination_grace_seconds for w in workloads),
+        default=DEFAULT_K8S_VOLUME_MOVE_POD_GRACE_SECONDS,
+    )
+    return max(
+        DEFAULT_K8S_VOLUME_MOVE_WAIT_SECONDS,
+        grace + DEFAULT_K8S_VOLUME_MOVE_GRACE_BUFFER_SECONDS,
+    )
 
 
 def _delete_args(kind: str, names: Sequence[str], namespace: str, *, missing_ok: bool) -> list[str]:
@@ -616,10 +644,18 @@ def _read_workload(kind: str, name: str, namespace: str, context: str | None) ->
     found = _read_json(["get", kind, name, "-n", namespace, "-o", "json"], context)
     spec = found.get("spec") or {}
     retention = spec.get("persistentVolumeClaimRetentionPolicy") or {}
-    pod_security = (((spec.get("template") or {}).get("spec") or {}).get("securityContext")) or {}
+    pod_spec = (spec.get("template") or {}).get("spec") or {}
+    pod_security = pod_spec.get("securityContext") or {}
     fs_group = pod_security.get("fsGroup")
+    raw_grace = pod_spec.get("terminationGracePeriodSeconds")
+    grace = int(raw_grace) if raw_grace is not None else DEFAULT_K8S_VOLUME_MOVE_POD_GRACE_SECONDS
     return _WorkloadState(
-        workload=Workload(kind=kind, name=name, replicas=int(spec.get("replicas", 1))),
+        workload=Workload(
+            kind=kind,
+            name=name,
+            replicas=int(spec.get("replicas", 1)),
+            termination_grace_seconds=grace,
+        ),
         when_scaled=retention.get("whenScaled", ""),
         application=_tracked_application(found),
         fs_group=int(fs_group) if fs_group is not None else None,
@@ -905,6 +941,7 @@ def plan_volume_move(
     storage_class: str | None = None,
     access_mode: str | None = None,
     size: str | None = None,
+    allow_baseline: bool = False,
     context: str | None = None,
 ) -> VolumeMovePlan:
     """Read what the move needs and return its plan; refuse a move that cannot run safely.
@@ -940,7 +977,9 @@ def plan_volume_move(
     problems = _retention_problems(states, claim) + _leftover_problems(namespace, claim, context)
     if shutil.which(BIN_PV_MIGRATE) is None:
         problems.append(MESSAGES.k8s.volume_move_no_pv_migrate)
-    non_root = _enforces_restricted(namespace, context)
+    enforces_restricted = _enforces_restricted(namespace, context)
+    baseline_window = allow_baseline and enforces_restricted
+    non_root = enforces_restricted and not baseline_window
     old_class = spec.get("storageClassName", "")
     old_modes = tuple(spec.get("accessModes") or ())
     if access_mode and access_mode not in CONST_K8S_ACCESS_MODES:
@@ -1002,6 +1041,7 @@ def plan_volume_move(
         applications=applications,
         paused=paused,
         non_root=non_root,
+        baseline_window=baseline_window,
         target_storage_class=change,
         target_access_modes=new_modes,
         target_size=new_size,
@@ -1013,10 +1053,36 @@ def describe_volume_move(plan: VolumeMovePlan) -> tuple[str, ...]:
     m = MESSAGES.k8s
     workloads = ", ".join(workload.ref for workload in plan.workloads)
     scaled = ", ".join(f"{w.ref} to {w.replicas}" for w in plan.workloads)
+    paused_names = ", ".join(plan.paused)
+    resumed_names = ", ".join(reversed(plan.paused))
+    if plan.baseline_window:
+        pause_step = (
+            m.volume_move_step_pause_baseline.format(
+                applications=paused_names, namespace=plan.namespace
+            )
+            if plan.paused
+            else m.volume_move_step_no_pause_baseline.format(namespace=plan.namespace)
+        )
+        resume_step = (
+            m.volume_move_step_resume_baseline.format(
+                applications=resumed_names, namespace=plan.namespace
+            )
+            if plan.paused
+            else m.volume_move_step_no_resume_baseline.format(namespace=plan.namespace)
+        )
+    else:
+        pause_step = (
+            m.volume_move_step_pause.format(applications=paused_names)
+            if plan.paused
+            else m.volume_move_step_no_pause
+        )
+        resume_step = (
+            m.volume_move_step_resume.format(applications=resumed_names)
+            if plan.paused
+            else m.volume_move_step_no_resume
+        )
     return (
-        m.volume_move_step_pause.format(applications=", ".join(plan.paused))
-        if plan.paused
-        else m.volume_move_step_no_pause,
+        pause_step,
         m.volume_move_step_destination.format(
             claim=plan.move_claim, size=plan.new_size, storage_class=plan.new_storage_class
         ),
@@ -1037,9 +1103,7 @@ def describe_volume_move(plan: VolumeMovePlan) -> tuple[str, ...]:
         m.volume_move_step_start_any_node.format(workloads=scaled)
         if plan.changes_class
         else m.volume_move_step_start.format(workloads=scaled, node=plan.target_node),
-        m.volume_move_step_resume.format(applications=", ".join(reversed(plan.paused)))
-        if plan.paused
-        else m.volume_move_step_no_resume,
+        resume_step,
     )
 
 
@@ -1108,6 +1172,9 @@ class _MoveRun:
 
     def _pause_application(self, application: str, *, enabled: bool) -> None:
         self._kubectl(_pause_args(application, enabled=enabled))
+
+    def _set_pod_security_enforce(self, level: str) -> None:
+        self._kubectl(_label_pod_security_args(self.plan.namespace, level))
 
     def _scale(self, workload: Workload, replicas: int) -> None:
         self._kubectl(_scale_args(workload.ref, self.plan.namespace, replicas))
@@ -1242,6 +1309,12 @@ class _MoveRun:
             )
             self._pause_application(application, enabled=False)
         self._settle()
+        if self.plan.baseline_window:
+            self._on_undo(
+                MESSAGES.k8s.volume_move_undo_psa_restricted.format(namespace=self.plan.namespace),
+                partial(self._set_pod_security_enforce, CONST_K8S_POD_SECURITY_RESTRICTED),
+            )
+            self._set_pod_security_enforce(CONST_K8S_POD_SECURITY_BASELINE)
 
     def make_destination(self) -> None:
         plan = self.plan
@@ -1260,8 +1333,9 @@ class _MoveRun:
                 partial(self._scale, workload, workload.replicas),
             )
             self._scale(workload, 0)
+        wait_seconds = _stop_wait_seconds(self.plan.workloads)
         for pod in self.plan.pods:
-            self._wait(f"pod/{pod}", "delete", DEFAULT_K8S_VOLUME_MOVE_WAIT_SECONDS)
+            self._wait(f"pod/{pod}", "delete", wait_seconds)
 
     def _cleanup_copy(self) -> None:
         self._run_pv_migrate(
@@ -1416,6 +1490,8 @@ class _MoveRun:
         )
 
     def resume(self) -> None:
+        if self.plan.baseline_window:
+            self._set_pod_security_enforce(CONST_K8S_POD_SECURITY_RESTRICTED)
         for application in reversed(self.plan.paused):
             self._pause_application(application, enabled=True)
 
@@ -1508,6 +1584,7 @@ def _placeholder_plan(
     storage_class: str | None = None,
     access_mode: str | None = None,
     size: str | None = None,
+    allow_baseline: bool = False,
 ) -> VolumeMovePlan:
     return VolumeMovePlan(
         namespace=namespace,
@@ -1526,6 +1603,7 @@ def _placeholder_plan(
         pods=("<pod>",),
         applications=("<application>",),
         paused=(*parents, "<application>"),
+        baseline_window=allow_baseline,
         target_storage_class=storage_class or "",
         target_access_modes=(access_mode,) if access_mode else (),
         target_size=size or "",
@@ -1670,21 +1748,35 @@ def _dry_run_copy(plan: VolumeMovePlan, context: str | None) -> list[PlannedRequ
     operation = "<operation>"
     values = json.dumps(pv_migrate_values(plan), indent=2)
     non_root = replace(plan, non_root=True)
+    copy_requests = (
+        [
+            PlannedRequest(
+                method=BIN_PV_MIGRATE,
+                target=f"the copy from claim {plan.claim} to claim {plan.move_claim}",
+                argv=tuple(pv_migrate_argv(replace(plan, non_root=False), context, operation)),
+                stdin=values,
+            )
+        ]
+        if plan.baseline_window
+        else [
+            PlannedRequest(
+                method=BIN_PV_MIGRATE,
+                target=f"the copy from claim {plan.claim} to claim {plan.move_claim}",
+                argv=tuple(pv_migrate_argv(plan, context, operation)),
+                stdin=values,
+                condition="the namespace does not enforce Pod Security restricted",
+            ),
+            PlannedRequest(
+                method=BIN_PV_MIGRATE,
+                target=f"the copy from claim {plan.claim} to claim {plan.move_claim}",
+                argv=tuple(pv_migrate_argv(non_root, context, operation)),
+                stdin=values,
+                condition="the namespace enforces Pod Security restricted",
+            ),
+        ]
+    )
     return [
-        PlannedRequest(
-            method=BIN_PV_MIGRATE,
-            target=f"the copy from claim {plan.claim} to claim {plan.move_claim}",
-            argv=tuple(pv_migrate_argv(plan, context, operation)),
-            stdin=values,
-            condition="the namespace does not enforce Pod Security restricted",
-        ),
-        PlannedRequest(
-            method=BIN_PV_MIGRATE,
-            target=f"the copy from claim {plan.claim} to claim {plan.move_claim}",
-            argv=tuple(pv_migrate_argv(non_root, context, operation)),
-            stdin=values,
-            condition="the namespace enforces Pod Security restricted",
-        ),
+        *copy_requests,
         _planned(
             [
                 "get",
@@ -1782,6 +1874,18 @@ def _dry_run_writes(plan: VolumeMovePlan, context: str | None) -> list[PlannedRe
             repeat=top_down,
         ),
         *_dry_run_settle(context),
+        *(
+            [
+                _planned(
+                    _label_pod_security_args(ns, CONST_K8S_POD_SECURITY_BASELINE),
+                    context,
+                    f"namespace {ns}",
+                    condition="the namespace enforces Pod Security restricted",
+                )
+            ]
+            if plan.baseline_window
+            else ()
+        ),
         _planned(
             ["create", "-f", "-", "-o", "name"],
             context,
@@ -1882,6 +1986,18 @@ def _dry_run_writes(plan: VolumeMovePlan, context: str | None) -> list[PlannedRe
             repeat="for each workload",
         ),
         _planned(["get", "pods", "-n", ns, "-o", "json"], context, "the pods that mount the claim"),
+        *(
+            [
+                _planned(
+                    _label_pod_security_args(ns, CONST_K8S_POD_SECURITY_RESTRICTED),
+                    context,
+                    f"namespace {ns}",
+                    condition="the namespace enforces Pod Security restricted",
+                )
+            ]
+            if plan.baseline_window
+            else ()
+        ),
         _planned(
             _pause_args("<application>", enabled=True),
             context,
@@ -1900,10 +2016,13 @@ def dry_run_volume_move(
     storage_class: str | None = None,
     access_mode: str | None = None,
     size: str | None = None,
+    allow_baseline: bool = False,
     context: str | None = None,
 ) -> tuple[PlannedRequest, ...]:
     """The requests a move would make, in order, making none: not even the claim is read."""
-    plan = _placeholder_plan(namespace, claim, to_node, parents, storage_class, access_mode, size)
+    plan = _placeholder_plan(
+        namespace, claim, to_node, parents, storage_class, access_mode, size, allow_baseline
+    )
     return (*_dry_run_reads(plan, to_node, context), *_dry_run_writes(plan, context))
 
 

@@ -1367,6 +1367,10 @@ DEFAULT_K8S_VOLUME_MOVE_REQUEST_TIMEOUT_SECONDS: float = 120.0
 # How long `kubectl wait` waits for a pod to be gone, a delete and a claim to bind, and how long
 # pv-migrate waits for its pods (`--helm-timeout`).
 DEFAULT_K8S_VOLUME_MOVE_WAIT_SECONDS: int = 300
+# Default Kubernetes Pod `terminationGracePeriodSeconds` when omitted from a pod template.
+DEFAULT_K8S_VOLUME_MOVE_POD_GRACE_SECONDS: int = 30
+# Extra headroom above `terminationGracePeriodSeconds` so a draining pod finishes before wait fails.
+DEFAULT_K8S_VOLUME_MOVE_GRACE_BUFFER_SECONDS: int = 30
 # How long the workloads may take to be ready again after the move.
 DEFAULT_K8S_VOLUME_MOVE_ROLLOUT_SECONDS: int = 600
 # The bound of the pv-migrate copy, which reads every byte of the volume (#7498).

@@ -1149,9 +1149,14 @@ class K8sMessages:
     volume_move_step_pause: str = (
         "Pause automated sync of the Argo CD Applications {applications}, from the top down."
     )
+    volume_move_step_pause_baseline: str = (
+        "Pause automated sync of the Argo CD Applications {applications}, from the top down, then "
+        "set Pod Security enforce=baseline on namespace {namespace}."
+    )
     volume_move_step_no_pause: str = (
         "Pause nothing: no Argo CD Application tracks the claim or its workloads."
     )
+    volume_move_step_no_pause_baseline: str = "Set Pod Security enforce=baseline on namespace {namespace} (no Argo CD Application paused)."
     volume_move_step_destination: str = "Create claim {claim} ({size}, {storage_class})."
     volume_move_step_stop: str = (
         "Scale {workloads} to 0, and wait until these pods are gone: {pods}."
@@ -1191,9 +1196,20 @@ class K8sMessages:
     volume_move_step_resume: str = (
         "Resume automated sync of the Argo CD Applications {applications}."
     )
+    volume_move_step_resume_baseline: str = (
+        "Restore Pod Security enforce=restricted on namespace {namespace}, then resume automated "
+        "sync of the Argo CD Applications {applications}."
+    )
     volume_move_step_no_resume: str = "Resume nothing: the move paused no Argo CD Application."
+    volume_move_step_no_resume_baseline: str = (
+        "Restore Pod Security enforce=restricted on namespace {namespace} (no Argo CD Application "
+        "resumed)."
+    )
     volume_move_step_line: str = "Step {number}/{total}: {text}"
     volume_move_undo_resume: str = "Resume automated sync of Application {application}"
+    volume_move_undo_psa_restricted: str = (
+        "Restore Pod Security enforce=restricted on namespace {namespace}"
+    )
     volume_move_undo_cleanup: str = (
         "Remove the pods and the other objects of pv-migrate operation {operation}"
     )
@@ -1225,6 +1241,10 @@ class K8sMessages:
     volume_move_plan_no_argocd: str = "Argo CD: no Application tracks the claim or its workloads."
     volume_move_plan_copy_root: str = (
         "Copy: pv-migrate runs as root, so each file keeps its owner and its group."
+    )
+    volume_move_plan_copy_baseline: str = (
+        "Copy: temporary Pod Security baseline window on namespace {namespace} while Argo CD is "
+        "paused; pv-migrate runs as root so files keep their owners and groups."
     )
     volume_move_plan_copy_non_root: str = (
         "Copy: namespace {namespace} enforces Pod Security restricted, so pv-migrate runs with "

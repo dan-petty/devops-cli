@@ -139,11 +139,12 @@ def _print_plan(plan: VolumeMovePlan) -> None:
         )
     else:
         _say(m.volume_move_plan_no_argocd)
-    _say(
-        m.volume_move_plan_copy_non_root.format(namespace=plan.namespace)
-        if plan.non_root
-        else m.volume_move_plan_copy_root
-    )
+    if plan.baseline_window:
+        _say(m.volume_move_plan_copy_baseline.format(namespace=plan.namespace))
+    elif plan.non_root:
+        _say(m.volume_move_plan_copy_non_root.format(namespace=plan.namespace))
+    else:
+        _say(m.volume_move_plan_copy_root)
     _say(m.volume_move_plan_steps)
     for number, text in enumerate(describe_volume_move(plan), start=1):
         _say(f"{number:>3}. {text}")
@@ -222,6 +223,7 @@ def _plan_or_exit(
     storage_class: str | None,
     access_mode: str | None,
     size: str | None,
+    allow_baseline: bool,
     context: str | None,
 ) -> VolumeMovePlan:
     """The plan, or exit 1 naming each problem: the plan only reads, so nothing changed."""
@@ -237,6 +239,7 @@ def _plan_or_exit(
             storage_class=storage_class,
             access_mode=access_mode,
             size=size,
+            allow_baseline=allow_baseline,
             context=context,
         )
     except VolumeMoveRefusedError as exc:
@@ -303,6 +306,10 @@ def volume_move_cmd(
         str | None,
         typer.Option("--size", metavar="QUANTITY", help=HELP.k8s.volume_move_size),
     ] = None,
+    allow_baseline: Annotated[
+        bool,
+        typer.Option("--allow-baseline", help=HELP.k8s.volume_move_allow_baseline),
+    ] = False,
     plan: Annotated[bool, typer.Option("--plan", help=HELP.k8s.volume_move_plan)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.k8s.volume_move_dry_run)] = False,
     context: Annotated[
@@ -334,6 +341,7 @@ def volume_move_cmd(
                 storage_class=storage_class,
                 access_mode=access_mode,
                 size=size,
+                allow_baseline=allow_baseline,
                 context=effective_context,
             ),
             (
@@ -345,7 +353,14 @@ def volume_move_cmd(
         )
         return
     move_plan = _plan_or_exit(
-        namespace, name, to_node, storage_class, access_mode, size, effective_context
+        namespace,
+        name,
+        to_node,
+        storage_class,
+        access_mode,
+        size,
+        allow_baseline,
+        effective_context,
     )
     _print_plan(move_plan)
     if plan:

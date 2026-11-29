@@ -661,6 +661,10 @@ class K8sCommandHelp:
         "Make no request, reads included: print the requests a move would make, in order, with "
         "placeholders for each value that a read gives. Wins over --plan."
     )
+    volume_move_allow_baseline: str = (
+        "Temporarily set Pod Security enforce=baseline after pausing Argo CD on restricted "
+        "namespaces, restoring enforce=restricted before resuming Argo CD (owner-approved)."
+    )
 
 
 @dataclass(frozen=True)

@@ -136,6 +136,7 @@ class Cluster:
     # workload, and whether pv-migrate is on PATH.
     pod_security: str = "privileged"
     fs_group: int | None = 472
+    termination_grace_seconds: int | None = None
     pv_migrate_installed: bool = True
     failing: frozenset[str] = frozenset()
     replicas: int = 1
@@ -367,9 +368,12 @@ class Cluster:
 
     def _workload(self) -> dict[str, Any]:
         security = {} if self.fs_group is None else {"fsGroup": self.fs_group}
+        pod_spec: dict[str, Any] = {"securityContext": {"runAsUser": 472, **security}}
+        if self.termination_grace_seconds is not None:
+            pod_spec["terminationGracePeriodSeconds"] = self.termination_grace_seconds
         spec: dict[str, Any] = {
             "replicas": 1,
-            "template": {"spec": {"securityContext": {"runAsUser": 472, **security}}},
+            "template": {"spec": pod_spec},
         }
         if self.workload_kind == "StatefulSet":
             spec["persistentVolumeClaimRetentionPolicy"] = {
@@ -453,6 +457,9 @@ class Cluster:
             names = [arg for arg in args[2:] if not arg.startswith("-")]
             names = names[: names.index(NAMESPACE)] if NAMESPACE in names else names
             return " ".join(["delete", args[1], *names])
+        if verb == "label":
+            label = next(arg for arg in args[3:] if "=" in arg)
+            return f"label {args[1]} {args[2]} {label}"
         assert verb == "annotate", args
         return f"annotate {args[1]} {args[2]}"
 
@@ -468,6 +475,8 @@ class Cluster:
                 self.claim_volume = self.created[-1]["spec"]["volumeName"]
             case _ if summary.startswith("scale "):
                 self.replicas = int(summary.rsplit("=", 1)[1])
+            case _ if summary.startswith("label namespace "):
+                self.pod_security = summary.rsplit("=", 1)[1]
 
 
 def _patch_summary(body: dict[str, Any]) -> str:
@@ -1870,6 +1879,132 @@ def test_dry_run_lists_the_conditional_applicationset_read(process_fake: Process
     apps_index = next(i for i, a in enumerate(argvs) if a[3:5] == ("get", "applications"))
     appset_index = next(i for i, a in enumerate(argvs) if a[3:5] == ("get", "applicationset"))
     assert apps_index < appset_index
+
+
+def test_stop_workloads_wait_uses_termination_grace_period_above_default_wait(
+    cluster: Cluster, process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """Workloads with `terminationGracePeriodSeconds` above the default wait get their full drain
+    window plus buffer during Step 3 pod deletion (#7843)."""
+    cluster.termination_grace_seconds = 660
+
+    _move(tmp_path)
+
+    wait_call = next(
+        call
+        for call in process_fake.calls
+        if call.argv[:4] == ("kubectl", "--context", CONTEXT, "wait")
+        and call.argv[4].startswith("pod/")
+    )
+    assert ("--timeout=690s" in wait_call.argv, (wait_call.timeout or 0.0) > 690.0) == (True, True)
+
+
+def test_allow_baseline_labels_after_pause_and_restores_restricted_before_resume(
+    cluster: Cluster, tmp_path: Path
+) -> None:
+    """With `--allow-baseline` under `restricted`, Argo CD is paused first, PSA is set to
+    `baseline` for root pv-migrate copy, and `restricted` is restored before Argo CD resumes
+    (#7843)."""
+    cluster.pod_security = "restricted"
+
+    plan = _plan(storage_class=LONGHORN, allow_baseline=True)
+    _move(tmp_path, storage_class=LONGHORN, allow_baseline=True)
+
+    assert (plan.non_root, plan.baseline_window) == (False, True)
+    [(argv, _values)] = cluster.copies
+    assert "--non-root" not in argv
+    set_baseline = f"label namespace {NAMESPACE} pod-security.kubernetes.io/enforce=baseline"
+    restore_restricted = (
+        f"label namespace {NAMESPACE} pod-security.kubernetes.io/enforce=restricted"
+    )
+    pause_last = cluster.changes.index("patch application grafana enabled=false")
+    resume_first = cluster.changes.index("patch application grafana enabled=true")
+    copy_idx = cluster.changes.index("pv-migrate")
+    assert (
+        pause_last < cluster.changes.index(set_baseline) < copy_idx,
+        copy_idx < cluster.changes.index(restore_restricted) < resume_first,
+        cluster.pod_security,
+    ) == (True, True, "restricted")
+
+
+def test_allow_baseline_failure_restores_restricted_before_resuming_argo_cd(
+    cluster: Cluster, tmp_path: Path
+) -> None:
+    """When copy fails under `--allow-baseline`, undo restores `restricted` before resuming
+    Argo CD applications (#7843)."""
+    cluster.pod_security = "restricted"
+    cluster.copy_fails = True
+
+    with pytest.raises(VolumeMoveError, match="step 4"):
+        _move(tmp_path, storage_class=LONGHORN, allow_baseline=True)
+
+    restore_restricted = (
+        f"label namespace {NAMESPACE} pod-security.kubernetes.io/enforce=restricted"
+    )
+    resume_first = cluster.changes.index("patch application grafana enabled=true")
+    assert (
+        cluster.changes.index(restore_restricted) < resume_first,
+        cluster.pod_security,
+    ) == (True, "restricted")
+
+
+def test_cli_allow_baseline_flag_reaches_dry_run_and_plan(cli: Any, cluster: Cluster) -> None:
+    """`devops k8s volume move --allow-baseline` works in `--plan` and `--dry-run` (#7843)."""
+    cluster.pod_security = "restricted"
+
+    plan_res = cli(
+        "k8s",
+        "volume",
+        "move",
+        f"{NAMESPACE}/{CLAIM}",
+        "--storage-class",
+        LONGHORN,
+        "--allow-baseline",
+        "--plan",
+        "--context",
+        CONTEXT,
+    )
+    dry_res = cli(
+        "k8s",
+        "volume",
+        "move",
+        f"{NAMESPACE}/{CLAIM}",
+        "--allow-baseline",
+        "--dry-run",
+        "--context",
+        CONTEXT,
+    )
+
+    assert (
+        plan_res.exit_code,
+        "baseline" in plan_res.output,
+        dry_res.exit_code,
+        "pod-security.kubernetes.io/enforce=baseline" in dry_res.output,
+    ) == (0, True, 0, True)
+
+
+def test_allow_baseline_on_privileged_namespace_is_a_noop(cluster: Cluster, tmp_path: Path) -> None:
+    """`--allow-baseline` on a namespace without `restricted` PSA neither opens a window nor
+    labels the namespace (#7843)."""
+    cluster.pod_security = "privileged"
+
+    plan = plan_volume_move(
+        NAMESPACE,
+        CLAIM,
+        parents=PARENTS,
+        storage_class=LONGHORN,
+        allow_baseline=True,
+        context=CONTEXT,
+    )
+    _move(tmp_path, storage_class=LONGHORN, allow_baseline=True)
+
+    label_calls = [c for c in cluster.changes if c.startswith("label namespace")]
+    assert (plan.baseline_window, plan.non_root, label_calls, cluster.pod_security) == (
+        False,
+        False,
+        [],
+        "privileged",
+    )
 
 
 def test_default_volume_move_copy_timeout_is_the_default_constant() -> None:
