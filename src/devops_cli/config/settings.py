@@ -2557,7 +2557,7 @@ class Crawl4AIConfig(BaseModel):
     url: Annotated[HttpUrlStr | None, Variable()] = Field(
         default=None,
         description="Address of the Crawl4AI service that returns the text of a web page, such "
-        "as `http://crawl4ai.devops.svc.cluster.local:11235` in the cluster. It has no default",
+        "as `http://crawl4ai.research.svc.cluster.local:11235` in the cluster. It has no default",
     )
 
 
@@ -2576,8 +2576,8 @@ class SearchConfig(BaseModel):
     searxng_url: Annotated[HttpUrlStr | None, Variable()] = Field(
         default=None,
         description="Address of the SearXNG service for web search, such as "
-        "`http://searxng.devops.svc.cluster.local:8080` in the cluster, or `http://127.0.0.1:8080` "
-        "on a workstation after `kubectl port-forward -n devops svc/searxng 8080:8080`. A cluster "
+        "`http://searxng.research.svc.cluster.local:8080` in the cluster, or `http://127.0.0.1:8080` "
+        "on a workstation after `kubectl port-forward -n research svc/searxng 8080:8080`. A cluster "
         "address needs `ai.allow_private_network`. It has no default, and `searxng` is skipped "
         "without it",
     )

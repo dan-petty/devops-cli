@@ -603,55 +603,6 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
             "app.kubernetes.io/instance": "valkey-roadmap",
         },
     ),
-    # The bearer token of Crawl4AI, which refuses to listen beyond loopback without it (#3882).
-    # The pod reads the token at start, so a change restarts it.
-    ClusterSecret(
-        namespace="devops",
-        name="crawl4ai",
-        stack="devops",
-        entries=(
-            SecretEntry(
-                CRAWL4AI_ENV_NAME,
-                _CRAWL4AI_TOKEN,
-                generator=SecretGenerator("urlsafe", 32),
-            ),
-        ),
-        restarts=(Workload("deployment", "crawl4ai"),),
-        labels={"app.kubernetes.io/name": "crawl4ai"},
-    ),
-    # The server secret of SearXNG, which refuses to start with its default key (#3924). The pod
-    # reads the secret at start, so a change restarts it.
-    ClusterSecret(
-        namespace="devops",
-        name="searxng",
-        stack="devops",
-        entries=(
-            SecretEntry(
-                "SEARXNG_SECRET",
-                KeyringSource(SEARXNG_SERVER_KEY),
-                generator=SecretGenerator("hex", 32),
-            ),
-        ),
-        restarts=(Workload("deployment", "searxng"),),
-        labels={"app.kubernetes.io/name": "searxng"},
-    ),
-    # The basic-auth Secret of the OpenMetrics endpoint of SearXNG (#4201). The render-settings
-    # init container writes its password into the rendered settings file, and the ServiceMonitor
-    # sends both keys to the scrape, so a change restarts the pod that serves it. The metrics are
-    # an optional feature: the pod starts without the password and turns the endpoint off, so a
-    # push with no password skips it (#6805).
-    ClusterSecret(
-        namespace="devops",
-        name="searxng-metrics-auth",
-        stack="devops",
-        secret_type=_BASIC_AUTH_SECRET_TYPE,
-        entries=(
-            SecretEntry("username", LiteralSource("searxng")),
-            SecretEntry("password", KeyringSource(SEARXNG_METRICS_AUTH_KEY), required=False),
-        ),
-        restarts=(Workload("deployment", "searxng"),),
-        labels={"app.kubernetes.io/name": "searxng"},
-    ),
     # The bearer token of the MCP server, which refuses to start without it. The pod reads the
     # token at start, so a change restarts it. The server accepts one token, so the keys of the
     # stage and implement clients in Secret devops/devops-cli read the same keyring entry.
@@ -761,12 +712,12 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 generator=_DEVOPS_CACHE_VALKEY_GENERATOR,
                 adopt_from=SecretKeyRef("llm", "valkey-devops-auth", "password"),
             ),
-            # The client of the roadmap Service sends the token of Secret devops/crawl4ai.
+            # The client of the roadmap Service sends the token of Secret research/crawl4ai.
             SecretEntry(
                 "DEVOPS_CLI_CRAWL4AI_API_TOKEN",
                 _CRAWL4AI_TOKEN,
                 required=False,
-                adopt_from=SecretKeyRef("devops", "crawl4ai", CRAWL4AI_ENV_NAME),
+                adopt_from=SecretKeyRef("research", "crawl4ai", CRAWL4AI_ENV_NAME),
             ),
             # The stage and implement jobs send the token of Secret devops/mcp-server to the role
             # endpoints of the MCP server.
@@ -848,7 +799,7 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
 OPTIONAL_FEATURE_SECRETS: Final[tuple[str, ...]] = (
     "monitoring/grafana-image-renderer",
     "devops/renovate",
-    "devops/searxng-metrics-auth",
+    "research/searxng-metrics-auth",
     "devops/openrouter-activity",
 )
 

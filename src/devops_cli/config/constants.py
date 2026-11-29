@@ -1279,7 +1279,15 @@ CONST_K8S_KUSTOMIZATION_NAMES: Final[tuple[str, ...]] = (
     "Kustomization",
 )
 """The standard file names Kustomize recognizes for a directory overlay."""
-CONST_K8S_STACKS: Final[tuple[str, ...]] = ("infra", "llm", "logging", "devops", "gitea", "chat")
+CONST_K8S_STACKS: Final[tuple[str, ...]] = (
+    "infra",
+    "llm",
+    "logging",
+    "research",
+    "devops",
+    "gitea",
+    "chat",
+)
 """The stacks of the Kubernetes stack commands, in deploy order: the one declaration of a stack
 name. `_resolve_stacks` and every help text that lists stacks read it (#2008)."""
 CONST_K8S_ALL_STACKS: Final[str] = "all"

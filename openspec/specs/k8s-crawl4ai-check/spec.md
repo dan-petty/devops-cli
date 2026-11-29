@@ -45,14 +45,14 @@ The command MUST read the token from the keyring entry `crawl4ai_api_token`, MUS
 - **THEN** the command exits 1 with a message that names `crawl4ai_api_token`, and the process fake and the HTTP fake record no call.
 
 ### Requirement: Forward to the service
-The command SHALL forward a local port to Service `crawl4ai` in namespace `devops`, SHALL send every request through that forward, SHALL stop the forward when it ends, and MUST stop before it sends a request with the token when the forward ends at once or `/health` gives no answer.
+The command SHALL forward a local port to Service `crawl4ai` in namespace `research`, SHALL send every request through that forward, SHALL stop the forward when it ends, and MUST stop before it sends a request with the token when the forward ends at once or `/health` gives no answer.
 
 #### Scenario: The forward ends at once
 - **WHEN** the process fake answers the forward with a child that has ended
 - **THEN** the command exits 1 and the HTTP fake records no request.
 
 ### Requirement: NetworkPolicy layer
-The command SHALL start a throwaway pod that carries the label `app.kubernetes.io/name=crawl4ai` in namespace `devops`, SHALL report a destination as `blocked` or `reached` for the metadata address and for a private ClusterIP, SHALL exit 1 when the pod reaches a destination, and SHALL delete the pod after the probes.
+The command SHALL start a throwaway pod that carries the label `app.kubernetes.io/name=crawl4ai` in namespace `research`, SHALL report a destination as `blocked` or `reached` for the metadata address and for the private ClusterIP of `devops/roadmap-service`, SHALL exit 1 when the pod reaches a destination, and SHALL delete the pod after the probes.
 
 #### Scenario: The pod cannot connect
 - **WHEN** each connection probe of the pod fails

@@ -85,7 +85,7 @@ The command SHALL send a request with a category that no kept engine serves, SHA
 - **THEN** the report holds one row `unused-category` with the status 200 and the count 1, and the command exits 0.
 
 ### Requirement: Forward to the service
-The command SHALL forward a local port to Service `searxng` in namespace `devops`, SHALL wait for `/healthz`, SHALL stop the forward when it ends, and MUST stop before it sends a search request when the forward ends at once or `/healthz` gives no answer. The code of the forward and of the pods SHALL be the code of `src/devops_cli/k8s/service_probe.py`, and the command module MUST define no second copy.
+The command SHALL forward a local port to Service `searxng` in namespace `research`, SHALL wait for `/healthz`, SHALL stop the forward when it ends, and MUST stop before it sends a search request when the forward ends at once or `/healthz` gives no answer. The code of the forward and of the pods SHALL be the code of `src/devops_cli/k8s/service_probe.py`, and the command module MUST define no second copy.
 
 #### Scenario: The forward ends at once
 - **WHEN** the process fake answers the forward with a child that has ended
@@ -96,7 +96,7 @@ The command SHALL forward a local port to Service `searxng` in namespace `devops
 - **THEN** the command exits 1, sends no search request and stops the forward.
 
 ### Requirement: NetworkPolicy peers
-The command SHALL start a throwaway pod with a neutral label that is not the label of a client of the service, and MUST fail when it connects to port 8080 of Service `searxng`. It SHALL start a throwaway pod with the label `app.kubernetes.io/name=searxng`, and MUST fail when it connects to the metadata address or to the ClusterIP of Service `roadmap-service`. It SHALL delete each pod after its probes.
+The command SHALL start a throwaway pod with a neutral label in namespace `research` that is not the label of a client of the service, and MUST fail when it connects to port 8080 of Service `searxng`. It SHALL start a throwaway pod with the label `app.kubernetes.io/name=searxng` in namespace `research`, and MUST fail when it connects to the metadata address or to the ClusterIP of Service `devops/roadmap-service`. It SHALL delete each pod after its probes.
 
 #### Scenario: Both pods are blocked
 - **WHEN** each connect probe of each pod fails

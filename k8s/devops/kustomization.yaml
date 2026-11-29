@@ -12,12 +12,11 @@ resources:
 - networkpolicy-rag-ingest.yaml
 - networkpolicy-infra.yaml
 - networkpolicy-openrouter-reconcile.yaml
+- networkpolicy-research.yaml
 - workflowtemplate-rag-ingest.yaml
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-infra-drift.yaml
 - cronworkflow-infra-drift.yaml
-- crawl4ai
 - mcp-server
-- searxng
 - valkey-roadmap
 - roadmap-service

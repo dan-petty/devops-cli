@@ -161,16 +161,16 @@ data:
     # from Secret devops-cli as DEVOPS_CLI_QDRANT_API_KEY, never from this ConfigMap (#3823).
     qdrant:
       url: http://qdrant.llm.svc.cluster.local:6333
-    # The Crawl4AI service in namespace devops, which gives the text of a web page. Its token
+    # The Crawl4AI service in namespace research, which gives the text of a web page. Its token
     # reaches the pod from Secret devops-cli as DEVOPS_CLI_CRAWL4AI_API_TOKEN, never from this
     # ConfigMap.
     crawl4ai:
-      url: http://crawl4ai.devops.svc.cluster.local:11235
-    # The SearXNG service in namespace devops, which searches the web with no key. The cluster
+      url: http://crawl4ai.research.svc.cluster.local:11235
+    # The SearXNG service in namespace research, which searches the web with no key. The cluster
     # address needs ai.allow_private_network. On a workstation, set the address to
-    # http://127.0.0.1:8080 after `kubectl port-forward -n devops svc/searxng 8080:8080`.
+    # http://127.0.0.1:8080 after `kubectl port-forward -n research svc/searxng 8080:8080`.
     search:
-      searxng_url: http://searxng.devops.svc.cluster.local:8080
+      searxng_url: http://searxng.research.svc.cluster.local:8080
     # Argo CD and Grafana cluster service URLs read by Deployment mcp-server (#7348). Their bearer
     # tokens come from Secret devops/mcp-server (`devops k8s push-secrets`), never this ConfigMap.
     argocd:

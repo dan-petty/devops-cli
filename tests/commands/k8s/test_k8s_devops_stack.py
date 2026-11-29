@@ -20,15 +20,19 @@ _GITHUB_APP = "  github_app:\n    app_id: 1001\n    installation_id: 42\n    slu
 
 
 def test_devops_stack_registration_and_resolution() -> None:
-    """Verify devops stack is registered and resolved in stack all and stack devops."""
+    """Verify devops and research stacks are registered and resolved in stack all."""
     assert (
         "devops" in VALID_STACKS,
+        "research" in VALID_STACKS,
         _resolve_stacks("devops"),
+        _resolve_stacks("research"),
         _resolve_stacks("all"),
     ) == (
         True,
+        True,
         ["devops"],
-        ["infra", "llm", "logging", "devops", "gitea", "chat"],
+        ["research"],
+        ["infra", "llm", "logging", "research", "devops", "gitea", "chat"],
     )
 
 
@@ -41,22 +45,6 @@ def test_the_devops_stack_applies_the_rate_limit_before_the_ingress_that_names_i
     assert paths.index(Path("roadmap-service", "middleware.yaml")) < paths.index(
         Path("roadmap-service", "ingress.yaml")
     )
-
-
-def test_the_devops_stack_applies_the_searxng_service_monitor() -> None:
-    """The monitor needs the ServiceMonitor CRD of the Prometheus operator release, so deploy-stack
-    applies it after the Helm releases and not before them (#4201)."""
-    from devops_cli.commands.k8s.stack_lifecycle import (
-        PRODUCT_MANIFESTS_BY_STACK,
-        PRODUCT_POST_HELM_BY_STACK,
-    )
-
-    monitor = Path("searxng", "servicemonitor.yaml")
-
-    assert (
-        monitor in PRODUCT_POST_HELM_BY_STACK["devops"],
-        monitor in PRODUCT_MANIFESTS_BY_STACK["devops"],
-    ) == (True, False)
 
 
 def test_deploy_stack_devops_dry_run(
@@ -78,7 +66,7 @@ def test_deploy_stack_devops_dry_run(
             "devops/configmap.yaml" in result.output,
             "roadmap-service" in result.output,
             "cronjob.yaml" in result.output,
-            "searxng/configmap.yaml" in result.output,
+            "networkpolicy-research.yaml" in result.output,
         ) == (0, False, True, True, True)
     finally:
         set_dry_run(False)
