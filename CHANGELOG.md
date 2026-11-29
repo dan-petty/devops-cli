@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.246.0](https://github.com/dan-petty/devops-cli/compare/v0.245.0...v0.246.0) (2026-11-29)
+
+
+### Features
+
+* **security:** run gitleaks in the commit hook and in CI ([#7692](https://github.com/dan-petty/devops-cli/issues/7692)) ([c374a50](https://github.com/dan-petty/devops-cli/commit/c374a50dcaf38c4f2407ac35331efe46a9800d42)), closes [#7221](https://github.com/dan-petty/devops-cli/issues/7221)
+* **service:** verify GitHub App webhooks with one secret ([#4417](https://github.com/dan-petty/devops-cli/issues/4417)) ([#7694](https://github.com/dan-petty/devops-cli/issues/7694)) ([dd7832f](https://github.com/dan-petty/devops-cli/commit/dd7832f57ec9a17ecc6c327307f60c9283a620e1))
+
+
+### Bug Fixes
+
+* **github:** close review points of the [#7195](https://github.com/dan-petty/devops-cli/issues/7195) reviewer change ([#7695](https://github.com/dan-petty/devops-cli/issues/7695)) ([5485f1e](https://github.com/dan-petty/devops-cli/commit/5485f1e9f180c4ee13238861d9e5c39cc92c7e8a))
+* **k8s:** Give crawl4ai a liveness probe ([#7698](https://github.com/dan-petty/devops-cli/issues/7698)) ([53fba30](https://github.com/dan-petty/devops-cli/commit/53fba3049d15f25c61f73268e45bdc60dd7d4b0d))
+* **roadmap:** comment when watch row leaves a green draft ([#7690](https://github.com/dan-petty/devops-cli/issues/7690)) ([6570f72](https://github.com/dan-petty/devops-cli/commit/6570f72a7c555f2a6589168fbf8c244506c413cc))
+* **security:** session agents read issue and tool text as data ([#7693](https://github.com/dan-petty/devops-cli/issues/7693)) ([4e58d15](https://github.com/dan-petty/devops-cli/commit/4e58d15e2499a4fbaa596c9f72ad7ce5c29bfd4b))
+
 ## [0.245.0](https://github.com/dan-petty/devops-cli/compare/v0.244.0...v0.245.0) (2026-11-29)
 
 
