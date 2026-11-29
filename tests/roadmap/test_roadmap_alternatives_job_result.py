@@ -357,3 +357,91 @@ def test_a_reply_refused_after_a_return_logs_that_return(
     lines = _round(store, Script(SEARCH, skip_only, made_up), caplog)
 
     assert lines == [("refused", "url", "1", "1")]
+
+
+def test_alternatives_result_line_contains_model_call_tokens(
+    firecrawl: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One `alternatives` attempt records the fake model call tokens on its result line (#6360)."""
+    from collections.abc import AsyncIterator
+    from contextlib import asynccontextmanager
+
+    from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+    from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
+    from pydantic_ai.models.test import TestStreamedResponse
+    from pydantic_ai.settings import ModelSettings
+    from pydantic_ai.usage import RequestUsage
+
+    class _TokenModel(Model):
+        model_name = "fake-model"
+        system = "fake"
+
+        def __init__(self, reply: AlternativesReply) -> None:
+            self._calls = 0
+            self._reply = reply
+
+        def _next_response(self, params: ModelRequestParameters) -> ModelResponse:
+            self._calls += 1
+            if self._calls == 1:
+                return ModelResponse(
+                    parts=[ToolCallPart("search_web", {"query": "scanner"}, tool_call_id="c1")],
+                    usage=RequestUsage(input_tokens=50, output_tokens=0),
+                    model_name=self.model_name,
+                )
+            tool_name = params.output_tools[0].name
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(tool_name, self._reply.model_dump(mode="json"), tool_call_id="c2")
+                ],
+                usage=RequestUsage(input_tokens=50, output_tokens=23),
+                model_name=self.model_name,
+            )
+
+        async def request(
+            self,
+            messages: list[ModelMessage],
+            model_settings: ModelSettings | None,
+            model_request_parameters: ModelRequestParameters,
+        ) -> ModelResponse:
+            return self._next_response(model_request_parameters)
+
+        @asynccontextmanager
+        async def request_stream(
+            self,
+            messages: list[ModelMessage],
+            model_settings: ModelSettings | None,
+            model_request_parameters: ModelRequestParameters,
+            run_context: Any = None,
+        ) -> AsyncIterator[StreamedResponse]:
+            class _FixedStream(TestStreamedResponse):
+                async def _get_event_iterator(self) -> AsyncIterator[Any]:
+                    async for event in super()._get_event_iterator():
+                        yield event
+                    self._usage = self._structured_response.usage
+
+            params = self.prepare_request(model_settings, model_request_parameters)[1]
+            response = self._next_response(params)
+            yield _FixedStream(
+                model_request_parameters=params,
+                _model_name=self.model_name,
+                _structured_response=response,
+                _messages=messages,
+                _provider_name=self.system,
+            )
+
+    store = _public_store()
+    _item(store)
+    reply = AlternativesReply(reason="No tool fits.", verdict=Verdict.NONE)
+
+    with caplog.at_level(logging.INFO):
+        plan_alternatives(
+            store,
+            repo=REPO,
+            investigator=_TokenModel(reply),
+            writer=AlternativesWriter(store, REPO),
+            now=NOW,
+        )
+
+    lines = [line for line in result_fields(caplog) if line["job"] == "alternatives"]
+    assert len(lines) == 1
+    assert lines[0].get("tokens") == "123"

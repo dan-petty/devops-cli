@@ -16,6 +16,7 @@ from devops_cli.roadmap.run import MODEL_LANE_ROWS
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType, Severity
 from devops_cli.roadmap.stage.stage_verify import Finding, Locator, PlanPart, Verification
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
+from tests.support.fakes.model import ModelAnswer
 from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_refine import READY, REPO, seed_item, seed_new_items
 from tests.support.roadmap_stage import STAGE_NAME
@@ -150,6 +151,21 @@ def test_a_round_logs_the_next_step_of_each_item_and_the_class_of_a_failed_model
     # The context size follows the text of the instructions, so the test holds no number for it.
     before, after = lines[0].pop("context_before"), lines[0].pop("context_after")
     assert (before == after, int(before) > 0) == (True, True)
+    attempt_keys = (
+        "model_calls",
+        "tokens",
+        "seconds",
+        "cost_usd_micros",
+        "gh_requests",
+        "tool_calls",
+        "tool_errors",
+        "tool_error_top",
+        "tool_error_class",
+    )
+    for line in lines:
+        for key in attempt_keys:
+            assert key in line
+            line.pop(key)
     assert lines == [
         {
             "job": "refine",
@@ -279,3 +295,73 @@ def test_refine_judge_result_line_records_proposal_body_hash(
     ]
     assert len(lines) == 1
     assert lines[0]["body_hash"] == sha256(proposal_body.strip().encode("utf-8")).hexdigest()
+
+
+def test_refine_result_line_contains_model_call_tokens(
+    store: InMemoryRoadmapStore,
+    git_repo: Path,
+    model_fake: ModelFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """One `refine` attempt records the fake model call tokens on its result line (#6360)."""
+    seed_item(store, "New", "P1-High")
+    model_fake.answer(
+        ModelAnswer(content=READY.model_dump_json(), input_tokens=100, output_tokens=23)
+    )
+
+    with caplog.at_level(logging.INFO):
+        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+
+    lines = [line for line in result_fields(caplog) if line["job"] == "refine"]
+    assert len(lines) == 1
+    assert lines[0].get("tokens") == "123"
+
+
+def test_refine_judge_result_line_contains_model_call_tokens(
+    store: InMemoryRoadmapStore,
+    git_repo: Path,
+    model_fake: ModelFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """One `refine_judge` attempt records the fake model call tokens on its result line (#6360)."""
+    _seed_of_a_bot(store)
+    model_fake.route(
+        _is_review,
+        ModelAnswer(
+            content=Verification(findings=[]).model_dump_json(), input_tokens=100, output_tokens=23
+        ),
+    )
+    model_fake.answer(READY)
+
+    with caplog.at_level(logging.INFO):
+        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+
+    lines = [line for line in result_fields(caplog) if line["job"] == "refine_judge"]
+    assert len(lines) == 1
+    assert lines[0].get("tokens") == "123"
+
+
+def test_refine_and_refine_judge_keep_separate_token_counts(
+    store: InMemoryRoadmapStore,
+    git_repo: Path,
+    model_fake: ModelFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`refine` does not count nested `refine_judge` tokens in its own `tokens=` field (#6360)."""
+    _seed_of_a_bot(store)
+    model_fake.route(
+        _is_review,
+        ModelAnswer(
+            content=Verification(findings=[]).model_dump_json(), input_tokens=20, output_tokens=3
+        ),
+    )
+    model_fake.answer(
+        ModelAnswer(content=READY.model_dump_json(), input_tokens=80, output_tokens=20)
+    )
+
+    with caplog.at_level(logging.INFO):
+        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+
+    by_job = {line["job"]: line for line in result_fields(caplog)}
+    assert by_job["refine"].get("tokens") == "100"
+    assert by_job["refine_judge"].get("tokens") == "23"
