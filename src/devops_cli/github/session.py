@@ -94,18 +94,27 @@ class GitHubSession:
 
         return GitHubClient(self)
 
-    def rest(self, method: str, path: str, *, accept: str | None = None, body: Any = None) -> Any:
+    def rest(
+        self,
+        method: str,
+        path: str,
+        *,
+        accept: str | None = None,
+        body: Any = None,
+        token: str | None = None,
+    ) -> Any:
         """Send one request to GitHub's REST API as the session's identity; return its answer.
 
         JSON comes back as Python values and any other body as text, as `accept` asks for; `body`
-        is sent as JSON. The request waits its turn on the identity's ledger, which takes the
-        quota GitHub reports back, and follows redirects only within GitHub's API origin. A GET is
-        sent with `If-None-Match` when the session holds an answer for its URL, and a 304 gives
-        that answer back, as a copy. A rate limit, and a read that GitHub fails with a 5xx, are
-        retried; what still fails raises the `GitHubOperationError` subclass
-        `github.error_classifier` gives it.
+        is sent as JSON. When `token` is given, the request carries `Authorization: Bearer <token>`
+        instead of the session's installation/user token. The request waits its turn on the
+        identity's ledger, which takes the quota GitHub reports back, and follows redirects only
+        within GitHub's API origin. A GET is sent with `If-None-Match` when the session holds an
+        answer for its URL, and a 304 gives that answer back, as a copy. A rate limit, and a read
+        that GitHub fails with a 5xx, are retried; what still fails raises the
+        `GitHubOperationError` subclass `github.error_classifier` gives it.
         """
-        return self._rest_transport().send(method, path, accept=accept, body=body)
+        return self._rest_transport().send(method, path, accept=accept, body=body, token=token)
 
     def paginate(
         self,

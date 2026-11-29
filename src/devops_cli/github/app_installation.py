@@ -294,6 +294,17 @@ def mint_row_installation_token(
     return mint_installation_token(scoped)
 
 
+def app_jwt(app: GitHubApp) -> str:
+    """Sign one GitHub App JWT for `app`, raising `ConfigurationError` if the key is invalid."""
+    from gidgethub import apps
+
+    if not _is_rsa_private_key(app.private_key):
+        raise ConfigurationError(
+            _token_failed(app, ERRORS.git.github_app_key_unreadable), key=app.key_source
+        )
+    return str(apps.get_jwt(app_id=str(app.app_id), private_key=app.private_key))
+
+
 def app_get_page(app: GitHubApp, path: str) -> tuple[Any, str | None]:
     """Send one App-JWT-authenticated GET request to `path` and return `(decoded_json, next_url)`.
 
@@ -302,16 +313,12 @@ def app_get_page(app: GitHubApp, path: str) -> tuple[Any, str | None]:
     """
     import httpx2
     from anyio.from_thread import start_blocking_portal
-    from gidgethub import HTTPException, apps, sansio
+    from gidgethub import HTTPException, sansio
 
     from devops_cli.github.error_classifier import classify_http_error
     from devops_cli.github.session_transport import session_client
 
-    if not _is_rsa_private_key(app.private_key):
-        raise ConfigurationError(
-            _token_failed(app, ERRORS.git.github_app_key_unreadable), key=app.key_source
-        )
-    token = apps.get_jwt(app_id=str(app.app_id), private_key=app.private_key)
+    token = app_jwt(app)
     url = (
         path
         if urlsplit(path).scheme

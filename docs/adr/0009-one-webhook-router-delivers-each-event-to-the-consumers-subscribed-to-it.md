@@ -47,3 +47,5 @@ Amended on 2026-11-11 by [ADR 0021](0021-the-roadmap-service-is-a-webhook-router
 2026-11-12: Fact out of date: the roadmap consumer takes only `issues` events since #1952, and `roadmap-service` runs 1 replica, not 0 (#5225).
 
 2026-11-29: Fact out of date: the Mattermost webhook provider and its /roadmap command are removed (#5257).
+
+2026-11-29: The router records a delivery id per consumer only after that consumer target returns without error, hands each delivery to every subscribed consumer even when one raises, and answers HTTP 500 when any target raised (#4560).

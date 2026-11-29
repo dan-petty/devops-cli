@@ -484,19 +484,29 @@ def service_consumers(service_manager: ServiceManager) -> tuple[WebhookConsumer,
 
 
 class DeliveryLRUCache:
-    """Thread-safe LRU cache for tracking recent delivery IDs to eliminate duplicate replays."""
+    """Thread-safe LRU cache for tracking delivery IDs per consumer."""
 
     def __init__(self, capacity: int = CONST_SERVICE_DELIVERY_LRU_CAPACITY) -> None:
-        self._seen: LRUCache[str, bool] = LRUCache(maxsize=capacity)
+        self._seen: LRUCache[tuple[str, str], bool] = LRUCache(maxsize=capacity)
         self._lock = threading.Lock()
 
-    def check_and_add(self, delivery_id: str) -> bool:
-        """Return True if delivery_id is already seen (duplicate), False otherwise. A seen id
-        becomes the most recent; at capacity, a new id drops the least recently used one."""
+    def is_seen(self, delivery_id: str, consumer: str = "") -> bool:
+        """Return True if delivery_id was already accepted by `consumer`."""
         with self._lock:
-            if self._seen.get(delivery_id, False):
+            return bool(self._seen.get((delivery_id, consumer), False))
+
+    def mark_seen(self, delivery_id: str, consumer: str = "") -> None:
+        """Record that `consumer` accepted `delivery_id`."""
+        with self._lock:
+            self._seen[(delivery_id, consumer)] = True
+
+    def check_and_add(self, delivery_id: str, consumer: str = "") -> bool:
+        """Return True if delivery_id is already seen for `consumer`, False otherwise."""
+        with self._lock:
+            key = (delivery_id, consumer)
+            if self._seen.get(key, False):
                 return True
-            self._seen[delivery_id] = True
+            self._seen[key] = True
             return False
 
 
@@ -646,27 +656,51 @@ def _authenticated_payload(
     return payload
 
 
+def _deliver_to_consumer(
+    consumer: WebhookConsumer,
+    repo: str,
+    event: str,
+    payload: GitHubWebhookPayload,
+) -> None:
+    sig = inspect.signature(consumer.deliver)
+    if len(sig.parameters) >= 4 or any(
+        p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+        for p in sig.parameters.values()
+    ):
+        consumer.deliver(repo, event, payload.action or "", payload)
+    else:
+        consumer.deliver(repo, event, payload.action or "")
+
+
 def _hand_to_consumers(
     delivery: _Delivery,
     repo: str,
     payload: GitHubWebhookPayload,
     subscribed: Sequence[WebhookConsumer],
+    delivery_cache: DeliveryLRUCache,
 ) -> _Reply:
-    """Deliver the event to each subscribed consumer that takes this payload. When none does,
-    the answer is the first refusal's status, and the outcome is `self` for the App bot's own
-    write, else `ignored`."""
+    """Deliver the event to each subscribed consumer that takes this payload, recording its
+    delivery id only after its target returns without raising. Runs every target even if one raises
+    and answers HTTP 500 when any raised (#4560)."""
     verdicts = [(consumer, consumer.refusal(payload)) for consumer in subscribed]
     takers = [consumer for consumer, refusal in verdicts if refusal is None]
     refusals = [refusal for _consumer, refusal in verdicts if refusal is not None]
+    failed = False
     for consumer in takers:
-        sig = inspect.signature(consumer.deliver)
-        if len(sig.parameters) >= 4 or any(
-            p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
-            for p in sig.parameters.values()
-        ):
-            consumer.deliver(repo, delivery.event, payload.action or "", payload)
+        try:
+            _deliver_to_consumer(consumer, repo, delivery.event, payload)
+        except Exception:
+            logger.exception(
+                "Webhook consumer %s failed on delivery %s for %s",
+                consumer.name,
+                delivery.delivery[:CONST_MAX_ERROR_DETAIL_LENGTH],
+                repo,
+            )
+            failed = True
         else:
-            consumer.deliver(repo, delivery.event, payload.action or "")
+            delivery_cache.mark_seen(delivery.delivery, consumer.name)
+    if failed:
+        return _Reply(500, {"error": "consumer failed"}, CONST_SERVICE_OUTCOME_REJECTED)
     if takers:
         return _Reply(202, {"status": "accepted"}, CONST_SERVICE_OUTCOME_ACCEPTED)
     first = refusals[0]
@@ -705,18 +739,26 @@ def _route(
     consumers: Sequence[WebhookConsumer],
 ) -> _Reply:
     """Answer a ping, acknowledge an event nothing subscribes to or without a repository,
-    drop a repeated delivery id, and deliver any other event to its subscribers."""
+    drop a delivery id already seen for every subscriber, and deliver any other event to remaining
+    subscribers."""
     if delivery.event == provider.ping_event:
         return _acknowledged("pong", CONST_SERVICE_OUTCOME_IGNORED)
     subscribed = [consumer for consumer in consumers if delivery.event in consumer.events]
     if not subscribed or payload.repository is None:
         return _acknowledged("no_subscriber", CONST_SERVICE_OUTCOME_NO_SUBSCRIBER)
-    if service_manager.delivery_cache.check_and_add(delivery.delivery):
+    pending = [
+        consumer
+        for consumer in subscribed
+        if not service_manager.delivery_cache.is_seen(delivery.delivery, consumer.name)
+    ]
+    if not pending:
         return _acknowledged("duplicate", CONST_SERVICE_OUTCOME_IGNORED)
     repo = payload.repository.full_name
-    if delivery.event in CONST_ROADMAP_WEBHOOK_EVENTS:
+    if len(pending) == len(subscribed) and delivery.event in CONST_ROADMAP_WEBHOOK_EVENTS:
         _count_closed_roadmap_item(repo, payload)
-    return _hand_to_consumers(delivery, repo, payload, subscribed)
+    return _hand_to_consumers(
+        delivery, repo, payload, pending, delivery_cache=service_manager.delivery_cache
+    )
 
 
 async def _read_and_route(

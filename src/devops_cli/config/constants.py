@@ -1887,6 +1887,10 @@ CONST_SERVICE_METRIC_STATE_UNKEPT: Final[str] = "devops_cli_service_state_unkept
 CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES: Final[str] = (
     "devops_cli_service_webhook_delivery_failures"
 )
+# Pending failed App webhook delivery identities with no later 2xx attempt (#4560).
+CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES: Final[str] = (
+    "devops_cli_service_webhook_unresolved_deliveries"
+)
 # Counts the stops of the implement job by failure `class` (#3065). The Service counts when a round
 # reports the Job that ended, because the pod of a runner Job is not scraped.
 CONST_SERVICE_METRIC_IMPLEMENT_FAILURES: Final[str] = "devops_cli_service_implement_failures_total"
@@ -4268,6 +4272,8 @@ CONST_ROADMAP_RELEASE_LEDGER_FILENAME: Final[str] = "release_comments.json"
 CONST_ROADMAP_PR_CONFLICTS_LEDGER_FILENAME: Final[str] = "pr_conflicts.json"
 # The watch row's ledger beside schedule.json: the state and backoff of each watched pull request (#5024).
 CONST_ROADMAP_WATCH_LEDGER_FILENAME: Final[str] = "watch.json"
+# The redeliver row's ledger beside schedule.json: the App hook cursor and pending failed guids (#4560).
+CONST_ROADMAP_REDELIVER_LEDGER_FILENAME: Final[str] = "redeliver.json"
 # Marker on comments posted by the watch row (ADR 0021, section 8; #5024).
 CONST_ROADMAP_WATCH_MARKER: Final[str] = "<!-- devops roadmap watch -->"
 # The releases that the release_comments row comments on: those published within this many hours

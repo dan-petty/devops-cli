@@ -79,6 +79,7 @@ from devops_cli.config.constants import (
     CONST_GITHUB_REQUEST_ROW_IDLE_CHECK,
     CONST_ROADMAP_INTAKE_BATCH_KEYS,
     CONST_ROADMAP_INTAKE_RECORD_FILENAME,
+    CONST_ROADMAP_REDELIVER_LEDGER_FILENAME,
     CONST_ROADMAP_REFINE_BATCH_KEYS,
     CONST_ROADMAP_REFINE_DUE_STAMP,
     CONST_ROADMAP_RETITLE_BATCH_KEYS,
@@ -106,6 +107,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_INTAKE_LIMIT,
     DEFAULT_ROADMAP_PLAN_DRIFT_INTERVAL_MINUTES,
+    DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RETITLE_LIMIT,
@@ -1186,6 +1188,29 @@ def _emit_inbox_gauges(store: RoadmapStore, repo: str, now: datetime) -> None:
     emit_inbox_counts(inbox, repo=repo)
 
 
+def _run_redeliver_adapter(
+    *,
+    repo: str,
+    repo_dir: Path | None = None,
+    now: datetime | None = None,
+    data_dir: Path | None = None,
+    **_: Any,
+) -> JobOutcome:
+    """Ask GitHub to redeliver failed App webhook deliveries with no later 2xx (#4560)."""
+    from devops_cli.github.hook_redelivery import redeliver_failed_deliveries
+
+    target_dir = repo_dir or (
+        data_dir / repo.replace("/", "-")
+        if data_dir
+        else _resolve_data_dir() / "roadmap" / repo.replace("/", "-")
+    )
+    redeliver_failed_deliveries(
+        ledger_path=target_dir / CONST_ROADMAP_REDELIVER_LEDGER_FILENAME,
+        now=now or datetime.now(UTC),
+    )
+    return JobOutcome()
+
+
 def _run_github_status_adapter(**_: Any) -> JobOutcome:
     """Read the GitHub status page and send its gauge into OTLP (#4052). The row needs no clone.
     A read that fails raises `ServiceStatusError`, so this row fails and no other row does."""
@@ -1259,6 +1284,12 @@ STATUS_LANE_ROWS: tuple[JobRow, ...] = (
         name="release_comments",
         interval=timedelta(minutes=DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES),
         runner=_run_release_comments_adapter,
+        first_run_due=True,
+    ),
+    JobRow(
+        name="redeliver",
+        interval=timedelta(minutes=DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES),
+        runner=_run_redeliver_adapter,
         first_run_due=True,
     ),
     JobRow(
@@ -1621,6 +1652,7 @@ def build_stub_table(
         "cloudflare_status": "cloudflare_status" in r,
         "fix_plan": "fix_plan" in r,
         "open": "open" in r,
+        "redeliver": "redeliver" in r,
         "alternatives": add_alternatives,
     }
     return tuple(

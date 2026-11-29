@@ -420,6 +420,72 @@ def test_webhook_duplicate_and_ignored_deliveries() -> None:
         ) == (202, 200, "duplicate", 200, "pong", 200, "ignored_own_write")
 
 
+def test_webhook_router_marks_delivery_per_consumer_and_answers_500_when_consumer_raises() -> None:
+    """When one of two consumers raises, both run, response is 500, and retry skips the winner (#4560)."""
+    settings = _make_settings(repos=["example-org/repo1"], app_slug="bot-account")
+    webhook_secret = "secret-1"
+    first_calls: list[str] = []
+    second_calls: list[str] = []
+    should_fail = True
+
+    def deliver_first(repo: str, event: str, action: str) -> None:
+        first_calls.append(f"{repo}:{event}:{action}")
+        if should_fail:
+            raise RuntimeError("boom")
+
+    def deliver_second(repo: str, event: str, action: str) -> None:
+        second_calls.append(f"{repo}:{event}:{action}")
+
+    consumers = (
+        WebhookConsumer(
+            name="first",
+            provider=WebhookProviderName.GITHUB,
+            events=frozenset({"issues"}),
+            deliver=deliver_first,
+        ),
+        WebhookConsumer(
+            name="second",
+            provider=WebhookProviderName.GITHUB,
+            events=frozenset({"issues"}),
+            deliver=deliver_second,
+        ),
+    )
+    app = create_service_app(
+        jobs={},
+        settings=settings,
+        webhook_secret=webhook_secret,
+        consumers=consumers,
+    )
+    payload = json.dumps(
+        {
+            "repository": {"full_name": "example-org/repo1"},
+            "action": "opened",
+            "sender": {"login": "human-user"},
+        }
+    ).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        CONST_GH_WEBHOOK_EVENT_HEADER: "issues",
+        CONST_GH_WEBHOOK_DELIVERY_HEADER: "per-consumer-delivery-id",
+        CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(payload, webhook_secret),
+    }
+
+    with TestClient(app) as client:
+        first_res = client.post("/webhooks/github", content=payload, headers=headers)
+        should_fail = False
+        retry_res = client.post("/webhooks/github", content=payload, headers=headers)
+        dup_res = client.post("/webhooks/github", content=payload, headers=headers)
+
+    assert (
+        first_res.status_code,
+        retry_res.status_code,
+        dup_res.status_code,
+        dup_res.json()["status"],
+        len(first_calls),
+        len(second_calls),
+    ) == (500, 202, 200, "duplicate", 2, 1)
+
+
 def test_webhook_payload_size_and_bad_request() -> None:
     """Test 413 for oversized payloads, 415 for invalid content type, and 400 for bad headers/body."""
     settings = _make_settings(repos=["example-org/repo1"])
