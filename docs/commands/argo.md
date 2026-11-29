@@ -8,11 +8,15 @@ Argo CD, Workflows, and Rollouts management.
 
 ## `devops argo cd`
 
+**ArgoCD application management.**
+
 ```bash
 devops argo cd COMMAND [ARGS]...
 ```
 
 ### `devops argo cd fleet`
+
+**Multi-cluster ArgoCD fleet synchronization**
 
 ```bash
 devops argo cd fleet COMMAND [ARGS]...
@@ -46,6 +50,8 @@ devops argo cd fleet sync [OPTIONS] <app_name>
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops argo cd gitops`
+
+**Automated GitOps drift detection and webhook synchronization**
 
 ```bash
 devops argo cd gitops COMMAND [ARGS]...
@@ -113,6 +119,8 @@ devops argo cd gitops sync [OPTIONS]
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 
 ### `devops argo cd applications`
+
+**ArgoCD application management.**
 
 ```bash
 devops argo cd applications COMMAND [ARGS]...
@@ -227,6 +235,8 @@ devops argo cd applications retire-helm-records [OPTIONS]
 
 ### `devops argo cd trial`
 
+**Transient trial workload management.**
+
 ```bash
 devops argo cd trial COMMAND [ARGS]...
 ```
@@ -289,6 +299,8 @@ devops argo cd trial list [OPTIONS]
 ---
 
 ## `devops argo workflows`
+
+**Argo Workflows management.**
 
 ```bash
 devops argo workflows COMMAND [ARGS]...
@@ -357,6 +369,8 @@ devops argo workflows logs [OPTIONS] <name>
 ---
 
 ## `devops argo rollouts`
+
+**Argo Rollouts management.**
 
 ```bash
 devops argo rollouts COMMAND [ARGS]...

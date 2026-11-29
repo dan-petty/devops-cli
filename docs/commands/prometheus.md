@@ -83,6 +83,8 @@ devops prometheus analyze [OPTIONS] <expr>
 
 ## `devops prometheus rules`
 
+**Inspect Prometheus recording and alerting rules.**
+
 ```bash
 devops prometheus rules COMMAND [ARGS]...
 ```
@@ -104,6 +106,8 @@ devops prometheus rules list [OPTIONS]
 ---
 
 ## `devops prometheus targets`
+
+**Inspect active Prometheus scrape targets.**
 
 ```bash
 devops prometheus targets COMMAND [ARGS]...

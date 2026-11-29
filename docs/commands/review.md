@@ -369,6 +369,8 @@ devops review fetch-databases [OPTIONS] <path>
 
 ## `devops review corpus`
 
+**Synthetic defect corpora: inject known defects into clean files and score reviews against them.**
+
 ```bash
 devops review corpus COMMAND [ARGS]...
 ```
@@ -424,6 +426,8 @@ devops review corpus score [OPTIONS] <corpus_dir>
 ---
 
 ## `devops review samples`
+
+**Open-source sample repositories pinned by commit, across languages and infrastructure formats.**
 
 ```bash
 devops review samples COMMAND [ARGS]...
@@ -491,6 +495,8 @@ devops review samples validate [OPTIONS] <names>
 
 ## `devops review templates`
 
+**Inspect synthetic defect templates and sweep them over sample repositories for well-formedness.**
+
 ```bash
 devops review templates COMMAND [ARGS]...
 ```
@@ -550,6 +556,8 @@ devops review templates check [OPTIONS]
 ---
 
 ## `devops review rules`
+
+**Verify and lock devops-cli's Semgrep review rule pack, and cache Semgrep registry rulesets.**
 
 ```bash
 devops review rules COMMAND [ARGS]...

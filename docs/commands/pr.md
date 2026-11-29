@@ -481,6 +481,8 @@ devops pr hardening-report [OPTIONS]
 
 ## `devops pr threads`
 
+**Manage and programmatically resolve PR review discussion threads.**
+
 ```bash
 devops pr threads COMMAND [ARGS]...
 ```

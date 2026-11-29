@@ -907,6 +907,8 @@ devops ai review fetch-databases [OPTIONS] <path>
 
 ### `devops ai review corpus`
 
+**Synthetic defect corpora: inject known defects into clean files and score reviews against them.**
+
 ```bash
 devops ai review corpus COMMAND [ARGS]...
 ```
@@ -960,6 +962,8 @@ devops ai review corpus score [OPTIONS] <corpus_dir>
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai review samples`
+
+**Open-source sample repositories pinned by commit, across languages and infrastructure formats.**
 
 ```bash
 devops ai review samples COMMAND [ARGS]...
@@ -1025,6 +1029,8 @@ devops ai review samples validate [OPTIONS] <names>
 
 ### `devops ai review templates`
 
+**Inspect synthetic defect templates and sweep them over sample repositories for well-formedness.**
+
 ```bash
 devops ai review templates COMMAND [ARGS]...
 ```
@@ -1082,6 +1088,8 @@ devops ai review templates check [OPTIONS]
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai review rules`
+
+**Verify and lock devops-cli's Semgrep review rule pack, and cache Semgrep registry rulesets.**
 
 ```bash
 devops ai review rules COMMAND [ARGS]...
@@ -1980,6 +1988,8 @@ devops ai runs check [OPTIONS] <run_id>
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai runs baseline`
+
+**Manage benchmark and evaluation baseline runs.**
 
 ```bash
 devops ai runs baseline COMMAND [ARGS]...

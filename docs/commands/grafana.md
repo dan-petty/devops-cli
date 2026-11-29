@@ -25,6 +25,8 @@ devops grafana search [OPTIONS]
 
 ## `devops grafana dashboards`
 
+**Manage Grafana dashboards.**
+
 ```bash
 devops grafana dashboards COMMAND [ARGS]...
 ```
@@ -140,6 +142,8 @@ devops grafana dashboards lint [OPTIONS] <paths>
 
 ## `devops grafana alert-rules`
 
+**Inspect Grafana alert rules.**
+
 ```bash
 devops grafana alert-rules COMMAND [ARGS]...
 ```
@@ -161,6 +165,8 @@ devops grafana alert-rules list [OPTIONS]
 ---
 
 ## `devops grafana datasources`
+
+**Inspect Grafana datasources.**
 
 ```bash
 devops grafana datasources COMMAND [ARGS]...

@@ -315,7 +315,8 @@ class OTelTyper(typer.Typer):
             )(_lazy_proxy)
 
             return None
-        return super().add_typer(typer_instance, *args, name=name, help=help, **kwargs)
+        resolved_help = typer_instance.info.help if help is None else help
+        return super().add_typer(typer_instance, *args, name=name, help=resolved_help, **kwargs)
 
     def command(self, *args: Any, **kwargs: Any) -> Callable[[_CommandFunc], _CommandFunc]:
         if kwargs.get("cls") is None:

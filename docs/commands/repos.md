@@ -187,6 +187,8 @@ devops repos onboard [OPTIONS] <repo>
 
 ## `devops repos worktrees`
 
+**Worktree inventory, status inspection, and safe worktree reclamation.**
+
 ```bash
 devops repos worktrees COMMAND [ARGS]...
 ```
@@ -282,6 +284,8 @@ devops repos worktrees prune [OPTIONS]
 ---
 
 ## `devops repos gitea`
+
+**Manage Gitea forge connection, remotes, and credentials.**
 
 ```bash
 devops repos gitea COMMAND [ARGS]...
