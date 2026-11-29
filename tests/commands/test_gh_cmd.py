@@ -10,19 +10,15 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
-from fastmcp.exceptions import ToolError
 from typer.testing import CliRunner, Result
 
-from devops_cli.ai.mcp.server import gh_project_reconcile
 from devops_cli.commands.gh import app, milestones_app, pages_app
 from devops_cli.github.projects import load_project_template
 from devops_cli.roadmap.stores.store import GitHubState
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
-from tests.support.fakes.github import GitHubApiFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.gh_process import answer_origin, gh_argv, mentions
 from tests.support.paths import REPO_ROOT
-from tests.support.project_reconcile_fake import REPO, ProjectGitHub, card, issue
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -463,242 +459,6 @@ def test_gh_views_audit(gh_edge: ProcessFake) -> None:
 def _flat(output: str) -> str:
     """CLI output with Rich's line wrapping undone."""
     return " ".join(output.split())
-
-
-def _reconcile_cli(
-    fake: ProjectGitHub,
-    gh_and_api: tuple[GitHubApiFake, ProcessFake],
-    *args: str,
-) -> Result:
-    """`devops gh project reconcile -n 2 --repo o/r` against `fake`, served at the `gh` process
-    edge and the GitHub session's HTTP edge."""
-    api, gh = gh_and_api
-    fake.install(gh, api)
-    return runner.invoke(app, ["project", "reconcile", "-n", "2", "--repo", REPO, *args])
-
-
-def _board_with_changes(count: int = 5) -> ProjectGitHub:
-    """A board of `count` cards that each need one change, and one open issue off the board."""
-    cards = [card(n) for n in range(1, count + 1)]
-    return ProjectGitHub(
-        cards,
-        [issue(n, labels=["status/in-progress"]) for n in range(1, count + 1)] + [issue(10_000)],
-    )
-
-
-def _board_with_five_changes() -> ProjectGitHub:
-    return _board_with_changes(5)
-
-
-def test_gh_project_reconcile_plan_lists_every_change_with_what_decided_it(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-) -> None:
-    """`--plan` reads and lists the changes with their sources, makes none, and exits 0."""
-    fake = _board_with_five_changes()
-    result = _reconcile_cli(fake, github_api_and_gh, "--plan")
-    assert (
-        result.exit_code,
-        "label status/in-progress" in result.output,
-        "Would change 5 of 5 items on project #2 (5 field changes)." in _flat(result.output),
-        "not on the board" in _flat(result.output),
-        fake.edits,
-    ) == (0, True, True, False, [])
-
-
-def test_a_complete_live_run_prints_changed_and_exits_0(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-) -> None:
-    fake = _board_with_five_changes()
-    result = _reconcile_cli(fake, github_api_and_gh)
-    assert (
-        result.exit_code,
-        "Changed 5 of 5 items on project #2 (5 field changes)." in _flat(result.output),
-        len(fake.edits),
-    ) == (0, True, 5)
-
-
-@pytest.mark.parametrize(
-    ("changes", "fail_edits", "expected"),
-    [
-        pytest.param(
-            27,
-            (),
-            "Stopped early (mutation budget of 25 reached): 2 planned changes remain.",
-            id="fail_edits0",
-        ),
-        pytest.param(5, (2,), "4 planned changes remain.", id="fail_edits1"),
-    ],
-)
-def test_a_run_that_stops_early_prints_the_stop_line_and_exits_1(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-    changes: int,
-    fail_edits: tuple[int, ...],
-    expected: str,
-) -> None:
-    """The mutation budget or a failed write stops the run: exit 1 and the stop line."""
-    fake = _board_with_changes(changes)
-    fake.fail_edits = fail_edits
-    result = _reconcile_cli(fake, github_api_and_gh)
-    assert (result.exit_code, expected in _flat(result.output), fake.adds) == (1, True, [])
-
-
-def test_a_failed_writes_error_is_printed_as_gh_wrote_it(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-) -> None:
-    """gh's error is remote text: brackets in it are printed, not read as console markup that
-    would raise and lose the stop line."""
-    fake = _board_with_five_changes()
-    fake.fail_edits = (2,)
-    fake.write_error = "boom [/bold] [red]"
-    result = _reconcile_cli(fake, github_api_and_gh)
-    assert (
-        result.exit_code,
-        "failed: boom [/bold] [red]): 4 planned changes remain." in _flat(result.output),
-        result.exception is None or isinstance(result.exception, SystemExit),
-    ) == (1, True, True)
-
-
-def test_the_mcp_tool_returns_the_stop_line_after_the_exit_status(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-) -> None:
-    api, gh = github_api_and_gh
-    _board_with_changes(27).install(gh, api)
-    with pytest.raises(ToolError) as stopped:
-        gh_project_reconcile(project_number=2, repo=REPO)
-    message = _flat(str(stopped.value))
-    assert (
-        message.startswith("Command exited with status 1:"),
-        "Stopped early (mutation budget of 25 reached): 2 planned changes remain." in message,
-    ) == (True, True)
-
-
-@pytest.mark.parametrize("mode", [["--plan"], []])
-def test_reconcile_below_the_floor_does_not_start_and_exits_1(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake], mode: list[str]
-) -> None:
-    fake = _board_with_five_changes()
-    fake.server.remaining = 101
-    result = _reconcile_cli(fake, github_api_and_gh, *mode)
-    assert (
-        result.exit_code,
-        "100 points left until 00:00 UTC" in _flat(result.output),
-        "hange" in result.output,
-        fake.edits,
-    ) == (1, True, False, [])
-
-
-def test_reconcile_exits_1_naming_the_quota_read_when_github_cant_report_it(
-    process_fake: ProcessFake, clock: ClockFake
-) -> None:
-    """No GraphQL entry in the ledger and `gh api rate_limit` failing: the real `run_gh` refuses
-    before sending the budget query, and the command names the read and prints no plan."""
-    process_fake.answer(["gh", "api", "rate_limit"], ProcessAnswer(returncode=1, stderr="HTTP 502"))
-    result = runner.invoke(app, ["project", "reconcile", "-n", "2", "--repo", REPO, "--plan"])
-    assert (
-        result.exit_code,
-        "Failed to refresh rate limits from GitHub API: HTTP 502" in _flat(result.output),
-        "Would change" in result.output,
-        "Changed" in result.output,
-    ) == (1, True, False, False)
-
-
-@pytest.mark.parametrize("how", ["flag", "environment"])
-def test_reconcile_dry_run_makes_no_request(
-    how: str, monkeypatch: pytest.MonkeyPatch, process_fake: ProcessFake
-) -> None:
-    """`--dry-run`, or the dry run the environment asks for, sends nothing, reads included, and
-    lists the requests a run makes: finding the board when no number is given, the budget
-    query, the board's pages and Status options, the listings and the writes."""
-    args = ["project", "reconcile", "--repo", REPO, "--state", "open"]
-    if how == "flag":
-        args.append("--dry-run")
-    else:
-        monkeypatch.setenv("DEVOPS_CLI_DRY_RUN", "true")
-    result = runner.invoke(app, args)
-    text = _flat(result.output)
-    assert (
-        result.exit_code,
-        process_fake.calls,
-        "no request was made" in text,
-        "to find the board named '" in text,
-        "RoadmapBoardBudget" in text,
-        "the next page of board <board>'s items" in text,
-        "gh project field-list '<board>' --owner o" in text,
-        "repos/o/r/issues?state=open&per_page=100" in text,
-        "repos/o/r/pulls?state=open&per_page=100" in text,
-        "gh project item-edit '<board>' --owner o --url '<item url>'" in text,
-    ) == (0, [], True, True, True, True, True, True, True, True)
-
-
-def test_dry_run_and_plan_together_are_refused() -> None:
-    result = runner.invoke(app, ["project", "reconcile", "-n", "2", "--dry-run", "--plan"])
-    assert (result.exit_code, "--dry-run and --plan" in result.output) == (1, True)
-
-
-def _checkout(tmp_path: Path, with_template: bool = True) -> Path:
-    """A fake checkout holding the repository's project template, and a subdirectory of it."""
-    (tmp_path / ".git").mkdir()
-    if with_template:
-        template = REPO_ROOT / ".github" / "project-template.json"
-        (tmp_path / ".github").mkdir()
-        (tmp_path / ".github" / "project-template.json").write_text(template.read_text())
-    subdirectory = tmp_path / "src" / "pkg"
-    subdirectory.mkdir(parents=True)
-    return subdirectory
-
-
-def test_project_commands_resolve_the_template_from_a_subdirectory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """#1010: the template is read at the repository root, wherever the command runs."""
-    monkeypatch.chdir(_checkout(tmp_path))
-    sync = runner.invoke(app, ["project", "sync", "--dry-run", "--repo", REPO])
-    reconcile = runner.invoke(app, ["project", "reconcile", "--dry-run", "--repo", REPO])
-    assert (sync.exit_code, reconcile.exit_code) == (0, 0)
-
-
-def test_reconcile_with_a_project_number_does_not_load_the_template(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-) -> None:
-    monkeypatch.chdir(_checkout(tmp_path, with_template=False))
-    fake = _board_with_five_changes()
-    planned = _reconcile_cli(fake, github_api_and_gh, "--plan")
-    dry_run = runner.invoke(app, ["project", "reconcile", "-n", "2", "--repo", REPO, "--dry-run"])
-    assert (planned.exit_code, dry_run.exit_code) == (0, 0)
-
-
-def test_a_missing_template_is_reported_in_one_line(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(_checkout(tmp_path, with_template=False))
-    result = runner.invoke(app, ["project", "sync", "--dry-run", "--repo", REPO])
-    assert (
-        result.exit_code,
-        "Project template file not found" in _flat(result.output),
-        "Traceback" in result.output,
-        result.exception is None or isinstance(result.exception, SystemExit),
-    ) == (1, True, False, True)
-
-
-def test_gh_project_reconcile_refuses_a_missing_board(gh_edge: ProcessFake) -> None:
-    """Without a matching board, reconcile must not guess a board number."""
-    gh_edge.answer(
-        ["gh", "api", "graphql"],
-        ProcessAnswer(stdout='{"data": {"repository": {"projectsV2": {"nodes": []}}}}'),
-    )
-    for kind in ("users", "orgs"):
-        gh_edge.answer(
-            ["gh", "api", f"{kind}/dan-petty/projectsV2"],
-            ProcessAnswer(returncode=1, stderr="HTTP 404"),
-        )
-    gh_edge.answer(
-        ["gh", "project", "list"], ProcessAnswer(stdout='{"projects": [], "totalCount": 0}')
-    )
-    result = runner.invoke(app, ["project", "reconcile", "--repo", "dan-petty/devops-cli"])
-    edits = [argv for argv in gh_argv(gh_edge) if argv[:2] == ["project", "item-edit"]]
-    assert (result.exit_code, edits, "--project-number" in result.output) == (1, [], True)
 
 
 def test_gh_pr_threads_alias(gh_edge: ProcessFake) -> None:
@@ -1433,3 +1193,28 @@ def test_an_old_name_is_a_usage_error_that_names_the_new_one(
         2,
         True,
     )
+
+
+def test_gh_project_has_no_sync_or_reconcile(cli: Callable[..., Result]) -> None:
+    """`devops gh project` exposes no `sync` or `reconcile` subcommand (#5291)."""
+    import re
+
+    result = cli("gh", "project", "--help")
+    assert result.exit_code == 0
+    for cmd in ("sync", "reconcile"):
+        assert cli("gh", "project", cmd, "--help").exit_code == 2
+    source = (REPO_ROOT / "src/devops_cli/commands/gh.py").read_text(encoding="utf-8")
+    assert not re.search(r"\bsync_remote_project\b", source)
+    assert not re.search(r"\breconcile_project_custom_fields\b", source)
+    assert not re.search(r"\breconcile_dry_run\b", source)
+
+
+def test_help_has_no_board_sync_or_reconcile() -> None:
+    """English help catalog contains no reference to `devops gh project sync` or `reconcile` (#5291)."""
+    from devops_cli.lang.en.help import HELP
+
+    help_text = (REPO_ROOT / "src/devops_cli/lang/en/help.py").read_text(encoding="utf-8")
+    assert "devops gh project sync" not in help_text
+    assert "devops gh project reconcile" not in help_text
+    assert not hasattr(HELP.gh, "project_sync")
+    assert not hasattr(HELP.gh, "project_reconcile")

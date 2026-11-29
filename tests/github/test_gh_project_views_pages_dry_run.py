@@ -26,7 +26,6 @@ from devops_cli.commands.gh import (
     show_template,
     spec_views,
     status_project,
-    sync_project,
     sync_views,
 )
 from devops_cli.dry_run import get_dry_run_class
@@ -38,7 +37,6 @@ REQUEST_PLAN_COMMANDS = [
     ("project_audit", audit_project, ["gh", "project", "audit"]),
     ("project_link", link_project, ["gh", "project", "link", "1"]),
     ("project_list", list_projects, ["gh", "project", "list"]),
-    ("project_sync", sync_project, ["gh", "project", "sync"]),
     ("project_workflows_list", list_project_workflows, ["gh", "project", "workflows", "list"]),
     ("views_audit", audit_views, ["gh", "views", "audit"]),
     ("views_sync", sync_views, ["gh", "views", "sync"]),

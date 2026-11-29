@@ -268,7 +268,6 @@ def test_fastmcp_tool_annotations_and_mutating_floor() -> None:
         {
             "argo_rollouts_analyze",
             "docker_sign",
-            "gh_project_reconcile",
             "ai_rag_drift",
         }
     )

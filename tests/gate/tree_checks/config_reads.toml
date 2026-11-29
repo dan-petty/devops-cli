@@ -9,13 +9,11 @@
 "tests/ai/client/test_example_config_loopback_endpoints.py" = 1
 "tests/ai/rag/test_example_config_loopback_rag.py" = 3
 "tests/ci/test_release_download_retries.py" = 1
-"tests/commands/test_gh_cmd.py" = 3
 "tests/commands/test_survey_cmd.py" = 1
 "tests/commands/test_zero_plaintext_invariants.py" = 1
 "tests/config/test_config_save_round_trip.py" = 1
 "tests/core/test_gh_dash_config.py" = 2
 "tests/docs/test_docs.py" = 1
-"tests/github/test_github_projects.py" = 1
 "tests/grafana/test_grafana_dashboards.py" = 2
 "tests/invariants/test_agents_md.py" = 1
 "tests/invariants/test_architectural_invariants.py" = 2
