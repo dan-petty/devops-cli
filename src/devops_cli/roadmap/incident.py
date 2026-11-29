@@ -14,7 +14,6 @@ from devops_cli.config.constants import CONST_GIT_MAIN_BRANCH
 from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.github.check_verdict import CheckBucket, read_check_runs, read_required_check_names
-from devops_cli.github.client import GitHubClient
 from devops_cli.github.session import get_github_session
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
@@ -25,6 +24,7 @@ if TYPE_CHECKING:
         RoadmapIncidentConfig,
         RoadmapIncidentJobTriggersConfig,
     )
+    from devops_cli.github.client import GitHubClient
     from devops_cli.github.session import GitHubSession
 
 logger = logging.getLogger(__name__)
@@ -485,7 +485,7 @@ def run_incident_job(
 
     current_time = now or datetime.now(UTC)
     session = get_github_session()
-    gh_client = client or GitHubClient(session)
+    gh_client = client or session.client
 
     alerts: list[dict[str, Any]] = []
     silences: list[dict[str, Any]] = []
