@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.257.0](https://github.com/dan-petty/devops-cli/compare/v0.256.0...v0.257.0) (2026-11-29)
+
+
+### Features
+
+* **telemetry:** propose pass-through entries from usage errors ([#7835](https://github.com/dan-petty/devops-cli/issues/7835)) ([077dfb7](https://github.com/dan-petty/devops-cli/commit/077dfb786d8a6359ad3e925a630d2ec291aed713))
+
 ## [0.256.0](https://github.com/dan-petty/devops-cli/compare/v0.255.1...v0.256.0) (2026-11-29)
 
 
