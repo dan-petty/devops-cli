@@ -116,6 +116,7 @@ from devops_cli.roadmap.steps.watch import (
     WatchVerdict,
     due_steps,
     fix_checks_check,
+    review_due,
     unrepaired_check,
     verdict,
 )
@@ -127,6 +128,7 @@ from devops_cli.roadmap.stores.store import (
     ImplementRecordKey,
     ImplementResult,
     Item,
+    ReviewRecordKey,
     RoadmapStore,
     StageRecordKey,
     recorded_plan,
@@ -245,6 +247,7 @@ class WatchRoundResult:
     requests_sent: int = 0
     fix_checks: FixChecksRound = field(default_factory=FixChecksRound)
     fix_conflict: FixChecksRound = field(default_factory=FixChecksRound)
+    review_due: tuple[int, ...] = ()
 
 
 def _latest_contexts(contexts_nodes: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -397,8 +400,20 @@ class _WatchContext:
     failed_heads: list[int]
     fix_due: list[FixDue] = field(default_factory=list[FixDue])
     conflict_due: list[FixConflictDue] = field(default_factory=list[FixConflictDue])
+    review_due: list[int] = field(default_factory=list[int])
     total_conflicted: int = 0
     watched_count: int = 0
+
+
+def _review_head(item: Item | None, pr_number: int) -> str:
+    """Return the recorded reviewed head SHA for *pr_number*, or ``""`` (#6011)."""
+    if item is None:
+        return ""
+    key = item.job_record.get(ReviewRecordKey.KEY) or ""
+    parts = key.split(":")
+    if len(parts) < 2 or parts[0] != str(pr_number):
+        return ""
+    return parts[1]
 
 
 def _failed_head_in_backoff(
@@ -489,10 +504,14 @@ def _evaluate_pull(
         claimed=claimed,
         conflict_repairs=settings.fix_conflict.mode == "on",
         conflict_ended=conflict_ended,
+        review_head=_review_head(item, pr_number),
+        fix_checks_result=(item.job_record.get(FixChecksRecordKey.RESULT) or "") if item else "",
     )
 
     v = verdict(state)
     steps = due_steps(state)
+    if review_due(state):
+        ctx.review_due.append(pr_number)
     if DueStep.FIX_CHECKS in steps and (check := fix_checks_check(state)) is not None:
         units = item.job_record.get(FixChecksRecordKey.UNITS)
         ctx.fix_due.append(FixDue(pr_number, head_sha, check, item.number, units))
@@ -1083,4 +1102,5 @@ def watch_round(
         failed_heads=tuple(ctx.failed_heads),
         fix_checks=fixes,
         fix_conflict=conflicts,
+        review_due=tuple(ctx.review_due),
     )

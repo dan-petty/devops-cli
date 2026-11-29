@@ -15,6 +15,7 @@ from devops_cli.roadmap.steps.watch import (
     WatchVerdict,
     due_steps,
     fix_checks_check,
+    review_due,
     verdict,
 )
 
@@ -372,3 +373,51 @@ def test_a_verdict_label_that_sends_the_work_back_holds_the_ready_step(
     )
 
     assert due_steps(state) == expected_steps
+
+
+@pytest.mark.parametrize(
+    ("draft", "delivery", "labels", "review_head", "fix_checks_result", "expected_review"),
+    [
+        (False, False, (), "", "", True),
+        (False, False, ("verdict/mergeable",), "", "", False),
+        (False, False, (), "a" * 40, "", False),
+        (False, False, ("verdict/fix-implementation",), "", "", False),
+        (True, True, (), "", "repaired", True),
+        (True, False, (), "", "", False),
+    ],
+    ids=[
+        "green-bot-no-verdict",
+        "mergeable-verdict",
+        "head-already-judged",
+        "fix-implementation-green",
+        "repaired-delivery-draft",
+        "unrepaired-draft",
+    ],
+)
+def test_review_due_routes_bot_pull_requests_and_keeps_due_steps_unchanged(
+    draft: bool,
+    delivery: bool,
+    labels: tuple[str, ...],
+    review_head: str,
+    fix_checks_result: str,
+    expected_review: bool,
+) -> None:
+    """`review_due` selects green bot PRs needing review (or repaired delivery drafts), leaves
+    `verdict/mergeable`, judged heads, and `verdict/fix-implementation` quiet, and leaves
+    `due_steps` unchanged (#6011)."""
+    state = WatchState(
+        pull=101,
+        head_sha="a" * 40,
+        checks=_passing_checks(),
+        is_bot=True,
+        draft=draft,
+        delivery=delivery,
+        labels=labels,
+        review_head=review_head,
+        fix_checks_result=fix_checks_result,
+    )
+    assert review_due(state) is expected_review
+    if labels == ("verdict/fix-implementation",):
+        assert fix_checks_check(state) is None
+    if not labels and not review_head:
+        assert due_steps(state) == (DueStep.READY,)

@@ -28,6 +28,7 @@ from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
     ImplementRecordKey,
     ItemField,
+    ReviewRecordKey,
     StageRecordKey,
 )
 from devops_cli.roadmap.watch_row import (
@@ -1648,3 +1649,86 @@ def test_watch_row_posts_no_draft_readiness_comment_on_ready_draft(
     ]
     assert pull in res.marked_ready
     assert writes == []
+
+
+def test_watch_round_reports_review_due_for_green_bot_pull_without_verdict(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """`watch_round` records open green bot PRs and repaired delivery drafts without verdict in
+    `WatchRoundResult.review_due` (#6011)."""
+    issue = store.seed_issue("Delivery Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue}-delivery"
+    pull = store.seed_pull("feat(roadmap): ship change", head_ref=branch, draft=False)
+    node = _graphql_pr_node(
+        number=pull,
+        head=HEAD_PASS,
+        head_ref=branch,
+        body=f"Closes #{issue}",
+        is_draft=False,
+        author="devops-cli-service[bot]",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+    )
+    _route_graphql(github_api, [node])
+
+    res = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+    assert pull in res.review_due
+
+
+def test_watch_round_excludes_reviewed_or_labeled_pull_from_review_due(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """`watch_round` excludes pulls with a verdict label or matching `review.key` head (#6011)."""
+    labeled_issue = store.seed_issue("Labeled Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    labeled_pull = store.seed_pull(
+        "feat(roadmap): labeled change",
+        head_ref=f"feat/{labeled_issue}-labeled",
+        draft=False,
+    )
+    reviewed_issue = store.seed_issue("Reviewed Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    reviewed_pull = store.seed_pull(
+        "feat(roadmap): reviewed change",
+        head_ref=f"feat/{reviewed_issue}-reviewed",
+        draft=False,
+    )
+    reviewed_item = store.item(reviewed_issue)
+    assert reviewed_item is not None
+    store.set_marks(reviewed_item, {ReviewRecordKey.KEY: f"{reviewed_pull}:{HEAD_PASS}:abcd1234"})
+
+    _route_graphql(
+        github_api,
+        [
+            _graphql_pr_node(
+                number=labeled_pull,
+                head=HEAD_PASS,
+                head_ref=f"feat/{labeled_issue}-labeled",
+                body=f"Closes #{labeled_issue}",
+                is_draft=False,
+                author="devops-cli-service[bot]",
+                labels=("verdict/mergeable",),
+                check_state="SUCCESS",
+                check_conclusion="SUCCESS",
+            ),
+            _graphql_pr_node(
+                number=reviewed_pull,
+                head=HEAD_PASS,
+                head_ref=f"feat/{reviewed_issue}-reviewed",
+                body=f"Closes #{reviewed_issue}",
+                is_draft=False,
+                author="devops-cli-service[bot]",
+                check_state="SUCCESS",
+                check_conclusion="SUCCESS",
+            ),
+        ],
+    )
+
+    res = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+    assert res.review_due == ()
