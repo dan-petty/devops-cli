@@ -19,7 +19,6 @@ from devops_cli.commands.scan import (
 from devops_cli.commands.scan import (
     scan_aibom,
     scan_complexity,
-    scan_fix,
     scan_injection,
     scan_report,
     scan_sarif,
@@ -37,7 +36,6 @@ runner = CliRunner()
 REQUEST_PLAN_COMMANDS = [
     ("scan", scan_callback, ["scan", "--dry-run"]),
     ("scan trivy", scan_trivy, ["scan", "trivy", "--dry-run"]),
-    ("scan fix", scan_fix, ["scan", "fix", "--dry-run"]),
     ("scan report", scan_report, ["scan", "report", "--dry-run"]),
     ("scan sast", scan_sast, ["scan", "sast", "--dry-run"]),
 ]
@@ -69,7 +67,7 @@ def test_request_plan_commands_make_no_external_request(
 ) -> None:
     """Criterion 2: dry-run on request-plan commands sends no request and prints requests."""
     cmd_args = list(argv)
-    if name in ("scan trivy", "scan sast", "scan report", "scan fix"):
+    if name in ("scan trivy", "scan sast", "scan report"):
         cmd_args.insert(2 if len(cmd_args) > 2 and cmd_args[1] != "--dry-run" else 1, str(tmp_path))
 
     result = runner.invoke(app, cmd_args)
@@ -105,16 +103,6 @@ def test_scan_report_json_dry_run(tmp_path: Path, refuse_requests: list[str]) ->
         app,
         ["scan", "report", str(tmp_path), "--scanner", "trivy", "--dry-run", "--json"],
     )
-    assert result.exit_code == 0, result.output
-    data = json.loads(result.output)
-    assert data.get("dry_run") is True
-    assert isinstance(data.get("requests"), list)
-    assert len(data["requests"]) > 0
-
-
-def test_scan_fix_json_dry_run(tmp_path: Path, refuse_requests: list[str]) -> None:
-    """Criterion 3: scan fix --dry-run --json returns structured remediation result."""
-    result = runner.invoke(app, ["scan", "fix", str(tmp_path), "--dry-run", "--json"])
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
     assert data.get("dry_run") is True

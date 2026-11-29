@@ -129,7 +129,6 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`sandbox_stop`](#sandbox_stop) | `false` | Gracefully stop and tear down a sandbox container. |
 | [`scan_aibom`](#scan_aibom) | `true` | Generate AI Bill of Materials (AIBOM) with model licenses and hardware estimates. |
 | [`scan_complexity`](#scan_complexity) | `true` | Run AST-based cyclomatic complexity analysis. |
-| [`scan_fix`](#scan_fix) | `false` | Remediate vulnerable dependencies via lockfile upgrades and optional git branch creation. |
 | [`scan_injection`](#scan_injection) | `true` | Scan target files for prompt-injection smuggling vectors and canary tokens. |
 | [`scan_sast`](#scan_sast) | `true` | Run static application security testing (SAST) via Semgrep. |
 | [`scan_sbom`](#scan_sbom) | `true` | Generate Software Bill of Materials (SBOM) using Trivy (#1439). |
@@ -2154,24 +2153,6 @@ Run AST-based cyclomatic complexity analysis.
 | `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 
-### `scan_fix`
-
-Remediate vulnerable dependencies via lockfile upgrades and optional git branch creation.
-
-**Annotations:** `readOnlyHint: false`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `target` | `string` | No | `.` | Target project directory containing lockfile or dependencies |
-| `package` | `string` | No | - | Specific vulnerable package to remediate |
-| `min_severity` | `string` | No | `HIGH` | Minimum vulnerability severity (LOW|MEDIUM|HIGH|CRITICAL) |
-| `apply` | `boolean` | No | `False` | Apply lockfile upgrades directly |
-| `create_branch` | `boolean` | No | `False` | Create a git topic branch for the remediation |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-| `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
-
 ### `scan_injection`
 
 Scan target files for prompt-injection smuggling vectors and canary tokens.
@@ -2184,9 +2165,7 @@ Scan target files for prompt-injection smuggling vectors and canary tokens.
 |---|---|---|---|---|
 | `target` | `string` | No | `.` | Target file or directory to scan for prompt-injection smuggling vectors. |
 | `min_severity` | `string` | No | - | Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO). |
-| `suppress` | `string` | No | - | Suppression policy file; inherited policies are resolved via 'extends'. |
-| `show_suppressed` | `boolean` | No | `False` | List findings hidden by the suppression policy and the rule that hid them. |
-| `fail_on` | `string` | No | - | Exit non-zero when a finding at or above this severity survives suppression. |
+| `fail_on` | `string` | No | - | Exit non-zero when a finding at or above this severity is reported. |
 | `output_format` | `string` | No | `table` | Output format type (table, json, yaml, markdown). |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 

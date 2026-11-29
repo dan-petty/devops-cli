@@ -185,33 +185,6 @@ devops scan aibom [OPTIONS] <target>
 
 ---
 
-## `devops scan fix`
-
-**Remediate vulnerable dependencies via lockfile upgrades and optional git branch creation.**
-
-```bash
-devops scan fix [OPTIONS] <target>
-```
-
-**Arguments:**
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `<target>` | `path` | No | Target project directory containing lockfile or dependencies |
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--package`, `-p` | `string` | - | Specific vulnerable package to remediate |
-| `--min-severity`, `-s` | `string` | `HIGH` | Minimum vulnerability severity (LOW|MEDIUM|HIGH|CRITICAL) |
-| `--apply` | `boolean` | - | Apply lockfile upgrades directly |
-| `--create-branch`, `-b` | `boolean` | - | Create a git topic branch for the remediation |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--json` | `boolean` | - | Output findings or metrics as JSON. |
-
----
-
 ## `devops scan injection`
 
 **Scan target files for prompt-injection smuggling vectors and canary tokens.**
@@ -232,9 +205,7 @@ devops scan injection [OPTIONS] <target>
 |---|---|---|---|
 | `--sarif` | `path` | - | Write findings to this path as a SARIF 2.1.0 document. |
 | `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO). |
-| `--suppress` | `path` | - | Suppression policy file; inherited policies are resolved via 'extends'. |
-| `--show-suppressed` | `boolean` | - | List findings hidden by the suppression policy and the rule that hid them. |
-| `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity survives suppression. |
+| `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity is reported. |
 | `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
@@ -262,9 +233,7 @@ devops scan report [OPTIONS] <target>
 | `--skip`, `--skip-scanner` | `string` | - | Skip these scanners (repeatable or comma-separated). |
 | `--sarif` | `path` | - | Write findings to this path as a SARIF 2.1.0 document. |
 | `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO). |
-| `--suppress` | `path` | - | Suppression policy file; inherited policies are resolved via 'extends'. |
-| `--show-suppressed` | `boolean` | - | List findings hidden by the suppression policy and the rule that hid them. |
-| `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity survives suppression. |
+| `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity is reported. |
 | `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -290,9 +259,7 @@ devops scan sarif [OPTIONS] <document>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO). |
-| `--suppress` | `path` | - | Suppression policy file; inherited policies are resolved via 'extends'. |
-| `--show-suppressed` | `boolean` | - | List findings hidden by the suppression policy and the rule that hid them. |
-| `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity survives suppression. |
+| `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity is reported. |
 | `--format`, `-f` | `string` | `table` | Output format type (table, json, yaml, markdown). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 

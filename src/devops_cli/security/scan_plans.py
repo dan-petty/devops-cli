@@ -16,10 +16,6 @@ from devops_cli.config.defaults import (
     DEFAULT_TRIVY_SCAN_TYPE,
 )
 from devops_cli.dry_run.requests import PlannedRequest
-from devops_cli.security.dependency_remediator import (
-    DependencyRemediator,
-    build_upgrade_command,
-)
 from devops_cli.security.registry import global_scanner_registry
 from devops_cli.security.semgrep import _build_scan_command
 from devops_cli.security.semgrep_registry import CachedRuleset
@@ -131,53 +127,3 @@ def plan_scan_report(
                 )
             )
     return plans
-
-
-def plan_scan_fix(
-    target: Path | str,
-    package: str | None = None,
-    min_severity: str = "HIGH",
-    apply: bool = False,
-    create_branch: bool = False,
-) -> list[PlannedRequest]:
-    """Generate planned requests for dependency vulnerability remediation."""
-    target_path = Path(target).resolve() if Path(target).exists() else Path(target)
-    remediator = DependencyRemediator(target_dir=target_path)
-    requests: list[PlannedRequest] = []
-
-    # 1. OSV API query
-    endpoint = "https://api.osv.dev/v1/query" if package else "https://api.osv.dev/v1/querybatch"
-    requests.append(
-        PlannedRequest(
-            method="POST",
-            target=endpoint,
-            condition="vulnerable dependencies present",
-        )
-    )
-
-    # 2. Package upgrade command if --apply
-    if apply:
-        pkg_spec = package or "<vulnerable-package>"
-        upgrade_cmd = build_upgrade_command(remediator.ecosystem, pkg_spec, "<fixed-version>")
-        requests.append(
-            PlannedRequest(
-                method="EXEC",
-                target=f"{remediator.ecosystem} upgrade",
-                argv=tuple(upgrade_cmd),
-                condition="vulnerabilities found",
-            )
-        )
-
-    # 3. Branch creation if --create-branch
-    if create_branch:
-        clean_pkg = package or "dependencies"
-        requests.append(
-            PlannedRequest(
-                method="EXEC",
-                target="git branch",
-                argv=("git", "checkout", "-b", f"fix/security-{clean_pkg}-<cve>"),
-                condition="remediation applied",
-            )
-        )
-
-    return requests

@@ -63,29 +63,16 @@ def test_scan_injection_sarif_output(tmp_path: Path) -> None:
     assert "INJ005" in rules
 
 
-def test_scan_injection_suppression(tmp_path: Path) -> None:
+def test_scan_injection_rejects_removed_suppress_option(tmp_path: Path) -> None:
     f = tmp_path / "test_fixture.txt"
     f.write_text("Test with delimiter: <|im_start|>\n", encoding="utf-8")
 
     policy_file = tmp_path / "policy.yaml"
-    policy_file.write_text(
-        "suppressions:\n"
-        "  - rule: INJ003\n"
-        "    paths:\n"
-        "      - '*test_fixture.txt*'\n"
-        "    reason: Test fixture containing test delimiters\n",
-        encoding="utf-8",
-    )
+    policy_file.write_text("suppressions: []\n", encoding="utf-8")
 
-    # Without suppression, it fails
-    result_fail = runner.invoke(scan_app, ["injection", str(tmp_path)])
-    assert result_fail.exit_code == 1
-
-    # With suppression, it passes
-    result_pass = runner.invoke(
-        scan_app, ["injection", str(tmp_path), "--suppress", str(policy_file)]
-    )
-    assert result_pass.exit_code == 0
+    result = runner.invoke(scan_app, ["injection", str(tmp_path), "--suppress", str(policy_file)])
+    assert result.exit_code != 0
+    assert "--suppress" in result.output
 
 
 def test_scan_injection_fail_on_threshold(tmp_path: Path) -> None:

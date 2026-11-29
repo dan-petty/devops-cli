@@ -138,8 +138,6 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
             {
                 "target",
                 "min_severity",
-                "suppress",
-                "show_suppressed",
                 "fail_on",
                 "output_format",
                 "json_output",

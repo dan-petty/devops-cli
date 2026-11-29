@@ -19,9 +19,6 @@ from devops_cli.security.pipeline import build_report, report_from_findings
 from devops_cli.security.sarif import (
     write_sarif,
 )
-from devops_cli.security.suppression import (
-    load_policy,
-)
 from tests.support.builders import make_normalized_finding
 from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
@@ -46,24 +43,6 @@ def test_a_report_counts_every_severity(tmp_path: Path) -> None:
     """A missing key would be read as a severity that was never checked."""
     report = build_report({"bandit": []}, tmp_path)
     assert report.counts == dict.fromkeys(CONST_SEVERITY_ORDER, 0)
-
-
-def test_suppression_is_applied_before_deduplication(tmp_path: Path) -> None:
-    """The suppressed list must name every occurrence hidden, not just the first.
-
-    Reporting one suppression where a rule silenced four understates what the policy does.
-    """
-    policy_file = tmp_path / "p.yml"
-    policy_file.write_text("suppressions:\n  - rule: B602\n")
-    policy = load_policy(policy_file)
-    results = {
-        "bandit": [
-            Finding(severity="HIGH", location="src/app.py:4", title="[B602] shell true"),
-            Finding(severity="HIGH", location="src/app.py:4", title="[B602] shell true"),
-        ]
-    }
-    report = build_report(results, tmp_path, policy=policy)
-    assert (report.total, len(report.suppressed)) == (0, 2)
 
 
 def test_a_minimum_severity_filters_the_report(tmp_path: Path) -> None:
@@ -270,24 +249,55 @@ def test_the_sarif_command_rejects_a_document_that_is_not_sarif(
     assert result.exit_code == 2
 
 
-def test_the_sarif_command_applies_a_suppression_policy(
-    tmp_path: Path, cli: Callable[..., Any]
-) -> None:
-    """Suppression applies equally to ingested findings."""
-    destination = write_sarif([make_normalized_finding()], tmp_path / "in.sarif")
-    policy = tmp_path / "p.yml"
-    policy.write_text("suppressions:\n  - rule: B602\n")
-    result = cli(["scan", "sarif", str(destination), "--suppress", str(policy), "--json"])
-    payload = json.loads(result.stdout)
-    assert (result.exit_code, payload["total"], payload["suppressed"]) == (0, 0, 1)
+def test_suppression_module_removed() -> None:
+    """`devops_cli.security.suppression` is removed in favor of native ignore files (#7505)."""
+    import importlib
+
+    with pytest.raises(ModuleNotFoundError, match="suppression"):
+        importlib.import_module("devops_cli.security.suppression")
 
 
-def test_an_unreadable_suppression_policy_stops_the_scan(
+def test_dependency_remediator_module_removed() -> None:
+    """`devops_cli.security.dependency_remediator` is removed in favor of Renovate (#7505)."""
+    import importlib
+
+    with pytest.raises(ModuleNotFoundError, match="dependency_remediator"):
+        importlib.import_module("devops_cli.security.dependency_remediator")
+
+
+def test_scan_report_rejects_removed_suppress_option(
     tmp_path: Path, cli: Callable[..., Any]
 ) -> None:
-    """Continuing without the policy reports findings the operator believes are accepted."""
-    destination = write_sarif([make_normalized_finding()], tmp_path / "in.sarif")
+    """`devops scan report --suppress` fails as an unknown option (#7505)."""
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("suppressions: []\n")
     result = cli(
-        ["scan", "sarif", str(destination), "--suppress", str(tmp_path / "absent.yml")],
+        [
+            "scan",
+            "report",
+            str(tmp_path),
+            "--scanner",
+            "bandit",
+            "--dry-run",
+            "--suppress",
+            str(policy),
+        ]
     )
-    assert result.exit_code == 2
+    assert result.exit_code != 0
+    assert "--suppress" in result.output
+
+
+def test_scan_fix_command_is_absent(cli: Callable[..., Any], tmp_path: Path) -> None:
+    """`devops scan fix` is removed from the scan CLI (#7505)."""
+    result = cli(["scan", "fix", str(tmp_path), "--dry-run"])
+    assert result.exit_code != 0
+    assert "fix" in result.output
+
+
+def test_scan_report_keeps_findings_without_policy(tmp_path: Path) -> None:
+    """`devops scan report` pipeline keeps every finding with no suppression policy (#7505)."""
+    report = build_report(
+        {"bandit": [Finding(severity="HIGH", location="src/app.py:4", title="[B602] shell true")]},
+        tmp_path,
+    )
+    assert [finding.rule_id for finding in report.findings] == ["B602"]
