@@ -42,12 +42,13 @@ def test_agent_group_help_is_plain_and_keeps_full_first_paragraphs(
     from typer.main import get_command
 
     click_group = get_command(roadmap_app)
-    for sub in click_group.list_commands(None):  # type: ignore[arg-type]
-        cmd = click_group.get_command(None, sub)  # type: ignore[arg-type]
-        if cmd is None or cmd.hidden:
-            continue
-        expected = _first_paragraph(cmd.short_help or cmd.help or "")
-        assert expected in collapsed, f"Truncated description for roadmap command {sub!r}"
+    with click_group.make_context("roadmap", [], resilient_parsing=True) as ctx:
+        for sub in click_group.list_commands(ctx):
+            cmd = click_group.get_command(ctx, sub)
+            if cmd is None or cmd.hidden:
+                continue
+            expected = _first_paragraph(cmd.short_help or cmd.help or "")
+            assert expected in collapsed, f"Truncated description for roadmap command {sub!r}"
 
 
 def test_person_caller_keeps_rich_help(

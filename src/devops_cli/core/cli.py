@@ -211,9 +211,8 @@ def _first_paragraph_help(cmd: Any) -> str:
     return text
 
 
-def _prepare_rich_help(cmd: Any, ctx: Context) -> Any:
-    """Count the help request once and return `rich_markup_mode` when Rich help applies."""
-    _record_help_once(ctx)
+def _rich_markup_mode(cmd: Any) -> Any:
+    """Return `rich_markup_mode` when Rich help applies, else None."""
     markup_mode = getattr(cmd, "rich_markup_mode", None)
     if _use_rich_help() and markup_mode is not None:
         return markup_mode
@@ -229,7 +228,8 @@ class UsageTaggedCommand(TyperCommand):
             return super().parse_args(ctx, args)
 
     def format_help(self, ctx: Context, formatter: Any) -> None:
-        if (markup_mode := _prepare_rich_help(self, ctx)) is not None:
+        _record_help_once(ctx)
+        if (markup_mode := _rich_markup_mode(self)) is not None:
             from typer import rich_utils
 
             rich_utils.rich_format_help(obj=self, ctx=ctx, markup_mode=markup_mode)
@@ -259,7 +259,9 @@ class UsageTaggedGroup(TyperGroup):
             raise
 
     def format_help(self, ctx: Context, formatter: Any) -> None:
-        if (markup_mode := _prepare_rich_help(self, ctx)) is not None:
+        # Group help keeps fast zero-telemetry dispatch so root `--help`, `ci --help`, and
+        # `workspace --help` stay free of Pydantic and OTel SDK startup overhead (#5450).
+        if (markup_mode := _rich_markup_mode(self)) is not None:
             from typer import rich_utils
 
             rich_utils.rich_format_help(obj=self, ctx=ctx, markup_mode=markup_mode)
