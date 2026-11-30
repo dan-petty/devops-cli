@@ -432,6 +432,64 @@ def test_a_value_file_that_sets_the_latest_tag_names_a_latest_image(
     )
 
 
+def _chart_values(root: Path, values: str) -> None:
+    """Give the value file of the chart Application of `_tree` the text `values`."""
+    (root / "k8s" / "example" / "values.yaml").write_text(values, encoding="utf-8")
+
+
+def test_a_chart_default_image_needs_no_digest(tmp_path: Path, process_fake: ProcessFake) -> None:
+    """The chart version fixes an image whose tag no value of its source names (#7963)."""
+    root = _tree(tmp_path, _CLOUDFLARED)
+    _chart_values(root, "replicas: 1\nimage:\n  tag: v9.9.9\n")
+    _chart_answers(process_fake, alertmanager=_CHART_ALERTMANAGER_TAG)
+
+    pins = collect_image_pins(_env(root))
+
+    assert (pins.pinned, pins.unpinned, pins.chart_versioned) == (
+        {_CLOUDFLARED: ("web",), _CHART_ALERTMANAGER_TAG: ("monitoring",)},
+        {},
+        {_CHART_ALERTMANAGER_TAG: ("monitoring",)},
+    )
+
+
+@pytest.mark.parametrize(
+    ("values", "image"),
+    [
+        ("image:\n  tag: v1.0.0\n", _CHART_ALERTMANAGER_TAG),
+        ("image:\n  tag: 1.0.0\n", _CHART_ALERTMANAGER_TAG),
+        ('image:\n  tag: "28.4.0"\n  rootless: true\n', "quay.io/example/gitea:28.4.0-rootless"),
+        (f"sidecars:\n  - image: {_CHART_ALERTMANAGER_TAG}\n", _CHART_ALERTMANAGER_TAG),
+    ],
+    ids=["tag", "tag-without-v", "tag-before-suffix", "whole-reference"],
+)
+def test_a_chart_image_whose_tag_a_value_names_needs_a_digest(
+    tmp_path: Path, process_fake: ProcessFake, values: str, image: str
+) -> None:
+    """A value file that names the tag moves the image, so it names a digest too (#7963)."""
+    root = _tree(tmp_path, _CLOUDFLARED)
+    _chart_values(root, values)
+    _chart_answers(process_fake, alertmanager=image)
+
+    pins = collect_image_pins(_env(root))
+
+    assert (pins.unpinned, pins.chart_versioned) == ({image: ("monitoring",)}, {})
+
+
+def test_a_path_source_needs_a_digest_for_a_chart_default_image(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A manifest of the tree that names the image moves it, whatever a chart also runs (#7963)."""
+    root = _tree(tmp_path, _CHART_ALERTMANAGER_TAG)
+    _chart_answers(process_fake, alertmanager=_CHART_ALERTMANAGER_TAG)
+
+    pins = collect_image_pins(_env(root))
+
+    assert (pins.unpinned, pins.chart_versioned) == (
+        {_CHART_ALERTMANAGER_TAG: ("monitoring", "web")},
+        {},
+    )
+
+
 def test_a_chart_that_does_not_render_stops_the_check_with_helms_error(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
@@ -654,6 +712,31 @@ def _serve_registries(web: WebFake) -> None:
             host="quay.io",
         )
     )
+
+
+def test_the_command_resolves_a_chart_default_image_and_says_it_has_no_digest(
+    tmp_path: Path,
+    web: WebFake,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """An accepted chart default is resolved by its tag and named, so the exception is visible
+    (#7963)."""
+    root = _tree(tmp_path, _CLOUDFLARED)
+    _chart_answers(process_fake, alertmanager=_CHART_ALERTMANAGER_TAG)
+    cloudflared = _digest("cloudflared")
+    web.serve(
+        RegistryFake({f"{_HUB}/cloudflare/cloudflared:{cloudflared}": cloudflared}, host=_HUB)
+    )
+    web.serve(RegistryFake({"quay.io/example/alertmanager:v1.0.0": _DIGEST}, host="quay.io"))
+
+    result = cli("k8s", "image-pins", "--k8s-dir", str(root / "k8s"))
+
+    assert (
+        result.exit_code,
+        "1 chart image(s) have no digest and pass: no value names the tag, so the chart version "
+        f"fixes the image: {_CHART_ALERTMANAGER_TAG}" in " ".join(result.output.split()),
+    ) == (0, True), result.output
 
 
 def test_the_command_reports_each_pin_and_passes_when_each_resolves(

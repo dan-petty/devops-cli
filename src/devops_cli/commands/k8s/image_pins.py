@@ -14,6 +14,7 @@ from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.k8s.environment import resolve_environment
 from devops_cli.k8s.image_pins import (
+    ImagePins,
     PinResolution,
     collect_image_pins,
     collect_kustomization_pins,
@@ -43,6 +44,21 @@ def _failure_text(resolution: PinResolution) -> str:
     )
 
 
+def _print_exceptions(pins: ImagePins) -> None:
+    """Name the managed repositories, the chart images that pass with no digest, and the images
+    that are not resolved."""
+    if pins.managed:
+        print_info(MESSAGES.k8s.image_pins_managed.format(repositories=", ".join(pins.managed)))
+    if pins.chart_versioned:
+        print_info(
+            MESSAGES.k8s.image_pins_chart_versioned.format(
+                count=len(pins.chart_versioned), images=", ".join(pins.chart_versioned)
+            )
+        )
+    if pins.local:
+        print_info(MESSAGES.k8s.image_pins_local.format(images=", ".join(pins.local)))
+
+
 def k8s_image_pins(
     target: Annotated[
         Path | None, typer.Argument(help=HELP.k8s.image_pins_target, show_default=False)
@@ -59,8 +75,9 @@ def k8s_image_pins(
     it: a HEAD request of its manifest, which Docker Hub does not count against the anonymous
     allowance of the network's public address. A git source of another public repository is
     fetched at its revision. Exits 1, before it resolves an image, when a non-cluster image has
-    no digest and is not untagged under an operator version field, unless Image Updater moves it or
-    --managed names its repository. Exits 1 when a registry does not hold an image or refuses the
+    no digest and is not untagged under an operator version field, unless Image Updater moves it,
+    --managed names its repository, or only a chart names it: no value file of its source names the
+    tag, so the chart version fixes the image. Exits 1 when a registry does not hold an image or refuses the
     read. Exits 1 too when the tree holds no Application, or the renders name no image. The CI job
     `image-pins` runs the check of the folder `k8s/devops` on a pull request that changes it."""
     set_dry_run(dry_run)
@@ -114,10 +131,7 @@ def k8s_image_pins(
                 ],
             )
         )
-    if pins.managed:
-        print_info(MESSAGES.k8s.image_pins_managed.format(repositories=", ".join(pins.managed)))
-    if pins.local:
-        print_info(MESSAGES.k8s.image_pins_local.format(images=", ".join(pins.local)))
+    _print_exceptions(pins)
     if dry_run:
         for command in pins.fetches:
             print_dry_run_command(list(command))

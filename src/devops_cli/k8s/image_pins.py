@@ -14,7 +14,9 @@ value (the Alertmanager StatefulSet of the `prometheus` chart). The chart render
 chart's test manifests (`--skip-tests`): Argo CD does not apply a Helm test hook, so the image of a
 test pod is never pulled.
 
-Each `image` value of a rendered object is a pin, with three exceptions. Image Updater moves the
+Each `image` value of a rendered object is a pin, with these exceptions. A chart chooses an image
+whose tag no value file of its source names: the chart version moves it, so it needs no digest,
+unless another source names it too (#7963). Image Updater moves the
 images that an `ImageUpdater` object names, so they are not pins. An image with no digest and the
 `latest` tag, or no tag, is not a pin either: each pull can get a different image, so the check
 refuses it (#2093). An untagged image of an object that keeps its tag in another key takes that
@@ -34,8 +36,9 @@ unchanged, and a GET costs one pull).
 from __future__ import annotations
 
 import ipaddress
+import itertools
 import tempfile
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -93,8 +96,10 @@ class ImagePins:
     repositories that an `ImageUpdater` object names. `local` holds the images of a registry that
     only the cluster or this host reaches, `latest` the images on the `latest` tag, and `unpinned`
     the non-local, non-managed images that name a tag and no `sha256` digest, each with its
-    Applications. `planned` holds the render commands of a dry run, which renders nothing, and
-    `fetches` holds the git fetch commands of another repository planned in a dry run.
+    Applications. `chart_versioned` holds the images of `pinned` with no digest that only a chart
+    names, so the chart version fixes them. `planned` holds the render commands of a dry run, which
+    renders nothing, and `fetches` holds the git fetch commands of another repository planned in a
+    dry run.
     """
 
     pinned: dict[str, tuple[str, ...]]
@@ -102,6 +107,7 @@ class ImagePins:
     local: dict[str, tuple[str, ...]]
     latest: dict[str, tuple[str, ...]]
     unpinned: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    chart_versioned: dict[str, tuple[str, ...]] = field(default_factory=dict)
     planned: tuple[tuple[str, ...], ...] = ()
     fetches: tuple[tuple[str, ...], ...] = ()
 
@@ -247,6 +253,47 @@ def image_nodes(rendered: str) -> list[tuple[str, int]]:
 def image_values(rendered: str) -> list[str]:
     """Every `image` value of the objects in `rendered`, in order."""
     return [image for image, _ in image_nodes(rendered)]
+
+
+def _scalar_texts(node: yaml.Node) -> Iterator[str]:
+    """The text of each scalar value of a YAML node."""
+    if isinstance(node, yaml.ScalarNode):
+        yield node.value
+    elif isinstance(node, yaml.MappingNode):
+        for _, value in node.value:
+            yield from _scalar_texts(value)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            yield from _scalar_texts(item)
+
+
+def _value_file_texts(command: Sequence[str]) -> frozenset[str]:
+    """Each value that the value files of the `helm template` command `command` hold."""
+    paths = (Path(path) for flag, path in itertools.pairwise(command) if flag == "--values")
+    return frozenset(
+        text
+        for path in paths
+        for document in yaml.compose_all(path.read_text(encoding="utf-8"), Loader=YAML_SAFE_LOADER)
+        if document is not None
+        for text in _scalar_texts(document)
+        if text
+    )
+
+
+def _names_tag(values: frozenset[str], image: str) -> bool:
+    """Whether a value names the tag of `image`: the tag, a start of it before `-` (as the value
+    `28.4.0` of a rootless image), each with or with no leading `v`, or the image with the tag."""
+    from docker.utils import parse_repository_tag
+
+    repository, tag = parse_repository_tag(image)
+    if tag is None:
+        return False
+    reference = f"{repository.rsplit('/', 1)[-1]}:{tag}"
+    return any(
+        value.endswith(reference)
+        or any(tag == form or tag.startswith(f"{form}-") for form in (value, f"v{value}"))
+        for value in values
+    )
 
 
 def updater_repositories(rendered: str) -> list[str]:
@@ -487,6 +534,8 @@ class _Render:
     managed: tuple[str, ...]
     planned: tuple[tuple[str, ...], ...]
     operator_versioned: tuple[str, ...] = ()
+    chart_versioned: tuple[str, ...] = ()
+    named: tuple[str, ...] = ()
 
 
 def _render_application(
@@ -496,14 +545,29 @@ def _render_application(
     managed: list[str] = []
     planned: list[tuple[str, ...]] = []
     operator_versioned: list[str] = []
+    chart_versioned: list[str] = []
+    named: list[str] = []
     for rendered, command in application_renders(trees, name, doc, workdir):
         if command is not None and not rendered:
             planned.append(tuple(command))
         entries = _image_entries(rendered)
+        # A path source names each of its images. A chart names those whose tag no value moves.
+        values = _value_file_texts(command) if command is not None and entries else None
+        for image, _, _ in entries:
+            by_chart = values is not None and not _names_tag(values, image)
+            (chart_versioned if by_chart else named).append(image)
         images.extend(image for image, _, _ in entries)
         operator_versioned.extend(image for image, _, is_op in entries if is_op)
         managed.extend(updater_repositories(rendered))
-    return _Render(name, tuple(images), tuple(managed), tuple(planned), tuple(operator_versioned))
+    return _Render(
+        name,
+        tuple(images),
+        tuple(managed),
+        tuple(planned),
+        tuple(operator_versioned),
+        tuple(chart_versioned),
+        tuple(named),
+    )
 
 
 def collect_image_pins(
@@ -574,6 +638,11 @@ def _sorted_pins(renders: list[_Render], extra_managed: Iterable[str] = ()) -> I
     operator_versioned: set[str] = set()
     for render in renders:
         operator_versioned.update(render.operator_versioned)
+    # An image that one source names needs a digest, even when a chart chooses it elsewhere.
+    chart_only = {image for render in renders for image in render.chart_versioned} - {
+        image for render in renders for image in render.named
+    }
+    chart_versioned: dict[str, tuple[str, ...]] = {}
     for image, applications in sorted(named.items()):
         registry, repository = image_reference(image)
         if f"{registry}/{repository}" in managed:
@@ -582,10 +651,13 @@ def _sorted_pins(renders: list[_Render], extra_managed: Iterable[str] = ()) -> I
             target = latest
         elif is_local_registry(registry):
             target = local
-        elif not names_digest(image) and image not in operator_versioned:
-            target = unpinned
-        else:
+        elif names_digest(image) or image in operator_versioned:
             target = pinned
+        elif image in chart_only:
+            target = pinned
+            chart_versioned[image] = tuple(sorted(applications))
+        else:
+            target = unpinned
         target[image] = tuple(sorted(applications))
     return ImagePins(
         pinned=pinned,
@@ -593,6 +665,7 @@ def _sorted_pins(renders: list[_Render], extra_managed: Iterable[str] = ()) -> I
         local=local,
         latest=latest,
         unpinned=unpinned,
+        chart_versioned=chart_versioned,
         planned=tuple(planned),
     )
 
