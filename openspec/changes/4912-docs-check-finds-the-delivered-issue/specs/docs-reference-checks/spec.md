@@ -30,7 +30,7 @@ The docs check SHALL report no finding when the branch adds no change folder.
 - **THEN** `check_stale_issue_cues` returns no finding
 
 ### Requirement: One local git diff and no GitHub request
-The docs check SHALL take the added paths from one `git diff --name-only --diff-filter=AR` of the branch against the main branch, run in the checkout, and MUST send no request to GitHub.
+The docs check SHALL take the added paths from one `git diff --name-only --diff-filter=AR` of the branch against `origin/main`, run in the checkout, and MUST send no request to GitHub.
 
 #### Scenario: No request to GitHub
 - **WHEN** `added_change_folder_paths` runs on a small tree with the process fake installed
