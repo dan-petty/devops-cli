@@ -245,6 +245,9 @@ def hooks_without_programs(search_path: str | None = None) -> tuple[str, ...]:
 
 NOT_IN_RUNNER: dict[str, str] = {
     "vale": "Only the live docs test runs it; no step of a required job of `ci.yml` runs it.",
+    "copier": (
+        "Only the live template onboard test runs it; no step of a required job of `ci.yml` runs it."
+    ),
     "kustomize": _NO_CLUSTER,
     "helm": _NO_CLUSTER,
     "argo": _NO_CLUSTER,

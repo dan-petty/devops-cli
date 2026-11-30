@@ -1,15 +1,15 @@
 """Rows 9 and 11: the template pull request, its checks, its ready mark and its merge (D3).
 
-Row 9 adds only the template files that the repository lacks. A file that the repository holds
-with other text stays: after the first render the repository owns its files, and the copier manager
-of Renovate brings each new tag of the template. The row writes the files to `TEMPLATE_BRANCH` with
-the Git data API, in one tree and one commit, opens the draft pull request (AGENTS.md rule 6), and
-waits for and reads the checks of its head with `gh pr checks`. A repository that holds each file
-gives row 10 the checks of the head of its open template pull request. A merged or closed template
-pull request gives row 10 no check: its head ran the workflows of that time, and the first
-confirmed run already wrote its checks into the live ruleset (#7476). Row 11 marks the pull
-request ready and runs `gh pr merge --auto --squash --match-head-commit` for the head that the
-checks ran on.
+Row 9 writes each template file that the repository lacks or holds with other text to
+`TEMPLATE_BRANCH` with the Git data API, in one tree and one commit, opens the draft pull request
+(AGENTS.md rule 6), and waits for and reads the checks of its head with `gh pr checks`. Writing
+the rendered baseline text over differing files keeps `.copier-answers.yml` aligned with the
+template so later `copier update` runs from Renovate apply cleanly without conflict markers
+(#7411). A repository that holds each file gives row 10 the checks of the head of its open
+template pull request. A merged or closed template pull request gives row 10 no check: its head
+ran the workflows of that time, and the first confirmed run already wrote its checks into the
+live ruleset (#7476). Row 11 marks the pull request ready and runs
+`gh pr merge --auto --squash --match-head-commit` for the head that the checks ran on.
 """
 
 from __future__ import annotations
@@ -31,10 +31,9 @@ if TYPE_CHECKING:
 
 TEMPLATE_PULL_TITLE: Final[str] = "ci: add the files of the repository template"
 _TEMPLATE_PULL_BODY: Final[str] = (
-    "Add the files of the repository template of {template} at {ref} that this repository does not "
-    "hold yet. `devops repos onboard` renders the template with Copier and keeps each file that "
-    "the repository already holds. Renovate brings each new tag of the template with `copier "
-    "update`."
+    "Add or update the files of the repository template of {template} at {ref} so they match the "
+    "rendered baseline. `devops repos onboard` renders the template with Copier and Renovate "
+    "brings each new tag of the template with `copier update`."
 )
 _FILE_MODE: Final[str] = "100644"
 # The check runs of a new pull request start within a minute and end within a few on GitHub's
@@ -161,18 +160,27 @@ def _template_changes(
     default_branch: str,
     baseline: Baseline,
     missing: list[str],
+    differing: list[str],
     pull: dict[str, Any] | None,
-) -> tuple[str | None, tuple[str, ...]]:
-    """Compute `(default_head, change_lines)` comparing `TEMPLATE_BRANCH` to default + baseline."""
+) -> tuple[str | None, list[str], tuple[str, ...]]:
+    """Compute `(default_head, target_paths, change_lines)` comparing `TEMPLATE_BRANCH` to default + baseline."""
+    missing_set = set(missing)
+    target_paths = [*missing, *differing]
     default_head = _branch_sha(session, repo, default_branch)
     if pull is None:
-        return default_head, tuple(f"add {path}" for path in missing)
-    stale: list[str] = []
-    if missing:
-        absent, differing = _file_states(
-            session, repo, {path: baseline.files[path] for path in missing}, TEMPLATE_BRANCH
+        return (
+            default_head,
+            target_paths,
+            tuple(
+                f"add {path}" if path in missing_set else f"update {path}" for path in target_paths
+            ),
         )
-        stale = sorted({*absent, *differing})
+    stale: list[str] = []
+    if target_paths:
+        absent, branch_differing = _file_states(
+            session, repo, {path: baseline.files[path] for path in target_paths}, TEMPLATE_BRANCH
+        )
+        stale = sorted({*absent, *branch_differing})
     head = str(pull["head"]["sha"])
     removed, restored = (
         _branch_drift(session, repo, default_head, head, baseline.files)
@@ -180,11 +188,11 @@ def _template_changes(
         else ([], [])
     )
     changes = (
-        *(f"add {path}" for path in stale),
+        *(f"add {path}" if path in missing_set else f"update {path}" for path in stale),
         *(f"remove {path}" for path in removed),
         *(f"restore {path}" for path in restored),
     )
-    return default_head, changes
+    return default_head, target_paths, changes
 
 
 def _push_files(
@@ -310,7 +318,7 @@ def template_row(
     baseline: Baseline,
     template: str,
 ) -> tuple[Row, tuple[str, ...]]:
-    """Row 9, and the template files that the repository holds with other text.
+    """Row 9, writing missing and differing baseline files and returning no kept paths (#7411).
 
     When the repository holds each file, the row reads the checks of the open template pull request
     so row 10 finds the evidence of a pull request that still waits (#7318). A merged or closed
@@ -319,23 +327,23 @@ def template_row(
     """
     name = "Template pull request"
     repo = ctx.repo
-    missing, kept = _file_states(session, repo, baseline.files, ctx.default_branch)
+    missing, differing = _file_states(session, repo, baseline.files, ctx.default_branch)
     pull = open_pull(session, repo, ctx.options.repo.owner)
-    default_head, changes = _template_changes(
-        session, repo, ctx.default_branch, baseline, missing, pull
+    default_head, target_paths, changes = _template_changes(
+        session, repo, ctx.default_branch, baseline, missing, differing, pull
     )
-    if not missing and not changes:
+    if not target_paths and not changes:
         _record_open_pull_checks(ctx, pull, repo)
-        return Row(9, name, RowState.PRESENT), tuple(kept)
+        return Row(9, name, RowState.PRESENT), ()
     head = str(pull["head"]["sha"]) if pull else None
     if changes:
         if default_head is None:
             reason = f"{repo} has no commit on {ctx.default_branch}"
-            return Row(9, name, RowState.NOT_READABLE, reason=reason), tuple(kept)
+            return Row(9, name, RowState.NOT_READABLE, reason=reason), ()
         parent = head or default_head
         branch_exists = pull is not None or _branch_sha(session, repo, TEMPLATE_BRANCH) is not None
         head = _push_files(
-            session, writer, ctx, baseline, missing, default_head, parent, branch_exists
+            session, writer, ctx, baseline, target_paths, default_head, parent, branch_exists
         )
         if pull is None:
             body = _TEMPLATE_PULL_BODY.format(template=template, ref=baseline.ref)
@@ -351,7 +359,7 @@ def template_row(
                 },
             )
     if pull is None or head is None:
-        return Row(9, name, RowState.PENDING, changes=changes), tuple(kept)
+        return Row(9, name, RowState.PENDING, changes=changes), ()
     existing_reviewers = tuple(
         str(entry.get("login") or "")
         for entry in (pull.get("requested_reviewers") or ())
@@ -370,12 +378,12 @@ def template_row(
     ctx.template_pull = int(pull["number"])
     ctx.template_head = head
     if changes and not writer.confirm:
-        return Row(9, name, RowState.PENDING, changes=changes), tuple(kept)
+        return Row(9, name, RowState.PENDING, changes=changes), ()
     if not ctx.options.wait_for_checks:
         state = RowState.APPLIED if changes else RowState.WAITING
-        return Row(9, name, state, changes=changes), tuple(kept)
+        return Row(9, name, state, changes=changes), ()
     summary = _watch_and_read_checks(repo, ctx.template_pull, wait=writer.confirm)
-    return _checks_row(ctx, ctx.template_pull, summary, changes), tuple(kept)
+    return _checks_row(ctx, ctx.template_pull, summary, changes), ()
 
 
 def _graphql_errors(answer: dict[str, Any] | None) -> str | None:
