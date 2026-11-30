@@ -72,11 +72,23 @@ first refusal. A pod loses a count that it makes before its first scrape, becaus
 `increase()` does not count the first sample of a series. The labels of
 `devops_cli_service_implement_failures_total` are `class` and `repo`. The labels of
 `devops_cli_service_jobs_total` are `repo`, `lane`, `row` and `result`.
+The labels of `devops_cli_service_round_failures_total` are `repo` and `lane` (#3666).
 The labels of `devops_cli_service_implement_jobs_total` are `repo`, `item_class` and `result`.
 The labels of `devops_cli_service_stage_jobs_total` are `repo`, `result` and `class`
 (#4559). A stage Job sends its own series with the job `roadmap-stage`.
 The labels of `devops_cli_service_implement_repair_rounds_total` and
 `devops_cli_service_implement_tokens_total` are `repo` and `item_class`.
+
+The repository has one value in the three signals (#4576). The `repo` label of a Service
+metric is the casefolded `owner/name` of a repository of `service.repos`, and `other` for a
+repository that the setting does not hold. The `repo` field of each JSON line that the
+Service writes for a repository's work is the same casefolded `owner/name`, and the router's
+line for a delivery names it too. A round span of a repository carries the OpenTelemetry
+VCS attributes `vcs.provider.name`, `vcs.owner.name` and `vcs.repository.name`, and no
+`service.repo`. The router pod carries no repository annotation, so its one pod keeps its
+stream labels. The `repo` stream label of a unit pod comes from the pod annotation
+`roadmap.devops-cli/repository`, and the infrastructure repository maps it (the follow-up
+`dan-petty/homelab#270`).
 
 A gauge holds a snapshot, such as a project metric that the roadmap Service sends
 every 15 minutes. Prometheus finds a plain selector only within five minutes of a

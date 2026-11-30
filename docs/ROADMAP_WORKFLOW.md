@@ -377,7 +377,7 @@ Each model role of a roadmap job has a task of its own in `ai.tasks`, so a model
 | `fix_plan`, `fix_plan_review` | The planner and the verification pass of `devops roadmap step fix-plan` |
 | `implement`, `implement_split` | The steps of the implement job, and the call that splits a task group |
 
-A new step job adds a task of its own. A new job starts on `openrouter/deepseek/deepseek-v4.1-flash-1017`, and a person tries it on `local/qwen3.8:27b` only after its grade reaches 80%. No roadmap job reads the tasks `analysis`, `verification` and `triage`. Each job task has the variables `DEVOPS_CLI_AI_TASK_<TASK>_PROVIDER`, `_MODEL`, `_REASONING_EFFORT`, `_OLLAMA_URLS`, `_CONTEXT_WINDOW` and `_MAX_TOKENS`, so a trial of a model with a larger window needs no change of the config file. Only a person changes these settings in the deployed config.
+A new step job adds a task of its own. A new job starts on `openrouter/deepseek/deepseek-v4.1-flash-1017`, and a person tries it on `local/qwen3.8:27b` only after its grade reaches 80%. By the owner decision of 2026-11-30 (#7909), the Service config names `claude-sonnet-5-5` for `stage`, `stage_review`, `fix_plan`, `fix_plan_review`, `implement` and `implement_split`. The config sets no entry for the tasks `analysis`, `verification` and `triage`. The implement job reads `analysis` for the call that rewrites a pull request body, so that call uses `ai.model`. Each job task has the variables `DEVOPS_CLI_AI_TASK_<TASK>_PROVIDER`, `_MODEL`, `_REASONING_EFFORT`, `_OLLAMA_URLS`, `_CONTEXT_WINDOW` and `_MAX_TOKENS`, so a trial of a model with a larger window needs no change of the config file. Only a person changes these settings in the deployed config.
 
 ### Find the cheapest model that is acceptable
 

@@ -9,7 +9,7 @@ import os
 import threading
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Coroutine, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -20,7 +20,12 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.telemetry import TelemetryConfig
 from opentelemetry.trace import TracerProvider
-from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    generate_latest,
+    start_http_server,
+)
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic import ValidationError as MalformedRecordError
 
@@ -40,6 +45,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_JOB_SECONDS,
     CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
     CONST_SERVICE_METRIC_QUEUE_DEPTH,
+    CONST_SERVICE_METRIC_ROUND_FAILURES,
     CONST_SERVICE_METRIC_STATE_UNKEPT,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_PROBE_PATHS,
@@ -48,7 +54,9 @@ from devops_cli.config.constants import (
     CONST_SERVICE_SOURCE_WEBHOOK,
     CONST_SERVICE_STOP_CUT_SECONDS,
     CONST_SERVICE_STOP_DRAIN_SECONDS,
+    CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS,
 )
+from devops_cli.config.defaults import DEFAULT_REST_HOST
 from devops_cli.config.settings import (
     ServiceConfig,
     Settings,
@@ -63,6 +71,7 @@ from devops_cli.exceptions import (
     ended_by_stop,
 )
 from devops_cli.github.rate_limiter import set_request_gate
+from devops_cli.github.repo_ref import RepoRef, metric_repo_value, repo_ref_or_none
 from devops_cli.github.request_scope import request_scope
 from devops_cli.k8s.lease import LeaseHolder
 from devops_cli.lang import MESSAGES
@@ -81,9 +90,12 @@ from devops_cli.server.routes.webhooks import (
 )
 from devops_cli.telemetry.library_spans import install_library_spans
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.repo_context import repo_scope
 from devops_cli.telemetry.tracer import get_tracer
 
 if TYPE_CHECKING:
+    from wsgiref.simple_server import WSGIServer
+
     from devops_cli.roadmap.run import LaneSpec
 
 logger = logging.getLogger(__name__)
@@ -514,6 +526,13 @@ class RoundPause:
         return self._budget is not None and self._budget.holds()
 
 
+def _repo_span_attributes(repo: str) -> dict[str, str]:
+    """The OpenTelemetry VCS attributes of a span of `repo`, and none when `repo` is no
+    `owner/name` (#4576)."""
+    ref = repo_ref_or_none(repo)
+    return {} if ref is None else ref.span_attributes
+
+
 class RepoWorker:
     """Dedicated daemon worker thread running one lane of one repository: a single-concurrency
     queue whose triggers coalesce into the lane's next round (#1532)."""
@@ -525,10 +544,12 @@ class RepoWorker:
         job_func: LaneJob,
         clock: Callable[[], datetime],
         pause: RoundPause | None = None,
+        configured: Collection[RepoRef] | None = None,
     ) -> None:
         self.repo = repo
         self.lane = lane
-        self._labels = {"repo": repo, "lane": lane}
+        # The `repo` label is the key of `repo` when `configured` holds it, else `other` (#4576).
+        self._labels = {"repo": metric_repo_value(repo, configured), "lane": lane}
         self.job_func = job_func
         self.clock = clock
         self.pause = pause or RoundPause(clock)
@@ -675,6 +696,11 @@ class RepoWorker:
             )
             return counts, first_at, last_at, subjects, left
 
+    def _count_round_failure(self) -> None:
+        """Count a round whose job raised an error before its rows ran, with its repository and
+        lane (#3666). The stop of the Service never reaches it: it ends the round in `_end_in_stop`."""
+        GLOBAL_METRICS.increment_counter(CONST_SERVICE_METRIC_ROUND_FAILURES, labels=self._labels)
+
     def _end_in_stop(self) -> str:
         """Log the end of a round that the stop of the Service ends, and give its result. Such a
         round is no error: it logs one info line and holds no round (#3493)."""
@@ -685,6 +711,12 @@ class RepoWorker:
         return "stopped"
 
     def _execute_scoped(self, scoped_func: Callable[[], None]) -> None:
+        """Execute a scoped update task in the scope of its repository, so each record it writes
+        names the repository (#4576)."""
+        with repo_scope(self.repo):
+            self._execute_scoped_round(scoped_func)
+
+    def _execute_scoped_round(self, scoped_func: Callable[[], None]) -> None:
         """Execute a scoped update task and record Prometheus metrics and execution duration."""
         start_time = time.perf_counter()
         start_dt = self.clock()
@@ -698,7 +730,7 @@ class RepoWorker:
             f"service.scoped {self.repo}",
             kind="internal",
             attributes={
-                "service.repo": self.repo,
+                **_repo_span_attributes(self.repo),
                 "service.lane": self.lane,
             },
         ) as span:
@@ -711,6 +743,7 @@ class RepoWorker:
                     result = self._end_in_stop()
                 else:
                     result = "error"
+                    self._count_round_failure()
                     span.set_status("ERROR", str(exc)[:256])
                     span.set_attribute("error", True)
                     span.set_attribute("error.message", str(exc)[:256])
@@ -742,6 +775,12 @@ class RepoWorker:
                         self._cond.notify_all()
 
     def _execute_batch(self, batch: TriggerBatch) -> None:
+        """Execute a batch of triggers in the scope of its repository, so each record it writes
+        names the repository (#4576)."""
+        with repo_scope(self.repo):
+            self._execute_batch_round(batch)
+
+    def _execute_batch_round(self, batch: TriggerBatch) -> None:
         """Execute the job function and record Prometheus metrics and execution duration."""
         start_time = time.perf_counter()
         start_dt = self.clock()
@@ -755,7 +794,7 @@ class RepoWorker:
             f"service.job {self.repo}",
             kind="internal",
             attributes={
-                "service.repo": self.repo,
+                **_repo_span_attributes(self.repo),
                 "service.lane": self.lane,
                 "service.triggers": sum(batch.counts.values()),
                 "service.trigger_types": len(batch.counts),
@@ -773,6 +812,7 @@ class RepoWorker:
                     result = self._end_in_stop()
                 else:
                     result = "error"
+                    self._count_round_failure()
                     span.set_status("ERROR", str(exc)[:256])
                     span.set_attribute("error", True)
                     span.set_attribute("error.message", str(exc)[:256])
@@ -923,12 +963,19 @@ class ServiceManager:
             self.budget,
             identity=config.github_app.bot_login or "unknown",
         )
+        # The repositories of `service.repos` as `RepoRef` values: each metric label reads its key
+        # from this set, and any other repository counts under `other` (#4576).
+        self.configured_repos: frozenset[RepoRef] = frozenset(
+            ref for ref in map(repo_ref_or_none, config.repos) if ref is not None
+        )
         self.workers: dict[tuple[str, str], RepoWorker] = {
-            (repo, lane): RepoWorker(repo, lane, job, self.clock, self.pause)
+            (repo, lane): RepoWorker(
+                repo, lane, job, self.clock, self.pause, configured=self.configured_repos
+            )
             for repo in config.repos
             for lane, job in self.jobs.items()
         }
-        prime_service_counters(config.repos, config.lanes)
+        prime_service_counters(sorted(ref.key for ref in self.configured_repos), config.lanes)
         self._stop_event = threading.Event()
         self._ready = False
         self._draining = False
@@ -1046,7 +1093,10 @@ class ServiceManager:
             self.enqueue_trigger(repo, CONST_SERVICE_SOURCE_POLL, "", "")
             GLOBAL_METRICS.increment_counter(
                 CONST_SERVICE_METRIC_TRIGGERS,
-                labels={"repo": repo, "source": CONST_SERVICE_SOURCE_POLL},
+                labels={
+                    "repo": metric_repo_value(repo, self.configured_repos),
+                    "source": CONST_SERVICE_SOURCE_POLL,
+                },
             )
 
     def enqueue_trigger(
@@ -1259,6 +1309,14 @@ def rows_lease_of_pod(environ: Mapping[str, str] | None = None) -> LeaseHolder |
     return LeaseHolder(CONST_SERVICE_ROWS_LEASE_NAME, namespace, name)
 
 
+def start_metrics_server(host: str, port: int, registry: CollectorRegistry) -> WSGIServer:
+    """Serve `registry` on `host` and `port` from a daemon thread of prometheus-client, and give
+    back the server. The thread serves until the process exits, also after uvicorn closes its own
+    socket on SIGTERM, so a scrape reads the counts of the drain (#4876)."""
+    server, _thread = start_http_server(port, addr=host, registry=registry)
+    return server
+
+
 def create_service_app(
     jobs: Mapping[str, LaneJob] | None = None,
     settings: Settings | None = None,
@@ -1274,6 +1332,9 @@ def create_service_app(
     read_row_state: Callable[[], None] | None = None,
     lanes: Mapping[str, LaneSpec] | None = None,
     tracer_provider: TracerProvider | None = None,
+    metrics_host: str = DEFAULT_REST_HOST,
+    metrics_port: int | None = None,
+    start_metrics: Callable[[str, int, CollectorRegistry], object] = start_metrics_server,
 ) -> FastAPI:
     """Construct production FastAPI service application. `jobs` is each lane's job, run by one
     worker per lane of each repository, the default logging job in one lane when none is given;
@@ -1283,7 +1344,10 @@ def create_service_app(
     the Service's identity, which stops every round for good; `consumers` take the webhook
     events, the roadmap consumer when none are given; `state_dir` keeps the halt and the budget
     window across a restart, which then keeps the halt until a person removes its record.
-    `rows_lease` and `read_row_state` go to `ServiceManager` (#6058)."""
+    `rows_lease` and `read_row_state` go to `ServiceManager` (#6058). With a `metrics_port`, the
+    start calls `start_metrics` to serve `GLOBAL_METRICS` on `metrics_host` and that port until
+    the process exits, and the stop waits `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after the
+    drain, so a scrape reads the counts of the drain after uvicorn closed its socket (#4876)."""
     active_settings = settings or load_settings()
     resolved_secret = _resolve_webhook_secret(active_settings, webhook_secret)
     service_clock = clock or (lambda: datetime.now(UTC))
@@ -1311,11 +1375,20 @@ def create_service_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if metrics_port is not None:
+            start_metrics(metrics_host, metrics_port, GLOBAL_METRICS.registry)
         await manager.start()
         try:
             yield
         finally:
             await manager.drain_and_stop()
+            if metrics_port is not None:
+                logger.info(
+                    MESSAGES.serve.scrape_wait.format(
+                        seconds=CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS, port=metrics_port
+                    )
+                )
+                await service_sleep(CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS)
 
     app = FastAPI(
         docs_url=None,

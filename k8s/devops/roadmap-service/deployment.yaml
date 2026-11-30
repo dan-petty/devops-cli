@@ -39,12 +39,14 @@ spec:
         valkey-client: "true"
       annotations:
         prometheus.io/scrape: "true"
-        prometheus.io/port: "8000"
+        # CONST_SERVICE_METRICS_PORT: the metrics server of the Service, which serves the counters
+        # until the process exits. uvicorn closes port 8000 on SIGTERM, before the drain (#4876).
+        prometheus.io/port: "8001"
     spec:
       # CONST_SERVICE_STOP_GRACE_SECONDS: the preStop sleep (10 s), the drain wait (600 s) and the
       # cut wait (30 s) of the stop of the Service (#4485), the call that gives back the Lease
-      # (5 s), and 15 s for the exit (#6058).
-      terminationGracePeriodSeconds: 660
+      # (5 s), 15 s for the exit (#6058), and the wait of 60 s for the last scrape (#4876).
+      terminationGracePeriodSeconds: 720
       # local-path binds the volume on the node where the pod first runs, and the root disk of the
       # control-plane node has the least free space (#1634; k8s/README.md, Local-Path Volume Placement).
       affinity:
@@ -81,6 +83,9 @@ spec:
           ports:
             - name: http
               containerPort: 8000
+              protocol: TCP
+            - name: metrics
+              containerPort: 8001
               protocol: TCP
           securityContext:
             allowPrivilegeEscalation: false

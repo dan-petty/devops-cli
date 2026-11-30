@@ -1,7 +1,7 @@
 # scanner-adapters Specification
 
 ## Purpose
-How the scanner adapters of `devops_cli.security` start Gitleaks, Popeye and Pluto with the flags that each tool takes, and read the report that each tool writes, so that a scan that finds something is never read as a failed scan or a clean scan.
+How the scanner adapters of `devops_cli.security` start Gitleaks, Polaris and Pluto with the flags that each tool takes, and read the report that each tool writes, so that a scan that finds something is never read as a failed scan or a clean scan.
 
 ## Requirements
 
@@ -19,17 +19,6 @@ The Gitleaks adapter SHALL run `gitleaks dir --report-format json --report-path 
 #### Scenario: The agent tool reports the leak
 - **WHEN** the agent calls `scan_gitleaks` over a file in which Gitleaks finds a leak
 - **THEN** the reply is `Gitleaks scan status: ok`, then `Findings (1):`, then the line of the finding
-
-### Requirement: Popeye reports warnings and errors over the namespace that it gets
-The Popeye adapter SHALL run `popeye -o json -l warn`, followed by `-A` when it gets no namespace, by `-n <namespace>` when it gets a namespace, and by `--context <context>` when it gets a context other than the current one. The parser SHALL read `popeye.sections` and SHALL give one finding for each issue: at `k8s:<linter>/<namespace>/<name>`, followed by `/<group>` when the group names a container, with the message as its title, and with the severity MEDIUM for level 2 and HIGH for level 3.
-
-#### Scenario: Popeye reports issues of a resource and of its container
-- **WHEN** Popeye runs over the namespace `argocd`, exits 1, and reports a level 3 issue and a level 2 issue of the Deployment `argocd/argocd-applicationset-controller`, and a level 2 issue of its container `applicationset-controller`
-- **THEN** the scan ran, the command is `popeye -o json -l warn -n argocd`, and the findings are a HIGH and a MEDIUM finding at `k8s:deployments/argocd/argocd-applicationset-controller` and a MEDIUM finding at `k8s:deployments/argocd/argocd-applicationset-controller/applicationset-controller`
-
-#### Scenario: Popeye gets no namespace
-- **WHEN** the adapter runs Popeye with no namespace
-- **THEN** the command is `popeye -o json -l warn -A`
 
 ### Requirement: Pluto names its target relative to its working directory
 The Pluto adapter SHALL name its target relative to the directory that the command starts in, because Pluto writes each `filePath` as that directory joined to the path that it read. The parser SHALL name the manifest by the normalized `filePath`.
@@ -250,3 +239,25 @@ The kubeconform runner in `src/devops_cli/security/kubeconform.py` (`Kubeconform
 #### Scenario: The runner passes the default and a pinned catalog
 - **WHEN** the runner is called with `schema_locations=("default", "https://raw.githubusercontent.com/datreeio/CRDs-catalog/<40-char-sha>/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json")`
 - **THEN** the constructed kubeconform command contains `-strict`, `-schema-location default`, and `-schema-location` with the pinned catalog URL
+
+### Requirement: The Polaris adapter audits the namespace that it gets
+The Polaris adapter SHALL run `polaris audit --format json --only-show-failed-tests --log-level error`, followed by `--namespace <namespace>` when it gets a namespace, and by `--context <context>` when it gets a context other than the current one. With a namespace, the parser SHALL give no finding for a resource of another namespace.
+
+#### Scenario: A report with a resource of another namespace
+- **WHEN** Polaris runs over the namespace `argocd` and reports failed checks of a Deployment and a RoleBinding of `argocd`, and of a Deployment of `cert-manager`
+- **THEN** the scan ran, and the findings are the checks of the two resources of `argocd`
+
+#### Scenario: Polaris gets no namespace
+- **WHEN** the adapter runs Polaris with no namespace
+- **THEN** the command names no `--namespace`, and each resource of the report gives its findings
+
+### Requirement: Polaris reports one finding for each failed check
+The parser SHALL give one finding for each check of a resource, of its pod and of each of its containers, at `k8s:<kind>/<namespace>/<name>`, followed by `/<container>` for a check of a container. A cluster-scoped resource SHALL have no `<namespace>/`. The title SHALL be `[<check ID>] <message>`, and the severity HIGH for `danger` and MEDIUM for `warning`.
+
+#### Scenario: Checks of a resource, its pod and its container
+- **WHEN** the report holds failed `warning` checks of a Deployment, of its pod and of its container, and a failed `danger` check of a RoleBinding
+- **THEN** the checks of the Deployment and of its pod are MEDIUM findings at the Deployment, the check of the container is a MEDIUM finding at the container, and the check of the RoleBinding is a HIGH finding
+
+#### Scenario: A cluster-scoped resource
+- **WHEN** the report holds a failed `danger` check of a ClusterRoleBinding
+- **THEN** the finding is HIGH at `k8s:ClusterRoleBinding/<name>`

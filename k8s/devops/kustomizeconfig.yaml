@@ -1,0 +1,7 @@
+# The image field of a WorkflowTemplate for the `images` transformer of kustomize (#4566).
+# kustomize knows the image fields of the core workloads only. Without this entry, the
+# `spec.source.kustomize.images` entry of Application devops does not set the digest of a
+# template image, and each Workflow runs the untagged image.
+images:
+  - path: spec/templates[]/container/image
+    kind: WorkflowTemplate

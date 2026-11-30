@@ -8,6 +8,7 @@ from typing import Annotated
 import typer
 
 from devops_cli.config.constants import (
+    CONST_K8S_VOLUME_CHECK_HEADING,
     CONST_K8S_VOLUME_MOVE_CLAIM_SUFFIX,
     CONST_K8S_VOLUME_MOVE_SAVE_DIR,
     CONST_K8S_VOLUME_RECLAIM_HEADING,
@@ -25,6 +26,11 @@ from devops_cli.k8s.volume import (
     plan_volume_reclaim_requests,
     reclaim_volume,
     verify_volume_orphaned,
+)
+from devops_cli.k8s.volume_check import (
+    NVME_BASE_DIR,
+    control_plane_volume_findings,
+    plan_volume_check_requests,
 )
 from devops_cli.k8s.volume_move import (
     POINT_OF_NO_RETURN_INDEX,
@@ -53,6 +59,35 @@ app = new_typer(help=HELP.k8s.volume_app, no_args_is_help=True)
 def _is_interactive() -> bool:
     """Check if the session has an interactive TTY standard input."""
     return getattr(sys.stdin, "isatty", lambda: False)()
+
+
+@app.command(name="check", help=HELP.k8s.volume_check)
+@dry_run_class("request-plan")
+def volume_check_cmd(
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.k8s.volume_check_dry_run)] = False,
+    context: Annotated[
+        str | None, typer.Option("--context", "-c", help=HELP.k8s.context_target)
+    ] = None,
+) -> None:
+    """Fail when a control-plane local-path volume sits under the k3s storage directory (#3985)."""
+    if dry_run or is_dry_run():
+        render_request_plan(CONST_K8S_VOLUME_CHECK_HEADING, plan_volume_check_requests())
+        return
+
+    core = get_k8s_client(context=context)
+    nodes = core.list_node().items
+    pvs = core.list_persistent_volume().items
+    findings = control_plane_volume_findings(pvs=pvs, nodes=nodes)
+    if not findings:
+        print_success(MESSAGES.k8s.volume_check_pass.format(base=NVME_BASE_DIR))
+        return
+    for finding in findings:
+        print_error(
+            MESSAGES.k8s.volume_check_finding.format(
+                name=finding.name, node=finding.node, path=finding.path, base=NVME_BASE_DIR
+            )
+        )
+    raise typer.Exit(2)
 
 
 @app.command(name="reclaim", help=HELP.k8s.volume_reclaim)

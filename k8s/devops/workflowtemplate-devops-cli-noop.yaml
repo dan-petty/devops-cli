@@ -1,0 +1,109 @@
+# The no-op unit of the roadmap Workflows (#4566): one `devops --version` run of the Service image,
+# then a wait of `hold` seconds that keeps the mutex of the item. It mounts no Secret, makes no
+# GitHub request and exports no telemetry. The measurements of k8s/README.md (Argo Workflows,
+# Measurement) submit it.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: devops-cli-noop
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-noop
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  entrypoint: noop
+  arguments:
+    parameters:
+      # The repository name and the issue number of the item. Each job of an item holds the mutex
+      # item-<repo>-<n>, so two Workflows of one item do not run at the same time.
+      - name: repo
+      - name: item
+      # The seconds that the Workflow keeps the mutex after the version step.
+      - name: hold
+        value: "0"
+  synchronization:
+    mutexes:
+      - name: "item-{{workflow.parameters.repo}}-{{workflow.parameters.item}}"
+  serviceAccountName: devops-cli
+  # The pods mount no account token. The executor writes the task results through the API server
+  # with the account argo-executor, which the environment repository makes with its Role.
+  automountServiceAccountToken: false
+  executor:
+    serviceAccountName: argo-executor
+  activeDeadlineSeconds: 300
+  # The Workflow, and with it every pod, is deleted an hour after it finishes. A pod of a
+  # succeeded Workflow goes at once, and a failed Workflow keeps its pods for inspection until then.
+  ttlStrategy:
+    secondsAfterCompletion: 3600
+  podGC:
+    strategy: OnWorkflowSuccess
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: devops-cli-noop
+      app.kubernetes.io/part-of: devops-cli-stack
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  templates:
+    - name: noop
+      steps:
+        - - name: version
+            template: version
+        - - name: hold
+            template: hold
+    - name: version
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-noop
+          app.kubernetes.io/part-of: devops-cli-stack
+      container:
+        image: ghcr.io/dan-petty/devops-cli/service
+        imagePullPolicy: IfNotPresent
+        # Without a command the controller looks the image's entrypoint up in the registry over
+        # HTTPS.
+        command: [devops]
+        args: ["--version"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: DEVOPS_CLI_TELEMETRY_ENABLED
+            value: "false"
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          # The cluster name is the name in monitoring/k8s-monitoring-values.yaml of
+          # dan-petty/homelab, as in WorkflowTemplate rag-ingest.
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+    # A suspend node starts no pod. It resumes by itself after `hold` seconds.
+    - name: hold
+      suspend:
+        duration: "{{workflow.parameters.hold}}"

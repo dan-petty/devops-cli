@@ -8,7 +8,7 @@ import hmac
 import inspect
 import logging
 import threading
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -50,10 +50,11 @@ from devops_cli.config.constants import (
     WebhookProviderName,
 )
 from devops_cli.config.settings import load_settings
-from devops_cli.github.repo_ref import RepoRef
+from devops_cli.github.repo_ref import RepoRef, metric_repo_value
 from devops_cli.lang import MESSAGES
 from devops_cli.models.webhooks import GitHubWebhookPayload, WebhookComment, issue_left
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.repo_context import repo_scope
 
 if TYPE_CHECKING:
     from devops_cli.server.service import ServiceManager
@@ -402,7 +403,10 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
     ) -> None:
         GLOBAL_METRICS.increment_counter(
             CONST_SERVICE_METRIC_TRIGGERS,
-            labels={"repo": repo, "source": CONST_SERVICE_SOURCE_WEBHOOK},
+            labels={
+                "repo": metric_repo_value(repo, _configured_repos(service_manager)),
+                "source": CONST_SERVICE_SOURCE_WEBHOOK,
+            },
         )
         if _handle_and_filter_infra(repo, event, action, payload, service_manager):
             return
@@ -547,17 +551,19 @@ class _Delivery:
             CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
             labels={"provider": str(self.provider), "event": event, "outcome": outcome},
         )
-        logger.info(
-            MESSAGES.serve.webhook_delivery,
-            extra={
-                "provider": str(self.provider),
-                "event": self.event[:CONST_MAX_ERROR_DETAIL_LENGTH],
-                "action": self.action,
-                "delivery": self.delivery[:CONST_MAX_ERROR_DETAIL_LENGTH],
-                "repo": self.repo,
-                "outcome": outcome,
-            },
-        )
+        # The scope names the record with the casefolded key of the delivery's repository (#4576).
+        with repo_scope(self.repo):
+            logger.info(
+                MESSAGES.serve.webhook_delivery,
+                extra={
+                    "provider": str(self.provider),
+                    "event": self.event[:CONST_MAX_ERROR_DETAIL_LENGTH],
+                    "action": self.action,
+                    "delivery": self.delivery[:CONST_MAX_ERROR_DETAIL_LENGTH],
+                    "repo": self.repo,
+                    "outcome": outcome,
+                },
+            )
 
 
 def _declares_more_than_the_cap(declared: str) -> bool:
@@ -707,7 +713,9 @@ def _hand_to_consumers(
     return _acknowledged(first, _REFUSAL_OUTCOMES.get(first, CONST_SERVICE_OUTCOME_IGNORED))
 
 
-def _count_closed_roadmap_item(repo: str, payload: GitHubWebhookPayload) -> None:
+def _count_closed_roadmap_item(
+    repo: str, payload: GitHubWebhookPayload, configured: Collection[RepoRef]
+) -> None:
     """Count a closed roadmap item by repository and reason (#4580). An issue that holds no
     `priority/` label is no roadmap item, so it counts nothing. The reason is GitHub's
     `state_reason` when it is a known value, and `unknown` otherwise. The count sits after the
@@ -727,7 +735,7 @@ def _count_closed_roadmap_item(repo: str, payload: GitHubWebhookPayload) -> None
     )
     GLOBAL_METRICS.increment_counter(
         CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED,
-        labels={"repo": repo, "reason": reason},
+        labels={"repo": metric_repo_value(repo, configured), "reason": reason},
     )
 
 
@@ -755,7 +763,7 @@ def _route(
         return _acknowledged("duplicate", CONST_SERVICE_OUTCOME_IGNORED)
     repo = payload.repository.full_name
     if len(pending) == len(subscribed) and delivery.event in CONST_ROADMAP_WEBHOOK_EVENTS:
-        _count_closed_roadmap_item(repo, payload)
+        _count_closed_roadmap_item(repo, payload, _configured_repos(service_manager))
     return _hand_to_consumers(
         delivery, repo, payload, pending, delivery_cache=service_manager.delivery_cache
     )
@@ -845,13 +853,25 @@ def _receiver(
     return receive
 
 
+def _configured_repos(service_manager: ServiceManager) -> frozenset[RepoRef]:
+    """The repositories of `service.repos` as `RepoRef` values, which the `repo` labels read. A
+    manager that holds none counts every repository under `other` (#4576)."""
+    return getattr(service_manager, "configured_repos", frozenset())
+
+
 def _closed_label_sets(service_manager: ServiceManager) -> list[dict[str, str]]:
     """Each label set that `CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED` counts: each managed
     repository and each reason. The Service creates each of them at zero when its routes are built
     (#4580)."""
+    repos = sorted(
+        {
+            metric_repo_value(repo, _configured_repos(service_manager))
+            for repo in service_manager.managed_repos
+        }
+    )
     return [
         {"repo": repo, "reason": reason}
-        for repo in sorted(service_manager.managed_repos)
+        for repo in repos
         for reason in CONST_SERVICE_ROADMAP_CLOSE_REASONS
     ]
 

@@ -102,6 +102,19 @@ serverFiles:
             annotations:
               summary: "All {{ $labels.row }} jobs of {{ $labels.repo }} failed in the last hour, on the {{ $labels.lane }} lane"
               description: '{namespace="devops"} | json | repo="{{ $labels.repo }}" | lane="{{ $labels.lane }}" (docs/CLUSTER.md, Roadmap service)'
+          # A round whose job raised an error before its first row (#3666). No row of the lane
+          # counted a job in the hour, so the rounds of the lane fail before any row runs.
+          - alert: RoadmapServiceRoundsFailing
+            expr: >-
+              sum by (repo, lane) (increase(devops_cli_service_round_failures_total{job="roadmap-service"}[1h])) > 0
+              unless on (repo, lane)
+              sum by (repo, lane) (increase(devops_cli_service_jobs_total{job="roadmap-service"}[1h])) > 0
+            for: 30m
+            labels:
+              severity: warning
+            annotations:
+              summary: "The rounds of the {{ $labels.lane }} lane of {{ $labels.repo }} failed before any row ran in the last hour"
+              description: '{namespace="devops"} | json | repo="{{ $labels.repo }}" | lane="{{ $labels.lane }}" (docs/CLUSTER.md, Roadmap service)'
           # A fix-checks Job that ended with no result line (#5027). The watch row counts it with
           # the result `none` when an eviction, a drain (exit 75) or a kill ended it, and starts
           # the next attempt within its cap; with `error` when the command exited 1, and with
@@ -514,18 +527,21 @@ serverFiles:
             annotations:
               summary: "OpenRouter spend reconciliation Job {{ $labels.job_name }} failed"
               description: "Daily OpenRouter spend reconciliation Job {{ $labels.job_name }} failed. Check `kubectl -n devops logs job/{{ $labels.job_name }}` (k8s/README.md, Alerting)."
-      # Argo workflow for RAG ingestion (#1653).
+      # Argo workflow for RAG ingestion (#1653). With no series of the freshness metric, the first
+      # branch gives no result, so the `absent()` branch fires (#4566). Its alert has no `repo`
+      # label.
       - name: rag-ingest
         rules:
           - alert: RagIngestBehind
             expr: >-
               time() - max by (repo) (devops_cli_rag_ingest_last_success_timestamp_seconds) > 360
+              or absent(devops_cli_rag_ingest_last_success_timestamp_seconds)
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: "RAG index for repository {{ $labels.repo }} is behind"
-              description: "No RAG ingestion run succeeded for repository {{ $labels.repo }} in the last two schedule periods (k8s/README.md, Alerting)."
+              summary: "RAG index{{ with $labels.repo }} for repository {{ . }}{{ end }} is behind"
+              description: "{{ with $labels.repo }}No RAG ingestion run succeeded for repository {{ . }} in the last two schedule periods{{ else }}Prometheus has no series devops_cli_rag_ingest_last_success_timestamp_seconds, so no RAG ingestion run reported a success{{ end }} (k8s/README.md, Alerting)."
       # The nightly drift check of the repository settings (#6783). CronJob repos-drift runs
       # `devops repos onboard --all --plan` each night and sets devops_cli_repos_drift_rows for
       # each repository of service.repos: the rows off the baseline (state="drift") and the rows

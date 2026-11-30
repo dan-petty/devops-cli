@@ -155,3 +155,70 @@ The Service SHALL create each bounded label set of its implement pipeline counte
 #### Scenario: A new Service exposes zero counter series
 - **WHEN** A Service starts with repository `owner/repo` and item classes `feat` and `fix`.
 - **THEN** Each new counter exposes a zero series for each known label set before any runner Job is reported.
+
+### Requirement: The round failure counter counts a round that fails before its rows
+The Service SHALL add 1 to `devops_cli_service_round_failures_total` with the labels `repo` and `lane` each time a round of a lane or a scoped update ends with an error that is not the stop of the Service. The Service SHALL create each `repo` and `lane` label set of the counter at zero when it starts. The Service SHALL NOT count a round that the stop of the Service ends.
+
+#### Scenario: A round that fails before its first row
+- **WHEN** the status lane runs a round for `example/app` and the job of the round raises an error before any row runs
+- **THEN** the round failure counter with `repo` `example/app` and `lane` `status` grows by 1, and no series of the job counter grows for that round
+
+#### Scenario: The counter exists at zero after start
+- **WHEN** the Service starts with the repositories `example/app` and `example/tools`
+- **THEN** the round failure counter exists at 0 for each repository and each lane of `service.lanes`
+
+#### Scenario: A round that the stop of the Service ends
+- **WHEN** the stop of the Service ends a round of the status lane
+- **THEN** the round failure counter does not change
+
+### Requirement: The rounds failing alert fires when a lane fails before any row runs
+`RoadmapServiceRoundsFailing` SHALL fire when a repository and a lane have round failures in the last hour, and no job of that lane and repository counted in the same hour. Its `for` SHALL be 30 minutes.
+
+#### Scenario: Rounds fail and no row of the lane runs
+- **WHEN** `promtool test rules` evaluates a lane of `example/app` whose round failure counter grows and whose job counter does not grow
+- **THEN** `RoadmapServiceRoundsFailing` fires with the labels `repo` `example/app` and `lane` `status`
+
+#### Scenario: A row of the lane runs while the rounds fail
+- **WHEN** `promtool test rules` evaluates a lane whose round failure counter grows and whose row `metrics` succeeds in the same hour
+- **THEN** `RoadmapServiceRoundsFailing` does not fire
+
+### Requirement: The Service serves its counters on a port of its own
+`devops serve --service` SHALL serve the registry of `GLOBAL_METRICS` from a prometheus-client server on its `--host` and `CONST_SERVICE_METRICS_PORT`, which runs until the process exits. `create_service_app` with no metrics port SHALL start no metrics server.
+
+#### Scenario: The metrics server starts with the Service
+- **WHEN** a test enters the lifespan of `create_service_app(metrics_host="127.0.0.1", metrics_port=8001)` with an in-memory `start_metrics`
+- **THEN** the fake records host `127.0.0.1`, port 8001 and the registry of `GLOBAL_METRICS`
+
+#### Scenario: No metrics server by default
+- **WHEN** a test enters the lifespan of `create_service_app()` with an in-memory `start_metrics`
+- **THEN** the fake records no call
+
+#### Scenario: The serve command passes the metrics port
+- **WHEN** `devops serve --service --host ::1` runs with a fake server starter
+- **THEN** the factory of the Service gets `metrics_host` `::1` and `metrics_port` `CONST_SERVICE_METRICS_PORT`, and the dry run lists the bind of that port
+
+#### Scenario: The real start serves the registry
+- **WHEN** `start_metrics_server` serves `GLOBAL_METRICS` on a loopback port that the test process binds
+- **THEN** a GET of `/metrics` on that port answers 200 with the counters of the registry
+
+### Requirement: The Service waits one scrape interval after the drain
+With a metrics port, the stop of the Service SHALL wait `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after the drain and before the process exits, and SHALL NOT stop the metrics server. With no metrics port, the stop SHALL NOT wait.
+
+#### Scenario: The stop waits one scrape interval
+- **WHEN** a Service with a metrics port stops and its drain ends at once
+- **THEN** its sleep records `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after each worker thread ended, and the metrics server is not stopped before or after the wait
+
+#### Scenario: No wait with no metrics port
+- **WHEN** a Service with no metrics port stops
+- **THEN** its sleep records no wait
+
+#### Scenario: A rollout during a round
+- **WHEN** a rollout of the Service starts while a round of the `implement` row runs, and a person compares the reports of that round in Loki with `sum by (pod) (devops_cli_service_implement_jobs_total)` of the old pod
+- **THEN** the counter of the old pod counts each report of that round
+
+### Requirement: Prometheus scrapes the Service on its metrics port
+The Service pod SHALL carry the annotation `prometheus.io/port` with the value of `CONST_SERVICE_METRICS_PORT` and a container port `metrics` on that port. The NetworkPolicy of the pod SHALL admit that port, and not port 8000, from namespace `monitoring`.
+
+#### Scenario: The manifests of the scrape
+- **WHEN** `uv run devops ci --check --only k8s` runs
+- **THEN** the row passes with the annotation `prometheus.io/port: "8001"`, the container port `metrics` and the ingress rule for TCP 8001 from `monitoring`

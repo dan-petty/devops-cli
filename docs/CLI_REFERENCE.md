@@ -120,12 +120,18 @@ The command groups of `devops` and their commands. The page of each group in `co
 |  | `devops k8s rbac-audit [OPTIONS]` | Audit RBAC RoleBindings and ServiceAccounts for overprivileged access. |
 |  | `devops k8s lint [OPTIONS] <target>` | Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart
 source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the
-builds in one run with the .kube-linter.yaml of the repository that holds the tree. A git
-source of another public repository is fetched at its revision. With TARGET, lint it with the
+builds in one run with the .kube-linter.yaml of the repository that holds the tree. In a
+chart render and in a Kustomize build of a path source, a namespaced object that names no
+namespace takes the destination namespace of its Application. A git source of another public
+repository is fetched at its revision. With --no-charts, render no chart source and name each
+one that was not linted. With TARGET, lint it with the
 .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
 renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
 kube-linter row of devops ci lints k8s/devops. |
-|  | `devops k8s audit [OPTIONS]` | Sanitize active K8s/Minikube cluster resource health using Derailed Popeye. |
+|  | `devops k8s audit [OPTIONS]` | Audit the resources of the current cluster for best practices with Fairwinds Polaris, with
+its default checks. A .polaris.yaml at the root of the repository that holds the environment
+tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else
+from the project profile of the current repository or of an infra repo. |
 |  | `devops k8s check-deprecated [OPTIONS] <target>` | Scan manifests for deprecated/removed K8s API versions using Fairwinds Pluto. |
 |  | `devops k8s image-pins [OPTIONS] <target>` | Render each Argo CD Application of the environment tree, or the kustomization folder
 TARGET, and resolve each image it pins in its registry, as an anonymous client, without pulling

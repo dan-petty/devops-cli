@@ -13,7 +13,7 @@ FROM node:24.22.3-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4f
 # and the digest of this line, in the devtools group with the devcontainer image (#4361). The runner
 # uses the OpenSpec of this image. The OpenSpec pin of the project reaches a runner Job through the
 # coder bootstrap (#6517) after #6409.
-FROM ghcr.io/dan-petty/devtools:1.5.3@sha256:e5697f58c89cca9eb31bca820cb07b9871cc02b66d88afe25ea3599a73507735 AS devtools
+FROM ghcr.io/dan-petty/devtools:1.6.1@sha256:c96a03c0588f245dd34dd1ea83b4befb4f981269f2590183ae2aa048f7b5d6bf AS devtools
 
 # The runtime requirements of `uv.lock` with the `review` extra, with their hashes and without the
 # project (#4550). A release changes the project version in `pyproject.toml` and `uv.lock`, but not
@@ -143,6 +143,9 @@ ENV HOME=/home/devops \
 WORKDIR /home/devops
 USER 1000:1000
 
+# A Job of this image runs to its end. Kubernetes runs no health check of Docker (Trivy DS-0026).
+HEALTHCHECK NONE
+
 ENTRYPOINT ["devops"]
 
 # The uv cache seed for runner Job checkouts (#4814). Built FROM `devtools` so it carries the
@@ -240,6 +243,10 @@ ENV HOME=/home/devops \
 WORKDIR /home/devops
 USER 1000:1000
 
+# Kubernetes runs no health check of Docker. The probes of k8s/devops/mcp-server check the pod
+# (Trivy DS-0026).
+HEALTHCHECK NONE
+
 ENTRYPOINT ["devops"]
 
 # The service stage. No build caches it (`no-cache-filters: service`), so it takes the security
@@ -265,6 +272,10 @@ ENV HOME=/home/devops \
 
 WORKDIR /home/devops
 USER 1000:1000
+
+# Kubernetes runs no health check of Docker. The probes of k8s/devops/roadmap-service check the pod
+# (Trivy DS-0026).
+HEALTHCHECK NONE
 
 EXPOSE 8000
 ENTRYPOINT ["devops"]

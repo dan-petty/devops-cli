@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.258.2"
+version = "0.264.1"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.14"
@@ -35,11 +35,11 @@ dependencies = [
     "packaging==26.4",
     "platformdirs==4.14.9",
     "fastapi==0.165.0",
-    "uvicorn==0.54.0",
+    "uvicorn==0.55.0",
     "tiktoken==0.14.0",
     "pydantic-ai[spec]==2.77.0",
     "pydantic-ai-harness[coder]==0.77.0",
-    "logfire==6.0.1",
+    "logfire==6.1.0",
     "pynacl==1.6.2",
     "openai==3.60.0",
     "anthropic==2.14.0",
@@ -89,8 +89,8 @@ dependencies = [
     "tomlkit==0.15.3",
     "numpy==2.5.5",
     "pytrec-eval-terrier==0.5.11",
-    "boto3==1.44.14",
-    "botocore==1.44.14",
+    "boto3==1.44.15",
+    "botocore==1.44.15",
     "python-ulid==4.2.0",
 ]
 
@@ -116,7 +116,7 @@ dev = [
     "ruff==0.17.6",
     "rumdl==0.3.10",
     "mypy==2.4.1",
-    "ty==0.0.113",
+    "ty==0.0.114",
     "types-PyYAML==6.0.12.20261122",
     "pytest-cov==7.1.0",
     {include-group = "coverage"},
@@ -126,10 +126,10 @@ dev = [
     "bandit==1.9.4",
     "zizmor==1.33.1",
     "pre-commit==4.7.0",
-    "hypothesis==6.170.24",
+    "hypothesis==6.170.26",
     "h11==0.16.0",
     "deptry==0.25.1",
-    "mutmut==3.8.1",
+    "mutmut==3.9.0",
     "syrupy==7.0.3",
     "ast-grep-cli==0.51.3",
     "time-machine==3.6.0",
@@ -150,7 +150,7 @@ dev = [
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.
 coverage = [
-    "coverage==7.17.5",
+    "coverage==7.18.0",
     "diff-cover==11.0.5",
 ]
 # The docs site builder (#5152). Zensical is a beta from 0.1.0, so the pin is exact.

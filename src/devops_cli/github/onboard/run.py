@@ -3,7 +3,8 @@
 `onboard_repository` runs the rows in the order that their reads and writes need, and gives them
 in number order. A read that fails makes its row `not readable`, and a write that fails makes it
 `failed`; the other rows still run, and the next run goes on from the live state. With `--confirm`,
-a failed preflight stops the run before its first write.
+a failed preflight stops the run before its first write. Rows 9 and 11 of the template repository
+are skipped.
 """
 
 from __future__ import annotations
@@ -67,6 +68,7 @@ from devops_cli.github.onboard.settings_rows import (
     token_scopes,
 )
 from devops_cli.github.onboard.template_pr import open_pull, ready_row, template_row
+from devops_cli.github.repo_ref import RepoRef
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
@@ -95,6 +97,10 @@ ROW_NAMES: Final[dict[int, str]] = {
 # The states of a template pull request whose checks have not passed: the ruleset waits, so it
 # requires only the checks that reported (D3).
 _OPEN_CHECKS: Final[frozenset[RowState]] = frozenset({RowState.WAITING, RowState.FAILED})
+# Why rows 9 and 11 of `github.template_repository` are skipped (#7873).
+_TEMPLATE_SOURCE_REASON: Final[str] = (
+    "the template repository is the source of the template files and holds no render of them"
+)
 
 
 def _guarded(number: int, step: Callable[[], Row]) -> Row:
@@ -138,22 +144,41 @@ class _Run:
         self.rows[number] = row
         return row
 
+    def baseline_row(self, number: int, step: Callable[[Baseline], Row]) -> Row:
+        """Row `number` from the baseline, or `not readable` with the reason."""
+        if self.baseline is None:
+            reason = self.baseline_error or "the baseline was not read"
+            return Row(
+                number,
+                ROW_NAMES[number],
+                RowState.NOT_READABLE,
+                reason=reason,
+                steps=self.baseline_steps,
+            )
+        return step(self.baseline)
+
     def with_baseline(self, number: int, step: Callable[[Baseline], Row]) -> Row | None:
         """Run row `number` with the baseline, or make it `not readable` with the reason."""
-        baseline = self.baseline
-        if baseline is None:
-            reason = self.baseline_error or "the baseline was not read"
-            return self.put(
-                number,
-                lambda: Row(
-                    number,
-                    ROW_NAMES[number],
-                    RowState.NOT_READABLE,
-                    reason=reason,
-                    steps=self.baseline_steps,
-                ),
-            )
-        return self.put(number, lambda: step(baseline))
+        return self.put(number, lambda: self.baseline_row(number, step))
+
+    def with_render(
+        self, number: int, template: str, step: Callable[[Baseline], Row]
+    ) -> Row | None:
+        """Run row `number`, which writes the render of `template` to the repository, or skip it
+        for the template repository itself, under its configured or its present name."""
+
+        def row() -> Row:
+            payload = self.ctx.repo_payload or {}
+            # The name of the run, and the name in the answer of GitHub, which differs after a
+            # rename.
+            names = (self.ctx.repo, str(payload.get("full_name") or self.ctx.repo))
+            if self.session.client.is_repository(template, *map(RepoRef, names)):
+                return Row(
+                    number, ROW_NAMES[number], RowState.SKIPPED, reason=_TEMPLATE_SOURCE_REASON
+                )
+            return self.baseline_row(number, step)
+
+        return self.put(number, row)
 
     def _derive_repo_answers(self) -> dict[str, Any]:
         """Read `release-please-config.json` and `scope/*` labels for an absent answers file."""
@@ -238,14 +263,14 @@ def _pull_rows(run: _Run, template: str) -> None:
         run.kept = (*run.kept, *(f"file {path}" for path in kept))
         return row
 
-    pull = run.with_baseline(9, template_pull)
+    pull = run.with_render(9, template, template_pull)
     if pull is not None and pull.state in _OPEN_CHECKS and not ctx.checks_passed:
         reason = "the ruleset waits for the checks of the template pull request"
         run.put(10, lambda: Row(10, ROW_NAMES[10], RowState.SKIPPED, reason=reason))
     else:
         run.with_baseline(10, lambda baseline: ruleset_row(session, writer, ctx, baseline))
     state = pull.state if pull is not None else RowState.SKIPPED
-    run.with_baseline(11, lambda _baseline: ready_row(session, writer, ctx, state))
+    run.with_render(11, template, lambda _baseline: ready_row(session, writer, ctx, state))
 
 
 def _preflight(run: _Run, step: Callable[[], Row]) -> None:

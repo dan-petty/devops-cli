@@ -79,7 +79,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`gh_views_sync`](#gh_views_sync) | `false` | Synchronize standardized views with the remote GitHub Projects v2 board. |
 | [`grafana_dashboards_list`](#grafana_dashboards_list) | `true` | List all dashboards. |
 | [`hydrate_tool_domain`](#hydrate_tool_domain) | `true` | Advertise the tools for one domain, which are withheld from the listing by default.  Call this before browsing a domain's tools. Available lazy domains include `argo`, `benchmark`, `brain`, `branches`, `ci`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`, `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`, `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`. Pass the domain name alone, for example `k8s`. |
-| [`k8s_audit`](#k8s_audit) | `true` | Sanitize active K8s/Minikube cluster resource health using Derailed Popeye. |
+| [`k8s_audit`](#k8s_audit) | `true` | Audit the resources of the current cluster for best practices with Fairwinds Polaris, with its default checks. A .polaris.yaml at the root of the repository that holds the environment tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else from the project profile of the current repository or of an infra repo. |
 | [`k8s_bootstrap`](#k8s_bootstrap) | `false` | Bootstrap homelab Kubernetes cluster with Minikube, Calico, and ingress. |
 | [`k8s_chaos`](#k8s_chaos) | `false` | Run resilience and chaos experiments against Kubernetes workloads. |
 | [`k8s_create_tls_secret`](#k8s_create_tls_secret) | `false` | Create or update a kubernetes.io/tls secret from certificate and private key files. |
@@ -87,7 +87,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`k8s_diff_helm`](#k8s_diff_helm) | `true` | Preview Kubernetes manifest diffs before executing a Helm upgrade. |
 | [`k8s_doctor`](#k8s_doctor) | `false` | Diagnose Kubernetes cluster deployment health, correlate failures, and recommend remediations. |
 | [`k8s_enable_tls`](#k8s_enable_tls) | `false` | Generate Homelab certificates and apply TLS secrets across Kubernetes cluster namespaces. |
-| [`k8s_lint`](#k8s_lint) | `true` | Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the builds in one run with the .kube-linter.yaml of the repository that holds the tree. A git source of another public repository is fetched at its revision. With TARGET, lint it with the .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source renders no object, when kube-linter did not run, and when it found no Kubernetes object. The kube-linter row of devops ci lints k8s/devops. |
+| [`k8s_lint`](#k8s_lint) | `true` | Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the builds in one run with the .kube-linter.yaml of the repository that holds the tree. In a chart render and in a Kustomize build of a path source, a namespaced object that names no namespace takes the destination namespace of its Application. A git source of another public repository is fetched at its revision. With --no-charts, render no chart source and name each one that was not linted. With TARGET, lint it with the .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source renders no object, when kube-linter did not run, and when it found no Kubernetes object. The kube-linter row of devops ci lints k8s/devops. |
 | [`k8s_logs`](#k8s_logs) | `true` | Stream pod logs or execute LogQL queries across cluster log streams. |
 | [`k8s_pods`](#k8s_pods) | `true` | List running pods with health status, restart counts, and age. |
 | [`k8s_security_stream`](#k8s_security_stream) | `true` | Stream runtime security anomaly events from Kubernetes Falco eBPF probes. |
@@ -1275,7 +1275,10 @@ Pass the domain name alone, for example `k8s`.
 
 ### `k8s_audit`
 
-Sanitize active K8s/Minikube cluster resource health using Derailed Popeye.
+Audit the resources of the current cluster for best practices with Fairwinds Polaris, with
+its default checks. A .polaris.yaml at the root of the repository that holds the environment
+tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else
+from the project profile of the current repository or of an infra repo.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -1283,6 +1286,7 @@ Sanitize active K8s/Minikube cluster resource health using Derailed Popeye.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
+| `k8s_dir` | `string` | No | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `k8s_bootstrap`
@@ -1410,8 +1414,11 @@ Generate Homelab certificates and apply TLS secrets across Kubernetes cluster na
 
 Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart
 source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the
-builds in one run with the .kube-linter.yaml of the repository that holds the tree. A git
-source of another public repository is fetched at its revision. With TARGET, lint it with the
+builds in one run with the .kube-linter.yaml of the repository that holds the tree. In a
+chart render and in a Kustomize build of a path source, a namespaced object that names no
+namespace takes the destination namespace of its Application. A git source of another public
+repository is fetched at its revision. With --no-charts, render no chart source and name each
+one that was not linted. With TARGET, lint it with the
 .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
 renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
 kube-linter row of devops ci lints k8s/devops.
@@ -1422,8 +1429,9 @@ kube-linter row of devops ci lints k8s/devops.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `target` | `string` | No | - | A K8s manifest file or directory to lint, with the .kube-linter.yaml of its repository (default: the build of each path source of the Argo CD Applications of the environment tree). |
+| `target` | `string` | No | - | A K8s manifest file or directory to lint, with the .kube-linter.yaml of its repository (default: the build of each path and Helm chart source of the Argo CD Applications of the environment tree). |
 | `k8s_dir` | `string` | No | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
+| `charts` | `boolean` | No | `True` | Render and lint the Helm chart sources of the Applications. Use --no-charts for a tree where another check lints them: the lint then names each chart source that it did not lint. A TARGET renders no chart source. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `k8s_logs`

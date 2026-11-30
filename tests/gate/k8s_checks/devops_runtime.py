@@ -14,21 +14,23 @@ from devops_cli.config.constants import (
     CONST_RUNNER_PHASE_PREPARE,
     CONST_RUNNER_PHASE_PUBLISH,
 )
-from tests.gate.k8s_render import applied_documents
+from tests.gate.k8s_render import applied_documents, pod_containers
 from tests.support.paths import REPO_ROOT
 
 DEVOPS_DIR = REPO_ROOT / "k8s" / "devops"
 
 
-def check_both_workloads_run_the_digest_image_updater_sets_and_pull_it_only_when_missing(
+def check_each_workload_runs_the_digest_image_updater_sets_and_pulls_it_only_when_missing(
     tmp_path: Path,
 ) -> None:
-    """Application devops renders the CronJob and roadmap-service on Image Updater's digest (#1485).
+    """Application devops renders each CronJob, Deployment and WorkflowTemplate of the devops-cli
+    images on Image Updater's digest (#1485, #4566).
 
     Git names the image untagged, and Argo CD adds the Application's `spec.source.kustomize.images`
     entry, which sets the digest, to the kustomization it builds, as the kustomization that this
-    check writes does. A tag of `latest` would default the pull policy to Always, so both
-    containers set IfNotPresent.
+    check writes does. The image field of a WorkflowTemplate is not a field that kustomize knows,
+    so the `configurations` entry of `k8s/devops/kustomization.yaml` names it. A tag of `latest`
+    would default the pull policy to Always, so each container sets IfNotPresent.
     """
     service = "ghcr.io/dan-petty/devops-cli/service"
     runner = "ghcr.io/dan-petty/devops-cli/runner"
@@ -53,24 +55,11 @@ def check_both_workloads_run_the_digest_image_updater_sets_and_pull_it_only_when
         check=True,
         timeout=30,
     ).stdout
-    workloads = [
-        d for d in yaml.safe_load_all(rendered) if d and d["kind"] in ("CronJob", "Deployment")
-    ]
-    pods = [
-        (
-            workload["kind"],
-            (
-                workload["spec"]["jobTemplate"]["spec"]
-                if workload["kind"] == "CronJob"
-                else workload["spec"]
-            )["template"]["spec"],
-        )
-        for workload in workloads
-    ]
     containers = {
-        (kind, container["name"], container["image"], container["imagePullPolicy"])
-        for kind, pod in pods
-        for container in [*pod.get("initContainers", []), *pod["containers"]]
+        (workload["kind"], name, container["image"], container["imagePullPolicy"])
+        for workload in yaml.safe_load_all(rendered)
+        if workload
+        for name, container in pod_containers(workload)
     }
     # Suspended CronJob template `service-probe` pins a third-party image by tag and digest
     # (#6411), and Renovate updates the pin.
@@ -89,7 +78,7 @@ def check_both_workloads_run_the_digest_image_updater_sets_and_pull_it_only_when
         [c[1] for c in valkey if "@sha256:" not in c[2]],
     ) == ({"Deployment"}, ["exporter", "valkey"], [])
     # Each container of the runner image gets the digest, the init containers of the runner
-    # template too (#3700).
+    # template (#3700) and the template of WorkflowTemplate infra-drift too.
     runners = {c for c in containers if c[2].startswith(runner)}
     containers -= runners
     assert (
@@ -101,6 +90,8 @@ def check_both_workloads_run_the_digest_image_updater_sets_and_pull_it_only_when
         ("CronJob", "devops-cli", f"{service}:latest@{digest}", "IfNotPresent"),
         ("Deployment", "mcp-server", "ghcr.io/dan-petty/devops-cli/mcp-server", "IfNotPresent"),
         ("Deployment", "service", f"{service}:latest@{digest}", "IfNotPresent"),
+        ("WorkflowTemplate", "ingest", f"{service}:latest@{digest}", "IfNotPresent"),
+        ("WorkflowTemplate", "version", f"{service}:latest@{digest}", "IfNotPresent"),
     }
 
 

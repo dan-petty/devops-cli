@@ -49,6 +49,8 @@ SCHEMA_PATH = "templates/github-repository.schema.json"
 CHECK_NAME = "PR title / Semantic PR title"
 WEBHOOK_URL = "https://webhooks.example.com/github"
 CLIENT_ID = "Iv23example"
+# The `_skip_if_exists` of the template: Copier writes such a file only when the folder lacks it.
+SKIP_IF_EXISTS = frozenset({".github/renovate.json", ".pre-commit-config.yaml", "version.txt"})
 # The prefix of an installation token of a GitHub App.
 _INSTALLATION_TOKEN = "ghs_"
 
@@ -201,8 +203,16 @@ def render_template(argv: tuple[str, ...], *, extra: dict[str, Any] | None = Non
         "openspec/config.yaml": OPENSPEC_CONFIG,
         "openspec/specs/.gitkeep": "",
     }
+    if release_flow and answers.get("release_type") == "simple":
+        files["version.txt"] = "0.0.0\n"
     for path, text in files.items():
         target = dest / path
+        if target.exists():
+            # Copier asks a person about each other file that the folder holds, so a render
+            # with no terminal needs `--overwrite`.
+            assert "--overwrite" in argv, f"copier copy over {path} with no --overwrite"
+            if path in SKIP_IF_EXISTS:
+                continue
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
 
@@ -321,6 +331,9 @@ class RepositoryState:
     scopes: str | None = "repo, workflow"
     login: str | None = None
     schema: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(SETTINGS_SCHEMA))
+    # The name that GitHub gives the template repository now, another one after a rename, or
+    # the status of a refused read.
+    template_full_name: str | int = TEMPLATE
     graphql: list[str] = field(default_factory=list)
     issues: list[dict[str, Any]] = field(default_factory=list)
     _ids: itertools.count[int] = field(default_factory=lambda: itertools.count(100))
@@ -423,6 +436,7 @@ class RepositoryState:
             ("POST", rf"/orgs/{re.escape(self.repo.partition('/')[0])}/repos", self._create),
             ("GET", repo, self._repo),
             ("PATCH", repo, self._patch_repo),
+            ("GET", template, self._template_repository),
             (
                 "GET",
                 rf"{template}/releases/latest",
@@ -611,9 +625,17 @@ class RepositoryState:
             return github_json({"message": "Not Found"}, status=404)
         return github_json(entries)
 
+    def _template_repository(self, *_: Any) -> httpx2.Response:
+        name = self.template_full_name
+        if isinstance(name, int):
+            return github_json({"message": "Not readable"}, status=name)
+        return github_json({"full_name": name})
+
     def _template_file(
-        self, found: re.Match[str], query: dict[str, str], _body: Any
+        self, found: re.Match[str], query: dict[str, str], body: Any
     ) -> httpx2.Response:
+        if self.repo == TEMPLATE and query.get("ref") != TEMPLATE_TAG:
+            return self._file(found, query, body)
         files = {SCHEMA_PATH: json.dumps(self.schema)} if query.get("ref") == TEMPLATE_TAG else None
         return self._contents(files, found["path"])
 
@@ -733,11 +755,18 @@ class RepositoryState:
         state = query.get("state", "open")
         return github_json(
             [
-                pull
+                self._with_head(pull)
                 for pull in self.pulls
                 if pull["head"]["ref"] == head and state in {pull["state"], "all"}
             ]
         )
+
+    def _with_head(self, pull: dict[str, Any]) -> dict[str, Any]:
+        """`pull` as GitHub answers it: an open pull request has the present head of its branch."""
+        if pull["state"] != "open":
+            return pull
+        head = pull["head"]
+        return {**pull, "head": {**head, "sha": self.refs.get(head["ref"], head["sha"])}}
 
     def _create_pull(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
         number = len(self.pulls) + 1
@@ -816,6 +845,9 @@ class RepositoryState:
         )
 
     def _tree(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
+        if not body["tree"]:
+            # GitHub refuses a tree write with no entry, also one that names a `base_tree`.
+            return github_json({"message": "Invalid tree info"}, status=422)
         base = self.commits[body["base_tree"].removeprefix("tree-")]
         sha = f"t{next(self._ids)}"
         self.commits[sha] = {**base, **{entry["path"]: entry["content"] for entry in body["tree"]}}
@@ -823,7 +855,8 @@ class RepositoryState:
 
     def _commit(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
         sha = f"c{next(self._ids)}"
-        self.commits[sha] = self.commits[body["tree"]]
+        # `tree-<commit>` is the tree of a commit; a tree write names its tree itself.
+        self.commits[sha] = self.commits[body["tree"].removeprefix("tree-")]
         return github_json({"sha": sha}, status=201)
 
     def _create_ref(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:

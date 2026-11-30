@@ -295,8 +295,8 @@ def test_group_analysis_receives_producing_tool_and_rule_family_manuals() -> Non
             sha="1234",
         ),
         MatchedManual(
-            path="it_domains/tools/kubelinter_popeye_pluto.md",
-            key="kb:it_domains/tools/kubelinter_popeye_pluto.md@5678",
+            path="it_domains/tools/kubelinter_polaris_pluto.md",
+            key="kb:it_domains/tools/kubelinter_polaris_pluto.md@5678",
             content="KubeLinter kubernetes quality documentation.",
             tools=("kube-linter", "kubelinter"),
             topics=(),
@@ -307,10 +307,10 @@ def test_group_analysis_receives_producing_tool_and_rule_family_manuals() -> Non
 
     bandit_kb = filter_kb_manuals_for_group(g_bandit, matched_manuals)
     assert "kb:it_domains/tools/bandit.md@1234" in bandit_kb
-    assert "kb:it_domains/tools/kubelinter_popeye_pluto.md@5678" not in bandit_kb
+    assert "kb:it_domains/tools/kubelinter_polaris_pluto.md@5678" not in bandit_kb
 
     k8s_kb = filter_kb_manuals_for_group(g_k8s, matched_manuals)
-    assert "kb:it_domains/tools/kubelinter_popeye_pluto.md@5678" in k8s_kb
+    assert "kb:it_domains/tools/kubelinter_polaris_pluto.md@5678" in k8s_kb
     assert "kb:it_domains/tools/bandit.md@1234" not in k8s_kb
 
 

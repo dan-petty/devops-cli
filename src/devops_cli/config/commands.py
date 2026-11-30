@@ -45,7 +45,7 @@ BIN_OPA: str = "opa"
 BIN_OPENSPEC: str = "openspec"
 BIN_OSV_SCANNER: str = "osv-scanner"
 BIN_PLUTO: str = "pluto"
-BIN_POPEYE: str = "popeye"
+BIN_POLARIS: str = "polaris"
 BIN_PV_MIGRATE: str = "pv-migrate"
 BIN_PRE_COMMIT: str = "pre-commit"
 BIN_PYTEST: str = "pytest"
@@ -171,16 +171,21 @@ def build_osv_scan_cmd(
     return cmd
 
 
-def build_popeye_cmd(context: str | None = None, namespace: str | None = None) -> list[str]:
-    """Build a Popeye cluster scan that reports warnings and errors as JSON, over `namespace` or,
-    with none, over every namespace. `-l` is Popeye's lint level; `-s` names resource sections."""
-    cmd = [BIN_POPEYE, "-o", "json", "-l", "warn"]
+def build_polaris_cmd(
+    context: str | None = None, namespace: str | None = None, config: Path | None = None
+) -> list[str]:
+    """Build a Polaris cluster audit that reports the failed checks as JSON, over `namespace` or,
+    with none, over every namespace. With `config`, Polaris merges that file with its default
+    checks, so the file holds only what differs. `--log-level error` leaves only errors on standard
+    error."""
+    cmd = [BIN_POLARIS, "audit", "--format", "json", "--only-show-failed-tests"]
+    cmd.extend(["--log-level", "error"])
     if namespace:
-        cmd.extend(["-n", namespace])
-    else:
-        cmd.append("-A")
+        cmd.extend(["--namespace", namespace])
     if context:
         cmd.extend(["--context", context])
+    if config is not None:
+        cmd.extend(["--config", str(config), "--merge-config"])
     return cmd
 
 

@@ -155,6 +155,28 @@ def check_the_lint_accepts_the_plural_fields_and_a_cronjob() -> None:
     assert argo_lint_problems(documents) == []
 
 
+def check_the_noop_template_mounts_no_token_and_locks_the_mutex_of_its_item() -> None:
+    """WorkflowTemplate `devops-cli-noop` mounts no account token in its pods, and its executor
+    writes the task results as `argo-executor`. Two of its Workflows of one item share the mutex
+    `item-<repo>-<n>`, the lock of each job of an item (#4566)."""
+    (spec,) = [
+        document["spec"]
+        for document in applied_documents(DEVOPS_DIR)
+        if document["kind"] == "WorkflowTemplate"
+        and document["metadata"]["name"] == "devops-cli-noop"
+    ]
+
+    assert (
+        spec.get("automountServiceAccountToken"),
+        spec.get("executor", {}).get("serviceAccountName"),
+        spec.get("synchronization"),
+    ) == (
+        False,
+        "argo-executor",
+        {"mutexes": [{"name": "item-{{workflow.parameters.repo}}-{{workflow.parameters.item}}"}]},
+    )
+
+
 def check_each_argo_object_of_the_product_base_passes_the_offline_lint() -> None:
     """Each Argo object that `kubectl apply -k k8s/devops` applies uses `schedules`, `mutexes`
     and `semaphores`, the fields that the controller v4 reads, and no other field that it does

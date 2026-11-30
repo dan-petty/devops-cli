@@ -78,6 +78,32 @@ Each NetworkPolicy of `k8s/devops` has one type. A policy with ingress and egres
 
 Each Argo object of `k8s/devops` uses the fields that the Argo Workflows controller v4 reads: `schedules` on a CronWorkflow, and `mutexes` and `semaphores` in `synchronization`. The controller refuses a CronWorkflow with the singular `schedule` (`SpecError`, `cron workflow must have at least one schedule`), and it does not read the singular `mutex` or `semaphore`. The installed CRDs keep unknown fields, so the API server and Argo CD accept such an object. The `k8s` row of `devops ci` runs `argo lint --offline` on the Argo objects of the render, and fails on each field that the controller does not know (`tests/gate/k8s_checks/argo_workflows.py`, #5289). The `argo` command comes from the devtools image. To run the lint by hand, run `uv run devops ci --check --only k8s`.
 
+kustomize sets an image only in the fields that it knows, and the image field of a WorkflowTemplate is not one of them. The `configurations` entry of `k8s/devops/kustomization.yaml` names that field (`k8s/devops/kustomizeconfig.yaml`, #4566). So the `images` entry of Application `devops` sets the release digest of each template image, as it does for a CronJob or a Deployment.
+
+### Measurement
+
+WorkflowTemplate `devops-cli-noop` (`k8s/devops/workflowtemplate-devops-cli-noop.yaml`) is the no-op check of the roadmap Workflows (#4566). It runs `devops --version` in the Service image, then waits `hold` seconds with no pod. For the full Workflow, it holds the mutex `item-<repo>-<n>` of its parameters `repo` and `item`. Its pods mount no account token, and its executor writes the task results as `argo-executor`.
+
+After Argo CD syncs Application `devops`, a person runs the measurement and records the results in a comment on #4566:
+
+```bash
+# One no-op run: the Workflow ends Succeeded on the image with the release digest.
+argo submit -n devops --from workflowtemplate/devops-cli-noop -p repo=devops-cli -p item=1 --wait
+# Two Workflows of one item: the second waits until the first releases the mutex.
+argo submit -n devops --from workflowtemplate/devops-cli-noop -p repo=devops-cli -p item=2 -p hold=120
+argo submit -n devops --from workflowtemplate/devops-cli-noop -p repo=devops-cli -p item=2
+```
+
+The comment gives these results:
+
+- The names and the times of the Workflows, and the image of the no-op pod.
+- The answer of the API server to a request with no token from the main container: 401 or 403.
+- If the wait for the mutex counts toward the `activeDeadlineSeconds` of the waiting Workflow.
+- If the waiting Workflow keeps its place in the queue when the controller restarts.
+- The template spec that a queued Workflow starts under `templateReferencing: Strict` after a change of the template: the spec at its creation, or the spec at its start.
+
+If two Workflows of one item run at the same time, the mutex with a parameter name does not work. Then the comment names a Valkey lease for each item in its place.
+
 ## Local-Path Volume Placement
 
 The StorageClasses `local-path` and `fast-nvme` use the local-path provisioner ([Prerequisites](#prerequisites)). It keeps a volume in a directory on one node, and it binds the volume on the node where the first pod of the claim runs (`WaitForFirstConsumer`). The volume then keeps each later pod of the claim on that node. The control-plane node of the homelab has the least free root disk space. So each pod that mounts a claim has this required node affinity:
@@ -95,6 +121,8 @@ affinity:
 Kubernetes puts the label `node-role.kubernetes.io/control-plane` on each control-plane node, so the rule needs no label of its own. The affinity has an effect on a new volume and on a moved volume. A bound volume keeps its pod on its node.
 
 Each pod that mounts a claim sets this affinity, in its manifest under `k8s/devops` or in the environment tree. Review holds this rule; no test reads the files (#6060). The environment tree records the pods that still stay on the control-plane node.
+
+`devops k8s volume check` reads the PersistentVolumes and the Nodes, and checks the placement of the volumes of each control-plane node (#3985). A volume of a control-plane node fails the check when its hostPath lies under the k3s storage directory `/var/lib/rancher/k3s/storage`, which is the root disk. The expected base directory is `/mnt/nvme-storage`. The command prints one line for each offending volume and exits 2 on a finding, and 0 when none is found. It makes read calls only, and `--dry-run` prints the planned LIST requests.
 
 ### Move a volume to another node
 
@@ -183,11 +211,11 @@ SLO 2 counts only the runner Jobs that end. kube-state-metrics shows a Job only 
 
 The [SRE guideline](../docs/guidelines/sre.md) sets the method of the SLOs, the burn-rate alerts, the page and ticket targets and the incident steps. [Service levels](#service-levels) holds the SLOs. This section holds the rules of the product. The rules of the cluster, Alertmanager, its receiver and the planned maintenance are in `k8s/README.md` of dan-petty/homelab (Alerting).
 
-The product rules, the groups that select a `devops_cli_*` series, are in `devops/monitoring/prometheus-rules-values.yaml`, under `serverFiles.devops_cli_alerting_rules.yml` (#5292). The `prometheus` Application of the environment gives the chart this file after the values of the environment, and `devops k8s deploy-stack` gives `helm upgrade` the files in the same order. The row work series that more than one consumer reads have a group of recording rules (#4562): the group `roadmap-service-recording` records `repo_lane_row:devops_cli_service_jobs_total:increase1h`, the failed jobs of the last hour by repository, lane, row and result, `service:devops_cli_service_budget_requests_per_limit:ratio`, the spent requests of the last hour over the hourly budget, and `repo_row_class:devops_cli_service_job_suspended:max`, the rows that wait after a failed round by repository, row and class. Each rule of the group matches `job=~"roadmap-service|roadmap-.+"` and drops the `job` label, so one recorded series holds the series of the Service and of a `roadmap-<row>` pod, and a move of the row work changes one name in the group and no consumer. The row work alerts `RoadmapServiceJobsFailing`, `RoadmapServiceGitHubRequestsHigh` and `RoadmapServiceRowSuspended` read the recorded series, and the router health selectors keep `job="roadmap-service"`, because the router keeps its own job. The cases of the group are in `tests/fixtures/prometheus_rules/roadmap_service_recording_tests.yaml`.
+The product rules, the groups that select a `devops_cli_*` series, are in `devops/monitoring/prometheus-rules-values.yaml`, under `serverFiles.devops_cli_alerting_rules.yml` (#5292). The `prometheus` Application of the environment gives the chart this file after the values of the environment, and `devops k8s deploy-stack` gives `helm upgrade` the files in the same order. The row work series that more than one consumer reads have a group of recording rules (#4562): the group `roadmap-service-recording` records `repo_lane_row:devops_cli_service_jobs_total:increase1h`, the failed jobs of the last hour by repository, lane, row and result, `service:devops_cli_service_budget_requests_per_limit:ratio`, the spent requests of the last hour over the hourly budget, and `repo_row_class:devops_cli_service_job_suspended:max`, the rows that wait after a failed round by repository, row and class. Each rule of the group matches `job=~"roadmap-service|roadmap-.+"` and drops the `job` label, so one recorded series holds the series of the Service and of a `roadmap-<row>` pod, and a move of the row work changes one name in the group and no consumer. The round failure counter `devops_cli_service_round_failures_total` (#3666) counts each round of a lane whose job raised an error before its rows ran, by `repo` and `lane`, and the alert `RoadmapServiceRoundsFailing` reads it with the job counter of the same lane. The row work alerts `RoadmapServiceJobsFailing`, `RoadmapServiceGitHubRequestsHigh` and `RoadmapServiceRowSuspended` read the recorded series, and the router health selectors keep `job="roadmap-service"`, because the router keeps its own job. The cases of the group are in `tests/fixtures/prometheus_rules/roadmap_service_recording_tests.yaml`.
 
 | Alert | Fires when | For | Severity | Do this |
 | :--- | :--- | :--- | :--- | :--- |
-| `RagIngestBehind` | No RAG ingestion run succeeded for repository `{{ $labels.repo }}` in the last two schedule periods (360s) | — | warning | Read the status and logs of CronWorkflow `rag-ingest` in namespace `devops` (`kubectl -n devops logs -l app.kubernetes.io/name=rag-ingest`) and confirm Qdrant is reachable on TCP 6333. |
+| `RagIngestBehind` | No RAG ingestion run succeeded for repository `{{ $labels.repo }}` in the last two schedule periods (360s), or Prometheus has no series `devops_cli_rag_ingest_last_success_timestamp_seconds` | — | warning | Read the status and logs of CronWorkflow `rag-ingest` in namespace `devops` (`kubectl -n devops logs -l app.kubernetes.io/name=rag-ingest`) and confirm Qdrant is reachable on TCP 6333. |
 | `ResearchCriticalFindings` | The last `devops research sweep` of the last 7 days found a critical advisory that affects a pin of the project (#3899). The sweep sets zero for a severity with no finding, so a clean sweep ends the alert. A sweep with a lookup that got no answer sets no value. | — | critical | Read the candidates that the sweep filed, or run `devops research advisories`, and update the pin. Run the sweep again. |
 | `RepositorySettingsDrift` | The last nightly drift check of the last 2 days (CronJob `repos-drift`, #6783) found rows of a repository of `service.repos` off the baseline of the template repository: `pending`, `failed` or `waiting`. | — | warning | Read the rows in the log of the last Job of `repos-drift`, or run `devops repos onboard <owner>/<name> --plan` with your own login. Apply the baseline with `--confirm`, or change the baseline in the template repository ([onboard](../docs/repos/onboard.md#the-nightly-job)). |
 | `RepositorySettingsUnreadable` | The last nightly drift check of the last 2 days could not read rows of a repository, so it cannot say that the repository matches its baseline. A not readable row never fires `RepositorySettingsDrift`. The log of the last Job of `repos-drift` gives the reason of each row: a runner image with no `copier` program (dan-petty/devtools pull request 43), or a permission that the token of the drift check does not have. | — | warning | Read the reason of each row in the log of the last Job of `repos-drift`. Fix the image or the permission set `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS`: GitHub gives the merge settings of row 2 only with Contents write and `bypass_actors` of row 10 only with Administration write, so the installation must grant both (#6888). |
@@ -537,6 +565,7 @@ CronWorkflow `rag-ingest` (`k8s/devops/cronworkflow-rag-ingest.yaml`) runs Workf
 k8s/
 ├── devops/                   # The product base: the in-cluster devops-cli runtime. Application devops and `deploy-stack --product-dir` read it
 │   ├── kustomization.yaml    # Its resources; Image Updater sets the service image's digest on Application devops
+│   ├── kustomizeconfig.yaml  # The image field of a WorkflowTemplate, so the digest reaches each template image
 │   ├── serviceaccount.yaml   # devops-cli service account without an API token
 │   ├── configmap.yaml        # Checked-in parameterized devops-cli defaults ConfigMap
 │   ├── configmap-sandbox.yaml # Credential-free copy of configmap.yaml for the planner run Job
@@ -550,6 +579,7 @@ k8s/
 │   ├── workflowtemplate-rag-ingest.yaml # WorkflowTemplate rag-ingest: keeps the RAG index current
 │   ├── cronworkflow-infra-drift.yaml # CronWorkflow infra-drift: runs WorkflowTemplate infra-drift each day
 │   ├── workflowtemplate-infra-drift.yaml # WorkflowTemplate infra-drift
+│   ├── workflowtemplate-devops-cli-noop.yaml # WorkflowTemplate devops-cli-noop: the no-op check of the roadmap Workflows
 │   ├── service-probe.yaml    # Suspended CronJob, the template of the service probe pods
 │   ├── networkpolicy.yaml    # Default-deny perimeter: DNS, the gateway and public HTTPS out; skips the renovate, planner run and valkey-roadmap pods. Lets each Argo Workflow pod reach the API server on TCP 6443
 │   ├── networkpolicy-infra.yaml # Lets the infra pods reach the cluster nodes on TCP 22

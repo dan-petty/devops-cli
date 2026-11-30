@@ -11,7 +11,7 @@ from devops_cli.config.commands import (
     BIN_KUBELINTER,
     BIN_KUSTOMIZE,
     BIN_PLUTO,
-    BIN_POPEYE,
+    BIN_POLARIS,
     BIN_SEMGREP,
     BIN_TRIVY,
     BIN_UV,
@@ -21,7 +21,7 @@ from devops_cli.config.commands import (
     build_kubelinter_cmd,
     build_kustomize_build_cmd,
     build_pluto_cmd,
-    build_popeye_cmd,
+    build_polaris_cmd,
     build_semgrep_cmd,
     build_trivy_scan_cmd,
     build_uv_audit_cmd,
@@ -46,14 +46,20 @@ def test_command_builders() -> None:
         "json",
         "--quiet",
     ]
+    audit = [BIN_POLARIS, "audit", "--format", "json", "--only-show-failed-tests"]
+    audit += ["--log-level", "error"]
+    assert build_polaris_cmd(config=Path("/srv/infra/.polaris.yaml")) == [
+        *audit,
+        *("--config", "/srv/infra/.polaris.yaml", "--merge-config"),
+    ]
     assert (
-        build_popeye_cmd(),
-        build_popeye_cmd("k3s"),
-        build_popeye_cmd("k3s", namespace="argocd"),
+        build_polaris_cmd(),
+        build_polaris_cmd("k3s"),
+        build_polaris_cmd("k3s", namespace="argocd"),
     ) == (
-        [BIN_POPEYE, "-o", "json", "-l", "warn", "-A"],
-        [BIN_POPEYE, "-o", "json", "-l", "warn", "-A", "--context", "k3s"],
-        [BIN_POPEYE, "-o", "json", "-l", "warn", "-n", "argocd", "--context", "k3s"],
+        [*audit],
+        [*audit, "--context", "k3s"],
+        [*audit, "--namespace", "argocd", "--context", "k3s"],
     )
     assert (
         build_kubelinter_cmd("k8s"),

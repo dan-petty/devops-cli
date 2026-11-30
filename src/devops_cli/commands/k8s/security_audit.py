@@ -1,4 +1,4 @@
-"""Kubernetes RBAC auditing, manifest security linting, Popeye cluster sanitizing, Pluto deprecation checks, Kubeconform schema validation, and admission policy enforcement."""
+"""Kubernetes RBAC auditing, manifest security linting, Polaris cluster auditing, Pluto deprecation checks, Kubeconform schema validation, and admission policy enforcement."""
 
 from __future__ import annotations
 
@@ -12,7 +12,11 @@ from pydantic import BaseModel, ValidationError
 
 import devops_cli.commands.k8s.cluster_runtime as runtime
 from devops_cli.config.commands import BIN_KUBECTL
-from devops_cli.config.constants import CONST_KUBE_LINTER_CONFIG_FILE, CONST_OUTPUT_FORMAT_TABLE
+from devops_cli.config.constants import (
+    CONST_KUBE_LINTER_CONFIG_FILE,
+    CONST_OUTPUT_FORMAT_TABLE,
+    CONST_POLARIS_CONFIG_FILE,
+)
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
     DEFAULT_KUBECONFORM_VERSION,
@@ -109,6 +113,7 @@ def k8s_lint(
         typer.Argument(help=HELP.k8s.lint_target, show_default=False),
     ] = None,
     k8s_dir: Annotated[Path | None, typer.Option("--k8s-dir", help=HELP.k8s.k8s_dir)] = None,
+    charts: Annotated[bool, typer.Option("--charts/--no-charts", help=HELP.k8s.lint_charts)] = True,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -116,8 +121,11 @@ def k8s_lint(
 ) -> None:
     """Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart
     source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the
-    builds in one run with the .kube-linter.yaml of the repository that holds the tree. A git
-    source of another public repository is fetched at its revision. With TARGET, lint it with the
+    builds in one run with the .kube-linter.yaml of the repository that holds the tree. In a
+    chart render and in a Kustomize build of a path source, a namespaced object that names no
+    namespace takes the destination namespace of its Application. A git source of another public
+    repository is fetched at its revision. With --no-charts, render no chart source and name each
+    one that was not linted. With TARGET, lint it with the
     .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
     renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
     kube-linter row of devops ci lints k8s/devops."""
@@ -146,12 +154,12 @@ def k8s_lint(
     env.require_applications()
     if is_dry_run():
         return
-    from devops_cli.k8s.image_pins import write_application_renders
+    from devops_cli.k8s.image_pins import chart_sources, write_application_renders
 
     config = env.repo / CONST_KUBE_LINTER_CONFIG_FILE
     with tempfile.TemporaryDirectory(prefix="devops-k8s-lint-") as workdir:
         try:
-            renders = write_application_renders(env, Path(workdir))
+            renders = write_application_renders(env, Path(workdir), charts=charts)
         except KubernetesError as exc:
             print_error(exc.message, safe=True)
             raise typer.Exit(1) from exc
@@ -161,6 +169,14 @@ def k8s_lint(
             ),
             prefix=False,
         )
+        if not charts and (left_out := chart_sources(env)):
+            print_info(
+                MESSAGES.k8s.kube_linter_charts_left_out.format(
+                    count=len(left_out), names=", ".join(left_out)
+                ),
+                prefix=False,
+                safe=True,
+            )
         _kube_lint(renders, str(env.root), config=config if config.is_file() else None)
 
 
@@ -190,36 +206,55 @@ def _kube_lint(target: Path, name: str, *, config: Path | None = None) -> None:
     raise typer.Exit(1)
 
 
+def _polaris_config(k8s_dir: Path | None) -> Path | None:
+    """The Polaris config of the repository that holds the environment tree, or None with no
+    environment tree or no such file. Without a file, Polaris runs its default checks."""
+    from devops_cli.k8s.environment import find_environment
+
+    env = find_environment(k8s_dir)
+    if env is None:
+        return None
+    config = env.repo / CONST_POLARIS_CONFIG_FILE
+    return config if config.is_file() else None
+
+
 @dry_run_class("request-plan")
 def k8s_audit(
+    k8s_dir: Annotated[Path | None, typer.Option("--k8s-dir", help=HELP.k8s.k8s_dir)] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Sanitize active K8s/Minikube cluster resource health using Derailed Popeye."""
+    """Audit the resources of the current cluster for best practices with Fairwinds Polaris, with
+    its default checks. A .polaris.yaml at the root of the repository that holds the environment
+    tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else
+    from the project profile of the current repository or of an infra repo."""
+    config = _polaris_config(k8s_dir)
     if dry_run or is_dry_run():
         from devops_cli.dry_run.requests import render_request_plan
         from devops_cli.k8s.cluster_plans import plan_k8s_audit
 
-        requests = plan_k8s_audit()
+        requests = plan_k8s_audit(config=config)
         render_request_plan("devops k8s audit", requests)
         return
 
-    from devops_cli.security.popeye import run_popeye_scan
+    from devops_cli.security.polaris import run_polaris_scan
 
-    print_info(MESSAGES.k8s.popeye_executing, prefix=False)
-    findings = run_popeye_scan()
+    print_info(MESSAGES.k8s.polaris_executing, prefix=False)
+    if config is not None:
+        print_info(MESSAGES.k8s.polaris_config.format(path=config), prefix=False, safe=True)
+    findings = run_polaris_scan(config=config)
 
     if findings.status != "ran":
         print_error(
-            MESSAGES.k8s.popeye_not_run.format(status=findings.status, reason=findings.reason),
+            MESSAGES.k8s.polaris_not_run.format(status=findings.status, reason=findings.reason),
             safe=True,
         )
         raise typer.Exit(1)
 
     if not findings:
-        print_success(MESSAGES.k8s.popeye_passed)
+        print_success(MESSAGES.k8s.polaris_passed)
         return
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
@@ -235,13 +270,13 @@ def k8s_audit(
         rows.append(
             [
                 f"[{style}]{finding.severity}[/{style}]",
-                finding.location,
-                finding.title,
-                finding.fix or "-",
+                escape_text(finding.location),
+                escape_text(finding.title),
+                escape_text(finding.fix or "-"),
             ]
         )
 
-    print(TablePayload(title="Popeye Cluster Health Audit", columns=columns, rows=rows))
+    print(TablePayload(title="Polaris Cluster Audit", columns=columns, rows=rows))
 
 
 @dry_run_class("request-plan")

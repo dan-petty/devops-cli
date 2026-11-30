@@ -102,6 +102,7 @@ REPOS_DRIFT_RULE_TESTS = FIXTURES / "prometheus_rules" / "repos_drift_tests.yaml
 AI_SPEND_RULE_TESTS = FIXTURES / "prometheus_rules" / "ai_spend_tests.yaml"
 OPENROUTER_RECONCILE_RULE_TESTS = FIXTURES / "prometheus_rules" / "openrouter_reconcile_tests.yaml"
 LLM_GATEWAY_RULE_TESTS = FIXTURES / "prometheus_rules" / "llm_gateway_tests.yaml"
+RAG_INGEST_RULE_TESTS = FIXTURES / "prometheus_rules" / "rag_ingest_tests.yaml"
 # The SLO groups of #4709: the render of the Sloth specs of k8s/devops/monitoring/slos/, one case
 # file for each.
 SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS = (
@@ -155,6 +156,8 @@ AI_SPEND_GROUP = "ai-spend"
 OPENROUTER_RECONCILE_GROUP = "openrouter-reconcile"
 # The rules over gateway calls missing or delaying their first token (#5999).
 LLM_GATEWAY_GROUP = "llm-gateway"
+# The rule over the freshness of the RAG index, which fires on a missing series too (#4566).
+RAG_INGEST_GROUP = "rag-ingest"
 # The four SLO groups of #4709, one for each Sloth spec of k8s/devops/monitoring/slos/: the row
 # runs of the roadmap Service, the duration of its runner Jobs and the requests and the latency of
 # the LLM gateway.
@@ -171,12 +174,20 @@ RULE_GROUP_TESTS = (
     (AI_SPEND_GROUP, AI_SPEND_RULE_TESTS),
     (OPENROUTER_RECONCILE_GROUP, OPENROUTER_RECONCILE_RULE_TESTS),
     (LLM_GATEWAY_GROUP, LLM_GATEWAY_RULE_TESTS),
+    (RAG_INGEST_GROUP, RAG_INGEST_RULE_TESTS),
     (SLO_ROADMAP_SERVICE_ROUNDS_GROUP, SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS),
     (SLO_RUNNER_JOBS_DURATION_GROUP, SLO_RUNNER_JOBS_DURATION_RULE_TESTS),
     (SLO_LLM_GATEWAY_REQUESTS_GROUP, SLO_LLM_GATEWAY_REQUESTS_RULE_TESTS),
     (SLO_LLM_GATEWAY_LATENCY_GROUP, SLO_LLM_GATEWAY_LATENCY_RULE_TESTS),
 )
 RULE_TEST_IDS = [rule_tests.stem for _, rule_tests in RULE_GROUP_TESTS]
+# The groups whose promtool unit tests `promtool test rules` runs on the product rules.
+PROMTOOL_UNIT_TESTS = (
+    (LLM_GATEWAY_GROUP, LLM_GATEWAY_RULE_TESTS),
+    (RAG_INGEST_GROUP, RAG_INGEST_RULE_TESTS),
+    # The roadmap Service case files run in the same gate (#3666): before this, no gate ran them.
+    *ROADMAP_SERVICE_GROUP_TESTS,
+)
 # promtool evaluates the rules of a group once each `evaluation_interval` of a file, from 0 to
 # the last `eval_time` of a case. A case of 150 hours at 1 minute made 9,000 rounds of a group
 # of 4 rules and took 64 s on a CI runner (#4456). The longest case of the other files makes 390.
@@ -515,8 +526,8 @@ def test_missing_do_this_row_fails_naming_the_alert() -> None:
 @pytest.mark.live("promtool")
 def test_promtool_accepts_every_alert_rule(tmp_path: Path) -> None:
     """`promtool check rules` accepts each rule file of the product values, with each expression
-    and each annotation template (#2472, #5292), and `promtool test rules` passes
-    `llm_gateway_tests.yaml` (#5999)."""
+    and each annotation template (#2472, #5292), and `promtool test rules` passes each file of
+    `PROMTOOL_UNIT_TESTS` (#5999, #4566)."""
     rule_files = _rule_files()
     paths = []
     for key, rules in rule_files.items():
@@ -526,20 +537,21 @@ def test_promtool_accepts_every_alert_rule(tmp_path: Path) -> None:
     result = promtool("check", "rules", *paths)
     assert (len(paths) > 0, result.returncode) == (True, 0), result.stdout + result.stderr
 
-    llm_groups = [
-        group
-        for rules in rule_files.values()
-        for group in rules["groups"]
-        if group["name"] == LLM_GATEWAY_GROUP
-    ]
-    assert len(llm_groups) == 1
-    unit_tests = yaml.safe_load(LLM_GATEWAY_RULE_TESTS.read_text(encoding="utf-8"))
-    (rule_file,) = unit_tests["rule_files"]
-    (tmp_path / rule_file).write_text(yaml.safe_dump({"groups": llm_groups}), encoding="utf-8")
-    copy = tmp_path / LLM_GATEWAY_RULE_TESTS.name
-    copy.write_text(LLM_GATEWAY_RULE_TESTS.read_text(encoding="utf-8"), encoding="utf-8")
-    unit_result = promtool("test", "rules", copy)
-    assert unit_result.returncode == 0, unit_result.stdout + unit_result.stderr
+    for group_name, rule_tests in PROMTOOL_UNIT_TESTS:
+        groups = [
+            group
+            for rules in rule_files.values()
+            for group in rules["groups"]
+            if group["name"] == group_name
+        ]
+        assert len(groups) == 1, group_name
+        unit_tests = yaml.safe_load(rule_tests.read_text(encoding="utf-8"))
+        (rule_file,) = unit_tests["rule_files"]
+        (tmp_path / rule_file).write_text(yaml.safe_dump({"groups": groups}), encoding="utf-8")
+        copy = tmp_path / rule_tests.name
+        copy.write_text(rule_tests.read_text(encoding="utf-8"), encoding="utf-8")
+        unit_result = promtool("test", "rules", copy)
+        assert unit_result.returncode == 0, unit_result.stdout + unit_result.stderr
 
 
 @pytest.mark.parametrize(("group", "rule_tests"), RULE_GROUP_TESTS, ids=RULE_TEST_IDS)

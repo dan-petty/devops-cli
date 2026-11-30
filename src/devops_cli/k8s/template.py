@@ -144,6 +144,11 @@ def _build_yaml_dir(target_dir: Path) -> str:
     return "\n---\n".join(parts)
 
 
+def is_kustomization(folder: Path) -> bool:
+    """Whether `folder` holds a kustomization, which `build_manifest_path` builds with Kustomize."""
+    return any((folder / name).exists() for name in CONST_K8S_KUSTOMIZATION_NAMES)
+
+
 def build_manifest_path(
     path: str | Path, *, local_read: bool = False, offline: bool = False
 ) -> str:
@@ -158,8 +163,7 @@ def build_manifest_path(
         return target.read_text(encoding="utf-8")
 
     if target.is_dir():
-        has_kustomize = any((target / kf).exists() for kf in CONST_K8S_KUSTOMIZATION_NAMES)
-        if has_kustomize:
+        if is_kustomization(target):
             return _build_kustomize_dir(target, local_read=local_read, offline=offline)
         return _build_yaml_dir(target)
 

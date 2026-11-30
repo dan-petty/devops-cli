@@ -718,13 +718,13 @@ CONST_REVIEW_SCAN_TRIVY_CONFIG = "{}\n"
 # The kube-linter config of a repository, at its root: the checks that `devops k8s lint` runs on
 # the builds of the Applications of the environment tree (#6068).
 CONST_KUBE_LINTER_CONFIG_FILE: Final[str] = ".kube-linter.yaml"
+# The Polaris config of a repository, at its root: the checks that `devops k8s audit` changes from
+# the Polaris defaults for the cluster of the environment tree (#7891).
+CONST_POLARIS_CONFIG_FILE: Final[str] = ".polaris.yaml"
 CONST_REVIEW_SCAN_GITLEAKS_CONFIG = "[extend]\nuseDefault = true\n"
 CONST_REVIEW_SCAN_BANDIT_INI = "[bandit]\n"
-# The `group` that Popeye 0.22 writes for an issue of the resource itself, not of one of its
-# containers: `__root__`, or empty for an issue that it measured (#1434).
-CONST_POPEYE_RESOURCE_GROUPS: Final[frozenset[str]] = frozenset({"", "__root__"})
-# The prefix of the empty directory that a Popeye scan starts in (#2132).
-CONST_POPEYE_SCAN_DIR_PREFIX: Final[str] = "devops-scan-popeye-"
+# The prefix of the empty directory that a Polaris scan starts in (#2132).
+CONST_POLARIS_SCAN_DIR_PREFIX: Final[str] = "devops-scan-polaris-"
 CONST_REVIEW_SCAN_GOLANGCI_LINT_CONFIG: Final[str] = (
     'version: "2"\n'
     "linters:\n"
@@ -1888,6 +1888,9 @@ CONST_SERVICE_ROADMAP_CLOSE_REASONS: Final[tuple[str, ...]] = (
 CONST_SERVICE_METRIC_TRIGGERS: Final[str] = "devops_cli_service_triggers_total"
 CONST_SERVICE_METRIC_JOBS: Final[str] = "devops_cli_service_jobs_total"
 CONST_SERVICE_METRIC_JOB_SECONDS: Final[str] = "devops_cli_service_job_seconds_total"
+# The rounds whose job raised an error before its rows ran, by repository and lane (#3666). A round
+# that the stop of the Service ends is no failure, and a row keeps its own count in the jobs counter.
+CONST_SERVICE_METRIC_ROUND_FAILURES: Final[str] = "devops_cli_service_round_failures_total"
 # The `result` values of the jobs counter: a stop of the Service is no failure of its row (#2753).
 CONST_SERVICE_JOB_RESULT_SUCCESS: Final[str] = "success"
 CONST_SERVICE_JOB_RESULT_ERROR: Final[str] = "error"
@@ -1961,12 +1964,18 @@ CONST_SERVICE_BUDGET_WINDOW_SECONDS: Final[int] = 3600
 # the 403 stage plan steps ended within 600 s (mean 299 s, 98% within 900 s), and the time left
 # of the item that a stop falls in is longer than 600 s for about 7% of stops. Then the request
 # budget refuses each GitHub request, and a round still in flight ends at its next request
-# through the stop path within the cut wait. The grace period of the pod covers the preStop sleep
-# of k8s/devops/roadmap-service/deployment.yaml (10 s), both waits, the call that gives back the
-# Lease of the rows and the exit: its `terminationGracePeriodSeconds` (#6058).
+# through the stop path within the cut wait. uvicorn closes its socket on SIGTERM, before the
+# drain, so the Service serves its counters from a prometheus-client server on a port of its own,
+# which stays up until the process exits. After the drain, the stop waits one scrape interval, so
+# the scrape reads the counts of the drain (#4876). The grace period of the pod covers the preStop
+# sleep of k8s/devops/roadmap-service/deployment.yaml (10 s), both waits, the call that gives back
+# the Lease of the rows (5 s), the exit (15 s) and the scrape wait: its
+# `terminationGracePeriodSeconds` (#6058).
 CONST_SERVICE_STOP_DRAIN_SECONDS: Final[int] = 600
 CONST_SERVICE_STOP_CUT_SECONDS: Final[int] = 30
-CONST_SERVICE_STOP_GRACE_SECONDS: Final[int] = 660
+CONST_SERVICE_METRICS_PORT: Final[int] = 8001
+CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS: Final[int] = 60
+CONST_SERVICE_STOP_GRACE_SECONDS: Final[int] = 720
 # The Kubernetes Lease (`coordination.k8s.io/v1`) that a Service pod holds while it runs the rows,
 # so that the old and the new pod of a surge release never run a row at the same time (#6058).
 # The values are the defaults of the leader election of client-go. Each value is inside the one
@@ -4940,6 +4949,7 @@ CONST_K8S_ORPHAN_VOLUME_PHASES: Final[frozenset[str]] = frozenset(
     {CONST_K8S_PV_PHASE_RELEASED, CONST_K8S_PV_PHASE_FAILED}
 )
 CONST_K8S_VOLUME_RECLAIM_HEADING: Final[str] = "Planned Kubernetes Volume Reclaim API Requests:"
+CONST_K8S_VOLUME_CHECK_HEADING: Final[str] = "Planned Kubernetes Volume Check API Requests:"
 CONST_K8S_OLLAMA_PRUNE_HEADING: Final[str] = "Planned Ollama Prune Requests:"
 CONST_K8S_PV_API_PATH_TEMPLATE: Final[str] = "/api/v1/persistentvolumes/{name}"
 
@@ -5662,13 +5672,9 @@ CONST_TOOL_ADDRESS_SPACE_BYTES: Final[dict[str, int]] = {
 # The paths of the host that a tool reads when it starts, by tool, which the sandbox binds
 # read-only when they exist. The engine of Semgrep 1.179.0 loads the CA bundle when it starts, and
 # stops with "ca-certs: no trust anchor file found" without it, though a scan uses no network
-# (measured 2026-10-24, #2096). The directory holds public certificates only. Popeye 0.22.1 is
-# built without cgo, and stops with "user: Current requires cgo or $USER set in environment" when
-# it cannot find the user in the user database (measured 2026-10-28, #2132). The file holds no
-# password.
+# (measured 2026-10-24, #2096). The directory holds public certificates only.
 CONST_TOOL_HOST_READ_ONLY_PATHS: Final[dict[str, tuple[str, ...]]] = {
     "semgrep": ("/etc/ssl/certs",),
-    "popeye": ("/etc/passwd",),
 }
 # How long the check that the host can start the sandbox may take, in seconds.
 CONST_TOOL_SANDBOX_CHECK_TIMEOUT_SECONDS: Final[float] = 30.0
@@ -5693,7 +5699,7 @@ CONST_TOOL_NETWORK_NONE: Final[str] = "none"
 # The one network profile of the sandbox. It reaches only the Kubernetes API server of one context,
 # only to read, and only the tool `CONST_TOOL_KUBE_API_TOOL` can select it (#2132).
 CONST_TOOL_NETWORK_KUBE_API: Final[str] = "kube-api"
-CONST_TOOL_KUBE_API_TOOL: Final[str] = "popeye"
+CONST_TOOL_KUBE_API_TOOL: Final[str] = "polaris"
 # The programs of a kube-api run (`devops_cli.sandbox.kube_api`): the shell of its two scripts,
 # the relay in the sandbox, the proxy outside it, and the program that ends the proxy with its
 # parent (util-linux). A host without one of them runs no kube-api request.

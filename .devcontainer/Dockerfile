@@ -7,7 +7,7 @@ ARG BASE_IMAGE=base
 # comes from the devtools image (https://github.com/dan-petty/devtools), which names the source
 # of each tool. This file pins the image by digest, and Renovate moves the digest. The two Dev
 # Container Features of .devcontainer/image/devcontainer.json add the user vscode and Podman.
-FROM ghcr.io/dan-petty/devtools:1.5.3@sha256:e5697f58c89cca9eb31bca820cb07b9871cc02b66d88afe25ea3599a73507735 AS devtools
+FROM ghcr.io/dan-petty/devtools:1.6.1@sha256:c96a03c0588f245dd34dd1ea83b4befb4f981269f2590183ae2aa048f7b5d6bf AS devtools
 
 # The requirements of `uv.lock`, with their hashes and without the project (#4550). A release
 # changes the project version in `pyproject.toml` and `uv.lock`, but not this file, and BuildKit
@@ -44,6 +44,8 @@ FROM venv AS base
 ENV PATH="${PATH}:/opt/devops-cli/.venv/bin"
 # hadolint ignore=DL3066
 USER vscode
+# A development container has no service to check (Trivy DS-0026).
+HEALTHCHECK NONE
 
 # The project, built and installed into the venv. A change of `src/` builds this stage again; the
 # project stage copies from it only the package, its dist-info and its console script.

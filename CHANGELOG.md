@@ -2,6 +2,110 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.264.1](https://github.com/dan-petty/devops-cli/compare/v0.264.0...v0.264.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#7915](https://github.com/dan-petty/devops-cli/issues/7915)) ([c7d5e93](https://github.com/dan-petty/devops-cli/commit/c7d5e93ea9b981d67b5ee8e1aeb55712a88b0e64))
+* **deps:** update dan-petty/devtools Docker tag to v1.6.1 ([#7913](https://github.com/dan-petty/devops-cli/issues/7913)) ([d8ac56f](https://github.com/dan-petty/devops-cli/commit/d8ac56feb437ed45aecdebe0ebadc9a440b96543))
+
+## [0.264.0](https://github.com/dan-petty/devops-cli/compare/v0.263.1...v0.264.0) (2026-11-30)
+
+
+### Features
+
+* **k8s:** run plan and implement jobs on claude-sonnet-5-5 ([#7912](https://github.com/dan-petty/devops-cli/issues/7912)) ([727a7f8](https://github.com/dan-petty/devops-cli/commit/727a7f8595ccfbb1a242885fc83847b040bd5e67))
+
+## [0.263.1](https://github.com/dan-petty/devops-cli/compare/v0.263.0...v0.263.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **k8s:** namespace chart renders and add lint --no-charts ([#7901](https://github.com/dan-petty/devops-cli/issues/7901)) ([8f7654a](https://github.com/dan-petty/devops-cli/commit/8f7654ab6b96027b7f14be11281f4cb54e28692f))
+
+## [0.263.0](https://github.com/dan-petty/devops-cli/compare/v0.262.0...v0.263.0) (2026-11-30)
+
+
+### Features
+
+* **k8s:** check control-plane volumes avoid the k3s root disk ([#7895](https://github.com/dan-petty/devops-cli/issues/7895)) ([ccf34ac](https://github.com/dan-petty/devops-cli/commit/ccf34ac5d32bd90faca7403b097e560432f58d39)), closes [#3985](https://github.com/dan-petty/devops-cli/issues/3985)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.6.0 ([#7897](https://github.com/dan-petty/devops-cli/issues/7897)) ([9c95596](https://github.com/dan-petty/devops-cli/commit/9c95596fd64972ba17731da5258ed660bf9fda04))
+* **service:** serve the Service counters through the stop ([#7885](https://github.com/dan-petty/devops-cli/issues/7885)) ([a318e64](https://github.com/dan-petty/devops-cli/commit/a318e647f82026351582f2c33b062bb06eb17e02))
+
+## [0.262.0](https://github.com/dan-petty/devops-cli/compare/v0.261.2...v0.262.0) (2026-11-30)
+
+
+### Features
+
+* **k8s:** audit reads the Polaris config of an environment ([#7892](https://github.com/dan-petty/devops-cli/issues/7892)) ([c04bc42](https://github.com/dan-petty/devops-cli/commit/c04bc424490e2a2597514468cfcbeae1d8a1b253))
+
+## [0.261.2](https://github.com/dan-petty/devops-cli/compare/v0.261.1...v0.261.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **repos:** onboard keeps the files that a repository owns ([#7883](https://github.com/dan-petty/devops-cli/issues/7883)) ([9a869ab](https://github.com/dan-petty/devops-cli/commit/9a869ab1911127b5ba1155b5f2e9c4c0b4c68431))
+
+## [0.261.1](https://github.com/dan-petty/devops-cli/compare/v0.261.0...v0.261.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **telemetry:** count a round that fails before its first row ([#7881](https://github.com/dan-petty/devops-cli/issues/7881)) ([b749e89](https://github.com/dan-petty/devops-cli/commit/b749e89cd087ab7edbdceffcc8914323bb321d99)), closes [#3666](https://github.com/dan-petty/devops-cli/issues/3666)
+
+## [0.261.0](https://github.com/dan-petty/devops-cli/compare/v0.260.0...v0.261.0) (2026-11-30)
+
+
+### Features
+
+* **k8s:** replace Popeye with Polaris in the cluster audit ([#7880](https://github.com/dan-petty/devops-cli/issues/7880)) ([5db9381](https://github.com/dan-petty/devops-cli/commit/5db93811bd8b96ae2905f70eec97c2705bfb91b6)), closes [#7872](https://github.com/dan-petty/devops-cli/issues/7872)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.5.4 ([#7878](https://github.com/dan-petty/devops-cli/issues/7878)) ([ef6607a](https://github.com/dan-petty/devops-cli/commit/ef6607a7ccee68a3f99c19a142ea452f7ed706c9))
+* **security:** judge the 8 open Trivy-config alerts ([#7876](https://github.com/dan-petty/devops-cli/issues/7876)) ([2ecc410](https://github.com/dan-petty/devops-cli/commit/2ecc4103b1796ca81c86626d1ad0e8d92de76292)), closes [#4409](https://github.com/dan-petty/devops-cli/issues/4409)
+
+## [0.260.0](https://github.com/dan-petty/devops-cli/compare/v0.259.0...v0.260.0) (2026-11-30)
+
+
+### Features
+
+* **k8s:** let Argo Workflows run roadmap pods in devops ([#7871](https://github.com/dan-petty/devops-cli/issues/7871)) ([f6f7211](https://github.com/dan-petty/devops-cli/commit/f6f7211c7b921cc96194b81d8af480f5bd750929)), closes [#4566](https://github.com/dan-petty/devops-cli/issues/4566)
+
+## [0.259.0](https://github.com/dan-petty/devops-cli/compare/v0.258.5...v0.259.0) (2026-11-30)
+
+
+### Features
+
+* **telemetry:** name the repository the same way in logs and traces ([#7867](https://github.com/dan-petty/devops-cli/issues/7867)) ([718a32b](https://github.com/dan-petty/devops-cli/commit/718a32b04dd9a54c1760d277516ed8cf81f7e61d))
+
+## [0.258.5](https://github.com/dan-petty/devops-cli/compare/v0.258.4...v0.258.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#7865](https://github.com/dan-petty/devops-cli/issues/7865)) ([fdf2049](https://github.com/dan-petty/devops-cli/commit/fdf2049b54fea2c39863f42f6f787a1a51aec620))
+
+## [0.258.4](https://github.com/dan-petty/devops-cli/compare/v0.258.3...v0.258.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#7861](https://github.com/dan-petty/devops-cli/issues/7861)) ([e3951c1](https://github.com/dan-petty/devops-cli/commit/e3951c1546f2faac08fbecf6105f2f4c5dd64439))
+
+## [0.258.3](https://github.com/dan-petty/devops-cli/compare/v0.258.2...v0.258.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#7858](https://github.com/dan-petty/devops-cli/issues/7858)) ([2875d3f](https://github.com/dan-petty/devops-cli/commit/2875d3f87002d220bbb01624875a0183a3aed542))
+
 ## [0.258.2](https://github.com/dan-petty/devops-cli/compare/v0.258.1...v0.258.2) (2026-11-30)
 
 

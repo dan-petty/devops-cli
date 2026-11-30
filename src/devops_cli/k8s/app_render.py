@@ -4,8 +4,8 @@ Argo CD builds a path source with Kustomize. `render_path_source` builds one as 
 image-pins` builds it: a source of the repository that holds the tree reads the checkout, and a
 source of another public repository is fetched at its revision (`devops_cli.k8s.app_sources`). A
 dry run fetches nothing, so it builds no source of another repository. `path_source_folder` gives
-the local path of a source, which `devops k8s deploy-stack` builds itself, and refuses a path out
-of the folder of its repository, as Argo CD does (#6681).
+the local path of a source, which `devops k8s deploy-stack` and `devops k8s lint` build
+themselves, and refuses a path out of the folder of its repository, as Argo CD does (#6681).
 
 `write_path_renders` writes the build of each path source to a file of its own in one folder,
 `<application>-<index>.yaml`, where the index is the place of the source in the Application. The

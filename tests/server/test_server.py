@@ -13,7 +13,10 @@ from typer.testing import CliRunner
 
 from devops_cli import __version__
 from devops_cli.commands.serve import app as serve_app
-from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
+from devops_cli.config.constants import (
+    CONST_GITHUB_APP_PRIVATE_KEY_ENV,
+    CONST_SERVICE_METRICS_PORT,
+)
 from devops_cli.server.app import create_app
 from devops_cli.server.json_logs import service_log_config
 
@@ -382,6 +385,25 @@ def test_serve_service_mode_success(
     ) == (0, [("::1", 8787, True, service_log_config("info"))])
 
 
+def test_serve_service_mode_gives_the_service_its_metrics_port(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch, server_starter: Any
+) -> None:
+    """`devops serve --service` gives the Service factory the metrics port and the host of the
+    server, so the counters stay scrapeable after uvicorn closes its socket (#4876)."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example-org/repo1"]')
+    _set_github_app(monkeypatch)
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET", "secret-1")
+
+    result = runner.invoke(serve_app, ["--service", "--host", "::1", "--port", "8787"])
+    factory = server_starter.calls[0].target
+
+    assert (
+        result.exit_code,
+        factory.keywords["metrics_host"],
+        factory.keywords["metrics_port"],
+    ) == (0, "::1", CONST_SERVICE_METRICS_PORT)
+
+
 def test_serve_service_mode_leaves_logging_to_the_server(
     runner: CliRunner,
     monkeypatch: pytest.MonkeyPatch,
@@ -486,6 +508,7 @@ def test_serve_service_dry_run_reads_no_settings(cli: Any) -> None:
     assert result.exit_code == 0, result.output
     assert _plan_lines(result.output) == [
         "BIND tcp 127.0.0.1:9000",
+        f"BIND tcp 127.0.0.1:{CONST_SERVICE_METRICS_PORT}",
         "START uvicorn service app (host=127.0.0.1 port=9000)",
     ]
 

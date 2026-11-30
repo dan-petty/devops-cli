@@ -369,7 +369,7 @@ Compare benchmarks only when their corpus digests match.
 names the tool, its `version` and `binary_sha256`, and the `executor` that started it: `direct`
 means no confinement, and `sandbox` means the bubblewrap sandbox (`SECURITY.md` lists the limits of
 each). `network` names the network of the tool: `host` under the direct executor, `none` in the
-sandbox, and `kube-api` for Popeye in the sandbox with that network profile. It holds `config_digest`, `ruleset_digest` and `targets_digest`, the `argv_template` of the
+sandbox, and `kube-api` for Polaris in the sandbox with that network profile. It holds `config_digest`, `ruleset_digest` and `targets_digest`, the `argv_template` of the
 command, and the `commit` of the tree. The commit ends with `-dirty` when a target differs from it.
 It is empty for a tree that is no git checkout, such as the files of a base revision that the review
 writes to a scratch directory. A record also holds `repository_uri`, the `origin` remote of the

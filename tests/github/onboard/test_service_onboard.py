@@ -17,6 +17,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES
 from devops_cli.config.settings import load_settings
+from devops_cli.github.onboard.model import RowState
 from devops_cli.github.onboard.service_onboard import (
     run_onboard_for_repo,
     run_onboard_managed_repos,
@@ -27,6 +28,8 @@ from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.github_repository import (
     APP_SETTINGS,
     REPO,
+    TEMPLATE,
+    TEMPLATE_BRANCH,
     OnboardHarness,
     RepositoryState,
 )
@@ -272,3 +275,44 @@ def test_due_table_runs_onboard_row_for_managed_repo(
 
     assert "onboard" in ran
     assert onboard_github.writes() == []
+
+
+def test_the_template_repository_gets_labels_and_no_template_pull_request(
+    onboard_github: OnboardHarness,
+) -> None:
+    """The write pass of the Service skips row 9 of the template repository (#7873)."""
+    state = onboard_github.state
+    state.repo = TEMPLATE
+    state.payload.update(full_name=TEMPLATE, name=TEMPLATE.partition("/")[2])
+
+    result = run_onboard_for_repo(
+        TEMPLATE,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    writes = onboard_github.writes()
+    assert f"POST /repos/{TEMPLATE}/labels" in writes
+    assert not [write for write in writes if "/git/" in write or "/pulls" in write]
+    assert next(row for row in result.report.rows if row.number == 9).state is RowState.SKIPPED
+    assert "Template pull request" not in state.issues[0]["body"]
+
+
+def test_the_write_pass_keeps_a_differing_file_that_the_repository_owns(
+    onboard_github: OnboardHarness,
+) -> None:
+    """The template branch of the Service holds the owned file of the default branch (#7873)."""
+    state = onboard_github.state
+    state.commits["c0"] = {**state.commits["c0"], ".pre-commit-config.yaml": "repos: [own]\n"}
+
+    result = run_onboard_for_repo(
+        REPO,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    branch = state.commits[state.refs[TEMPLATE_BRANCH]]
+    assert branch[".pre-commit-config.yaml"] == "repos: [own]\n"
+    assert result.kept_files == (".pre-commit-config.yaml",)

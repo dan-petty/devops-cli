@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Sequence
+from pathlib import Path
 
 from devops_cli.config.commands import (
     BIN_KUBECTL,
     BIN_STERN,
     build_kubectl_cmd,
-    build_popeye_cmd,
+    build_polaris_cmd,
     build_stern_cmd,
 )
 from devops_cli.dry_run.requests import PlannedRequest
@@ -23,12 +24,13 @@ from devops_cli.k8s.logql import resolve_loki_url
 def plan_k8s_audit(
     context: str | None = None,
     namespace: str | None = None,
+    config: Path | None = None,
 ) -> list[PlannedRequest]:
-    """Plan external Popeye execution for Kubernetes cluster resource audit."""
-    argv = tuple(build_popeye_cmd(context=context, namespace=namespace))
+    """Plan external Polaris execution for Kubernetes cluster resource audit."""
+    argv = tuple(build_polaris_cmd(context=context, namespace=namespace, config=config))
     return [
         PlannedRequest(
-            method="popeye",
+            method="polaris",
             target="cluster",
             argv=argv,
         )

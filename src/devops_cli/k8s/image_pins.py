@@ -54,7 +54,7 @@ from devops_cli.dry_run.state import is_dry_run
 from devops_cli.exceptions.docker import RegistryReadError
 from devops_cli.exceptions.k8s import ImagePinError
 from devops_cli.exceptions.security import SSRFBlockedError
-from devops_cli.k8s.app_render import render_path_source
+from devops_cli.k8s.app_render import path_source_folder, render_path_source
 from devops_cli.k8s.app_sources import (
     SourceTrees,
     application_sources,
@@ -64,7 +64,7 @@ from devops_cli.k8s.app_sources import (
 )
 from devops_cli.k8s.argocd_gate import discover_argocd_applications
 from devops_cli.k8s.environment import EnvironmentTree
-from devops_cli.k8s.template import build_manifest_path
+from devops_cli.k8s.template import build_manifest_path, is_kustomization
 from devops_cli.lang import MESSAGES
 
 # The tag of a reference that names none.
@@ -301,8 +301,35 @@ def _chart_command(
     return command
 
 
-def _render_chart(command: list[str], workdir: Path) -> str:
-    """Render a chart with `command`, then read its output as Kubernetes does."""
+def _kustomize_stream(stream: str, workdir: Path, namespace: str | None = None) -> str:
+    """The `kubectl kustomize` build of the YAML `stream` in `workdir`, which reads it as
+    Kubernetes does. With `namespace`, each object that names none takes it, as Argo CD applies it
+    to the destination namespace of an Application (#7889, #7904). Kustomize gives none to the
+    cluster-scoped kinds that it knows. Another cluster-scoped object, such as a custom resource of
+    a cluster-scoped definition, takes it."""
+    kustomization: dict[str, Any] = {"resources": ["chart.yaml"]}
+    if namespace is not None:
+        transformer = {
+            "apiVersion": "builtin",
+            "kind": "NamespaceTransformer",
+            "metadata": {"name": "destination", "namespace": namespace},
+            # An object keeps the namespace that it names. `none` stops only the RoleBinding step of
+            # the transformer: Kustomize still gives a reference to a moved object, such as a
+            # ServiceAccount subject or a webhook Service, its namespace, and reads `default` in a
+            # reference as none.
+            "unsetOnly": True,
+            "setRoleBindingSubjects": "none",
+            "fieldSpecs": [{"path": "metadata/namespace", "create": True}],
+        }
+        kustomization["transformers"] = [yaml.safe_dump(transformer)]
+    workdir.mkdir(parents=True)
+    (workdir / "chart.yaml").write_text(stream, encoding="utf-8")
+    (workdir / "kustomization.yaml").write_text(yaml.safe_dump(kustomization), encoding="utf-8")
+    return build_manifest_path(workdir)
+
+
+def _render_chart(command: list[str], workdir: Path, namespace: str | None = None) -> str:
+    """Render a chart with `command`, then build its output in `namespace` (`_kustomize_stream`)."""
     proc = run_subprocess(
         command,
         capture_output=True,
@@ -314,19 +341,21 @@ def _render_chart(command: list[str], workdir: Path) -> str:
         return ""
     if proc.returncode != 0:
         raise ImagePinError(f"{' '.join(command[:3])} failed: {(proc.stderr or '').strip()}")
-    workdir.mkdir(parents=True)
-    (workdir / "chart.yaml").write_text(proc.stdout or "", encoding="utf-8")
-    (workdir / "kustomization.yaml").write_text("resources:\n- chart.yaml\n", encoding="utf-8")
-    return build_manifest_path(workdir)
+    return _kustomize_stream(proc.stdout or "", workdir, namespace)
+
+
+def _destination_namespace(doc: Mapping[str, Any]) -> str | None:
+    """The namespace that the destination of an Application names, or None when it names none."""
+    destination = (doc.get("spec") or {}).get("destination") or {}
+    return str(destination.get("namespace") or "") or None
 
 
 def _application_context(
     doc: Mapping[str, Any],
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
-    spec = doc.get("spec") or {}
-    namespace = str((spec.get("destination") or {}).get("namespace") or "default")
+    """The namespace that `helm template` gets, the sources, and the `$ref` sources."""
     sources = application_sources(doc)
-    return namespace, sources, ref_sources(sources)
+    return _destination_namespace(doc) or "default", sources, ref_sources(sources)
 
 
 def application_chart_commands(
@@ -353,17 +382,23 @@ def _write_application_sources(
     name: str,
     doc: Mapping[str, Any],
     renders: Path,
-    charts_dir: Path,
+    builds: Path,
     *,
+    charts: bool,
     require_chart_objects: bool,
 ) -> None:
-    """Render every chart and path source of Application *name* into `<renders>/<name>-<index>.yaml`
-    (#6106)."""
+    """Render every path source of Application *name*, and with `charts` every chart source, into
+    `<renders>/<name>-<index>.yaml` (#6106). Each chart render, and each Kustomize build of a path
+    source, takes the namespace that the destination of the Application names. A path folder with
+    no kustomization reads as its files (#7899)."""
     namespace, sources, refs = _application_context(doc)
+    destination = _destination_namespace(doc)
     for index, source in enumerate(sources):
         if "chart" in source:
+            if not charts:
+                continue
             command = _chart_command(trees, name, source, namespace, refs)
-            rendered = _render_chart(command, charts_dir / f"{name}-{index}")
+            rendered = _render_chart(command, builds / f"{name}-{index}", destination)
             if require_chart_objects and not _has_kubernetes_object(rendered):
                 raise ImagePinError(
                     MESSAGES.k8s.kube_linter_empty_chart.format(
@@ -372,9 +407,23 @@ def _write_application_sources(
                 )
             (renders / f"{name}-{index}.yaml").write_text(rendered, encoding="utf-8")
         elif "path" in source:
-            path_rendered = render_path_source(trees, source)
-            if path_rendered is not None:
-                (renders / f"{name}-{index}.yaml").write_text(path_rendered, encoding="utf-8")
+            folder = path_source_folder(trees, source)
+            if folder is None:
+                continue
+            rendered = build_manifest_path(folder)
+            if destination is not None and is_kustomization(folder):
+                rendered = _kustomize_stream(rendered, builds / f"{name}-{index}", destination)
+            (renders / f"{name}-{index}.yaml").write_text(rendered, encoding="utf-8")
+
+
+def chart_sources(env: EnvironmentTree) -> list[str]:
+    """Each Helm chart source of the Applications of `env`, as `<application>/<chart>`."""
+    return [
+        f"{name}/{source['chart']}"
+        for name, doc in sorted(discover_argocd_applications(env.application_dirs).items())
+        for source in application_sources(doc)
+        if "chart" in source
+    ]
 
 
 def write_application_renders(
@@ -382,16 +431,17 @@ def write_application_renders(
     workdir: Path,
     *,
     origin_url: str | None = None,
+    charts: bool = True,
     require_chart_objects: bool = True,
 ) -> Path:
-    """Build each path and Helm chart source of each Application of `env` into
-    `<workdir>/renders/<application>-<index>.yaml`, and return that folder (#6106)."""
+    """Build each path source, and with `charts` each Helm chart source, of each Application of
+    `env` into `<workdir>/renders/<application>-<index>.yaml`, and return that folder (#6106)."""
     origin = normalize_git_url(origin_url or repository_origin(env.repo))
     trees = SourceTrees(env.repo, origin, workdir / "sources")
     renders = workdir / "renders"
-    charts_dir = workdir / "charts"
+    builds = workdir / "builds"
     renders.mkdir(parents=True)
-    charts_dir.mkdir(parents=True)
+    builds.mkdir(parents=True)
     applications = sorted(discover_argocd_applications(env.application_dirs).items())
 
     with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
@@ -402,7 +452,8 @@ def write_application_renders(
                     item[0],
                     item[1],
                     renders,
-                    charts_dir,
+                    builds,
+                    charts=charts,
                     require_chart_objects=require_chart_objects,
                 ),
                 applications,

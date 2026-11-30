@@ -3277,7 +3277,7 @@
     }
   },
   "k8s_audit": {
-    "description": "Sanitize active K8s/Minikube cluster resource health using Derailed Popeye.",
+    "description": "Audit the resources of the current cluster for best practices with Fairwinds Polaris, with\nits default checks. A .polaris.yaml at the root of the repository that holds the environment\ntree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else\nfrom the project profile of the current repository or of an infra repo.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -3285,6 +3285,18 @@
           "default": false,
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
+        },
+        "k8s_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it."
         }
       },
       "type": "object"
@@ -3668,10 +3680,15 @@
     }
   },
   "k8s_lint": {
-    "description": "Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart\nsource of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the\nbuilds in one run with the .kube-linter.yaml of the repository that holds the tree. A git\nsource of another public repository is fetched at its revision. With TARGET, lint it with the\n.kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source\nrenders no object, when kube-linter did not run, and when it found no Kubernetes object. The\nkube-linter row of devops ci lints k8s/devops.",
+    "description": "Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart\nsource of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the\nbuilds in one run with the .kube-linter.yaml of the repository that holds the tree. In a\nchart render and in a Kustomize build of a path source, a namespaced object that names no\nnamespace takes the destination namespace of its Application. A git source of another public\nrepository is fetched at its revision. With --no-charts, render no chart source and name each\none that was not linted. With TARGET, lint it with the\n.kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source\nrenders no object, when kube-linter did not run, and when it found no Kubernetes object. The\nkube-linter row of devops ci lints k8s/devops.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "charts": {
+          "default": true,
+          "description": "Render and lint the Helm chart sources of the Applications. Use --no-charts for a tree where another check lints them: the lint then names each chart source that it did not lint. A TARGET renders no chart source.",
+          "type": "boolean"
+        },
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",
@@ -3699,7 +3716,7 @@
             }
           ],
           "default": null,
-          "description": "A K8s manifest file or directory to lint, with the .kube-linter.yaml of its repository (default: the build of each path source of the Argo CD Applications of the environment tree)."
+          "description": "A K8s manifest file or directory to lint, with the .kube-linter.yaml of its repository (default: the build of each path and Helm chart source of the Argo CD Applications of the environment tree)."
         }
       },
       "type": "object"
