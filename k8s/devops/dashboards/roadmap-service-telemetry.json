@@ -1249,12 +1249,60 @@
       ]
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Rounds of a lane whose job raised an error before its first row, in the range (#3666). A round that fails before its rows counts no job, so the job panels miss it.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 73
+      },
+      "id": 902,
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "title": "Errors: rounds that failed before their rows ran, by repository and lane",
+      "type": "bargauge",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (repo, lane) (increase(devops_cli_service_round_failures_total{job=~\"$job\",repo=~\"$repo\"}[$__range])) > 0",
+          "instant": true,
+          "legendFormat": "{{repo}} {{lane}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 73
+        "y": 81
       },
       "id": 49,
       "title": "Alternatives Check",
@@ -1280,7 +1328,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 74
+        "y": 82
       },
       "id": 50,
       "options": {
@@ -1328,7 +1376,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 74
+        "y": 82
       },
       "id": 51,
       "options": {
@@ -1376,7 +1424,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 74
+        "y": 82
       },
       "id": 52,
       "options": {
@@ -1424,7 +1472,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 74
+        "y": 82
       },
       "id": 62,
       "options": {
@@ -1458,7 +1506,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 82
+        "y": 90
       },
       "id": 55,
       "title": "Roadmap Job Success",
@@ -1498,7 +1546,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 83
+        "y": 91
       },
       "id": 56,
       "options": {
@@ -1574,7 +1622,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 83
+        "y": 91
       },
       "id": 57,
       "options": {
@@ -1640,7 +1688,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 83
+        "y": 91
       },
       "id": 58,
       "options": {
@@ -1712,7 +1760,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 91
+        "y": 99
       },
       "id": 59,
       "interval": "1d",
@@ -1761,7 +1809,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 99
+        "y": 107
       },
       "id": 73,
       "options": {
@@ -1808,7 +1856,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 99
+        "y": 107
       },
       "id": 74,
       "options": {
@@ -1855,7 +1903,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 99
+        "y": 107
       },
       "id": 75,
       "options": {
@@ -1902,7 +1950,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 107
+        "y": 115
       },
       "id": 76,
       "options": {
@@ -1965,7 +2013,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 107
+        "y": 115
       },
       "id": 77,
       "options": {
@@ -2008,7 +2056,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 107
+        "y": 115
       },
       "id": 78,
       "options": {
@@ -2056,7 +2104,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 115
+        "y": 123
       },
       "id": 79,
       "options": {
@@ -2104,7 +2152,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 115
+        "y": 123
       },
       "id": 80,
       "options": {

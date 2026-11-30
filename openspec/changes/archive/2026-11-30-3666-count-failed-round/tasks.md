@@ -23,17 +23,22 @@ Kind: behavior. Reads: `src/devops_cli/server/service.py`, `tests/server/test_se
 Kind: behavior. Reads: `k8s/devops/monitoring/prometheus-rules-values.yaml`, `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml`. Changes: `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml`, `tests/prometheus/test_k8s_monitoring_alerting.py`, `k8s/devops/monitoring/prometheus-rules-values.yaml`.
 
 - [x] 3.1 Add the promtool cases to `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml`: one fires `RoadmapServiceRoundsFailing` with rounds failing and no job, and one stays quiet when a row of the lane succeeds
-  - Verification: `$ uv run devops ci test tests/prometheus/test_k8s_monitoring_alerting.py -k promtool_runs_each_roadmap` fails on the base
+  - Verification: `$ uv run devops ci test tests/prometheus/test_k8s_monitoring_alerting.py -k promtool_accepts_every_alert_rule` fails on the base
 - [x] 3.2 Add the alert `RoadmapServiceRoundsFailing` to the group `roadmap-service` of `k8s/devops/monitoring/prometheus-rules-values.yaml`, as design.md gives it
-  - Verification: `$ uv run devops ci test tests/prometheus/test_k8s_monitoring_alerting.py -k promtool_runs_each_roadmap` passes
-- [x] 3.3 Add the live test `test_promtool_runs_each_roadmap_service_case_file` to `tests/prometheus/test_k8s_monitoring_alerting.py`, which runs `promtool test rules` on each case file of the roadmap Service groups, so no gate ran those files before (#3666)
-  - Verification: `$ uv run devops ci test tests/prometheus/test_k8s_monitoring_alerting.py -k promtool_runs_each_roadmap` passes
+  - Verification: `$ uv run devops ci test tests/prometheus/test_k8s_monitoring_alerting.py -k promtool_accepts_every_alert_rule` passes
+- [x] 3.3 Add the case files of the roadmap Service groups to `PROMTOOL_UNIT_TESTS` in `tests/prometheus/test_k8s_monitoring_alerting.py`, so the live promtool test runs them, as no gate ran them before (#3666)
+  - Verification: `$ uv run devops ci test tests/prometheus/test_k8s_monitoring_alerting.py -k promtool_accepts_every_alert_rule` passes
 
-## 4. Documents
+## 4. The dashboard panel and the documents
 
-Kind: documents. Changes: `docs/TELEMETRY.md`, `docs/CLUSTER.md`, `src/devops_cli/docs/generator.py`.
+Kind: behavior. Reads: `k8s/devops/dashboards/roadmap-service-telemetry.json`, `tests/grafana/test_grafana_dashboards.py`. Changes: `k8s/devops/dashboards/roadmap-service-telemetry.json`.
 
-- [x] 4.1 State the counter, its labels and the alert in `docs/TELEMETRY.md` and in the alert table of `docs/CLUSTER.md`, and name the counter in the text of `src/devops_cli/docs/generator.py` that lists the labels of the job counter
+- [x] 4.1 Add a panel that charts `devops_cli_service_round_failures_total` by repository and lane to the row "Roadmap Service" of `k8s/devops/dashboards/roadmap-service-telemetry.json`, so each `CONST_SERVICE_METRIC_*` series has a query in the row
+  - Verification: `$ uv run devops ci test tests/grafana/test_grafana_dashboards.py -k service_row` passes
+
+Kind: documents. Changes: `docs/TELEMETRY.md`, `docs/CLUSTER.md`, `src/devops_cli/docs/generator.py`, `k8s/README.md`.
+
+- [x] 4.2 State the counter, its labels and the alert in `docs/TELEMETRY.md` and in the alert table of `docs/CLUSTER.md`, and name the counter in the text of `src/devops_cli/docs/generator.py` that lists the labels of the job counter
   - Verification: `$ uv run devops ci docs`
 
 ## Workflow follow-up
