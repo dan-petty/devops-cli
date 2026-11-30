@@ -2,12 +2,13 @@ name: DevContainer Image
 
 # Builds the devcontainer image with the actions release.yml uses (#1895), pushes it by digest to a
 # registry on the runner, starts it as its remote user, and publishes nothing. It runs on the daily
-# schedule, on a manual run and on a pull request that changes an image input other than src/: the
-# build definition, which pins the devtools image, the build context filter, the project and lock
-# files, the README that the package build reads, the two actions or this workflow. The image
-# installs the CLI with --no-deps, and Static Analysis builds the package, so a pull request that
-# changes only src/ starts no job here; the next daily run builds the image from main (#4658). The
-# native paths filter stops the run before a runner starts. The check is not required.
+# schedule, on a manual run and on a pull request that changes an input of the job other than src/:
+# the build definition, which pins the devtools image, the build context filter, the project and lock
+# files, the README that the package build reads, the Node.js version file of the build and smoke
+# actions, the Trivy ignore file of the scan, the three actions or this workflow. The image installs
+# the CLI with --no-deps, and Static Analysis builds the package, so a pull request that changes only
+# src/ starts no job here; the next daily run builds the image from main (#4658). The native paths
+# filter stops the run before a runner starts. The check is not required.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -18,6 +19,8 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "README.md"
+      - ".node-version"
+      - ".trivyignore.yaml"
       - ".github/actions/devcontainer-image/**"
       - ".github/actions/devcontainer-smoke/**"
       - ".github/actions/image-scan/**"

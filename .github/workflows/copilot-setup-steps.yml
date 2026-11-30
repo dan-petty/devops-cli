@@ -9,9 +9,10 @@ name: Copilot Setup Steps
 on:
   workflow_dispatch:
   push:
-    # GitHub does not read `paths` for a tag push. The `branches` filter keeps each release tag
-    # from starting a run.
-    branches: ["**"]
+    # `pull_request` tests a change before its merge, so `push` names only `main` and one commit of
+    # a pull request branch starts one run. GitHub does not read `paths` for a tag push. The
+    # `branches` filter keeps each release tag from starting a run.
+    branches: [main]
     paths:
       - .github/workflows/copilot-setup-steps.yml
       - .github/actions/devtools-commands/**
@@ -23,6 +24,11 @@ on:
       - .devcontainer/Dockerfile
 
 permissions: {}
+
+# A newer commit of a ref cancels the run of the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   # No tool the job runs reports usage; OpenSpec's own opt-outs are named so that a runner without
