@@ -5,7 +5,8 @@ refused a reply or after the review returned a finding. A long earlier plan push
 the limit at which the run offers no tool, and the planner then makes no tool call, so it revises a
 plan about code that it did not read. `request_tokens` measures the request as `_ask_plan` sends it,
 and `bound_previous` cuts the texts of the earlier plan only when the measure passes the limit of
-the tools less the reserve that the first request keeps.
+the tools less the reserve that the first request keeps. `cache_parts` puts a cache break after the
+part of a request that every return of an item repeats (#7922).
 """
 
 from __future__ import annotations
@@ -13,6 +14,8 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
+
+from pydantic_ai.messages import CachePoint
 
 from devops_cli.ai.context_budget import count_tokens, truncate_to_token_limit
 from devops_cli.config.constants import CONST_ROADMAP_STAGE_TOOL_RESERVE_TOKENS
@@ -28,6 +31,25 @@ _HALVINGS: Final[int] = 20
 # A text of at most this many tokens stays whole: it is a path, a name or a command of the plan,
 # and a cut path would give the planner nothing to revise.
 _KEPT_TOKENS: Final[int] = 64
+# The text at which a return request leaves the request of the first plan run: the first key that
+# `bound_previous` adds, and the end of a request with no such key. A top-level key of JSON with an
+# indent of 1 is the only text with one space between a line break and a quote, because a JSON
+# string holds no line break.
+_RETURN_START: Final[str] = ',\n "previous": '
+_OBJECT_END: Final[str] = "\n}"
+
+
+def cache_parts(request: str) -> str | list[str | CachePoint]:
+    """`request`, a plan request as JSON text with an indent of 1, as two parts with a cache break
+    after the part that every return of the item repeats. The joined parts are `request`, so the
+    model reads the same text. A text that is no such object stays whole."""
+    if not request.endswith(_OBJECT_END):
+        return request
+    cut = request.find(_RETURN_START)
+    if cut < 0:
+        cut = len(request) - len(_OBJECT_END)
+    return [request[:cut], CachePoint(), request[cut:]]
+
 
 __all__ = ["bound_previous", "request_tokens"]
 

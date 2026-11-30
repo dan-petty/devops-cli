@@ -424,9 +424,11 @@ def test_ollama_model_waits_the_configured_timeout(
     ]
 
 
-def _planner_request(remote_bridge: Any, web: WebFake, model: str) -> dict[str, Any]:
+def _planner_request(
+    remote_bridge: Any, web: WebFake, model: str, prompt: str | list[Any] = "go"
+) -> dict[str, Any]:
     """The request body that an agent with a tool output (the shape of the stage planner) sends
-    to the gateway for `model`, as the web fake recorded it."""
+    to the gateway for `model` and the user prompt `prompt`, as the web fake recorded it."""
     import json
 
     from pydantic import BaseModel
@@ -471,7 +473,7 @@ def _planner_request(remote_bridge: Any, web: WebFake, model: str) -> dict[str, 
         model, settings=_remote_settings("gateway", gateway_url=_EXAMPLE_GATEWAY)
     )
 
-    result = Agent(resolved, output_type=Proposal).run_sync("go")
+    result = Agent(resolved, output_type=Proposal).run_sync(prompt)
 
     assert result.output.summary == "ok"
     (request,) = [call for call in web.recorded if call.url.endswith("/chat/completions")]
@@ -513,6 +515,47 @@ def test_a_claude_group_profile_allows_no_forced_tool_choice(remote_bridge: Any)
         claude.profile.get("supports_forced_tool_choice", True),
         other.profile.get("supports_forced_tool_choice", True),
     ) == (False, True)
+
+
+@pytest.mark.parametrize(
+    ("model", "marks"),
+    [
+        ("claude-sonnet-5-5", [{"type": "ephemeral"}, None]),
+        ("deepseek-v4.1-flash-1017", [None, None]),
+    ],
+)
+def test_only_a_claude_group_sends_a_cache_break_of_the_prompt_as_cache_control(
+    remote_bridge: Any, web: WebFake, model: str, marks: list[Any]
+) -> None:
+    """Verify a Claude group gets `cache_control` on the part before a `CachePoint`, so a later
+    request that repeats the part reads it from the cache, and another model gets the same parts
+    with no mark (#7922)."""
+    from pydantic_ai.messages import CachePoint
+
+    body = _planner_request(remote_bridge, web, model, ["stable", CachePoint(), "rest"])
+
+    content = body["messages"][-1]["content"]
+    assert (
+        [part["text"] for part in content],
+        [part.get("cache_control") for part in content],
+    ) == (["stable", "rest"], marks)
+
+
+@pytest.mark.parametrize(
+    ("model", "takes"), [("claude-sonnet-5-5", True), ("deepseek-v4.1-flash-1017", False)]
+)
+def test_only_the_model_of_a_claude_group_takes_a_cache_break(
+    remote_bridge: Any, model: str, takes: bool
+) -> None:
+    """Verify the stage job asks for a cache break through the retry wrapper of a gateway call
+    (#7922)."""
+    from devops_cli.ai.models.claude_group import takes_cache_breaks
+
+    resolved = remote_bridge.resolve_pydantic_ai_model(
+        model, settings=_remote_settings("gateway", gateway_url=_EXAMPLE_GATEWAY)
+    )
+
+    assert takes_cache_breaks(resolved) is takes
 
 
 @pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-haiku-5-5"])

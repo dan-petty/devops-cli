@@ -108,11 +108,13 @@ def _claude_group_model(name: str, provider_factory: Any) -> Any:
 
     The request sets `parallel_tool_calls` false. The gateway maps it to the Anthropic setting
     `disable_parallel_tool_use`, so the model makes one tool call in a reply and the gateway
-    joins no arguments of several calls into one JSON text that does not parse (#4228)."""
-    from pydantic_ai.models.openai import OpenAIChatModel
+    joins no arguments of several calls into one JSON text that does not parse (#4228).
+
+    A `CachePoint` of a user prompt becomes `cache_control` on the part before it (#7922)."""
+    from devops_cli.ai.models.claude_group import ClaudeGroupChatModel
 
     provider_name, _, target = name.partition(":")
-    return OpenAIChatModel(
+    return ClaudeGroupChatModel(
         target,
         provider=provider_factory(provider_name),
         profile={"supports_forced_tool_choice": False},

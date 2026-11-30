@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from pydantic_ai.usage import UsageLimits
 
 from devops_cli.ai.client.models import AIClientError, StructuredOutputValidationError
+from devops_cli.ai.models.claude_group import takes_cache_breaks
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_MIN_TOOL_CALLS,
@@ -43,6 +44,7 @@ from devops_cli.roadmap.page_fetch import TOOLSET_STAGE, PageFetch
 from devops_cli.roadmap.refine.refine_investigation import InvestigationStopped, investigate
 from devops_cli.roadmap.stage.stage_change import StageProposal
 from devops_cli.roadmap.stage.stage_github import StageGitHub
+from devops_cli.roadmap.stage.stage_return import cache_parts
 from devops_cli.roadmap.stage.stage_tools import StageTools, with_call_budget
 from devops_cli.roadmap.stage.stage_verify import (
     Finding,
@@ -56,7 +58,7 @@ from devops_cli.roadmap.stage.stage_verify import (
 from devops_cli.roadmap.tool_metrics import end_run, start_run
 
 if TYPE_CHECKING:
-    from pydantic_ai.messages import ModelMessage
+    from pydantic_ai.messages import CachePoint, ModelMessage
 
     from devops_cli.roadmap.item_comments import HeldComment
     from devops_cli.roadmap.stage.stage import StageClient
@@ -194,6 +196,13 @@ class ToolboxClient:
         (#6167)."""
         self._tools.comments.hold(comments)
 
+    def _user_prompt(self, schema: type[BaseModel], prompt: str) -> str | list[str | CachePoint]:
+        """The user prompt of a run for `schema`. A plan run of a model that takes cache breaks
+        gets one after the part that every return of the item repeats (#7922)."""
+        if schema is StageProposal and takes_cache_breaks(self._model):
+            return cache_parts(prompt)
+        return prompt
+
     def chat_structured[M: BaseModel](
         self, system: str, prompt: str, schema: type[M], *, max_retries: int
     ) -> M:
@@ -223,7 +232,7 @@ class ToolboxClient:
             result = investigate(
                 self._model,
                 instructions,
-                prompt,
+                self._user_prompt(schema, prompt),
                 self._tools,
                 schema,
                 toolsets=toolsets,

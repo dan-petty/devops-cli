@@ -44,6 +44,7 @@ from pydantic_ai.exceptions import (
     UsageLimitExceeded,
 )
 from pydantic_ai.messages import (
+    CachePoint,
     ModelMessage,
     ModelRequest,
     ModelRequestPart,
@@ -56,6 +57,7 @@ from pydantic_ai.messages import (
     ToolCallPart,
     ToolReturn,
     ToolReturnPart,
+    UserContent,
     UserPromptPart,
 )
 from pydantic_ai.tools import ToolDefinition
@@ -642,7 +644,9 @@ def _part_text(part: ModelRequestPart | ModelResponsePart) -> str:
             return part.content
         case UserPromptPart():
             content = part.content
-            return content if isinstance(content, str) else "\n".join(map(str, content))
+            if isinstance(content, str):
+                return content
+            return "\n".join(str(item) for item in content if not isinstance(item, CachePoint))
         case ToolReturnPart(outcome="retried"):
             return part.model_response_str()
         case ToolReturnPart():
@@ -842,7 +846,7 @@ def _tool_error_hooks(trace: RunTrace | None) -> Hooks[None]:
 def investigate[T: BaseModel](
     model: Any,
     instructions: str,
-    request: str,
+    request: str | Sequence[UserContent],
     tools: ToolSet,
     output_type: type[T] | NativeOutput[T] | ToolOutput[T] | PromptedOutput[T],
     output_check: Callable[[T], str | None] | None = None,
