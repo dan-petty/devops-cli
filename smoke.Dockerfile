@@ -24,8 +24,7 @@ FROM ${UV_SEED_IMAGE} AS uv-seed
 
 FROM ${DEVTOOLS_IMAGE} AS uv-seed-smoke
 # hadolint ignore=DL3064
-ENV UV_PYTHON=/usr/bin/python3.14 \
-    UV_PYTHON_DOWNLOADS=never \
+ENV UV_PYTHON_DOWNLOADS=never \
     UV_COMPILE_BYTECODE=0 \
     UV_MALWARE_CHECK=0
 # The seed is of the lock file of this checkout, and `uv sync` with no network gets the dev group
@@ -56,6 +55,18 @@ set -eu
 test "$(id -u)" = 1000
 python -m devops_cli.roadmap.runner_tools
 if command -v gcc; then exit 1; fi
+SMOKE
+
+# The bootstrap of a Job builds the environment of a checkout whose `requires-python` excludes the
+# Python of the image venv, with an interpreter that the image holds, and `uv run --frozen`, which
+# starts the hooks of a Job, runs that interpreter (#7924). The project has no dependency.
+RUN --network=none <<SMOKE
+set -eu
+mkdir /tmp/probe
+printf '[project]\nname = "probe"\nversion = "0"\nrequires-python = "==3.15.*"\n[dependency-groups]\ndev = []\n' > /tmp/probe/pyproject.toml
+uv --directory /tmp/probe lock --offline
+python -c 'from pathlib import Path; from devops_cli.roadmap.runner_tools import bootstrap_checkout; bootstrap_checkout(Path("/tmp/probe"))'
+uv --directory /tmp/probe run --frozen --offline python -c 'import sys; assert sys.version_info[:2] == (3, 15), sys.version'
 SMOKE
 
 FROM ${MCP_SERVER_IMAGE} AS mcp-server-smoke

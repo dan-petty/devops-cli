@@ -32,13 +32,14 @@ def shell_environment(home: Path, source: Path) -> dict[str, str]:
     user keeps it, so that `uv run` finds its packages, and a PATH with the Node tools and the venv
     of the checkout `source` first, as the bootstrap of the Job built them: the runner image holds
     no dev dependency (#6517). The variables in `_PASSED_VARIABLES` go on
-    when the process has them. `UV_PYTHON`: the runner image sets it, as it forbids a Python
-    download and `uv run` finds no interpreter without it. `PYTEST_XDIST_AUTO_NUM_WORKERS`: the
-    pod of the runner sets it to its CPU limit, as `pytest-xdist` counts the CPUs of the node and
-    a test run started one worker for each of them (#2806). `AI_AGENT` names the agent tool, so a
-    usage error of a devops command that the agent runs records the caller agent (#4839). A live
-    broker of the step adds its address and the token of the step, which are no variables of the
-    job and hold no AI key (#3820)."""
+    when the process has them. `UV_PYTHON`: a person can set it for a run on a workstation, and
+    `uv run` in the shell then takes the interpreter of the bootstrap and of the checks. The runner
+    image sets none, so uv picks the interpreter of each checkout (#7924).
+    `PYTEST_XDIST_AUTO_NUM_WORKERS`: the pod of the runner sets it to its CPU limit, as
+    `pytest-xdist` counts the CPUs of the node and a test run started one worker for each of them
+    (#2806). `AI_AGENT` names the agent tool, so a usage error of a devops command that the agent
+    runs records the caller agent (#4839). A live broker of the step adds its address and the token
+    of the step, which are no variables of the job and hold no AI key (#3820)."""
     env = {
         "HOME": str(home),
         "XDG_CONFIG_HOME": str(home / ".config"),

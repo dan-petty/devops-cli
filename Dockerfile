@@ -88,13 +88,13 @@ FROM devtools AS runner-deps
 
 WORKDIR /app
 # `uv run` in a worktree builds the venv of the worktree, from the cache on the home volume of the
-# Job. The build forbids a Python download, and the `.python-version` of a checkout can name a
-# patch release that the devtools image lacks, so `UV_PYTHON` names the Python of the devtools image,
-# which uv uses for that minor release.
+# Job. The image sets no `UV_PYTHON`, which wins over the files of a checkout (#7924). So uv picks
+# an interpreter of the devtools image from the `.python-version` and the `requires-python` of each
+# checkout. The image forbids a Python download, so a sync stops when no interpreter of the image
+# fits. The image venv takes Python 3.14, which the paths of stage `runner` name.
 # hadolint ignore=DL3064
 ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never \
-    UV_PYTHON=/usr/bin/python3.14 \
     TIKTOKEN_CACHE_DIR=/app/.cache/tiktoken
 
 RUN groupadd -g 1000 devops && \
@@ -105,7 +105,7 @@ RUN git config --system credential.https://github.com.helper '!gh auth git-crede
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,from=lock,source=/lock/runtime.txt,target=/lock/runtime.txt \
-    uv venv /app/.venv && \
+    uv venv --python /usr/bin/python3.14 /app/.venv && \
     uv pip sync --python /app/.venv --link-mode copy --require-hashes /lock/runtime.txt && \
     /app/.venv/bin/python -c "import tiktoken; tiktoken.get_encoding('cl100k_base'); tiktoken.get_encoding('o200k_base')"
 
