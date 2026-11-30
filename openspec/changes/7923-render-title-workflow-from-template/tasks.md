@@ -9,8 +9,8 @@
 
 ## 2. The title workflows come from the template
 
-- [ ] 2.1 Add `.github/workflows/pr-checks.yml` with the jobs `semantic-title` and `plan-check` of the old `pr-title.yml`.
-- [ ] 2.2 Run `copier update` to v0.4.0 with the new answers. Take the exact render of `pr-title.yml` and `labels.yml`, and keep `release.yml`.
+- [x] 2.1 Add `.github/workflows/pr-checks.yml` with the jobs `semantic-title` and `plan-check` of the old `pr-title.yml`.
+- [x] 2.2 Run `copier update` to v0.4.0 with the new answers. Take the exact render of `pr-title.yml` and `labels.yml`, and keep `release.yml`.
   - Verification: `$ uv run devops ci --check --only actionlint,zizmor`
 
 ## 3. Documents

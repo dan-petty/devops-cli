@@ -1,11 +1,67 @@
 # Copier writes this file. Change an answer with `copier update --data <question>=<answer>`, not here.
-_commit: v0.2.0
+_commit: v0.4.0
 _src_path: https://github.com/dan-petty/github-workflows.git
 code_coverage: false
 code_owner: '@dan-petty'
-extra_labels: {}
+extra_labels:
+    hold-release:
+        color: 86867F
+        description: 'A person sets it on the release pull request: the scheduled
+            merge skips it'
+    release-now:
+        color: DCDCD6
+        description: 'A person sets it on a fix pull request: its merge turns on auto-merge
+            of the release pull request'
 release_flow: true
 release_type: python
 required_checks: ''
-scope_descriptions: {}
-scopes: ''
+scope_descriptions:
+    adr: The architecture decision records and their rules
+    agent: AI agent instructions, skills and agent tooling
+    agents: Agent instructions in AGENTS.md, skills and the agent hand-off
+    ai: AI review pipeline, personas, prompts, LLM client, or RAG
+    argo: Argo CD applications and Argo Workflows
+    argocd: Argo CD sync, projects and the devops application
+    ci: GitHub Actions workflows, pre-commit hooks, CI gates, and runners
+    cli: Core CLI framework, Typer subcommands, options, and tables
+    cloudflare: Cloudflare tunnels, Access and DNS
+    config: Settings, OS Keyring, environment variables, and defaults
+    contributing: The rules of CONTRIBUTING.md and their checks
+    deps: Dependency pins, upgrades and the supply chain
+    design: The design spec, its tokens and their build
+    devcontainer: The DevContainer, its image and its features
+    docker: Docker and Podman commands and cleanup
+    docs: Documents, guides, ADRs and generated references
+    exceptions: Exception classes, error codes and exit codes
+    fail-to-pass: The fail-to-pass replay of a fix
+    gate: The quality gate and its checks
+    gh: The devops gh commands
+    git: Git commands, git configuration, and git credential handling
+    github: GitHub Projects v2, Views, Milestones, Labels, and PR automation
+    infra: Docker container images, DevContainers, and infrastructure tooling
+    k8s: Kubernetes commands, Helm charts, pods, services, and policies
+    lint: Linters, formatters and their configuration
+    mcp: Model Context Protocol tools, system resources, and prompts
+    monitoring: Grafana, Prometheus, Loki, alerts and dashboards
+    output: 'Output formats of commands: JSON, YAML and tables'
+    pr: The devops pr commands
+    rag: The RAG index, retrieval and the knowledge base
+    release: The release-please workflow, the changelog and the published artifacts
+    repos: The devops repos commands and worktrees
+    research: 'The research agent: the pins of the project and the news about them'
+    review: Multi-persona code review engine, verification, and findings
+    roadmap: 'The roadmap jobs: intake, refine, stage, implement and the Service that
+        runs them'
+    sandbox: The bubblewrap sandbox and its egress rules
+    scan: The devops scan command and its scanners
+    sdlc: The software development life cycle and its phases
+    security: Security linters (trivy, bandit, gitleaks, kubeconform) and Vault
+    service: The long-running devops Service and its lanes
+    spec: OpenSpec changes, specs and their checks
+    telemetry: OpenTelemetry tracing spans, Prometheus metrics, and Jaeger
+    terraform: OpenTofu modules and the infrastructure they declare
+    tests: The test suite, its fixtures, fakes and floor
+    ui: Terminal output, tables and the dashboard
+    valkey: Valkey caches, queues and their keys
+    vault: Vault leases, secrets and their lifecycle
+scopes: ai,k8s,security,cli,review,config,mcp,telemetry,github,git,release,infra,roadmap,agent,terraform,monitoring,service,devcontainer,valkey,agents,argo,cloudflare,docker,exceptions,gh,lint,spec,pr,rag,repos,sandbox,tests,ui,vault,argocd,contributing,fail-to-pass,scan,sdlc,gate,output,research,design,adr
