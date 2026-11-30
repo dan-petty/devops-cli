@@ -46,36 +46,27 @@ Kind: behavior. Reads: `src/devops_cli/server/service.py`, `src/devops_cli/serve
 - [ ] 5.2 In `src/devops_cli/server/service.py`, set `managed_repos` to the set of `RepoRef(repo).key` of `config.repos`, build the workers from that set and prime the counters with it, so no metric label carries the GitHub spelling. Give `RepoWorker` the keyword `configured` of the `RepoRef` values of `service.repos`, defaulting to the worker's own repository, and set the `repo` value of `_labels` with `RepoRef(self.repo).metric_value(configured)`. In `src/devops_cli/server/routes/webhooks.py`, compare a delivery's repository and the chat target by `RepoRef(...).key` against `managed_repos`, and give the two `repo` labels of a delivery the casefolded key
   - Verification: `$ uv run devops ci test tests/telemetry/test_service_counter_series.py` passes
 
-## 6. Map the pod annotation to the repo stream label
-
-Kind: other. Reads: `k8s/monitoring/k8s-monitoring-values.yaml`, `src/devops_cli/k8s/cluster_job.py`, `tests/core/test_third_party_telemetry.py`. Changes: `k8s/monitoring/k8s-monitoring-values.yaml`, `tests/core/test_third_party_telemetry.py`.
-
-- [ ] 6.1 Under `podLogsViaLoki` in `k8s/monitoring/k8s-monitoring-values.yaml`, add `annotations: {roadmap.devops-cli/repository: repo}`: the annotation name that `REPOSITORY_ANNOTATION` in `src/devops_cli/k8s/cluster_job.py` writes on a unit pod is the key, and the Loki label name is the value. Add a comment that the chart renames the annotation into the label `repo` and that only a unit pod carries it. Leave the router manifests unchanged, and extend the assertion of `tests/core/test_third_party_telemetry.py` on that values file with the mapping, so a test asserts the values entry
-  - Verification: `$ uv run devops ci test tests/core/test_third_party_telemetry.py` passes
-
-## 7. Assert the router deployment carries no repository annotation
+## 6. Assert the router deployment carries no repository annotation
 
 Kind: other. Reads: `tests/gate/k8s_checks/roadmap_service.py`, `k8s/devops/roadmap-service/deployment.yaml`, `tests/gate/k8s_render.py`, `src/devops_cli/k8s/cluster_job.py`. Changes: `tests/gate/k8s_checks/roadmap_service.py`.
 
-- [ ] 7.1 Add `check_the_router_deployment_carries_no_repository_annotation` to `tests/gate/k8s_checks/roadmap_service.py`: it renders `k8s/overlays/homelab/devops` with `applied_documents`, as the checks beside it do, takes the Deployment `roadmap-service` of namespace `devops`, and asserts that its pod template metadata carries no `roadmap.devops-cli/repository` annotation, so the router pod gets no `repo` stream label from the k8s-monitoring chart. Name the key from `REPOSITORY_ANNOTATION` in `src/devops_cli/k8s/cluster_job.py`, so the check and the builder name one annotation
+- [ ] 6.1 Add `check_the_router_deployment_carries_no_repository_annotation` to `tests/gate/k8s_checks/roadmap_service.py`: it renders the product base `k8s/devops` with `applied_documents(DEVOPS_DIR)`, as the checks beside it do, takes the Deployment `roadmap-service` of namespace `devops`, and asserts that its pod template metadata carries no `roadmap.devops-cli/repository` annotation, so the router pod gets no `repo` stream label. Name the key from `REPOSITORY_ANNOTATION` in `src/devops_cli/k8s/cluster_job.py`, so the check and the builder name one annotation
   - Verification: `$ uv run devops ci --check --only k8s` passes
 
-## 8. Document the repository value of the three signals
+## 7. Document the repository value of the three signals
 
 Kind: other. Reads: `docs/TELEMETRY.md`, `src/devops_cli/github/repo_ref.py`. Changes: `docs/TELEMETRY.md`.
 
-- [ ] 8.1 Document in `docs/TELEMETRY.md` that the Service writes `repo` with the casefolded `owner/name` into each JSON line of a repository's work, that a round span carries `vcs.provider.name`, `vcs.owner.name` and `vcs.repository.name` and no `service.repo`, that the `repo` label of a Service metric is the casefolded key or `other`, and that a unit pod carries the `repo` stream label from its `roadmap.devops-cli/repository` annotation while the router pod keeps its stream labels
-  - Verification: `$ uv run devops ci docs` passes
-- [ ] 8.2 Edit `docs/TELEMETRY.md`
+- [ ] 7.1 Document in `docs/TELEMETRY.md` that the Service writes `repo` with the casefolded `owner/name` into each JSON line of a repository's work, that a round span carries `vcs.provider.name`, `vcs.owner.name` and `vcs.repository.name` and no `service.repo`, that the `repo` label of a Service metric is the casefolded key or `other`, and that the router pod keeps its stream labels, while the `repo` stream label of a unit pod is the follow-up `dan-petty/homelab#270`
   - Verification: `$ uv run devops ci docs` passes
 
 ## Criteria
 
 - Group 3: `{service_name="roadmap-service"} | json | repo="<owner>/<name>"` returns lines from each repository's work.
-- Group 6: `{repo="<owner>/<name>"}` returns the lines of a unit pod, and the value is the casefolded `key` in logs, metrics and traces.
 - Group 4: TraceQL `{span.vcs.repository.name="<name>"}` finds round spans.
 - Group 5: `count by (repo)` over `devops_cli_service_*` gives only `service.repos` values and `other`.
-- Group 7: The router pod gets no new stream label.
+- Group 6: The router pod gets no new stream label.
+- Out of this repository, `dan-petty/homelab#270`: `{repo="<owner>/<name>"}` returns the lines of a unit pod, with the casefolded `key` as the value.
 
 ## Workflow follow-up
 
