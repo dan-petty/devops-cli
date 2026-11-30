@@ -13,8 +13,6 @@ from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlencode
 
-import yaml
-
 from devops_cli.config.constants import (
     CONST_ISSUE_STATE_CLOSED,
     CONST_ISSUE_STATE_OPEN,
@@ -44,6 +42,7 @@ from devops_cli.roadmap.intake.intake_model import IntakeModel, build_intake_mod
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
 from devops_cli.roadmap.request_plan import planned_session_read
 from devops_cli.roadmap.stores.store import CloseReason, RoadmapStore, get_roadmap_store
+from devops_cli.roadmap.title_labels import declared_label_names
 
 
 class FindingKind(StrEnum):
@@ -250,19 +249,14 @@ def _load_declared_scopes(start: Path | None = None) -> frozenset[str]:
         labels_file = root / CONST_ROADMAP_LABELS_PATH
         if not labels_file.is_file():
             return frozenset({"docs", "ci"})
-        parsed = yaml.safe_load(labels_file.read_text(encoding="utf-8")) or {}
-        labels = parsed.get("labels") if isinstance(parsed, dict) else []
-        if not isinstance(labels, list):
-            return frozenset({"docs", "ci"})
-        scopes = {
-            str(entry["name"]).removeprefix(CONST_ROADMAP_SCOPE_LABEL_PREFIX)
-            for entry in labels
-            if isinstance(entry, dict)
-            and str(entry.get("name", "")).startswith(CONST_ROADMAP_SCOPE_LABEL_PREFIX)
-        }
-        return frozenset(scopes)
+        names = declared_label_names(labels_file.read_text(encoding="utf-8"))
     except OSError:
         return frozenset({"docs", "ci"})
+    return frozenset(
+        name.removeprefix(CONST_ROADMAP_SCOPE_LABEL_PREFIX)
+        for name in names
+        if name.startswith(CONST_ROADMAP_SCOPE_LABEL_PREFIX)
+    )
 
 
 def _truncate_summary(text: str) -> str:

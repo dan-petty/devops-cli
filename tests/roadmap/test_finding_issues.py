@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
+import pytest
 from typer.testing import CliRunner
 
 from devops_cli.config.constants import (
@@ -30,6 +31,7 @@ from devops_cli.roadmap.finding_issues import (
     group_key_hash,
     parse_finding_marker,
     reconcile_finding_issues,
+    render_finding_title,
 )
 from devops_cli.roadmap.intake.intake import Filer, NewCandidate
 from tests.support.fakes.github import API, GitHubApiFake, github_json, quota_headers
@@ -511,8 +513,6 @@ def test_one_search_declared_scopes_plan_mode_and_dry_run(
 
 def test_marker_validation_and_file_loading(tmp_path: Path) -> None:
     """Reject invalid marker fields or non-list finding files with ValidationError."""
-    import pytest
-
     from devops_cli.exceptions.validation import ValidationError
     from devops_cli.roadmap.finding_issues import load_finding_groups, render_finding_issues_plan
 
@@ -535,3 +535,25 @@ def test_marker_validation_and_file_loading(tmp_path: Path) -> None:
     dry = dry_run_finding_issues(_REPO, [_group("k1")], job="docs-audit")
     rendered = render_finding_issues_plan(dry)
     assert "Planned create=1" in rendered
+
+
+_SCOPE_ENTRY = '{name: "scope/roadmap", color: "DCDCD6", description: "The roadmap jobs"}'
+
+
+@pytest.mark.parametrize(
+    "labels_file",
+    [f"- {_SCOPE_ENTRY}\n", f"labels:\n  - {_SCOPE_ENTRY}\n"],
+    ids=["list-form", "mapping-form"],
+)
+def test_a_finding_title_takes_its_scope_from_the_labels_file(
+    labels_file: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A finding title keeps the area scope that `.github/labels.yml` of the checkout declares,
+    in the list form of the repository template and in the `labels` mapping form."""
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "labels.yml").write_text(labels_file, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    group = _group(kind=FindingKind.FEAT, area="roadmap")
+
+    assert render_finding_title(group).startswith("feat(roadmap): ")

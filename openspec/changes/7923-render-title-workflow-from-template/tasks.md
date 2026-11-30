@@ -2,9 +2,9 @@
 
 ## 1. The finding titles read both forms of the labels file (behavior)
 
-- [ ] 1.1 Write a failing test in `tests/roadmap/test_finding_issues.py`: a finding title keeps its area scope with a labels file in the list form.
+- [x] 1.1 Write a failing test in `tests/roadmap/test_finding_issues.py`: a finding title keeps its area scope with a labels file in the list form.
   - Verification: `$ uv run devops ci test tests/roadmap/test_finding_issues.py`
-- [ ] 1.2 Read the scopes with `declared_label_names` in `src/devops_cli/roadmap/finding_issues.py`, and delete the private YAML reader.
+- [x] 1.2 Read the scopes with `declared_label_names` in `src/devops_cli/roadmap/finding_issues.py`, and delete the private YAML reader.
   - Verification: `$ uv run devops ci test tests/roadmap/test_finding_issues.py`
 
 ## 2. The title workflows come from the template
