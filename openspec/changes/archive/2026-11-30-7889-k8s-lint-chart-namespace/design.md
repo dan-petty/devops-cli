@@ -1,7 +1,7 @@
 # Design
 
 ## Decisions
-- **Kustomize sets the namespace** in the build that each chart render already passes through (`_render_chart` in `src/devops_cli/k8s/image_pins.py`). The `NamespaceTransformer` has `unsetOnly: true`, so an object keeps the namespace that it names, `setRoleBindingSubjects: none`, so no RoleBinding subject changes, and the one field `metadata/namespace`.
+- **Kustomize sets the namespace** in the build that each chart render already passes through (`_render_chart` in `src/devops_cli/k8s/image_pins.py`). The `NamespaceTransformer` has `unsetOnly: true`, so an object keeps the namespace that it names, `setRoleBindingSubjects: none`, which stops the RoleBinding step of the transformer, and the one field `metadata/namespace`. Kustomize still gives a reference to an object that it moved, such as a ServiceAccount subject, the namespace of that object.
 - **The namespace is the one of `helm template --namespace`**, from `_application_context`, so the objects of a chart that name `.Release.Namespace` and those that name none agree.
 - **The caller says that another check lints the charts.** `--no-charts` is that statement. The default renders every source, and the output of `--no-charts` names each chart source that the run did not lint.
 - **Chart renders only.** A path build reads as before. #7899 holds the path folder with no kustomization.

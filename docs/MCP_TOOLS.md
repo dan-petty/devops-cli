@@ -87,7 +87,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`k8s_diff_helm`](#k8s_diff_helm) | `true` | Preview Kubernetes manifest diffs before executing a Helm upgrade. |
 | [`k8s_doctor`](#k8s_doctor) | `false` | Diagnose Kubernetes cluster deployment health, correlate failures, and recommend remediations. |
 | [`k8s_enable_tls`](#k8s_enable_tls) | `false` | Generate Homelab certificates and apply TLS secrets across Kubernetes cluster namespaces. |
-| [`k8s_lint`](#k8s_lint) | `true` | Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the builds in one run with the .kube-linter.yaml of the repository that holds the tree. A chart object with no namespace takes the destination namespace of its Application. A git source of another public repository is fetched at its revision. With --no-charts, render no chart source and name each one that was not linted. With TARGET, lint it with the .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source renders no object, when kube-linter did not run, and when it found no Kubernetes object. The kube-linter row of devops ci lints k8s/devops. |
+| [`k8s_lint`](#k8s_lint) | `true` | Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the builds in one run with the .kube-linter.yaml of the repository that holds the tree. In a chart render and in a Kustomize build of a path source, an object with no namespace takes the destination namespace of its Application. A git source of another public repository is fetched at its revision. With --no-charts, render no chart source and name each one that was not linted. With TARGET, lint it with the .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source renders no object, when kube-linter did not run, and when it found no Kubernetes object. The kube-linter row of devops ci lints k8s/devops. |
 | [`k8s_logs`](#k8s_logs) | `true` | Stream pod logs or execute LogQL queries across cluster log streams. |
 | [`k8s_pods`](#k8s_pods) | `true` | List running pods with health status, restart counts, and age. |
 | [`k8s_security_stream`](#k8s_security_stream) | `true` | Stream runtime security anomaly events from Kubernetes Falco eBPF probes. |
@@ -1414,10 +1414,11 @@ Generate Homelab certificates and apply TLS secrets across Kubernetes cluster na
 
 Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart
 source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the
-builds in one run with the .kube-linter.yaml of the repository that holds the tree. A chart
-object with no namespace takes the destination namespace of its Application. A git source of
-another public repository is fetched at its revision. With --no-charts, render no chart
-source and name each one that was not linted. With TARGET, lint it with the
+builds in one run with the .kube-linter.yaml of the repository that holds the tree. In a
+chart render and in a Kustomize build of a path source, an object with no namespace takes the
+destination namespace of its Application. A git source of another public repository is
+fetched at its revision. With --no-charts, render no chart source and name each one that was
+not linted. With TARGET, lint it with the
 .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
 renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
 kube-linter row of devops ci lints k8s/devops.
