@@ -9,7 +9,7 @@ import os
 import threading
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Coroutine, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -63,6 +63,7 @@ from devops_cli.exceptions import (
     ended_by_stop,
 )
 from devops_cli.github.rate_limiter import set_request_gate
+from devops_cli.github.repo_ref import RepoRef, metric_repo_value, repo_ref_or_none
 from devops_cli.github.request_scope import request_scope
 from devops_cli.k8s.lease import LeaseHolder
 from devops_cli.lang import MESSAGES
@@ -81,6 +82,7 @@ from devops_cli.server.routes.webhooks import (
 )
 from devops_cli.telemetry.library_spans import install_library_spans
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.repo_context import repo_scope
 from devops_cli.telemetry.tracer import get_tracer
 
 if TYPE_CHECKING:
@@ -514,6 +516,13 @@ class RoundPause:
         return self._budget is not None and self._budget.holds()
 
 
+def _repo_span_attributes(repo: str) -> dict[str, str]:
+    """The OpenTelemetry VCS attributes of a span of `repo`, and none when `repo` is no
+    `owner/name` (#4576)."""
+    ref = repo_ref_or_none(repo)
+    return {} if ref is None else ref.span_attributes
+
+
 class RepoWorker:
     """Dedicated daemon worker thread running one lane of one repository: a single-concurrency
     queue whose triggers coalesce into the lane's next round (#1532)."""
@@ -525,10 +534,12 @@ class RepoWorker:
         job_func: LaneJob,
         clock: Callable[[], datetime],
         pause: RoundPause | None = None,
+        configured: Collection[RepoRef] | None = None,
     ) -> None:
         self.repo = repo
         self.lane = lane
-        self._labels = {"repo": repo, "lane": lane}
+        # The `repo` label is the key of `repo` when `configured` holds it, else `other` (#4576).
+        self._labels = {"repo": metric_repo_value(repo, configured), "lane": lane}
         self.job_func = job_func
         self.clock = clock
         self.pause = pause or RoundPause(clock)
@@ -685,6 +696,12 @@ class RepoWorker:
         return "stopped"
 
     def _execute_scoped(self, scoped_func: Callable[[], None]) -> None:
+        """Execute a scoped update task in the scope of its repository, so each record it writes
+        names the repository (#4576)."""
+        with repo_scope(self.repo):
+            self._execute_scoped_round(scoped_func)
+
+    def _execute_scoped_round(self, scoped_func: Callable[[], None]) -> None:
         """Execute a scoped update task and record Prometheus metrics and execution duration."""
         start_time = time.perf_counter()
         start_dt = self.clock()
@@ -698,7 +715,7 @@ class RepoWorker:
             f"service.scoped {self.repo}",
             kind="internal",
             attributes={
-                "service.repo": self.repo,
+                **_repo_span_attributes(self.repo),
                 "service.lane": self.lane,
             },
         ) as span:
@@ -742,6 +759,12 @@ class RepoWorker:
                         self._cond.notify_all()
 
     def _execute_batch(self, batch: TriggerBatch) -> None:
+        """Execute a batch of triggers in the scope of its repository, so each record it writes
+        names the repository (#4576)."""
+        with repo_scope(self.repo):
+            self._execute_batch_round(batch)
+
+    def _execute_batch_round(self, batch: TriggerBatch) -> None:
         """Execute the job function and record Prometheus metrics and execution duration."""
         start_time = time.perf_counter()
         start_dt = self.clock()
@@ -755,7 +778,7 @@ class RepoWorker:
             f"service.job {self.repo}",
             kind="internal",
             attributes={
-                "service.repo": self.repo,
+                **_repo_span_attributes(self.repo),
                 "service.lane": self.lane,
                 "service.triggers": sum(batch.counts.values()),
                 "service.trigger_types": len(batch.counts),
@@ -923,12 +946,19 @@ class ServiceManager:
             self.budget,
             identity=config.github_app.bot_login or "unknown",
         )
+        # The repositories of `service.repos` as `RepoRef` values: each metric label reads its key
+        # from this set, and any other repository counts under `other` (#4576).
+        self.configured_repos: frozenset[RepoRef] = frozenset(
+            ref for ref in map(repo_ref_or_none, config.repos) if ref is not None
+        )
         self.workers: dict[tuple[str, str], RepoWorker] = {
-            (repo, lane): RepoWorker(repo, lane, job, self.clock, self.pause)
+            (repo, lane): RepoWorker(
+                repo, lane, job, self.clock, self.pause, configured=self.configured_repos
+            )
             for repo in config.repos
             for lane, job in self.jobs.items()
         }
-        prime_service_counters(config.repos, config.lanes)
+        prime_service_counters(sorted(ref.key for ref in self.configured_repos), config.lanes)
         self._stop_event = threading.Event()
         self._ready = False
         self._draining = False
@@ -1046,7 +1076,10 @@ class ServiceManager:
             self.enqueue_trigger(repo, CONST_SERVICE_SOURCE_POLL, "", "")
             GLOBAL_METRICS.increment_counter(
                 CONST_SERVICE_METRIC_TRIGGERS,
-                labels={"repo": repo, "source": CONST_SERVICE_SOURCE_POLL},
+                labels={
+                    "repo": metric_repo_value(repo, self.configured_repos),
+                    "source": CONST_SERVICE_SOURCE_POLL,
+                },
             )
 
     def enqueue_trigger(

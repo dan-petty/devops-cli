@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from devops_cli.k8s.cluster_job import REPOSITORY_ANNOTATION
 from tests.gate.k8s_render import applied_documents
 from tests.support.paths import REPO_ROOT
 
@@ -72,3 +73,19 @@ def check_each_webhook_ingress_names_the_rate_limit_that_the_devops_stack_render
             )
         },
     )
+
+
+def check_the_router_deployment_carries_no_repository_annotation() -> None:
+    """A unit pod carries the repository annotation, and the router pod must not. Its one pod
+    serves every repository, so a `repo` stream label from the annotation would multiply its
+    streams (#4576). The check names the annotation from the builder, so both name one key."""
+    rendered = applied_documents(DEVOPS_DIR)
+    (deployment,) = [
+        document
+        for document in rendered
+        if document.get("kind") == "Deployment"
+        and document["metadata"]["name"] == "roadmap-service"
+        and document["metadata"]["namespace"] == "devops"
+    ]
+    annotations = deployment["spec"]["template"]["metadata"].get("annotations") or {}
+    assert REPOSITORY_ANNOTATION not in annotations

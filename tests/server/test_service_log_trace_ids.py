@@ -11,11 +11,17 @@ import json
 import logging
 import logging.config
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
+from devops_cli.config.constants import CONST_SERVICE_OUTCOME_ACCEPTED, WebhookProviderName
 from devops_cli.server.json_logs import service_log_config
+from devops_cli.server.routes import webhooks
+from devops_cli.server.routes.webhooks import _Delivery
+from devops_cli.server.service import RepoWorker, TriggerBatch
+from devops_cli.telemetry.repo_context import repo_scope
 from devops_cli.telemetry.tracer import trace_span
 from tests.support.fakes.otlp import FakeCollector
 
@@ -91,3 +97,64 @@ def test_a_line_written_outside_a_span_has_no_trace_keys(
     service_logger.info("Service started.")
 
     assert [sorted(line) for line in _lines(capsys)] == [["level", "logger", "message", "time"]]
+
+
+def test_the_json_handler_carries_the_repository_filter(
+    service_logger: logging.Logger, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A line written inside a repository scope carries the casefolded key, and a line written
+    outside every scope carries no `repo` key (#4576)."""
+    with repo_scope("Example-Org/Repo1"):
+        service_logger.info("Repository line.")
+    service_logger.info("Service line.")
+
+    assert [(line["message"], line.get("repo")) for line in _lines(capsys)] == [
+        ("Repository line.", "example-org/repo1"),
+        ("Service line.", None),
+    ]
+
+
+def test_a_router_delivery_record_names_the_casefolded_repository_key(
+    service_logger: logging.Logger,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The record that the router writes for a delivery names the casefolded key of its
+    repository, not the GitHub spelling (#4576)."""
+    monkeypatch.setattr(webhooks, "logger", service_logger)
+    delivery = _Delivery(
+        provider=WebhookProviderName.GITHUB,
+        event="issues",
+        delivery="delivery-1",
+        declared_events=frozenset({"issues"}),
+        repo="Example-Org/Repo1",
+        action="opened",
+    )
+
+    delivery.conclude(CONST_SERVICE_OUTCOME_ACCEPTED)
+
+    assert [line["repo"] for line in _lines(capsys)] == ["example-org/repo1"]
+
+
+def test_a_round_record_names_its_repository(
+    service_logger: logging.Logger, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A line that a round writes names the casefolded key of the round's repository (#4576)."""
+    now = datetime(2026, 11, 30, 12, 0, 0, tzinfo=UTC)
+
+    def job(_batch: TriggerBatch) -> None:
+        service_logger.info("Round line.")
+
+    worker = RepoWorker(repo="Example-Org/Repo1", lane="status", job_func=job, clock=lambda: now)
+    worker._execute_batch(
+        TriggerBatch(
+            repo="Example-Org/Repo1",
+            counts={("poll", "", ""): 1},
+            first_at=now,
+            last_at=now,
+        )
+    )
+
+    assert [(line["message"], line["repo"]) for line in _lines(capsys)] == [
+        ("Round line.", "example-org/repo1")
+    ]
