@@ -50,6 +50,11 @@ if TYPE_CHECKING:
         new_trace_context,
         parse_traceparent,
     )
+    from devops_cli.telemetry.repo_context import (
+        RepoContextFilter,
+        current_repo,
+        repo_scope,
+    )
     from devops_cli.telemetry.service_status import (
         emit_service_status_telemetry,
         fetch_all_service_statuses,
@@ -107,6 +112,9 @@ _ATTR_MAP: dict[str, tuple[str, str]] = {
         "devops_cli.telemetry.logging_bridge",
         "get_current_trace_correlation",
     ),
+    "RepoContextFilter": ("devops_cli.telemetry.repo_context", "RepoContextFilter"),
+    "current_repo": ("devops_cli.telemetry.repo_context", "current_repo"),
+    "repo_scope": ("devops_cli.telemetry.repo_context", "repo_scope"),
     "MemoryAllocationItem": ("devops_cli.telemetry.memory_profiler", "MemoryAllocationItem"),
     "MemoryProfileReport": ("devops_cli.telemetry.memory_profiler", "MemoryProfileReport"),
     "MemoryProfiler": ("devops_cli.telemetry.memory_profiler", "MemoryProfiler"),
@@ -191,6 +199,7 @@ __all__ = [
     "MemoryProfiler",
     "MemoryProfilerError",
     "OTelTelemetryClient",
+    "RepoContextFilter",
     "SpanWaterfallNode",
     "TraceContext",
     "TraceCorrelationFilter",
@@ -199,6 +208,7 @@ __all__ = [
     "build_span_waterfall_tree",
     "clear_span_buffer",
     "count_open_sockets",
+    "current_repo",
     "emit_service_status_telemetry",
     "extract_env",
     "extract_headers",
@@ -230,6 +240,7 @@ __all__ = [
     "query_tempo_trace",
     "record_completed_span",
     "render_waterfall_bar",
+    "repo_scope",
     "reset_logfire_bridge",
     "reset_tracer",
     "resolve_trace_spans",

@@ -10,6 +10,7 @@ from typing import Any, Final
 
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.telemetry.logging_bridge import TraceCorrelationFilter
+from devops_cli.telemetry.repo_context import RepoContextFilter
 
 CONTEXT_LOG_KEYS: Final[tuple[str, ...]] = (
     "repo",
@@ -76,6 +77,8 @@ def service_log_config(log_level: str = "INFO") -> dict[str, Any]:
 
     The `json` handler's `TraceCorrelationFilter` puts the ids of the open span on each record
     the handler gets, also on one that propagates to the root, and the formatter writes them.
+    Its `RepoContextFilter` puts the casefolded repository of the current work on each record
+    that a repository scope holds, so each line names one repository with one value (#4576).
 
     Handing it to uvicorn as `log_config` leaves the process's logging alone until the server
     starts. Loggers that exist by then stay enabled.
@@ -91,9 +94,16 @@ def service_log_config(log_level: str = "INFO") -> dict[str, Any]:
         "version": 1,
         "disable_existing_loggers": False,
         "formatters": {"json": {"()": JsonLogFormatter}},
-        "filters": {"trace": {"()": TraceCorrelationFilter}},
+        "filters": {
+            "trace": {"()": TraceCorrelationFilter},
+            "repo": {"()": RepoContextFilter},
+        },
         "handlers": {
-            "json": {"class": JsonLogStreamHandler, "formatter": "json", "filters": ["trace"]}
+            "json": {
+                "class": JsonLogStreamHandler,
+                "formatter": "json",
+                "filters": ["trace", "repo"],
+            }
         },
         "root": {"handlers": ["json"], "level": numeric_level},
         "loggers": loggers,

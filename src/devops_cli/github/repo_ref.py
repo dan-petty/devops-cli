@@ -275,3 +275,25 @@ def _key_parts(kind: str, ident: str | None) -> list[str]:
                 ERRORS.git.repository_key_part_invalid.format(part=part[:80]), field="key"
             )
     return parts
+
+
+def repo_ref_or_none(text: str | None) -> RepoRef | None:
+    """The `RepoRef` of `text`, or None when `text` is no `owner/name`. A name that GitHub would
+    not hold names no repository, so a log line or a metric label can take it without a failure
+    (#4576)."""
+    if text is None:
+        return None
+    try:
+        return RepoRef(text)
+    except ValidationError:
+        return None
+
+
+def metric_repo_value(repo: str, configured: Collection[RepoRef] | None = None) -> str:
+    """The `repo` label of a Service metric for `repo`: its casefolded key when `configured` holds
+    it, else `other`, and the repository itself when `configured` is None. A name that is no
+    `owner/name` is `other` too, so the label set stays bounded (#4576)."""
+    ref = repo_ref_or_none(repo)
+    if ref is None:
+        return OTHER_REPOSITORY
+    return ref.key if configured is None else ref.metric_value(configured)

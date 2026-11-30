@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import io
 import json
 import logging
 import queue
@@ -76,6 +77,7 @@ from devops_cli.server.service import (
 from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import AI_REQUESTS_TOTAL, emit
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.repo_context import RepoContextFilter
 from devops_cli.telemetry.tracer import (
     OTelTelemetryClient,
     _from_otlp_any_value,
@@ -1105,25 +1107,29 @@ def test_repo_worker_executes_batch_with_span(monkeypatch: pytest.MonkeyPatch) -
 
     assert (
         span_ok["name"],
-        attrs_ok["service.repo"],
+        attrs_ok["vcs.owner.name"],
+        attrs_ok["vcs.repository.name"],
         attrs_ok["service.lane"],
         attrs_ok["service.triggers"],
         attrs_ok["service.trigger_types"],
         attrs_ok["service.result"],
         span_err["name"],
-        attrs_err["service.repo"],
+        attrs_err["vcs.owner.name"],
+        attrs_err["vcs.repository.name"],
         attrs_err["service.result"],
         attrs_err["error"],
         attrs_err["error.message"],
     ) == (
         "service.job example-org/repo1",
-        "example-org/repo1",
+        "example-org",
+        "repo1",
         LANE,
         4,
         2,
         "success",
         "service.job example-org/repo1",
-        "example-org/repo1",
+        "example-org",
+        "repo1",
         "error",
         True,
         "simulated job failure",
@@ -3126,3 +3132,77 @@ def test_the_counter_starts_at_zero_for_each_repo_and_reason() -> None:
         ("example-org/repo1", reason) for reason in CONST_SERVICE_ROADMAP_CLOSE_REASONS
     }
     assert set(series.values()) == {0.0}
+
+
+def test_a_round_span_names_its_repository_with_the_vcs_attributes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A round span of `Example-Org/Repo1` carries the casefolded VCS attributes of its repository
+    and no `service.repo` (#4576)."""
+    sent_payloads: list[tuple[str, dict[str, Any]]] = []
+    tracer = get_tracer()
+    tracer.enabled = True
+    monkeypatch.setattr(tracer, "_send_payload", lambda path, p: sent_payloads.append((path, p)))
+    now = datetime.now(UTC)
+    batch = TriggerBatch(
+        repo="Example-Org/Repo1",
+        counts={("poll", "", ""): 1},
+        first_at=now,
+        last_at=now,
+    )
+    worker = RepoWorker(
+        repo="Example-Org/Repo1", lane=LANE, job_func=lambda b: None, clock=lambda: now
+    )
+
+    worker._execute_batch(batch)
+
+    span = sent_payloads[0][1]["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    attrs = {a["key"]: _from_otlp_any_value(a["value"]) for a in span["attributes"]}
+    assert (
+        attrs.get("vcs.provider.name"),
+        attrs.get("vcs.owner.name"),
+        attrs.get("vcs.repository.name"),
+        "service.repo" in attrs,
+    ) == ("github", "example-org", "repo1", False)
+
+
+def test_a_router_delivery_record_names_the_casefolded_repository_key() -> None:
+    """The record that the router writes for a signed delivery of `Example-Org/Repo1` names the
+    casefolded key of the repository, not the GitHub spelling (#4576). The delivery goes through
+    the public route, and the handler carries the Service's formatter and repository filter."""
+    logger = logging.getLogger("devops_cli.server.routes.webhooks")
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonLogFormatter())
+    handler.addFilter(RepoContextFilter())
+    previous_level = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    app = create_service_app(
+        jobs={LANE: lambda _batch: None},
+        settings=_make_settings(repos=["Example-Org/Repo1"]),
+        webhook_secret="secret-1",
+    )
+    body = json.dumps(
+        {"zen": "Keep it logically awesome.", "repository": {"full_name": "Example-Org/Repo1"}}
+    ).encode("utf-8")
+    try:
+        with TestClient(app) as client:
+            client.post(
+                "/webhooks/github",
+                content=body,
+                headers={
+                    "Content-Type": "application/json",
+                    CONST_GH_WEBHOOK_EVENT_HEADER: "ping",
+                    CONST_GH_WEBHOOK_DELIVERY_HEADER: "router-record-1",
+                    CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(body, "secret-1"),
+                },
+            )
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(previous_level)
+
+    records = [json.loads(line) for line in stream.getvalue().splitlines() if line]
+    assert [
+        record["repo"] for record in records if record.get("delivery") == "router-record-1"
+    ] == ["example-org/repo1"]

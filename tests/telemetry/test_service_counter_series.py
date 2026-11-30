@@ -18,6 +18,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
     CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
     CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
+    CONST_SERVICE_METRIC_JOB_SECONDS,
     CONST_SERVICE_METRIC_JOBS,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
@@ -30,9 +31,10 @@ from devops_cli.config.constants import (
     CONST_SERVICE_SOURCE_WEBHOOK,
 )
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.server.routes.webhooks import create_webhook_router
-from devops_cli.server.service import ServiceManager
+from devops_cli.server.service import RepoWorker, ServiceManager, TriggerBatch
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 
 REPOS = ["example/app", "example/tools"]
@@ -122,6 +124,33 @@ def test_repo_label_holds_only_service_repos() -> None:
     _manager(REPOS)
 
     assert _label_values(CONST_SERVICE_METRIC_IMPLEMENT_FAILURES, "repo") == set(REPOS)
+
+
+def test_repo_label_of_a_configured_repository_is_its_casefolded_key() -> None:
+    _manager(["Example-Org/Repo1"])
+
+    assert _label_values(CONST_SERVICE_METRIC_IMPLEMENT_FAILURES, "repo") == {"example-org/repo1"}
+
+
+def test_a_worker_of_a_repository_outside_service_repos_counts_under_other() -> None:
+    """A round of a repository that `service.repos` does not hold counts under `other`, and a
+    round of a configured repository counts under its key (#4576)."""
+    GLOBAL_METRICS.reset()
+    now = datetime(2026, 11, 5, 12, 0, 0, tzinfo=UTC)
+    configured = [RepoRef("example/app")]
+    for repo in ("Example/App", "example/outside"):
+        worker = RepoWorker(
+            repo=repo,
+            lane="status",
+            job_func=lambda _batch: None,
+            clock=lambda: now,
+            configured=configured,
+        )
+        worker._execute_batch(
+            TriggerBatch(repo=repo, counts={("poll", "", ""): 1}, first_at=now, last_at=now)
+        )
+
+    assert _label_values(CONST_SERVICE_METRIC_JOB_SECONDS, "repo") == {"example/app", "other"}
 
 
 def test_jobs_total_carries_row_label() -> None:
