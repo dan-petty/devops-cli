@@ -4,7 +4,7 @@
 
 Kind: other. Reads: `src/devops_cli/roadmap/planned.py`, `tests/roadmap/test_roadmap_planned.py`, `tests/core/test_roadmap_implement_planned_run.py`, `tests/roadmap/implement/test_roadmap_implement_project_steps.py`, `tests/roadmap/implement/test_roadmap_implement_submit.py`, `tests/roadmap/stage/test_roadmap_stage_job_entry.py`, `tests/roadmap/stage/test_roadmap_stage_planned.py`, `tests/roadmap/stage/test_roadmap_stage_queue.py`, `tests/roadmap/stage/test_roadmap_stage_retry.py`, `tests/roadmap/stage/test_roadmap_stage_retry_after.py`, `tests/roadmap/stage/test_roadmap_stage_selection.py`, `tests/roadmap/stage/test_roadmap_stage_title.py`, `tests/roadmap/stores/test_roadmap_item_tracker.py`, `tests/roadmap/stores/test_roadmap_store_tool_issues.py`, `tests/roadmap/test_roadmap_explain.py`, `tests/roadmap/test_roadmap_other_rows_item_left.py`, `tests/roadmap/test_roadmap_rows_issue_answer.py`, `tests/roadmap/test_roadmap_status_sync.py`, `tests/roadmap/test_roadmap_stop_clear.py`, `tests/roadmap/test_roadmap_trust.py`, `tests/telemetry/test_roadmap_stage_steps.py`. Changes: `src/devops_cli/roadmap/planned.py`.
 
-- [x] 1.1 Rename `_folders` to `folders_by_issue` in `src/devops_cli/roadmap/planned.py`. Update its two uses in `planned_changes_at`
+- [ ] 1.1 Rename `_folders` to `folders_by_issue` in `src/devops_cli/roadmap/planned.py`. Update its two uses in `planned_changes_at`
   - Verification: `$ uv run devops ci test tests/roadmap/test_roadmap_planned.py` passes
 
 ## 2. Add the delivered-issue cue scanner

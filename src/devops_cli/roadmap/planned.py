@@ -63,7 +63,7 @@ def planned_limit_priorities() -> str:
     return " or ".join(CONST_ROADMAP_PLANNED_LIMIT_PRIORITIES)
 
 
-def folders_by_issue(listing: str, pattern: re.Pattern[str]) -> dict[int, str]:
+def _folders(listing: str, pattern: re.Pattern[str]) -> dict[int, str]:
     """The folder name of each path in `listing` that `pattern` matches, by issue number. When two
     folders name one issue, the one that sorts first."""
     found: dict[int, str] = {}
@@ -87,9 +87,7 @@ def planned_changes_at(source: Path, rev: str, default: str, *, operation: str) 
         f"{CONST_OPENSPEC_ARCHIVE_DIR}/",
         operation=operation,
     )
-    return PlannedChanges(
-        default, folders_by_issue(listing, _ACTIVE), folders_by_issue(listing, _ARCHIVED)
-    )
+    return PlannedChanges(default, _folders(listing, _ACTIVE), _folders(listing, _ARCHIVED))
 
 
 def read_planned_changes(source: Path, *, operation: str) -> PlannedChanges:
