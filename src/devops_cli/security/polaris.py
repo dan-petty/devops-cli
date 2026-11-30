@@ -111,10 +111,24 @@ class PolarisScanner(BaseSecurityScanner):
         return True, ""
 
     def build_command(
-        self, target_path: Path, context: str | None = None, **kwargs: Any
+        self,
+        target_path: Path,
+        context: str | None = None,
+        config: Path | None = None,
+        **kwargs: Any,
     ) -> list[str]:
-        """Build argument command list for invoking Polaris over the namespace of the scanner."""
-        return build_polaris_cmd(context=_named_context(context), namespace=self._namespace)
+        """Build argument command list for invoking Polaris over the namespace of the scanner,
+        with the config file `config` when it gets one."""
+        return build_polaris_cmd(
+            context=_named_context(context), namespace=self._namespace, config=config
+        )
+
+    def ruleset_files(
+        self, target_path: Path, cwd: Path, config: Path | None = None, **kwargs: Any
+    ) -> tuple[Path, ...]:
+        """The config file of the scan, which changes the checks: the sandbox binds it read-only,
+        and the record of the run holds its digest."""
+        return () if config is None else (config,)
 
     def tool_network(self, context: str | None = None, **kwargs: Any) -> KubeApiNetwork:
         """The network profile `kube-api` for the context of the scan: Polaris reads the API
@@ -143,9 +157,12 @@ class PolarisScanner(BaseSecurityScanner):
         ]
 
 
-def run_polaris_scan(namespace: str | None = None, context: str | None = None) -> ScanOutcome:
+def run_polaris_scan(
+    namespace: str | None = None, context: str | None = None, config: Path | None = None
+) -> ScanOutcome:
     """Run Polaris over `namespace`, else over every namespace, of the context `context`, else of
-    the current context, and return the outcome of the scan.
+    the current context, with its default checks, changed by the config file `config` when it gets
+    one, and return the outcome of the scan.
 
     Polaris reads the cluster, not a tree. It runs in the sandbox with the network profile
     `kube-api`, from a new empty directory: the sandbox shows the tool the directory that a scan
@@ -153,4 +170,4 @@ def run_polaris_scan(namespace: str | None = None, context: str | None = None) -
     """
     scanner = PolarisScanner(namespace=namespace)
     with tempfile.TemporaryDirectory(prefix=CONST_POLARIS_SCAN_DIR_PREFIX) as empty:
-        return scanner.scan(Path(empty), context=context or "current")
+        return scanner.scan(Path(empty), context=context or "current", config=config)

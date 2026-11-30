@@ -41,7 +41,8 @@ Kubernetes cluster safety and manifest quality require multi-layered static and 
 # .kube-linter.yaml of the repository. The tree comes from --k8s-dir, else from infra.repos
 devops k8s lint --k8s-dir <homelab-checkout>/k8s
 
-# Audit the resources of the live cluster with Polaris
+# Audit the resources of the live cluster with Polaris. A .polaris.yaml at the root of the
+# repository that holds the environment tree changes the default checks
 devops k8s audit
 
 # Detect deprecated Kubernetes API versions with Pluto

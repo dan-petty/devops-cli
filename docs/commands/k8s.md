@@ -505,7 +505,10 @@ devops k8s lint [OPTIONS] <target>
 
 ## `devops k8s audit`
 
-**Audit the resources of the current cluster for best practices with Fairwinds Polaris.**
+**Audit the resources of the current cluster for best practices with Fairwinds Polaris, with
+its default checks. A .polaris.yaml at the root of the repository that holds the environment
+tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else
+from the project profile of the current repository or of an infra repo.**
 
 ```bash
 devops k8s audit [OPTIONS]
@@ -515,6 +518,7 @@ devops k8s audit [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
+| `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

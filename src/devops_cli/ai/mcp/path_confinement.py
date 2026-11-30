@@ -41,6 +41,7 @@ PATH_CONFINEMENTS: Final[Mapping[str, frozenset[str]]] = {
     "gh_views_audit": frozenset({"template_file"}),
     "gh_views_spec": frozenset({"template_file"}),
     "gh_views_sync": frozenset({"template_file"}),
+    "k8s_audit": frozenset({"k8s_dir"}),
     "k8s_bootstrap": frozenset({"k8s_dir"}),
     "k8s_deploy_stack": frozenset({"k8s_dir", "product_dir"}),
     "k8s_diff_helm": frozenset({"chart_path", "values"}),

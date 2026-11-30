@@ -3277,7 +3277,7 @@
     }
   },
   "k8s_audit": {
-    "description": "Audit the resources of the current cluster for best practices with Fairwinds Polaris.",
+    "description": "Audit the resources of the current cluster for best practices with Fairwinds Polaris, with\nits default checks. A .polaris.yaml at the root of the repository that holds the environment\ntree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else\nfrom the project profile of the current repository or of an infra repo.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -3285,6 +3285,18 @@
           "default": false,
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
+        },
+        "k8s_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it."
         }
       },
       "type": "object"
