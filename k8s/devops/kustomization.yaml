@@ -1,5 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+configurations:
+- kustomizeconfig.yaml
 resources:
 - serviceaccount.yaml
 - configmap.yaml
@@ -20,6 +22,7 @@ resources:
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-infra-drift.yaml
 - cronworkflow-infra-drift.yaml
+- workflowtemplate-devops-cli-noop.yaml
 - mcp-server
 - valkey-roadmap
 - roadmap-service

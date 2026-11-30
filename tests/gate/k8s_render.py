@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import functools
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -89,3 +89,24 @@ def applied_documents(path: Path) -> list[dict[str, Any]]:
 def applied_objects(path: Path, kind: str) -> set[tuple[str, str]]:
     """Return (namespace, name) of every `kind` object deploy-stack applies from one path."""
     return _named(applied_documents(path), kind)
+
+
+def pod_containers(document: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+    """The name and the spec of each container of a rendered Deployment, CronJob or
+    WorkflowTemplate, the init containers first. A container template of a WorkflowTemplate
+    gives the name of its template."""
+    spec = document.get("spec", {})
+    match document["kind"]:
+        case "Deployment":
+            pod = spec["template"]["spec"]
+        case "CronJob":
+            pod = spec["jobTemplate"]["spec"]["template"]["spec"]
+        case "WorkflowTemplate":
+            for template in spec.get("templates", []):
+                if "container" in template:
+                    yield template["name"], template["container"]
+            return
+        case _:
+            return
+    for container in [*pod.get("initContainers", []), *pod["containers"]]:
+        yield container["name"], container
