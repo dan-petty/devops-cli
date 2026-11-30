@@ -35,7 +35,7 @@ dependencies = [
     "packaging==26.4",
     "platformdirs==4.14.9",
     "fastapi==0.165.0",
-    "uvicorn==0.54.0",
+    "uvicorn==0.55.0",
     "tiktoken==0.14.0",
     "pydantic-ai[spec]==2.77.0",
     "pydantic-ai-harness[coder]==0.77.0",
@@ -129,7 +129,7 @@ dev = [
     "hypothesis==6.170.24",
     "h11==0.16.0",
     "deptry==0.25.1",
-    "mutmut==3.8.1",
+    "mutmut==3.9.0",
     "syrupy==7.0.3",
     "ast-grep-cli==0.51.3",
     "time-machine==3.6.0",
@@ -150,7 +150,7 @@ dev = [
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.
 coverage = [
-    "coverage==7.17.5",
+    "coverage==7.18.0",
     "diff-cover==11.0.5",
 ]
 # The docs site builder (#5152). Zensical is a beta from 0.1.0, so the pin is exact.
