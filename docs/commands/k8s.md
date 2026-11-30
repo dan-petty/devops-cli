@@ -1071,6 +1071,21 @@ devops k8s tunnel status [OPTIONS]
 devops k8s volume COMMAND [ARGS]...
 ```
 
+### `devops k8s volume check`
+
+**Read the PersistentVolumes and the Nodes, and fail when a volume of a control-plane node sits under the k3s storage directory /var/lib/rancher/k3s/storage, which is the root disk. The command makes read calls only. It exits 2 on a finding and 0 on a pass (#3985).**
+
+```bash
+devops k8s volume check [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--dry-run` | `boolean` | - | Print the planned LIST requests without network requests. |
+| `--context`, `-c` | `string` | - | Target context name to switch to. |
+
 ### `devops k8s volume reclaim`
 
 **Safely reclaim an orphaned PersistentVolume verified to have no active claims or mounts.**

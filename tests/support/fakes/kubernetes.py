@@ -476,6 +476,11 @@ class FakeCoreV1(_FakeApi):
             raise not_found()
         return self.pvs[name]
 
+    def list_persistent_volume(self, **kwargs: Any) -> Any:
+        """:rtype: V1PersistentVolumeList"""
+        self._record("list_persistent_volume", dict(kwargs))
+        return _Items(list(self.pvs.values()))
+
     def patch_persistent_volume(self, name: str, body: Any, **kwargs: Any) -> Any:
         """:rtype: V1PersistentVolume"""
         self._record("patch_persistent_volume", {"name": name, "body": body, **kwargs})
