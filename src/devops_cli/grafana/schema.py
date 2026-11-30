@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from devops_cli.config.constants import (
     CONST_GRAFANA_DEFAULT_DATASOURCE_TYPE,
     CONST_GRAFANA_SCHEMA_VERSION,
+    CONST_GRAFANA_UPSTREAM_TAG,
 )
 
 
@@ -145,6 +146,12 @@ class Dashboard(BaseModel):
     time: dict[str, str] = Field(default_factory=lambda: {"from": "now-6h", "to": "now"})
     annotations: dict[str, Any] = Field(default_factory=dict)
     links: list[dict[str, Any]] = Field(default_factory=list)
+    gnet_id: int | None = Field(default=None, alias="gnetId")
+
+    @property
+    def is_upstream_copy(self) -> bool:
+        """Whether the dashboard is a copy of an upstream one: a grafana.com id or the tag."""
+        return self.gnet_id is not None or CONST_GRAFANA_UPSTREAM_TAG in self.tags
 
 
 __all__ = [
