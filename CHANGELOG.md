@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.261.2](https://github.com/dan-petty/devops-cli/compare/v0.261.1...v0.261.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **repos:** onboard keeps the files that a repository owns ([#7883](https://github.com/dan-petty/devops-cli/issues/7883)) ([9a869ab](https://github.com/dan-petty/devops-cli/commit/9a869ab1911127b5ba1155b5f2e9c4c0b4c68431))
+
 ## [0.261.1](https://github.com/dan-petty/devops-cli/compare/v0.261.0...v0.261.1) (2026-11-30)
 
 
