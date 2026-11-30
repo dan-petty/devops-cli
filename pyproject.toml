@@ -39,7 +39,7 @@ dependencies = [
     "tiktoken==0.14.0",
     "pydantic-ai[spec]==2.77.0",
     "pydantic-ai-harness[coder]==0.77.0",
-    "logfire==6.0.1",
+    "logfire==6.1.0",
     "pynacl==1.6.2",
     "openai==3.60.0",
     "anthropic==2.14.0",
