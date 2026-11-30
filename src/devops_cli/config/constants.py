@@ -6250,6 +6250,7 @@ CONST_CI_CHECK_ROW_NAMES: Final[tuple[str, ...]] = (
     "constructs",
     "devcontainer",
     "hadolint",
+    "hooks",
     "openspec",
     "git",
     "test-settings",

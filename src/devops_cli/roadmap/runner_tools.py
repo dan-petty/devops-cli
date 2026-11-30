@@ -166,7 +166,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _checkout("zizmor", "ci:zizmor"),
     _checkout("rumdl", "ci:docs"),
     # The image holds it for a checkout with no `uv.lock` (#7926); a locked one brings its own.
-    _devtools("pre-commit", "ci:hadolint", "job"),
+    _devtools("pre-commit", "ci:hadolint", "ci:hooks", "job"),
     _devtools("curl", "test:live"),
     _devtools("jq", "test:live"),
     _devtools("promtool", "gate:test"),

@@ -118,6 +118,56 @@ def test_the_hadolint_row_runs_the_pre_commit_hook() -> None:
     assert spec.cmd == ["uv", "run", "pre-commit", "run", "hadolint", "--all-files"]
 
 
+_HOOKS_DIFF = (
+    "diff --git a/notes.txt b/notes.txt\n"
+    "--- a/notes.txt\n"
+    "+++ b/notes.txt\n"
+    "@@ -1 +1 @@\n"
+    "-no final newline\n"
+    "+no final newline\n"
+)
+
+
+def test_the_hooks_row_runs_the_manual_stage_command(
+    process_fake: ProcessFake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The row runs the manual stage of the hygiene hooks, and a hook that changes a file fails
+    the row with the diff of that file (#4779)."""
+    spec = get_check_spec("hooks")
+    assert "hooks" in CHECK_ROW_NAMES
+    assert spec.cmd == [
+        "uv",
+        "run",
+        "pre-commit",
+        "run",
+        "--all-files",
+        "--hook-stage",
+        "manual",
+        "--show-diff-on-failure",
+    ]
+
+    (tmp_path / ".git").mkdir()
+    monkeypatch.chdir(tmp_path)
+    process_fake.answer(
+        lambda call: "pre-commit" in call.argv,
+        ProcessAnswer(returncode=1, stdout=_HOOKS_DIFF),
+    )
+
+    res = runner.invoke(app, ["hooks"])
+
+    assert res.exit_code == 1
+    assert "+++ b/notes.txt" in res.stdout
+
+
+def test_the_help_of_the_hooks_row_states_that_a_local_run_changes_files() -> None:
+    """The help of the `hooks` row says that a local run fixes the files that a hook changes
+    (#4779)."""
+    res = runner.invoke(app, ["hooks", "--help"])
+
+    assert res.exit_code == 0
+    assert "A local run fixes the files that a hook changes." in " ".join(res.stdout.split())
+
+
 def test_a_row_with_a_hand_written_command_runs_dry_run(recorder: list[list[str]]) -> None:
     """A row with a hand-written command plans its command under dry-run."""
     res = runner.invoke(app, ["lint", "--dry-run"])
