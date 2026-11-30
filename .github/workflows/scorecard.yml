@@ -41,7 +41,10 @@ jobs:
           publish_results: true
           fail_on_publish_error: true
 
+      # The analysis writes results.sarif before it publishes, so a refused publication does not
+      # keep the result from code scanning.
       - name: Upload to code-scanning
+        if: ${{ !cancelled() }}
         timeout-minutes: 2
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
