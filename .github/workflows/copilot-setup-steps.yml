@@ -25,7 +25,7 @@ on:
 
 permissions: {}
 
-# A newer commit of a ref cancels the run of the older one.
+# A newer run of a ref cancels the older run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
