@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.265.1](https://github.com/dan-petty/devops-cli/compare/v0.265.0...v0.265.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **docker:** let uv pick the Python of each checkout ([#7930](https://github.com/dan-petty/devops-cli/issues/7930)) ([54b9aab](https://github.com/dan-petty/devops-cli/commit/54b9aabb5c0a83e6f223634de539e39a5afa27e4))
+
+
+### Code Refactoring
+
+* **ci:** render the title workflow from the template ([#7948](https://github.com/dan-petty/devops-cli/issues/7948)) ([ae847d2](https://github.com/dan-petty/devops-cli/commit/ae847d2c7ff6f997b6d958f3170cca2e8414eb6d))
+
 ## [0.265.0](https://github.com/dan-petty/devops-cli/compare/v0.264.1...v0.265.0) (2026-11-30)
 
 
