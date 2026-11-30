@@ -478,8 +478,10 @@ devops k8s rbac-audit [OPTIONS]
 
 **Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart
 source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the
-builds in one run with the .kube-linter.yaml of the repository that holds the tree. A git
-source of another public repository is fetched at its revision. With TARGET, lint it with the
+builds in one run with the .kube-linter.yaml of the repository that holds the tree. A chart
+object with no namespace takes the destination namespace of its Application. A git source of
+another public repository is fetched at its revision. With --no-charts, render no chart
+source and name each one that was not linted. With TARGET, lint it with the
 .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
 renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
 kube-linter row of devops ci lints k8s/devops.**
@@ -492,13 +494,14 @@ devops k8s lint [OPTIONS] <target>
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `<target>` | `path` | No | A K8s manifest file or directory to lint, with the .kube-linter.yaml of its repository (default: the build of each path source of the Argo CD Applications of the environment tree). |
+| `<target>` | `path` | No | A K8s manifest file or directory to lint, with the .kube-linter.yaml of its repository (default: the build of each path and Helm chart source of the Argo CD Applications of the environment tree). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
+| `--charts` / `--no-charts` | `boolean` | `True` | Render and lint the Helm chart sources of the Applications. Use --no-charts for a tree where another check lints them: the lint then names each chart source that it did not lint. A TARGET renders no chart source. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -1070,6 +1073,21 @@ devops k8s tunnel status [OPTIONS]
 ```bash
 devops k8s volume COMMAND [ARGS]...
 ```
+
+### `devops k8s volume check`
+
+**Read the PersistentVolumes and the Nodes, and fail when a volume of a control-plane node sits under the k3s storage directory /var/lib/rancher/k3s/storage, which is the root disk. The command makes read calls only. It exits 2 on a finding and 0 on a pass (#3985).**
+
+```bash
+devops k8s volume check [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--dry-run` | `boolean` | - | Print the planned LIST requests without network requests. |
+| `--context`, `-c` | `string` | - | Target context name to switch to. |
 
 ### `devops k8s volume reclaim`
 

@@ -23,11 +23,11 @@ spec:
       ports:
         - protocol: TCP
           port: 8000
-    # 2. Prometheus metrics scraping from monitoring
+    # 2. Prometheus metrics scraping from monitoring, on the port of the metrics server (#4876)
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
       ports:
         - protocol: TCP
-          port: 8000
+          port: 8001

@@ -113,6 +113,7 @@ def k8s_lint(
         typer.Argument(help=HELP.k8s.lint_target, show_default=False),
     ] = None,
     k8s_dir: Annotated[Path | None, typer.Option("--k8s-dir", help=HELP.k8s.k8s_dir)] = None,
+    charts: Annotated[bool, typer.Option("--charts/--no-charts", help=HELP.k8s.lint_charts)] = True,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -120,8 +121,10 @@ def k8s_lint(
 ) -> None:
     """Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart
     source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the
-    builds in one run with the .kube-linter.yaml of the repository that holds the tree. A git
-    source of another public repository is fetched at its revision. With TARGET, lint it with the
+    builds in one run with the .kube-linter.yaml of the repository that holds the tree. A chart
+    object with no namespace takes the destination namespace of its Application. A git source of
+    another public repository is fetched at its revision. With --no-charts, render no chart
+    source and name each one that was not linted. With TARGET, lint it with the
     .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
     renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
     kube-linter row of devops ci lints k8s/devops."""
@@ -150,12 +153,12 @@ def k8s_lint(
     env.require_applications()
     if is_dry_run():
         return
-    from devops_cli.k8s.image_pins import write_application_renders
+    from devops_cli.k8s.image_pins import chart_sources, write_application_renders
 
     config = env.repo / CONST_KUBE_LINTER_CONFIG_FILE
     with tempfile.TemporaryDirectory(prefix="devops-k8s-lint-") as workdir:
         try:
-            renders = write_application_renders(env, Path(workdir))
+            renders = write_application_renders(env, Path(workdir), charts=charts)
         except KubernetesError as exc:
             print_error(exc.message, safe=True)
             raise typer.Exit(1) from exc
@@ -165,6 +168,14 @@ def k8s_lint(
             ),
             prefix=False,
         )
+        if not charts and (left_out := chart_sources(env)):
+            print_info(
+                MESSAGES.k8s.kube_linter_charts_left_out.format(
+                    count=len(left_out), names=", ".join(left_out)
+                ),
+                prefix=False,
+                safe=True,
+            )
         _kube_lint(renders, str(env.root), config=config if config.is_file() else None)
 
 

@@ -815,6 +815,9 @@ class K8sMessages:
         "[dim]Executing Kube-linter on the builds of {count} sources of the Argo CD "
         "Applications of '{root}'...[/dim]"
     )
+    kube_linter_charts_left_out: str = (
+        "Not linted (--no-charts): {count} Helm chart sources: {names}."
+    )
     kube_linter_empty_chart: str = (
         "The chart render of Application {application} ({chart}) has no object, so the lint did "
         "not pass."
@@ -1046,6 +1049,14 @@ class K8sMessages:
     node_not_ready: str = "NotReady"
     volume_reclaimed: str = "PersistentVolume '{name}' {action} successfully."
     volume_reclaim_aborted: str = "PersistentVolume '{name}' reclaim aborted."
+    volume_check_pass: str = (
+        "Every control-plane volume is outside the k3s storage directory. The expected base "
+        "directory is {base}."
+    )
+    volume_check_finding: str = (
+        "Control-plane volume '{name}' on node '{node}' is at '{path}', on the root disk. "
+        "Its base directory should be {base}."
+    )
     volume_reclaim_dry_run_heading: str = "Planned Kubernetes Volume Reclaim API Requests:"
     ollama_prune_dry_run_heading: str = "Planned Ollama Prune Requests:"
     ollama_prune_node_failed: str = "Could not list Ollama models on node {node}."
@@ -2871,6 +2882,11 @@ class ServeMessages:
     drain_cut: str = (
         "The drain wait of {seconds} s is over and {active} round(s) are still in flight: the "
         "budget refuses each GitHub request now, so each round ends at its next request."
+    )
+    # Logged once, at the info level, after the drain, before the wait for the last scrape (#4876).
+    scrape_wait: str = (
+        "The drain is over. The Service waits {seconds} s before it exits, so that a scrape of "
+        "port {port} reads its last counts."
     )
     # Logged once, at the info level, when the Service runs its rows with no Lease (#6058).
     rows_without_lease: str = (

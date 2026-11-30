@@ -1964,12 +1964,18 @@ CONST_SERVICE_BUDGET_WINDOW_SECONDS: Final[int] = 3600
 # the 403 stage plan steps ended within 600 s (mean 299 s, 98% within 900 s), and the time left
 # of the item that a stop falls in is longer than 600 s for about 7% of stops. Then the request
 # budget refuses each GitHub request, and a round still in flight ends at its next request
-# through the stop path within the cut wait. The grace period of the pod covers the preStop sleep
-# of k8s/devops/roadmap-service/deployment.yaml (10 s), both waits, the call that gives back the
-# Lease of the rows and the exit: its `terminationGracePeriodSeconds` (#6058).
+# through the stop path within the cut wait. uvicorn closes its socket on SIGTERM, before the
+# drain, so the Service serves its counters from a prometheus-client server on a port of its own,
+# which stays up until the process exits. After the drain, the stop waits one scrape interval, so
+# the scrape reads the counts of the drain (#4876). The grace period of the pod covers the preStop
+# sleep of k8s/devops/roadmap-service/deployment.yaml (10 s), both waits, the call that gives back
+# the Lease of the rows (5 s), the exit (15 s) and the scrape wait: its
+# `terminationGracePeriodSeconds` (#6058).
 CONST_SERVICE_STOP_DRAIN_SECONDS: Final[int] = 600
 CONST_SERVICE_STOP_CUT_SECONDS: Final[int] = 30
-CONST_SERVICE_STOP_GRACE_SECONDS: Final[int] = 660
+CONST_SERVICE_METRICS_PORT: Final[int] = 8001
+CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS: Final[int] = 60
+CONST_SERVICE_STOP_GRACE_SECONDS: Final[int] = 720
 # The Kubernetes Lease (`coordination.k8s.io/v1`) that a Service pod holds while it runs the rows,
 # so that the old and the new pod of a surge release never run a row at the same time (#6058).
 # The values are the defaults of the leader election of client-go. Each value is inside the one
@@ -4943,6 +4949,7 @@ CONST_K8S_ORPHAN_VOLUME_PHASES: Final[frozenset[str]] = frozenset(
     {CONST_K8S_PV_PHASE_RELEASED, CONST_K8S_PV_PHASE_FAILED}
 )
 CONST_K8S_VOLUME_RECLAIM_HEADING: Final[str] = "Planned Kubernetes Volume Reclaim API Requests:"
+CONST_K8S_VOLUME_CHECK_HEADING: Final[str] = "Planned Kubernetes Volume Check API Requests:"
 CONST_K8S_OLLAMA_PRUNE_HEADING: Final[str] = "Planned Ollama Prune Requests:"
 CONST_K8S_PV_API_PATH_TEMPLATE: Final[str] = "/api/v1/persistentvolumes/{name}"
 

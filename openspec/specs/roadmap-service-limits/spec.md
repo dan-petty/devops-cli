@@ -409,7 +409,7 @@ When the Service stops, no worker SHALL start a round, no round SHALL start a ro
 - **THEN** the first item is written, the round ends with the stop error, and the next round takes the other two items
 
 ### Requirement: A stop of the Service drains in two bounded phases
-The rounds in flight SHALL get `CONST_SERVICE_STOP_DRAIN_SECONDS` to end. Then the request budget SHALL refuse every GitHub request with the stop error, also one the window has room for, and the rounds still in flight SHALL get `CONST_SERVICE_STOP_CUT_SECONDS` to end. The grace period of the Service pod SHALL be `CONST_SERVICE_STOP_GRACE_SECONDS`, more than the sum of the two waits, and the pod SHALL have no preStop hook.
+The rounds in flight SHALL get `CONST_SERVICE_STOP_DRAIN_SECONDS` to end. Then the request budget SHALL refuse every GitHub request with the stop error, also one the window has room for, and the rounds still in flight SHALL get `CONST_SERVICE_STOP_CUT_SECONDS` to end. The grace period of the Service pod SHALL be `CONST_SERVICE_STOP_GRACE_SECONDS`, more than the sum of the two waits and `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS`.
 
 #### Scenario: A cut budget
 - **WHEN** the budget is cut and its window has room
@@ -419,9 +419,13 @@ The rounds in flight SHALL get `CONST_SERVICE_STOP_DRAIN_SECONDS` to end. Then t
 - **WHEN** a round still runs at the end of the drain wait and sends a GitHub request
 - **THEN** the request fails with the stop error, the round counts as `stopped`, and the Service logs that the drain wait is over
 
+#### Scenario: The grace period covers the waits
+- **WHEN** a test reads `CONST_SERVICE_STOP_GRACE_SECONDS`
+- **THEN** it is more than `CONST_SERVICE_STOP_DRAIN_SECONDS`, `CONST_SERVICE_STOP_CUT_SECONDS` and `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` together
+
 #### Scenario: The grace period of the pod
-- **WHEN** the manifest of the Service pod is read
-- **THEN** its grace period is `CONST_SERVICE_STOP_GRACE_SECONDS`, more than the two waits together, and its container has no lifecycle hook
+- **WHEN** a person runs `kubectl -n devops get deployment roadmap-service -o jsonpath='{.spec.template.spec.terminationGracePeriodSeconds}'`
+- **THEN** it prints the value of `CONST_SERVICE_STOP_GRACE_SECONDS`
 
 ### Requirement: A repository with no open work polls at the idle interval
 The configuration SHALL define `service.poll_interval_idle_seconds` in the `service` section with a default of 600 seconds, and SHALL refuse a value below `service.poll_interval_seconds` with an error that names both settings. The Service SHALL give a repository with no open issue and no open pull request the idle interval, and one with open work the normal interval. A webhook delivery SHALL clear the idle state and start the update at once.

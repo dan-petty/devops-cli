@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.263.0](https://github.com/dan-petty/devops-cli/compare/v0.262.0...v0.263.0) (2026-11-30)
+
+
+### Features
+
+* **k8s:** check control-plane volumes avoid the k3s root disk ([#7895](https://github.com/dan-petty/devops-cli/issues/7895)) ([ccf34ac](https://github.com/dan-petty/devops-cli/commit/ccf34ac5d32bd90faca7403b097e560432f58d39)), closes [#3985](https://github.com/dan-petty/devops-cli/issues/3985)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.6.0 ([#7897](https://github.com/dan-petty/devops-cli/issues/7897)) ([9c95596](https://github.com/dan-petty/devops-cli/commit/9c95596fd64972ba17731da5258ed660bf9fda04))
+* **service:** serve the Service counters through the stop ([#7885](https://github.com/dan-petty/devops-cli/issues/7885)) ([a318e64](https://github.com/dan-petty/devops-cli/commit/a318e647f82026351582f2c33b062bb06eb17e02))
+
 ## [0.262.0](https://github.com/dan-petty/devops-cli/compare/v0.261.2...v0.262.0) (2026-11-30)
 
 
