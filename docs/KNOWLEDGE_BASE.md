@@ -69,7 +69,7 @@ grounding DevOps CLI subcommands, multi-agent AI reviews, and developer workflow
 | `tools` | [`keyring.md`](../src/devops_cli/ai/knowledge_base/it_domains/tools/keyring.md) | Keyring |
 | `tools` | [`kubeconform.md`](../src/devops_cli/ai/knowledge_base/it_domains/tools/kubeconform.md) | Kubeconform |
 | `tools` | [`kubectl.md`](../src/devops_cli/ai/knowledge_base/it_domains/tools/kubectl.md) | Kubectl |
-| `tools` | [`kubelinter_popeye_pluto.md`](../src/devops_cli/ai/knowledge_base/it_domains/tools/kubelinter_popeye_pluto.md) | Kubelinter Popeye Pluto |
+| `tools` | [`kubelinter_polaris_pluto.md`](../src/devops_cli/ai/knowledge_base/it_domains/tools/kubelinter_polaris_pluto.md) | Kubelinter Polaris Pluto |
 | `tools` | [`kustomize.md`](../src/devops_cli/ai/knowledge_base/it_domains/tools/kustomize.md) | Kustomize |
 | `tools` | [`minikube.md`](../src/devops_cli/ai/knowledge_base/it_domains/tools/minikube.md) | Minikube |
 | `tools` | [`ollama.md`](../src/devops_cli/ai/knowledge_base/it_domains/tools/ollama.md) | Ollama |

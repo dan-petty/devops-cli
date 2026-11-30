@@ -105,7 +105,8 @@ def _user_context(kubectl: str, name: str | None) -> str:
 def _relay_kubeconfig(context: str) -> dict[str, Any]:
     """A kubeconfig with one cluster, one context and one user, each named `context`. The cluster
     is the relay in the sandbox, and the user has no credentials. The context names no namespace:
-    Popeye gets `-n <namespace>` or `-A` (`build_popeye_cmd`), so a namespace has no effect."""
+    Polaris gets `--namespace` or audits every namespace (`build_polaris_cmd`), so a namespace has
+    no effect."""
     server = str(
         httpx2.URL(scheme="http", host=CONST_KUBE_API_RELAY_HOST, port=CONST_KUBE_API_RELAY_PORT)
     )

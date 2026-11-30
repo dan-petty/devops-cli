@@ -198,7 +198,7 @@ Executed weekly, or when dependencies are updated.
 
 #### 3. Kubernetes & IaC Security Scans
 - **Frequency**: Whenever `k8s/devops/` manifests are modified. dan-petty/homelab scans the manifests of its environment tree in its own CI.
-- **Methodology**: Uses Kube-linter, Pluto (deprecated API versions), Popeye (cluster sanitization), and Trivy (misconfigurations and vulnerabilities).
+- **Methodology**: Uses Kube-linter, Pluto (deprecated API versions), Polaris (cluster best practices), and Trivy (misconfigurations and vulnerabilities).
 - **Commands**:
   ```bash
   devops k8s lint k8s/devops

@@ -12,7 +12,7 @@ from devops_cli.config.commands import (
     BIN_KUBECTL,
     BIN_STERN,
     build_kubectl_cmd,
-    build_popeye_cmd,
+    build_polaris_cmd,
     build_stern_cmd,
 )
 from devops_cli.dry_run.requests import PlannedRequest
@@ -24,11 +24,11 @@ def plan_k8s_audit(
     context: str | None = None,
     namespace: str | None = None,
 ) -> list[PlannedRequest]:
-    """Plan external Popeye execution for Kubernetes cluster resource audit."""
-    argv = tuple(build_popeye_cmd(context=context, namespace=namespace))
+    """Plan external Polaris execution for Kubernetes cluster resource audit."""
+    argv = tuple(build_polaris_cmd(context=context, namespace=namespace))
     return [
         PlannedRequest(
-            method="popeye",
+            method="polaris",
             target="cluster",
             argv=argv,
         )

@@ -23,7 +23,7 @@ def _create_default_scanners() -> list[BaseSecurityScanner]:
     from devops_cli.security.kubelinter import KubelinterScanner
     from devops_cli.security.osv_scanner import OsvScanner
     from devops_cli.security.pluto import PlutoScanner
-    from devops_cli.security.popeye import PopeyeScanner
+    from devops_cli.security.polaris import PolarisScanner
     from devops_cli.security.semgrep import SemgrepScanner
     from devops_cli.security.tflint import TflintScanner
     from devops_cli.security.trivy import TrivyConfigScanner, TrivyScanner
@@ -37,7 +37,7 @@ def _create_default_scanners() -> list[BaseSecurityScanner]:
         KubelinterScanner(),
         OsvScanner(),
         PlutoScanner(),
-        PopeyeScanner(),
+        PolarisScanner(),
         SemgrepScanner(),
         TflintScanner(),
         TrivyScanner(),

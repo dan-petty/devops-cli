@@ -824,10 +824,10 @@ class K8sMessages:
         "SLO."
     )
     kubeconform_not_run: str = "Kubeconform validation {status}: {reason}. kubeconform validated no manifest, so the check did not pass."
-    popeye_executing: str = "[dim]Executing Popeye K8s cluster health sanitizer...[/dim]"
-    popeye_passed: str = "Popeye cluster audit passed: no health warnings."
-    popeye_not_run: str = (
-        "Popeye cluster audit {status}: {reason}. Popeye did not run, so the check did not pass."
+    polaris_executing: str = "[dim]Executing Polaris K8s cluster audit...[/dim]"
+    polaris_passed: str = "Polaris cluster audit passed: no failed checks."
+    polaris_not_run: str = (
+        "Polaris cluster audit {status}: {reason}. Polaris did not run, so the check did not pass."
     )
     pluto_passed: str = "Pluto API check passed: no deprecated K8s APIs."
     environment_check_passed: str = "Environment tree passed all checks."
@@ -1031,7 +1031,7 @@ class K8sMessages:
     table_title_policy_violations: str = "Kubernetes Policy Violations ({engine})"
     table_title_rbac_audit: str = "Kubernetes RBAC Security Audit"
     table_title_kube_linter: str = "Kube-Linter Manifest Security Checks"
-    table_title_popeye: str = "Popeye Cluster Health Sanitizer Audit"
+    table_title_polaris: str = "Polaris Cluster Audit"
     table_title_pluto: str = "Pluto Deprecated Kubernetes API Version Audit"
     table_title_crawl4ai_internal: str = "Crawl4AI: requests with the token for internal targets"
     table_title_crawl4ai_open: str = "Crawl4AI: requests without the token"

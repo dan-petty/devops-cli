@@ -504,8 +504,8 @@ class BaseSecurityScanner(ABC):
         """Start the scanner's tool through `tool_executor`; without one, as a child process.
 
         A review gives each scanner the sandbox executor of the review. A scan outside a review,
-        as `devops scan` starts one, gets no executor and runs its tool as a child process. Popeye
-        runs in the sandbox instead (`PopeyeScanner`).
+        as `devops scan` starts one, gets no executor and runs its tool as a child process. Polaris
+        runs in the sandbox instead (`PolarisScanner`).
         """
         if tool_executor is None:
             from devops_cli.security.tool_executor import DirectToolExecutor
@@ -594,7 +594,7 @@ class BaseSecurityScanner(ABC):
     def tool_network(self, **kwargs: Any) -> KubeApiNetwork | None:
         """The network profile that the tool of a scan with `kwargs` selects: none by default.
 
-        The sandbox then gives the tool no network. Only Popeye selects a profile (#2132).
+        The sandbox then gives the tool no network. Only Polaris selects a profile (#2132).
         """
         return None
 

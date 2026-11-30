@@ -21,7 +21,7 @@ def test_native_security_tools_in_registry() -> None:
     assert "scan_kubelinter" in tool_names
     assert "scan_pluto" in tool_names
     assert "scan_bandit" in tool_names
-    assert "scan_popeye" in tool_names
+    assert "scan_polaris" in tool_names
 
 
 _MANIFEST = """\

@@ -180,8 +180,8 @@ def test_a_multi_line_result_keeps_its_fingerprint_when_it_moves() -> None:
     )
 
 
-def test_two_popeye_issues_on_two_resources_of_one_sanitizer_are_kept() -> None:
-    """Popeye titles every issue of a sanitizer alike, so only the resource tells them apart."""
+def test_two_polaris_issues_on_two_resources_of_one_sanitizer_are_kept() -> None:
+    """Polaris titles every issue of a sanitizer alike, so only the resource tells them apart."""
     issues = [
         Finding(
             severity="MEDIUM",
@@ -191,4 +191,4 @@ def test_two_popeye_issues_on_two_resources_of_one_sanitizer_are_kept() -> None:
         )
         for name in ("web-a", "web-b")
     ]
-    assert len(build_report({"popeye": issues}, Path("k8s")).findings) == 2
+    assert len(build_report({"polaris": issues}, Path("k8s")).findings) == 2

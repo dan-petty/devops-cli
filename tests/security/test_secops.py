@@ -1,4 +1,4 @@
-"""Unit tests for SecOps & K8s security scanners (Trivy, Kube-linter, Popeye, Pluto)."""
+"""Unit tests for SecOps & K8s security scanners (Trivy, Kube-linter, Polaris, Pluto)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from devops_cli.config.commands import BIN_KUBELINTER
 from devops_cli.dry_run.state import set_dry_run
 from devops_cli.security.kubelinter import parse_kubelinter_json, run_kubelinter_scan
 from devops_cli.security.pluto import parse_pluto_json, run_pluto_scan
-from devops_cli.security.popeye import run_popeye_scan
+from devops_cli.security.polaris import parse_polaris_json, run_polaris_scan
 from devops_cli.security.registry import ScannerRegistry
 from devops_cli.security.tool_executor import KubeApiNetwork
 from devops_cli.security.trivy import parse_trivy_json, run_trivy_scan
@@ -133,10 +133,10 @@ def test_kubelinter_dry_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     assert [f.title for f in findings] == ["[DRY-RUN] Simulated Kube-linter Manifest Audit"]
 
 
-def test_popeye_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_polaris_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEVOPS_CLI_DRY_RUN", "true")
-    findings = run_popeye_scan()
-    assert [f.title for f in findings] == ["[DRY-RUN] Simulated Popeye Kubernetes Cluster Scan"]
+    findings = run_polaris_scan()
+    assert [f.title for f in findings] == ["[DRY-RUN] Simulated Polaris Kubernetes Cluster Audit"]
 
 
 def test_pluto_dry_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -184,13 +184,13 @@ def test_kubelinter_scanner_execution(tmp_path: Path, scanner_fake: ScannerFake)
 
 
 def test_secops_scanners_dry_run(tmp_path: Path) -> None:
-    """Verify dry run branches for kubelinter, pluto, and popeye."""
+    """Verify dry run branches for kubelinter, pluto, and polaris."""
     set_dry_run(True)
 
     assert (
         len(run_kubelinter_scan(tmp_path)),
         len(run_pluto_scan(tmp_path)),
-        len(run_popeye_scan()),
+        len(run_polaris_scan()),
     ) == (1, 1, 1)
 
 
@@ -410,27 +410,22 @@ def test_pluto_reads_a_file_path_that_climbs_out_of_its_working_directory(tmp_pa
     assert findings == _PLUTO_FINDINGS[:1]
 
 
-def test_popeye_reports_each_issue_of_its_report_at_warn_level(
+def test_polaris_reports_each_failed_check_of_the_namespace_that_it_gets(
     scanner_fake: ScannerFake,
 ) -> None:
-    """Popeye runs at warn level over the namespace that it gets, with the network profile
-    `kube-api`, from a new empty directory that does not stay after the scan (#2132). Each issue
-    of its report is a finding at its linter, resource and container, with the severity of its
-    level (#1434)."""
+    """Polaris runs over the namespace that it gets, with the network profile `kube-api`, from a
+    new empty directory that does not stay after the scan (#2132). Each failed check of its report
+    is a finding at its resource and container: `danger` is HIGH and `warning` is MEDIUM. Polaris
+    lists the controllers of every namespace, so a resource of another namespace is no finding
+    (#7872)."""
     scanner_fake.snapshot_workdirs = True
-    recorded = scanner_fake.script_run_with_findings("popeye")
+    recorded = scanner_fake.script_run_with_findings("polaris")
 
-    outcome = run_popeye_scan(namespace="argocd")
+    outcome = run_polaris_scan(namespace="argocd")
 
     deployment = "argocd/argocd-applicationset-controller"
-    pod = "argocd/argocd-application-controller-0"
-    fix_deployment = f"Review and adjust Kubernetes specification for {deployment}"
-    fix_pod = f"Review and adjust Kubernetes specification for {pod}"
-    selector = (
-        "[POP-508] No pods match controller selector: "
-        "app.kubernetes.io/name=argocd-applicationset-controller,app.kubernetes.io/instance=argocd"
-    )
-    memory = "[POP-110] Memory Current/Request (791Mi/256Mi) reached user 80% threshold (308%)"
+    controller = f"k8s:Deployment/{deployment}"
+    binding = "k8s:RoleBinding/argocd/argocd-server"
     (run,) = scanner_fake.runs
     assert (
         run.argv,
@@ -438,7 +433,7 @@ def test_popeye_reports_each_issue_of_its_report_at_warn_level(
         Path(run.cwd).exists(),
         [request.network for request in scanner_fake.requests],
         outcome.status,
-        outcome.findings,
+        [(f.severity, f.location, f.title.split()[0]) for f in outcome.findings],
     ) == (
         recorded.argv,
         {},
@@ -446,68 +441,67 @@ def test_popeye_reports_each_issue_of_its_report_at_warn_level(
         [KubeApiNetwork()],
         "ran",
         [
-            Finding(
-                severity="MEDIUM",
-                location=f"k8s:deployments/{deployment}",
-                title="[POP-500] Zero scale detected",
-                description=f"Popeye linter 'deployments' on {deployment}: "
-                "[POP-500] Zero scale detected",
-                fix=fix_deployment,
-                confidence_score=None,
-            ),
-            Finding(
-                severity="MEDIUM",
-                location=f"k8s:deployments/{deployment}/applicationset-controller",
-                title="[POP-106] No resources requests/limits defined",
-                description=f"Popeye linter 'deployments' on {deployment}: "
-                "[POP-106] No resources requests/limits defined",
-                fix=fix_deployment,
-                confidence_score=None,
-            ),
-            Finding(
-                severity="HIGH",
-                location=f"k8s:deployments/{deployment}",
-                title=selector,
-                description=f"Popeye linter 'deployments' on {deployment}: {selector}",
-                fix=fix_deployment,
-                confidence_score=None,
-            ),
-            Finding(
-                severity="MEDIUM",
-                location=f"k8s:pods/{pod}/application-controller",
-                title="[POP-103] No liveness probe",
-                description=f"Popeye linter 'pods' on {pod}: [POP-103] No liveness probe",
-                fix=fix_pod,
-                confidence_score=None,
-            ),
-            Finding(
-                severity="MEDIUM",
-                location=f"k8s:pods/{pod}",
-                title="[POP-301] Connects to API Server? ServiceAccount token is mounted",
-                description=f"Popeye linter 'pods' on {pod}: "
-                "[POP-301] Connects to API Server? ServiceAccount token is mounted",
-                fix=fix_pod,
-                confidence_score=None,
-            ),
-            Finding(
-                severity="MEDIUM",
-                location=f"k8s:pods/{pod}",
-                title=memory,
-                description=f"Popeye linter 'pods' on {pod}: {memory}",
-                fix=fix_pod,
-                confidence_score=None,
-            ),
+            ("MEDIUM", controller, "[deploymentMissingReplicas]"),
+            ("MEDIUM", controller, "[metadataAndInstanceMismatched]"),
+            ("MEDIUM", controller, "[missingPodDisruptionBudget]"),
+            ("MEDIUM", controller, "[automountServiceAccountToken]"),
+            ("MEDIUM", controller, "[missingNetworkPolicy]"),
+            ("MEDIUM", controller, "[priorityClassNotSet]"),
+            ("MEDIUM", controller, "[topologySpreadConstraint]"),
+            ("MEDIUM", f"{controller}/applicationset-controller", "[pullPolicyNotAlways]"),
+            ("HIGH", binding, "[rolebindingRolePodExecAttach]"),
         ],
+    )
+    assert outcome.findings[0] == Finding(
+        severity="MEDIUM",
+        location=controller,
+        title="[deploymentMissingReplicas] Only one replica is scheduled",
+        description=f"Polaris Reliability check 'deploymentMissingReplicas' on Deployment "
+        f"{deployment}: Only one replica is scheduled",
+        fix=f"Review and adjust Kubernetes specification for {deployment}",
+        confidence_score=None,
     )
 
 
-def test_popeye_scans_the_whole_cluster_when_it_gets_no_namespace(
+def test_polaris_scans_the_whole_cluster_when_it_gets_no_namespace(
     scanner_fake: ScannerFake,
 ) -> None:
-    """With no namespace, Popeye runs at warn level over every namespace of the current context,
-    with `-A`."""
-    scanner_fake.script_run_with_findings("popeye")
+    """With no namespace, Polaris audits the current context with no `--namespace`, and each
+    resource of its report is a finding, whatever its namespace."""
+    scanner_fake.script_run_with_findings("polaris")
 
-    run_popeye_scan()
+    outcome = run_polaris_scan()
 
-    assert [run.argv for run in scanner_fake.runs] == [["popeye", "-o", "json", "-l", "warn", "-A"]]
+    (run,) = scanner_fake.runs
+    assert (
+        "--namespace" in run.argv,
+        sorted({f.location.split("/")[1] for f in outcome.findings}),
+    ) == (False, ["argocd", "cert-manager"])
+
+
+def test_polaris_names_a_cluster_scoped_resource_with_no_namespace() -> None:
+    """A check of a cluster-scoped resource is a finding at its kind and name."""
+    check = {
+        "ID": "clusterrolebindingClusterAdmin",
+        "Message": "The ClusterRoleBinding references cluster-admin",
+        "Success": False,
+        "Severity": "danger",
+        "Category": "Security",
+    }
+    report = {
+        "Results": [
+            {
+                "Name": "admins",
+                "Namespace": "",
+                "Kind": "ClusterRoleBinding",
+                "Results": {"clusterrolebindingClusterAdmin": check},
+                "PodResult": None,
+            }
+        ]
+    }
+
+    findings = parse_polaris_json(report)
+
+    assert [(f.severity, f.location) for f in findings] == [
+        ("HIGH", "k8s:ClusterRoleBinding/admins")
+    ]
