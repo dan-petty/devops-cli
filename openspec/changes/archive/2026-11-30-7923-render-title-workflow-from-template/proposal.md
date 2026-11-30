@@ -9,7 +9,7 @@ The repository template of `dan-petty/github-workflows` owns `.github/workflows/
 - The new file `.github/workflows/pr-checks.yml`, which this repository owns, holds the jobs `Semantic PR title` and `Plan Check`. Each job keeps its name, condition, permissions and steps.
 - `copier update` moves the template to v0.4.0 with the answers `scopes`, `scope_descriptions` and `extra_labels`. `.github/workflows/pr-title.yml`, `.github/labels.yml`, `github/repository.yaml` and `.copier-answers.yml` are renders. The file `pr-title.yml` calls the library title workflow, so the check `PR title / Semantic PR title` appears next to the local check.
 - `.github/workflows/release.yml` keeps the text of this repository.
-- The finding issue titles read `.github/labels.yml` with the reader that intake uses. Their private reader knew only the mapping form, so with the list form of the render each `feat` or `fix` title would lose its scope.
+- The finding issue titles read `.github/labels.yml` with the reader that intake uses. Their private reader knew only the mapping form, so with the list form of the render each `feat` title would lose its scope.
 - `.github/labels.yml` holds no `removed` list. The label sync still deletes the labels of such a list. The change deletes no label.
 - The specs, the documents and one docstring name the new files.
 
@@ -33,6 +33,7 @@ None.
 - The shared Renovate preset stops the `github-actions` updates of the library pin in `pr-title.yml`. The Copier update moves that pin.
 - A new scope needs `copier update` and, in the same pull request, a line in the list of `pr-checks.yml`.
 - The ten labels of the old `removed` list stay on GitHub until a person deletes them.
+- Each template update conflicts in `release.yml`, and the local file stays.
 - The change fits one pull request.
 
 ## Feasibility
@@ -43,6 +44,8 @@ Read and run on 2026-11-30 with Copier 9.19.1 and the tag v0.4.0 of the library 
 - The input `scopes` of the rendered `pr-title.yml` holds 48 scopes, equal to the 48 scopes of the job on `main`.
 - The library job uses the same action commit and the same `subjectPattern` `^.{1,60}$`.
 - `uvx copier@9.19.1 update --vcs-ref v0.4.0` in a scratch clone gave conflicts only in `.github/labels.yml`, `.github/workflows/pr-title.yml` and `.github/workflows/release.yml`.
+- In a scratch clone of the new tree, `copier update` to a local test tag, which changed `pr-title.yml`, `labels.yml` and `release.yml` of the template, gave a conflict only in `release.yml`.
+- In a scratch clone, the command with `--vcs-ref=:current:` and one new scope changed only `.copier-answers.yml`, `labels.yml` and `pr-title.yml`.
 - `uv run devops gh api repos/dan-petty/devops-cli/rulesets/21466414` lists the required checks `Static Analysis`, `Tests & Coverage` and `Semantic PR title`.
 - The shared preset `github>dan-petty/infra//renovate/base` disables the `github-actions` manager for `dan-petty/github-workflows` in `pr-title.yml` and `release.yml`.
 

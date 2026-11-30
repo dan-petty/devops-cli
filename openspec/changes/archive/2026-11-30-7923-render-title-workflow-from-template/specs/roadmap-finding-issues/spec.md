@@ -6,9 +6,9 @@
 The title of a finding issue SHALL take its declared scopes from `.github/labels.yml` of the checkout with the reader that intake uses, so the list form and the `labels` mapping form give the same scopes. With no labels file, only the scopes `docs` and `ci` SHALL be declared.
 
 #### Scenario: A labels file in the list form
-- **WHEN** the labels file of the checkout is a list that holds `scope/roadmap` and a `fix` group of the area `roadmap` renders its title
-- **THEN** the title is `fix(roadmap): <summary>`
+- **WHEN** the labels file of the checkout is a list that holds `scope/roadmap` and a `feat` group of the area `roadmap` renders its title
+- **THEN** the title is `feat(roadmap): <summary>`
 
 #### Scenario: A labels file in the mapping form
-- **WHEN** the labels file of the checkout holds `scope/roadmap` under `labels` and a `fix` group of the area `roadmap` renders its title
-- **THEN** the title is `fix(roadmap): <summary>`
+- **WHEN** the labels file of the checkout holds `scope/roadmap` under `labels` and a `feat` group of the area `roadmap` renders its title
+- **THEN** the title is `feat(roadmap): <summary>`

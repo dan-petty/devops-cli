@@ -272,11 +272,11 @@ Before opening a pull request, `devops pr create` SHALL check `--title`, and `--
 - **THEN** the output lists a read of `repos/<repo>/issues/1` and a read of `.github/labels.yml`, and the command opened no roadmap store
 
 ### Requirement: The workflow and the module hold the same rule
-The summary pattern and the scope list of `.github/workflows/pr-title.yml` SHALL allow the same titles as the rules: the pattern allows a summary of at most the limit of the module, and each scope of the workflow passes the check of the title.
+Each title check of a pull request into `main` SHALL allow the titles that the rules allow. The scope list of each check SHALL be the scopes of the `scope/*` labels of `.github/labels.yml` and `main`. `.github/workflows/pr-title.yml` SHALL take its list from the Copier answer `scopes`, and the job `Semantic PR title` of `.github/workflows/pr-checks.yml` holds its own list. Each check SHALL refuse a summary over the limit of the module.
 
 #### Scenario: The pattern and the scopes
-- **WHEN** a test reads `pr-title.yml` and `.github/labels.yml`
-- **THEN** the pattern is `^.{1,60}$`, each scope of the workflow passes the check of the title, and a summary of 61 characters does not
+- **WHEN** a pull request into `main` has a title with a scope that no `scope/*` label declares, or with a summary of 61 characters
+- **THEN** the checks `Semantic PR title` and `PR title / Semantic PR title` fail, as a live run on the pull request shows
 
 ### Requirement: A plan body has the Plans line and no closing keyword
 `devops pr create` SHALL judge the body of a pull request whose title is `docs(spec): plan #<issue> <summary>` or legacy `docs(openspec): plan #<issue> <summary>` by the form of a plan: exactly one line `Plans #<issue>` that names the issue of the title, no closing reference, and a `Change:` line with the active change folder of the same issue. The command SHALL NOT ask a plan body for a `Closes` line.
