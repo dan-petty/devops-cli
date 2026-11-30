@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.258.4](https://github.com/dan-petty/devops-cli/compare/v0.258.3...v0.258.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#7861](https://github.com/dan-petty/devops-cli/issues/7861)) ([e3951c1](https://github.com/dan-petty/devops-cli/commit/e3951c1546f2faac08fbecf6105f2f4c5dd64439))
+
 ## [0.258.3](https://github.com/dan-petty/devops-cli/compare/v0.258.2...v0.258.3) (2026-11-30)
 
 
