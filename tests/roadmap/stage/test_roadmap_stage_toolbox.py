@@ -216,12 +216,7 @@ def test_a_return_repeats_the_part_of_the_plan_request_before_the_cache_break(
     head, point, tail = _sent_prompt(checkout, first)
     again, _, rest = _sent_prompt(checkout, returned)
 
-    assert (head + tail, again + rest, again, isinstance(point, CachePoint)) == (
-        first,
-        returned,
-        head,
-        True,
-    )
+    assert (head + tail, point, again + rest, again) == (first, CachePoint(), returned, head)
 
 
 def test_the_split_call_goes_to_the_inner_client_with_no_tool(checkout: tuple[Path, str]) -> None:
