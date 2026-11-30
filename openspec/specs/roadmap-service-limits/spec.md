@@ -104,15 +104,19 @@ When an item failed for a real reason before the stop, in the plan or in an earl
 - **THEN** the refine job ends with the failure of that item, and the round counts as a failed round
 
 ### Requirement: A suspended installation and a header-less 403 to a write are refusals
-The Service SHALL read as a refused identity a reply that says the App installation is suspended, and a 403 to a write whose answer has no `x-ratelimit-*` header.
+The Service SHALL read as a refused identity a reply that says the App installation is suspended, and a 403 to a write whose answer is no rate limit and has no `x-ratelimit-*` header.
 
 #### Scenario: A suspended installation
 - **WHEN** a job's write through gh fails with `gh: This installation has been suspended (HTTP 403)`
 - **THEN** the Service halts, and one metric count names the identity
 
 #### Scenario: A write refused with no rate-limit header
-- **WHEN** a job's write through the GitHub session gets a 403 whose answer has no `x-ratelimit-*` header
+- **WHEN** a job's write through the GitHub session gets a 403 whose answer has no `x-ratelimit-*` header, no `retry-after` header and a message that names no rate limit
 - **THEN** the Service halts, and one metric count names the identity
+
+#### Scenario: A token mint of a suspended installation
+- **WHEN** the token mint gets a 403 with the message `This installation has been suspended` and no rate-limit header
+- **THEN** the fetch raises `GitHubUnauthenticatedError`, and the Service halts
 
 ### Requirement: A restart keeps what stops the Service
 The Service SHALL keep its halt, the GitHub requests of its budget window and its ledger of failed rounds in files in the `roadmap` directory of its data directory, and a Service that starts SHALL read them back. It SHALL write each request to the budget file when it sends the request. A Service that starts halted SHALL count the refusal once. A file that cannot be read SHALL stop the start with an error that names it.
@@ -456,3 +460,22 @@ After a round, only the lane that holds the row `intake` SHALL read whether the 
 #### Scenario: One poll of every lane
 - **WHEN** every lane that `service_jobs` builds runs a round for one poll of a repository with open Items
 - **THEN** the open issues of the repository are read once, under the row `idle_check`, and the repository is not idle
+
+### Requirement: A 403 whose message names a rate limit is a rate limit
+The GitHub session SHALL read a 403 whose message holds a rate-limit phrase of the gh-output table as a rate limit, also with no rate-limit header. It SHALL send the request again at most `DEFAULT_GH_MAX_RETRIES` times and then raise `GitHubRateLimitError`. The Service SHALL NOT read the answer as a refused identity.
+
+#### Scenario: A redelivery write that GitHub rate-limits
+- **WHEN** each `POST /app/hook/deliveries/<id>/attempts` gets a 403 with the message `API rate limit exceeded for integration ID 1.` and no rate-limit header
+- **THEN** the session sends the first POST three times with a wait of at least `DEFAULT_GH_SECONDARY_RATE_WAIT`, 60 s, before each resend, the `redeliver` row raises `GitHubRateLimitError`, and it sends no POST for the next delivery
+
+#### Scenario: A comment write that GitHub rate-limits
+- **WHEN** a job's write through the GitHub session gets that answer
+- **THEN** the Service does not halt, and it counts no refused identity
+
+#### Scenario: A token mint that GitHub rate-limits by its message
+- **WHEN** the token mint gets that answer
+- **THEN** the fetch raises `GitHubRateLimitError`, and the Service halts no lane
+
+#### Scenario: A read that GitHub rate-limits by its message
+- **WHEN** each attempt of a GET gets a 403 with the message `API rate limit exceeded for user ID 1.` and no rate-limit header
+- **THEN** the session raises `GitHubRateLimitError`
