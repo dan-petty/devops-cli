@@ -20,7 +20,12 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.telemetry import TelemetryConfig
 from opentelemetry.trace import TracerProvider
-from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    generate_latest,
+    start_http_server,
+)
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic import ValidationError as MalformedRecordError
 
@@ -49,7 +54,9 @@ from devops_cli.config.constants import (
     CONST_SERVICE_SOURCE_WEBHOOK,
     CONST_SERVICE_STOP_CUT_SECONDS,
     CONST_SERVICE_STOP_DRAIN_SECONDS,
+    CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS,
 )
+from devops_cli.config.defaults import DEFAULT_REST_HOST
 from devops_cli.config.settings import (
     ServiceConfig,
     Settings,
@@ -87,6 +94,8 @@ from devops_cli.telemetry.repo_context import repo_scope
 from devops_cli.telemetry.tracer import get_tracer
 
 if TYPE_CHECKING:
+    from wsgiref.simple_server import WSGIServer
+
     from devops_cli.roadmap.run import LaneSpec
 
 logger = logging.getLogger(__name__)
@@ -1300,6 +1309,14 @@ def rows_lease_of_pod(environ: Mapping[str, str] | None = None) -> LeaseHolder |
     return LeaseHolder(CONST_SERVICE_ROWS_LEASE_NAME, namespace, name)
 
 
+def start_metrics_server(host: str, port: int, registry: CollectorRegistry) -> WSGIServer:
+    """Serve `registry` on `host` and `port` from a daemon thread of prometheus-client, and give
+    back the server. The thread serves until the process exits, also after uvicorn closes its own
+    socket on SIGTERM, so a scrape reads the counts of the drain (#4876)."""
+    server, _thread = start_http_server(port, addr=host, registry=registry)
+    return server
+
+
 def create_service_app(
     jobs: Mapping[str, LaneJob] | None = None,
     settings: Settings | None = None,
@@ -1315,6 +1332,9 @@ def create_service_app(
     read_row_state: Callable[[], None] | None = None,
     lanes: Mapping[str, LaneSpec] | None = None,
     tracer_provider: TracerProvider | None = None,
+    metrics_host: str = DEFAULT_REST_HOST,
+    metrics_port: int | None = None,
+    start_metrics: Callable[[str, int, CollectorRegistry], object] = start_metrics_server,
 ) -> FastAPI:
     """Construct production FastAPI service application. `jobs` is each lane's job, run by one
     worker per lane of each repository, the default logging job in one lane when none is given;
@@ -1324,7 +1344,10 @@ def create_service_app(
     the Service's identity, which stops every round for good; `consumers` take the webhook
     events, the roadmap consumer when none are given; `state_dir` keeps the halt and the budget
     window across a restart, which then keeps the halt until a person removes its record.
-    `rows_lease` and `read_row_state` go to `ServiceManager` (#6058)."""
+    `rows_lease` and `read_row_state` go to `ServiceManager` (#6058). With a `metrics_port`, the
+    start calls `start_metrics` to serve `GLOBAL_METRICS` on `metrics_host` and that port until
+    the process exits, and the stop waits `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after the
+    drain, so a scrape reads the counts of the drain after uvicorn closed its socket (#4876)."""
     active_settings = settings or load_settings()
     resolved_secret = _resolve_webhook_secret(active_settings, webhook_secret)
     service_clock = clock or (lambda: datetime.now(UTC))
@@ -1352,11 +1375,20 @@ def create_service_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if metrics_port is not None:
+            start_metrics(metrics_host, metrics_port, GLOBAL_METRICS.registry)
         await manager.start()
         try:
             yield
         finally:
             await manager.drain_and_stop()
+            if metrics_port is not None:
+                logger.info(
+                    MESSAGES.serve.scrape_wait.format(
+                        seconds=CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS, port=metrics_port
+                    )
+                )
+                await service_sleep(CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS)
 
     app = FastAPI(
         docs_url=None,
