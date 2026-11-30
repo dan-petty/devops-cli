@@ -8,10 +8,9 @@ span and log record of a pod named a cluster that does not exist.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import Any
 
-from tests.gate.k8s_render import applied_documents
+from tests.gate.k8s_render import applied_documents, pod_containers
 from tests.support.paths import REPO_ROOT
 
 DEVOPS_DIR = REPO_ROOT / "k8s" / "devops"
@@ -21,26 +20,6 @@ DEVOPS_CLI_IMAGE = "ghcr.io/dan-petty/devops-cli/"
 
 
 NAMESPACE_FROM_DOWNWARD_API = {"fieldRef": {"fieldPath": "metadata.namespace"}}
-
-
-def _containers(document: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
-    """The name and the spec of each container of a rendered object that has a pod template, its
-    init containers first."""
-    spec = document.get("spec", {})
-    match document["kind"]:
-        case "Deployment":
-            pod = spec["template"]["spec"]
-        case "CronJob":
-            pod = spec["jobTemplate"]["spec"]["template"]["spec"]
-        case "WorkflowTemplate":
-            for template in spec.get("templates", []):
-                if "container" in template:
-                    yield template["name"], template["container"]
-            return
-        case _:
-            return
-    for container in [*pod.get("initContainers", []), *pod["containers"]]:
-        yield container["name"], container
 
 
 def _named_namespace(entry: dict[str, Any] | None, namespace: str) -> str | None:
@@ -62,7 +41,7 @@ def check_each_devops_cli_container_names_the_cluster_and_its_namespace() -> Non
     named: dict[tuple[str, str, str], str | None] = {}
     for document in applied_documents(DEVOPS_DIR):
         namespace = document["metadata"].get("namespace", "")
-        for name, container in _containers(document):
+        for name, container in pod_containers(document):
             if not str(container.get("image", "")).startswith(DEVOPS_CLI_IMAGE):
                 continue
             env = {entry["name"]: entry for entry in container.get("env", [])}
@@ -83,6 +62,7 @@ def check_each_devops_cli_container_names_the_cluster_and_its_namespace() -> Non
         ("CronJob", "roadmap-stage", "stage"): "devops",
         ("Deployment", "mcp-server", "mcp-server"): "devops",
         ("Deployment", "roadmap-service", "service"): "devops",
+        ("WorkflowTemplate", "devops-cli-noop", "version"): "devops",
         ("WorkflowTemplate", "infra-drift", "drift"): "devops",
         ("WorkflowTemplate", "rag-ingest", "ingest"): "devops",
     }
