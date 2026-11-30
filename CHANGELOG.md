@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.258.2](https://github.com/dan-petty/devops-cli/compare/v0.258.1...v0.258.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **repos:** overwrite differing template files on onboard ([#7837](https://github.com/dan-petty/devops-cli/issues/7837)) ([f752ebc](https://github.com/dan-petty/devops-cli/commit/f752ebcaa1f991b80a9e0d1f932aaad3d8f5f3a1)), closes [#7411](https://github.com/dan-petty/devops-cli/issues/7411)
+
 ## [0.258.1](https://github.com/dan-petty/devops-cli/compare/v0.258.0...v0.258.1) (2026-11-29)
 
 
