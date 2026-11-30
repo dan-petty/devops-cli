@@ -20,6 +20,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
     CONST_SERVICE_METRIC_JOB_SECONDS,
     CONST_SERVICE_METRIC_JOBS,
+    CONST_SERVICE_METRIC_ROUND_FAILURES,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
     CONST_SERVICE_OUTCOME_ACCEPTED,
@@ -33,6 +34,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.run import service_lanes
 from devops_cli.server.routes.webhooks import create_webhook_router
 from devops_cli.server.service import RepoWorker, ServiceManager, TriggerBatch
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
@@ -85,6 +87,21 @@ def test_each_failure_class_exists_at_zero_for_each_repository() -> None:
         frozenset({("class", klass.value), ("repo", repo)}): 0.0
         for klass in FailureClass
         for repo in REPOS
+    }
+
+    assert {key: series.get(key) for key in expected} == expected
+
+
+def test_round_failures_counter_exists_at_zero_for_each_repository_and_lane() -> None:
+    """Each repository and each lane of the Service has a round failure series at 0, so the first
+    failed round of a pod is counted by `increase()` (#3666)."""
+    _manager(REPOS)
+
+    series = _series(CONST_SERVICE_METRIC_ROUND_FAILURES)
+    expected = {
+        frozenset({("repo", repo), ("lane", lane)}): 0.0
+        for repo in REPOS
+        for lane in service_lanes()
     }
 
     assert {key: series.get(key) for key in expected} == expected

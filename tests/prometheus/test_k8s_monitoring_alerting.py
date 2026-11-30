@@ -185,6 +185,8 @@ RULE_TEST_IDS = [rule_tests.stem for _, rule_tests in RULE_GROUP_TESTS]
 PROMTOOL_UNIT_TESTS = (
     (LLM_GATEWAY_GROUP, LLM_GATEWAY_RULE_TESTS),
     (RAG_INGEST_GROUP, RAG_INGEST_RULE_TESTS),
+    # The roadmap Service case files run in the same gate (#3666): before this, no gate ran them.
+    *ROADMAP_SERVICE_GROUP_TESTS,
 )
 # promtool evaluates the rules of a group once each `evaluation_interval` of a file, from 0 to
 # the last `eval_time` of a case. A case of 150 hours at 1 minute made 9,000 rounds of a group

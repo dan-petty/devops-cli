@@ -22,6 +22,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
     CONST_SERVICE_METRIC_JOB_SECONDS,
     CONST_SERVICE_METRIC_JOBS,
+    CONST_SERVICE_METRIC_ROUND_FAILURES,
     CONST_SERVICE_METRIC_STAGE_JOBS,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_SOURCE_POLL,
@@ -74,8 +75,8 @@ def prime_service_counters(
     """Create the bounded label sets of the Service counters at zero for the repositories
     `repos`: each failure class for each repository on the failure counter, each repository,
     lane, row and result on the job counter, each repository and lane on the job seconds, each
-    repository and source on the trigger counter, and the one
-    series of the budget holds, which has no label. The lanes are those that `lanes`, the setting
+    repository and source on the trigger counter, each repository and lane on the round failure
+    counter (#3666), and the one series of the budget holds, which has no label. The lanes are those that `lanes`, the setting
     `service.lanes`, gives (`service_lanes`, #5553)."""
     # The roadmap run imports the Service, so the lane table is read when the counters are
     # primed, not when this module is imported.
@@ -141,6 +142,10 @@ def prime_service_counters(
     )
     GLOBAL_METRICS.prime_counter(
         CONST_SERVICE_METRIC_JOB_SECONDS,
+        ({"repo": repo, "lane": lane} for lane, _rows in lane_rows for repo in repo_names),
+    )
+    GLOBAL_METRICS.prime_counter(
+        CONST_SERVICE_METRIC_ROUND_FAILURES,
         ({"repo": repo, "lane": lane} for lane, _rows in lane_rows for repo in repo_names),
     )
     GLOBAL_METRICS.prime_counter(
