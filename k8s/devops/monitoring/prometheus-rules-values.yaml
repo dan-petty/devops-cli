@@ -102,6 +102,19 @@ serverFiles:
             annotations:
               summary: "All {{ $labels.row }} jobs of {{ $labels.repo }} failed in the last hour, on the {{ $labels.lane }} lane"
               description: '{namespace="devops"} | json | repo="{{ $labels.repo }}" | lane="{{ $labels.lane }}" (docs/CLUSTER.md, Roadmap service)'
+          # A round whose job raised an error before its first row (#3666). No row of the lane
+          # counted a job in the hour, so the rounds of the lane fail before any row runs.
+          - alert: RoadmapServiceRoundsFailing
+            expr: >-
+              sum by (repo, lane) (increase(devops_cli_service_round_failures_total{job="roadmap-service"}[1h])) > 0
+              unless on (repo, lane)
+              sum by (repo, lane) (increase(devops_cli_service_jobs_total{job="roadmap-service"}[1h])) > 0
+            for: 30m
+            labels:
+              severity: warning
+            annotations:
+              summary: "The rounds of the {{ $labels.lane }} lane of {{ $labels.repo }} failed before any row ran in the last hour"
+              description: '{namespace="devops"} | json | repo="{{ $labels.repo }}" | lane="{{ $labels.lane }}" (docs/CLUSTER.md, Roadmap service)'
           # A fix-checks Job that ended with no result line (#5027). The watch row counts it with
           # the result `none` when an eviction, a drain (exit 75) or a kill ended it, and starts
           # the next attempt within its cap; with `error` when the command exited 1, and with

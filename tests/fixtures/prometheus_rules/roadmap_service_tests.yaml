@@ -815,3 +815,39 @@ tests:
             exp_annotations:
               summary: "A fix-checks Job of example/slow ended with no result line in the last hour"
               description: "The pod of the Job wrote no result line. After an eviction, a drain or a kill (result none) the watch row starts the next attempt within roadmap.implement.continuations_per_item; after an exit 1 (result error) or the end by its deadline (result deadline) it starts none. Read the Job with kubectl get jobs -n devops -l app.kubernetes.io/component=roadmap-fix-checks (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A lane whose rounds fail before any row runs fires after 30 minutes (#3666)
+    interval: 1m
+    input_series:
+      # The round failure counter of the status lane grows by one each minute, and no row of the
+      # lane counts a job, so the alert holds for 30 minutes and then fires.
+      - series: 'devops_cli_service_round_failures_total{job="roadmap-service", repo="example/app", lane="status"}'
+        values: '0+1x120'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RoadmapServiceRoundsFailing
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: RoadmapServiceRoundsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              lane: status
+            exp_annotations:
+              summary: "The rounds of the status lane of example/app failed before any row ran in the last hour"
+              description: '{namespace="devops"} | json | repo="example/app" | lane="status" (docs/CLUSTER.md, Roadmap service)'
+
+  - name: A lane whose rounds fail while one of its rows succeeds does not fire (#3666)
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_round_failures_total{job="roadmap-service", repo="example/app", lane="status"}'
+        values: '0+1x120'
+      # The row metrics of the same lane runs and counts a success in each hour, so the rounds
+      # that fail before their rows do not start the alert: a row ran.
+      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="example/app", lane="status", row="metrics", result="success"}'
+        values: '0+1x120'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: RoadmapServiceRoundsFailing
+        exp_alerts: []

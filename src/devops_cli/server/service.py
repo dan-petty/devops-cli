@@ -40,6 +40,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_JOB_SECONDS,
     CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
     CONST_SERVICE_METRIC_QUEUE_DEPTH,
+    CONST_SERVICE_METRIC_ROUND_FAILURES,
     CONST_SERVICE_METRIC_STATE_UNKEPT,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_PROBE_PATHS,
@@ -686,6 +687,11 @@ class RepoWorker:
             )
             return counts, first_at, last_at, subjects, left
 
+    def _count_round_failure(self) -> None:
+        """Count a round whose job raised an error before its rows ran, with its repository and
+        lane (#3666). The stop of the Service never reaches it: it ends the round in `_end_in_stop`."""
+        GLOBAL_METRICS.increment_counter(CONST_SERVICE_METRIC_ROUND_FAILURES, labels=self._labels)
+
     def _end_in_stop(self) -> str:
         """Log the end of a round that the stop of the Service ends, and give its result. Such a
         round is no error: it logs one info line and holds no round (#3493)."""
@@ -728,6 +734,7 @@ class RepoWorker:
                     result = self._end_in_stop()
                 else:
                     result = "error"
+                    self._count_round_failure()
                     span.set_status("ERROR", str(exc)[:256])
                     span.set_attribute("error", True)
                     span.set_attribute("error.message", str(exc)[:256])
@@ -796,6 +803,7 @@ class RepoWorker:
                     result = self._end_in_stop()
                 else:
                     result = "error"
+                    self._count_round_failure()
                     span.set_status("ERROR", str(exc)[:256])
                     span.set_attribute("error", True)
                     span.set_attribute("error.message", str(exc)[:256])

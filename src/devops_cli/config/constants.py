@@ -1888,6 +1888,9 @@ CONST_SERVICE_ROADMAP_CLOSE_REASONS: Final[tuple[str, ...]] = (
 CONST_SERVICE_METRIC_TRIGGERS: Final[str] = "devops_cli_service_triggers_total"
 CONST_SERVICE_METRIC_JOBS: Final[str] = "devops_cli_service_jobs_total"
 CONST_SERVICE_METRIC_JOB_SECONDS: Final[str] = "devops_cli_service_job_seconds_total"
+# The rounds whose job raised an error before its rows ran, by repository and lane (#3666). A round
+# that the stop of the Service ends is no failure, and a row keeps its own count in the jobs counter.
+CONST_SERVICE_METRIC_ROUND_FAILURES: Final[str] = "devops_cli_service_round_failures_total"
 # The `result` values of the jobs counter: a stop of the Service is no failure of its row (#2753).
 CONST_SERVICE_JOB_RESULT_SUCCESS: Final[str] = "success"
 CONST_SERVICE_JOB_RESULT_ERROR: Final[str] = "error"

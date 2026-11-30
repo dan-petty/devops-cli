@@ -37,6 +37,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
     CONST_SERVICE_METRIC_JOBS,
     CONST_SERVICE_METRIC_QUEUE_DEPTH,
+    CONST_SERVICE_METRIC_ROUND_FAILURES,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
     CONST_SERVICE_SOURCE_WEBHOOK,
@@ -1401,6 +1402,9 @@ def test_a_round_that_the_stop_of_the_service_ends_counts_as_stopped_and_logs_no
         )
 
     before = (counted("stopped"), counted("error"))
+    failures_before = GLOBAL_METRICS.get_counter_value(
+        CONST_SERVICE_METRIC_ROUND_FAILURES, labels=labels
+    )
     worker = RepoWorker(repo=repo, lane="status", job_func=job, clock=lambda: datetime.now(UTC))
     worker.start()
     with caplog.at_level(logging.INFO, logger="devops_cli.server.service"):
@@ -1415,11 +1419,14 @@ def test_a_round_that_the_stop_of_the_service_ends_counts_as_stopped_and_logs_no
     last = worker.last_round
     assert last is not None
     # The worker counts no job of a round: jobs_total counts the rows of a roadmap lane (#3495).
-    assert (counted("stopped") - before[0], counted("error") - before[1], last.result) == (
-        0.0,
-        0.0,
-        "stopped",
-    )
+    # A round that the stop ends is no round failure either (#3666).
+    failures = GLOBAL_METRICS.get_counter_value(CONST_SERVICE_METRIC_ROUND_FAILURES, labels=labels)
+    assert (
+        counted("stopped") - before[0],
+        counted("error") - before[1],
+        failures - failures_before,
+        last.result,
+    ) == (0.0, 0.0, 0.0, "stopped")
     assert [r.levelno for r in caplog.records if r.name == "devops_cli.server.service"] == [
         logging.INFO
     ]
@@ -1683,6 +1690,34 @@ def test_a_refusal_whose_reset_has_passed_holds_no_round(caplog: pytest.LogCaptu
         ran = rounds.wait(1, manager)
         asyncio.run(manager.drain_and_stop())
     assert (refused, ran, _wait_lines(caplog)) == ([REPO_A], [REPO_B], [])
+
+
+@pytest.mark.parametrize("scoped", [True, False], ids=["scoped update", "round"])
+def test_a_round_that_fails_before_its_rows_counts_one_round_failure(scoped: bool) -> None:
+    """A round whose job raises an error before any row runs adds 1 to the round failure counter
+    with its repository and lane, and no job counter grows, so the alert of a lane that fails
+    before its rows sees it (#3666)."""
+    repo = f"example-org/fail-{'scoped' if scoped else 'round'}"
+    labels = {"repo": repo, "lane": "status"}
+
+    def failing() -> None:
+        raise RuntimeError("the roadmap store is unavailable")
+
+    before = GLOBAL_METRICS.get_counter_value(CONST_SERVICE_METRIC_ROUND_FAILURES, labels=labels)
+    worker = RepoWorker(
+        repo=repo, lane="status", job_func=lambda _batch: failing(), clock=lambda: datetime.now(UTC)
+    )
+    worker.start()
+    if scoped:
+        worker.enqueue_scoped(failing)
+    else:
+        worker.enqueue("poll", "", "")
+    assert worker.wait_active(THREAD_HANDOFF_BOUND_SECONDS)
+    worker.stop()
+    assert worker.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+    failures = GLOBAL_METRICS.get_counter_value(CONST_SERVICE_METRIC_ROUND_FAILURES, labels=labels)
+    assert failures - before == 1.0
 
 
 def test_a_drain_during_a_pause_stops_the_workers_without_running_the_held_rounds() -> None:

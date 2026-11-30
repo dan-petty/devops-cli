@@ -552,6 +552,34 @@ def test_promtool_accepts_every_alert_rule(tmp_path: Path) -> None:
         assert unit_result.returncode == 0, unit_result.stdout + unit_result.stderr
 
 
+@pytest.mark.live("promtool")
+@pytest.mark.parametrize(
+    ("group", "rule_tests"),
+    ROADMAP_SERVICE_GROUP_TESTS,
+    ids=[p.stem for _, p in ROADMAP_SERVICE_GROUP_TESTS],
+)
+def test_promtool_runs_each_roadmap_service_case_file(
+    group: str, rule_tests: Path, tmp_path: Path
+) -> None:
+    """`promtool test rules` passes each case file of the roadmap Service groups (#3666). The file
+    names its rule files, and each one holds the group of the product values, so a case that reads
+    a series or an alert of the product group is checked against the rules that ship."""
+    groups = [
+        candidate
+        for rules in _rule_files().values()
+        for candidate in rules["groups"]
+        if candidate["name"] == group
+    ]
+    assert len(groups) == 1
+    unit_tests = yaml.safe_load(rule_tests.read_text(encoding="utf-8"))
+    for rule_file in unit_tests["rule_files"]:
+        (tmp_path / rule_file).write_text(yaml.safe_dump({"groups": groups}), encoding="utf-8")
+    copy = tmp_path / rule_tests.name
+    copy.write_text(rule_tests.read_text(encoding="utf-8"), encoding="utf-8")
+    result = promtool("test", "rules", copy)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 @pytest.mark.parametrize(("group", "rule_tests"), RULE_GROUP_TESTS, ids=RULE_TEST_IDS)
 def test_no_promtool_case_evaluates_more_rounds_than_the_budget(
     group: str, rule_tests: Path
