@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.259.0](https://github.com/dan-petty/devops-cli/compare/v0.258.5...v0.259.0) (2026-11-30)
+
+
+### Features
+
+* **telemetry:** name the repository the same way in logs and traces ([#7867](https://github.com/dan-petty/devops-cli/issues/7867)) ([718a32b](https://github.com/dan-petty/devops-cli/commit/718a32b04dd9a54c1760d277516ed8cf81f7e61d))
+
 ## [0.258.5](https://github.com/dan-petty/devops-cli/compare/v0.258.4...v0.258.5) (2026-11-30)
 
 
