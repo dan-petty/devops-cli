@@ -220,7 +220,7 @@ spec:
                 limits:
                   cpu: "2"
                   memory: 8Gi
-                  ephemeral-storage: 14Gi
+                  ephemeral-storage: 17Gi
           containers:
             - name: publish
               image: ghcr.io/dan-petty/devops-cli/runner
@@ -321,9 +321,12 @@ spec:
             - name: prepare-home
               emptyDir:
                 sizeLimit: 1Gi
+            # The checks of a repository write their temporary files here. On 2026-11-30 a build of
+            # dan-petty/devtools passed 1 GiB in 3.5 minutes, and the kubelet evicted the pod
+            # (#7953).
             - name: agent-tmp
               emptyDir:
-                sizeLimit: 1Gi
+                sizeLimit: 4Gi
             # The uv cache: 1.16 GB measured on 2026-11-22 (#3700). It is on another volume than
             # the venv in `run`, so uv copies each file into the venv and the run folder holds
             # that copy too.
