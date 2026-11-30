@@ -7,13 +7,14 @@ Row 9 of `devops repos onboard` writes each rendered template file that differs 
 ## What Changes
 
 - The baseline renders the template a second time, into a folder that holds each file of the first render with a marker text. The files that keep the marker are the files that Copier writes only into a folder that lacks them.
-- Row 9 does not write such a file when the repository holds it. It writes it when the repository lacks it. It restores the text of the default branch on an open template pull request that changes it. The output lists each held file that differs under the kept files.
+- Row 9 does not write such a file when the repository holds it. It writes it when the repository lacks it. It restores the file of the default branch on an open template pull request that changes or deletes it. The output lists each held file that differs under the kept files.
+- A repair that has no file to write commits the tree of the default branch with no tree write, and row 11 does not merge that pull request.
 - Rows 9 and 11 of `github.template_repository` are `skipped`, with a reason, also when the repository has a new name that the setting does not hold.
 - `docs/repos/onboard.md` describes both rules.
 
 ## Capabilities
 
-- `repos-onboard` (modified): row 9 keeps the files that the repository owns, and rows 9 and 11 skip the template repository.
+- `repos-onboard` (modified): row 9 keeps the files that the repository owns and writes no empty tree, row 11 merges no pull request that adds no file, and rows 9 and 11 skip the template repository.
 
 ## Impact
 

@@ -755,11 +755,18 @@ class RepositoryState:
         state = query.get("state", "open")
         return github_json(
             [
-                pull
+                self._with_head(pull)
                 for pull in self.pulls
                 if pull["head"]["ref"] == head and state in {pull["state"], "all"}
             ]
         )
+
+    def _with_head(self, pull: dict[str, Any]) -> dict[str, Any]:
+        """`pull` as GitHub answers it: an open pull request has the present head of its branch."""
+        if pull["state"] != "open":
+            return pull
+        head = pull["head"]
+        return {**pull, "head": {**head, "sha": self.refs.get(head["ref"], head["sha"])}}
 
     def _create_pull(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
         number = len(self.pulls) + 1
@@ -838,6 +845,9 @@ class RepositoryState:
         )
 
     def _tree(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
+        if not body["tree"]:
+            # GitHub refuses a tree write with no entry, also one that names a `base_tree`.
+            return github_json({"message": "Invalid tree info"}, status=422)
         base = self.commits[body["base_tree"].removeprefix("tree-")]
         sha = f"t{next(self._ids)}"
         self.commits[sha] = {**base, **{entry["path"]: entry["content"] for entry in body["tree"]}}
@@ -845,7 +855,8 @@ class RepositoryState:
 
     def _commit(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
         sha = f"c{next(self._ids)}"
-        self.commits[sha] = self.commits[body["tree"]]
+        # `tree-<commit>` is the tree of a commit; a tree write names its tree itself.
+        self.commits[sha] = self.commits[body["tree"].removeprefix("tree-")]
         return github_json({"sha": sha}, status=201)
 
     def _create_ref(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:

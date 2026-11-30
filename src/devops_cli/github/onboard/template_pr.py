@@ -11,12 +11,13 @@ that needs no write gives row 10 the checks of the head of its open
 template pull request. A merged or closed template pull request gives row 10 no check: its head
 ran the workflows of that time, and the first confirmed run already wrote its checks into the
 live ruleset (#7476). Row 11 marks the pull request ready and runs
-`gh pr merge --auto --squash --match-head-commit` for the head that the checks ran on.
+`gh pr merge --auto --squash --match-head-commit` for the head that the checks ran on. It does
+not merge a pull request that adds no file to the default branch.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
@@ -40,6 +41,11 @@ _TEMPLATE_PULL_BODY: Final[str] = (
     "the template with `copier update`."
 )
 _FILE_MODE: Final[str] = "100644"
+# Why row 11 does not merge a template pull request that the default branch needs no file of.
+_ADDS_NOTHING_REASON: Final[str] = (
+    "the template pull request adds no file to the default branch, so the run does not merge it; "
+    "close it"
+)
 # The check runs of a new pull request start within a minute and end within a few on GitHub's
 # runners; a watch timeout past this bound leaves the row waiting, and the next run goes on.
 _CHECKS_WAIT_SECONDS: Final[float] = 900.0
@@ -52,14 +58,22 @@ _READY_MUTATION: Final[str] = (
 
 
 def _file_states(
-    session: GitHubSession, repo: str, files: dict[str, str], ref: str
+    session: GitHubSession,
+    repo: str,
+    files: dict[str, str],
+    ref: str,
+    owned: Collection[str] = (),
 ) -> tuple[list[str], list[str]]:
-    """The files that `ref` lacks, and the files that it holds with other text."""
+    """The files that `ref` lacks, and the files that it holds with other text.
+
+    A path of `owned` is lacked only when `ref` holds nothing there: a link, a folder or a file
+    that reads as no text is the repository's own and counts as other text.
+    """
     missing: list[str] = []
     kept: list[str] = []
     for path, text in files.items():
         live = session.client.get_file_at(repo, path, ref)
-        if live is None:
+        if live is None and not (path in owned and session.client.path_exists_at(repo, path, ref)):
             missing.append(path)
         elif live != text:
             kept.append(path)
@@ -158,22 +172,27 @@ def _branch_drift(
     repo: str,
     default_head: str,
     branch_head: str,
-    baseline_files: Mapping[str, str],
+    baseline: Baseline,
 ) -> tuple[list[str], list[str]]:
-    """Return `(removed, restored)` paths between `branch_head` and `default_head` outside baseline."""
+    """Return `(removed, restored)` paths between `branch_head` and `default_head` outside baseline.
+
+    A file of `repository_owned` that the default branch holds is restored also when the branch
+    lacks it, so the merge does not delete it.
+    """
     default_blobs = _tree_blobs(session, repo, default_head)
     branch_blobs = _tree_blobs(session, repo, branch_head)
     removed = sorted(
-        path for path in branch_blobs if path not in default_blobs and path not in baseline_files
+        path for path in branch_blobs if path not in default_blobs and path not in baseline.files
     )
-    restored = sorted(
+    changed = {
         path
         for path in branch_blobs
         if path in default_blobs
-        and path not in baseline_files
+        and path not in baseline.files
         and branch_blobs[path] != default_blobs[path]
-    )
-    return removed, restored
+    }
+    deleted = (baseline.repository_owned & default_blobs.keys()) - branch_blobs.keys()
+    return removed, sorted(changed | deleted)
 
 
 def _template_changes(
@@ -205,7 +224,7 @@ def _template_changes(
         stale = sorted({*absent, *branch_differing})
     head = str(pull["head"]["sha"])
     removed, restored = (
-        _branch_drift(session, repo, default_head, head, baseline.files)
+        _branch_drift(session, repo, default_head, head, baseline)
         if default_head is not None
         else ([], [])
     )
@@ -228,28 +247,33 @@ def _push_files(
     branch_exists: bool,
 ) -> str | None:
     """Write `paths` over `base_head`'s tree in one commit on `TEMPLATE_BRANCH` after `parent`.
-    In a plan it gives None."""
+    With no path, the commit takes the tree of `base_head` and the run writes no tree, because
+    GitHub refuses a tree write with no entry. In a plan it gives None."""
     repo = ctx.repo
     base_commit = session.rest("GET", f"/repos/{repo}/git/commits/{base_head}")
-    tree = writer.rest(
-        "template-tree",
-        f"/repos/{repo}/git/trees",
-        {
-            "base_tree": base_commit["tree"]["sha"],
-            "tree": [
-                {"path": path, "mode": _FILE_MODE, "type": "blob", "content": baseline.files[path]}
-                for path in paths
-            ],
-        },
-    )
+    tree_sha = str(base_commit["tree"]["sha"])
+    if paths:
+        tree = writer.rest(
+            "template-tree",
+            f"/repos/{repo}/git/trees",
+            {
+                "base_tree": tree_sha,
+                "tree": [
+                    {
+                        "path": path,
+                        "mode": _FILE_MODE,
+                        "type": "blob",
+                        "content": baseline.files[path],
+                    }
+                    for path in paths
+                ],
+            },
+        )
+        tree_sha = str(tree["sha"]) if tree else "<tree>"
     created = writer.rest(
         "template-commit",
         f"/repos/{repo}/git/commits",
-        {
-            "message": TEMPLATE_PULL_TITLE,
-            "tree": tree["sha"] if tree else "<tree>",
-            "parents": [parent],
-        },
+        {"message": TEMPLATE_PULL_TITLE, "tree": tree_sha, "parents": [parent]},
     )
     head = str(created["sha"]) if created else None
     if branch_exists:
@@ -350,12 +374,15 @@ def template_row(
     """
     name = "Template pull request"
     repo = ctx.repo
-    missing, differing = _file_states(session, repo, baseline.files, ctx.default_branch)
+    missing, differing = _file_states(
+        session, repo, baseline.files, ctx.default_branch, baseline.repository_owned
+    )
     baseline, differing, kept = _without_held(baseline, missing, differing)
     pull = open_pull(session, repo, ctx.options.repo.owner)
     default_head, target_paths, changes = _template_changes(
         session, repo, ctx.default_branch, baseline, missing, differing, pull
     )
+    ctx.template_adds_nothing = not target_paths
     if not target_paths and not changes:
         _record_open_pull_checks(ctx, pull, repo)
         return Row(9, name, RowState.PRESENT), kept
@@ -416,15 +443,15 @@ def _graphql_errors(answer: dict[str, Any] | None) -> str | None:
     return str(errors[0].get("message", "")) if errors else None
 
 
-def ready_row(
-    session: GitHubSession, writer: RouteWriter, ctx: RowContext, template_state: RowState
-) -> Row:
-    """Row 11: after the checks of the template pull request pass, mark it ready and run
-    `gh pr merge --auto --squash --match-head-commit` for the head that the checks ran on (D3).
-    A head that moved after the checks waits for the next run."""
+def _row_with_no_merge(ctx: RowContext, template_state: RowState) -> Row | None:
+    """Row 11 when row 9 leaves nothing to merge in this run, else None. A pull request that adds
+    no file to the default branch is not merged, because its merge would only add an empty
+    commit."""
     name = "Ready"
     if template_state is RowState.PRESENT:
         return Row(11, name, RowState.PRESENT)
+    if ctx.template_adds_nothing:
+        return Row(11, name, RowState.SKIPPED, reason=_ADDS_NOTHING_REASON)
     if template_state is RowState.PENDING:
         return Row(
             11,
@@ -439,6 +466,19 @@ def ready_row(
             RowState.SKIPPED,
             reason="the checks of the template pull request have not passed",
         )
+    return None
+
+
+def ready_row(
+    session: GitHubSession, writer: RouteWriter, ctx: RowContext, template_state: RowState
+) -> Row:
+    """Row 11: after the checks of the template pull request pass, mark it ready and run
+    `gh pr merge --auto --squash --match-head-commit` for the head that the checks ran on (D3).
+    A head that moved after the checks waits for the next run."""
+    no_merge = _row_with_no_merge(ctx, template_state)
+    if no_merge is not None:
+        return no_merge
+    name = "Ready"
     pull = session.rest("GET", f"/repos/{ctx.repo}/pulls/{ctx.template_pull}")
     if pull.get("auto_merge") or pull.get("merged"):
         return Row(

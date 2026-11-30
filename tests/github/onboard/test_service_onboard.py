@@ -29,6 +29,7 @@ from tests.support.github_repository import (
     APP_SETTINGS,
     REPO,
     TEMPLATE,
+    TEMPLATE_BRANCH,
     OnboardHarness,
     RepositoryState,
 )
@@ -296,3 +297,22 @@ def test_the_template_repository_gets_labels_and_no_template_pull_request(
     assert not [write for write in writes if "/git/" in write or "/pulls" in write]
     assert next(row for row in result.report.rows if row.number == 9).state is RowState.SKIPPED
     assert "Template pull request" not in state.issues[0]["body"]
+
+
+def test_the_write_pass_keeps_a_differing_file_that_the_repository_owns(
+    onboard_github: OnboardHarness,
+) -> None:
+    """The template branch of the Service holds the owned file of the default branch (#7873)."""
+    state = onboard_github.state
+    state.commits["c0"] = {**state.commits["c0"], ".pre-commit-config.yaml": "repos: [own]\n"}
+
+    result = run_onboard_for_repo(
+        REPO,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    branch = state.commits[state.refs[TEMPLATE_BRANCH]]
+    assert branch[".pre-commit-config.yaml"] == "repos: [own]\n"
+    assert result.kept_files == (".pre-commit-config.yaml",)

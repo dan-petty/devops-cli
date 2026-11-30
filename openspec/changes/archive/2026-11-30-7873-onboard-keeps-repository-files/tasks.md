@@ -10,6 +10,8 @@ Kind: behavior.
   - Verification: `$ uv run devops ci test tests/github/onboard/ tests/github/test_onboard_copier_update.py`
 - [x] 1.3 Skip rows 9 and 11 of the template repository (`run.py`, `client.py`) and list its read in the dry run (`routes.py`)
   - Verification: `$ uv run devops ci test tests/github/onboard/ tests/commands/test_repos_onboard.py`
+- [x] 1.4 Repair the template branch with no empty tree, restore a deleted owned file, hold an owned path that reads as no text, and check both names of the repository
+  - Verification: `$ uv run devops ci test tests/github/onboard/ tests/github/test_onboard_copier_update.py tests/commands/test_repos_onboard.py`
 
 ## 2. Documents
 

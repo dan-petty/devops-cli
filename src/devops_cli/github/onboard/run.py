@@ -169,8 +169,10 @@ class _Run:
 
         def row() -> Row:
             payload = self.ctx.repo_payload or {}
-            named = RepoRef(str(payload.get("full_name") or self.ctx.repo))
-            if self.session.client.is_repository(template, named):
+            # The name of the run, and the name in the answer of GitHub, which differs after a
+            # rename.
+            names = (self.ctx.repo, str(payload.get("full_name") or self.ctx.repo))
+            if self.session.client.is_repository(template, *map(RepoRef, names)):
                 return Row(
                     number, ROW_NAMES[number], RowState.SKIPPED, reason=_TEMPLATE_SOURCE_REASON
                 )
