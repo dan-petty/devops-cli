@@ -8,6 +8,7 @@ model. The tools read a temporary git repository.
 
 from __future__ import annotations
 
+import json
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,10 +19,12 @@ import pytest
 from pydantic import BaseModel
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
+    CachePoint,
     ModelRequest,
     ModelResponse,
     TextPart,
     ToolCallPart,
+    UserPromptPart,
 )
 from pydantic_ai.usage import UsageLimits
 
@@ -46,6 +49,7 @@ from devops_cli.exceptions.roadmap import RoadmapStageError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.agent_run import RunLimit, RunTrace, ToolCallRecord, ToolOutcome
 from devops_cli.roadmap.refine.refine_investigation import tokens_of
+from devops_cli.roadmap.stage import stage_toolbox
 from devops_cli.roadmap.stage.stage_change import StageProposal, StageSplit
 from devops_cli.roadmap.stage.stage_toolbox import ToolboxClient
 from devops_cli.roadmap.stage.stage_tools import StageTools, with_call_budget
@@ -176,6 +180,43 @@ def test_a_plan_run_offers_the_ten_tools_and_returns_the_plan(
         _TOOLS,
         "1: def hello_world():",
     )
+
+
+def _sent_prompt(checkout: tuple[Path, str], prompt: str) -> Any:
+    """The user content of the first request of a plan run for `prompt`."""
+    script = Script(_PLAN)
+    _client(checkout, script).chat_structured("System.", prompt, StageProposal, max_retries=1)
+    request = script.seen[0][-1]
+    assert isinstance(request, ModelRequest)
+    (part,) = [part for part in request.parts if isinstance(part, UserPromptPart)]
+    return part.content
+
+
+def test_a_model_with_no_cache_break_is_sent_the_plan_request_as_one_text(
+    checkout: tuple[Path, str],
+) -> None:
+    request = json.dumps({"number": 1}, ensure_ascii=False, indent=1)
+
+    assert _sent_prompt(checkout, request) == request
+
+
+def test_a_return_repeats_the_part_of_the_plan_request_before_the_cache_break(
+    checkout: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A return holds the request of the first plan run and adds `previous` and `problem`, so the
+    part before the break is the same text in both runs and the joined text is the request
+    (#7922). A body that quotes the key `previous` does not move the break."""
+    monkeypatch.setattr(stage_toolbox, "takes_cache_breaks", lambda model: True)
+    request = {"number": 1, "body": 'say "previous": x,\n "previous": y', "budget": 64000}
+    first = json.dumps(request, ensure_ascii=False, indent=1)
+    returned = json.dumps(
+        {**request, "previous": {"why": "w"}, "problem": "p"}, ensure_ascii=False, indent=1
+    )
+
+    head, point, tail = _sent_prompt(checkout, first)
+    again, _, rest = _sent_prompt(checkout, returned)
+
+    assert (head + tail, point, again + rest, again) == (first, CachePoint(), returned, head)
 
 
 def test_the_split_call_goes_to_the_inner_client_with_no_tool(checkout: tuple[Path, str]) -> None:
