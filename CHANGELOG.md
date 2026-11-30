@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.263.1](https://github.com/dan-petty/devops-cli/compare/v0.263.0...v0.263.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **k8s:** namespace chart renders and add lint --no-charts ([#7901](https://github.com/dan-petty/devops-cli/issues/7901)) ([8f7654a](https://github.com/dan-petty/devops-cli/commit/8f7654ab6b96027b7f14be11281f4cb54e28692f))
+
 ## [0.263.0](https://github.com/dan-petty/devops-cli/compare/v0.262.0...v0.263.0) (2026-11-30)
 
 
