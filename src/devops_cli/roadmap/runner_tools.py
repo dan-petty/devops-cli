@@ -29,6 +29,12 @@ a workstation a `git` of these folders gets it (#6691). The stage Job runs in th
 (#6417), but it runs no bootstrap: it starts only the `git`, `gh` and `openspec` of the image
 (`ToolSource.DEVTOOLS`).
 
+**The interpreter** (#7924). The runner image sets no `UV_PYTHON`, which wins over the files of a
+checkout. uv picks an interpreter of the devtools image from the `.python-version` and the
+`requires-python` of the checkout, for the bootstrap, the hooks, the checks and the shell of the
+agent. The image forbids a Python download, so a command stops when no interpreter of the image
+fits.
+
 **The uv seed** (#4814). When the Job mounts the uv-seed image volume at `/opt/uv-seed`, and its
 `seed.json` holds the uv version, the Python version (`<major>.<minor>`) and the sha256 of the
 `uv.lock` of the checkout (the keys `uv`, `python` and `uv_lock_sha256`), the bootstrap copies

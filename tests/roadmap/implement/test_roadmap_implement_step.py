@@ -527,8 +527,8 @@ def test_the_shell_runs_with_a_scratch_home_the_cache_of_uv_and_the_tools_of_the
 def test_the_shell_gets_the_interpreter_that_uv_is_told_to_use(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`uv run` in a step finds no interpreter in the runner image unless `UV_PYTHON` reaches it:
-    the image forbids a Python download and its Python can be older than `.python-version`."""
+    """The bootstrap and the checks get `UV_PYTHON` from the process, so a step that did not get it
+    could run `uv run` with another interpreter."""
     monkeypatch.setenv("UV_PYTHON", "/usr/local/bin/python3")
 
     env = shell_environment(tmp_path / "home", tmp_path)
