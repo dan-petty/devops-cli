@@ -27,6 +27,7 @@ env:
   UV_MANAGED_PYTHON: "1"
 
 jobs:
+<<<<<<< before updating
   semantic-title:
     name: Semantic PR title
     runs-on: ubuntu-26.04
@@ -132,6 +133,11 @@ jobs:
       cancel-in-progress: true
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+=======
+  pr-title:
+    name: PR title
+    uses: dan-petty/github-workflows/.github/workflows/pr-title.yml@c1a7286ac879cc7aadba76654037b1a5fe9e0712 # v0.3.2
+>>>>>>> after updating
     permissions:
       checks: read
       contents: read

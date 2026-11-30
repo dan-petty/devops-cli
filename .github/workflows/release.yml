@@ -27,6 +27,7 @@ env:
   UV_MANAGED_PYTHON: "1"
 
 jobs:
+<<<<<<< before updating
   release-please:
     name: Release Please
     runs-on: ubuntu-26.04
@@ -34,6 +35,12 @@ jobs:
     # The App token opens the release pull request, so its checks run like those of any other
     # pull request; a pull request that GITHUB_TOKEN opens starts no workflow.
     environment: release
+=======
+  release:
+    name: Release
+    uses: dan-petty/github-workflows/.github/workflows/release.yml@c1a7286ac879cc7aadba76654037b1a5fe9e0712 # v0.3.2
+    # The token of the release App writes the release; the job token gets no permission.
+>>>>>>> after updating
     permissions: {}
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
