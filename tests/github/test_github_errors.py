@@ -1,9 +1,9 @@
 """How a failed GitHub request is classified: by exception type, HTTP status and headers (#983).
 
 Every HTTP case goes through the session over the fake GitHub API, so gidgethub raises what it
-raises for GitHub's answer and the session's retries run first. No HTTP case reads a response's
-message: the 403 whose message says "rate limit" without the headers that mean one is a plain
-failure. A failed gh command has only its exit status and its stderr, so it is classified from
+raises for GitHub's answer and the session's retries run first. A response's message decides one
+thing only: a 403 whose message names a rate limit is one, also without the headers that mean one
+(#7911). A failed gh command has only its exit status and its stderr, so it is classified from
 gh's exit status and the gh-output table in `config/constants.py`, matched against what gh wrote
 to stderr, never GitHub's answer on stdout. The table is the one place gh's failures are
 classified by its text; the modules its comment names still match gh's text of their own.
@@ -16,6 +16,7 @@ from collections.abc import Callable
 import httpx2
 import pytest
 
+from devops_cli.config.defaults import DEFAULT_GH_MAX_RETRIES, DEFAULT_GH_SECONDARY_RATE_WAIT
 from devops_cli.exceptions import (
     GitHubFileNotFoundError,
     GitHubNotFoundError,
@@ -85,9 +86,15 @@ _SCOPES = {
         ),
         pytest.param(
             lambda: github_json({"message": "API rate limit exceeded for user ID 1."}, status=403),
+            GitHubRateLimitError,
+            403,
+            id="403-whose-message-names-a-rate-limit-without-its-headers",
+        ),
+        pytest.param(
+            lambda: github_json({"message": "Resource protected"}, status=403),
             GitHubOperationError,
             403,
-            id="403-whose-message-says-rate-limit-without-its-headers",
+            id="403-to-a-read-that-names-no-rate-limit",
         ),
         pytest.param(
             lambda: github_json({"message": "Not Found"}, status=404),
@@ -209,7 +216,7 @@ def test_a_403_to_a_write_that_reports_no_quota_is_a_refused_identity(
 ) -> None:
     """GitHub sends `x-ratelimit-*` with each answer it counts against an identity's quota, and
     its refusal of an identity counts against none (#2474). A 403 to a read with no such header
-    stays a plain failure (`403-whose-message-says-rate-limit-without-its-headers` above)."""
+    stays a plain failure (`403-to-a-read-that-names-no-rate-limit` above)."""
     github_api.route(
         "POST", _PATH, github_json({"message": "Forbidden"}, status=403, headers=headers())
     )
@@ -217,6 +224,62 @@ def test_a_403_to_a_write_that_reports_no_quota_is_a_refused_identity(
         get_github_session().rest("POST", _PATH, body={"title": "laptop", "key": "ssh-ed25519 A"})
     details = raised.value.details
     assert (type(raised.value), details["status"], details["path"]) == (error, 403, _PATH)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param("API rate limit exceeded for integration ID 1.", id="integration-limit"),
+        pytest.param(
+            "You have exceeded a secondary rate limit. Please wait a few minutes before you try "
+            "again.",
+            id="secondary-limit",
+        ),
+        pytest.param(
+            "You have triggered an abuse detection mechanism. Please wait a few minutes before "
+            "you try again.",
+            id="abuse-detection",
+        ),
+    ],
+)
+def test_a_403_to_a_write_whose_message_names_a_rate_limit_waits_and_is_a_rate_limit(
+    github_api: GitHubApiFake, message: str
+) -> None:
+    """GitHub can rate-limit a request with a 403 that carries no rate-limit header, only a
+    message that says so. The write is no refused identity: the session waits at least the
+    secondary-limit floor before each resend, then raises the rate limit (#7911)."""
+    github_api.route("POST", _PATH, github_json({"message": message}, status=403))
+    with pytest.raises(GitHubOperationError) as raised:
+        get_github_session().rest("POST", _PATH, body={"title": "laptop"})
+    assert (type(raised.value), len(github_api.sent), len(github_api.waits)) == (
+        GitHubRateLimitError,
+        DEFAULT_GH_MAX_RETRIES + 1,
+        DEFAULT_GH_MAX_RETRIES,
+    )
+    assert min(github_api.waits) >= DEFAULT_GH_SECONDARY_RATE_WAIT
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param("This installation has been suspended", id="suspended-installation"),
+        pytest.param(
+            "Sorry. This installation owned by example-org suspended your access at "
+            "2021-03-02T22:29:29Z.",
+            id="suspended-access",
+        ),
+        pytest.param("Sorry. Your account was suspended.", id="suspended-account"),
+    ],
+)
+def test_a_403_to_a_write_that_says_the_identity_is_suspended_stays_a_refused_identity(
+    github_api: GitHubApiFake, message: str
+) -> None:
+    """The message of a suspended identity names no rate limit, so its write is refused at once
+    and is not sent again."""
+    github_api.route("POST", _PATH, github_json({"message": message}, status=403))
+    with pytest.raises(GitHubOperationError) as raised:
+        get_github_session().rest("POST", _PATH, body={"title": "laptop"})
+    assert (type(raised.value), len(github_api.sent)) == (GitHubUnauthenticatedError, 1)
 
 
 def test_a_long_path_is_bounded_in_the_details(github_api: GitHubApiFake) -> None:

@@ -19,12 +19,18 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REDELIVER_LEDGER_FILENAME,
     CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES,
 )
-from devops_cli.config.defaults import DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE
+from devops_cli.config.defaults import (
+    DEFAULT_GH_MAX_RETRIES,
+    DEFAULT_GH_SECONDARY_RATE_WAIT,
+    DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE,
+)
+from devops_cli.exceptions import GitHubRateLimitError
 from devops_cli.github.app_installation import configured_app
 from devops_cli.github.hook_redelivery import redeliver_failed_deliveries
 from devops_cli.github.rate_limiter import identity_rate_limiter, set_request_gate
 from devops_cli.github.request_scope import request_scope
 from devops_cli.github.session import GitHubSession, reset_github_session
+from devops_cli.roadmap.run import identity_refused
 from devops_cli.server.service import RequestBudget
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
@@ -46,6 +52,7 @@ class _RedeliverFake:
     def __init__(self) -> None:
         self.deliveries: list[dict[str, Any]] = []
         self.list_response: httpx2.Response | None = None
+        self.attempt_response: httpx2.Response | None = None
         self.requests: list[tuple[str, str, str]] = []
         self.attempt_ids: list[int] = []
 
@@ -82,7 +89,7 @@ class _RedeliverFake:
         if request.method == "POST" and path.endswith("/attempts"):
             did = int(path.split("/")[-2])
             self.attempt_ids.append(did)
-            return httpx2.Response(202, json={"status": "accepted"})
+            return self.attempt_response or httpx2.Response(202, json={"status": "accepted"})
         return github_json({"message": "Not Found"}, status=404)
 
 
@@ -216,6 +223,31 @@ def test_no_app_webhook_404_or_empty_exits_cleanly_with_zero_gauge(
     redeliver_api.seed()
     redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
     assert (redeliver_api.attempt_ids, _unresolved_gauge()) == ([], 0.0)
+
+
+def test_a_rate_limited_attempt_waits_ends_the_round_and_refuses_no_identity(
+    redeliver_api: _RedeliverFake,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """GitHub rate-limits an attempts POST with a 403 that carries no rate-limit header. The row
+    waits before each resend, sends no attempt for the next guid, keeps both guids pending, and
+    raises no refused identity, so the Service does not halt (#7911)."""
+    redeliver_api.seed((302, "guid-b", 2.0, 502), (301, "guid-a", 3.0, 502))
+    redeliver_api.attempt_response = github_json(
+        {"message": "API rate limit exceeded for integration ID 1001."}, status=403
+    )
+    ledger = tmp_path / CONST_ROADMAP_REDELIVER_LEDGER_FILENAME
+
+    with pytest.raises(GitHubRateLimitError) as raised:
+        redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
+
+    assert not identity_refused(raised.value)
+    assert redeliver_api.attempt_ids == [301] * (DEFAULT_GH_MAX_RETRIES + 1)
+    assert len(github_api.waits) == DEFAULT_GH_MAX_RETRIES
+    assert min(github_api.waits) >= DEFAULT_GH_SECONDARY_RATE_WAIT
+    saved = json.loads(ledger.read_text(encoding="utf-8"))
+    assert sorted(saved["pending"]) == ["guid-a", "guid-b"]
 
 
 def test_request_budget_and_github_metrics_count_three_attempts_under_redeliver_row(

@@ -7,13 +7,15 @@ arrived. An answer that cannot be read at all raises `ValueError` or `LookupErro
 decoding: a body that is not the JSON or text it claims, a charset Python does not know, a status
 outside `http.HTTPStatus`, or rate-limit headers that are not numbers. `classify_http_error` maps
 each onto the project's `GitHubOperationError` classes, so a caller tells a missing scope from a
-rate limit or a missing resource by type. A 403 to a write whose answer carries no `x-ratelimit-*`
-header is a refused identity, as a 401 is: GitHub sends those headers with each answer it counts
-against an identity's quota, and its refusal of the identity, such as of a suspended App
-installation's token, counts against none (#2474). Nothing here reads a response's message text:
-GitHub words its messages for people, and the status and headers are what its REST documentation
-specifies. Every error carries the request's path, at most `CONST_MAX_ERROR_DETAIL_LENGTH`
-characters, and an HTTP failure its status as an int, so a caller can treat a 422 as it needs to.
+rate limit or a missing resource by type. A 403 whose message names a rate limit, in a phrase of
+the gh-output table's rate-limit rows, is a rate limit whatever its headers: GitHub's REST
+documentation tells a secondary rate limit by its message, and promises no header with it (#7911).
+Any other 403 to a write whose answer carries no `x-ratelimit-*` header is a refused identity, as
+a 401 is: GitHub sends those headers with each answer it counts against an identity's quota, and
+its refusal of the identity, such as of a suspended App installation's token, counts against none
+(#2474). Nothing else of an answer's message decides its class. Every error carries the request's
+path, at most `CONST_MAX_ERROR_DETAIL_LENGTH` characters, and an HTTP failure its status as an
+int, so a caller can treat a 422 as it needs to.
 
 A failed gh command has no exception to read, only its exit status and what it wrote to stderr,
 so `classify_gh_failure` reads those against the gh-output table in `config/constants.py`, the
@@ -109,12 +111,12 @@ class FailedRequest:
 
 def is_rate_limited(error: HTTPException) -> bool:
     """Whether GitHub refused the request for a primary or secondary rate limit: a 403 that
-    reports no quota left (`RateLimitExceeded`), a 429, or a 403 that says when to retry."""
+    reports no quota left (`RateLimitExceeded`), a 429, or a 403 that says when to retry or whose
+    message names a rate limit."""
     if isinstance(error, RateLimitExceeded) or error.status_code == HTTPStatus.TOO_MANY_REQUESTS:
         return True
-    return (
-        error.status_code == HTTPStatus.FORBIDDEN
-        and CONST_GITHUB_HEADER_RETRY_AFTER in error.headers
+    return error.status_code == HTTPStatus.FORBIDDEN and (
+        CONST_GITHUB_HEADER_RETRY_AFTER in error.headers or names_rate_limit(str(error))
     )
 
 
@@ -252,8 +254,8 @@ def classify_http_error(
     error: Exception, *, method: str, path: str, page: int | None = None
 ) -> GitHubOperationError:
     """The project's error for a failed request, or for one page of a listing: by gidgethub's
-    exception type, status and headers for an answer, and `GitHubUnreadError` when no answer
-    could be read."""
+    exception type, status and headers for an answer, and the rate limit that a 403's message
+    names, and `GitHubUnreadError` when no answer could be read."""
     request = FailedRequest(method, path, page)
     if not isinstance(error, HTTPException):
         return GitHubUnreadError(
@@ -332,23 +334,24 @@ def unread_after_close(*, method: str, path: str) -> GitHubUnreadError:
     )
 
 
-def _gh_says(output: str, phrases: tuple[str, ...]) -> bool:
-    """Whether what gh wrote holds one of `phrases`, in any case."""
-    said = output.lower()
+def _says(text: str, phrases: tuple[str, ...]) -> bool:
+    """Whether `text`, from GitHub, holds one of `phrases`, in any case."""
+    said = text.lower()
     return any(phrase in said for phrase in phrases)
 
 
-def is_gh_rate_limited(output: str) -> bool:
-    """Whether what gh wrote to stderr names a primary or secondary rate limit."""
-    return _gh_says(
-        output, CONST_GITHUB_RATE_LIMIT_PATTERNS + CONST_GITHUB_SECONDARY_RATE_LIMIT_PATTERNS
+def names_rate_limit(text: str) -> bool:
+    """Whether `text`, what gh wrote to stderr or the message of an answer, names a primary or
+    secondary rate limit."""
+    return _says(
+        text, CONST_GITHUB_RATE_LIMIT_PATTERNS + CONST_GITHUB_SECONDARY_RATE_LIMIT_PATTERNS
     )
 
 
 def is_gh_owner_lookup_failure(output: str) -> bool:
     """Whether gh project wrote to stderr that it could not look up the owner it was given,
     dropping why."""
-    return _gh_says(output, (CONST_GH_UNKNOWN_OWNER_TYPE,))
+    return _says(output, (CONST_GH_UNKNOWN_OWNER_TYPE,))
 
 
 def gh_http_status(output: str) -> int | None:
@@ -361,7 +364,7 @@ def is_gh_refused_by_token(output: str) -> bool:
     """Whether what gh wrote to stderr says that HTTP 403 refused the path because the permissions
     of the token do not cover it: "Resource not accessible by integration". A 403 for a rate
     limit, a scope or a suspended installation says other words."""
-    return gh_http_status(output) == HTTPStatus.FORBIDDEN and _gh_says(
+    return gh_http_status(output) == HTTPStatus.FORBIDDEN and _says(
         output, (CONST_GITHUB_TOKEN_NOT_COVERED_PATTERN,)
     )
 
@@ -437,11 +440,11 @@ _GhClassifier = Callable[[_GhFailure], GitHubOperationError]
 # `run_gh` never backs off on it.
 _GH_CLASSES: Final[tuple[tuple[Callable[[_GhFailure], bool], _GhClassifier], ...]] = (
     (_gh_requires_authentication, _gh_unauthenticated_error),
-    (lambda failure: is_gh_rate_limited(failure.output), _gh_rate_limit_error),
+    (lambda failure: names_rate_limit(failure.output), _gh_rate_limit_error),
     (lambda failure: is_gh_owner_lookup_failure(failure.output), _gh_owner_lookup_error),
-    (lambda failure: _gh_says(failure.output, CONST_GITHUB_SCOPE_PATTERNS), _gh_scope_error),
+    (lambda failure: _says(failure.output, CONST_GITHUB_SCOPE_PATTERNS), _gh_scope_error),
     (
-        lambda failure: _gh_says(failure.output, CONST_GITHUB_UNAUTHENTICATED_PATTERNS),
+        lambda failure: _says(failure.output, CONST_GITHUB_UNAUTHENTICATED_PATTERNS),
         _gh_unauthenticated_error,
     ),
 )

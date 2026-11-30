@@ -51,7 +51,7 @@ from devops_cli.github.defect_classifier import (
     audit_pr_hardening,
     classify_defect_pr,
 )
-from devops_cli.github.error_classifier import is_gh_rate_limited
+from devops_cli.github.error_classifier import names_rate_limit
 from devops_cli.github.merge_readiness import (
     AdvisoryLevel,
     Blocker,
@@ -1613,7 +1613,7 @@ def _handle_pr_ready_failure(stderr_text: str, number: int) -> None:
     from devops_cli.security.sanitizer import mask_secrets
 
     clean_err = mask_secrets(stderr_text.strip()[:256])
-    if is_gh_rate_limited(stderr_text):
+    if names_rate_limit(stderr_text):
         # gh's rate-limit messages end with a period of their own.
         print_error(
             f"Failed to mark PR #{number} ready: GitHub GraphQL rate limit exceeded. "

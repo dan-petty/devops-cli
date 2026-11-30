@@ -43,7 +43,11 @@ from devops_cli.config.defaults import DEFAULT_GH_MAX_RETRIES, DEFAULT_SERVICE_M
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig
 from devops_cli.core import clock as clock_seam
 from devops_cli.exceptions import RoadmapRefineError, RoadmapRunError
-from devops_cli.exceptions.git import GitHubOperationError, GitHubUnauthenticatedError
+from devops_cli.exceptions.git import (
+    GitHubOperationError,
+    GitHubRateLimitError,
+    GitHubUnauthenticatedError,
+)
 from devops_cli.github import rate_limiter, session_transport
 from devops_cli.github.request_scope import request_labels
 from devops_cli.github.session import get_github_session
@@ -309,6 +313,39 @@ def test_a_suspended_installation_halts_the_service(
         _stop(manager)
 
     assert _refusal_metric() == 1
+
+
+def test_a_rate_limit_that_only_the_message_names_halts_nothing(
+    github_api: GitHubApiFake,
+) -> None:
+    """GitHub rate-limits a write with a 403 that carries no rate-limit header, only a message.
+    The round fails with the rate limit, and the Service stays up (#7911)."""
+    github_api.route(
+        "POST",
+        f"/repos/{REPO_A}/issues/1/comments",
+        github_json({"message": "API rate limit exceeded for integration ID 1."}, status=403),
+    )
+    failed: list[GitHubOperationError] = []
+
+    def job(batch: TriggerBatch) -> None:
+        try:
+            _comment_through_the_session(batch)
+        except GitHubOperationError as error:
+            failed.append(error)
+            raise
+
+    manager = _manager({"lane": job}, clock=_Clock())
+    try:
+        manager.enqueue_trigger(REPO_A, "webhook", "issues", "labeled")
+        assert wait_until(lambda: bool(failed))
+    finally:
+        _stop(manager)
+
+    assert (type(failed[0]), manager.pause.halted(), _refusal_metric()) == (
+        GitHubRateLimitError,
+        False,
+        0,
+    )
 
 
 # ── The budget ──────────────────────────────────────────────────────────────────────────────
