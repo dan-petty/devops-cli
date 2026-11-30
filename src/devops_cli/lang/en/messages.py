@@ -852,6 +852,10 @@ class K8sMessages:
         "An ImageUpdater object or --managed names these repositories: the deploy sets their "
         "tags, so they are not pins: {repositories}"
     )
+    image_pins_chart_versioned: str = (
+        "{count} chart image(s) have no digest and pass: no value names the tag, so the chart "
+        "version fixes the image: {images}"
+    )
     image_pins_local: str = "Only the cluster or this host reaches the registry of these images, so they are not resolved: {images}"
     image_pins_none: str = (
         "The renders of {source} name no image, so the check resolved nothing and did not pass."

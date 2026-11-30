@@ -138,8 +138,9 @@ TARGET, and resolve each image it pins in its registry, as an anonymous client, 
 it: a HEAD request of its manifest, which Docker Hub does not count against the anonymous
 allowance of the network's public address. A git source of another public repository is
 fetched at its revision. Exits 1, before it resolves an image, when a non-cluster image has
-no digest and is not untagged under an operator version field, unless Image Updater moves it or
---managed names its repository. Exits 1 when a registry does not hold an image or refuses the
+no digest and is not untagged under an operator version field, unless Image Updater moves it,
+--managed names its repository, or only a chart names it: no value file of its source names the
+tag, so the chart version fixes the image. Exits 1 when a registry does not hold an image or refuses the
 read. Exits 1 too when the tree holds no Application, or the renders name no image. The CI job
 `image-pins` runs the check of the folder `k8s/devops` on a pull request that changes it. |
 |  | `devops k8s catalog [OPTIONS]` | Generate or check the Kubernetes service catalog from rendered Argo CD Applications, catalog.toml, Sloth SLO specs (devops/monitoring/slos and k8s/devops/monitoring/slos), service dashboards, and UI annotations. |
