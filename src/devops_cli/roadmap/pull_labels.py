@@ -9,11 +9,13 @@ A label goes on through the issues labels endpoint, which GitHub also uses for p
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 
 import yaml
-from pydantic import ValidationError
+from pydantic import ValidationError as PydanticValidationError
 
 from devops_cli.config.constants import CONST_ROADMAP_LABELS_PATH
+from devops_cli.exceptions import ValidationError
 from devops_cli.exceptions.git import (
     GitHubFileNotFoundError,
     GitHubOperationError,
@@ -22,7 +24,12 @@ from devops_cli.exceptions.git import (
 from devops_cli.github.labels import LabelSpec
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stores import store as roadmap_store
-from devops_cli.roadmap.title_labels import TitleLabels, declared_label_specs, title_labels
+from devops_cli.roadmap.title_labels import (
+    TitleLabels,
+    declared_label_names,
+    declared_label_specs,
+    title_labels,
+)
 
 
 def declared_specs(store: roadmap_store.RoadmapStore, *, ref: str | None) -> list[LabelSpec]:
@@ -32,7 +39,7 @@ def declared_specs(store: roadmap_store.RoadmapStore, *, ref: str | None) -> lis
     text = store.repository_file(CONST_ROADMAP_LABELS_PATH, ref=ref)
     try:
         return declared_label_specs(text)
-    except (yaml.YAMLError, ValidationError) as exc:
+    except (yaml.YAMLError, PydanticValidationError) as exc:
         raise GitHubOperationError(
             MESSAGES.pr.labels_unreadable.format(
                 path=CONST_ROADMAP_LABELS_PATH, error=str(exc)[:200]
@@ -46,6 +53,20 @@ def declared_labels(store: roadmap_store.RoadmapStore, *, ref: str | None) -> tu
     """The names of the labels that `.github/labels.yml` declares, with the errors of
     `declared_specs`."""
     return tuple(spec.name for spec in declared_specs(store, ref=ref))
+
+
+def checkout_labels(path: Path) -> tuple[str, ...]:
+    """The names that `declared_label_names` gives for the labels file `path` of a checkout. A
+    file that is no list of label specs raises `ValidationError` that names it."""
+    try:
+        return declared_label_names(path.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, PydanticValidationError) as exc:
+        raise ValidationError(
+            MESSAGES.pr.labels_unreadable.format(
+                path=CONST_ROADMAP_LABELS_PATH, error=str(exc)[:200]
+            ),
+            field="labels",
+        ) from exc
 
 
 def declared_labels_for_refs(

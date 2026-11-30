@@ -9,7 +9,7 @@ The repository template of `dan-petty/github-workflows` owns `.github/workflows/
 - The new file `.github/workflows/pr-checks.yml`, which this repository owns, holds the jobs `Semantic PR title` and `Plan Check`. Each job keeps its name, condition, permissions and steps.
 - `copier update` moves the template to v0.4.0 with the answers `scopes`, `scope_descriptions` and `extra_labels`. `.github/workflows/pr-title.yml`, `.github/labels.yml`, `github/repository.yaml` and `.copier-answers.yml` are renders. The file `pr-title.yml` calls the library title workflow, so the check `PR title / Semantic PR title` appears next to the local check.
 - `.github/workflows/release.yml` keeps the text of this repository.
-- The finding issue titles read `.github/labels.yml` with the reader that intake uses. Their private reader knew only the mapping form, so with the list form of the render each `feat` title would lose its scope.
+- The finding issue titles read `.github/labels.yml` with the reader that intake uses. Their private reader knew only the mapping form, so with the list form of the render each `feat` title would lose its scope. A labels file that is no label list now stops them with an error that names the file.
 - `.github/labels.yml` holds no `removed` list. The label sync still deletes the labels of such a list. The change deletes no label.
 - The specs, the documents and one docstring name the new files.
 
@@ -51,4 +51,4 @@ Read and run on 2026-11-30 with Copier 9.19.1 and the tag v0.4.0 of the library 
 
 ## Existing Tool Considered
 
-Copier and the repository template of `dan-petty/github-workflows` cover the need, and the change builds nothing. It deletes the private YAML reader of `src/devops_cli/roadmap/finding_issues.py` in favor of `declared_label_names`.
+Copier and the repository template of `dan-petty/github-workflows` cover the need, and the change builds nothing. It deletes the private YAML reader of `src/devops_cli/roadmap/finding_issues.py` in favor of `declared_label_names`, through the checkout read that `devops pr describe` already had.

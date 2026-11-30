@@ -123,11 +123,11 @@ jobs:
           gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json files --jq '.files[].path' > "$RUNNER_TEMP/files.txt"
           uv run python -m devops_cli.github.release_title --title "$PR_TITLE" --files "$RUNNER_TEMP/files.txt"
 
-  # `!cancelled()` lets the job run after a failed title check, and skips it in a cancelled run;
-  # the command then reports that check. #3975
-  # as a problem. Without it, GitHub skips a job whose needed job failed. The condition reads the
-  # author of the pull request, not `github.actor`, because a person who pushes to the branch of
-  # the Service becomes the actor. GitHub compares both operators with no regard to case.
+  # `!cancelled()` lets the job run after a failed title check, and skips it in a cancelled run
+  # (#3975). The command then reports that check as a problem. Without the condition, GitHub skips
+  # a job whose needed job failed. The condition reads the author of the pull request, not
+  # `github.actor`, because a person who pushes to the branch of the Service becomes the actor.
+  # GitHub compares both operators with no regard to case.
   plan-check:
     name: Plan Check
     needs: semantic-title

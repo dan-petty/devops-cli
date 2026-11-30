@@ -6,7 +6,7 @@
 2. Each pull request runs both files from its merge commit, so a head from before the merge keeps its check run, and a new run reports the same required name.
 3. The template files are renders. The answers hold each scope in the order of the old labels file, each description, and the labels `release-now` and `hold-release` in `extra_labels`. Copier records a mapping with sorted keys, so the keys of `extra_labels` are in sort order, and a render from the recorded answers gives the committed file.
 4. `release.yml` stays. Its jobs publish the images and the files of each release, which the render does not do. Each release of the template changes the commit pin of its release caller, so each template update conflicts in this one file. Whoever takes the update keeps the local file.
-5. `finding_issues.py` reads the scopes with `declared_label_names` of `src/devops_cli/roadmap/title_labels.py`, which reads both forms. A file that is not a list of label specs raises, as it does for intake.
+5. `finding_issues.py` reads the scopes with `declared_label_names` of `src/devops_cli/roadmap/title_labels.py`, which reads both forms. A file that is no list of label specs raises the `ValidationError` that names the file. `pull_labels.checkout_labels` gives that error to the finding titles and to `devops pr describe`, so each stops with one error line.
 6. The change deletes no label. A label deletion also takes the label off each old issue, and git cannot undo it.
 
 ## Rejected alternatives

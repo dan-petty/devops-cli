@@ -40,9 +40,9 @@ from devops_cli.roadmap.intake.intake import (
 )
 from devops_cli.roadmap.intake.intake_model import IntakeModel, build_intake_model
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
+from devops_cli.roadmap.pull_labels import checkout_labels
 from devops_cli.roadmap.request_plan import planned_session_read
 from devops_cli.roadmap.stores.store import CloseReason, RoadmapStore, get_roadmap_store
-from devops_cli.roadmap.title_labels import declared_label_names
 
 
 class FindingKind(StrEnum):
@@ -249,7 +249,7 @@ def _load_declared_scopes(start: Path | None = None) -> frozenset[str]:
         labels_file = root / CONST_ROADMAP_LABELS_PATH
         if not labels_file.is_file():
             return frozenset({"docs", "ci"})
-        names = declared_label_names(labels_file.read_text(encoding="utf-8"))
+        names = checkout_labels(labels_file)
     except OSError:
         return frozenset({"docs", "ci"})
     return frozenset(

@@ -6,6 +6,8 @@
   - Verification: `$ uv run devops ci test tests/roadmap/test_finding_issues.py`
 - [x] 1.2 Read the scopes with `declared_label_names` in `src/devops_cli/roadmap/finding_issues.py`, and delete the private YAML reader.
   - Verification: `$ uv run devops ci test tests/roadmap/test_finding_issues.py`
+- [x] 1.3 Write a failing test: a labels file that is no label list raises a `ValidationError` that names the file. Move the checkout read of `devops pr describe` into `pull_labels.checkout_labels` and use it for the finding titles.
+  - Verification: `$ uv run devops ci test tests/roadmap/test_finding_issues.py tests/commands/test_pr_describe.py`
 
 ## 2. The title workflows come from the template
 
