@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.260.0](https://github.com/dan-petty/devops-cli/compare/v0.259.0...v0.260.0) (2026-11-30)
+
+
+### Features
+
+* **k8s:** let Argo Workflows run roadmap pods in devops ([#7871](https://github.com/dan-petty/devops-cli/issues/7871)) ([f6f7211](https://github.com/dan-petty/devops-cli/commit/f6f7211c7b921cc96194b81d8af480f5bd750929)), closes [#4566](https://github.com/dan-petty/devops-cli/issues/4566)
+
 ## [0.259.0](https://github.com/dan-petty/devops-cli/compare/v0.258.5...v0.259.0) (2026-11-30)
 
 
