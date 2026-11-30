@@ -1778,32 +1778,79 @@ def _linted_files(scanner_fake: ScannerFake) -> list[str]:
     return linted
 
 
-def test_k8s_lint_of_the_tree_gives_a_chart_render_its_destination_namespace(
-    tmp_path: Path, scanner_fake: ScannerFake, process_fake: ProcessFake
+@pytest.mark.parametrize(
+    ("destination", "helm_namespace", "expected"),
+    [
+        pytest.param(
+            "    namespace: monitoring\n",
+            "monitoring",
+            [
+                "monitoring-0.yaml: kind: Deployment\nbuilt in: [monitoring]\n",
+                "monitoring-2.yaml: kind: Service\nbuilt in: [monitoring]\n",
+                "monitoring-3.yaml: kind: ConfigMap\n",
+            ],
+            id="a destination with a namespace",
+        ),
+        pytest.param(
+            "    server: https://kubernetes.default.svc\n",
+            "default",
+            [
+                "monitoring-0.yaml: kind: Deployment\nbuilt in: []\n",
+                "monitoring-2.yaml: kind: Service\n",
+                "monitoring-3.yaml: kind: ConfigMap\n",
+            ],
+            id="a destination with no namespace",
+        ),
+    ],
+)
+def test_k8s_lint_of_the_tree_builds_each_kustomize_render_in_the_destination_namespace(
+    tmp_path: Path,
+    scanner_fake: ScannerFake,
+    process_fake: ProcessFake,
+    destination: str,
+    helm_namespace: str,
+    expected: list[str],
 ) -> None:
-    """kube-linter reads a chart render after a Kustomize build that gives each object with no
-    namespace the destination namespace of its Application, and keeps a namespace that an object
-    names, as Argo CD applies them (#7889)."""
+    """kube-linter reads each chart render and each Kustomize build of a path source after a build
+    in the namespace that the destination of the Application names. With none, no build gets a
+    namespace, and only Helm gets `default`. A folder with no kustomization reads as its files
+    (#7904). The `k8s` row of `devops ci` shows what the real build does with the namespace."""
     root = _chart_and_path_lint_tree(tmp_path, process_fake)
-    transformers: list[tuple[str, bool]] = []
+    application = root / "k8s" / "argocd" / "apps" / "monitoring.yaml"
+    application.write_text(
+        application.read_text("utf-8").replace(
+            "  destination:\n    namespace: monitoring\n",
+            "    - repoURL: https://github.com/example/repo\n      path: k8s/folder\n"
+            f"  destination:\n{destination}",
+        ),
+        "utf-8",
+    )
+    (root / "k8s" / "folder").mkdir()
+    (root / "k8s" / "folder" / "config.yaml").write_text("kind: ConfigMap\n", "utf-8")
 
     def kustomize(call: ProcessCall) -> ProcessAnswer:
-        build = yaml.safe_load((Path(call.argv[2]) / "kustomization.yaml").read_text("utf-8"))
-        for text in build.get("transformers", []):
-            transformer = yaml.safe_load(text)
-            transformers.append((transformer["metadata"]["namespace"], transformer["unsetOnly"]))
-        namespaced = "transformers" in build
-        return ProcessAnswer(stdout=f"kind: Deployment\nnamespaced: {namespaced}\n")
+        folder = Path(call.argv[2])
+        render = folder / "chart.yaml"
+        if not render.is_file():
+            return ProcessAnswer(stdout="kind: Service\n")  # The path source itself.
+        build = yaml.safe_load((folder / "kustomization.yaml").read_text("utf-8"))
+        namespaces = [
+            yaml.safe_load(text)["metadata"]["namespace"] for text in build.get("transformers", [])
+        ]
+        return ProcessAnswer(
+            stdout=f"{render.read_text('utf-8')}built in: [{', '.join(namespaces)}]\n"
+        )
 
     process_fake.answer(("kubectl", "kustomize"), kustomize)
     linted = _linted_files(scanner_fake)
 
     res = runner.invoke(app, ["lint", "--k8s-dir", str(root / "k8s")])
 
-    assert (res.exit_code, transformers, linted[0]) == (
+    helm = [call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "template")]
+    assert (res.exit_code, [argv[argv.index("--namespace") + 1] for argv in helm], linted) == (
         0,
-        [("monitoring", True)],
-        "monitoring-0.yaml: kind: Deployment\nnamespaced: True\n",
+        [helm_namespace],
+        expected,
     ), res.output
 
 

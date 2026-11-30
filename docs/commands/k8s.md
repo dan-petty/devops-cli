@@ -478,10 +478,11 @@ devops k8s rbac-audit [OPTIONS]
 
 **Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart
 source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the
-builds in one run with the .kube-linter.yaml of the repository that holds the tree. A chart
-object with no namespace takes the destination namespace of its Application. A git source of
-another public repository is fetched at its revision. With --no-charts, render no chart
-source and name each one that was not linted. With TARGET, lint it with the
+builds in one run with the .kube-linter.yaml of the repository that holds the tree. In a
+chart render and in a Kustomize build of a path source, a namespaced object that names no
+namespace takes the destination namespace of its Application. A git source of another public
+repository is fetched at its revision. With --no-charts, render no chart source and name each
+one that was not linted. With TARGET, lint it with the
 .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
 renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
 kube-linter row of devops ci lints k8s/devops.**
