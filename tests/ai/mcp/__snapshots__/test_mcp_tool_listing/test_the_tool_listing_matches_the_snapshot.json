@@ -3277,7 +3277,7 @@
     }
   },
   "k8s_audit": {
-    "description": "Sanitize active K8s/Minikube cluster resource health using Derailed Popeye.",
+    "description": "Audit the resources of the current cluster for best practices with Fairwinds Polaris.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

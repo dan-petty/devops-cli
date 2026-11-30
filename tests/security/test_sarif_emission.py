@@ -192,7 +192,7 @@ def test_a_scanner_that_did_not_run_gets_no_run_only_a_notification(
     """An empty run for a tool that never ran would close that tool's open alerts."""
     outcomes = {
         "bandit": ScanOutcome("unavailable", [], "Binary 'bandit' not found on PATH"),
-        "popeye": ScanOutcome("not_applicable", [], "No Kubernetes context"),
+        "polaris": ScanOutcome("not_applicable", [], "No Kubernetes context"),
         "semgrep": ScanOutcome("failed", [], "Scanner exited with code 2: boom"),
     }
     document = to_sarif([], outcomes)
@@ -205,7 +205,7 @@ def test_a_scanner_that_did_not_run_gets_no_run_only_a_notification(
         ["devops-cli"],
         [
             ("bandit", "unavailable", "warning"),
-            ("popeye", "not_applicable", "note"),
+            ("polaris", "not_applicable", "note"),
             ("semgrep", "failed", "error"),
         ],
         False,

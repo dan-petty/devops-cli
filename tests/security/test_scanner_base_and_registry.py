@@ -248,7 +248,7 @@ ALL_EXPECTED_SCANNER_NAMES = [
     "kubeconform",
     "kubelinter",
     "pluto",
-    "popeye",
+    "polaris",
     "semgrep",
     "tflint",
     "trivy",
@@ -283,7 +283,7 @@ def test_all_11_scanner_classes_inherit_base_security_scanner() -> None:
         KubeconformScanner,
         KubelinterScanner,
         PlutoScanner,
-        PopeyeScanner,
+        PolarisScanner,
         SemgrepScanner,
         TflintScanner,
         TrivyConfigScanner,
@@ -296,7 +296,7 @@ def test_all_11_scanner_classes_inherit_base_security_scanner() -> None:
         KubeconformScanner,
         KubelinterScanner,
         PlutoScanner,
-        PopeyeScanner,
+        PolarisScanner,
         SemgrepScanner,
         TflintScanner,
         TrivyConfigScanner,
@@ -424,26 +424,34 @@ _SAMPLE_STDOUTS: dict[str, str] = {
             ]
         }
     ),
-    "popeye": json.dumps(
+    "polaris": json.dumps(
         {
-            "popeye": {
-                "sections": [
-                    {
-                        "linter": "deployments",
-                        "gvr": "apps/v1/deployments",
-                        "issues": {
-                            "default/web": [
-                                {
-                                    "group": "__root__",
-                                    "gvr": "apps/v1/deployments",
-                                    "level": 2,
-                                    "message": "Container has no resource limits",
-                                }
-                            ]
-                        },
-                    }
-                ]
-            }
+            "Results": [
+                {
+                    "Name": "web",
+                    "Namespace": "default",
+                    "Kind": "Deployment",
+                    "Results": {},
+                    "PodResult": {
+                        "Name": "",
+                        "Results": {},
+                        "ContainerResults": [
+                            {
+                                "Name": "web",
+                                "Results": {
+                                    "cpuLimitsMissing": {
+                                        "ID": "cpuLimitsMissing",
+                                        "Message": "CPU limits should be set",
+                                        "Success": False,
+                                        "Severity": "warning",
+                                        "Category": "Efficiency",
+                                    }
+                                },
+                            }
+                        ],
+                    },
+                }
+            ]
         }
     ),
     "semgrep": json.dumps(

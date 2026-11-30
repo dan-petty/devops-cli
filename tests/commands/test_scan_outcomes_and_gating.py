@@ -20,7 +20,7 @@ from devops_cli.config.defaults import DEFAULT_SECURITY_SCANNER_TIMEOUT_SECONDS
 from devops_cli.security.bandit import BanditScanner
 from devops_cli.security.base import BaseSecurityScanner, ScanOutcome, merge_outcomes
 from devops_cli.security.pipeline import build_report
-from devops_cli.security.popeye import PopeyeScanner
+from devops_cli.security.polaris import PolarisScanner
 from devops_cli.security.registry import global_scanner_registry
 from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
@@ -123,18 +123,18 @@ def test_merged_outcomes_keep_the_earliest_start_and_latest_end_times() -> None:
     )
 
 
-def test_popeye_applicability_preflight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Popeye determines applicability before the binary presence check."""
-    popeye = PopeyeScanner()
+def test_polaris_applicability_preflight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Polaris determines applicability before the binary presence check."""
+    polaris = PolarisScanner()
 
-    pop_no_ctx = popeye.is_applicable(tmp_path)
-    pop_with_ctx = popeye.is_applicable(tmp_path, context="test-cluster")
+    pop_no_ctx = polaris.is_applicable(tmp_path)
+    pop_with_ctx = polaris.is_applicable(tmp_path, context="test-cluster")
 
     assert (pop_no_ctx[0], pop_with_ctx) == (False, (True, ""))
 
     monkeypatch.setenv("PATH", str(tmp_path / "no-programs"))
 
-    assert popeye.scan(tmp_path).status == "not_applicable"
+    assert polaris.scan(tmp_path).status == "not_applicable"
 
 
 @pytest.mark.usefixtures("cached_default_ruleset")

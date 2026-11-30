@@ -15,7 +15,7 @@ tags:
 
 ## 1. Overview & Domain Architecture
 
-Cloud-Native Kubernetes and GitOps continuous delivery represent the modern standard for container orchestration, declarative infrastructure lifecycle, automated reconciliation, and self-healing infrastructure. In `devops-cli`, this domain encompasses automated local cluster bootstrapping with Minikube, packaging with Helm, overlay customization with Kustomize, GitOps reconciliation with ArgoCD, and cluster safety auditing with KubeLinter, Popeye, and Pluto.
+Cloud-Native Kubernetes and GitOps continuous delivery represent the modern standard for container orchestration, declarative infrastructure lifecycle, automated reconciliation, and self-healing infrastructure. In `devops-cli`, this domain encompasses automated local cluster bootstrapping with Minikube, packaging with Helm, overlay customization with Kustomize, GitOps reconciliation with ArgoCD, and cluster safety auditing with KubeLinter, Polaris, and Pluto.
 
 ```mermaid
 graph TD
@@ -24,7 +24,7 @@ graph TD
     C --> D[Workloads: Deployments, StatefulSets, Services]
     C --> E[Observability: Prometheus, Grafana, Tempo]
     F[devops k8s deploy-stack] --> C
-    G[KubeLinter / Popeye / Pluto] -->|Static & Runtime Audits| C
+    G[KubeLinter / Polaris / Pluto] -->|Static & Runtime Audits| C
 ```
 
 ---
@@ -80,7 +80,7 @@ devops k8s deploy-stack --stack all
 # Real-time pod monitoring across namespaces
 devops k8s pods --all-namespaces
 
-# Sanitize cluster health with Popeye
+# Audit cluster best practices with Polaris
 devops k8s audit
 
 # Check deprecated API versions with Pluto

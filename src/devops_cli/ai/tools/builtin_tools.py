@@ -342,11 +342,11 @@ def scan_bandit(target: str = DEFAULT_SRC_DIR) -> str:
     return _run_adapter_scan("Bandit", target, run_bandit_scan)
 
 
-def scan_popeye(namespace: str = "") -> str:
-    """Run Popeye Kubernetes cluster and namespace resource sanitizer."""
-    from devops_cli.security.popeye import run_popeye_scan
+def scan_polaris(namespace: str = "") -> str:
+    """Run the Polaris best-practice audit of a Kubernetes cluster or namespace."""
+    from devops_cli.security.polaris import run_polaris_scan
 
-    return _scan_reply("Popeye", run_popeye_scan(namespace=namespace or None))
+    return _scan_reply("Polaris", run_polaris_scan(namespace=namespace or None))
 
 
 def scan_gitleaks(target: str = ".") -> str:

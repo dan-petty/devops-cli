@@ -260,7 +260,7 @@ NOT_IN_RUNNER: dict[str, str] = {
         "The image holds no Docker engine and no `docker` program. A Job cannot run a container "
         "engine: its pod has no capability and a read-only root."
     ),
-    "popeye": _SCANNER,
+    "polaris": _SCANNER,
     "tflint": _SCANNER,
     "ansible-core": (
         "No gate row, hook or job starts Ansible. Only `devops infra` starts it, on a workstation."

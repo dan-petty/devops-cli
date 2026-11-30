@@ -158,7 +158,7 @@ The eleven external-request commands in `k8s` (`audit`, `contexts`, `logs`, `pod
 
 #### Scenario: Dry run on k8s audit
 - **WHEN** user executes `devops k8s audit --dry-run`
-- **THEN** no cluster scan is executed and the planned Popeye command is printed
+- **THEN** no cluster scan is executed and the planned Polaris command is printed
 
 #### Scenario: Dry run on k8s port-forward
 - **WHEN** user executes `devops k8s port-forward --dry-run`

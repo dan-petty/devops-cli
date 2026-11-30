@@ -1040,14 +1040,14 @@ def test_the_direct_executor_refuses_a_network_profile_before_it_starts_the_tool
 ) -> None:
     """The direct executor gives a tool the whole network of the host, so it cannot give the tool
     a network profile. It refuses the request before the tool starts, and so does the fake that
-    stands in for it. A stand-in for Popeye is first on PATH, so no tool of the host is resolved,
+    stands in for it. A stand-in for Polaris is first on PATH, so no tool of the host is resolved,
     and it writes a marker if it ever starts."""
-    marker = tmp_path / "popeye-started"
-    stand_in = scenario.tools_dir / "popeye"
+    marker = tmp_path / "polaris-started"
+    stand_in = scenario.tools_dir / "polaris"
     stand_in.write_text(f"#!/bin/sh\n: > '{marker}'\n", encoding="utf-8")
     stand_in.chmod(0o755)
     request = ToolRequest(
-        tool="popeye",
+        tool="polaris",
         arguments=("version",),
         workdir=scenario.tree,
         targets=(scenario.target,),

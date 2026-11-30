@@ -1,4 +1,4 @@
-"""Kubernetes RBAC auditing, manifest security linting, Popeye cluster sanitizing, Pluto deprecation checks, Kubeconform schema validation, and admission policy enforcement."""
+"""Kubernetes RBAC auditing, manifest security linting, Polaris cluster auditing, Pluto deprecation checks, Kubeconform schema validation, and admission policy enforcement."""
 
 from __future__ import annotations
 
@@ -197,7 +197,7 @@ def k8s_audit(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Sanitize active K8s/Minikube cluster resource health using Derailed Popeye."""
+    """Audit the resources of the current cluster for best practices with Fairwinds Polaris."""
     if dry_run or is_dry_run():
         from devops_cli.dry_run.requests import render_request_plan
         from devops_cli.k8s.cluster_plans import plan_k8s_audit
@@ -206,20 +206,20 @@ def k8s_audit(
         render_request_plan("devops k8s audit", requests)
         return
 
-    from devops_cli.security.popeye import run_popeye_scan
+    from devops_cli.security.polaris import run_polaris_scan
 
-    print_info(MESSAGES.k8s.popeye_executing, prefix=False)
-    findings = run_popeye_scan()
+    print_info(MESSAGES.k8s.polaris_executing, prefix=False)
+    findings = run_polaris_scan()
 
     if findings.status != "ran":
         print_error(
-            MESSAGES.k8s.popeye_not_run.format(status=findings.status, reason=findings.reason),
+            MESSAGES.k8s.polaris_not_run.format(status=findings.status, reason=findings.reason),
             safe=True,
         )
         raise typer.Exit(1)
 
     if not findings:
-        print_success(MESSAGES.k8s.popeye_passed)
+        print_success(MESSAGES.k8s.polaris_passed)
         return
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
@@ -235,13 +235,13 @@ def k8s_audit(
         rows.append(
             [
                 f"[{style}]{finding.severity}[/{style}]",
-                finding.location,
-                finding.title,
-                finding.fix or "-",
+                escape_text(finding.location),
+                escape_text(finding.title),
+                escape_text(finding.fix or "-"),
             ]
         )
 
-    print(TablePayload(title="Popeye Cluster Health Audit", columns=columns, rows=rows))
+    print(TablePayload(title="Polaris Cluster Audit", columns=columns, rows=rows))
 
 
 @dry_run_class("request-plan")

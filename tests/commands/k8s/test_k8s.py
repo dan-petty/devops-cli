@@ -1524,7 +1524,7 @@ def test_k8s_security_tools_and_scans(tmp_path: Path, scanner_fake: ScannerFake)
     res_lint_dry = runner.invoke(app, ["lint", str(tmp_path), "--dry-run"])
     assert res_lint_dry.exit_code == 0
 
-    scanner_fake.script_run_with_findings("popeye")
+    scanner_fake.script_run_with_findings("polaris")
     res_audit = runner.invoke(app, ["audit"])
     assert res_audit.exit_code == 0
 
@@ -1906,7 +1906,7 @@ def test_k8s_extended_subcommands(
     manifest = tmp_path / "deploy.yaml"
     manifest.write_text("apiVersion: apps/v1\nkind: Deployment\n", encoding="utf-8")
     scanner_fake.script("kube-linter", ToolAnswer(stdout=json.dumps({"Reports": []})))
-    scanner_fake.script("popeye", ToolAnswer(stdout=json.dumps({"popeye": {"sections": []}})))
+    scanner_fake.script("polaris", ToolAnswer(stdout=json.dumps({"Results": []})))
     scanner_fake.script("pluto", ToolAnswer(stdout=json.dumps({"items": []})))
     scanner_fake.script("kubeconform", ToolAnswer(stdout=json.dumps({"resources": []})))
 

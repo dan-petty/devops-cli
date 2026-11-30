@@ -82,7 +82,7 @@ def test_request_plan_commands_zero_external_calls(
     assert (
         "Planned requests" in res.output
         or "Planned" in res.output
-        or "popeye" in res.output
+        or "polaris" in res.output
         or "kubectl" in res.output
         or "kubernetes" in res.output
         or "GET" in res.output

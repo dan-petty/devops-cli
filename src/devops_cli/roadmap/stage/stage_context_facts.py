@@ -30,7 +30,7 @@ _FAILURE_PATTERN: Final[re.Pattern[str]] = re.compile(
 _TOOL_OR_COMMAND_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"\b(?:"
     r"devops|kubectl|kustomize|helm|argo|argocd|cloudflared|kubectl-argo-rollouts|k9s|minikube|"
-    r"docker|kube-linter|popeye|pluto|kubeconform|tflint|gitleaks|osv-scanner|golangci-lint|"
+    r"docker|kube-linter|polaris|pluto|kubeconform|tflint|gitleaks|osv-scanner|golangci-lint|"
     r"semgrep|actionlint|shellcheck|bwrap|trivy|uv|python|python3|gh|node|openspec|pytest|ruff|"
     r"mypy|bandit|deptry|ast-grep|zizmor|pre-commit|curl|jq|promtool"
     r")\b",

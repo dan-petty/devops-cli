@@ -709,7 +709,7 @@ def _is_k8s_group(group: Any) -> bool:
         if tool in (
             "kube-linter",
             "kubelinter",
-            "popeye",
+            "polaris",
             "pluto",
             "kustomize",
             "kubectl",
