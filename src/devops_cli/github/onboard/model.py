@@ -240,6 +240,8 @@ class RowContext:
     skipped_checks: tuple[str, ...] = ()
     template_pull: int | None = None
     template_head: str | None = None
+    # Row 9 found no file that the default branch needs from the template pull request.
+    template_adds_nothing: bool = False
     checks_passed: bool = False
     stopped: str | None = None
     notes: list[str] = field(default_factory=list)

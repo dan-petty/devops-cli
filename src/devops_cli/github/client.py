@@ -50,6 +50,7 @@ from devops_cli.github.issue_answer import (
     says_no_issue,
 )
 from devops_cli.github.rate_limiter import run_gh
+from devops_cli.github.repo_ref import RepoRef
 
 if TYPE_CHECKING:
     from devops_cli.github.session import GitHubSession
@@ -676,6 +677,16 @@ class GitHubClient:
                 details={"path": endpoint[:CONST_MAX_ERROR_DETAIL_LENGTH]},
             ) from exc
 
+    def path_exists_at(self, repo: str, path: str, ref: str) -> bool:
+        """Whether GitHub holds something at `path` at a commit: a folder, a link, or a file,
+        also one that `get_file_at` reads as None. Only a 404 reads as False."""
+        endpoint = _repo_path(repo, f"contents/{quote(path, safe='/')}?{urlencode({'ref': ref})}")
+        try:
+            self._session.rest("GET", endpoint)
+        except GitHubNotFoundError:
+            return False
+        return True
+
     def folder_names_at(self, repo: str, path: str, ref: str) -> tuple[str, ...]:
         """The names of the folders in the folder `path` at a commit; none when GitHub has no
         folder there (#6601)."""
@@ -911,6 +922,15 @@ class GitHubClient:
         if not found.answers(number, self._current_name(repo)):
             raise GitHubNotAnIssueError(repo, number, operation=_ISSUE_READ)
         return found
+
+    def is_repository(self, repo: str, *named: RepoRef) -> bool:
+        """Whether a name of `named` is the repository `repo`: its name, or the name that GitHub
+        gives it now, after a rename or an owner move (`CurrentName`). The present name is read
+        only when no name is `repo` itself."""
+        if RepoRef(repo) in named:
+            return True
+        current = self._current_name(repo)
+        return any(current.names(name) for name in named)
 
     def _current_name(self, repo: str) -> CurrentName:
         """The check of the name that GitHub gives `repo` now, one for each repository in the
