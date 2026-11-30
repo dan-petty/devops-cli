@@ -9,8 +9,9 @@ The module never cuts a text. A text that breaks a rule is refused, and the call
 shorter one. A cut text ends with `...` and reads as a mistake. The functions read no file and make
 no request: the caller passes the labels that the repository declares.
 
-The `Semantic PR title` workflow (`.github/workflows/pr-title.yml`) cannot read this module: an
-action takes static inputs. Its summary pattern must allow `SUMMARY_MAX_CHARS` characters.
+The title checks (`.github/workflows/pr-checks.yml`, and the library workflow that
+`.github/workflows/pr-title.yml` calls) cannot read this module: an action takes static inputs.
+Their summary pattern must allow `SUMMARY_MAX_CHARS` characters.
 """
 
 from __future__ import annotations

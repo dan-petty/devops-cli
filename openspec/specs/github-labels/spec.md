@@ -6,13 +6,6 @@ Defines declarative GitHub label synchronization rules for `.github/labels.yml`,
 
 ## Requirements
 
-### Requirement: Removed labels in the label file
-`.github/labels.yml` SHALL hold a `removed` list naming the ten unused labels (`review/ai-reviewed`, `review/approved`, `review/changes-requested`, `documentation`, `duplicate`, `good first issue`, `help wanted`, `invalid`, `question`, and `wontfix`).
-
-#### Scenario: Dry-run lists the removed labels
-- **WHEN** `uv run devops gh label sync --dry-run` runs in the repository
-- **THEN** the planned requests list all ten labels from the `removed` list with zero requests sent
-
 ### Requirement: Delete held removed labels
 `sync_repository_labels` SHALL delete each label in `removed` that exists in the repository and SHALL keep all desired labels.
 

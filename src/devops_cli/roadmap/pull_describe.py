@@ -14,9 +14,6 @@ from datetime import date
 from pathlib import Path
 from typing import Final
 
-import yaml
-from pydantic import ValidationError as PydanticValidationError
-
 from devops_cli.config.constants import (
     CONST_OPENSPEC_ARCHIVE_DIR,
     CONST_OPENSPEC_CHANGES_DIR,
@@ -28,7 +25,6 @@ from devops_cli.roadmap import pull_labels
 from devops_cli.roadmap.pull_form import build_body, build_title
 from devops_cli.roadmap.step_files import section_text
 from devops_cli.roadmap.stores.store import RoadmapStore
-from devops_cli.roadmap.title_labels import declared_label_names
 
 _WHY_HEADINGS: Final[frozenset[str]] = frozenset({"why"})
 _PROPOSAL: Final[str] = "proposal.md"
@@ -127,15 +123,7 @@ def declared_label_set(
     names = list(pull_labels.declared_labels_for_refs(store, ref=ref, head=head))
     local = checkout / CONST_ROADMAP_LABELS_PATH if checkout is not None else None
     if local is not None and local.is_file():
-        try:
-            names += declared_label_names(local.read_text(encoding="utf-8"))
-        except (yaml.YAMLError, PydanticValidationError) as exc:
-            raise ValidationError(
-                MESSAGES.pr.labels_unreadable.format(
-                    path=CONST_ROADMAP_LABELS_PATH, error=str(exc)[:200]
-                ),
-                field="labels",
-            ) from exc
+        names += pull_labels.checkout_labels(local)
     return tuple(dict.fromkeys(names))
 
 
