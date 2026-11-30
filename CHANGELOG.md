@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.261.0](https://github.com/dan-petty/devops-cli/compare/v0.260.0...v0.261.0) (2026-11-30)
+
+
+### Features
+
+* **k8s:** replace Popeye with Polaris in the cluster audit ([#7880](https://github.com/dan-petty/devops-cli/issues/7880)) ([5db9381](https://github.com/dan-petty/devops-cli/commit/5db93811bd8b96ae2905f70eec97c2705bfb91b6)), closes [#7872](https://github.com/dan-petty/devops-cli/issues/7872)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.5.4 ([#7878](https://github.com/dan-petty/devops-cli/issues/7878)) ([ef6607a](https://github.com/dan-petty/devops-cli/commit/ef6607a7ccee68a3f99c19a142ea452f7ed706c9))
+* **security:** judge the 8 open Trivy-config alerts ([#7876](https://github.com/dan-petty/devops-cli/issues/7876)) ([2ecc410](https://github.com/dan-petty/devops-cli/commit/2ecc4103b1796ca81c86626d1ad0e8d92de76292)), closes [#4409](https://github.com/dan-petty/devops-cli/issues/4409)
+
 ## [0.260.0](https://github.com/dan-petty/devops-cli/compare/v0.259.0...v0.260.0) (2026-11-30)
 
 
