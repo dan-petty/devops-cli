@@ -89,8 +89,8 @@ dependencies = [
     "tomlkit==0.15.3",
     "numpy==2.5.5",
     "pytrec-eval-terrier==0.5.11",
-    "boto3==1.44.14",
-    "botocore==1.44.14",
+    "boto3==1.44.15",
+    "botocore==1.44.15",
     "python-ulid==4.2.0",
 ]
 
@@ -126,7 +126,7 @@ dev = [
     "bandit==1.9.4",
     "zizmor==1.33.1",
     "pre-commit==4.7.0",
-    "hypothesis==6.170.24",
+    "hypothesis==6.170.26",
     "h11==0.16.0",
     "deptry==0.25.1",
     "mutmut==3.9.0",
