@@ -2,6 +2,9 @@ name: OpenSSF Scorecard
 
 # Runs OpenSSF Scorecard checks each week (or by manual dispatch), publishes results for the
 # public repository, and uploads SARIF to GitHub code scanning (#7228).
+#
+# Set no `env` and no `defaults` on this workflow or on its job. The Scorecard API refuses the
+# results of such a workflow (https://github.com/ossf/scorecard-action#workflow-restrictions).
 on:
   schedule:
     - cron: "17 6 * * 1"
@@ -12,10 +15,6 @@ permissions: {}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
-
-env:
-  # No tool the job runs reports usage.
-  DO_NOT_TRACK: "1"
 
 jobs:
   analysis:
@@ -40,6 +39,7 @@ jobs:
           results_file: results.sarif
           results_format: sarif
           publish_results: true
+          fail_on_publish_error: true
 
       - name: Upload to code-scanning
         timeout-minutes: 2
