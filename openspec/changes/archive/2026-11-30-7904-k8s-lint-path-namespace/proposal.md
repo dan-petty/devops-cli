@@ -8,7 +8,7 @@ With no TARGET, `devops k8s lint` fails on an environment tree that it passed be
 - With a destination that names no namespace, no render gets one. `helm template` still gets `--namespace default`.
 - The help of `devops k8s lint` states it, so the command documents and the MCP tool description change.
 - The `k8s` row of `devops ci` checks the build of a path source with the real `kubectl`.
-- The design of #7889 and the comment of the transformer get a correction: Kustomize moves a reference with the object that it moves.
+- The comment of the transformer and the design of this change correct a statement of #7889: `setRoleBindingSubjects: none` does not keep each reference. Kustomize gives a reference to an object that it moved the namespace of that object.
 - A path folder with no kustomization and `devops k8s image-pins` do not change.
 
 ## Capabilities

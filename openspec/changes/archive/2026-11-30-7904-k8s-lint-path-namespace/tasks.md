@@ -15,7 +15,7 @@ Kind: behavior.
 
 Kind: other.
 
-- [x] 2.1 Update the docstring of `devops k8s lint` and regenerate the documents with `devops docs generate`, name the new check in `docs/TESTING.md`, and correct the design of #7889
+- [x] 2.1 Update the docstring of `devops k8s lint`, regenerate the documents with `devops docs generate`, and name the new check in `docs/TESTING.md`
   - Verification: `$ uv run devops ci docs`
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).
 
