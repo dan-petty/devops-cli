@@ -935,6 +935,60 @@ def test_linter_reports_foreign_color_name_mode_and_nonzero_fill() -> None:
     assert any("Bad Colors" in msg and "fillOpacity" in msg for msg in messages)
 
 
+def _off_design_dashboard(**marks: Any) -> Dashboard:
+    """A dashboard that breaks each design rule, one query rule and the datasource rule."""
+    panel = {
+        "id": 1,
+        "type": "timeseries",
+        "title": "Vendor Panel",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+        "fieldConfig": {
+            "defaults": {
+                "color": {"mode": "palette-classic", "fixedColor": "#ff0000"},
+                "custom": {"fillOpacity": 50},
+                "thresholds": {"steps": [{"color": "green", "value": None}]},
+            },
+            "overrides": [
+                {"properties": [{"id": "custom.fillOpacity", "value": 20}]},
+            ],
+        },
+        "targets": [{"expr": "rate(up[5m])", "refId": "A"}],
+    }
+    return load_dashboard({"uid": "vendor", "title": "Vendor", "panels": [panel], **marks})
+
+
+@pytest.mark.parametrize(
+    "marks", [{"gnetId": 15757}, {"tags": ["Kubernetes", "upstream"]}], ids=["gnet-id", "tag"]
+)
+def test_upstream_copy_keeps_its_style_but_not_other_defects(marks: dict[str, Any]) -> None:
+    """An upstream copy gets no design finding, and each other finding stays (#7942)."""
+    report = lint_dashboard(_off_design_dashboard(**marks))
+    messages = [issue.message for issue in report.issues]
+
+    assert len(messages) == 2, messages
+    assert any("fixed window [5m]" in message for message in messages)
+    assert any("no datasource binding" in message for message in messages)
+
+
+@pytest.mark.parametrize(
+    "marks", [{}, {"gnetId": None, "tags": ["upstream-latency"]}], ids=["no-mark", "near-miss"]
+)
+def test_own_dashboard_keeps_every_design_finding(marks: dict[str, Any]) -> None:
+    """A dashboard with no upstream mark is still held to the design rules (#7942)."""
+    report = lint_dashboard(_off_design_dashboard(**marks))
+    messages = " ".join(issue.message for issue in report.errors)
+
+    for finding in (
+        "has no unit",
+        "palette-classic",
+        "#ff0000",
+        "'green'",
+        "fillOpacity=50",
+        "fillOpacity=20",
+    ):
+        assert finding in messages
+
+
 def test_allowed_hex_colors_pass_three_to_one_on_grafana_backgrounds() -> None:
     """Every allowed series hex meets >= 3:1 WCAG 2.1 contrast on all four Grafana backgrounds (#4762)."""
     from coloraide import Color

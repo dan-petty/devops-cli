@@ -436,14 +436,15 @@ def _check_design(panels: list[Panel]) -> list[DashboardLintIssue]:
 
 
 def lint_dashboard(dashboard: Dashboard) -> DashboardLintReport:
-    """Run every static check against a dashboard."""
+    """Run the static checks of a dashboard. An upstream copy keeps its published style."""
     all_panels = _flatten_panels(dashboard.panels)
     issues: list[DashboardLintIssue] = []
     issues.extend(_check_identity(dashboard))
     issues.extend(_check_panel_ids(all_panels))
     issues.extend(_check_layout(dashboard.panels))
     issues.extend(_check_targets(dashboard.uid, all_panels))
-    issues.extend(_check_design(all_panels))
+    if not dashboard.is_upstream_copy:
+        issues.extend(_check_design(all_panels))
     issues.extend(_check_datasources(all_panels))
 
     return DashboardLintReport(

@@ -430,6 +430,8 @@ def dashboards_lint(
     uid two dashboards share before a dashboard reaches Grafana, where the only symptom is a
     blank, wrong, or overwritten dashboard. With no path, lints the environment and the
     product dashboard folders together, so a uid that two folders share is an error too.
+    A dashboard with a `gnetId` or the tag `upstream` is an upstream copy: it gets no color,
+    fill or unit finding.
     """
     from devops_cli.grafana import lint_dashboard_files
 
