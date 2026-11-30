@@ -149,10 +149,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # A dropped connection to the registry stopped a release at one pull (#7950), and the
+      # `docker pull` of the runner has no retry option. The step fails after the third pull.
       - name: Pull the Image by Digest
         env:
           IMAGE_REF: ghcr.io/${{ github.repository }}/${{ inputs.image }}@${{ needs.build.outputs.digest }}
-        run: docker pull "$IMAGE_REF"
+        run: |
+          for attempt in 1 2 3; do
+            if docker pull "$IMAGE_REF"; then exit 0; fi
+            echo "::warning::Pull $attempt of 3 failed"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 15)); fi
+          done
+          exit 1
 
       - name: Run Image Smoke Checks
         uses: ./.github/actions/image-smoke
