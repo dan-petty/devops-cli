@@ -15,7 +15,7 @@
 
 ## 3. Documents
 
-- [ ] 3.1 Name the new files in `CONTRIBUTING.md`, `docs/SDLC.md`, `docs/ROADMAP_WORKFLOW.md`, `docs/roadmap/plan-check.md` and the docstring of `pull_form.py`.
+- [x] 3.1 Name the new files in `CONTRIBUTING.md`, `docs/SDLC.md`, `docs/ROADMAP_WORKFLOW.md`, `docs/roadmap/plan-check.md` and the docstring of `pull_form.py`.
   - Verification: `$ uv run devops ci docs`
 - Pending a person: after the merge, give each open pull request a new head, and then add `PR title / Semantic PR title` to the ruleset of `main`.
 - Pending a person: delete the ten labels of the old `removed` list, or keep them.

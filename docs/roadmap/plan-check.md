@@ -88,7 +88,7 @@ when it holds a closing keyword: that plan closes an issue when it merges.
 
 ## The job in CI
 
-The job `Plan Check` of the workflow `.github/workflows/pr-title.yml` runs the command for each plan
+The job `Plan Check` of the workflow `.github/workflows/pr-checks.yml` runs the command for each plan
 pull request of the Service. Its condition selects a pull request that the bot of the Service App
 opened (`service.github_app.bot_login`) and whose title starts with `docs(spec): plan #` (or legacy `docs(openspec): plan #`). The
 condition reads the author of the pull request, not the actor of the event. A job that its
