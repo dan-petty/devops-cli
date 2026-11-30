@@ -1,0 +1,39 @@
+# Design
+
+## Decisions
+
+- **Take the delivered issue numbers from the change folder paths of one local git diff of the branch against the main branch.**: The paths are local, so the check sends no request to GitHub, and each folder name holds the issue number of the item that the pull request delivers.
+- **Run the diff with `--name-only --diff-filter=AR` and limit it to the change folder path.**: `AR` keeps an added file and the destination of a move, so the archive move of the last commit counts, and the pathspec keeps the diff small.
+- **Pass the added paths from `check_docs` into `check_stale_issue_cues`, so the rule itself reads text and nothing else.**: One git call sits in the row, a test gives the rule canned paths and a small tree, and the rule needs no fake of git.
+- **Raise the class at `src/devops_cli/exceptions/git.py:22:class GitOperationError(DevOpsCLIError, ValueError):` from `added_change_folder_paths` when the git diff fails, and fetch nothing.**: A failed diff must not pass silently, and a fetch is a request to GitHub, so the command layer reports this error with a non-zero exit. The class exists at the staged commit, so no group edits that module.
+- **Run the rule from the `check_docs` method of `src/devops_cli/docs/generator.py:class DocGenerator`, inside the `should_check_paths` branch.**: `src/devops_cli/docs/generator.py:1742:if should_check_paths:` already runs the document checks there, so the row needs no new command and no new row.
+- **Scan the hand-written and generated documents and the ADRs in force, and skip the records.**: The inventory makes an ADR a record, so a scan of the hand-written class alone misses it, and a scan of every Markdown file reads records that name issues on purpose.
+- **Match a cue as a whole word on the same line as the issue number.**: The census tokens are one line each, the finding is the file and the line of the cue, and a whole-word match keeps `once` out of words such as `announced`.
+- **Use the seven cue patterns of the issue and no other word.**: A wider set with `pending` and `open` matches ordinary prose, such as the draft rule, and breaks the budget of no false positive.
+- **Reuse the change-folder grammar of the project: rename `_folders` to `folders_by_issue` and pass it the two folder patterns of the constants module.**: `src/devops_cli/roadmap/planned.py:66:def _folders(listing: str, pattern: re.Pattern[str]) -> dict[int, str]:` already reads the issue group of a folder path, and the archive grammar exists because the active one would read the year of the date as the issue.
+- **Pass `check_paths=False` in the three `check_docs` tests that turn the path checks on but check only argv or introspection.**: `src/devops_cli/docs/generator.py:1736:should_check_paths = (docs is None) if check_paths is None else check_paths` turns the checks on for those calls, and two of them assert the exact error list, so each would otherwise run the new git diff and fail.
+- **Give the failing test canned added paths of change folders that the staged commit holds: `openspec/changes/2162-mutation-runs-decide-which-of-the/proposal.md` for the active case and `openspec/changes/archive/2026-10-23-1847-openspec-change-folders/proposal.md` for the archived case.**: `list_files` of `openspec/changes` and of its `archive` folder lists both folders, and each holds `proposal.md`, so the task names files that exist and the test creates no folder of its own.
+- **Prove the cue list on the census cue lines as literals and on prose lines, not by a scan of the main branch.**: On main the diff adds no change folder, so the row reports nothing whatever the cue list holds; the census cue lines of `docs/adr/0010-openspec-is-the-spec-and-change-proposal-layer.md` and `docs/adr/0011-releases-come-from-trunk-towncrier-uv-and-semver-tags-instead-of-a-bespoke-cut.md` are still in force and give the list a real test.
+
+## Rejected alternatives
+
+- **Take the delivered numbers from the `Closes #N` line of the pull request body.**: The body read needs one request to GitHub, and the issue bounds the rule at 0 requests; `src/devops_cli/docs/generator.py:1742:if should_check_paths:` shows that the row runs local checks only.
+- **Take the delivered numbers from the trailers of the commits.**: A squash merge writes one commit from the title and the body, so the trailers of the branch commits do not reach the main branch.
+- **Fetch `origin/main` when the ref is absent.**: A fetch is a request to GitHub, and the issue bounds the rule at 0 requests, so `added_change_folder_paths` raises the error of `src/devops_cli/exceptions/git.py:22:class GitOperationError(DevOpsCLIError, ValueError):` with the reason of git instead.
+- **Add a pytest test in `tests/invariants/` in place of the row.**: `docs/TESTING.md:76:- Every other real tool goes to one of two places: a contract suite` says such a check is a row of `devops ci`, and the stage job refuses a new test module in `tests/invariants/`.
+- **Add a `check_*` function of the `docs` row in `tests/gate/`.**: `src/devops_cli/commands/ci.py:977:cmd=["uv", "run", "devops", "docs", "check"],` shows that the row runs the command, and the gate modules hold only the rows that `docs/TESTING.md` lists.
+- **Scan every tracked Markdown file.**: `src/devops_cli/config/constants.py:525:openspec/changes/**/*.md` makes each change folder a record that names issues on purpose, so the rule would report false positives.
+- **Keep a fixed list of two document paths.**: The list needs an edit for each new document, and `src/devops_cli/docs/inventory.py:62:def hand_written_documents(root: Path) -> list[Path]:` already gives the class with no list.
+- **Match the cue in the same paragraph as the issue number.**: The census tokens are single lines, such as `docs/adr/0010-openspec-is-the-spec-and-change-proposal-layer.md:199:once #1562 is reverted`, so a paragraph match reads more text and raises the count of false positives.
+- **Match a wider set of words such as `pending` and `open`.**: `CONTRIBUTING.md:169:- **Open a Draft` shows the word in ordinary prose, which breaks the budget of no false positive.
+- **Adopt `presmihaylov/todocheck`.**: It scans annotated TODO comments and asks the tracker over the network, so it cannot meet the bound of 0 GitHub requests, and it has no pending-cue list.
+- **Keep the three existing `check_docs` tests as they are and let the rule skip them.**: `src/devops_cli/docs/generator.py:1736:should_check_paths = (docs is None) if check_paths is None else check_paths` turns the path checks on for `tests/docs/test_docs.py:373:generator.check_docs(tmp_path, check_argv=False)`, and the rule cannot tell a test from the row.
+- **Make the test write its own change folder under `tmp_path` and name that folder in the task.**: The check reads every path in a code span of a task at the staged commit, so the test takes the canned path of a change folder that the staged commit holds instead of a folder that only the test makes.
+
+## Unchanged references
+
+- `src/devops_cli/openspec/archive.py` (local function): Its `_folders` is a function of that module alone, so the rename in the roadmap package leaves it as it is.
+- `src/devops_cli/roadmap/plan_recheck.py` (local function): Its `_folders` is a function of that module alone, so the rename in the roadmap package leaves it as it is.
+- `src/devops_cli/roadmap/stage/stage_paths.py` (local function): Its `_folders` is a function of that module alone, so the rename in the roadmap package leaves it as it is.
+- `src/devops_cli/github/merge_readiness.py` (local function): Its `_folders` is a function of that module alone, so the rename in the roadmap package leaves it as it is.
+- `src/devops_cli/lang/en/messages.py` (message text): The matches are words of message text, not a name of the function that the plan renames.
