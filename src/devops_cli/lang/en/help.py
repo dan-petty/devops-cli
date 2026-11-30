@@ -441,7 +441,7 @@ class K8sCommandHelp:
     teardown_stack: str = "Teardown deployed application stacks."
     urls: str = "Display ingress and service URLs for deployed stacks."
     lint: str = "Run KubeLinter static analysis on Kubernetes manifests."
-    popeye: str = "Run Popeye cluster health audit and sanitizer."
+    polaris: str = "Run Polaris cluster best-practice audit."
     pluto: str = "Run Pluto deprecated Kubernetes API detection."
     create_tls_secret: str = "Create Kubernetes TLS secret in cluster namespaces."
     enable_tls: str = "Deploy generated TLS certificates to all Kubernetes namespaces."
@@ -2773,7 +2773,7 @@ class ScanCommandHelp:
     kubeconform: str = "Run Kubeconform Kubernetes manifest validation."
     kubelinter: str = "Run KubeLinter security audit on Kubernetes manifests."
     pluto: str = "Run Pluto Kubernetes deprecated API check."
-    popeye: str = "Run Popeye Kubernetes cluster sanitizer."
+    polaris: str = "Run Polaris Kubernetes cluster audit."
     target: str = "Target directory, file, or repository to scan."
     target_secrets: str = "Target directory or file to scan for secrets."
     target_workflows: str = (

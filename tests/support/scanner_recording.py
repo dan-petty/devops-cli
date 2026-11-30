@@ -26,7 +26,7 @@ _CLEAN_RULES = """rules:
 """
 
 _CLEAN_TOOLS: tuple[str, ...] = ("semgrep", "gitleaks", "bandit", "osv-scanner")
-_FINDINGS_TOOLS: tuple[str, ...] = ("gitleaks", "pluto", "popeye", "uv", "kubeconform", "tflint")
+_FINDINGS_TOOLS: tuple[str, ...] = ("gitleaks", "pluto", "polaris", "uv", "kubeconform", "tflint")
 _CANARY_TOOLS: tuple[str, ...] = ("semgrep", "ruff", "bandit", "mypy", "kube-linter", "pluto")
 
 
@@ -138,7 +138,20 @@ def _findings_command(tool: str, tree: Path, workdir: Path) -> tuple[list[str], 
             ["pluto", "detect-files", "-d", ".", "-o", "json", "--target-versions", "k8s=v1.33.0"],
             tree / "k8s",
         ),
-        "popeye": (["popeye", "-o", "json", "-l", "warn", "-n", "argocd"], workdir),
+        "polaris": (
+            [
+                "polaris",
+                "audit",
+                "--format",
+                "json",
+                "--only-show-failed-tests",
+                "--log-level",
+                "error",
+                "--namespace",
+                "argocd",
+            ],
+            workdir,
+        ),
         "uv": (["uv", "audit", "--frozen", "--quiet", "--output-format", "json"], tree),
         "kubeconform": (
             [

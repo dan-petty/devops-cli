@@ -13,8 +13,8 @@ the isolation boundary, and `review_tool_executor` answers the direct executor (
 `DirectToolExecutor` starts the tool as a child process of devops-cli, with no sandbox and no limit
 but the wall clock. It is the executor that a scanner gets when nobody gives it another, as the
 scans of `devops scan` and the agent tools do, and the executor of a review in the pod of a runner
-Job. Popeye is the exception: it reads the Kubernetes API, and it runs in the sandbox with the
-network profile `kube-api` (`KubeApiNetwork`, decision 2 of #772, #2132). Only Popeye can select
+Job. Polaris is the exception: it reads the Kubernetes API, and it runs in the sandbox with the
+network profile `kube-api` (`KubeApiNetwork`, decision 2 of #772, #2132). Only Polaris can select
 that profile, and the direct executor refuses it. The record of each run names the network of the
 tool.
 
@@ -211,7 +211,7 @@ class ToolRequest(_Frozen):
     sandbox binds a `cwd` outside the tree read-only.
 
     `network` selects the network profile of the sandbox. None gives the tool no network. Only
-    Popeye (`CONST_TOOL_KUBE_API_TOOL`) can select `KubeApiNetwork`, and only by its name on the
+    Polaris (`CONST_TOOL_KUBE_API_TOOL`) can select `KubeApiNetwork`, and only by its name on the
     PATH: a `program` could start another binary under that name.
     """
 
@@ -237,8 +237,8 @@ class ToolRequest(_Frozen):
         return self
 
     @model_validator(mode="after")
-    def _only_popeye_selects_the_network(self) -> ToolRequest:
-        """No tool but Popeye, started by its name, gets the network profile `kube-api`."""
+    def _only_polaris_selects_the_network(self) -> ToolRequest:
+        """No tool but Polaris, started by its name, gets the network profile `kube-api`."""
         if self.network is None:
             return self
         if self.tool != CONST_TOOL_KUBE_API_TOOL:
@@ -670,7 +670,7 @@ class DirectToolExecutor:
     """Starts each tool as a child process of devops-cli, through `run_subprocess`.
 
     There is no sandbox, and the only limit is the wall clock of the request. It is the executor
-    of a scanner that nobody gave another, except Popeye: the scans of `devops scan`, the agent
+    of a scanner that nobody gave another, except Polaris: the scans of `devops scan`, the agent
     tools, and the tools of a review in the pod of a runner Job (#3827). A review outside that pod
     runs its tools in the sandbox. A scan must end as it ended before the seam existed, so a
     checkout that git cannot read does not stop it: the record of the run holds no commit.
@@ -814,7 +814,7 @@ class SandboxToolExecutor:
         `KUBECONFIG` names the kubeconfig in it. Without a relay, the tool has no network.
 
         A relay for a request that selects no network profile raises `SandboxError`: only the
-        request that selects `kube-api`, which only Popeye can select, reaches the API server. A
+        request that selects `kube-api`, which only Polaris can select, reaches the API server. A
         request that selects `kube-api` with no relay raises it too.
         """
         if relay is not None and request.network is None:

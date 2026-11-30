@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from devops_cli.security.kubelinter import KubelinterScanner, run_kubelinter_scan
     from devops_cli.security.osv_scanner import OsvScanner, run_osv_scan
     from devops_cli.security.pluto import PlutoScanner, run_pluto_scan
-    from devops_cli.security.popeye import PopeyeScanner, run_popeye_scan
+    from devops_cli.security.polaris import PolarisScanner, run_polaris_scan
     from devops_cli.security.reference_extractor import (
         deduplicate_network_references,
         extract_network_references,
@@ -65,8 +65,8 @@ _ATTR_MAP: dict[str, tuple[str, str]] = {
     "run_osv_scan": ("devops_cli.security.osv_scanner", "run_osv_scan"),
     "PlutoScanner": ("devops_cli.security.pluto", "PlutoScanner"),
     "run_pluto_scan": ("devops_cli.security.pluto", "run_pluto_scan"),
-    "PopeyeScanner": ("devops_cli.security.popeye", "PopeyeScanner"),
-    "run_popeye_scan": ("devops_cli.security.popeye", "run_popeye_scan"),
+    "PolarisScanner": ("devops_cli.security.polaris", "PolarisScanner"),
+    "run_polaris_scan": ("devops_cli.security.polaris", "run_polaris_scan"),
     "deduplicate_network_references": (
         "devops_cli.security.reference_extractor",
         "deduplicate_network_references",
@@ -148,7 +148,7 @@ __all__ = [
     "OSVClient",
     "OsvScanner",
     "PlutoScanner",
-    "PopeyeScanner",
+    "PolarisScanner",
     "ScanOutcome",
     "ScannerRegistry",
     "SemgrepScanner",
@@ -177,7 +177,7 @@ __all__ = [
     "run_kubelinter_scan",
     "run_osv_scan",
     "run_pluto_scan",
-    "run_popeye_scan",
+    "run_polaris_scan",
     "run_semgrep_scan",
     "run_tflint_scan",
     "run_trivy_scan",

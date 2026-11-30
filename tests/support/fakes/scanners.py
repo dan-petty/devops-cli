@@ -2,7 +2,7 @@
 `scanner_fake` fixture that installs the fake (#1666, #1982, ADR 0007).
 
 A scanner starts its tool through a `ToolExecutor` (`devops_cli.security.tool_executor`). A
-scanner that nobody gives an executor gets a `DirectToolExecutor`, except Popeye, which gets a
+scanner that nobody gives an executor gets a `DirectToolExecutor`, except Polaris, which gets a
 `SandboxToolExecutor` (#2132), and a review that gets no executor runs its tools in a
 `SandboxToolExecutor` (#2096). `ScannerFake` is the shared fake of
 that seam, `ToolExecutorFake`, scripted with the recorded run of each scanner. It answers a request
@@ -56,9 +56,9 @@ A run that finds something is in `tests/fixtures/scanner_runs/runs_with_findings
 on 2026-10-25 with the command each adapter makes, and `script_run_with_findings` answers with it
 (#1434). Gitleaks ran over a file that held a GitHub token; its report is redacted, so the token is
 not in the recording. Pluto ran over two objects whose APIs Kubernetes removed, one with no
-replacement. Popeye ran at warn level over the namespace of a lab cluster; its report keeps three
-of its sections and two of its resources, and the names of the cluster and the context read
-`example`. uv audit 0.12.23 ran on 2026-10-28 over a project whose `uv.lock` pins idna 3.6
+replacement. Polaris 10.2.7 ran on 2026-11-30 over the namespace of a lab cluster; its report keeps
+two resources of that namespace and one of another, which Polaris lists although the command names
+a namespace, and the address of the cluster reads `example.com`. uv audit 0.12.23 ran on 2026-10-28 over a project whose `uv.lock` pins idna 3.6
 (#2106). uv 0.13.6, which the images pin, writes a report of the same
 layout. kubeconform ran on 2026-10-28 over a manifest with two invalid resources and one custom
 resource with no schema (#2214). tflint 0.65.0 ran on 2026-10-30 with `--format json --recursive`

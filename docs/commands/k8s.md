@@ -505,7 +505,7 @@ devops k8s lint [OPTIONS] <target>
 
 ## `devops k8s audit`
 
-**Sanitize active K8s/Minikube cluster resource health using Derailed Popeye.**
+**Audit the resources of the current cluster for best practices with Fairwinds Polaris.**
 
 ```bash
 devops k8s audit [OPTIONS]

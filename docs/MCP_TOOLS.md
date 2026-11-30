@@ -79,7 +79,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`gh_views_sync`](#gh_views_sync) | `false` | Synchronize standardized views with the remote GitHub Projects v2 board. |
 | [`grafana_dashboards_list`](#grafana_dashboards_list) | `true` | List all dashboards. |
 | [`hydrate_tool_domain`](#hydrate_tool_domain) | `true` | Advertise the tools for one domain, which are withheld from the listing by default.  Call this before browsing a domain's tools. Available lazy domains include `argo`, `benchmark`, `brain`, `branches`, `ci`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`, `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`, `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`. Pass the domain name alone, for example `k8s`. |
-| [`k8s_audit`](#k8s_audit) | `true` | Sanitize active K8s/Minikube cluster resource health using Derailed Popeye. |
+| [`k8s_audit`](#k8s_audit) | `true` | Audit the resources of the current cluster for best practices with Fairwinds Polaris. |
 | [`k8s_bootstrap`](#k8s_bootstrap) | `false` | Bootstrap homelab Kubernetes cluster with Minikube, Calico, and ingress. |
 | [`k8s_chaos`](#k8s_chaos) | `false` | Run resilience and chaos experiments against Kubernetes workloads. |
 | [`k8s_create_tls_secret`](#k8s_create_tls_secret) | `false` | Create or update a kubernetes.io/tls secret from certificate and private key files. |
@@ -1275,7 +1275,7 @@ Pass the domain name alone, for example `k8s`.
 
 ### `k8s_audit`
 
-Sanitize active K8s/Minikube cluster resource health using Derailed Popeye.
+Audit the resources of the current cluster for best practices with Fairwinds Polaris.
 
 **Annotations:** `readOnlyHint: true`
 

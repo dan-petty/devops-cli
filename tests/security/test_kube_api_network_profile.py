@@ -1,4 +1,4 @@
-"""The `kube-api` network profile of the tool sandbox: only Popeye selects it, a run with it reaches
+"""The `kube-api` network profile of the tool sandbox: only Polaris selects it, a run with it reaches
 the Kubernetes API server only through `kubectl proxy` and `socat`, and the record of each run
 names the network of the tool (#2132).
 
@@ -97,7 +97,7 @@ def bwrap(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def kube_tree(tmp_path: Path) -> Path:
-    """An empty tree outside any checkout, as Popeye scans."""
+    """An empty tree outside any checkout, as Polaris scans."""
     root = (tmp_path / "tree").resolve()
     root.mkdir()
     return root
@@ -110,9 +110,11 @@ def user_kubeconfig(process_fake: ProcessFake) -> ProcessFake:
     return process_fake
 
 
-def _request(tree: Path, tool: str = "popeye", **fields: Any) -> ToolRequest:
+def _request(tree: Path, tool: str = "polaris", **fields: Any) -> ToolRequest:
     """A request to run `tool` over `tree`."""
-    return ToolRequest(tool=tool, arguments=("-o", "json"), workdir=tree, targets=(tree,), **fields)
+    return ToolRequest(
+        tool=tool, arguments=("audit", "--format", "json"), workdir=tree, targets=(tree,), **fields
+    )
 
 
 def _scanner_tools() -> dict[str, str]:
@@ -148,9 +150,9 @@ def _kube_api_run(process_fake: ProcessFake) -> tuple[str, ...]:
 
 
 def test_no_other_scanner_can_select_the_kube_api_network_profile(kube_tree: Path) -> None:
-    """A request for the tool of each scanner other than Popeye that selects the profile is
-    refused. A request for Popeye that selects it is accepted."""
-    others = sorted(tool for name, tool in _scanner_tools().items() if name != "popeye")
+    """A request for the tool of each scanner other than Polaris that selects the profile is
+    refused. A request for Polaris that selects it is accepted."""
+    others = sorted(tool for name, tool in _scanner_tools().items() if name != "polaris")
     refused = []
     for tool in others:
         with pytest.raises(ValidationError, match="kube-api"):
@@ -166,19 +168,19 @@ def test_no_other_scanner_can_select_the_kube_api_network_profile(kube_tree: Pat
     )
 
 
-def test_a_popeye_request_from_another_program_cannot_select_the_profile(
+def test_a_polaris_request_from_another_program_cannot_select_the_profile(
     kube_tree: Path, tmp_path: Path
 ) -> None:
-    """A program can start another binary under the name of Popeye, so a request that names one
+    """A program can start another binary under the name of Polaris, so a request that names one
     cannot select the profile."""
-    program = _stand_in(tmp_path / "elsewhere" / "popeye")
+    program = _stand_in(tmp_path / "elsewhere" / "polaris")
 
     with pytest.raises(ValidationError, match="program"):
         _request(kube_tree, program=program, network=KubeApiNetwork())
 
 
-def test_only_the_popeye_scanner_selects_a_network() -> None:
-    """Popeye selects the profile for the context of its scan, and for the current context when
+def test_only_the_polaris_scanner_selects_a_network() -> None:
+    """Polaris selects the profile for the context of its scan, and for the current context when
     the scan names none or `current`. Every other scanner selects no network."""
     registry = ScannerRegistry(auto_load_defaults=True)
     networks = {
@@ -186,15 +188,15 @@ def test_only_the_popeye_scanner_selects_a_network() -> None:
         for name in registry.list_scanners()
         if (scanner := registry.get(name)) is not None
     }
-    popeye = registry.get("popeye")
-    assert popeye is not None
+    polaris = registry.get("polaris")
+    assert polaris is not None
 
     assert (
         {name: network for name, network in networks.items() if network is not None},
-        popeye.tool_network(context="current"),
-        popeye.tool_network(),
+        polaris.tool_network(context="current"),
+        polaris.tool_network(),
     ) == (
-        {"popeye": KubeApiNetwork(context="example")},
+        {"polaris": KubeApiNetwork(context="example")},
         KubeApiNetwork(context=None),
         KubeApiNetwork(context=None),
     )
@@ -215,7 +217,7 @@ def test_the_record_of_a_run_names_the_network_of_the_tool(
     kube_tree: Path, bwrap: Path, user_kubeconfig: Path, process_fake: ProcessFake
 ) -> None:
     """The direct executor gives a tool the network of the host, the sandbox gives it none, and
-    the sandbox with the profile gives Popeye the profile."""
+    the sandbox with the profile gives Polaris the profile."""
     direct = DirectToolExecutor().run(_request(kube_tree, "gitleaks"))
     executor = SandboxToolExecutor(HostSandbox(bwrap_binary=bwrap))
     sandbox = executor.run(_request(kube_tree, "gitleaks"))
@@ -234,7 +236,7 @@ def test_a_kube_api_run_reaches_the_api_server_only_through_kubectl_proxy_and_so
     """Outside the sandbox, a shell starts `kubectl proxy` for the context on a socket of a scratch
     directory, with the methods and paths that it refuses, then bubblewrap. bubblewrap keeps
     `--unshare-all`, binds the scratch directory read-only, and starts a shell that relays the
-    loopback port to the socket with `socat`, then Popeye under `prlimit`."""
+    loopback port to the socket with `socat`, then Polaris under `prlimit`."""
     SandboxToolExecutor(HostSandbox(bwrap_binary=bwrap)).run(
         _request(kube_tree, network=KubeApiNetwork())
     )
@@ -280,8 +282,9 @@ def test_a_kube_api_run_reaches_the_api_server_only_through_kubectl_proxy_and_so
             "--cpu=600",
             f"--as={CONST_TOOL_MIN_ADDRESS_SPACE_BYTES}",
             "--",
-            which("popeye"),
-            "-o",
+            which("polaris"),
+            "audit",
+            "--format",
             "json",
         ),
         True,
@@ -307,7 +310,7 @@ def test_a_relay_runs_only_with_a_request_that_selects_the_kube_api_profile(
     assert [_is_config_view(call) for call in process_fake.calls] == [True]
 
 
-# Requests through the proxy. Popeye reads the first paths. The others reach a process, a port or a
+# Requests through the proxy. Polaris reads the first paths. The others reach a process, a port or a
 # server behind the API server. `kubectl proxy` v1.37.1 with the filters of a kube-api run sent each
 # read path to the API server and answered `403 Forbidden` for each other path, and for POST, PUT,
 # PATCH, DELETE and `post` (2026-10-28).
@@ -344,7 +347,7 @@ def test_the_proxy_refuses_every_method_that_writes_and_every_path_past_the_api_
 ) -> None:
     """The filters that the run gives `kubectl proxy` refuse each method that changes a resource
     and each path that reaches a process, a port or a server behind the API server. They let
-    through each method and path that Popeye reads with."""
+    through each method and path that Polaris reads with."""
     SandboxToolExecutor(HostSandbox(bwrap_binary=bwrap)).run(
         _request(kube_tree, network=KubeApiNetwork())
     )
@@ -371,7 +374,7 @@ def test_the_relay_kubeconfig_names_the_loopback_port_and_the_context_with_no_cr
 ) -> None:
     """During the run, the kubeconfig of the sandbox names the relay on the loopback port and the
     context of the request, else the active context, with no credentials. It names no namespace:
-    Popeye gets `-n <namespace>` or `-A`, so the namespace of the context has no effect (#2436).
+    Polaris gets `--namespace` or audits every namespace, so the namespace of the context has no effect (#2436).
     The proxy gets the same context. After the run, the scratch directory does not exist."""
     seen: dict[str, Any] = {}
 
@@ -451,17 +454,3 @@ def test_a_host_without_a_program_of_the_relay_runs_no_kube_api_request(
         executor.run(_request(kube_tree, network=KubeApiNetwork()))
 
     assert (process_fake.calls, executor.refusal) == ([], None)
-
-
-def test_the_sandbox_binds_the_user_database_for_popeye_only(
-    kube_tree: Path, bwrap: Path, process_fake: ProcessFake
-) -> None:
-    """Popeye stops at start when it cannot find the user, so the sandbox binds `/etc/passwd`
-    read-only for Popeye, and not for another tool."""
-    executor = SandboxToolExecutor(HostSandbox(bwrap_binary=bwrap))
-
-    popeye = _binds(executor.command(_request(kube_tree)))
-    gitleaks = _binds(executor.command(_request(kube_tree, "gitleaks")))
-
-    passwd = ["--ro-bind", "/etc/passwd", "/etc/passwd"]
-    assert (passwd in popeye, passwd in gitleaks) == (True, False)
