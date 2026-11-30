@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.265.0](https://github.com/dan-petty/devops-cli/compare/v0.264.1...v0.265.0) (2026-11-30)
+
+
+### Features
+
+* **docs:** check code-span paths in prompt documents ([#7941](https://github.com/dan-petty/devops-cli/issues/7941)) ([68eb592](https://github.com/dan-petty/devops-cli/commit/68eb592ed525e2d379bd4cc8e34fa8564ac1cbee))
+
+
+### Bug Fixes
+
+* **roadmap:** accept requirement names and quoted stage commands ([#7939](https://github.com/dan-petty/devops-cli/issues/7939)) ([3afb7b7](https://github.com/dan-petty/devops-cli/commit/3afb7b7babb999431bd76b689f2fdfa59393d706))
+* **service:** read a 403 that names a rate limit as one ([#7940](https://github.com/dan-petty/devops-cli/issues/7940)) ([f197986](https://github.com/dan-petty/devops-cli/commit/f19798696da23e7719ecb2934a8ca69618d3b705))
+* **service:** redeliver once for the App with a valid JWT ([#7938](https://github.com/dan-petty/devops-cli/issues/7938)) ([c92bfdb](https://github.com/dan-petty/devops-cli/commit/c92bfdb5f0c4615d72088d35066870fac6419a60))
+
+
+### Performance Improvements
+
+* **roadmap:** a stage return reads the Claude prompt cache ([#7931](https://github.com/dan-petty/devops-cli/issues/7931)) ([b4af1d6](https://github.com/dan-petty/devops-cli/commit/b4af1d60a329cfff8b74d120ed58a4b0ff323398))
+
 ## [0.264.1](https://github.com/dan-petty/devops-cli/compare/v0.264.0...v0.264.1) (2026-11-30)
 
 
