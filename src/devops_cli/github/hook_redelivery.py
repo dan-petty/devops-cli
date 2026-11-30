@@ -6,6 +6,7 @@ import logging
 import os
 import tempfile
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -19,14 +20,19 @@ from devops_cli.config.defaults import (
     DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE,
 )
 from devops_cli.config.settings import load_settings
-from devops_cli.exceptions import GitHubNotFoundError, GitHubOperationError
+from devops_cli.exceptions import (
+    GitHubNotFoundError,
+    GitHubOperationError,
+    GitHubRateLimitError,
+    GitHubUnauthenticatedError,
+)
 from devops_cli.github.app_installation import GitHubApp, app_jwt
 from devops_cli.github.onboard.service_rows import configured_service_app
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +154,26 @@ def _merge_pending(
     return merged
 
 
+def _request_attempts(
+    session: GitHubSession, pending: Iterable[PendingDelivery], *, token: Callable[[], str]
+) -> None:
+    """Ask for one redelivery of each entry of `pending`, oldest first. A refused identity or a
+    rate limit ends the round at once. Another refused attempt does not end the others: each one
+    is logged, and the first is raised after the last attempt (#7925)."""
+    refused: list[GitHubOperationError] = []
+    for entry in sorted(pending, key=lambda item: item.id):
+        path = f"/app/hook/deliveries/{entry.id}/attempts"
+        try:
+            session.rest("POST", path, token=token)
+        except GitHubUnauthenticatedError, GitHubRateLimitError:
+            raise
+        except GitHubOperationError as error:
+            logger.warning("No redelivery of App delivery %d: %s", entry.id, error)
+            refused.append(error)
+    if refused:
+        raise refused[0]
+
+
 def redeliver_failed_deliveries(
     *,
     ledger_path: Path,
@@ -163,7 +189,8 @@ def redeliver_failed_deliveries(
         _set_unresolved_gauge(0)
         return 0
 
-    jwt = app_jwt(resolved_app)
+    # A wait for the request budget or a rate limit can outlast a JWT, so each attempt signs one.
+    jwt = partial(app_jwt, resolved_app)
     gh_session = session or get_github_session()
     list_path = f"/app/hook/deliveries?per_page={DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE}"
     try:
@@ -187,8 +214,7 @@ def redeliver_failed_deliveries(
     _save_ledger(ledger_path, RedeliverLedger(cursor=next_cursor, pending=pending))
     _set_unresolved_gauge(len(pending))
 
-    for entry in sorted(pending.values(), key=lambda item: item.id):
-        gh_session.rest("POST", f"/app/hook/deliveries/{entry.id}/attempts", token=jwt)
+    _request_attempts(gh_session, pending.values(), token=jwt)
     return len(pending)
 
 

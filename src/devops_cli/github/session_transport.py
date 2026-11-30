@@ -9,8 +9,9 @@ synchronous caller's request runs on that portal's loop.
 
 `SessionGitHubAPI._request` paces each attempt on the ledger of the session's own identity, as
 `run_gh` paces `gh api <path>`, sends it with the identity's token, which a GitHub App mints
-again before it expires, and charges the quota the answer reports to the resource GitHub
-names. gidgethub's `handle_rate_limit_error` hook retries a rate limit, and a read GitHub failed
+again before it expires, or with the caller's own bearer token, and charges the quota the answer
+reports to the resource GitHub names. It asks for either token after the attempt's wait.
+gidgethub's `handle_rate_limit_error` hook retries a rate limit, and a read GitHub failed
 with a 5xx, up to `DEFAULT_GH_MAX_RETRIES` times, waiting what the ledger's `retry_delay` gives;
 a rate limit's wait holds every request of the identity, from any thread, until it ends, also
 when the request is not sent again (#2474, #2523).
@@ -316,7 +317,7 @@ def lost_connection_wait(
     return wait
 
 
-_OVERRIDE_BEARER_TOKEN: ContextVar[str | None] = ContextVar(
+_OVERRIDE_BEARER_TOKEN: ContextVar[Callable[[], str] | None] = ContextVar(
     "github_request_bearer_token", default=None
 )
 
@@ -349,7 +350,9 @@ class SessionGitHubAPI(GitHubAPI):
         again, after the ledger's wait, while `_resend_after_lost` allows it.
 
         The pacing wait may run until the quota resets, so a close does not wait it out. A GitHub
-        App's token is minted again here, when it nears its expiry, after the attempt is paced.
+        App's token is minted again here, when it nears its expiry, after the attempt is paced. A
+        caller's own bearer token, such as the App's JWT, is asked for here too, for each attempt:
+        a wait can outlast it, and GitHub refuses an expired one with 401 (#7911).
         """
         attempt = 1
         while True:
@@ -358,13 +361,12 @@ class SessionGitHubAPI(GitHubAPI):
             )
             status: int | None = None
             try:
-                override = _OVERRIDE_BEARER_TOKEN.get()
-                if override is not None:
-                    sent = {**headers, "authorization": f"Bearer {override}"}
-                else:
-                    lookup = self._identity.token
-                    token = await anyio.to_thread.run_sync(lookup, abandon_on_cancel=True)
-                    sent = {**headers, "authorization": f"token {token}"}
+                bearer = _OVERRIDE_BEARER_TOKEN.get()
+                scheme, lookup = (
+                    ("token", self._identity.token) if bearer is None else ("Bearer", bearer)
+                )
+                token = await anyio.to_thread.run_sync(lookup, abandon_on_cancel=True)
+                sent = {**headers, "authorization": f"{scheme} {token}"}
                 answer = await super()._request(method, url, sent, body)
                 status = answer[0]
             except _LOST_CONNECTION as error:
@@ -448,7 +450,7 @@ class SessionGitHubAPI(GitHubAPI):
         *,
         accept: str | None,
         body: Any,
-        token: str | None = None,
+        token: Callable[[], str] | None = None,
     ) -> Any:
         """One REST request's decoded answer: JSON as Python values, any other body as text."""
         answer, _ = await self._exchange(method, path, path, accept=accept, body=body, token=token)
@@ -482,7 +484,7 @@ class SessionGitHubAPI(GitHubAPI):
         accept: str | None = None,
         body: Any = None,
         page: int | None = None,
-        token: str | None = None,
+        token: Callable[[], str] | None = None,
     ) -> tuple[Any, str | None]:
         """One request to `url`, on behalf of `path` (and its `page`): the decoded answer and the
         `rel="next"` link GitHub sent with it, or the error the classifier names. A GET's answer
@@ -560,7 +562,7 @@ class RestTransport:
         *,
         accept: str | None = None,
         body: Any = None,
-        token: str | None = None,
+        token: Callable[[], str] | None = None,
     ) -> Any:
         """Send one request on the portal's loop and wait for its decoded answer.
 
