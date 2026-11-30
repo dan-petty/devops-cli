@@ -3680,10 +3680,15 @@
     }
   },
   "k8s_lint": {
-    "description": "Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart\nsource of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the\nbuilds in one run with the .kube-linter.yaml of the repository that holds the tree. A git\nsource of another public repository is fetched at its revision. With TARGET, lint it with the\n.kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source\nrenders no object, when kube-linter did not run, and when it found no Kubernetes object. The\nkube-linter row of devops ci lints k8s/devops.",
+    "description": "Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart\nsource of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the\nbuilds in one run with the .kube-linter.yaml of the repository that holds the tree. A chart\nobject with no namespace takes the destination namespace of its Application. A git source of\nanother public repository is fetched at its revision. With --no-charts, render no chart\nsource and name each one that was not linted. With TARGET, lint it with the\n.kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source\nrenders no object, when kube-linter did not run, and when it found no Kubernetes object. The\nkube-linter row of devops ci lints k8s/devops.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "charts": {
+          "default": true,
+          "description": "Render and lint the Helm chart sources of the Applications. Use --no-charts for a tree where another check lints them: the lint then names each chart source that it did not lint. A TARGET renders no chart source.",
+          "type": "boolean"
+        },
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",
@@ -3711,7 +3716,7 @@
             }
           ],
           "default": null,
-          "description": "A K8s manifest file or directory to lint, with the .kube-linter.yaml of its repository (default: the build of each path source of the Argo CD Applications of the environment tree)."
+          "description": "A K8s manifest file or directory to lint, with the .kube-linter.yaml of its repository (default: the build of each path and Helm chart source of the Argo CD Applications of the environment tree)."
         }
       },
       "type": "object"

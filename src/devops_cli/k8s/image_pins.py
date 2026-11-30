@@ -301,8 +301,10 @@ def _chart_command(
     return command
 
 
-def _render_chart(command: list[str], workdir: Path) -> str:
-    """Render a chart with `command`, then read its output as Kubernetes does."""
+def _render_chart(command: list[str], workdir: Path, namespace: str | None = None) -> str:
+    """Render a chart with `command`, then read its output as Kubernetes does. With `namespace`,
+    each namespaced object that names no namespace takes it, as Argo CD applies it to the
+    destination namespace of its Application (#7889)."""
     proc = run_subprocess(
         command,
         capture_output=True,
@@ -314,9 +316,21 @@ def _render_chart(command: list[str], workdir: Path) -> str:
         return ""
     if proc.returncode != 0:
         raise ImagePinError(f"{' '.join(command[:3])} failed: {(proc.stderr or '').strip()}")
+    kustomization: dict[str, Any] = {"resources": ["chart.yaml"]}
+    if namespace is not None:
+        transformer = {
+            "apiVersion": "builtin",
+            "kind": "NamespaceTransformer",
+            "metadata": {"name": "destination", "namespace": namespace},
+            # Argo CD keeps a namespace that an object names, and changes no RoleBinding subject.
+            "unsetOnly": True,
+            "setRoleBindingSubjects": "none",
+            "fieldSpecs": [{"path": "metadata/namespace", "create": True}],
+        }
+        kustomization["transformers"] = [yaml.safe_dump(transformer)]
     workdir.mkdir(parents=True)
     (workdir / "chart.yaml").write_text(proc.stdout or "", encoding="utf-8")
-    (workdir / "kustomization.yaml").write_text("resources:\n- chart.yaml\n", encoding="utf-8")
+    (workdir / "kustomization.yaml").write_text(yaml.safe_dump(kustomization), encoding="utf-8")
     return build_manifest_path(workdir)
 
 
@@ -355,15 +369,18 @@ def _write_application_sources(
     renders: Path,
     charts_dir: Path,
     *,
+    charts: bool,
     require_chart_objects: bool,
 ) -> None:
-    """Render every chart and path source of Application *name* into `<renders>/<name>-<index>.yaml`
-    (#6106)."""
+    """Render every path source of Application *name*, and with `charts` every chart source in the
+    destination namespace of the Application, into `<renders>/<name>-<index>.yaml` (#6106)."""
     namespace, sources, refs = _application_context(doc)
     for index, source in enumerate(sources):
         if "chart" in source:
+            if not charts:
+                continue
             command = _chart_command(trees, name, source, namespace, refs)
-            rendered = _render_chart(command, charts_dir / f"{name}-{index}")
+            rendered = _render_chart(command, charts_dir / f"{name}-{index}", namespace)
             if require_chart_objects and not _has_kubernetes_object(rendered):
                 raise ImagePinError(
                     MESSAGES.k8s.kube_linter_empty_chart.format(
@@ -377,15 +394,26 @@ def _write_application_sources(
                 (renders / f"{name}-{index}.yaml").write_text(path_rendered, encoding="utf-8")
 
 
+def chart_sources(env: EnvironmentTree) -> list[str]:
+    """Each Helm chart source of the Applications of `env`, as `<application>/<chart>`."""
+    return [
+        f"{name}/{source['chart']}"
+        for name, doc in sorted(discover_argocd_applications(env.application_dirs).items())
+        for source in application_sources(doc)
+        if "chart" in source
+    ]
+
+
 def write_application_renders(
     env: EnvironmentTree,
     workdir: Path,
     *,
     origin_url: str | None = None,
+    charts: bool = True,
     require_chart_objects: bool = True,
 ) -> Path:
-    """Build each path and Helm chart source of each Application of `env` into
-    `<workdir>/renders/<application>-<index>.yaml`, and return that folder (#6106)."""
+    """Build each path source, and with `charts` each Helm chart source, of each Application of
+    `env` into `<workdir>/renders/<application>-<index>.yaml`, and return that folder (#6106)."""
     origin = normalize_git_url(origin_url or repository_origin(env.repo))
     trees = SourceTrees(env.repo, origin, workdir / "sources")
     renders = workdir / "renders"
@@ -403,6 +431,7 @@ def write_application_renders(
                     item[1],
                     renders,
                     charts_dir,
+                    charts=charts,
                     require_chart_objects=require_chart_objects,
                 ),
                 applications,

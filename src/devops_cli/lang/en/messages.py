@@ -815,6 +815,9 @@ class K8sMessages:
         "[dim]Executing Kube-linter on the builds of {count} sources of the Argo CD "
         "Applications of '{root}'...[/dim]"
     )
+    kube_linter_charts_left_out: str = (
+        "Not linted (--no-charts): {count} Helm chart sources: {names}."
+    )
     kube_linter_empty_chart: str = (
         "The chart render of Application {application} ({chart}) has no object, so the lint did "
         "not pass."
