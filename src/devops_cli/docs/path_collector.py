@@ -15,6 +15,7 @@ import yaml
 from pydantic import BaseModel
 
 from devops_cli.config.constants import (
+    CONST_DOCS_CLASS_PROMPT,
     CONST_DOCS_EXTERNAL_DOTTED_KEYS,
     CONST_DOCS_RUNTIME_ENV_VARS,
     CONST_GIT_CLI,
@@ -29,12 +30,14 @@ from devops_cli.core.command_resolver import (
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import find_repo_root
-from devops_cli.docs.inventory import hand_written_documents
+from devops_cli.docs.inventory import documents_of_class, hand_written_documents
 
 _SAME_NAME_MAX = 5
 _FENCE_PREFIXES = ("```", "~~~")
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 _TARGET_MARK_RE = re.compile(r"^[*_]\(target\b")
+# An illustrative span of a prompt document, which is an example and not a tracked path (#7652).
+_EXAMPLE_MARK_RE = re.compile(r"^[*_]\(example\b")
 _LINE_SUFFIX_RE = re.compile(r":\d+(?:-\d+)?$")
 _PLACEHOLDER_RE = re.compile(r"<[^>\n]+>")
 _PKG_PREFIX = "src/devops_cli/"
@@ -127,7 +130,8 @@ def _tracked_tree(root: Path) -> TrackedTree:
 
 
 def _inline_code_spans(content: str) -> Iterator[tuple[int, str, bool]]:
-    """Yield `(line_no, span_text, is_target)` for inline code spans outside fenced blocks."""
+    """Yield `(line_no, span_text, is_marked)` for inline code spans outside fenced blocks. A span
+    is marked when a `(target)` or an `(example)` mark follows it."""
     in_fence = False
     fence_marker: str | None = None
     for line_no, line in enumerate(content.splitlines(), 1):
@@ -143,7 +147,8 @@ def _inline_code_spans(content: str) -> Iterator[tuple[int, str, bool]]:
             continue
         for match in _INLINE_CODE_RE.finditer(line):
             after = line[match.end() :].lstrip()
-            yield line_no, match.group(1).strip(), bool(_TARGET_MARK_RE.match(after))
+            marked = _TARGET_MARK_RE.match(after) or _EXAMPLE_MARK_RE.match(after)
+            yield line_no, match.group(1).strip(), bool(marked)
 
 
 def _placeholder_exists(tree: TrackedTree, prefix: str, *, include_pkg: bool) -> bool:
@@ -170,9 +175,9 @@ def _path_matches(
     return any(path in tree.files or f"{path}/" in tree.dirs for path in candidates)
 
 
-def _missing_path_for_span(tree: TrackedTree, span: str, is_target: bool) -> str | None:
+def _missing_path_for_span(tree: TrackedTree, span: str, is_marked: bool) -> str | None:
     """Return the normalized missing path for `span`, or None if skipped or resolved."""
-    if is_target or not span or any(ch.isspace() for ch in span) or "/" not in span:
+    if is_marked or not span or any(ch.isspace() for ch in span) or "/" not in span:
         return None
     candidate = _LINE_SUFFIX_RE.sub("", span)
     if ":" in candidate:
@@ -244,7 +249,12 @@ def _format_finding(rel_doc: str, line_no: int, missing: str, tree: TrackedTree)
 def check_documented_paths(root_dir: Path | None = None) -> list[str]:
     """Validate inline code-span file and directory paths across hand-written documents."""
     resolved_root = find_repo_root(root_dir)
-    docs = hand_written_documents(resolved_root)
+    docs = sorted(
+        {
+            *hand_written_documents(resolved_root),
+            *documents_of_class(resolved_root, CONST_DOCS_CLASS_PROMPT),
+        }
+    )
     if not docs:
         return []
     tree = _tracked_tree(resolved_root)
@@ -252,8 +262,8 @@ def check_documented_paths(root_dir: Path | None = None) -> list[str]:
     for doc in docs:
         rel_doc = doc.relative_to(resolved_root).as_posix()
         content = doc.read_text(encoding="utf-8")
-        for line_no, span, is_target in _inline_code_spans(content):
-            missing = _missing_path_for_span(tree, span, is_target)
+        for line_no, span, is_marked in _inline_code_spans(content):
+            missing = _missing_path_for_span(tree, span, is_marked)
             if missing is not None:
                 findings.append(_format_finding(rel_doc, line_no, missing, tree))
     return sorted(findings)
@@ -426,8 +436,8 @@ def _doc_setting_findings(
     top_fields: frozenset[str],
     secrets: frozenset[str],
 ) -> Iterator[str]:
-    for line_no, span, is_target in _inline_code_spans(text):
-        if is_target or not _DOTTED_TOKEN_RE.match(span):
+    for line_no, span, is_marked in _inline_code_spans(text):
+        if is_marked or not _DOTTED_TOKEN_RE.match(span):
             continue
         first = span.split(".", 1)[0]
         if first not in top_fields or span in CONST_DOCS_EXTERNAL_DOTTED_KEYS:

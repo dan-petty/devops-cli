@@ -31,10 +31,11 @@ def _write(root: Path, rel: str, content: str) -> Path:
     return path
 
 
-def test_handwritten_skill_and_knowledge_base_stale_paths_fail_and_prompt_skips(
+def test_handwritten_skill_knowledge_base_and_prompt_stale_paths_fail_and_record_skips(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
-    """Hand-written docs, skills, and knowledge-base files are checked; prompt/record docs skip."""
+    """Hand-written docs, skills, knowledge-base files and prompt documents are checked; record
+    documents skip (#7652)."""
     _write(tmp_path, "pyproject.toml", "[project]\nname = 'sample'\n")
     _write(tmp_path, ".agents/skills/demo/SKILL.md", "Read `docs/STALE_SKILL.md`.\n")
     _write(
@@ -46,6 +47,7 @@ def test_handwritten_skill_and_knowledge_base_stale_paths_fail_and_prompt_skips(
     _write(tmp_path, "docs/HOMELAB_REPO_SWITCH.md", "Archived switch `k8s/old.yaml`.\n")
     tracked = [
         "pyproject.toml",
+        "tests/support/present.py",
         "docs/OK.md",
         ".agents/skills/demo/SKILL.md",
         "src/devops_cli/ai/knowledge_base/demo.md",
@@ -64,7 +66,7 @@ def test_handwritten_skill_and_knowledge_base_stale_paths_fail_and_prompt_skips(
             for f in findings
         ),
         any("src/app.py" in f or "k8s/old.yaml" in f for f in findings),
-    ) == (2, True, True, False)
+    ) == (3, True, True, True)
 
 
 def test_top_level_and_package_paths_and_probable_replacements(
@@ -107,6 +109,32 @@ def test_top_level_and_package_paths_and_probable_replacements(
         "subf/SHARED.md" not in shared_msg,
         all(f"sub{ch}/SHARED.md" in shared_msg for ch in ("a", "b", "c", "d", "e")),
     ) == (3, 1, True, 1, True, True)
+
+
+def test_a_prompt_path_marked_as_an_example_is_skipped_and_an_unmarked_one_fails(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """An illustrative path in a prompt document carries the mark `*(example)*` or
+    `_(example)_` after its code span, and the rule skips it. An unmarked stale path fails (#7652)."""
+    _write(tmp_path, "pyproject.toml", "[project]\nname = 'sample'\n")
+    _write(
+        tmp_path,
+        "src/devops_cli/ai/tasks/prompt.md",
+        "Example `src/app.py:12` *(example)*.\n"
+        "Example `tests/roadmap/test_feature.py` _(example: the layout)_.\n"
+        "Stale `tests/roadmap/test_gone.py`.\n",
+    )
+    _seed_tracked(
+        process_fake,
+        ["pyproject.toml", "tests/support/present.py", "src/devops_cli/ai/tasks/prompt.md"],
+    )
+
+    findings = check_documented_paths(tmp_path)
+
+    assert findings == [
+        "src/devops_cli/ai/tasks/prompt.md:3: code-span path 'tests/roadmap/test_gone.py' "
+        "does not exist in git"
+    ]
 
 
 def test_globs_placeholders_filters_fences_and_single_git_call(
