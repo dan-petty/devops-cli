@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.264.0](https://github.com/dan-petty/devops-cli/compare/v0.263.1...v0.264.0) (2026-11-30)
+
+
+### Features
+
+* **k8s:** run plan and implement jobs on claude-sonnet-5-5 ([#7912](https://github.com/dan-petty/devops-cli/issues/7912)) ([727a7f8](https://github.com/dan-petty/devops-cli/commit/727a7f8595ccfbb1a242885fc83847b040bd5e67))
+
 ## [0.263.1](https://github.com/dan-petty/devops-cli/compare/v0.263.0...v0.263.1) (2026-11-30)
 
 
