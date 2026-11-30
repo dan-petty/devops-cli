@@ -751,7 +751,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS": (
         "kept",
-        "members of a shortlist that the model of the consolidation job reads",
+        "members of a shortlist that the model of the consolidation job reads, besides a fingerprint family, which no cap cuts",
     ),
     "DEFAULT_ROADMAP_CONSOLIDATE_JUDGED": (
         "kept",
@@ -763,7 +763,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "DEFAULT_ROADMAP_CONSOLIDATE_COMMON_CITATION": (
         "other",
-        "open items that may cite one path before the citation shows no shared cause",
+        "open items that may cite one path before the citation shows no shared cause; a fingerprint family is exempt",
     ),
     "CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS": (
         "kept",

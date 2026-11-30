@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from devops_cli.config.constants import (
+    CONST_ROADMAP_ACTIONS_BOT_LOGIN,
     CONST_ROADMAP_ALTERNATIVES_END_MARKER,
     CONST_ROADMAP_ALTERNATIVES_START_MARKER,
     CONST_ROADMAP_REFINE_END_MARKER,
@@ -33,15 +34,24 @@ PRIORITY = ("priority/p2-medium",)
 
 
 def issue(
-    number: int, body: str = "", *, parent: int | None = None, blocked_by: int = 0
+    number: int,
+    body: str = "",
+    *,
+    parent: int | None = None,
+    blocked_by: int = 0,
+    title: str | None = None,
+    author: str | None = None,
+    sub_issues: int = 0,
 ) -> IssueRecord:
     return IssueRecord(
         number=number,
-        title=f"Item {number}",
+        title=title if title is not None else f"Item {number}",
         url=f"https://github.com/example/roadmap/issues/{number}",
         body=body,
         parent=parent,
         blocked_by=blocked_by,
+        author_login=author,
+        sub_issues=sub_issues,
     )
 
 
@@ -129,6 +139,141 @@ def test_a_section_that_a_job_writes_shows_no_shared_citation() -> None:
     ]
     lists = shortlists(issues, apart([1, 2]), {})
     assert signals(lists, 1, 2) == {Signal.EMBEDDING}
+
+
+# The code-scanning summary that refine writes for the item of an alert, with its three keys.
+ALERT = "### Code-scanning alert {alert}\n\n- Rule: {rule}\n- Path: {path}\n"
+
+
+def test_two_bot_items_of_one_rule_share_one_fingerprint() -> None:
+    from devops_cli.roadmap.consolidate_shortlist import fingerprint_of
+
+    bot = CONST_ROADMAP_ACTIONS_BOT_LOGIN
+    first = issue(
+        1,
+        ALERT.format(alert=11, rule="AV-1", path="src/a.py"),
+        title="trivy AV-1 in src/a.py",
+        author=bot,
+    )
+    second = issue(
+        2,
+        ALERT.format(alert=12, rule="AV-1", path="src/b.py"),
+        title="trivy AV-1 in src/b.py",
+        author=bot,
+    )
+    numbered = [
+        issue(
+            number,
+            ALERT.format(alert=number, rule="AV-1", path="src/a.py"),
+            title=f"trivy AV-1 in src/a.py (#{number})",
+            author=bot,
+        )
+        for number in (3, 4)
+    ]
+    other_rule = issue(
+        5,
+        ALERT.format(alert=15, rule="AV-2", path="src/a.py"),
+        title="trivy AV-2 in src/a.py",
+        author=bot,
+    )
+    assert fingerprint_of(first) == fingerprint_of(second) is not None
+    assert fingerprint_of(numbered[0]) == fingerprint_of(numbered[1]) is not None
+    assert fingerprint_of(other_rule) != fingerprint_of(first)
+
+
+def test_a_person_filed_item_gets_no_fingerprint() -> None:
+    from devops_cli.roadmap.consolidate_shortlist import fingerprint_of
+
+    body = ALERT.format(alert=11, rule="AV-1", path="src/a.py")
+    title = "trivy AV-1 in src/a.py"
+    person = issue(1, body, title=title, author="dan-petty")
+    bot = issue(2, body, title=title, author=CONST_ROADMAP_ACTIONS_BOT_LOGIN)
+    assert fingerprint_of(person) is None
+    assert fingerprint_of(bot) is not None
+
+
+def test_seventeen_hardening_items_share_one_fingerprint_and_survive_the_citation_cut() -> None:
+    surfaces = "See docs/TESTING.md, ARCHITECTURE.md and SECURITY.md for the hardening surfaces."
+    issues = [
+        issue(
+            number,
+            surfaces,
+            title=f"Hardening audit of pull request #{number}",
+            author=CONST_ROADMAP_ACTIONS_BOT_LOGIN,
+        )
+        for number in range(1, 18)
+    ]
+    assert len(issues) > DEFAULT_ROADMAP_CONSOLIDATE_COMMON_CITATION
+    lists = shortlists(issues, apart(range(1, 18)), {})
+    held = members(lists, 1)
+    assert held
+    for evidence in held.values():
+        assert Signal.FINGERPRINT in {e.signal for e in evidence}
+        assert Signal.PATH not in {e.signal for e in evidence}
+    digests = {
+        e.detail for evidence in held.values() for e in evidence if e.signal is Signal.FINGERPRINT
+    }
+    assert len(digests) == 1
+
+
+def test_a_fingerprint_family_stays_above_the_member_cap() -> None:
+    surfaces = "See docs/TESTING.md, ARCHITECTURE.md and SECURITY.md for the hardening surfaces."
+    family = range(1, 18)
+    cited = range(18, 28)
+    cites = " ".join(f"src/part_{number}.py" for number in cited)
+    bot = CONST_ROADMAP_ACTIONS_BOT_LOGIN
+    issues = [
+        issue(
+            number,
+            f"{surfaces} {cites}" if number == 1 else surfaces,
+            title=f"Hardening audit of pull request #{number}",
+            author=bot,
+        )
+        for number in family
+    ]
+    issues += [
+        issue(number, f"The fault is in src/part_{number}.py.", author="dan-petty")
+        for number in cited
+    ]
+    lists = shortlists(issues, apart(range(1, 28)), {})
+    held = members(lists, 1)
+    with_family = {
+        number
+        for number, evidence in held.items()
+        if Signal.FINGERPRINT in {e.signal for e in evidence}
+    }
+    without = set(held) - with_family
+    assert with_family == set(range(2, 18))
+    assert len(with_family) > DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS
+    assert without == set(cited)
+    assert len(without) == DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS
+
+
+def test_a_person_filed_item_joins_no_bot_family_on_a_shortlist() -> None:
+    surfaces = "See docs/TESTING.md, ARCHITECTURE.md and SECURITY.md for the hardening surfaces."
+    title = "Hardening audit of pull request #1"
+    issues = [
+        issue(1, surfaces, title=title, author=CONST_ROADMAP_ACTIONS_BOT_LOGIN),
+        issue(2, surfaces, title=title, author="dan-petty"),
+    ]
+    lists = shortlists(issues, apart([1, 2]), {})
+    assert Signal.FINGERPRINT not in signals(lists, 1, 2)
+
+
+def test_a_split_part_and_a_tracker_get_no_fingerprint() -> None:
+    from devops_cli.roadmap.consolidate_shortlist import fingerprint_of
+
+    bot = CONST_ROADMAP_ACTIONS_BOT_LOGIN
+    body = ALERT.format(alert=11, rule="AV-1", path="src/a.py")
+    title = "trivy AV-1 in src/a.py"
+    siblings = [
+        issue(number, f"{body}\nSplit from #1234\n", title=title, author=bot) for number in (1, 2)
+    ]
+    tracker = issue(3, body, title=title, author=bot, sub_issues=2)
+    plain = issue(4, body, title=title, author=bot)
+    assert [fingerprint_of(sibling) for sibling in siblings] == [None, None]
+    assert fingerprint_of(tracker) is None
+    assert fingerprint_of(plain) is not None
 
 
 def test_a_version_is_no_file() -> None:

@@ -3,7 +3,11 @@
 Open items that share a root cause are filed one at a time. The consolidation job looks for them,
 and a model judges what it finds. This module is the step before the model: for each open item,
 as an anchor, it lists the other open items that may share its cause, and keeps the evidence for
-each. Three signals give the members, and no model is called:
+each. Four signals give the members, and no model is called:
+
+- fingerprint: the strongest signal. Two items that one bot filed, with the same title template
+  and the same first stable key in the body, are one family (`fingerprint_of`). No citation cut
+  reads it, so a family that shares few citations stays on the shortlists;
 
 - citations: the paths and the backticked identifiers that two bodies both cite, read as refine
   reads them (`cited_paths`, `cited_identifiers`), from the text of a person only. A citation
@@ -36,10 +40,12 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS,
     DEFAULT_ROADMAP_INTAKE_SHORTLIST,
 )
-from devops_cli.roadmap.body_hash import text_of_a_person
+from devops_cli.github.defect_classifier import match_hardening_surface
+from devops_cli.roadmap.body_hash import hash_text, text_of_a_person
 from devops_cli.roadmap.nearest import embedding_text, nearest
 from devops_cli.roadmap.refine.refine import body_dependencies, cited_identifiers, cited_paths
 from devops_cli.roadmap.stores.store import GitHubState, IssueRecord, RoadmapStore
+from devops_cli.roadmap.trust import is_bot_filed
 
 # A line that names the issues it relates the item to: a label at the start of the line, after an
 # optional list mark and optional bold. The issues of nested list lines under it belong to it.
@@ -48,14 +54,33 @@ _RELATION: Final[re.Pattern[str]] = re.compile(
     r"(?P<label>depends on|related|split from|split off|merged into)\b",
     re.IGNORECASE,
 )
+# The labels of `_RELATION` that say an item is a part of another one.
+_SPLIT_LABELS: Final[frozenset[str]] = frozenset({"split from", "split off"})
 _ISSUE_NUMBER: Final[re.Pattern[str]] = re.compile(r"(?<![\w/])#(\d+)\b")
 # The most identifiers and paths that the evidence of one member names.
 _EVIDENCE_NAMES: Final[int] = 3
+# The version of the fingerprint rule: a change to the mask or to the keys makes a new one.
+_FINGERPRINT_VERSION: Final[str] = "1"
+# What a title holds in place of a number and of a value of the body, so two items of one family
+# give one template. Neither token holds a digit.
+_NUMBER_TOKEN: Final[str] = "<n>"
+_KEY_TOKEN: Final[str] = "<key>"
+# The separator of the parts of a fingerprint, which no part holds.
+_UNIT_SEPARATOR: Final[str] = "\x1f"
+# The lines of a code-scanning summary that name a key value, in the order of the fingerprint: the
+# rule, the alert number of its heading and the path.
+_KEY_LINES: Final[tuple[re.Pattern[str], ...]] = (
+    re.compile(r"^\s*[-*]\s*Rule:\s*(?P<value>\S.*?)\s*$", re.MULTILINE | re.IGNORECASE),
+    re.compile(r"^#{1,6}\s*Code-scanning alert\s+(?P<value>\d+)\s*$", re.MULTILINE | re.IGNORECASE),
+    re.compile(r"^\s*[-*]\s*Path:\s*(?P<value>\S.*?)\s*$", re.MULTILINE | re.IGNORECASE),
+)
+_DIGITS: Final[re.Pattern[str]] = re.compile(r"\d+")
 
 
 class Signal(StrEnum):
     """What put an item on a shortlist, from the strongest to the weakest."""
 
+    FINGERPRINT = "bot family fingerprint"
     PATH_AND_IDENTIFIER = "shared path and identifier"
     PATH = "shared path"
     IDENTIFIER = "shared identifier"
@@ -152,6 +177,69 @@ def _sharing(cited: Mapping[int, set[str]]) -> dict[tuple[int, int], set[str]]:
     return shared
 
 
+# ── Fingerprints ──
+
+
+def _key_values(issue: IssueRecord) -> list[str]:
+    """The values of the keys that the body of `issue` names, in the order of the fingerprint: the
+    rule id, the alert number of the code-scanning heading, the path, and the declared hardening
+    surfaces that the cited paths give, sorted."""
+    text = text_of_a_person(issue.body)
+    values = [
+        found.group("value")
+        for pattern in _KEY_LINES
+        if (found := pattern.search(text)) is not None
+    ]
+    surfaces = {surface for path in cited_paths(text) if (surface := match_hardening_surface(path))}
+    if surfaces:
+        values.append(" ".join(sorted(surfaces)))
+    return values
+
+
+def _first_stable_key(values: Sequence[str]) -> str | None:
+    """The first of `values`, the key values that the body of an item names, or None when the body
+    names none."""
+    return values[0] if values else None
+
+
+def _masked_title(title: str, key_values: Sequence[str]) -> str:
+    """`title` with each key value that it holds in place of a key token, then each run of digits
+    in place of a number token. Two titles of one family that differ only by their paths and
+    their numbers give one template."""
+    masked = title
+    for value in key_values:
+        masked = masked.replace(value, _KEY_TOKEN)
+    return _DIGITS.sub(_NUMBER_TOKEN, masked)
+
+
+def _is_split_part(issue: IssueRecord) -> bool:
+    """Whether a line of the text of a person in the body of `issue` says that it split from, or
+    split off, another item, with the labels of `_RELATION`."""
+    for line in text_of_a_person(issue.body).splitlines():
+        match = _RELATION.match(line)
+        if match is not None and match.group("label").lower() in _SPLIT_LABELS:
+            return True
+    return False
+
+
+def fingerprint_of(issue: IssueRecord) -> str | None:
+    """The fingerprint of the bot family of `issue`, or None: an item that a bot did not file, and
+    an item whose body names no key value, has none. The fingerprint hashes the version of the
+    rule, the filer login, the title with its numbers and its key values masked, and the first
+    key value of the body. It survives the number of the item and an edit to the text around a
+    key, so two items of one bot job give one fingerprint. A tracker, which has sub-issues, and a
+    split part of another item have none: a family of them would repeat one parent."""
+    if not is_bot_filed(issue) or issue.sub_issues > 0 or _is_split_part(issue):
+        return None
+    values = _key_values(issue)
+    key = _first_stable_key(values)
+    if key is None:
+        return None
+    title = _masked_title(issue.title, values)
+    parts = (_FINGERPRINT_VERSION, issue.author_login or "", title, key)
+    return hash_text(_UNIT_SEPARATOR.join(parts))
+
+
 # ── Links ──
 
 
@@ -230,6 +318,22 @@ def embed_issues(
 # ── Shortlists ──
 
 
+def _fingerprints(issues: Sequence[IssueRecord]) -> dict[int, str]:
+    """The fingerprint of each issue that has one, by number. No citation cut reads it: it comes
+    from the filer, the title and the first key of a body, never from a citation."""
+    digests = {issue.number: fingerprint_of(issue) for issue in issues}
+    return {number: digest for number, digest in digests.items() if digest is not None}
+
+
+def _with_the_family(members: Sequence[Member]) -> tuple[Member, ...]:
+    """Every member of `members` whose evidence holds the `FINGERPRINT` signal, then the first
+    `DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS` of the others, in the order of `members`. The cap cuts
+    no family: a family that is cut is a wrong family for the group row."""
+    family = [m for m in members if any(e.signal is Signal.FINGERPRINT for e in m.evidence)]
+    others = [m for m in members if m not in family]
+    return (*family, *others[:DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS])
+
+
 def shortlists(
     issues: Sequence[IssueRecord],
     vectors: Mapping[int, list[float]],
@@ -237,11 +341,13 @@ def shortlists(
 ) -> list[Shortlist]:
     """The shortlist of each issue as an anchor, the issues in order of number. `issues` are the
     open items, and the only issues that a shortlist names. An issue with no member has no
-    shortlist. A shortlist keeps the `DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS` members with the
-    strongest evidence, and a tie goes to the lower number."""
+    shortlist. A shortlist keeps every member of a fingerprint family and the
+    `DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS` other members with the strongest evidence, and a tie
+    goes to the lower number."""
     paths, names = _citations(issues)
     shared_paths, shared_names = _sharing(paths), _sharing(names)
     linked = _links(issues, blockers)
+    digests = _fingerprints(issues)
     numbers = sorted(issue.number for issue in issues)
     result: list[Shortlist] = []
     for anchor in numbers:
@@ -254,6 +360,8 @@ def shortlists(
             )
             found[other] += _citation_evidence(*held)
             found[other] += [Evidence(signal=Signal.LINK, detail=t) for t in linked[anchor, other]]
+            if anchor in digests and digests.get(other) == digests[anchor]:
+                found[other].append(Evidence(signal=Signal.FINGERPRINT, detail=digests[anchor]))
         closest = nearest(
             vectors[anchor], [(n, vectors[n]) for n in others], DEFAULT_ROADMAP_INTAKE_SHORTLIST
         )
@@ -264,11 +372,7 @@ def shortlists(
         members = [Member(number=n, evidence=tuple(held)) for n, held in found.items() if held]
         members.sort(key=lambda member: (tuple(-w for w in member.weight), member.number))
         if members:
-            result.append(
-                Shortlist(
-                    anchor=anchor, members=tuple(members[:DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS])
-                )
-            )
+            result.append(Shortlist(anchor=anchor, members=_with_the_family(members)))
     return result
 
 
@@ -328,6 +432,7 @@ __all__ = [
     "assign_groups",
     "consolidation_groups",
     "embed_issues",
+    "fingerprint_of",
     "read_blockers",
     "shortlists",
 ]
