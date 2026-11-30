@@ -16,10 +16,7 @@ from typing import Any
 
 import pytest
 
-from devops_cli.config.constants import CONST_SERVICE_OUTCOME_ACCEPTED, WebhookProviderName
 from devops_cli.server.json_logs import service_log_config
-from devops_cli.server.routes import webhooks
-from devops_cli.server.routes.webhooks import _Delivery
 from devops_cli.server.service import RepoWorker, TriggerBatch
 from devops_cli.telemetry.repo_context import repo_scope
 from devops_cli.telemetry.tracer import trace_span
@@ -112,28 +109,6 @@ def test_the_json_handler_carries_the_repository_filter(
         ("Repository line.", "example-org/repo1"),
         ("Service line.", None),
     ]
-
-
-def test_a_router_delivery_record_names_the_casefolded_repository_key(
-    service_logger: logging.Logger,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The record that the router writes for a delivery names the casefolded key of its
-    repository, not the GitHub spelling (#4576)."""
-    monkeypatch.setattr(webhooks, "logger", service_logger)
-    delivery = _Delivery(
-        provider=WebhookProviderName.GITHUB,
-        event="issues",
-        delivery="delivery-1",
-        declared_events=frozenset({"issues"}),
-        repo="Example-Org/Repo1",
-        action="opened",
-    )
-
-    delivery.conclude(CONST_SERVICE_OUTCOME_ACCEPTED)
-
-    assert [line["repo"] for line in _lines(capsys)] == ["example-org/repo1"]
 
 
 def test_a_round_record_names_its_repository(

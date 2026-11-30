@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import io
 import json
 import logging
 import queue
@@ -76,6 +77,7 @@ from devops_cli.server.service import (
 from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import AI_REQUESTS_TOTAL, emit
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.repo_context import RepoContextFilter
 from devops_cli.telemetry.tracer import (
     OTelTelemetryClient,
     _from_otlp_any_value,
@@ -3162,3 +3164,45 @@ def test_a_round_span_names_its_repository_with_the_vcs_attributes(
         attrs.get("vcs.repository.name"),
         "service.repo" in attrs,
     ) == ("github", "example-org", "repo1", False)
+
+
+def test_a_router_delivery_record_names_the_casefolded_repository_key() -> None:
+    """The record that the router writes for a signed delivery of `Example-Org/Repo1` names the
+    casefolded key of the repository, not the GitHub spelling (#4576). The delivery goes through
+    the public route, and the handler carries the Service's formatter and repository filter."""
+    logger = logging.getLogger("devops_cli.server.routes.webhooks")
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonLogFormatter())
+    handler.addFilter(RepoContextFilter())
+    previous_level = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    app = create_service_app(
+        jobs={LANE: lambda _batch: None},
+        settings=_make_settings(repos=["Example-Org/Repo1"]),
+        webhook_secret="secret-1",
+    )
+    body = json.dumps(
+        {"zen": "Keep it logically awesome.", "repository": {"full_name": "Example-Org/Repo1"}}
+    ).encode("utf-8")
+    try:
+        with TestClient(app) as client:
+            client.post(
+                "/webhooks/github",
+                content=body,
+                headers={
+                    "Content-Type": "application/json",
+                    CONST_GH_WEBHOOK_EVENT_HEADER: "ping",
+                    CONST_GH_WEBHOOK_DELIVERY_HEADER: "router-record-1",
+                    CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(body, "secret-1"),
+                },
+            )
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(previous_level)
+
+    records = [json.loads(line) for line in stream.getvalue().splitlines() if line]
+    assert [
+        record["repo"] for record in records if record.get("delivery") == "router-record-1"
+    ] == ["example-org/repo1"]

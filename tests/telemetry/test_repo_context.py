@@ -8,7 +8,7 @@ from devops_cli.telemetry.repo_context import RepoContextFilter, current_repo, r
 
 
 def _record(repo: str | None = None) -> logging.LogRecord:
-    record = logging.LogRecord("devops_cli", logging.INFO, __file__, 1, "line", None, None)
+    record = logging.LogRecord("devops_cli", logging.INFO, "repo_context.py", 1, "line", None, None)
     if repo is not None:
         setattr(record, "repo", repo)
     return record
