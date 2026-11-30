@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.264.1](https://github.com/dan-petty/devops-cli/compare/v0.264.0...v0.264.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#7915](https://github.com/dan-petty/devops-cli/issues/7915)) ([c7d5e93](https://github.com/dan-petty/devops-cli/commit/c7d5e93ea9b981d67b5ee8e1aeb55712a88b0e64))
+* **deps:** update dan-petty/devtools Docker tag to v1.6.1 ([#7913](https://github.com/dan-petty/devops-cli/issues/7913)) ([d8ac56f](https://github.com/dan-petty/devops-cli/commit/d8ac56feb437ed45aecdebe0ebadc9a440b96543))
+
+## [0.264.0](https://github.com/dan-petty/devops-cli/compare/v0.263.1...v0.264.0) (2026-11-30)
+
+
+### Features
+
+* **k8s:** run plan and implement jobs on claude-sonnet-5-5 ([#7912](https://github.com/dan-petty/devops-cli/issues/7912)) ([727a7f8](https://github.com/dan-petty/devops-cli/commit/727a7f8595ccfbb1a242885fc83847b040bd5e67))
+
 ## [0.263.1](https://github.com/dan-petty/devops-cli/compare/v0.263.0...v0.263.1) (2026-11-30)
 
 

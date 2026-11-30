@@ -69,12 +69,20 @@ With no TARGET, `devops k8s lint` SHALL lint the folder of the builds in one kub
 - **WHEN** `devops k8s lint <repo>/k8s/devops` runs
 - **THEN** `kube-linter` lints `k8s/devops` and zero `helm template` calls run
 
-### Requirement: A chart render takes the destination namespace of its Application
-With no TARGET, `devops k8s lint` SHALL give each namespaced object of a chart render that names no namespace the destination namespace of its Application, as Argo CD applies it, and SHALL keep a namespace that an object names.
+### Requirement: A Kustomize render takes the destination namespace of its Application
+With no TARGET, `devops k8s lint` SHALL give each namespaced object of a chart render, and of a Kustomize build of a path source, that names no namespace the namespace that the destination of its Application names, as Argo CD applies it, and SHALL keep a namespace that an object names.
 
 #### Scenario: An Application with a destination namespace
-- **WHEN** `devops k8s lint` runs on a tree whose Application has a destination namespace and a chart source
-- **THEN** kube-linter reads the output of a `kubectl kustomize` build of the chart render whose NamespaceTransformer sets that namespace only on an object that names none
+- **WHEN** `devops k8s lint` runs on a tree whose Application has the destination namespace `web`, a chart source, and a Kustomize path source with a ServiceAccount that names no namespace, a ServiceAccount of `kube-system` and a ClusterRole
+- **THEN** kube-linter reads the first ServiceAccount and each namespaced chart object with no namespace in `web`, the second ServiceAccount in `kube-system`, and the ClusterRole with no namespace
+
+#### Scenario: A destination with no namespace
+- **WHEN** `devops k8s lint` runs on a tree whose Application has a destination that names no namespace
+- **THEN** `helm template` runs with `--namespace default`, and kube-linter reads each object that names no namespace with none
+
+#### Scenario: A path folder with no kustomization
+- **WHEN** `devops k8s lint` runs on a tree whose path source is a folder with no kustomization
+- **THEN** kube-linter reads the objects of that folder as its files name them
 
 ### Requirement: A caller can leave out the chart sources
 With no TARGET and with `--no-charts`, `devops k8s lint` SHALL render no chart source, SHALL lint the builds of the path sources, and SHALL name as `<application>/<chart>` each chart source that it did not lint.
