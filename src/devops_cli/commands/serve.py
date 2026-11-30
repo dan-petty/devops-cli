@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import typer
 
 from devops_cli import __version__
+from devops_cli.config.constants import CONST_SERVICE_METRICS_PORT
 from devops_cli.config.defaults import (
     DEFAULT_LOG_LEVEL,
     DEFAULT_REST_HOST,
@@ -52,13 +53,15 @@ def uvicorn_options(
 
 
 def plan_serve(options: dict[str, Any], *, service: bool) -> list[PlannedRequest]:
-    """The bind and the start of the server. A start makes no outbound request."""
+    """The binds and the start of the server. The Service also binds its metrics port (#4876). A
+    start makes no outbound request."""
     app_name = "service" if service else "rest"
     settings = " ".join(f"{name}={value}" for name, value in options.items())
-    return [
-        PlannedRequest(method="BIND", target=f"tcp {options['host']}:{options['port']}"),
-        PlannedRequest(method="START", target=f"uvicorn {app_name} app ({settings})"),
-    ]
+    binds = [PlannedRequest(method="BIND", target=f"tcp {options['host']}:{options['port']}")]
+    if service:
+        metrics = f"tcp {options['host']}:{CONST_SERVICE_METRICS_PORT}"
+        binds.append(PlannedRequest(method="BIND", target=metrics))
+    return [*binds, PlannedRequest(method="START", target=f"uvicorn {app_name} app ({settings})")]
 
 
 @app.callback(invoke_without_command=True)
@@ -181,6 +184,8 @@ def serve(
             rows_lease=rows_lease_of_pod(),
             read_row_state=read_row_state,
             lanes=lane_specs(settings.service.lanes),
+            metrics_host=host,
+            metrics_port=CONST_SERVICE_METRICS_PORT,
         )
         starter.start(
             service_app,

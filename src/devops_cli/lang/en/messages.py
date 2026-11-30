@@ -2872,6 +2872,11 @@ class ServeMessages:
         "The drain wait of {seconds} s is over and {active} round(s) are still in flight: the "
         "budget refuses each GitHub request now, so each round ends at its next request."
     )
+    # Logged once, at the info level, after the drain, before the wait for the last scrape (#4876).
+    scrape_wait: str = (
+        "The drain is over. The Service waits {seconds} s before it exits, so that a scrape of "
+        "port {port} reads its last counts."
+    )
     # Logged once, at the info level, when the Service runs its rows with no Lease (#6058).
     rows_without_lease: str = (
         "No {env} names this pod, so the Service runs its rows with no Lease, as the one process."
