@@ -3014,7 +3014,7 @@ def check_gates(
         ProposalGate.CITATION: [
             *_plan_citation_problems(proposal, read_text),
             *module_quote_problems(proposal, read_text),
-            *command_citation_problems(proposal),
+            *command_citation_problems(proposal, requirements),
             *proposal_evidence_problems(proposal),
         ],
         ProposalGate.FORM: form_problems(proposal.groups),
