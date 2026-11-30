@@ -68,6 +68,7 @@ def cluster(
     bwrap.parent.mkdir()
     bwrap.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
     bwrap.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
     which = shutil.which
     monkeypatch.setattr(
         shutil,
@@ -172,3 +173,73 @@ def test_k8s_audit_fails_when_polaris_cannot_read_the_cluster(
     result = cli("k8s", "audit")
 
     assert (MESSAGES.k8s.polaris_passed in result.output, result.exit_code) == (False, 1)
+
+
+def _repository_with_a_tree(root: Path) -> tuple[Path, Path]:
+    """A repository at `root` with an empty environment tree `k8s`, and the path of its Polaris
+    config file, which does not exist yet."""
+    (root / ".git").mkdir(parents=True)
+    (root / "k8s").mkdir()
+    return root / "k8s", root / ".polaris.yaml"
+
+
+@pytest.mark.parametrize("named_by", ["--k8s-dir", "the project profile"])
+def test_k8s_audit_gives_polaris_the_config_of_the_environment_repository(
+    cli: Any,
+    cluster: ProcessFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    named_by: str,
+) -> None:
+    """The repository that holds the environment tree has `.polaris.yaml`: Polaris reads it merged
+    with its defaults, from a read-only bind, and the audit names the file (#7891)."""
+    tree, config = _repository_with_a_tree(tmp_path / "repo")
+    config.write_text("checks:\n  pullPolicyNotAlways: ignore\n", encoding="utf-8")
+    arguments: tuple[str, ...] = ("--k8s-dir", str(tree))
+    if named_by == "the project profile":
+        profile = tree.parent / ".devops" / "project.toml"
+        profile.parent.mkdir()
+        profile.write_text('[kubernetes]\ndir = "k8s"\n', encoding="utf-8")
+        monkeypatch.chdir(tree.parent)
+        arguments = ()
+
+    result = cli("k8s", "audit", *arguments, env={"COLUMNS": "400"})
+
+    (run,) = [call for call in cluster.calls if _is_kube_api_run(call)]
+    bind = ("--ro-bind", str(config), str(config))
+    assert (
+        run.argv[-3:],
+        bind in zip(run.argv, run.argv[1:], run.argv[2:], strict=False),
+        MESSAGES.k8s.polaris_config.format(path=config) in " ".join(result.output.split()),
+        result.exit_code,
+    ) == (("--config", str(config), "--merge-config"), True, True, 0)
+
+
+@pytest.mark.parametrize("environment", ["a tree with no config file", "no environment tree"])
+def test_k8s_audit_runs_the_polaris_defaults_without_a_config_file(
+    cli: Any, cluster: ProcessFake, tmp_path: Path, environment: str
+) -> None:
+    """With no `.polaris.yaml`, or no environment tree at all, Polaris runs its own defaults."""
+    arguments: tuple[str, ...] = ()
+    if environment == "a tree with no config file":
+        tree, _config = _repository_with_a_tree(tmp_path / "repo")
+        arguments = ("--k8s-dir", str(tree))
+
+    result = cli("k8s", "audit", *arguments)
+
+    (run,) = [call for call in cluster.calls if _is_kube_api_run(call)]
+    assert ("--config" in run.argv, "--merge-config" in run.argv, result.exit_code) == (
+        False,
+        False,
+        0,
+    )
+
+
+def test_k8s_audit_dry_run_names_the_config_file(cli: Any, tmp_path: Path) -> None:
+    """The dry run plans the command that the audit runs, with the config file."""
+    tree, config = _repository_with_a_tree(tmp_path / "repo")
+    config.write_text("checks: {}\n", encoding="utf-8")
+
+    result = cli("k8s", "audit", "--k8s-dir", str(tree), "--dry-run", env={"COLUMNS": "400"})
+
+    assert ("--merge-config" in result.output, result.exit_code) == (True, 0)

@@ -12,7 +12,11 @@ from pydantic import BaseModel, ValidationError
 
 import devops_cli.commands.k8s.cluster_runtime as runtime
 from devops_cli.config.commands import BIN_KUBECTL
-from devops_cli.config.constants import CONST_KUBE_LINTER_CONFIG_FILE, CONST_OUTPUT_FORMAT_TABLE
+from devops_cli.config.constants import (
+    CONST_KUBE_LINTER_CONFIG_FILE,
+    CONST_OUTPUT_FORMAT_TABLE,
+    CONST_POLARIS_CONFIG_FILE,
+)
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
     DEFAULT_KUBECONFORM_VERSION,
@@ -190,26 +194,45 @@ def _kube_lint(target: Path, name: str, *, config: Path | None = None) -> None:
     raise typer.Exit(1)
 
 
+def _polaris_config(k8s_dir: Path | None) -> Path | None:
+    """The Polaris config of the repository that holds the environment tree, or None with no
+    environment tree or no such file. Without a file, Polaris runs its default checks."""
+    from devops_cli.k8s.environment import find_environment
+
+    env = find_environment(k8s_dir)
+    if env is None:
+        return None
+    config = env.repo / CONST_POLARIS_CONFIG_FILE
+    return config if config.is_file() else None
+
+
 @dry_run_class("request-plan")
 def k8s_audit(
+    k8s_dir: Annotated[Path | None, typer.Option("--k8s-dir", help=HELP.k8s.k8s_dir)] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Audit the resources of the current cluster for best practices with Fairwinds Polaris."""
+    """Audit the resources of the current cluster for best practices with Fairwinds Polaris, with
+    its default checks. A .polaris.yaml at the root of the repository that holds the environment
+    tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else
+    from the project profile of the current repository or of an infra repo."""
+    config = _polaris_config(k8s_dir)
     if dry_run or is_dry_run():
         from devops_cli.dry_run.requests import render_request_plan
         from devops_cli.k8s.cluster_plans import plan_k8s_audit
 
-        requests = plan_k8s_audit()
+        requests = plan_k8s_audit(config=config)
         render_request_plan("devops k8s audit", requests)
         return
 
     from devops_cli.security.polaris import run_polaris_scan
 
     print_info(MESSAGES.k8s.polaris_executing, prefix=False)
-    findings = run_polaris_scan()
+    if config is not None:
+        print_info(MESSAGES.k8s.polaris_config.format(path=config), prefix=False, safe=True)
+    findings = run_polaris_scan(config=config)
 
     if findings.status != "ran":
         print_error(

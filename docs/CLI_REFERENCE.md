@@ -125,7 +125,10 @@ source of another public repository is fetched at its revision. With TARGET, lin
 .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
 renders no object, when kube-linter did not run, and when it found no Kubernetes object. The
 kube-linter row of devops ci lints k8s/devops. |
-|  | `devops k8s audit [OPTIONS]` | Audit the resources of the current cluster for best practices with Fairwinds Polaris. |
+|  | `devops k8s audit [OPTIONS]` | Audit the resources of the current cluster for best practices with Fairwinds Polaris, with
+its default checks. A .polaris.yaml at the root of the repository that holds the environment
+tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else
+from the project profile of the current repository or of an infra repo. |
 |  | `devops k8s check-deprecated [OPTIONS] <target>` | Scan manifests for deprecated/removed K8s API versions using Fairwinds Pluto. |
 |  | `devops k8s image-pins [OPTIONS] <target>` | Render each Argo CD Application of the environment tree, or the kustomization folder
 TARGET, and resolve each image it pins in its registry, as an anonymous client, without pulling

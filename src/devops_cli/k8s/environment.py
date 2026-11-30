@@ -187,15 +187,36 @@ def resolve_environment(
     settings: Settings | None = None,
     start: Path | None = None,
 ) -> EnvironmentTree:
-    """The environment tree that a command reads.
+    """The environment tree that a command reads, as `find_environment` finds it.
+
+    Raises:
+        ConfigurationError: no source gives a tree, two infra repos give one, or a project file
+            does not fit the profile.
+    """
+    found = find_environment(k8s_dir, settings=settings, start=start)
+    if found is None:
+        raise ConfigurationError(
+            ERRORS.k8s.environment_root_not_found.format(option=OPTION, file=PROJECT_FILE),
+            key="kubernetes.dir",
+        )
+    return found
+
+
+def find_environment(
+    k8s_dir: Path | None = None,
+    *,
+    settings: Settings | None = None,
+    start: Path | None = None,
+) -> EnvironmentTree | None:
+    """The environment tree that a command reads, or None when no source gives one.
 
     `k8s_dir` (the option `--k8s-dir`) wins. Else the profile of the repository that holds `start`
     (the current folder), else the one infra repo of `settings.infra.repos` whose checkout has a
     profile with `kubernetes.dir`.
 
     Raises:
-        ConfigurationError: no source gives a tree, two infra repos give one, or a project file
-            does not fit the profile.
+        ConfigurationError: two infra repos give a tree, or a project file does not fit the
+            profile.
     """
     if k8s_dir is not None:
         return tree_at(k8s_dir)
@@ -219,12 +240,7 @@ def resolve_environment(
             ),
             key="infra.repos",
         )
-    if not trees:
-        raise ConfigurationError(
-            ERRORS.k8s.environment_root_not_found.format(option=OPTION, file=PROJECT_FILE),
-            key="kubernetes.dir",
-        )
-    return trees[0]
+    return trees[0] if trees else None
 
 
 def resolve_product_root(product_dir: Path | None = None, *, start: Path | None = None) -> Path:

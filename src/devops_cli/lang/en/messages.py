@@ -825,6 +825,7 @@ class K8sMessages:
     )
     kubeconform_not_run: str = "Kubeconform validation {status}: {reason}. kubeconform validated no manifest, so the check did not pass."
     polaris_executing: str = "[dim]Executing Polaris K8s cluster audit...[/dim]"
+    polaris_config: str = "Polaris reads the config '{path}' merged with its default checks."
     polaris_passed: str = "Polaris cluster audit passed: no failed checks."
     polaris_not_run: str = (
         "Polaris cluster audit {status}: {reason}. Polaris did not run, so the check did not pass."

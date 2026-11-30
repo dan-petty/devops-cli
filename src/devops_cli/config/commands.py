@@ -171,15 +171,21 @@ def build_osv_scan_cmd(
     return cmd
 
 
-def build_polaris_cmd(context: str | None = None, namespace: str | None = None) -> list[str]:
+def build_polaris_cmd(
+    context: str | None = None, namespace: str | None = None, config: Path | None = None
+) -> list[str]:
     """Build a Polaris cluster audit that reports the failed checks as JSON, over `namespace` or,
-    with none, over every namespace. `--log-level error` leaves only errors on standard error."""
+    with none, over every namespace. With `config`, Polaris merges that file with its default
+    checks, so the file holds only what differs. `--log-level error` leaves only errors on standard
+    error."""
     cmd = [BIN_POLARIS, "audit", "--format", "json", "--only-show-failed-tests"]
     cmd.extend(["--log-level", "error"])
     if namespace:
         cmd.extend(["--namespace", namespace])
     if context:
         cmd.extend(["--context", context])
+    if config is not None:
+        cmd.extend(["--config", str(config), "--merge-config"])
     return cmd
 
 

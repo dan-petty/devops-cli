@@ -718,6 +718,9 @@ CONST_REVIEW_SCAN_TRIVY_CONFIG = "{}\n"
 # The kube-linter config of a repository, at its root: the checks that `devops k8s lint` runs on
 # the builds of the Applications of the environment tree (#6068).
 CONST_KUBE_LINTER_CONFIG_FILE: Final[str] = ".kube-linter.yaml"
+# The Polaris config of a repository, at its root: the checks that `devops k8s audit` changes from
+# the Polaris defaults for the cluster of the environment tree (#7891).
+CONST_POLARIS_CONFIG_FILE: Final[str] = ".polaris.yaml"
 CONST_REVIEW_SCAN_GITLEAKS_CONFIG = "[extend]\nuseDefault = true\n"
 CONST_REVIEW_SCAN_BANDIT_INI = "[bandit]\n"
 # The prefix of the empty directory that a Polaris scan starts in (#2132).

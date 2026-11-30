@@ -48,6 +48,10 @@ def test_command_builders() -> None:
     ]
     audit = [BIN_POLARIS, "audit", "--format", "json", "--only-show-failed-tests"]
     audit += ["--log-level", "error"]
+    assert build_polaris_cmd(config=Path("/srv/infra/.polaris.yaml")) == [
+        *audit,
+        *("--config", "/srv/infra/.polaris.yaml", "--merge-config"),
+    ]
     assert (
         build_polaris_cmd(),
         build_polaris_cmd("k3s"),
