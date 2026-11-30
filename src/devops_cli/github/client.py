@@ -50,6 +50,7 @@ from devops_cli.github.issue_answer import (
     says_no_issue,
 )
 from devops_cli.github.rate_limiter import run_gh
+from devops_cli.github.repo_ref import RepoRef
 
 if TYPE_CHECKING:
     from devops_cli.github.session import GitHubSession
@@ -911,6 +912,11 @@ class GitHubClient:
         if not found.answers(number, self._current_name(repo)):
             raise GitHubNotAnIssueError(repo, number, operation=_ISSUE_READ)
         return found
+
+    def is_repository(self, repo: str, named: RepoRef) -> bool:
+        """Whether `named` is the repository `repo`: its name, or the name that GitHub gives it
+        now, after a rename or an owner move (`CurrentName`)."""
+        return named == RepoRef(repo) or self._current_name(repo).names(named)
 
     def _current_name(self, repo: str) -> CurrentName:
         """The check of the name that GitHub gives `repo` now, one for each repository in the

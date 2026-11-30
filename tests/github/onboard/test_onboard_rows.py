@@ -24,6 +24,7 @@ from devops_cli.github.onboard.model import (
     OnboardReport,
     RowState,
 )
+from devops_cli.github.onboard.routes import ROUTES
 from devops_cli.github.onboard.run import onboard_repository, render_report
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
@@ -51,9 +52,11 @@ _SETTINGS_FILE = "github/repository.yaml"
 _ACTIONS = 15368
 
 
-def _run(harness: OnboardHarness, *, confirm: bool = False, **options: Any) -> OnboardReport:
-    """One run of the rows over REPO, as the command runs them."""
-    chosen = OnboardOptions(repo=RepoRef(REPO), confirm=confirm, workdir=harness.workdir, **options)
+def _run(
+    harness: OnboardHarness, *, confirm: bool = False, repo: str = REPO, **options: Any
+) -> OnboardReport:
+    """One run of the rows over `repo`, as the command runs them."""
+    chosen = OnboardOptions(repo=RepoRef(repo), confirm=confirm, workdir=harness.workdir, **options)
     return onboard_repository(chosen, session=get_github_session(), settings=load_settings())
 
 
@@ -615,16 +618,6 @@ def test_a_drifted_commit_message_is_sent_with_its_title(
         "squash_merge_commit_message": "PR_BODY",
         "squash_merge_commit_title": "PR_TITLE",
     }
-
-
-def test_a_repository_file_with_other_text_is_updated(onboard_github: OnboardHarness) -> None:
-    state = onboard_github.state
-    state.commits["c0"] = {**state.commits["c0"], ".pre-commit-config.yaml": "repos: [own]\n"}
-
-    report = _run(onboard_github, confirm=True, only=frozenset({9}))
-
-    assert not [item for item in report.kept if item.startswith("file ")]
-    assert state.commits[state.refs[TEMPLATE_BRANCH]][".pre-commit-config.yaml"] != "repos: [own]\n"
 
 
 def test_an_unreadable_store_informs_only(onboard_github: OnboardHarness, config: Any) -> None:
@@ -1704,3 +1697,172 @@ def test_template_row_dry_run_with_existing_pull_is_pending(
     row = next(item for item in report.rows if item.number == 9)
     assert row.state == RowState.PENDING
     assert row.changes
+
+
+# Files of `_skip_if_exists` of the template, with the text that the repository holds.
+_OWNED_FILES = {".pre-commit-config.yaml": "repos: [own]\n", "version.txt": "0.2.0\n"}
+
+
+def _tree_paths(harness: OnboardHarness) -> set[str]:
+    """Each path that a tree write of the run holds."""
+    return {
+        entry["path"]
+        for request in harness.api.sent
+        if request.method == "POST" and request.url.path.endswith("/git/trees")
+        for entry in json.loads(request.content)["tree"]
+    }
+
+
+def test_a_confirm_writes_no_file_that_the_repository_owns(
+    onboard_github: OnboardHarness,
+) -> None:
+    """A held file of `_skip_if_exists` reaches no tree, and the merge keeps its text (#7873)."""
+    state = onboard_github.state
+    state.merge_state = "CLEAN"
+    state.commits["c0"] = {**state.commits["c0"], **_OWNED_FILES}
+
+    report = _run(onboard_github, confirm=True, release_type="simple")
+
+    assert _row(report, 11).state is RowState.APPLIED, render_report(report)
+    written = _tree_paths(onboard_github)
+    assert ".github/labels.yml" in written
+    assert written.isdisjoint(_OWNED_FILES)
+    main = state.commits[state.refs["main"]]
+    assert {path: main[path] for path in _OWNED_FILES} == _OWNED_FILES
+    assert {f"file {path}" for path in _OWNED_FILES} <= set(report.kept)
+
+
+def test_a_confirm_adds_an_owned_file_that_the_repository_lacks(
+    onboard_github: OnboardHarness,
+) -> None:
+    """Copier writes a file of `_skip_if_exists` when the folder lacks it, and so does row 9."""
+    state = onboard_github.state
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}), release_type="simple")
+
+    assert "add version.txt" in _row(report, 9).changes
+    assert state.commits[state.refs[TEMPLATE_BRANCH]]["version.txt"] == "0.0.0\n"
+    assert not report.kept
+
+
+def test_owned_files_alone_open_no_template_pull_request(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A repository that differs from the render only in files that it owns has no drift."""
+    _onboarded(onboard_github, config)
+    state = onboard_github.state
+    state.pulls.clear()
+    main = state.refs["main"]
+    state.commits[main] = {**state.commits[main], ".github/renovate.json": "{}\n"}
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert _row(report, 9).state is P, render_report(report)
+    assert report.kept == ("file .github/renovate.json",)
+    assert onboard_github.writes() == []
+
+
+def test_row_9_restores_an_owned_file_on_the_template_pull_request(
+    onboard_github: OnboardHarness,
+) -> None:
+    """An open template pull request that changes a held owned file gets the default text back."""
+    _run(onboard_github, confirm=True, only=frozenset({9}), release_type="simple")
+    state = onboard_github.state
+    main = state.refs["main"]
+    state.commits[main] = {**state.commits[main], "version.txt": "0.2.0\n"}
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert _row(report, 9).changes == ("restore version.txt",), render_report(report)
+    assert state.commits[state.refs[TEMPLATE_BRANCH]]["version.txt"] == "0.2.0\n"
+
+
+def _as_repository(harness: OnboardHarness, repo: str) -> None:
+    """The fake GitHub holds `repo` in place of REPO, onboarded, with a workflow label file of
+    its own and an open template pull request that an earlier version opened."""
+    state = harness.state
+    state.repo = repo
+    state.payload.update(full_name=repo, name=repo.partition("/")[2])
+    state.onboard(release_flow=True)
+    state.merge_state = "CLEAN"
+    main = state.refs["main"]
+    state.commits[main] = {**state.commits[main], ".github/labels.yml": "# the source\n"}
+    state.commits["old"] = {**state.commits[main], ".github/labels.yml": "# a render\n"}
+    state.refs[TEMPLATE_BRANCH] = "old"
+    state.pulls.append(
+        {
+            "number": 1,
+            "node_id": "PR_1",
+            "state": "open",
+            "draft": True,
+            "merged": False,
+            "auto_merge": None,
+            "head": {"ref": TEMPLATE_BRANCH, "sha": "old"},
+        }
+    )
+
+
+def _pull_row_writes(harness: OnboardHarness) -> list[str]:
+    """Each write of the run to a route of row 9 or row 11, `gh pr merge` included."""
+    routes = [route for route in ROUTES if route.row in {9, 11}]
+    sent = [
+        write
+        for write in harness.writes()
+        if any(route.matches(*write.split(" ", 1)) for route in routes)
+    ]
+    return [*sent, *(" ".join(call.argv) for call in harness.calls("merge"))]
+
+
+@pytest.mark.parametrize(
+    "repo",
+    [TEMPLATE, TEMPLATE.upper(), "example-org/renamed-templates"],
+    ids=["configured-name", "another-case", "new-name-after-a-rename"],
+)
+def test_the_template_repository_gets_no_template_pull_request(
+    onboard_github: OnboardHarness, repo: str
+) -> None:
+    """The template repository is the source of the files: rows 9 and 11 are skipped and send
+    nothing, also after a rename that `github.template_repository` does not name (#7873)."""
+    _as_repository(onboard_github, repo)
+    if repo != TEMPLATE.upper():
+        onboard_github.state.template_full_name = repo
+
+    report = _run(onboard_github, confirm=True, repo=repo, only=frozenset({9, 10, 11, 16}))
+
+    rows = {number: _row(report, number) for number in (9, 11)}
+    assert {number: row.state for number, row in rows.items()} == {
+        9: RowState.SKIPPED,
+        11: RowState.SKIPPED,
+    }, render_report(report)
+    assert all("template repository" in str(row.reason) for row in rows.values())
+    assert _pull_row_writes(onboard_github) == []
+    assert onboard_github.calls("checks") == []
+    assert {_row(report, 10).state, _row(report, 16).state} == {P}
+
+
+def test_a_plan_of_the_template_repository_reports_no_drift(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The nightly drift check counts no skipped row, so the template repository reads clean."""
+    _as_repository(onboard_github, TEMPLATE)
+    _store_hook_secret(onboard_github)
+    config(service={"repos": [TEMPLATE]})
+
+    report = _run(onboard_github, repo=TEMPLATE, only=frozenset(range(12)))
+
+    counts = drift_counts(report)
+    assert (counts.drift, counts.not_readable) == (0, 0), render_report(report)
+    assert report.failing is False
+
+
+def test_a_template_repository_that_cannot_be_read_gets_no_write(
+    onboard_github: OnboardHarness,
+) -> None:
+    """Row 9 does not write while it cannot tell whether the repository is the template."""
+    onboard_github.state.template_full_name = 500
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9, 11}))
+
+    assert _row(report, 9).state is RowState.NOT_READABLE, render_report(report)
+    assert _pull_row_writes(onboard_github) == []

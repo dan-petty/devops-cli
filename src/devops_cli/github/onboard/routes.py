@@ -341,7 +341,11 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (2, "GET /repos/{repo}/contents/release-please-config.json?ref=<default branch>"),
     (2, "GET /repos/{repo}/labels"),
     (2, "GET /repos/{template}/releases/latest"),
-    (2, "copier copy --vcs-ref <ref> https://github.com/{template}.git <dir> (a git clone)"),
+    (
+        2,
+        "copier copy --vcs-ref <ref> https://github.com/{template}.git <dir> (a git clone, two "
+        "times: the render, and the render that finds the files of _skip_if_exists)",
+    ),
     (2, "GET /repos/{template}/contents/templates/github-repository.schema.json?ref=<ref>"),
     (3, "GET /repos/{repo}/vulnerability-alerts"),
     (3, "GET /repos/{repo}/private-vulnerability-reporting"),
@@ -358,6 +362,7 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (7, "GET /repos/{repo}/installation (JWT of each configured App)"),
     (8, "GET /repos/{repo}/labels"),
     (8, "GET /repos/{repo}/contents/.github/labels.yml?ref=<default branch>"),
+    (9, "GET /repos/{template}"),
     (9, "GET /repos/{repo}/contents/<each template file>?ref=<branch>"),
     (9, "GET /repos/{repo}/pulls?head=<owner>:" + TEMPLATE_BRANCH),
     (9, "GET /repos/{repo}/git/ref/heads/<branch>"),
@@ -366,6 +371,7 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (9, "gh pr checks <pull> --json name,state,bucket,workflow,link"),
     (10, "GET /repos/{repo}/contents/github/repository.yaml?ref=<default branch>"),
     (10, "GET /repos/{repo}/rulesets/{ruleset}"),
+    (11, "GET /repos/{template}"),
     (11, "GET /repos/{repo}/pulls/{pull}"),
     (12, "GET /app/hook/config (JWT of the Service App)"),
     (13, "git fetch origin main; git rev-parse HEAD origin/main; git status --porcelain"),
