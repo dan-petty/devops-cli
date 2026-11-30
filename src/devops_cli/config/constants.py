@@ -1019,7 +1019,8 @@ CONST_GITHUB_REPO_SUFFIX = ".git"
 # `_is_branch_unprotected_error` (github/branch_protection.py), `create_repository_issue`
 # (github/issues.py), `_report_create_failure` (commands/pr.py) and `extract_retry_after`
 # (github/rate_limiter.py) still match gh's text of their own. An HTTP answer the session
-# receives is classified by its status and headers instead.
+# receives is classified by its status and headers instead; only the two rate-limit rows are
+# also matched against the message of its 403 (#7911).
 #
 # gh project's owner lookup (`OwnerIDAndType`, gh 2.102.0) writes this for any failed owner
 # lookup that is not a "not found" for both a user and an organization (a 401, a 403, a 5xx, a
@@ -1027,7 +1028,8 @@ CONST_GITHUB_REPO_SUFFIX = ".git"
 # `_run_project_cli` resends the command as `--owner @me` at once. A lookup that is not recovered
 # is classified as a rate limit, as the board lookup read it before #983.
 CONST_GH_UNKNOWN_OWNER_TYPE: Final[str] = "unknown owner type"
-# A primary or secondary rate limit, in GitHub's words as gh writes them.
+# A primary or secondary rate limit, in GitHub's words, as gh writes them and as the message of
+# an answer holds them.
 CONST_GITHUB_RATE_LIMIT_PATTERNS: tuple[str, ...] = (
     "rate limit exceeded",
     "rate limit already exceeded",

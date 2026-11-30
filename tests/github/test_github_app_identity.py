@@ -447,14 +447,33 @@ def test_a_key_that_is_no_rsa_key_fails_before_any_request(
             GitHubRateLimitError,
             False,
         ),
+        (
+            github_json({"message": "API rate limit exceeded for integration ID 1."}, status=403),
+            GitHubRateLimitError,
+            False,
+        ),
         (github_json({"message": "Bad credentials"}, status=401), GitHubUnauthenticatedError, True),
         (
             github_json({"message": "Sorry. Your account was suspended."}, status=403),
             GitHubUnauthenticatedError,
             True,
         ),
+        (
+            github_json({"message": "This installation has been suspended"}, status=403),
+            GitHubUnauthenticatedError,
+            True,
+        ),
     ],
-    ids=["no-answer", "429", "secondary-limit", "no-quota", "refused", "suspended"],
+    ids=[
+        "no-answer",
+        "429",
+        "secondary-limit",
+        "no-quota",
+        "limit-in-the-message-only",
+        "refused",
+        "suspended",
+        "suspended-installation",
+    ],
 )
 def test_a_lane_fetch_halts_the_service_only_when_github_refuses_the_mint(
     app_identity: GitHubApiFake,

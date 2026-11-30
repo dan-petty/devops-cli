@@ -76,7 +76,7 @@ from devops_cli.exceptions.git import (
 from devops_cli.github.error_classifier import (
     classify_gh_failure,
     gh_failure_details,
-    is_gh_rate_limited,
+    names_rate_limit,
     parse_retry_after,
 )
 from devops_cli.github.request_classifier import (
@@ -1332,7 +1332,7 @@ class GitHubRateLimiter:
     def is_rate_limit_error(self, message: str) -> bool:
         """Whether gh's output names a primary or secondary rate limit, as the gh classifier
         reads it."""
-        return is_gh_rate_limited(message)
+        return names_rate_limit(message)
 
     def calculate_backoff_delay(
         self, message: str, attempt: int = 1, subcommand: str = "core"
