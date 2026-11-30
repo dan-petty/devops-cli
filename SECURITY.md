@@ -79,16 +79,21 @@ Secrets and hardware stay with the owner at every level. An infra repo holds no 
 
 ## A Finding with No Fix
 
-A scanner can name a finding that no update of the pinned package solves yet. The agent then adds a time-limited ignore entry itself and does not ask the owner. The entry expires by itself, and the failing scan after the date is the reminder. The owner set these limits on 2026-11-07, and the owner can lift them.
+A scanner can name a finding that no update of the pinned package solves yet. The agent then adds a time-limited ignore entry itself and does not ask the owner. The entry expires by itself. The agent renews it on or before its expiry day, so the scan on `main` does not fail. The owner set these limits on 2026-11-07, and the owner can lift them.
 
 **When the rule applies.** A scanner (Trivy on an image, OSV, `uv audit` or `osv-scanner`) names a vulnerable package or a vendored library, and no released version of the package that the project pins holds the fix. Prove it in a pull request comment: the fixed version that the scanner names, the newest release of the pinned package, what the `go.mod` or lock file of that release holds, and the date you read it. If any released version holds the fix, bump the pin instead, on the day the fix is published (Dependency Versions in [`CONTRIBUTING.md`](CONTRIBUTING.md#1-development-philosophy--core-invariants)). Do not ignore the finding.
+
+**The newest release holds the vulnerable version.** Sometimes the pinned package is already at its newest release, and that release still holds the vulnerable version. This is a finding with no fix. The entry names the package and the pinned version: in `purls` for Trivy, and in the `reason` for `osv-scanner`. Each renewal proves again that the newest release still holds the finding. The pull request comment records the newest release and the date you read it.
 
 **What the agent does.**
 1. Add one entry to the ignore file of the scanner. For Trivy on an image, add it under `vulnerabilities:` in `.trivyignore.yaml`: the finding `id`, the `paths` that hold the Trivy target of the binary, and the `purls` that hold the package that Trivy reports, so the entry hides the finding in no other binary. The image scan action `.github/actions/image-scan` reads this file for each image. For `osv-scanner` on the root `package-lock.json`, add it under `[[IgnoredVulns]]` in `osv-scanner.toml`: the finding `id`, an `effectiveUntil` date-time, and a `reason` that names the tracking issue as `#N`. An entry applies before its expiry day, and the scanner filters it from the findings. Scope it as narrowly as the scanner allows: the finding ID, and the path or package when the file format holds them. Give it a reason or statement with the tracking issue, and an expiry date. The date is the day of the entry plus 3 days.
 2. Search open issues for a duplicate, then file the tracking issue "bump `<package>` and drop the ignore".
-3. Open the pull request with the entry.
+3. Comment on the tracking issue with the expiry date of the entry.
+4. Open the pull request with the entry.
 
-**Renewal.** On the date, check again for a released fix. If one exists, bump the pin and delete the entry. If none exists, renew the entry for 3 more days and put the new proof in the pull request. The first entry and its renewals last at most 14 days in all. After that, stop and ask the owner: a longer ignore is the owner's decision. An entry that the owner names with another date keeps that date.
+**Renewal.** On or before the expiry day, check again for a released fix. Find each entry that ends soon with `git grep -n 'expired_at:' -- '.*-ignore.yaml' .trivyignore.yaml` and with `effectiveUntil` in `osv-scanner.toml`. If a fix exists, bump the pin and delete the entry. If none exists, renew the entry for 3 more days, in the same pull request flow, and put the new proof in the pull request. Comment on the tracking issue with the new expiry date. The first entry and its renewals last at most 14 days in all. An entry that the owner names with another date keeps that date.
+
+**After 14 days.** After the last renewal, the agent stops and does not renew again. The agent comments on the tracking issue with the finding ID, the expiry date and the decision that the owner must make: renew to a date that the owner names, or fix. A longer ignore is the owner's decision. The owner records the decision in that issue. A check that warns before an expiry day is a follow-up. Do not write it in this process.
 
 **What the agent never does.**
 - Ignore a finding of severity CRITICAL. Ask the owner.
