@@ -36,3 +36,14 @@ The `Attest & Tag` job SHALL run only after `Verify` passed. It SHALL attest the
 #### Scenario: The tags name the scanned digest
 - **WHEN** a person runs `docker buildx imagetools inspect ghcr.io/dan-petty/devops-cli/<image>:<release tag>` and the same command for `latest` after the first release after the merge
 - **THEN** each command gives the digest that the `Build` job of that image pushed and that its `Verify` job scanned
+
+### Requirement: Verify pulls the digest again after a failed pull
+The `Verify` job SHALL run the pull of the pushed digest at most 3 times, and SHALL fail when the third pull fails.
+
+#### Scenario: A dropped connection
+- **WHEN** the first pull fails and the second pull passes
+- **THEN** the job goes on to the smoke test of the image
+
+#### Scenario: A lasting fault
+- **WHEN** 3 pulls fail
+- **THEN** the step exits 1
