@@ -44,6 +44,8 @@ FROM venv AS base
 ENV PATH="${PATH}:/opt/devops-cli/.venv/bin"
 # hadolint ignore=DL3066
 USER vscode
+# A development container has no service to check (Trivy DS-0026).
+HEALTHCHECK NONE
 
 # The project, built and installed into the venv. A change of `src/` builds this stage again; the
 # project stage copies from it only the package, its dist-info and its console script.
