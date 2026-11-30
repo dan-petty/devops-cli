@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -27,15 +28,20 @@ from devops_cli.github.session import GitHubSession, reset_github_session
 from devops_cli.server.service import RequestBudget
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.otlp import FakeCollector
-from tests.support.roadmap_run import NOW, REPO
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.roadmap_run import NOW, POLL_KEY, REPO
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
 
 class _RedeliverFake:
     """Faked App webhook deliveries and attempts server for /app/hook/deliveries."""
+
+    # Answers a request in place of the fake, when a test sets it and it returns a response.
+    refusal: Callable[[httpx2.Request], httpx2.Response | None] | None = None
 
     def __init__(self) -> None:
         self.deliveries: list[dict[str, Any]] = []
@@ -64,6 +70,9 @@ class _RedeliverFake:
         full = f"{path}?{request.url.query.decode()}" if request.url.query else path
         auth = request.headers.get("authorization", "")
         self.requests.append((request.method, full, auth))
+        refused = self.refusal(request) if self.refusal else None
+        if refused is not None:
+            return refused
         if request.method == "GET" and path == "/app/hook/deliveries":
             if self.list_response is not None:
                 return self.list_response
@@ -253,3 +262,130 @@ def test_request_budget_and_github_metrics_count_three_attempts_under_redeliver_
         if labels.get("row") == "redeliver" and labels.get("repo") == REPO
     ]
     assert sorted(points) == [("GET", 1), ("POST", 2)]
+
+
+def _claims(request: httpx2.Request) -> dict[str, Any]:
+    token = request.headers["authorization"].removeprefix("Bearer ")
+    return dict(pyjwt.decode(token, options={"verify_signature": False}))
+
+
+def test_the_row_asks_once_for_the_app_from_the_first_repository_of_the_service(
+    redeliver_api: _RedeliverFake,
+    config: Any,
+    roadmap_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+) -> None:
+    """The App owns the deliveries, so a round of each repository sends one attempt for each
+    delivery in total. The first repository of `service.repos` keeps the ledger at the path it
+    had, so a ledger of an earlier release carries its cursor and pending guids over (#7925)."""
+    from devops_cli.roadmap.run import STATUS_LANE_ROWS, run_due_jobs
+
+    second = "example/second"
+    config(service={"repos": [REPO, second]})
+    ledger = tmp_path / "roadmap" / REPO / CONST_ROADMAP_REDELIVER_LEDGER_FILENAME
+    ledger.parent.mkdir(parents=True)
+    kept = {"id": 90, "delivered_at": (NOW - timedelta(hours=1)).isoformat(), "status_code": 502}
+    ledger.write_text(json.dumps({"cursor": 100, "pending": {"guid-kept": kept}}), "utf-8")
+    redeliver_api.seed((101, "guid-new", 2.0, 502), (100, "guid-seen", 3.0, 200))
+    table = tuple(row for row in STATUS_LANE_ROWS if row.name == "redeliver")
+
+    for repo in (second, REPO):
+        run_due_jobs(
+            repo, roadmap_store, batch={POLL_KEY: 1}, table=table, data_dir=tmp_path, now=NOW
+        )
+
+    assert (
+        redeliver_api.attempt_ids,
+        _unresolved_gauge(),
+        sorted(tmp_path.rglob(CONST_ROADMAP_REDELIVER_LEDGER_FILENAME)),
+    ) == ([90, 101], 2.0, [ledger])
+
+
+def test_each_attempt_and_resend_carries_a_jwt_that_is_valid_when_it_is_sent(
+    redeliver_api: _RedeliverFake,
+    clock: ClockFake,
+    tmp_path: Path,
+) -> None:
+    """A round lasts longer than one App JWT: each answer takes a minute, and one resend waits
+    more than 10 minutes. GitHub accepts every attempt (#7925)."""
+    redeliver_api.seed(*((did, f"guid-{did}", 2.0, 502) for did in range(412, 400, -1)))
+    ledger_key = configured_app().ledger_key
+    limited: list[int] = []
+
+    def pass_time(minutes: int) -> None:
+        clock.shift(timedelta(minutes=minutes))
+        # The Service's other requests keep the quota of the identity fresh.
+        identity_rate_limiter(ledger_key).update_quota(
+            "core", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
+        )
+
+    def slow_github(request: httpx2.Request) -> httpx2.Response | None:
+        if _claims(request)["exp"] <= time.time():
+            return github_json({"message": "Bad credentials"}, status=401)
+        if request.url.path.endswith("/405/attempts") and not limited:
+            limited.append(405)
+            pass_time(11)
+            return httpx2.Response(429, headers={"retry-after": "1"}, json={})
+        pass_time(1)
+        return None
+
+    redeliver_api.refusal = slow_github
+
+    redeliver_failed_deliveries(ledger_path=tmp_path / "redeliver.json", now=NOW)
+
+    assert (limited, redeliver_api.attempt_ids) == ([405], list(range(401, 413)))
+
+
+def test_a_refused_attempt_does_not_end_the_others_and_stays_pending(
+    redeliver_api: _RedeliverFake,
+    tmp_path: Path,
+) -> None:
+    """GitHub refuses one delivery. The round asks for each other one, keeps every guid pending,
+    and then fails with the refusal, which is no refused identity (#7925)."""
+    from devops_cli.exceptions import GitHubOperationError
+    from devops_cli.roadmap.run import identity_refused
+
+    redeliver_api.seed(*((did, f"guid-{did}", 2.0, 502) for did in (503, 502, 501)))
+    redeliver_api.refusal = lambda request: (
+        github_json({"message": "Validation Failed"}, status=422)
+        if request.url.path.endswith("/501/attempts")
+        else None
+    )
+    ledger = tmp_path / CONST_ROADMAP_REDELIVER_LEDGER_FILENAME
+
+    with pytest.raises(GitHubOperationError) as raised:
+        redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
+
+    assert (
+        raised.value.details.get("status"),
+        identity_refused(raised.value),
+        redeliver_api.attempt_ids,
+        sorted(json.loads(ledger.read_text(encoding="utf-8"))["pending"]),
+    ) == (422, False, [502, 503], ["guid-501", "guid-502", "guid-503"])
+
+
+@pytest.mark.parametrize(
+    ("status", "raised"), [(401, "GitHubUnauthenticatedError"), (429, "GitHubRateLimitError")]
+)
+def test_a_refused_identity_or_a_rate_limit_ends_the_round(
+    redeliver_api: _RedeliverFake,
+    tmp_path: Path,
+    status: int,
+    raised: str,
+) -> None:
+    """A 401 refuses the App and a rate limit holds it, so no later delivery gets an attempt
+    (#2161, #7925)."""
+    from devops_cli.exceptions import GitHubOperationError
+
+    redeliver_api.seed((602, "guid-b", 2.0, 502), (601, "guid-a", 3.0, 502))
+    redeliver_api.refusal = lambda request: (
+        httpx2.Response(status, headers={"retry-after": "1"}, json={})
+        if request.method == "POST"
+        else None
+    )
+
+    with pytest.raises(GitHubOperationError) as caught:
+        redeliver_failed_deliveries(ledger_path=tmp_path / "redeliver.json", now=NOW)
+
+    asked = {path for method, path, _ in redeliver_api.requests if method == "POST"}
+    assert (type(caught.value).__name__, asked) == (raised, {"/app/hook/deliveries/601/attempts"})

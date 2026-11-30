@@ -1197,9 +1197,14 @@ def _run_redeliver_adapter(
     data_dir: Path | None = None,
     **_: Any,
 ) -> JobOutcome:
-    """Ask GitHub to redeliver failed App webhook deliveries with no later 2xx (#4560)."""
+    """Ask GitHub to redeliver failed App webhook deliveries with no later 2xx (#4560). The
+    deliveries are the App's, so only the first repository of `service.repos` asks and keeps the
+    ledger, and the row of each other repository sends nothing (#7925)."""
     from devops_cli.github.hook_redelivery import redeliver_failed_deliveries
 
+    repos = load_settings().service.repos
+    if repos and repo != repos[0]:
+        return JobOutcome()
     target_dir = repo_dir or (
         data_dir / repo.replace("/", "-")
         if data_dir

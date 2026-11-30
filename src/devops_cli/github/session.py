@@ -101,18 +101,19 @@ class GitHubSession:
         *,
         accept: str | None = None,
         body: Any = None,
-        token: str | None = None,
+        token: Callable[[], str] | None = None,
     ) -> Any:
         """Send one request to GitHub's REST API as the session's identity; return its answer.
 
         JSON comes back as Python values and any other body as text, as `accept` asks for; `body`
-        is sent as JSON. When `token` is given, the request carries `Authorization: Bearer <token>`
-        instead of the session's installation/user token. The request waits its turn on the
-        identity's ledger, which takes the quota GitHub reports back, and follows redirects only
-        within GitHub's API origin. A GET is sent with `If-None-Match` when the session holds an
-        answer for its URL, and a 304 gives that answer back, as a copy. A rate limit, and a read
-        that GitHub fails with a 5xx, are retried; what still fails raises the
-        `GitHubOperationError` subclass `github.error_classifier` gives it.
+        is sent as JSON. When `token` is given, each attempt asks it for a token after the
+        attempt's wait and carries it as `Authorization: Bearer <token>` instead of the session's
+        installation/user token, so a short-lived one, such as an App's JWT, is not expired when it
+        is sent. The request waits its turn on the identity's ledger, which takes the quota GitHub
+        reports back, and follows redirects only within GitHub's API origin. A GET is sent with
+        `If-None-Match` when the session holds an answer for its URL, and a 304 gives that answer
+        back, as a copy. A rate limit, and a read that GitHub fails with a 5xx, are retried; what
+        still fails raises the `GitHubOperationError` subclass `github.error_classifier` gives it.
         """
         return self._rest_transport().send(method, path, accept=accept, body=body, token=token)
 
