@@ -7,8 +7,10 @@ All notable changes to this project will be documented in this file.
 
 ### Bug Fixes
 
+* **ci:** publish Scorecard results and drop codeql.yml ([#7916](https://github.com/dan-petty/devops-cli/issues/7916)) ([1e00966](https://github.com/dan-petty/devops-cli/commit/1e0096686e9fe290c624b4678f1f51766ab19451))
 * **deps:** lock file maintenance ([#7915](https://github.com/dan-petty/devops-cli/issues/7915)) ([c7d5e93](https://github.com/dan-petty/devops-cli/commit/c7d5e93ea9b981d67b5ee8e1aeb55712a88b0e64))
 * **deps:** update dan-petty/devtools Docker tag to v1.6.1 ([#7913](https://github.com/dan-petty/devops-cli/issues/7913)) ([d8ac56f](https://github.com/dan-petty/devops-cli/commit/d8ac56feb437ed45aecdebe0ebadc9a440b96543))
+* **k8s:** namespace Kustomize path builds in k8s lint ([#7908](https://github.com/dan-petty/devops-cli/issues/7908)) ([902d173](https://github.com/dan-petty/devops-cli/commit/902d173293db841539f8ae387d56b370dbc7bf71))
 
 ## [0.264.0](https://github.com/dan-petty/devops-cli/compare/v0.263.1...v0.264.0) (2026-11-30)
 
