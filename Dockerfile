@@ -143,6 +143,9 @@ ENV HOME=/home/devops \
 WORKDIR /home/devops
 USER 1000:1000
 
+# A Job of this image runs to its end. Kubernetes runs no health check of Docker (Trivy DS-0026).
+HEALTHCHECK NONE
+
 ENTRYPOINT ["devops"]
 
 # The uv cache seed for runner Job checkouts (#4814). Built FROM `devtools` so it carries the
@@ -240,6 +243,10 @@ ENV HOME=/home/devops \
 WORKDIR /home/devops
 USER 1000:1000
 
+# Kubernetes runs no health check of Docker. The probes of k8s/devops/mcp-server check the pod
+# (Trivy DS-0026).
+HEALTHCHECK NONE
+
 ENTRYPOINT ["devops"]
 
 # The service stage. No build caches it (`no-cache-filters: service`), so it takes the security
@@ -265,6 +272,10 @@ ENV HOME=/home/devops \
 
 WORKDIR /home/devops
 USER 1000:1000
+
+# Kubernetes runs no health check of Docker. The probes of k8s/devops/roadmap-service check the pod
+# (Trivy DS-0026).
+HEALTHCHECK NONE
 
 EXPOSE 8000
 ENTRYPOINT ["devops"]
