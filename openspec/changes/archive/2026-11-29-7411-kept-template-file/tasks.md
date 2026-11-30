@@ -11,3 +11,5 @@
 
 - [x] 2.1 Update `docs/repos/onboard.md`, delta spec in `specs/repos-onboard/spec.md`, and verify static/doc checks.
   - Verification: `$ env DEVOPS_CLI_CONFIG=config.example.yaml uv run devops ci --only lint,format,typecheck,docs,test-tree`
+
+Pending a person: review the diff in tuicr (tuicr -r origin/main..HEAD).

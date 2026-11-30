@@ -617,7 +617,7 @@ def test_a_drifted_commit_message_is_sent_with_its_title(
     }
 
 
-def test_a_repository_file_with_other_text_is_kept(onboard_github: OnboardHarness) -> None:
+def test_a_repository_file_with_other_text_is_updated(onboard_github: OnboardHarness) -> None:
     state = onboard_github.state
     state.commits["c0"] = {**state.commits["c0"], ".pre-commit-config.yaml": "repos: [own]\n"}
 

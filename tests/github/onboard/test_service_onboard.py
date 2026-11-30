@@ -80,7 +80,7 @@ def test_managed_repos_run_once_per_configured_repository(
     assert len(results) == 2
 
 
-def test_missing_dependencies_create_labels_draft_pr_and_issue_keeping_agents_and_no_settings_writes(
+def test_missing_dependencies_create_labels_draft_pr_and_issue_updating_agents_and_no_settings_writes(
     onboard_github: OnboardHarness,
 ) -> None:
     tree = onboard_github.state.commits[onboard_github.state.refs["main"]]
