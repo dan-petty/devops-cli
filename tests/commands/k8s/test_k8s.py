@@ -1744,6 +1744,89 @@ def test_k8s_lint_of_the_tree_fails_on_empty_chart_render(
     assert (res.exit_code, "has no object" in res.output.lower(), linter_calls) == (1, True, [])
 
 
+def _chart_and_path_lint_tree(tmp_path: Path, process_fake: ProcessFake) -> Path:
+    """A tree whose Application has a chart source and the path source `k8s/example`, with the
+    answers of Git and Helm."""
+    root = _chart_lint_tree(tmp_path)
+    (root / "k8s" / "argocd" / "apps" / "monitoring.yaml").write_text(
+        _LINTED_CHART_APPLICATION.replace(
+            "  destination:\n",
+            "    - repoURL: https://github.com/example/repo\n      path: k8s/example\n"
+            "  destination:\n",
+        ),
+        "utf-8",
+    )
+    (root / "k8s" / "example" / "kustomization.yaml").write_text("resources: []\n", "utf-8")
+    process_fake.answer(("helm", "template"), ProcessAnswer(stdout="kind: Deployment\n"))
+    process_fake.answer(
+        lambda call: "remote.origin.url" in call.argv,
+        ProcessAnswer(stdout="https://github.com/example/repo.git\n"),
+    )
+    return root
+
+
+def _linted_files(scanner_fake: ScannerFake) -> list[str]:
+    """Script a clean kube-linter that records each file of the folder it reads."""
+    linted: list[str] = []
+
+    def kube_linter(request: Any) -> ToolAnswer:
+        folder = Path(request.arguments[1])
+        linted.extend(f"{p.name}: {p.read_text('utf-8')}" for p in sorted(folder.iterdir()))
+        return ToolAnswer(stdout=json.dumps({"Reports": []}))
+
+    scanner_fake.answer_with("kube-linter", kube_linter)
+    return linted
+
+
+def test_k8s_lint_of_the_tree_gives_a_chart_render_its_destination_namespace(
+    tmp_path: Path, scanner_fake: ScannerFake, process_fake: ProcessFake
+) -> None:
+    """kube-linter reads a chart render after a Kustomize build that gives each object with no
+    namespace the destination namespace of its Application, and keeps a namespace that an object
+    names, as Argo CD applies them (#7889)."""
+    root = _chart_and_path_lint_tree(tmp_path, process_fake)
+    transformers: list[tuple[str, bool]] = []
+
+    def kustomize(call: ProcessCall) -> ProcessAnswer:
+        build = yaml.safe_load((Path(call.argv[2]) / "kustomization.yaml").read_text("utf-8"))
+        for text in build.get("transformers", []):
+            transformer = yaml.safe_load(text)
+            transformers.append((transformer["metadata"]["namespace"], transformer["unsetOnly"]))
+        namespaced = "transformers" in build
+        return ProcessAnswer(stdout=f"kind: Deployment\nnamespaced: {namespaced}\n")
+
+    process_fake.answer(("kubectl", "kustomize"), kustomize)
+    linted = _linted_files(scanner_fake)
+
+    res = runner.invoke(app, ["lint", "--k8s-dir", str(root / "k8s")])
+
+    assert (res.exit_code, transformers, linted[0]) == (
+        0,
+        [("monitoring", True)],
+        "monitoring-0.yaml: kind: Deployment\nnamespaced: True\n",
+    ), res.output
+
+
+def test_k8s_lint_no_charts_lints_the_path_sources_and_names_each_chart_left_out(
+    tmp_path: Path, scanner_fake: ScannerFake, process_fake: ProcessFake
+) -> None:
+    """With `--no-charts`, `k8s lint` renders no chart source, lints the path sources, and names
+    each chart source that it did not lint (#7889)."""
+    root = _chart_and_path_lint_tree(tmp_path, process_fake)
+    process_fake.answer(("kubectl", "kustomize"), ProcessAnswer(stdout="kind: Deployment\n"))
+    linted = _linted_files(scanner_fake)
+
+    res = runner.invoke(app, ["lint", "--no-charts", "--k8s-dir", str(root / "k8s")])
+
+    helm = [call.argv for call in process_fake.calls if call.argv[0] == "helm"]
+    assert (res.exit_code, helm, linted, "monitoring/example" in "".join(res.output.split())) == (
+        0,
+        [],
+        ["monitoring-2.yaml: kind: Deployment\n"],
+        True,
+    ), res.output
+
+
 def test_k8s_lint_product_base_makes_no_helm_template_call(
     tmp_path: Path, scanner_fake: ScannerFake, process_fake: ProcessFake
 ) -> None:

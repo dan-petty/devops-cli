@@ -501,8 +501,13 @@ class K8sCommandHelp:
     bind_address: str = "Local address to bind for port-forwarding."
     lint_target: str = (
         "A K8s manifest file or directory to lint, with the .kube-linter.yaml of its repository "
-        "(default: the build of each path source of the Argo CD Applications of the environment "
-        "tree)."
+        "(default: the build of each path and Helm chart source of the Argo CD Applications of "
+        "the environment tree)."
+    )
+    lint_charts: str = (
+        "Render and lint the Helm chart sources of the Applications. Use --no-charts for a tree "
+        "where another check lints them: the lint then names each chart source that it did not "
+        "lint. A TARGET renders no chart source."
     )
     pluto_target: str = (
         "Target manifest file or directory to scan for deprecated APIs (default: the environment "
