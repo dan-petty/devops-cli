@@ -122,6 +122,8 @@ Kubernetes puts the label `node-role.kubernetes.io/control-plane` on each contro
 
 Each pod that mounts a claim sets this affinity, in its manifest under `k8s/devops` or in the environment tree. Review holds this rule; no test reads the files (#6060). The environment tree records the pods that still stay on the control-plane node.
 
+`devops k8s volume check` reads the PersistentVolumes and the Nodes, and checks the placement of the volumes of each control-plane node (#3985). A volume of a control-plane node fails the check when its hostPath lies under the k3s storage directory `/var/lib/rancher/k3s/storage`, which is the root disk. The expected base directory is `/mnt/nvme-storage`. The command prints one line for each offending volume and exits 2 on a finding, and 0 when none is found. It makes read calls only, and `--dry-run` prints the planned LIST requests.
+
 ### Move a volume to another node
 
 `devops k8s volume move <namespace>/<claim>` copies the data of a claim to a new volume on a worker node, and binds the claim to that volume. The workload stops while the copy runs. Move one volume at a time. The copy is [pv-migrate](https://github.com/utkuozdemir/pv-migrate) (Apache-2.0), which the devtools image installs: the plan refuses a move when `pv-migrate` is not on `PATH`.

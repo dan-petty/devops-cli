@@ -620,6 +620,12 @@ class K8sCommandHelp:
     volume_reclaim_yes: str = (
         "Confirm reclamation without interactive prompt (required in non-interactive sessions)."
     )
+    volume_check: str = (
+        "Read the PersistentVolumes and the Nodes, and fail when a volume of a control-plane node "
+        "sits under the k3s storage directory /var/lib/rancher/k3s/storage, which is the root disk. "
+        "The command makes read calls only. It exits 2 on a finding and 0 on a pass (#3985)."
+    )
+    volume_check_dry_run: str = "Print the planned LIST requests without network requests."
     volume_reclaim_patch: str = "Patch volume finalizers instead of issuing a DELETE request."
     volume_move: str = (
         "Move the data of a local-path claim to a new volume on another node or of another "

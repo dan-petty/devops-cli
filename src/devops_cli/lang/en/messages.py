@@ -1046,6 +1046,14 @@ class K8sMessages:
     node_not_ready: str = "NotReady"
     volume_reclaimed: str = "PersistentVolume '{name}' {action} successfully."
     volume_reclaim_aborted: str = "PersistentVolume '{name}' reclaim aborted."
+    volume_check_pass: str = (
+        "Every control-plane volume is outside the k3s storage directory. The expected base "
+        "directory is {base}."
+    )
+    volume_check_finding: str = (
+        "Control-plane volume '{name}' on node '{node}' is at '{path}', on the root disk. "
+        "Its base directory should be {base}."
+    )
     volume_reclaim_dry_run_heading: str = "Planned Kubernetes Volume Reclaim API Requests:"
     ollama_prune_dry_run_heading: str = "Planned Ollama Prune Requests:"
     ollama_prune_node_failed: str = "Could not list Ollama models on node {node}."
