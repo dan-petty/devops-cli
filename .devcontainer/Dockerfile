@@ -7,7 +7,7 @@ ARG BASE_IMAGE=base
 # comes from the devtools image (https://github.com/dan-petty/devtools), which names the source
 # of each tool. This file pins the image by digest, and Renovate moves the digest. The two Dev
 # Container Features of .devcontainer/image/devcontainer.json add the user vscode and Podman.
-FROM ghcr.io/dan-petty/devtools:1.5.4@sha256:ecfa053dc8f807cc6e71f8b0031c79fb01f2091b626075121fe7e8f08ef7f1ea AS devtools
+FROM ghcr.io/dan-petty/devtools:1.6.0@sha256:8ea6e7086e023656d096c6adce2c8d235a590425658e796167583f3a0750a523 AS devtools
 
 # The requirements of `uv.lock`, with their hashes and without the project (#4550). A release
 # changes the project version in `pyproject.toml` and `uv.lock`, but not this file, and BuildKit
