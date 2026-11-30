@@ -79,6 +79,7 @@ if command -v gcc; then exit 1; fi
 if python -c 'import pytest' 2>/dev/null; then exit 1; fi
 SMOKE
 
-# The checks above ran as the user of the image. This line is for the scan of this file only
-# (Trivy DS-0002).
+# The checks above ran as the user of the image. These lines are for the scan of this file only:
+# no container runs from this file (Trivy DS-0002 and DS-0026).
 USER 1000:1000
+HEALTHCHECK NONE

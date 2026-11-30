@@ -75,13 +75,6 @@ The MCP tool `scan_sast` SHALL scan with `DEFAULT_SEMGREP_CONFIG` when the calle
 - **WHEN** an MCP client calls `scan_sast` with the config `../../etc/passwd`
 - **THEN** the tool raises a validation error that names `config`, and no Semgrep run starts
 
-### Requirement: The Popeye tool runs the Popeye adapter over the namespace
-The agent tool `scan_popeye` SHALL run the Popeye adapter of `devops_cli.security` over the namespace that the agent names, or over every namespace when the agent names none. Popeye SHALL start in a new empty directory, in the sandbox with the network profile `kube-api`. The tool SHALL keep no command line of its own, and SHALL reply as the other agent scan tools reply.
-
-#### Scenario: Popeye finds issues in a namespace
-- **WHEN** the agent calls `scan_popeye("argocd")`, and Popeye reports six issues at warn and error level
-- **THEN** Popeye starts in an empty directory with `popeye -o json -l warn -n argocd`, and the reply is `Popeye scan status: ok`, then `Findings (6):`, then one line for each finding
-
 ### Requirement: The uv audit tool runs the uv audit adapter over a directory
 The agent tool `scan_uv_audit` and the MCP tool `scan_uv_audit` SHALL take only `directory`, a path inside the workspace, and SHALL run the uv audit adapter of `devops_cli.security` there. They SHALL keep no command line of their own, and SHALL reply as the other agent scan tools reply, with the scanner named `uv audit`.
 
@@ -130,3 +123,10 @@ The agent tool `tf_lint` SHALL run the tflint adapter over its target, a path in
 #### Scenario: The agent tools are listed
 - **WHEN** a test lists the names of the agent tools
 - **THEN** no name is `docker_analyze_layers`
+
+### Requirement: The Polaris tool runs the Polaris adapter over the namespace
+The agent tool `scan_polaris` SHALL run the Polaris adapter of `devops_cli.security` over the namespace that the agent names, or over every namespace when the agent names none. Polaris SHALL start in a new empty directory, in the sandbox with the network profile `kube-api`. The tool SHALL keep no command line of its own, and SHALL reply as the other agent scan tools reply.
+
+#### Scenario: Polaris finds failed checks in a namespace
+- **WHEN** the agent calls `scan_polaris("argocd")`, and Polaris reports nine failed checks of two resources of `argocd` and checks of one resource of another namespace
+- **THEN** Polaris starts in an empty directory with `polaris audit --format json --only-show-failed-tests --log-level error --namespace argocd`, and the reply is `Polaris scan status: ok`, then `Findings (9):`, then one line for each finding

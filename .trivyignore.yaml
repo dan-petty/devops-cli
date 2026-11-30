@@ -14,6 +14,52 @@ misconfigurations:
       - k8s/devops/cronjob-repos-drift.yaml
     statement: Untagged runner image; Argo CD Image Updater sets digest in Application devops (#7562)
     expired_at: 2026-12-01
+  - id: KSV-0013
+    paths:
+      - k8s/devops/cronjob-runner.yaml
+      - k8s/devops/cronjob-stage.yaml
+      - k8s/devops/cronjob.yaml
+      - k8s/devops/mcp-server/deployment.yaml
+      - k8s/devops/roadmap-service/cronjob-planner-run.yaml
+      - k8s/devops/roadmap-service/deployment.yaml
+    statement: Untagged project images; Argo CD Image Updater sets the digest in Application devops (#4409)
+    expired_at: 2026-12-03
+  - id: KSV-0020
+    paths: &project-workloads
+      - k8s/devops/cronjob-openrouter-reconcile.yaml
+      - k8s/devops/cronjob-repos-drift.yaml
+      - k8s/devops/cronjob-runner.yaml
+      - k8s/devops/cronjob-stage.yaml
+      - k8s/devops/cronjob.yaml
+      - k8s/devops/mcp-server/deployment.yaml
+      - k8s/devops/roadmap-service/cronjob-planner-run.yaml
+      - k8s/devops/roadmap-service/deployment.yaml
+    statement: The project images own their files as 1000:1000; each pod runs as 1000 with a read-only root and no capability (#4409)
+    expired_at: 2026-12-03
+  - id: KSV-0021
+    paths: *project-workloads
+    statement: The project images own their files as 1000:1000; each pod runs as group 1000 with a read-only root and no capability (#4409)
+    expired_at: 2026-12-03
+  - id: KSV-0125
+    paths: *project-workloads
+    statement: Project images from ghcr.io/dan-petty that CI of this repository builds; the check trusts only cloud registries by default (#4409)
+    expired_at: 2026-12-03
+  - id: KSV-01010
+    paths:
+      - k8s/devops/configmap.yaml
+      - k8s/devops/configmap-sandbox.yaml
+    statement: The check matches the key valkey and the Valkey ACL user brain; no password is in the ConfigMap, Secret devops-cli holds them (#4409)
+    expired_at: 2026-12-03
+  - id: KSV-0036
+    paths:
+      - k8s/devops/roadmap-service/deployment.yaml
+    statement: The pod sets automountServiceAccountToken false and mounts a projected token to create Jobs; the check reads the Deployment spec (#4409)
+    expired_at: 2026-12-03
+  - id: KSV-0048
+    paths:
+      - k8s/devops/roadmap-service/role.yaml
+    statement: The Service creates, patches and deletes its Jobs; policies roadmap-service-jobs and roadmap-service-job-deletes limit them (#4409)
+    expired_at: 2026-12-03
 # The image findings that no released version of the pinned tool fixes yet (SECURITY.md, A Finding
 # with No Fix). Each entry names one finding in one binary: `paths` is the Trivy target of the
 # binary and `purls` is the package that Trivy reports, so the entry hides no other binary.

@@ -720,11 +720,8 @@ CONST_REVIEW_SCAN_TRIVY_CONFIG = "{}\n"
 CONST_KUBE_LINTER_CONFIG_FILE: Final[str] = ".kube-linter.yaml"
 CONST_REVIEW_SCAN_GITLEAKS_CONFIG = "[extend]\nuseDefault = true\n"
 CONST_REVIEW_SCAN_BANDIT_INI = "[bandit]\n"
-# The `group` that Popeye 0.22 writes for an issue of the resource itself, not of one of its
-# containers: `__root__`, or empty for an issue that it measured (#1434).
-CONST_POPEYE_RESOURCE_GROUPS: Final[frozenset[str]] = frozenset({"", "__root__"})
-# The prefix of the empty directory that a Popeye scan starts in (#2132).
-CONST_POPEYE_SCAN_DIR_PREFIX: Final[str] = "devops-scan-popeye-"
+# The prefix of the empty directory that a Polaris scan starts in (#2132).
+CONST_POLARIS_SCAN_DIR_PREFIX: Final[str] = "devops-scan-polaris-"
 CONST_REVIEW_SCAN_GOLANGCI_LINT_CONFIG: Final[str] = (
     'version: "2"\n'
     "linters:\n"
@@ -5665,13 +5662,9 @@ CONST_TOOL_ADDRESS_SPACE_BYTES: Final[dict[str, int]] = {
 # The paths of the host that a tool reads when it starts, by tool, which the sandbox binds
 # read-only when they exist. The engine of Semgrep 1.179.0 loads the CA bundle when it starts, and
 # stops with "ca-certs: no trust anchor file found" without it, though a scan uses no network
-# (measured 2026-10-24, #2096). The directory holds public certificates only. Popeye 0.22.1 is
-# built without cgo, and stops with "user: Current requires cgo or $USER set in environment" when
-# it cannot find the user in the user database (measured 2026-10-28, #2132). The file holds no
-# password.
+# (measured 2026-10-24, #2096). The directory holds public certificates only.
 CONST_TOOL_HOST_READ_ONLY_PATHS: Final[dict[str, tuple[str, ...]]] = {
     "semgrep": ("/etc/ssl/certs",),
-    "popeye": ("/etc/passwd",),
 }
 # How long the check that the host can start the sandbox may take, in seconds.
 CONST_TOOL_SANDBOX_CHECK_TIMEOUT_SECONDS: Final[float] = 30.0
@@ -5696,7 +5689,7 @@ CONST_TOOL_NETWORK_NONE: Final[str] = "none"
 # The one network profile of the sandbox. It reaches only the Kubernetes API server of one context,
 # only to read, and only the tool `CONST_TOOL_KUBE_API_TOOL` can select it (#2132).
 CONST_TOOL_NETWORK_KUBE_API: Final[str] = "kube-api"
-CONST_TOOL_KUBE_API_TOOL: Final[str] = "popeye"
+CONST_TOOL_KUBE_API_TOOL: Final[str] = "polaris"
 # The programs of a kube-api run (`devops_cli.sandbox.kube_api`): the shell of its two scripts,
 # the relay in the sandbox, the proxy outside it, and the program that ends the proxy with its
 # parent (util-linux). A host without one of them runs no kube-api request.

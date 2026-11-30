@@ -26,7 +26,7 @@ flowchart TD
 
     subgraph Subsystems["Infrastructure & AI Subsystems"]
         SUB_INFRA["Infra Management (Git, K8s, Docker, SSH, Argo)"]
-        SUB_SECOPS["Static Security Scanners (Trivy, Pluto, Popeye, KubeLinter)"]
+        SUB_SECOPS["Static Security Scanners (Trivy, Pluto, Polaris, KubeLinter)"]
         SUB_AI_REV["Evidence-First Code Review Pipeline"]
         SUB_DEVCONTAINER["Python DevContainer Lifecycle Engine"]
     end

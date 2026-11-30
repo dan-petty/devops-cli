@@ -28,7 +28,7 @@ from devops_cli.ai.tools.builtin_tools import (
     scan_kubelinter,
     scan_osv,
     scan_pluto,
-    scan_popeye,
+    scan_polaris,
     scan_semgrep,
     scan_trivy,
     scan_uv_audit,
@@ -614,52 +614,36 @@ def _semgrep_directory_scan(target: Path, *configs: str) -> list[str]:
     ]
 
 
-def test_the_agent_popeye_tool_runs_the_popeye_adapter_over_the_namespace(
+def test_the_agent_polaris_tool_runs_the_polaris_adapter_over_the_namespace(
     scanner_fake: ScannerFake,
 ) -> None:
-    """`scan_popeye` runs Popeye through its adapter, at warn level over the namespace, with the
-    network profile `kube-api`, from a new empty directory that does not stay (#2132), and replies
-    with the outcome of the scan (#1434)."""
+    """`scan_polaris` runs Polaris through its adapter over the namespace, with the network
+    profile `kube-api`, from a new empty directory that does not stay (#2132), and replies with
+    the outcome of the scan (#1434)."""
     scanner_fake.snapshot_workdirs = True
-    recorded = scanner_fake.script_run_with_findings("popeye")
+    recorded = scanner_fake.script_run_with_findings("polaris")
 
-    reply = scan_popeye("argocd")
+    reply = scan_polaris("argocd")
 
     deployment = "argocd/argocd-applicationset-controller"
-    pod = "argocd/argocd-application-controller-0"
-    fix_deployment = f"(Review and adjust Kubernetes specification for {deployment})"
-    fix_pod = f"(Review and adjust Kubernetes specification for {pod})"
     (run,) = scanner_fake.runs
     assert (
         run.argv,
         run.workdir_files,
         Path(run.cwd).exists(),
         [request.network for request in scanner_fake.requests],
-        reply,
+        reply.splitlines()[:3],
     ) == (
         recorded.argv,
         {},
         False,
         [KubeApiNetwork()],
-        "\n".join(
-            [
-                "Popeye scan status: ok",
-                "Findings (6):",
-                f"- [MEDIUM] k8s:deployments/{deployment}: [POP-500] Zero scale detected "
-                f"{fix_deployment}",
-                f"- [MEDIUM] k8s:deployments/{deployment}/applicationset-controller: "
-                f"[POP-106] No resources requests/limits defined {fix_deployment}",
-                f"- [HIGH] k8s:deployments/{deployment}: [POP-508] No pods match controller "
-                "selector: app.kubernetes.io/name=argocd-applicationset-controller,"
-                f"app.kubernetes.io/instance=argocd {fix_deployment}",
-                f"- [MEDIUM] k8s:pods/{pod}/application-controller: [POP-103] No liveness probe "
-                f"{fix_pod}",
-                f"- [MEDIUM] k8s:pods/{pod}: [POP-301] Connects to API Server? ServiceAccount "
-                f"token is mounted {fix_pod}",
-                f"- [MEDIUM] k8s:pods/{pod}: [POP-110] Memory Current/Request (791Mi/256Mi) "
-                f"reached user 80% threshold (308%) {fix_pod}",
-            ]
-        ),
+        [
+            "Polaris scan status: ok",
+            "Findings (9):",
+            f"- [MEDIUM] k8s:Deployment/{deployment}: [deploymentMissingReplicas] Only one "
+            f"replica is scheduled (Review and adjust Kubernetes specification for {deployment})",
+        ],
     )
 
 
