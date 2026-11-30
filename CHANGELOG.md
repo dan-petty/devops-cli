@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.262.0](https://github.com/dan-petty/devops-cli/compare/v0.261.2...v0.262.0) (2026-11-30)
+
+
+### Features
+
+* **k8s:** audit reads the Polaris config of an environment ([#7892](https://github.com/dan-petty/devops-cli/issues/7892)) ([c04bc42](https://github.com/dan-petty/devops-cli/commit/c04bc424490e2a2597514468cfcbeae1d8a1b253))
+
 ## [0.261.2](https://github.com/dan-petty/devops-cli/compare/v0.261.1...v0.261.2) (2026-11-30)
 
 
