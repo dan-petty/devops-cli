@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.265.2](https://github.com/dan-petty/devops-cli/compare/v0.265.1...v0.265.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **k8s:** give the runner agent 4 GiB of temporary storage ([#7960](https://github.com/dan-petty/devops-cli/issues/7960)) ([48b7140](https://github.com/dan-petty/devops-cli/commit/48b7140c55757a7aba8ea0232d7e50cf2cc452ca)), closes [#7953](https://github.com/dan-petty/devops-cli/issues/7953)
+* **monitoring:** skip the design rules for upstream dashboard copies ([#7947](https://github.com/dan-petty/devops-cli/issues/7947)) ([1e8670d](https://github.com/dan-petty/devops-cli/commit/1e8670d04206831869e77041b03a1b5083806dd0))
+* **monitoring:** skip the design rules for upstream dashboard copies ([#7947](https://github.com/dan-petty/devops-cli/issues/7947)) ([734b95f](https://github.com/dan-petty/devops-cli/commit/734b95f2082c87b895c5bc83093e76ac4df795dd))
+
 ## [0.265.1](https://github.com/dan-petty/devops-cli/compare/v0.265.0...v0.265.1) (2026-11-30)
 
 
