@@ -3,8 +3,11 @@
 A plan that cites a `devops` command line in Feasibility or tasks is checked against the Click
 command tree with `resolve_devops_argv`, without running any command. An unknown command, an
 unknown option flag or an unexpected extra argument is refused. A code span marks where its
-command ends. A command cited in a sentence ends at the first word that the command tree does not
-take (`cited_command_length`, #4956), so the English words after it are no arguments. A quoted
+command ends. A span that is the name of a requirement, of a base spec or of the delta of the
+plan, is a name and no command (#7927). A command cited in a sentence ends at the first word that
+the command tree does not take (`cited_command_length`, #4956), so the English words after it are
+no arguments. A command between two backticks that is in no code span, as in a quoted source line
+that holds backticks, ends at the second backtick (#7927). A quoted
 tuple key cited in Feasibility or tasks, in a sentence that names the exposure table, is checked
 against `CONST_MCP_EXPOSURE_TABLE` and refused when absent.
 """
@@ -14,8 +17,8 @@ from __future__ import annotations
 import ast
 import re
 import shlex
-from collections.abc import Iterator
-from itertools import takewhile
+from collections.abc import Collection, Iterator, Mapping
+from itertools import chain, takewhile
 from typing import TYPE_CHECKING, Final
 
 from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
@@ -100,6 +103,18 @@ def _proposal_citation_texts(proposal: StageProposal) -> list[str]:
     return texts
 
 
+def _requirement_names(
+    proposal: StageProposal, base: Mapping[str, Collection[str]]
+) -> frozenset[str]:
+    """The name of each requirement of the base specs `base` and of the delta of `proposal`."""
+    names: list[str] = list(chain.from_iterable(base.values()))
+    for spec in proposal.specs:
+        names.extend(requirement.name for requirement in (*spec.added, *spec.modified))
+        names.extend(removal.name for removal in spec.removed)
+        names.extend(chain.from_iterable((r.from_name, r.to_name) for r in spec.renamed))
+    return frozenset(name.strip() for name in names)
+
+
 def _command_words(words: list[str]) -> list[str]:
     """The words of `words` up to the first shell operator, which ends a command."""
     return list(takewhile(lambda word: not _is_operator(word), words))
@@ -116,22 +131,27 @@ def _code_span_commands(span: str) -> Iterator[tuple[str, list[str]]]:
 
 def _prose_commands(text: str) -> Iterator[tuple[str, list[str]]]:
     """Each devops command that `text` cites in a sentence: its prefix and the words after
-    `devops` that the command tree lists (#4956). A command ends at the next cited command too."""
+    `devops` that the command tree lists (#4956). A command ends at the next cited command too.
+    A command that a backtick opens and closes ends there, as in a code span (#7927)."""
     starts = list(_PROSE_COMMAND_START.finditer(text))
     for index, match in enumerate(starts):
         stop = starts[index + 1].start() if index + 1 < len(starts) else len(text)
+        prefix = " ".join(word for word in match.group(0).split() if word != "!")
+        close = text.find("`", match.end(), stop)
+        if close >= 0 and text.endswith("`", 0, match.start()):
+            yield prefix, _command_words(_shell_words(text[match.end() : close]))
+            continue
         end = _PROSE_COMMAND_END.search(text, match.end(), stop)
         words = _command_words(_shell_words(text[match.end() : end.start() if end else stop]))
         length = cited_command_length([_clean_word(word) for word in words])
-        prefix = " ".join(word for word in match.group(0).split() if word != "!")
         yield prefix, words[:length]
 
 
-def _cited_commands(text: str) -> Iterator[tuple[str, list[str]]]:
+def _cited_commands(text: str, names: frozenset[str]) -> Iterator[tuple[str, list[str]]]:
     """Each devops command cited in `text`: from its code spans when one names `devops`, else
-    from its sentences."""
+    from its sentences. A code span that is one of the requirement `names` cites no command."""
     code_spans = [m.group(1).strip() for m in _CODE_SPAN.finditer(text)]
-    devops_code_spans = [cs for cs in code_spans if "devops" in cs]
+    devops_code_spans = [cs for cs in code_spans if "devops" in cs and cs not in names]
     if not devops_code_spans:
         return _prose_commands(text)
     return (command for span in devops_code_spans for command in _code_span_commands(span))
@@ -176,11 +196,15 @@ def _mcp_exposure_problems(text: str) -> Iterator[str]:
                 yield MESSAGES.roadmap.stage_problem_mcp_exposure_key.format(key=raw)
 
 
-def command_citation_problems(proposal: StageProposal) -> list[str]:
-    """The problems of commands, options and MCP exposure table keys cited in `proposal` (#3302)."""
+def command_citation_problems(
+    proposal: StageProposal, requirements: Mapping[str, Collection[str]] | None = None
+) -> list[str]:
+    """The problems of commands, options and MCP exposure table keys cited in `proposal` (#3302).
+    `requirements` holds the names of the base requirements, by capability (#7927)."""
+    names = _requirement_names(proposal, requirements or {})
     problems: list[str] = []
     for text in _proposal_citation_texts(proposal):
-        for prefix, words in _cited_commands(text):
+        for prefix, words in _cited_commands(text, names):
             if problem := _command_problem(prefix, words):
                 problems.append(problem)
         problems.extend(_mcp_exposure_problems(text))
