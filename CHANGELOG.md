@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.265.4](https://github.com/dan-petty/devops-cli/compare/v0.265.3...v0.265.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ci:** close the rescan and trigger gaps of the workflows ([#7966](https://github.com/dan-petty/devops-cli/issues/7966)) ([c136e76](https://github.com/dan-petty/devops-cli/commit/c136e762902b03be0d0647cc4889a41aa6ba60b3))
+* **k8s:** accept a chart default image with no digest in image-pins ([#7968](https://github.com/dan-petty/devops-cli/issues/7968)) ([6538465](https://github.com/dan-petty/devops-cli/commit/6538465a3e1d2ad3c8335ba22a3849e88338cccc))
+
 ## [0.265.3](https://github.com/dan-petty/devops-cli/compare/v0.265.2...v0.265.3) (2026-11-30)
 
 
