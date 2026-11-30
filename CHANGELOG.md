@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.261.1](https://github.com/dan-petty/devops-cli/compare/v0.261.0...v0.261.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **telemetry:** count a round that fails before its first row ([#7881](https://github.com/dan-petty/devops-cli/issues/7881)) ([b749e89](https://github.com/dan-petty/devops-cli/commit/b749e89cd087ab7edbdceffcc8914323bb321d99)), closes [#3666](https://github.com/dan-petty/devops-cli/issues/3666)
+
 ## [0.261.0](https://github.com/dan-petty/devops-cli/compare/v0.260.0...v0.261.0) (2026-11-30)
 
 
