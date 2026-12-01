@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.269.1](https://github.com/dan-petty/devops-cli/compare/v0.269.0...v0.269.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **service:** cap redelivery POSTs and page the backlog ([#8026](https://github.com/dan-petty/devops-cli/issues/8026)) ([313e89f](https://github.com/dan-petty/devops-cli/commit/313e89fc2eb91b534d21f0767a5ab3c96f355b13))
+
 ## [0.269.0](https://github.com/dan-petty/devops-cli/compare/v0.268.5...v0.269.0) (2026-12-01)
 
 
