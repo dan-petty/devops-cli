@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.270.3](https://github.com/dan-petty/devops-cli/compare/v0.270.2...v0.270.3) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** override tar to 8.0.4 for GHSA-25mm-r35j-6hgm ([#8063](https://github.com/dan-petty/devops-cli/issues/8063)) ([e5646fe](https://github.com/dan-petty/devops-cli/commit/e5646fec5fbe577e78bfb44308a170c3579cbe3e))
+
 ## [0.270.2](https://github.com/dan-petty/devops-cli/compare/v0.270.1...v0.270.2) (2026-12-01)
 
 
