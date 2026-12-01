@@ -34,13 +34,12 @@ from devops_cli.k8s.app_sources import (
 from devops_cli.k8s.argocd_gate import discover_argocd_applications
 from devops_cli.k8s.environment import EnvironmentTree
 from devops_cli.k8s.template import build_manifest_path
+from devops_cli.k8s.workers import render_worker_count
 from devops_cli.lang import ERRORS
 
 # The folders under the work folder of `write_path_renders`: the builds, and the fetched sources.
 _RENDERS_DIR: Final[str] = "renders"
 _SOURCES_DIR: Final[str] = "sources"
-# Sources built at the same time: each build waits on kubectl, or on a fetch, for most of its time.
-_WORKERS: Final[int] = 8
 
 
 def path_source_folder(trees: SourceTrees, source: Mapping[str, Any]) -> Path | None:
@@ -95,7 +94,7 @@ def write_path_renders(
         if rendered is not None:
             item[0].write_text(rendered, encoding="utf-8")
 
-    with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+    with ThreadPoolExecutor(max_workers=render_worker_count()) as pool:
         list(pool.map(write, sources))
     return renders
 
