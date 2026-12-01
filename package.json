@@ -6,6 +6,7 @@
     "style-dictionary": "5.8.0"
   },
   "overrides": {
+    "cross-spawn": "7.1.0",
     "style-dictionary": {
       "glob": "15.0.0",
       "minimatch": "11.0.10"
