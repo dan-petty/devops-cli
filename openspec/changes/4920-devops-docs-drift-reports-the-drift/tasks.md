@@ -78,7 +78,7 @@ Adds: `drift`, `DriftFormat`
 
 Kind: other. Reads: `docs/ROUTINE_TASKS.md`. Changes: `docs/ROUTINE_TASKS.md`.
 
-- [ ] 8.1 Add a section Content census to `docs/ROUTINE_TASKS.md`. It tells agents to run the drift command of the docs group with the options --offline and --format json, to add --lychee-json with a report of lychee JSON output when lychee is installed, and to run the command without --offline on a workstation with the Qdrant service. It lists each rule, the class of each finding and the action: fix the document, or ask for a superseding ADR for an ADR in force. Add a row for the routine in the master matrix of the document.
+- [ ] 8.1 Add a section Content census to `docs/ROUTINE_TASKS.md`. It tells agents to run the drift command of the docs group with the options --offline and --format json, to add --lychee-json with a report of lychee JSON output when lychee is installed, and to run the command without --offline on a workstation with the Qdrant service. It lists each rule, the class of each finding and the action: fix the document, or ask for a superseding ADR for an ADR in force. Add a row for the routine in the master matrix of the document, and run this check by hand: Search `docs/ROUTINE_TASKS.md` for the heading Content census and confirm that the section names the drift command of the docs group and that the master matrix holds its row.
 - [ ] 8.2 Edit `docs/ROUTINE_TASKS.md` to add the content census routine
   - Verification: `$ uv run devops ci docs` passes
 
