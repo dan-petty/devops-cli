@@ -10,7 +10,8 @@ The job `DevContainer Image` averages 417 s over its last 10 pull request runs, 
 - Add an `event` field to `src/devops_cli/ci/job_time.py:class JobTimeCheck`, with the default `push`, and add the check of the job `DevContainer Image` of `devcontainer-image.yml` over 10 `pull_request` runs with no branch.
 - Group the reads by workflow, event, branch and count, and name the scope of a pull request check in the report, the alarm title and the alarm marker.
 - Edit the comment of the job in `.github/workflows/devcontainer-image.yml` so that it says `devops ci job-time` reads the job.
-- Spec delta: modify two requirements of `ci-job-time` and add two that hold the new check and its alarm. The cut of the build time stays in #7984.
+- Say the new check and its scope in the help and the messages of `devops ci job-time`, in the generated command pages, in `docs/TESTING.md` (Run time), and in the comment and the step name of the job `job-time` of `.github/workflows/ci.yml`.
+- Spec delta: modify four requirements of `ci-job-time` and add three that hold the new check, its alarm and its scope. The cut of the build time stays in #7984.
 - The change fits one pull request.
 
 ## Capabilities
@@ -21,11 +22,12 @@ None.
 
 ### Modified Capabilities
 
-- `ci-job-time`: The DevContainer Image job of its pull request runs is checked, The DevContainer Image alarm files one P0 issue over the limit, The mean time of the test job over its last runs is checked, The conclusion of the job counts, not the conclusion of the run
+- `ci-job-time`: The DevContainer Image job of its pull request runs is checked, The DevContainer Image alarm files one P0 issue over the limit, A check with no branch is named by its event, The mean time of the test job over its last runs is checked, The conclusion of the job counts, not the conclusion of the run, Only the wanted runs are read, A mean over the limit has one P0 issue
 
 ## Impact
 
-- Code: `src/devops_cli/github/client.py`, `src/devops_cli/ci/job_time.py`, `src/devops_cli/commands/ci.py`, `.github/workflows/devcontainer-image.yml`
+- Code: `src/devops_cli/github/client.py`, `src/devops_cli/ci/job_time.py`, `src/devops_cli/commands/ci.py`, `src/devops_cli/lang/en/help.py`, `src/devops_cli/lang/en/messages.py`, `.github/workflows/devcontainer-image.yml`, `.github/workflows/ci.yml`
+- Documents: `docs/TESTING.md`, `docs/CLI_REFERENCE.md`, `docs/commands/ci.md`
 - Tests: `tests/github/test_ci_job_time.py`
 
 ## Feasibility

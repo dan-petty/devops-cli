@@ -1,9 +1,10 @@
-"""Whether a CI job stays inside its time budget, read from its last runs on a branch (#2699).
+"""Whether a CI job stays inside its time budget, read from its last runs (#2699).
 
 AGENTS.md rule 5 makes a check that averages more than 5 minutes a P0 bug, and the owner allows
 1 minute more for the variation of the runners (2026-10-23). A pull request cannot show the mean:
-its own run is one sample. The check reads the last runs of the job on the branch from GitHub's
-Actions API instead, and passes only when it read all that it asked for and their mean is inside
+its own run is one sample. The check reads the last runs of the job from GitHub's Actions API
+instead: the push runs of a branch, or, for a job that no push starts, its pull request runs on
+each branch (#7970). It passes only when it read all that it asked for and their mean is inside
 the limit. The time in the queue is reported, but the limit does not apply to it (#4634). When the
 mean is over the limit, `raise_alarm` writes the report into the body of the open alarm issue of
 the check, or files one with the priority P0, so one breach has one issue (#5247) and the issue
@@ -62,16 +63,29 @@ _RELEASE_IMAGE_JOB_NAMES: Final[tuple[str, ...]] = (
 )
 _RELEASE_IMAGE_RUNS: Final[int] = 10
 
+# The job of #7970 builds and starts the devcontainer image. Its workflow has no `push` trigger,
+# so the check reads its pull request runs, with no branch.
+_DEVCONTAINER_WORKFLOW_FILE: Final[str] = "devcontainer-image.yml"
+_DEVCONTAINER_JOB_NAME: Final[str] = "DevContainer Image"
+_DEVCONTAINER_RUNS: Final[int] = 10
+
 
 @dataclass(frozen=True)
 class JobTimeCheck:
-    """One job whose duration is checked against a limit over its last runs."""
+    """One job whose duration is checked against a limit over its last runs of one event. An
+    empty `branch` reads the runs of each branch."""
 
     workflow: str
     branch: str
     job: str
     runs: int
     limit_seconds: float
+    event: str = "push"
+
+    @property
+    def run_scope(self) -> str:
+        """What names the runs read: the branch, or the event when the check has no branch."""
+        return self.branch or self.event
 
 
 JOB_TIME_CHECKS: Final[tuple[JobTimeCheck, ...]] = (
@@ -91,6 +105,14 @@ JOB_TIME_CHECKS: Final[tuple[JobTimeCheck, ...]] = (
             limit_seconds=CONST_CI_JOB_TIME_LIMIT_SECONDS,
         )
         for job_name in _RELEASE_IMAGE_JOB_NAMES
+    ),
+    JobTimeCheck(
+        workflow=_DEVCONTAINER_WORKFLOW_FILE,
+        branch="",
+        job=_DEVCONTAINER_JOB_NAME,
+        runs=_DEVCONTAINER_RUNS,
+        limit_seconds=CONST_CI_JOB_TIME_LIMIT_SECONDS,
+        event="pull_request",
     ),
 )
 
@@ -172,19 +194,20 @@ def check_job_time(
 
 
 def job_time_reads(checks: Sequence[JobTimeCheck]) -> tuple[tuple[JobTimeCheck, ...], ...]:
-    """The checks of `checks` in groups of one workflow, branch and count, in the order of their
-    first check. One read of the runs serves each group (#6734)."""
-    groups: dict[tuple[str, str, int], list[JobTimeCheck]] = {}
+    """The checks of `checks` in groups of one workflow, event, branch and count, in the order of
+    their first check. One read of the runs serves each group (#6734)."""
+    groups: dict[tuple[str, str, str, int], list[JobTimeCheck]] = {}
     for check in checks:
-        groups.setdefault((check.workflow, check.branch, check.runs), []).append(check)
+        key = (check.workflow, check.event, check.branch, check.runs)
+        groups.setdefault(key, []).append(check)
     return tuple(tuple(group) for group in groups.values())
 
 
 def check_job_times(
     client: GitHubClient, repo: str, checks: Sequence[JobTimeCheck]
 ) -> tuple[JobTimeReport, ...]:
-    """The report of each check of `checks`, in their order. The checks of one workflow, branch
-    and count share one read, so the jobs of a run are asked for one time (#6734)."""
+    """The report of each check of `checks`, in their order. The checks of one workflow, event,
+    branch and count share one read, so the jobs of a run are asked for one time (#6734)."""
     reports: dict[JobTimeCheck, JobTimeReport] = {}
     for group in job_time_reads(checks):
         first = group[0]
@@ -194,6 +217,7 @@ def check_job_times(
             branch=first.branch,
             jobs=tuple(check.job for check in group),
             count=first.runs,
+            event=first.event,
         )
         for check in group:
             reports[check] = JobTimeReport(
@@ -214,13 +238,13 @@ class Alarm:
     filed: bool
 
 
-def alarm_marker(job: str, *, workflow: str, branch: str) -> str:
-    """The line in the body of the alarm issue of `job` of `workflow` on `branch`, which no
+def alarm_marker(job: str, *, workflow: str, scope: str) -> str:
+    """The line in the body of the alarm issue of `job` of `workflow` on `scope`, which no
     reader sees and which tells the issue of one check from the issue of another."""
-    return f"<!-- {ALARM_MARKER}: {job} of {workflow} on {branch} -->"
+    return f"<!-- {ALARM_MARKER}: {job} of {workflow} on {scope} -->"
 
 
-def alarm_text(report: JobTimeReport, repo: str, *, workflow: str, branch: str) -> str:
+def alarm_text(report: JobTimeReport, repo: str, *, workflow: str, scope: str) -> str:
     """The report in the body of the alarm issue: the mean, the limit and each run read."""
     rows = "".join(
         f"| [{run.run_id}](https://github.com/{repo}/actions/runs/{run.run_id}) "
@@ -229,7 +253,7 @@ def alarm_text(report: JobTimeReport, repo: str, *, workflow: str, branch: str) 
     )
     return (
         f"`devops ci job-time` found that the last {report.wanted} runs of `{report.job}` of "
-        f"`{workflow}` on `{branch}` took {report.mean_seconds:.0f} s on average. The limit is "
+        f"`{workflow}` on `{scope}` took {report.mean_seconds:.0f} s on average. The limit is "
         f"{report.limit_seconds:.0f} s. A mean over the limit is a P0 bug (AGENTS.md rule 5). "
         "Find the change that made the check slow, and fix it or revert it (docs/TESTING.md, "
         "Run time).\n\n"
@@ -290,7 +314,7 @@ def raise_incident_alarm(
 
 
 def raise_alarm(
-    client: GitHubClient, repo: str, report: JobTimeReport, *, workflow: str, branch: str
+    client: GitHubClient, repo: str, report: JobTimeReport, *, workflow: str, scope: str
 ) -> Alarm:
     """Write the report into the body of the open alarm issue of the check of `report`, the lowest
     number when more than one is open, or file one with the priority P0 when none is open (#5247).
@@ -302,8 +326,8 @@ def raise_alarm(
     it now, replaces only the report in it, and posts no comment: the issue holds the report one
     time (#6199). A body that already holds the same report gets no change.
     """
-    marker = alarm_marker(report.job, workflow=workflow, branch=branch)
-    text = alarm_text(report, repo, workflow=workflow, branch=branch)
+    marker = alarm_marker(report.job, workflow=workflow, scope=scope)
+    text = alarm_text(report, repo, workflow=workflow, scope=scope)
     title = _ALARM_TITLE.format(
         job=report.job, mean=report.mean_seconds, limit=report.limit_seconds
     )

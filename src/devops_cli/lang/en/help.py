@@ -1190,11 +1190,12 @@ class CICommandHelp:
     job_time: str = (
         "Fail when the last runs of a CI job average more than the limit. By default, reads the "
         "test job of ci.yml over 20 runs, and the jobs Build, Verify and Attest & Tag of the MCP "
-        "Server and Runner images under the job Publish of release.yml over 10 runs, on main, each "
-        "at the 360 s limit. "
-        "An option narrows the run to one check. Reads the job times from GitHub's Actions API: "
-        "one read serves the checks of one workflow and stops after a fixed count of runs. Fails "
-        "when any mean is over the limit or a read is short."
+        "Server and Runner images under the job Publish of release.yml over 10 runs, on main. It "
+        "also reads the job DevContainer Image of devcontainer-image.yml over 10 pull request "
+        "runs. Each check has the 360 s limit. An option narrows the run to one check. Reads the "
+        "job times from GitHub's Actions API: one read serves the checks of one workflow and "
+        "stops after a fixed count of runs. Fails when any mean is over the limit or a read is "
+        "short."
     )
     shard: str = (
         "Number of the part of the test suite this run covers, from 1 to --shards. CI runs each "
@@ -1209,8 +1210,8 @@ class CICommandHelp:
         "Name of the check whose time is read, as the Actions API names the job, such as "
         "'Publish / Runner Image / Build'. The time is the run time of that job plus the run "
         "time of the slowest of its shard jobs named '<name> (...)'. Time in the queue is shown "
-        "but not counted. By default, reads the test job and the six release image jobs. An "
-        "option narrows the run to one check."
+        "but not counted. By default, reads the test job, the six release image jobs and the "
+        "DevContainer Image job. An option narrows the run to one check, which reads push runs."
     )
     job_time_workflow: str = "Workflow file that holds the job."
     job_time_branch: str = "Branch whose push runs are read."

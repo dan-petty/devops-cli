@@ -436,11 +436,13 @@ jobs:
   # tolerance for the variation of the runners. The run of one pull request is one sample, so this
   # job reads the last twenty completed pushes to main from the Actions API, and the last ten
   # release runs of the jobs Build, Verify and Attest & Tag of the MCP Server and Runner images in
-  # release.yml, such as `Publish / Runner Image / Build`. It fails when the mean of any check is
-  # over 360 s (#2699, #5247, #6522, #6734). One read of release.yml serves its six checks and stops
-  # after a fixed count of runs, so the job ends inside its timeout. Then it writes its report into
-  # the body of the open P0 issue of the check, or files one when none is open, so one breach has
-  # one issue. The time of a run is the run time of the slowest shard job plus that of the job
+  # release.yml, such as `Publish / Runner Image / Build`. It also reads the last ten pull request
+  # runs of the job `DevContainer Image` of devcontainer-image.yml, which no push starts (#7970).
+  # It fails when the mean of any check is over 360 s (#2699, #5247, #6522, #6734). One read of
+  # release.yml serves its six checks, and each read stops after a fixed count of runs, so the job
+  # ends inside its timeout. Then it writes its report into the body of the open P0 issue of the
+  # check, or files one when none is open, so one breach has one issue. The time of a run is the
+  # run time of the slowest shard job plus that of the job
   # `Tests & Coverage`, which joins the shards (#3050). The time the jobs waited for a runner is
   # shown on its own line and is not counted (#4634). The job runs only on the daily schedule and on
   # a manual run: a merge does not change the window of twenty runs much, and a red alarm on each
@@ -470,7 +472,7 @@ jobs:
           save-uv-cache: "false"
           compile-bytecode: "false"
 
-      - name: Check the duration of the test and release image jobs
+      - name: Check the duration of the test and image jobs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: uv run devops ci job-time --repo "$GITHUB_REPOSITORY" --file-issue

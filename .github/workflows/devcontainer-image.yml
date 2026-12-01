@@ -53,6 +53,8 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-26.04
     # About three times its longest run of 416 s: a build with no cache takes longer (#4677).
+    # `devops ci job-time` reads this job over its last 10 pull request runs and files a P0 issue
+    # when their mean is over 360 s (#7970).
     timeout-minutes: 20
     permissions:
       contents: read
