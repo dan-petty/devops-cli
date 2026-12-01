@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.268.1](https://github.com/dan-petty/devops-cli/compare/v0.268.0...v0.268.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.6.4 ([#7991](https://github.com/dan-petty/devops-cli/issues/7991)) ([f52fc83](https://github.com/dan-petty/devops-cli/commit/f52fc83fe403fcc5d61813af0daa0b84d45d448a))
+* **monitoring:** make the SLO rules of a variable service dashboard work ([#7979](https://github.com/dan-petty/devops-cli/issues/7979)) ([51d1e36](https://github.com/dan-petty/devops-cli/commit/51d1e369f1e6dd7be1a6cd7ae0d6191ccad80f16)), closes [#7977](https://github.com/dan-petty/devops-cli/issues/7977)
+* **roadmap:** end repair rounds on a check that cannot pass ([#7993](https://github.com/dan-petty/devops-cli/issues/7993)) ([a1ae3c4](https://github.com/dan-petty/devops-cli/commit/a1ae3c4661ed54c50dc841bb46e0b2be9b8d4018))
+
 ## [0.268.0](https://github.com/dan-petty/devops-cli/compare/v0.267.0...v0.268.0) (2026-12-01)
 
 
