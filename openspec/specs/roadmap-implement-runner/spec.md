@@ -359,11 +359,15 @@ The implement Job and the model fix of the fix-checks Job SHALL call `bootstrap_
 - **THEN** the bootstrap and the install of the hook environments write no tracked file, and the model fix reaches its first model request
 
 ### Requirement: The hook commands of a Job lock nothing
-The Job SHALL start each `pre-commit` command with `uv run --frozen`, so the install of the hook environments and the hook stages write no `uv.lock`.
+The Job SHALL start each `pre-commit` command with `uv run --frozen` when the checkout holds `uv.lock`, and SHALL start the `pre-commit` on PATH when it holds none. So the install of the hook environments and the hook stages write no `uv.lock` and need no lock file.
 
 #### Scenario: The install of the hook environments on a stale lock
 - **WHEN** the implement Job or the model fix of fix-checks installs the hook environments in a worktree whose `uv.lock` does not match `pyproject.toml`
 - **THEN** the command is `uv run --frozen pre-commit install-hooks --config <config>`, and `uv.lock` stays as it is
+
+#### Scenario: The install of the hook environments with no lock file
+- **WHEN** the implement Job installs the hook environments in a worktree that holds `pyproject.toml` and no `uv.lock`
+- **THEN** the command is `pre-commit install-hooks --config <config>`, and no `uv` command runs
 
 ### Requirement: A failed bootstrap ends the Job before its first agent step
 A bootstrap command that exits non-zero or runs out of time SHALL raise `ToolExecutionError` with the command and its output. The implement Job SHALL stop the item at the step `bootstrap` with nothing to push, and the model fix of fix-checks SHALL fail with the error and make no model request.
@@ -532,3 +536,10 @@ The dry run of `devops k8s run-job` SHALL read no CronJob. For the runner templa
 #### Scenario: Scoped check plan builds static row command without constructs
 - **WHEN** `scoped_checks` builds the static check command from `CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS`
 - **THEN** the command runs `--only docs,openspec` and omits `constructs`.
+
+### Requirement: The runner image holds pre-commit
+`RUNNER_TOOLS` SHALL name `pre-commit` as a tool of the devtools image, so the check of the image runs it.
+
+#### Scenario: The check of the image
+- **WHEN** `python -m devops_cli.roadmap.runner_tools` runs with no checkout
+- **THEN** it runs `pre-commit --version`
