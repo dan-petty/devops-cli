@@ -1131,7 +1131,12 @@ class CICommandHelp:
     format_check: str = "Check formatting without writing changes to files."
     lint_check: str = "Check linting without applying automated fixes."
     check_all: str = (
-        "Run in check-only mode without automatically applying formatting or lint fixes."
+        "Run in check-only mode without automatically applying formatting or lint fixes. "
+        "The hooks row still changes the files that a hook fixes."
+    )
+    hooks_row: str = (
+        "Run the pre-commit hygiene hooks over every tracked file. "
+        "A local run fixes the files that a hook changes."
     )
     min_severity: str = "Minimum severity for tests/ (low, medium, high); src/ is scanned at low."
     fix_all: str = "Auto-fix lint/format before reporting status."

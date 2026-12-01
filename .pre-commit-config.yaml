@@ -19,28 +19,43 @@ repos:
         args:
           - --pattern
           - '^(?!(?:(?:feat|fix|perf|refactor|revert|docs|test|build|ci|style|chore)/[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*|copilot/[a-z0-9]+(?:-[a-z0-9]+)*|ci/repository-template)$)'
+      # The `manual` stage is the CI run of the hygiene hooks: the `hooks` row of `devops ci`
+      # (#4779). The manifest of pre-commit-hooks gives `trailing-whitespace`, `end-of-file-fixer`
+      # and `check-added-large-files` the stages `pre-commit`, `pre-push` and `manual`, and
+      # `default_stages` does not change a manifest. The `stages` line of each of them also keeps
+      # it out of `pre-push`, where it ran with no time limit before `branch-current` (#4775).
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md, --markdown-linebreak-ext=markdown]
+        stages: [pre-commit, manual]
         # syrupy writes a blank line of a snapshot as its two-space indent; trimming it breaks the
         # snapshot, which is regenerated, never edited (docs/TESTING.md). A blank line of a
         # recorded diff is one space, and trimming it changes the record (#3030).
         exclude: (^|/)__snapshots__/|^tests/fixtures/roadmap_eval/.*\.diff$
       - id: end-of-file-fixer
+        stages: [pre-commit, manual]
       - id: mixed-line-ending
         args: [--fix=lf]
+        stages: [pre-commit, manual]
       - id: check-yaml
         args: [--allow-multiple-documents]
         exclude: ^(\.devcontainer/|\.vscode/)
+        stages: [pre-commit, manual]
       - id: check-added-large-files
+        # Not in `manual`: with `--all-files` this hook reads only the files that a commit adds.
+        stages: [pre-commit]
         # The recorded tiktoken encodings are data that the test floor loads, and each is larger
         # than the default limit (#3265).
         exclude: ^tests/fixtures/tiktoken/
       - id: detect-private-key
         exclude: ^tests/(ai/test_review_prompt_guardrails\.py|security/test_security_gitleaks\.py)$
+        stages: [pre-commit, manual]
       - id: check-merge-conflict
+        stages: [pre-commit, manual]
       - id: check-toml
+        stages: [pre-commit, manual]
       - id: check-json
         exclude: ^\.vscode/
+        stages: [pre-commit, manual]
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
     rev: 0.40.0
@@ -79,6 +94,7 @@ repos:
         language: unsupported
         types_or: [python, pyi, jupyter]
         require_serial: true
+        stages: [pre-commit, manual]
 
       - id: gitleaks
         name: gitleaks (scan staged changes for secrets)

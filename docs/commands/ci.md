@@ -13,11 +13,11 @@ devops ci [OPTIONS] COMMAND [ARGS]...
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--fix` / `--no-fix` | `boolean` | `True` | Auto-fix lint/format before reporting status. |
-| `--check` | `boolean` | - | Run in check-only mode without automatically applying formatting or lint fixes. |
+| `--check` | `boolean` | - | Run in check-only mode without automatically applying formatting or lint fixes. The hooks row still changes the files that a hook fixes. |
 | `--cache` / `--no-cache` | `boolean` | `True` | Reuse a cached verdict when the codebase is unchanged. Results are recorded either way. |
 | `--force`, `-f` | `boolean` | - | Bypass CI execution cache and force re-execution of all quality gates. |
-| `--only` | `string` | - | Run only the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, openspec, git, test-settings, bwrap, kube-linter, k8s, test-tree, startup-imports, swallowed-failures, domain, roadmap-eval-commits). Comma-separated or repeated. |
-| `--skip` | `string` | - | Skip the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, openspec, git, test-settings, bwrap, kube-linter, k8s, test-tree, startup-imports, swallowed-failures, domain, roadmap-eval-commits). Comma-separated or repeated. |
+| `--only` | `string` | - | Run only the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, hooks, openspec, git, test-settings, bwrap, kube-linter, k8s, test-tree, startup-imports, swallowed-failures, domain, roadmap-eval-commits). Comma-separated or repeated. |
+| `--skip` | `string` | - | Skip the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, hooks, openspec, git, test-settings, bwrap, kube-linter, k8s, test-tree, startup-imports, swallowed-failures, domain, roadmap-eval-commits). Comma-separated or repeated. |
 | `--shard` | `integer` | `1` | Number of the part of the test suite this run covers, from 1 to --shards. CI runs each part on its own runner. |
 | `--shards` | `integer` | `1` | Number of parts the test suite splits into. Above 1, the run covers one part, checks no coverage floor and leaves no cached verdict. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -468,6 +468,22 @@ devops ci constructs [OPTIONS]
 
 ```bash
 devops ci hadolint [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
+## `devops ci hooks`
+
+**Run the pre-commit hygiene hooks over every tracked file. A local run fixes the files that a hook changes.**
+
+```bash
+devops ci hooks [OPTIONS]
 ```
 
 **Options:**

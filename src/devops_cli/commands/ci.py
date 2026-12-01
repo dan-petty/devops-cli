@@ -131,15 +131,9 @@ _REPEAT_SCHEDULING: Final[tuple[str, ...]] = ("--dist", "loadfile")
 # The names of every row in the check registry, in registry order (#5451).
 CHECK_ROW_NAMES: Final[tuple[str, ...]] = CONST_CI_CHECK_ROW_NAMES
 
-# The help of a row whose command does more than run one check, in place of the generated text
-# (#4779). A local run of the hygiene hooks fixes the files that a hook changes, and the generated
-# text hides that.
-_ROW_HELP: Final[dict[str, str]] = {
-    "hooks": (
-        "Run the pre-commit hygiene hooks over every file. "
-        "A local run fixes the files that a hook changes."
-    ),
-}
+# The help of a row whose command does more than check, in place of the generated text. The
+# hygiene hooks of pre-commit have no check-only mode: they fix each file that they refuse (#4779).
+_ROW_HELP: Final[dict[str, str]] = {"hooks": HELP.ci.hooks_row}
 
 
 def _row_help(name: str) -> str:
@@ -1057,7 +1051,7 @@ def get_check_specs() -> list[CheckSpec]:
         ),
         CheckSpec(
             name="hooks",
-            display_title="pre-commit hygiene hooks",
+            display_title=MESSAGES.ci.hooks,
             cmd=[
                 "uv",
                 "run",
