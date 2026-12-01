@@ -21,7 +21,7 @@ How CI scans each container image for vulnerabilities: one composite action runs
 - **THEN** the scan generates the SARIF file and prints findings, but skips the upload step
 
 ### Requirement: The image jobs scan with the action
-The image jobs of `ci.yml`, the `Verify` job of `release-image.yml`, the `devcontainer-smoke` job of `release.yml`, and `devcontainer-image.yml` SHALL call `.github/actions/image-scan`. The Service and MCP Server build scans SHALL use exit code 1. The Runner, DevContainer, and daily rescan runs SHALL use exit code 0.
+The image jobs of `ci.yml`, the `Verify` job of `release-image.yml`, the `devcontainer-smoke` job of `publish.yml`, and `devcontainer-image.yml` SHALL call `.github/actions/image-scan`. The Service and MCP Server build scans SHALL use exit code 1. The Runner, DevContainer, and daily rescan runs SHALL use exit code 0.
 
 #### Scenario: The image workflows are validated
 - **WHEN** a developer runs `uv run devops ci --check --only actionlint,zizmor`
@@ -47,7 +47,7 @@ Each entry of `vulnerabilities:` in `.trivyignore.yaml` SHALL name one finding `
 - **THEN** the command prints no path and exits 0
 
 ### Requirement: Daily rescan of published images
-The workflow `.github/workflows/image-rescan.yml` SHALL run daily at 04:45 UTC on a matrix across each image that `release.yml` publishes: `service`, `runner`, `mcp-server`, `uv-seed` and `devcontainer`. It SHALL scan each image from `ghcr.io` with exit code 0 and upload SARIF under category `trivy-image-<name>`.
+The workflow `.github/workflows/image-rescan.yml` SHALL run daily at 04:45 UTC on a matrix across each image that `publish.yml` publishes: `service`, `runner`, `mcp-server`, `uv-seed` and `devcontainer`. It SHALL scan each image from `ghcr.io` with exit code 0 and upload SARIF under category `trivy-image-<name>`.
 
 #### Scenario: Rescan workflow lint
 - **WHEN** a developer runs `uv run devops ci --check --only actionlint,zizmor`

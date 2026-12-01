@@ -4,7 +4,7 @@ description: >-
   .devcontainer/Dockerfile pins, so the image holds the Dev Container Features, the user vscode and
   the devcontainer.metadata label a child repository reads, for linux/amd64 only and with no
   emulation, and push it by digest (#1895). The Feature layers stay under the project layer (#6470).
-  The pull request job and the release job both call this action, so the pull request check builds
+  The pull request job and the publish job both call this action, so the pull request check builds
   what the release publishes; each then starts the digest with .github/actions/devcontainer-smoke
   before anything attests or tags it. The caller checks out the repository and logs in to every
   registry it names.

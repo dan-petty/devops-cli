@@ -83,7 +83,7 @@ RUN npm ci --omit=optional --ignore-scripts --no-audit --no-fund && \
 # `apt-get upgrade` of sid in its own build, and the runner takes a new devtools image each week
 # through Renovate, so the runner runs no `apt-get upgrade` of its own.
 # `RUNNER_TOOLS` in `src/devops_cli/roadmap/runner_tools.py` lists the programs that a Job needs,
-# and the smoke test of `ci.yml` and `release.yml` checks each one of them on the image.
+# and the smoke test of `ci.yml` and `release-image.yml` checks each one of them on the image.
 FROM devtools AS runner-deps
 
 WORKDIR /app

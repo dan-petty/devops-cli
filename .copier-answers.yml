@@ -1,5 +1,5 @@
 # Copier writes this file. Change an answer with `copier update --data <question>=<answer>`, not here.
-_commit: v0.4.0
+_commit: v0.5.1
 _src_path: https://github.com/dan-petty/github-workflows.git
 code_coverage: false
 code_owner: '@dan-petty'
@@ -13,6 +13,12 @@ extra_labels:
         description: 'A person sets it on a fix pull request: its merge turns on auto-merge
             of the release pull request'
 release_flow: true
+release_publish_permissions:
+    attestations: write
+    contents: write
+    id-token: write
+    packages: write
+    security-events: write
 release_type: python
 required_checks: ''
 scope_descriptions:

@@ -46,19 +46,19 @@ _REPORT_START: Final[str] = "<!-- devops ci job-time report: start -->"
 _REPORT_END: Final[str] = "<!-- devops ci job-time report: end -->"
 
 _RELEASE_WORKFLOW_FILE: Final[str] = "release.yml"
-# The jobs of the two release images of #6522, by the names of the Actions API. release.yml calls
-# release-image.yml one time for each image (#6571), and GitHub names each job of a call
-# `<caller job> / <called job>`: the caller job is `<Title> Image`, and the called jobs are Build,
-# Verify and Attest & Tag. The plan of #6522 names these two images, so their six jobs are the
-# checks. The Service Image jobs average inside the limit, and the DevContainer image is not part
-# of #6522 (design.md of #6734).
+# The jobs of the two release images of #6522, by the names of the Actions API. The job `Publish`
+# of release.yml calls publish.yml (#7980), which calls release-image.yml one time for each image
+# (#6571). GitHub names each job of a call `<caller job> / <called job>`, so the name of an image
+# job is `Publish / <Title> Image / <job>`, and its jobs are Build, Verify and Attest & Tag. The
+# plan of #6522 names these two images, so their six jobs are the checks. The Service Image jobs
+# average inside the limit, and the DevContainer image is not part of #6522 (design.md of #6734).
 _RELEASE_IMAGE_JOB_NAMES: Final[tuple[str, ...]] = (
-    "MCP Server Image / Build",
-    "MCP Server Image / Verify",
-    "MCP Server Image / Attest & Tag",
-    "Runner Image / Build",
-    "Runner Image / Verify",
-    "Runner Image / Attest & Tag",
+    "Publish / MCP Server Image / Build",
+    "Publish / MCP Server Image / Verify",
+    "Publish / MCP Server Image / Attest & Tag",
+    "Publish / Runner Image / Build",
+    "Publish / Runner Image / Verify",
+    "Publish / Runner Image / Attest & Tag",
 )
 _RELEASE_IMAGE_RUNS: Final[int] = 10
 

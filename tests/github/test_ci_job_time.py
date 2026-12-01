@@ -100,28 +100,25 @@ _RELEASE_RUNS = (
 )
 
 
-# The jobs of release.yml on main since #6571, as runs 44977064803 (a release) and 44979901604 (no
-# release) of 2026-11-22 give them. release.yml calls release-image.yml one time for each image,
-# and GitHub names each job of a call `<Title> Image / <job>`. A run that makes no release skips
-# the call, and GitHub shows it as one skipped job whose name it does not expand.
+# The jobs of a run of release.yml on main (#7980). release.yml calls the release workflow of the
+# library github-workflows and, for a release, publish.yml, which calls release-image.yml one
+# time for each image. GitHub names each job of a call `<caller job> / <called job>`, so an image
+# job is `Publish / <Title> Image / <job>`. A run that makes no release skips the call of
+# publish.yml, and GitHub shows it as one skipped job `Publish`.
 _IMAGE_STEP_JOBS = ("Build", "Verify", "Attest & Tag")
 _RELEASE_IMAGE_JOBS = tuple(
-    f"{title} Image / {step}" for title in ("MCP Server", "Runner") for step in _IMAGE_STEP_JOBS
+    f"Publish / {title} Image / {step}"
+    for title in ("MCP Server", "Runner")
+    for step in _IMAGE_STEP_JOBS
 )
 _OTHER_RELEASE_JOBS = (
-    "Upload Release Assets",
-    "Build DevContainer Image",
-    "Smoke-Test DevContainer Image",
-    "Attest & Tag DevContainer Image",
-    *(f"Service Image / {step}" for step in _IMAGE_STEP_JOBS),
+    "Publish / Upload Release Assets",
+    "Publish / Build DevContainer Image",
+    "Publish / Smoke-Test DevContainer Image",
+    "Publish / Attest & Tag DevContainer Image",
+    *(f"Publish / Service Image / {step}" for step in _IMAGE_STEP_JOBS),
 )
-_SKIPPED_RELEASE_JOBS = (
-    "Upload Release Assets",
-    "Smoke-Test DevContainer Image",
-    "Attest & Tag DevContainer Image",
-    "Build DevContainer Image",
-    "${{ matrix.title }} Image",
-)
+_SKIPPED_RELEASE_JOBS = ("Publish",)
 
 
 def _ended_after(seconds: float) -> str:
@@ -131,7 +128,7 @@ def _ended_after(seconds: float) -> str:
 def _release_jobs(seconds: Mapping[str, float]) -> list[dict[str, Any]]:
     """The jobs of a run that made a release. A release image job takes its seconds in `seconds`,
     or 300 s, and each other job takes 100 s."""
-    jobs = [_job("Release Please", "2026-10-29T09:59:00Z", "2026-10-29T09:59:15Z")]
+    jobs = [_job("Release / Release Please", "2026-10-29T09:59:00Z", "2026-10-29T09:59:15Z")]
     jobs += [
         _job(name, "2026-10-29T10:00:00Z", _ended_after(100.0)) for name in _OTHER_RELEASE_JOBS
     ]
@@ -148,7 +145,10 @@ def _no_release_jobs() -> list[dict[str, Any]]:
         _job(name, "2026-10-29T10:00:01Z", "2026-10-29T10:00:00Z", "skipped")
         for name in _SKIPPED_RELEASE_JOBS
     ]
-    return [_job("Release Please", "2026-10-29T09:59:00Z", "2026-10-29T09:59:15Z"), *skipped]
+    return [
+        _job("Release / Release Please", "2026-10-29T09:59:00Z", "2026-10-29T09:59:15Z"),
+        *skipped,
+    ]
 
 
 def _route_jobs(api: GitHubApiFake, run_id: int, jobs: list[dict[str, Any]]) -> None:
@@ -848,12 +848,12 @@ def test_the_default_checks_hold_the_test_job_and_the_six_release_image_jobs() -
 
     assert [(c.workflow, c.branch, c.job, c.runs, c.limit_seconds) for c in JOB_TIME_CHECKS] == [
         ("ci.yml", "main", "Tests & Coverage", 20, 360.0),
-        ("release.yml", "main", "MCP Server Image / Build", 10, 360.0),
-        ("release.yml", "main", "MCP Server Image / Verify", 10, 360.0),
-        ("release.yml", "main", "MCP Server Image / Attest & Tag", 10, 360.0),
-        ("release.yml", "main", "Runner Image / Build", 10, 360.0),
-        ("release.yml", "main", "Runner Image / Verify", 10, 360.0),
-        ("release.yml", "main", "Runner Image / Attest & Tag", 10, 360.0),
+        ("release.yml", "main", "Publish / MCP Server Image / Build", 10, 360.0),
+        ("release.yml", "main", "Publish / MCP Server Image / Verify", 10, 360.0),
+        ("release.yml", "main", "Publish / MCP Server Image / Attest & Tag", 10, 360.0),
+        ("release.yml", "main", "Publish / Runner Image / Build", 10, 360.0),
+        ("release.yml", "main", "Publish / Runner Image / Verify", 10, 360.0),
+        ("release.yml", "main", "Publish / Runner Image / Attest & Tag", 10, 360.0),
     ]
     assert job_time_checks() == JOB_TIME_CHECKS
     assert job_time_checks(job="Custom Job", runs=5, limit_seconds=180.0) == (
@@ -865,12 +865,12 @@ def test_the_default_checks_hold_the_test_job_and_the_six_release_image_jobs() -
 
 # The run times of the release image jobs of run 44977064803 of 2026-11-22.
 _RELEASE_SECONDS = {
-    "MCP Server Image / Build": 114.0,
-    "MCP Server Image / Verify": 80.0,
-    "MCP Server Image / Attest & Tag": 25.0,
-    "Runner Image / Build": 210.0,
-    "Runner Image / Verify": 156.0,
-    "Runner Image / Attest & Tag": 23.0,
+    "Publish / MCP Server Image / Build": 114.0,
+    "Publish / MCP Server Image / Verify": 80.0,
+    "Publish / MCP Server Image / Attest & Tag": 25.0,
+    "Publish / Runner Image / Build": 210.0,
+    "Publish / Runner Image / Verify": 156.0,
+    "Publish / Runner Image / Attest & Tag": 23.0,
 }
 
 
@@ -921,11 +921,11 @@ def test_the_checks_of_one_workflow_ask_for_the_jobs_of_each_run_one_time(
 def test_a_job_with_its_runs_takes_no_older_run_while_the_read_continues_for_another_job(
     github_api: GitHubApiFake, cli: Callable[..., Any]
 ) -> None:
-    """The third release run skipped `Runner Image / Attest & Tag`, as when Verify fails. So the
-    read continues to the eleventh release run, which gives that job its tenth run, and stops
-    there. `Runner Image / Build` took 900 s in that run, but it had its 10 runs before, so its
-    mean covers only its newest 10 runs (#6734)."""
-    build, attest = "Runner Image / Build", "Runner Image / Attest & Tag"
+    """The third release run skipped `Publish / Runner Image / Attest & Tag`, as when Verify
+    fails. So the read continues to the eleventh release run, which gives that job its tenth run,
+    and stops there. `Publish / Runner Image / Build` took 900 s in that run, but it had its 10
+    runs before, so its mean covers only its newest 10 runs (#6734)."""
+    build, attest = "Publish / Runner Image / Build", "Publish / Runner Image / Attest & Tag"
     _route_runs(github_api, [200.0] * 20)
     ids = _route_release_runs(github_api, {build: 200.0}, count=12)
     skipped = _job(attest, "2026-10-29T10:00:01Z", "2026-10-29T10:00:00Z", "skipped")
@@ -985,7 +985,7 @@ def test_a_read_that_finds_no_release_image_job_stops_after_a_fixed_count_of_run
         result.exit_code,
         [line for line in github_api.requested if "/actions/runs/5" in line],
         [line for line in github_api.requested if second_page in line],
-        "Only 0 of the last 10 runs of MCP Server Image / Build could be read" in said,
+        "Only 0 of the last 10 runs of Publish / MCP Server Image / Build could be read" in said,
         f"after the jobs of {bound} runs" in said,
     ) == (
         1,
@@ -999,10 +999,11 @@ def test_a_read_that_finds_no_release_image_job_stops_after_a_fixed_count_of_run
 def test_the_command_files_one_p0_issue_for_a_release_image_job_over_the_limit(
     github_api: GitHubApiFake, cli: Callable[..., Any]
 ) -> None:
-    """`Runner Image / Verify` averages 380 s over 10 release runs, over the 360 s limit: with
-    --file-issue the command files one P0 issue for that job with the four labels, and exits 1."""
+    """`Publish / Runner Image / Verify` averages 380 s over 10 release runs, over the 360 s
+    limit: with --file-issue the command files one P0 issue for that job with the four labels, and
+    exits 1."""
     _route_runs(github_api, [200.0] * 20)
-    _route_release_runs(github_api, {"Runner Image / Verify": 380.0})
+    _route_release_runs(github_api, {"Publish / Runner Image / Verify": 380.0})
     _route_alarm_search(github_api)
     github_api.route("POST", f"/repos/{_REPO}/issues", github_json({"number": 99}, status=201))
 
@@ -1019,7 +1020,7 @@ def test_the_command_files_one_p0_issue_for_a_release_image_job_over_the_limit(
     ) == (
         1,
         f"/repos/{_REPO}/issues",
-        "fix(ci): Runner Image / Verify averages 380 s, over the 360 s limit",
+        "fix(ci): Publish / Runner Image / Verify averages 380 s, over the 360 s limit",
         ["type/bug", "scope/ci", "status/new", "priority/p0-critical"],
         True,
         True,
@@ -1029,10 +1030,10 @@ def test_the_command_files_one_p0_issue_for_a_release_image_job_over_the_limit(
 def test_a_release_image_job_at_the_limit_makes_no_issue_request(
     github_api: GitHubApiFake, cli: Callable[..., Any]
 ) -> None:
-    """`Runner Image / Build` takes 360 s in each of the 10 release runs: the mean is on the limit,
-    so with --file-issue the command exits 0 and searches and files no issue."""
+    """`Publish / Runner Image / Build` takes 360 s in each of the 10 release runs: the mean is
+    on the limit, so with --file-issue the command exits 0 and searches and files no issue."""
     _route_runs(github_api, [200.0] * 20)
-    _route_release_runs(github_api, {"Runner Image / Build": 360.0})
+    _route_release_runs(github_api, {"Publish / Runner Image / Build": 360.0})
 
     result = cli("ci", "job-time", "--repo", _REPO, "--file-issue")
 
@@ -1056,7 +1057,8 @@ def test_the_command_exits_1_when_fewer_release_runs_than_wanted_exist(
 
     assert (
         result.exit_code,
-        "Only 2 of the last 10 runs of MCP Server Image / Build could be read" in _said(result),
+        "Only 2 of the last 10 runs of Publish / MCP Server Image / Build could be read"
+        in _said(result),
         [line for line in github_api.requested if "search" in line],
         _posted(github_api),
     ) == (1, True, [], [])
@@ -1067,7 +1069,7 @@ def test_an_option_narrows_the_run_to_one_check(
 ) -> None:
     """An option such as --workflow, --job or --runs narrows the run to that one check and reads
     no other job."""
-    _route_release_runs(github_api, {"Runner Image / Build": 200.0})
+    _route_release_runs(github_api, {"Publish / Runner Image / Build": 200.0})
 
     result = cli(
         "ci",
@@ -1077,7 +1079,7 @@ def test_an_option_narrows_the_run_to_one_check(
         "--workflow",
         "release.yml",
         "--job",
-        "Runner Image / Build",
+        "Publish / Runner Image / Build",
         "--runs",
         "5",
     )
@@ -1085,9 +1087,9 @@ def test_an_option_narrows_the_run_to_one_check(
     said = _said(result)
     assert (
         result.exit_code,
-        "The last 5 runs of Runner Image / Build took 200 s on average" in said,
+        "The last 5 runs of Publish / Runner Image / Build took 200 s on average" in said,
         "Tests & Coverage" in said,
-        "Runner Image / Verify" in said,
+        "Publish / Runner Image / Verify" in said,
         "MCP Server Image" in said,
     ) == (0, True, False, False, False)
 

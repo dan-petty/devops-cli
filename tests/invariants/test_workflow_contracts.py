@@ -23,7 +23,7 @@ from devops_cli.core.command_resolver import ArgvPlaceholder, ArgvToken, resolve
 from tests.support.markdown_examples import CodeSnippet, devops_commands
 
 WORKFLOWS_DIR = Path(".github/workflows")
-RELEASE_PATH = WORKFLOWS_DIR / "release.yml"
+PUBLISH_PATH = WORKFLOWS_DIR / "publish.yml"
 RELEASE_IMAGE_PATH = WORKFLOWS_DIR / "release-image.yml"
 
 
@@ -85,28 +85,9 @@ def _assert_attest_build_provenance_contract(workflow: dict[str, Any]) -> None:
         )
 
 
-_RELEASE_CREATED = "needs.release-please.outputs.release_created == 'true'"
-
-
-def _needs(job: dict[str, Any]) -> list[str]:
-    """The jobs a job needs, as a list."""
-    needs = job.get("needs", [])
-    return [needs] if isinstance(needs, str) else list(needs)
-
-
-def _gated(jobs: dict[str, Any], name: str) -> bool:
-    """Whether a job runs only when release-please created a release: it carries the gate
-    itself, or it has no condition of its own and needs a gated job, since a skipped need skips
-    it."""
-    job = jobs[name]
-    if "if" in job:
-        return job["if"] == _RELEASE_CREATED
-    return any(name != "release-please" and _gated(jobs, need) for need in _needs(job))
-
-
 def test_release_workflow_attest_build_provenance_contract() -> None:
     """Validate that the release workflows specify subject-name for each attestation of a digest."""
-    workflows = (_load_workflow(RELEASE_PATH), _load_workflow(RELEASE_IMAGE_PATH))
+    workflows = (_load_workflow(PUBLISH_PATH), _load_workflow(RELEASE_IMAGE_PATH))
     for workflow in workflows:
         _assert_attest_build_provenance_contract(workflow)
 
@@ -115,7 +96,7 @@ def test_release_workflow_attest_build_provenance_mutation() -> None:
     """Validate that omitting subject-name from attest-build-provenance raises an AssertionError."""
     import copy
 
-    workflow = _load_workflow(RELEASE_PATH)
+    workflow = _load_workflow(PUBLISH_PATH)
     mutated = copy.deepcopy(workflow)
     for _job_id, step in _extract_steps_with_action(mutated, "actions/attest-build-provenance"):
         step.get("with", {}).pop("subject-name", None)

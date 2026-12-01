@@ -13,7 +13,7 @@ The release SHALL build each of the service, runner and mcp-server images in one
 - **THEN** the `Build` job of each image shows one `exporting manifest list` digest, and the `Verify` and `Attest & Tag` jobs of that image name the same digest
 
 ### Requirement: Each image promotes on its own
-`.github/workflows/release.yml` SHALL call `release-image.yml` from one job whose matrix names `service`, `runner` and `mcp-server`, with `fail-fast: false`. A failed job of one image MUST NOT cancel or skip a job of another image.
+`.github/workflows/publish.yml` SHALL call `release-image.yml` from one job whose matrix names `service`, `runner`, `mcp-server` and `uv-seed`, with `fail-fast: false`. A failed job of one image MUST NOT cancel or skip a job of another image.
 
 #### Scenario: The workflows are validated
 - **WHEN** a developer runs `uv run devops ci --check --only actionlint,zizmor`

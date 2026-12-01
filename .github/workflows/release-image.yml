@@ -1,15 +1,17 @@
 name: Release Image
 
-# The release of one image of `./Dockerfile` (#6407). release.yml calls this workflow once for each
+# The release of one image of `./Dockerfile` (#6407). publish.yml calls this workflow once for each
 # of the service, runner, mcp-server and uv-seed images, in a matrix with `fail-fast: false`. Each
 # call runs its own three jobs, so a failed job of one image stops no job of another image. It stops
-# the publication of the release: the job assets of release.yml needs each call (#7444).
+# the publication of the release: the job assets of publish.yml needs each call (#7444).
 # 1. Build builds the image one time and pushes it by digest, with no tag.
 # 2. Verify pulls that digest, smoke-tests it and scans it. It can write no package and gets no
 #    OIDC token.
 # 3. Attest & Tag attests the digest, puts the release tag and `latest` on it, and checks that
 #    each tag names it. Image Updater reads only `latest`, so a digest that fails Verify gets no tag
 #    and reaches no cluster.
+# Verify and Attest & Tag state their conditions: each job that they need passed, and nobody
+# cancelled the run (publish.yml gives the reason).
 # To take a fix of a package outside the repository, re-run the Build job of the image: GitHub
 # re-runs the jobs that need it (RELEASE_CYCLE.md).
 on:
@@ -127,6 +129,7 @@ jobs:
   verify:
     name: Verify
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     # The scan action uploads its SARIF to code scanning. The job can write no package.
@@ -183,6 +186,7 @@ jobs:
   publish:
     name: Attest & Tag
     needs: [build, verify]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.verify.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
