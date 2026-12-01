@@ -162,6 +162,19 @@ class GitHubSession:
 
         return self._follow(path, read, max_pages)
 
+    def listing_page(
+        self, path: str, *, token: Callable[[], str] | None = None
+    ) -> tuple[Any, str | None]:
+        """One page of the REST listing at `path`, decoded as GitHub sent it, and the URL of its
+        `Link: rel="next"` page, or None on the last page.
+
+        The caller reads the next page with the URL it gets, so it can stop at its own cap and
+        keep the URL. When `token` is given, each attempt asks it for a token and sends it as the
+        Bearer token, as `rest` does. The request has the pacing, the retries, the origin hook and
+        the error classes of `pages`.
+        """
+        return self._rest_transport().read_page(path, path, number=1, token=token)
+
     @staticmethod
     def _follow[T](
         path: str, read: Callable[[str, int], tuple[T, str | None]], max_pages: int | None

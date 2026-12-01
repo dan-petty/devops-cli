@@ -1,0 +1,20 @@
+# Design
+
+## Decisions
+
+- **Cap a round at 40 POST attempts and 12 list pages, as two new constants next to `DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES` in `src/devops_cli/config/defaults.py`.**: 52 requests for each round at 7-minute rounds use at most 446 requests in an hour, below the budget of 500. The metrics row keeps its own page cap of 10, and the redeliver row has its own constants.
+- **Add the session method `listing_page`, which returns one decoded page and the next page URL, and give the transport `read_page` a `token` argument.**: The row must stop after 12 pages, store the next URL and sign a JWT for each request. The method `pages` in `src/devops_cli/github/session.py` does none of these.
+- **Store the next page URL as `page_cursor` in the ledger, together with the newest delivery ID seen when the scan began. Move the delivery cursor to that ID only when the scan reaches an entry at or below the delivery cursor, an entry older than 3 days, or the last page.**: The next round then continues the same backlog scan, and the delivery cursor never skips an unread delivery.
+- **Keep the accepted record on the pending entry as `accepted` and `last_attempt_at`. A newer pending entry for the guid replaces the old one, which clears the record.**: GitHub records the result of an accepted attempt as a new delivery entry with a later `delivered_at`, so the row decides from that result. The 3-day prune removes a lost attempt.
+- **Choose pending guids by the oldest `last_attempt_at`, then the oldest delivery ID, skip accepted ones, and save the ledger after each POST.**: The cap then rotates over the pending set, and a rate limit that raises in the middle of a round cannot repeat an accepted attempt.
+- **Keep a ledger map `resolved` of guid to the newest success `delivered_at` seen in the current scan. `_merge_pending` ignores a failure whose `delivered_at` is not later than the resolved time of its guid, and drops a pending entry only when the success is newer than that entry. The map is cleared when the scan ends and pruned at the 3-day cutoff.**: A backlog read across rounds meets pages in newest-first order, but a round boundary loses the success that popped the guid. The map guards both directions: an older success never hides a newer failure, and an older failure never revives a guid that a newer success resolved.
+
+## Rejected alternatives
+
+- **No cap on POST attempts.**: `src/devops_cli/github/hook_redelivery.py:def _request_attempts` loops over every pending entry. The issue states that about 60 pending guids use the full budget of 500.
+- **60 attempts for each round.**: 60 POSTs and 12 pages are 72 requests. At 7-minute rounds that is 617 requests in an hour, above the budget of 500.
+- **Use the session method `pages` with `max_pages=12`.**: `src/devops_cli/github/session.py:def _follow` raises past the page cap, `src/devops_cli/github/session.py:def pages` takes no token and hides the next URL, so a page cursor cannot be stored.
+- **Use `app_get_page` from `src/devops_cli/github/app_installation.py` for the pages, as the metrics row does.**: `src/devops_cli/github/app_installation.py:def app_get_page` opens its own client, so the pacing, the rate-limit wait and the request ledger of the session do not apply.
+- **Suppress a repeated POST until the 3-day age limit.**: A lost or failed redelivery would never get a new attempt. `src/devops_cli/github/hook_redelivery.py:def _merge_pending` already keeps the newest entry by `(delivered_at, id)`, so a newer failed entry can clear the record.
+- **Order by the oldest delivery ID only.**: `src/devops_cli/github/hook_redelivery.py:def _request_attempts` sorts by `item.id` now. With a cap of 40 the same first 40 guids would use every round and later guids would starve.
+- **Pop a guid on a success and keep no record of it.**: `src/devops_cli/github/hook_redelivery.py:def _merge_pending` does `merged.pop(guid, None)` on a success. A later round that reads an older failure of the guid on a deeper page then adds it as pending and redelivers a guid that GitHub already delivered.

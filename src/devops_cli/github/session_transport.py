@@ -465,13 +465,21 @@ class SessionGitHubAPI(GitHubAPI):
         items = listed_items(answer, path=endpoint, page=number, iterable_key=iterable_key)
         return items, (more if items else None)
 
-    async def read_page(self, endpoint: str, url: str, *, number: int) -> tuple[Any, str | None]:
+    async def read_page(
+        self,
+        endpoint: str,
+        url: str,
+        *,
+        number: int,
+        token: Callable[[], str] | None = None,
+    ) -> tuple[Any, str | None]:
         """Page `number` of the listing at `endpoint`, read from `url`, decoded as GitHub sent
         it, and the URL of the next page, which an empty array or a page without `rel="next"`
         has none of. A page that links no next page is read in full and not kept: an answer a
-        `rest` GET stored for its URL is dropped before the read, and the page's own after it."""
+        `rest` GET stored for its URL is dropped before the read, and the page's own after it.
+        A `token` is asked for on each attempt and sent as the Bearer token."""
         self._forget_last_page(url)
-        answer, more = await self._exchange("GET", endpoint, url, page=number)
+        answer, more = await self._exchange("GET", endpoint, url, page=number, token=token)
         self._forget_last_page(url)
         return answer, (None if answer == [] else more)
 
@@ -583,10 +591,18 @@ class RestTransport:
         result: tuple[list[Any], str | None] = self._call("GET", endpoint, read)
         return result
 
-    def read_page(self, endpoint: str, url: str, *, number: int) -> tuple[Any, str | None]:
+    def read_page(
+        self,
+        endpoint: str,
+        url: str,
+        *,
+        number: int,
+        token: Callable[[], str] | None = None,
+    ) -> tuple[Any, str | None]:
         """Read one page of the listing at `endpoint` on the portal's loop: the page decoded as
-        GitHub sent it, and the next page's URL, or None after the last page."""
-        read = partial(self._api.read_page, endpoint, url, number=number)
+        GitHub sent it, and the next page's URL, or None after the last page. A `token` is sent
+        as the Bearer token of each attempt."""
+        read = partial(self._api.read_page, endpoint, url, number=number, token=token)
         result: tuple[Any, str | None] = self._call("GET", endpoint, read)
         return result
 
