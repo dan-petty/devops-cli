@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.270.0](https://github.com/dan-petty/devops-cli/compare/v0.269.1...v0.270.0) (2026-12-01)
+
+
+### Features
+
+* **ci:** Static Analysis runs the commit hygiene hooks ([#7929](https://github.com/dan-petty/devops-cli/issues/7929)) ([07e7be6](https://github.com/dan-petty/devops-cli/commit/07e7be6b0ed560882e42f2cb3ae28b6d0ec18ce6))
+
 ## [0.269.1](https://github.com/dan-petty/devops-cli/compare/v0.269.0...v0.269.1) (2026-12-01)
 
 
