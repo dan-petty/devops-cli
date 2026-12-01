@@ -91,7 +91,7 @@ WORKDIR /app
 # Job. The image sets no `UV_PYTHON`, which wins over the files of a checkout (#7924). So uv picks
 # an interpreter of the devtools image from the `.python-version` and the `requires-python` of each
 # checkout. The image forbids a Python download, so a sync stops when no interpreter of the image
-# fits. The image venv takes Python 3.14, which the paths of stage `runner` name.
+# fits. The image venv takes the Python minor of `.python-version`.
 # hadolint ignore=DL3064
 ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never \
@@ -109,7 +109,8 @@ RUN git config --system credential.https://github.com.helper '!gh auth git-crede
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,from=lock,source=/lock/runtime.txt,target=/lock/runtime.txt \
-    uv venv --python /usr/bin/python3.14 /app/.venv && \
+    --mount=type=bind,source=.python-version,target=/lock/python-version \
+    uv venv --python "$(cut -d. -f1,2 /lock/python-version)" /app/.venv && \
     uv pip sync --python /app/.venv --link-mode copy --require-hashes /lock/runtime.txt && \
     /app/.venv/bin/python -c "import tiktoken; tiktoken.get_encoding('cl100k_base'); tiktoken.get_encoding('o200k_base')"
 
@@ -129,8 +130,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # imports, and the compile of all files was 71 s of the 110 s of a sync (#4814).
 FROM runner-deps AS runner
 
-COPY --link --from=runner-builder --parents /app/.venv/lib/python3.14/site-packages/devops_cli \
-    /app/.venv/lib/python3.14/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
+COPY --link --from=runner-builder --parents /app/.venv/lib/python3.*/site-packages/devops_cli \
+    /app/.venv/lib/python3.*/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
 
 ENV HOME=/home/devops \
     DEVOPS_CLI_DATA_DIR=/home/devops/.data \
@@ -156,24 +157,24 @@ ENTRYPOINT ["tini", "--", "devops"]
 # exact uv and Python 3.14 of `runner`. It fills `/cache` with the dev requirements of `uv.lock`,
 # as the sync of `bootstrap_checkout` in `src/devops_cli/roadmap/runner_tools.py` needs them, and
 # installs the stub project of `lock` as editable, which puts the build backend of the project into
-# the cache. It reads only `lock`, so a release, which changes only the version, builds it from
-# cache and keeps its layer (#7208). The stage `uv-seed-smoke` of `smoke.Dockerfile` syncs a
-# checkout from the seed with no network. Placed before `service` so a default build still builds
-# Service. The install of the requirements leaves the index pages of PyPI in the cache, which a
-# sync of a lock file does not read, so the stage removes them (60 MB). The stub project then gets
-# the pages of the build backend again.
+# the cache. It reads only `lock` and `.python-version`, so a release, which changes neither,
+# builds it from cache and keeps its layer (#7208). The stage `uv-seed-smoke` of
+# `smoke.Dockerfile` syncs a checkout from the seed with no network. Placed before `service` so a
+# default build still builds Service. The install of the requirements leaves the index pages of
+# PyPI in the cache, which a sync of a lock file does not read, so the stage removes them (60 MB).
+# The stub project then gets the pages of the build backend again.
 FROM devtools AS uv-seed-build
 
 WORKDIR /app
 # hadolint ignore=DL3064
 ENV UV_CACHE_DIR=/cache \
-    UV_PYTHON=/usr/bin/python3.14 \
     UV_PYTHON_DOWNLOADS=never \
     UV_COMPILE_BYTECODE=0
 
 COPY --from=lock /lock/dev.txt /lock/dev.txt
 COPY --from=lock /lock/stub /lock/stub
-RUN uv venv /tmp/venv && \
+RUN --mount=type=bind,source=.python-version,target=/lock/python-version \
+    uv venv --python "$(cut -d. -f1,2 /lock/python-version)" /tmp/venv && \
     uv pip sync --python /tmp/venv --require-hashes /lock/dev.txt && \
     rm -rf /cache/simple-v* && \
     uv pip install --python /tmp/venv --no-deps --editable /lock/stub && \
@@ -184,7 +185,8 @@ RUN uv venv /tmp/venv && \
 # checkout. This stage is the only one of the seed that a release builds again.
 FROM uv-seed-build AS uv-seed-record
 COPY uv.lock ./
-RUN /usr/bin/python3.14 -c 'import hashlib, json, pathlib, subprocess, sys; pathlib.Path("/seed.json").write_text(json.dumps({"uv": subprocess.check_output(["uv", "--version"], text=True).split()[1], "python": f"{sys.version_info.major}.{sys.version_info.minor}", "uv_lock_sha256": hashlib.sha256(pathlib.Path("uv.lock").read_bytes()).hexdigest()}) + "\n", encoding="utf-8")' && \
+RUN --mount=type=bind,source=.python-version,target=/lock/python-version \
+    "$(uv python find "$(cut -d. -f1,2 /lock/python-version)")" -c 'import hashlib, json, pathlib, subprocess, sys; pathlib.Path("/seed.json").write_text(json.dumps({"uv": subprocess.check_output(["uv", "--version"], text=True).split()[1], "python": f"{sys.version_info.major}.{sys.version_info.minor}", "uv_lock_sha256": hashlib.sha256(pathlib.Path("uv.lock").read_bytes()).hexdigest()}) + "\n", encoding="utf-8")' && \
     chmod a+r /seed.json
 
 FROM scratch AS uv-seed
@@ -203,7 +205,7 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     ca-certificates \
     libatomic1 \
     && rm -rf /var/lib/apt/lists/* \
-    && rm -rf /usr/local/lib/python3.14/site-packages/pip* /usr/local/bin/pip*
+    && rm -rf /usr/local/lib/python3.*/site-packages/pip* /usr/local/bin/pip*
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --link --from=devtools /usr/local/bin/gh /usr/local/bin/gh
@@ -232,8 +234,8 @@ FROM mcp-server-deps AS mcp-server
 
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
-COPY --link --from=builder --parents /app/.venv/lib/python3.14/site-packages/devops_cli \
-    /app/.venv/lib/python3.14/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
+COPY --link --from=builder --parents /app/.venv/lib/python3.*/site-packages/devops_cli \
+    /app/.venv/lib/python3.*/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
 
 # hadolint ignore=DL3064
 ENV HOME=/home/devops \
@@ -262,8 +264,8 @@ FROM service-deps AS service
 
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
-COPY --link --from=builder --parents /app/.venv/lib/python3.14/site-packages/devops_cli \
-    /app/.venv/lib/python3.14/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
+COPY --link --from=builder --parents /app/.venv/lib/python3.*/site-packages/devops_cli \
+    /app/.venv/lib/python3.*/site-packages/devops_cli-*.dist-info /app/.venv/bin/devops /
 
 # hadolint ignore=DL3064
 ENV HOME=/home/devops \

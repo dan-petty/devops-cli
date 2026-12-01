@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import importlib.metadata
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,7 +16,7 @@ from devops_cli import __version__
 from devops_cli.config.metadata import (
     _DEFAULT_METADATA,
     ProjectMetadata,
-    _parse_python_version,
+    get_project_python_target,
     get_project_python_version,
     get_version,
     load_project_metadata,
@@ -46,7 +48,7 @@ def test_metadata_helper_functions() -> None:
     """Helper functions must return expected values directly."""
     assert get_version() == __version__
     assert __version__.count(".") == 2
-    assert get_project_python_version() == load_project_metadata().python_version
+    assert re.fullmatch(r"3\.\d+", get_project_python_version())
 
 
 def test_load_custom_pyproject(tmp_path: Path) -> None:
@@ -66,16 +68,51 @@ requires-python = ">=3.13"
     assert meta.name == "custom-tool"
     assert meta.version == "1.2.3"
     assert meta.description == "Custom Tool Description"
-    assert meta.python_version == "3.13"
     assert meta.requires_python == ">=3.13"
+    assert (get_project_python_version(custom_toml), get_project_python_target(custom_toml)) == (
+        "3.13",
+        "py313",
+    )
 
 
-def test_parse_python_version() -> None:
-    """Verify _parse_python_version handling of various specifiers."""
-    assert _parse_python_version(">=3.14.0") == "3.14.0"
-    assert _parse_python_version("3.14") == "3.14"
-    assert _parse_python_version(">=3.13") == "3.13"
-    assert _parse_python_version("") == "3.14"
+@pytest.mark.parametrize(
+    ("requires_python", "version"),
+    [(">=3.13.2", "3.13"), ("~=3.12", "3.12"), ("<4,>=3.11,>=3.12", "3.11")],
+)
+def test_the_python_version_is_the_lowest_bound_of_the_project(
+    tmp_path: Path, requires_python: str, version: str
+) -> None:
+    project = tmp_path / "pyproject.toml"
+    project.write_text(f'[project]\nrequires-python = "{requires_python}"\n', encoding="utf-8")
+
+    assert get_project_python_version(project) == version
+
+
+def _no_distribution(name: str) -> None:
+    raise importlib.metadata.PackageNotFoundError(name)
+
+
+@pytest.mark.parametrize("project_text", ["invalid [ [ [ toml syntax", "[project]\n", "x = 1\n"])
+def test_a_project_with_no_floor_takes_that_of_the_installed_distribution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, project_text: str
+) -> None:
+    project = tmp_path / "pyproject.toml"
+    project.write_text(project_text, encoding="utf-8")
+    monkeypatch.setattr(importlib.metadata, "metadata", lambda name: {"Requires-Python": ">=3.13"})
+
+    assert get_project_python_version(project) == "3.13"
+
+
+@pytest.mark.parametrize("requires_python", ["", "==3.15.*", "not a specifier"])
+def test_with_no_floor_anywhere_the_python_version_is_that_of_the_interpreter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, requires_python: str
+) -> None:
+    project = tmp_path / "pyproject.toml"
+    project.write_text(f'[project]\nrequires-python = "{requires_python}"\n', encoding="utf-8")
+    monkeypatch.setattr(importlib.metadata, "metadata", _no_distribution)
+    monkeypatch.setattr(sys, "version_info", SimpleNamespace(major=3, minor=13))
+
+    assert get_project_python_version(project) == "3.13"
 
 
 def test_metadata_fallback_to_dist(tmp_path: Path) -> None:

@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from devops_cli.config.constants import (
     CONST_SANDBOX_DOCKER_INTERNAL_NET,
 )
-from devops_cli.config.defaults import DEFAULT_SANDBOX_IMAGE
+from devops_cli.config.defaults import DEFAULT_PYTHON_IMAGE
 from devops_cli.docker.sandbox import (
     WorkloadSandboxConfig,
     WorkloadSandboxRunner,
@@ -80,7 +80,7 @@ def test_sandbox_policy_identical_security_kwargs_across_builders(
     tmp_path: Path, docker_daemon: DockerEngineFake
 ) -> None:
     """Verify that WorkloadSandboxEngine and WorkloadSandboxRunner produce identical security kwargs."""
-    docker_daemon.add_image(DEFAULT_SANDBOX_IMAGE)
+    docker_daemon.add_image(DEFAULT_PYTHON_IMAGE)
     policy = SandboxPolicy(read_only=True)
     deploy_cfg = SandboxDeployConfig(
         workspace_dir=_workspace(tmp_path), read_only=True, policy=policy
@@ -224,7 +224,7 @@ def test_each_runner_creates_its_container_with_the_controls_it_declares(
 ) -> None:
     """The create call each runner sends the engine carries every declared control unchanged,
     the workspace mount mode among them, and no control the engine would reject."""
-    docker_daemon.add_image(DEFAULT_SANDBOX_IMAGE)
+    docker_daemon.add_image(DEFAULT_PYTHON_IMAGE)
     deploy_cfg, workload_cfg = _declared_pair(
         _workspace(tmp_path), policy, network_mode, workload_read_only
     )
@@ -352,7 +352,7 @@ def test_sandbox_create_kwargs_omits_user_when_running_as_root(
     tmp_path: Path, docker_daemon: DockerEngineFake
 ) -> None:
     """When rootless=False (--root), create kwargs omits the 'user' key."""
-    docker_daemon.add_image(DEFAULT_SANDBOX_IMAGE)
+    docker_daemon.add_image(DEFAULT_PYTHON_IMAGE)
     policy = SandboxPolicy(read_only=True)
     deploy_cfg = SandboxDeployConfig(
         workspace_dir=_workspace(tmp_path), read_only=True, policy=policy, rootless=False

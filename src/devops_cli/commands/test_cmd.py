@@ -17,6 +17,7 @@ from devops_cli.config.constants import (
     CONST_TESTS_ROOT_DIR,
 )
 from devops_cli.config.defaults import (
+    DEFAULT_PYTHON_IMAGE,
     DEFAULT_SANDBOX_NETWORK,
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
 )
@@ -333,9 +334,9 @@ def test_sandbox(
         typer.Argument(help="Test command to execute inside container sandbox"),
     ],
     image: Annotated[
-        str,
-        typer.Option("--image", "-i", help="Docker container image to execute command within"),
-    ] = "python:3.14-slim",
+        str | None,
+        typer.Option("--image", "-i", help=HELP.sandbox.python_image),
+    ] = None,
     workspace: Annotated[
         Path,
         typer.Option("--workspace", "-w", help="Workspace directory to bind mount"),
@@ -395,6 +396,7 @@ def test_sandbox(
     from devops_cli.sandbox.models import container_sandbox_policy
 
     policy = container_sandbox_policy(seccomp_profile)
+    image = image or DEFAULT_PYTHON_IMAGE
 
     effective_mode, pub_list, loc_list = _validate_sandbox_network(
         network_mode=network_mode,

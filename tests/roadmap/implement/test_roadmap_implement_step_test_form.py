@@ -236,7 +236,7 @@ def test_a_group_that_names_no_parametrized_test_runs_no_collection(
             "uv run devops ci test tests/test_sample.py",
             "uv run devops docs check",
             "uv run ruff check -- src/sample.py tests/test_sample.py",
-            "uv run mypy --python-version 3.14 --strict -- src/sample.py",
+            "uv run mypy --strict -- src/sample.py",
         ],
     )
 

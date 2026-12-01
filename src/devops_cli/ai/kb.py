@@ -30,6 +30,7 @@ from devops_cli.config.constants import (
     CONST_KB_SHA_DIGEST_LENGTH,
     CONST_TOOL_VERSION_UNKNOWN,
 )
+from devops_cli.config.metadata import get_project_python_target, get_project_python_version
 
 logger = logging.getLogger(__name__)
 
@@ -551,8 +552,8 @@ def _resolve_matching_context(
         k: list(v) for k, v in (locked_packages or {}).items()
     }
     eff_cdx: dict[str, Any] = dict(cyclonedx_inventory or {})
-    eff_lang_floor: str = language_floor or "py314"
-    eff_python_pin: str = python_pin or "3.14"
+    eff_lang_floor: str = language_floor or get_project_python_target()
+    eff_python_pin: str = python_pin or get_project_python_version()
     eff_k8s: str | None = kubernetes_version
 
     if environment is not None:

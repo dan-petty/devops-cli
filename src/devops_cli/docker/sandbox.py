@@ -16,8 +16,8 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
+    DEFAULT_PYTHON_IMAGE,
     DEFAULT_SANDBOX_CPUS,
-    DEFAULT_SANDBOX_IMAGE,
     DEFAULT_SANDBOX_MEMORY,
     DEFAULT_SANDBOX_NETWORK,
 )
@@ -65,7 +65,7 @@ class WorkloadSandboxConfig(BaseModel):
 
     workspace_dir: Path = Field(default_factory=lambda: Path(DEFAULT_CURRENT_PATH).resolve())
     command: list[str]
-    image: str = DEFAULT_SANDBOX_IMAGE
+    image: str = DEFAULT_PYTHON_IMAGE
     read_only: bool = True
     memory_limit: str = DEFAULT_SANDBOX_MEMORY
     cpu_limit: float = DEFAULT_SANDBOX_CPUS

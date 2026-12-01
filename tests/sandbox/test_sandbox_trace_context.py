@@ -10,6 +10,7 @@ from devops_cli.config.constants import (
     CONST_TRACEPARENT_ENV_VAR,
     CONST_TRACESTATE_ENV_VAR,
 )
+from devops_cli.config.defaults import DEFAULT_PYTHON_IMAGE
 from devops_cli.sandbox.engine import WorkloadSandboxEngine
 from devops_cli.sandbox.models import (
     SandboxDeployConfig,
@@ -59,7 +60,7 @@ def test_a_deployed_sandbox_is_parented_to_its_deploy_span(
     tmp_path: Path, docker_daemon: DockerEngineFake, tracer: Any
 ) -> None:
     """The container's TRACEPARENT names the deploy span; the config's env is left as it was."""
-    docker_daemon.add_image("python:3.14-slim")
+    docker_daemon.add_image(DEFAULT_PYTHON_IMAGE)
     _engine, cfg, _instance = _deploy(tmp_path, docker_daemon, env={"APP_MODE": "test"})
     environment = _created_environment(docker_daemon)
     child = extract_env(environment)
@@ -74,7 +75,7 @@ def test_a_proxied_sandbox_keeps_its_proxy_variables_beside_the_trace_context(
     tmp_path: Path, docker_daemon: DockerEngineFake, tracer: Any
 ) -> None:
     """In a proxy mode the proxy variables are still set when the trace context is added."""
-    docker_daemon.add_image("python:3.14-slim")
+    docker_daemon.add_image(DEFAULT_PYTHON_IMAGE)
     proxy = "http://example.com:3128"
     network = SandboxNetworkConfig(
         mode="public_whitelist", public_whitelist=["93.184.216.34"], egress_proxy=proxy
@@ -95,7 +96,7 @@ def test_a_sandbox_deployed_with_tracing_off_gets_exactly_its_configured_env(
     tmp_path: Path, docker_daemon: DockerEngineFake, config: Callable[..., Path]
 ) -> None:
     """With tracing disabled the container's environment is the config's env and nothing else."""
-    docker_daemon.add_image("python:3.14-slim")
+    docker_daemon.add_image(DEFAULT_PYTHON_IMAGE)
     config(telemetry={"enabled": False})
 
     _deploy(tmp_path, docker_daemon, env={"APP_MODE": "test"})
@@ -107,7 +108,7 @@ def test_each_exec_is_parented_to_its_own_exec_span(
     tmp_path: Path, docker_daemon: DockerEngineFake, tracer: Any
 ) -> None:
     """Two execs carry different parents, each its own `sandbox.exec` span, never the deploy span."""
-    docker_daemon.add_image("python:3.14-slim")
+    docker_daemon.add_image(DEFAULT_PYTHON_IMAGE)
     engine, _cfg, instance = _deploy(tmp_path, docker_daemon)
 
     engine.exec(instance.instance_id, ["env"])
@@ -126,7 +127,7 @@ def test_an_exec_with_tracing_off_sends_no_environment(
     tmp_path: Path, docker_daemon: DockerEngineFake, config: Callable[..., Path]
 ) -> None:
     """With tracing disabled an exec passes no environment, as before."""
-    docker_daemon.add_image("python:3.14-slim")
+    docker_daemon.add_image(DEFAULT_PYTHON_IMAGE)
     config(telemetry={"enabled": False})
     engine, _cfg, instance = _deploy(tmp_path, docker_daemon)
 

@@ -73,6 +73,7 @@ from devops_cli.config.constants import (
     CONST_DEFAULT_REVIEW_ADVISORY_RULES,
     CONST_LOCKFILE_NAMES,
     CONST_MAX_FILE_SIZE_BYTES,
+    CONST_PYPROJECT_FILENAME,
     CONST_REVIEW_GENERATED_FILES,
     CONST_REVIEW_SECRET_SCANNER_RULES,
     CONST_REVIEW_SYMBOL_DELTA_CHANGE_TYPES,
@@ -3116,6 +3117,7 @@ class ReviewPipelineOrchestrator:
             env = default_environment_facts(
                 admitted,
                 kubernetes_version=self.kubernetes_version,
+                pyproject_path=self._resolve_file_path(CONST_PYPROJECT_FILENAME),
             )
             report = run_group_analysis(
                 admitted,

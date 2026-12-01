@@ -11,7 +11,7 @@ import pytest
 from devops_cli.config.constants import (
     CONST_X11_SOCKET_DIR,
 )
-from devops_cli.config.defaults import DEFAULT_SANDBOX_IMAGE
+from devops_cli.config.defaults import DEFAULT_PYTHON_IMAGE
 from devops_cli.docker.sandbox import WorkloadSandboxConfig, WorkloadSandboxRunner
 from devops_cli.exceptions.docker import DockerSandboxError
 from devops_cli.exceptions.sandbox import (
@@ -244,7 +244,7 @@ def test_a_workspace_beside_the_socket_directories_is_mounted(
     run, _refusal = _SANDBOX_RUNNERS[runner_name]
     if docker_host:
         monkeypatch.setenv("DOCKER_HOST", docker_host)
-    docker_daemon.add_image(DEFAULT_SANDBOX_IMAGE)
+    docker_daemon.add_image(DEFAULT_PYTHON_IMAGE)
     workspace = tmp_path / "ws"
     workspace.mkdir()
 
@@ -270,7 +270,7 @@ def test_a_workspace_beside_the_ssh_agent_directory_is_mounted(
     unset, empty or relative SSH_AUTH_SOCK adds no rule (#1384). Resolving `agent.1` would make the
     working directory, here the workspace, the agent's directory."""
     run, _refusal = _SANDBOX_RUNNERS[runner_name]
-    docker_daemon.add_image(DEFAULT_SANDBOX_IMAGE)
+    docker_daemon.add_image(DEFAULT_PYTHON_IMAGE)
     workspace = tmp_path / "ws"
     workspace.mkdir()
     monkeypatch.chdir(workspace)

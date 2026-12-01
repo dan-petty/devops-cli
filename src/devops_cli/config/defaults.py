@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import sys
 from ipaddress import IPv4Address, IPv6Address
 from pathlib import Path
 from typing import Final, Literal
@@ -24,6 +25,17 @@ from devops_cli.config.constants import (
     CONST_SAMPLES_DIR_NAME,
     CONST_TLS_DIR_NAME,
 )
+
+
+def default_python_image() -> str:
+    """The slim image of the Python minor of the running interpreter."""
+    return f"python:{sys.version_info.major}.{sys.version_info.minor}-slim"
+
+
+# The image of a Python container that a command starts when the caller names none. A command
+# option takes no literal default, so the generated documents and the MCP tool listing hold no
+# Python version.
+DEFAULT_PYTHON_IMAGE: str = default_python_image()
 
 # ── Data Directories & Artifact Default Paths ─────────────────────────────────
 DEFAULT_DATA_DIR = Path(".data")
@@ -168,11 +180,10 @@ DEFAULT_OLLAMA_EMBEDDING_CLUSTER_URL: str = (
 DEFAULT_AI_GATEWAY_ENABLED: bool = False
 DEFAULT_AI_GATEWAY_HEALTH_TIMEOUT_SECONDS: float = 5.0
 # `devops ai gateway tune`: the sweep runs in an ephemeral container attached to the gateway pod,
-# since the inference backends admit traffic only from the gateway. The image tracks this
-# project's Python.
+# since the inference backends admit traffic only from the gateway. Its image is
+# `DEFAULT_PYTHON_IMAGE`.
 DEFAULT_AI_GATEWAY_SERVICE: str = "llm-gateway"
 DEFAULT_AI_GATEWAY_DEPLOYMENT: str = "llm-gateway"
-DEFAULT_GATEWAY_TUNE_IMAGE: str = "python:3.14-slim"
 DEFAULT_GATEWAY_TUNE_MODEL_GROUP: str = "devops-review"
 DEFAULT_GATEWAY_TUNE_CONCURRENCY: str = "1,4,8"
 DEFAULT_GATEWAY_TUNE_ROUNDS: int = 2
@@ -187,7 +198,6 @@ DEFAULT_STRUCTURED_RETRY_BACKOFF_SECONDS: float = 0.5
 DEFAULT_LLM_CACHE_ENABLED: bool = True
 DEFAULT_LLM_CACHE_TTL_SECONDS: int = 86400 * 7  # 7 days
 DEFAULT_LLM_CACHE_MAX_ENTRIES: int = 1000
-DEFAULT_PYTHON_VERSION: str = "3.14"
 DEFAULT_PR_STATE = "open"
 DEFAULT_MAX_CONTEXT_TOKENS: int = 32768
 DEFAULT_DIFF_CHUNK_BUDGET: int = 32768
@@ -851,7 +861,6 @@ DEFAULT_MAX_COMPLEXITY: int = 10
 DEFAULT_QUANTIZATION_BITS: int = 16
 
 DEFAULT_SANDBOX_NAME: str = "app-sandbox"
-DEFAULT_SANDBOX_IMAGE: str = "python:3.14-slim"
 DEFAULT_SANDBOX_MEMORY: str = "2g"
 DEFAULT_SANDBOX_CPUS: float = 2.0
 DEFAULT_SANDBOX_PIDS_LIMIT: int = 256
@@ -1506,7 +1515,6 @@ DEFAULT_AI_ANALOGIES_LIMIT: Final[int] = 10
 DEFAULT_ANALYSIS_ANCHOR_CONTEXT_LINES: Final[int] = 10
 DEFAULT_ANALYSIS_REFERENCE_BUDGET_CHARS: Final[int] = 16000
 DEFAULT_ANALYSIS_SAMPLING_SEED: Final[int] = 42
-DEFAULT_ANALYSIS_PYTHON_FLOOR: Final[str] = "py314"
 
 # ── Cloudflare API Retry Defaults (#1436) ─────────────────────────────────────
 DEFAULT_CLOUDFLARE_MAX_RETRIES: Final[int] = 3

@@ -39,7 +39,7 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 OLD_ERRORS = TEST_BODY + "\nBAD_TYPE = 1\n"
 NEW_ERROR = SHOUT_CODE + "\nBAD_TYPE = 1\n"
 BAD_TYPE = "src/sample.py:9: error: bad type"
-GATE = "uv run mypy --python-version 3.14 --strict"
+GATE = "uv run mypy --strict"
 TICK = write_call(TASKS_PATH, TICKED)
 OLD_TEST = write_call("tests/test_sample.py", OLD_ERRORS)
 

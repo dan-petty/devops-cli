@@ -147,7 +147,7 @@ def test_the_format_run_is_the_first_command_and_the_check_of_the_format_is_gone
         "uv run devops ci test tests/test_sample.py",
         "uv run devops docs check",
         f"uv run ruff check -- {CHANGED_FILES}",
-        f"uv run mypy --python-version 3.14 --strict -- {SOURCE_FILES}",
+        f"uv run mypy --strict -- {SOURCE_FILES}",
     ]
 
 
@@ -200,7 +200,7 @@ def test_a_type_error_after_the_format_run_still_stops_the_step(
 
     assert (outcome.status, outcome.reason) == (
         StepStatus.STOPPED,
-        f"uv run mypy --python-version 3.14 --strict -- {SOURCE_FILES} exited with status 1.\n"
+        f"uv run mypy --strict -- {SOURCE_FILES} exited with status 1.\n"
         "error: bad type" + rounds_spent(3),
     )
 

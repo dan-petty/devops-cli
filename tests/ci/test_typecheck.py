@@ -16,10 +16,11 @@ from devops_cli.commands.ci import get_check_spec
 
 
 def test_the_row_typecheck_runs_strict_mypy_on_the_paths_of_the_definition() -> None:
+    """The command names no Python version: mypy reads it from `[tool.mypy]` of the checkout, or
+    takes that of its interpreter."""
     cmd = get_check_spec("typecheck").cmd
-    # The version slot follows the project, so the test holds no number for it.
-    assert (cmd[:4], cmd[5:]) == (["uv", "run", "mypy", "--python-version"], ["--strict", "src"])
-    assert get_check_spec("typecheck").cmd == typecheck_argv(TYPECHECK_PATHS)
+    assert cmd == ["uv", "run", "mypy", "--strict", "src"]
+    assert cmd == typecheck_argv(TYPECHECK_PATHS)
 
 
 def test_the_options_of_the_definition_are_the_options_of_the_gate() -> None:

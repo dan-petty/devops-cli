@@ -18,6 +18,7 @@ import json
 import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any, Final, Literal
 
 import yaml
@@ -55,11 +56,11 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_ANALYSIS_ANCHOR_CONTEXT_LINES,
-    DEFAULT_ANALYSIS_PYTHON_FLOOR,
     DEFAULT_ANALYSIS_REFERENCE_BUDGET_CHARS,
     DEFAULT_ANALYSIS_SAMPLING_SEED,
     DEFAULT_GATEWAY_REVIEW_CONCURRENCY,
 )
+from devops_cli.config.metadata import get_project_python_target
 from devops_cli.core.binaries import require_binary
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.serialization import extract_json_block
@@ -131,7 +132,7 @@ class SymbolNeighbour(_StrictModel):
 class EnvironmentFacts(_StrictModel):
     """Language floor, runtime pin, tool versions, and locked package versions for G10 checks."""
 
-    language_floor: str = DEFAULT_ANALYSIS_PYTHON_FLOOR
+    language_floor: str = Field(default_factory=get_project_python_target)
     python_pin: str = ""
     tool_versions: dict[str, str] = Field(default_factory=dict)
     locked_packages: dict[str, list[str]] = Field(default_factory=dict)
@@ -626,10 +627,12 @@ def default_environment_facts(
     *,
     cyclonedx_inventory: dict[str, Any] | None = None,
     kubernetes_version: str | None = None,
+    pyproject_path: Path | None = None,
 ) -> EnvironmentFacts:
     """Build default EnvironmentFacts from the findings metadata, the running interpreter and the
-    CycloneDX inventory (#1146). The version of each tool is the version that the record of its run
-    names, the installed tool's, and no pin (#4388)."""
+    CycloneDX inventory (#1146). The language floor is that of the project at `pyproject_path`
+    (`get_project_python_version`). The version of each tool is the version that the record of its
+    run names, the installed tool's, and no pin (#4388)."""
     python_pin = f"{sys.version_info.major}.{sys.version_info.minor}"
     tool_versions: dict[str, str] = {}
 
@@ -658,7 +661,7 @@ def default_environment_facts(
                 effective_cdx = cdx
 
     return EnvironmentFacts(
-        language_floor=DEFAULT_ANALYSIS_PYTHON_FLOOR,
+        language_floor=get_project_python_target(pyproject_path),
         python_pin=python_pin,
         tool_versions=tool_versions,
         locked_packages=locked_packages,
@@ -829,7 +832,7 @@ def ruff_block_checker() -> Callable[[str, str], list[str]]:
 
 def _ruff_block_problems(ruff_bin: str, code: str, language_floor: str) -> list[str]:
     """The `ruff check` problems of a Python block, from the `ruff` at `ruff_bin`."""
-    floor = language_floor if language_floor.startswith("py") else DEFAULT_ANALYSIS_PYTHON_FLOOR
+    floor = language_floor if language_floor.startswith("py") else get_project_python_target()
     res = run_subprocess(
         [
             ruff_bin,
@@ -1268,7 +1271,7 @@ def _check_plan_versions_and_blocks(
             explanation=descriptions,
             root_cause="review plan code check",
         )
-        floor = env.language_floor if env else DEFAULT_ANALYSIS_PYTHON_FLOOR
+        floor = env.language_floor if env else get_project_python_target()
         if not _check_python_code_blocks(dummy_out_code, floor, checker):
             reasons.append("invalid-python-code-block")
     return reasons

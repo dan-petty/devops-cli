@@ -60,7 +60,6 @@ from devops_cli.config.defaults import (
     DEFAULT_CI_TEST_SERIAL_MAX_FILES,
     DEFAULT_CI_TEST_SERIAL_MAX_TESTS,
     DEFAULT_CI_TEST_SHARD_TIMEOUT_SECONDS,
-    DEFAULT_PYTHON_VERSION,
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
 )
 from devops_cli.core import clock
@@ -223,22 +222,6 @@ class CheckSpec(BaseModel):
 # =============================================================================
 # Environment & Subprocess Helpers
 # =============================================================================
-
-
-def _verify_python_314_environment() -> bool:
-    """Verify runtime environment meets strict Python 3.14+ requirements."""
-    import sys
-
-    if sys.version_info < (3, 14):  # noqa: UP036
-        ver_str = sys.version.split()[0]
-        print_error(
-            MESSAGES.ci.python_version_fail.format(
-                required=DEFAULT_PYTHON_VERSION, current=ver_str
-            ),
-            prefix=False,
-        )
-        return False
-    return True
 
 
 # uv's malware check asks api.osv.dev before a command starts. A short DNS failure of that host
@@ -942,7 +925,7 @@ def get_check_specs() -> list[CheckSpec]:
         ),
         CheckSpec(
             name="typecheck",
-            display_title=f"mypy (py{DEFAULT_PYTHON_VERSION.replace('.', '')} strict)",
+            display_title=MESSAGES.ci.mypy_check,
             cmd=typecheck_argv(TYPECHECK_PATHS),
             span_name="ci.step.typecheck",
             metric_step="typecheck",
@@ -1274,32 +1257,6 @@ def resolve_step_rows(command_line: str) -> list[str]:
     return [s.name for s in selected]
 
 
-def _run_python_version_step() -> tuple[bool, CheckResult]:
-    """Execute python runtime version verification."""
-    py_t0 = time.perf_counter()
-    py_ok = _verify_python_314_environment()
-    py_dur = time.perf_counter() - py_t0
-    _count_check("python_version", passed=py_ok)
-    py_result = CheckResult(
-        name="python_version",
-        display_title=MESSAGES.ci.python_version_check,
-        passed=py_ok,
-        duration_seconds=py_dur,
-    )
-    from devops_cli.output import format_duration
-
-    py_badge = "[green]✓ pass[/green]" if py_ok else "[bold red]✗ fail[/bold red]"
-    print_muted(
-        _check_row_line(
-            py_badge,
-            "python_version",
-            f"{py_result.display_title} ({format_duration(py_dur)})",
-        )
-    )
-    sys.stdout.flush()
-    return py_ok, py_result
-
-
 async def _run_pre_fixes_async(
     selected_specs: Sequence[CheckSpec],
     *,
@@ -1347,14 +1304,13 @@ async def _run_pre_fixes_async(
 
 
 def _assemble_ci_results(
-    py_result: CheckResult,
     selected_specs: Sequence[CheckSpec],
     raw_results: Sequence[CheckResult],
 ) -> list[CheckResult]:
     """Assemble final results including virtual coverage gate if test check was executed."""
     test_idx = next((i for i, s in enumerate(selected_specs) if s.name == "test"), None)
     if test_idx is None:
-        return [py_result, *raw_results]
+        return list(raw_results)
 
     test_result = raw_results[test_idx]
     coverage_result = CheckResult(
@@ -1367,7 +1323,7 @@ def _assemble_ci_results(
         dry_run=test_result.dry_run,
         requests=test_result.requests,
     )
-    assembled: list[CheckResult] = [py_result]
+    assembled: list[CheckResult] = []
     for i, res in enumerate(raw_results):
         assembled.append(res)
         if i == test_idx:
@@ -1412,13 +1368,6 @@ def _dry_run_all_checks(
     )
     check_requests = [request for s in selected_specs for request in _planned_requests(s)]
     render_request_plan(MESSAGES.ci.ci_dry_run_heading, [*fix_requests, *check_requests])
-    py_result = CheckResult(
-        name="python_version",
-        display_title=MESSAGES.ci.python_version_check,
-        passed=False,
-        dry_run=True,
-        duration_seconds=0.0,
-    )
     raw_results = [
         CheckResult(
             name=spec.name,
@@ -1430,7 +1379,7 @@ def _dry_run_all_checks(
         )
         for spec in selected_specs
     ]
-    return _assemble_ci_results(py_result, selected_specs, raw_results)
+    return _assemble_ci_results(selected_specs, raw_results)
 
 
 async def _run_all_checks_async(
@@ -1452,13 +1401,9 @@ async def _run_all_checks_async(
 
     _clean_coverage_artifacts()
 
-    py_ok, py_result = _run_python_version_step()
-    if not py_ok:
-        return [py_result]
-
     selected_specs = list(specs) if specs is not None else get_check_specs()
     if not selected_specs:
-        return [py_result]
+        return []
 
     await _run_pre_fixes_async(
         selected_specs,
@@ -1489,7 +1434,7 @@ async def _run_all_checks_async(
 
         raw_results = await asyncio.gather(*tasks)
         _clean_coverage_artifacts()
-        return _assemble_ci_results(py_result, selected_specs, raw_results)
+        return _assemble_ci_results(selected_specs, raw_results)
 
 
 def _print_failures(results: list[CheckResult]) -> None:
@@ -2314,8 +2259,6 @@ def test(
         )
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
 
     targets: list[str] | None = None
     testmon_option: str | None = None
@@ -2408,8 +2351,6 @@ def coverage(
     """Run pytest with parallel code coverage analysis over src/."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("test")
     cmd = list(spec.cmd)
     if html:
@@ -2439,8 +2380,6 @@ def lint(
     """Run ruff linter across the project, automatically applying fixes by default."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("lint")
     cmd = spec.fix_cmd if (fix and not check and spec.fix_cmd) else spec.cmd
     if not _run(cmd):
@@ -2463,8 +2402,6 @@ def fmt(
     """Format codebase with ruff format (or verify in check-only mode with --check)."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("format")
     cmd = spec.cmd if (check or not fix) else (spec.fix_cmd or spec.cmd)
     if not _run(cmd):
@@ -2482,8 +2419,6 @@ def typecheck(
     """Run mypy static type-checker strictly targeting Python 3.14 over src/."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("typecheck")
     if not _run(spec.cmd):
         raise typer.Exit(1)
@@ -2500,8 +2435,6 @@ def audit(
     """Run uv audit and osv-scanner to check for known package vulnerabilities."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     if not _run_audits():
         raise typer.Exit(1)
 
@@ -2521,8 +2454,6 @@ def security(
     """Run bandit static security analysis over src/ at low severity and over tests/ at --severity."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     passed = [_run(cmd) for cmd in _bandit_cmds(severity)]
     if not all(passed):
         raise typer.Exit(1)
@@ -2539,8 +2470,6 @@ def actionlint(
     """Run actionlint to validate GitHub Actions workflows for syntax and schema errors."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     if not dry_run and shutil.which("actionlint") is None:
         print_error(
             "actionlint is not on PATH. The devcontainer image provides it. "
@@ -2568,8 +2497,6 @@ def docs(
     """Verify (or update with --fix) that documentation is up to date with CLI commands and configuration."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("docs")
     if fix and spec.fix_cmd:
         if not _run(spec.fix_cmd):
@@ -2589,8 +2516,6 @@ def uv_check(
     """Run uv check for fast static type checking and project validation."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("uv-check")
     if not _run(spec.cmd):
         raise typer.Exit(1)
@@ -2607,8 +2532,6 @@ def lockfile(
     """Verify lockfile consistency and freshness via uv lock --check."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("lockfile")
     if not _run(spec.cmd):
         raise typer.Exit(1)
@@ -2625,8 +2548,6 @@ def build(
     """Build the wheel and the sdist via uv build."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("build")
     if not _run(spec.cmd):
         raise typer.Exit(1)
@@ -2643,8 +2564,6 @@ def outdated(
     """Display outdated dependencies and packages via uv tree --outdated."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("outdated")
     if not _run(spec.cmd):
         raise typer.Exit(1)
@@ -2700,8 +2619,6 @@ def devcontainer(
     """Validate devcontainer manifest configuration syntax."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("devcontainer")
     if not _run(spec.cmd):
         raise typer.Exit(1)
@@ -2718,8 +2635,6 @@ def deps(
     """Validate dependency hygiene and imports via deptry."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("deps")
     if not _run(spec.cmd):
         raise typer.Exit(1)
@@ -2736,8 +2651,6 @@ def test_settings(
     """Verify test configuration settings and environment variables."""
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     spec = get_check_spec("test-settings")
     if not _run(spec.cmd):
         raise typer.Exit(1)
@@ -2767,9 +2680,6 @@ def maintain(
             },
         )
         return
-
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
 
     print_info("Running toolchain and dependency maintenance checks...", prefix=False)
 
@@ -2849,8 +2759,6 @@ def mutate(
         raise typer.Exit(2)
     if dry_run:
         set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     from devops_cli.ci.mutate import prepare_mutants_tree, select_targets
 
     targets = select_targets(_get_project_root(), paths or [], changed=changed, base=base)
@@ -3153,8 +3061,6 @@ def fail_to_pass(
             [MESSAGES.dry_run.placeholders_note],
         )
         return
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
     from devops_cli.ci.fail_to_pass import format_fail_to_pass_report, run_fail_to_pass
 
     report = run_fail_to_pass(_get_project_root(), base=base, head=head)

@@ -38,8 +38,8 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
+    DEFAULT_PYTHON_IMAGE,
     DEFAULT_SANDBOX_CPUS,
-    DEFAULT_SANDBOX_IMAGE,
     DEFAULT_SANDBOX_MEMORY,
     DEFAULT_SANDBOX_NAME,
     DEFAULT_SANDBOX_NAMESPACE,
@@ -599,7 +599,7 @@ class PortBinding(BaseModel):
 class SandboxDeployConfig(BaseModel):
     """Deployment specification for long-running workload sandboxes."""
 
-    image: str = DEFAULT_SANDBOX_IMAGE
+    image: str = DEFAULT_PYTHON_IMAGE
     name: str | None = None
     ports: list[int] = Field(default_factory=list)
     command: list[str] = Field(default_factory=lambda: ["sleep", "infinity"])

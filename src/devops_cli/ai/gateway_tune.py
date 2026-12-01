@@ -39,7 +39,7 @@ from devops_cli.config.constants import (
     CONST_GPU_MEMORY_BANDWIDTH_GBPS,
     CONST_REVIEW_CHARS_PER_TOKEN,
 )
-from devops_cli.config.defaults import DEFAULT_GATEWAY_TUNE_IMAGE
+from devops_cli.config.defaults import DEFAULT_PYTHON_IMAGE
 from devops_cli.core import clock
 from devops_cli.exceptions import DevOpsCLIError
 
@@ -438,7 +438,7 @@ def measure_in_gateway_pod(
     lifetime_seconds: float,
     context: str | None = None,
     timeout: float | None = None,
-    image: str = DEFAULT_GATEWAY_TUNE_IMAGE,
+    image: str = DEFAULT_PYTHON_IMAGE,
     poll_seconds: float = 2.0,
 ) -> list[dict[str, Any]]:
     """Run the sweep in an ephemeral container attached to a gateway pod; return its results.
@@ -713,7 +713,7 @@ def tune_pool(
     namespace: str,
     deployment: str,
     context: str | None = None,
-    image: str = DEFAULT_GATEWAY_TUNE_IMAGE,
+    image: str = DEFAULT_PYTHON_IMAGE,
     on_deployment: Callable[[dict[str, Any]], None] | None = None,
     spend_ledger: SpendLedger | None = None,
     estimate: bool = False,

@@ -91,7 +91,7 @@ jobs:
           # BuildKit compresses each layer of the archive already.
           compression-level: 0
 
-  # Runs the test suite inside the built `service-test` image (`python:3.14-slim-trixie`) while
+  # Runs the test suite inside the built `service-test` image (a `python` slim image) while
   # `.devcontainer/Dockerfile` uses `debian:sid` (#1643, #6408). Dev packages and test tools
   # (`promtool`, `kubectl`) are built into `service-test`, so isolated child `python -I` imports
   # pytest cleanly while keeping the shipped `service` stage minimal and read-only.

@@ -50,7 +50,7 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 BAD_TEST = "import os\n\n" + TEST_BODY
 BAD_TYPE_CODE = SHOUT_CODE + "\nBAD_TYPE = 1\n"
 LINT = "uv run ruff check -- src/sample.py tests/test_sample.py"
-TYPES = "uv run mypy --python-version 3.14 --strict -- src/sample.py"
+TYPES = "uv run mypy --strict -- src/sample.py"
 UNUSED = "F401 `os` imported but unused\n --> tests/test_sample.py:1:8"
 BAD_TYPE = "src/sample.py:9: error: bad type"
 NOT_TICKED = (write_call("tests/test_sample.py", BAD_TEST), write_call("src/sample.py", SHOUT_CODE))

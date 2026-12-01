@@ -12,13 +12,13 @@ from collections.abc import Sequence
 from pathlib import PurePosixPath
 
 from devops_cli.config.commands import BIN_MYPY, BIN_UV
-from devops_cli.config.defaults import DEFAULT_PYTHON_VERSION
 
 # The paths that the gate type-checks. `mypy --strict` runs on them as a whole.
 TYPECHECK_PATHS: tuple[str, ...] = ("src",)
 
-# The options of the gate. `pyproject.toml` holds the rest of the mypy settings.
-TYPECHECK_OPTIONS: tuple[str, ...] = ("--python-version", DEFAULT_PYTHON_VERSION, "--strict")
+# The options of the gate. `pyproject.toml` holds the rest of the mypy settings, the Python
+# version among them.
+TYPECHECK_OPTIONS: tuple[str, ...] = ("--strict",)
 
 
 def typecheck_argv(targets: Sequence[str]) -> list[str]:

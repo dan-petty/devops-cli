@@ -8,11 +8,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from devops_cli.config.defaults import DEFAULT_PYTHON_IMAGE
 from devops_cli.dry_run.requests import PlannedRequest
 
 
 def plan_sandbox_deploy(
-    image: str = "python:3.14-slim",
+    image: str = DEFAULT_PYTHON_IMAGE,
     name: str | None = None,
     ports: Sequence[int] | None = None,
     command: Sequence[str] | None = None,

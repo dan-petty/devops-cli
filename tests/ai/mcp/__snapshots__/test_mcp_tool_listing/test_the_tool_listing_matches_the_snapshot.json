@@ -1865,9 +1865,16 @@
           "type": "boolean"
         },
         "image": {
-          "default": "python:3.14-slim",
-          "description": "Docker container image to execute within",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Docker container image to execute within. Default: the slim image of the Python that runs devops."
         },
         "local_whitelist": {
           "anyOf": [
@@ -5762,9 +5769,16 @@
           "type": "boolean"
         },
         "image": {
-          "default": "python:3.14-slim",
-          "description": "Container image for the sandbox workload.",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Container image for the sandbox workload. Default: the slim image of the Python that runs devops."
         },
         "local_whitelist": {
           "anyOf": [

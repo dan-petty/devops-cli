@@ -144,7 +144,7 @@ devops docker sandbox [OPTIONS] <command>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--image`, `-i` | `string` | `python:3.14-slim` | Docker container image to execute within |
+| `--image`, `-i` | `string` | - | Docker container image to execute within. Default: the slim image of the Python that runs devops. |
 | `--workspace`, `-w` | `path` | `.` | Workspace directory to mount |
 | `--memory`, `-m` | `string` | `2g` | Memory limit (e.g. 2g, 512m) |
 | `--cpus`, `-c` | `float` | `2.0` | CPU limit |
