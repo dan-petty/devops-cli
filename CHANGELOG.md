@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.268.4](https://github.com/dan-petty/devops-cli/compare/v0.268.3...v0.268.4) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** override cross-spawn for GHSA-ghv9-86vm-4v8m ([#8016](https://github.com/dan-petty/devops-cli/issues/8016)) ([3e742d9](https://github.com/dan-petty/devops-cli/commit/3e742d9962c01c16c6bd8fea4d79f41fb831ebc8)), closes [#8014](https://github.com/dan-petty/devops-cli/issues/8014)
+* **roadmap:** give small runner Jobs 2 CPUs ([#8007](https://github.com/dan-petty/devops-cli/issues/8007)) ([acbf48b](https://github.com/dan-petty/devops-cli/commit/acbf48b5bb010b8ff7795969436751d63c360ee3)), closes [#8005](https://github.com/dan-petty/devops-cli/issues/8005)
+
 ## [0.268.3](https://github.com/dan-petty/devops-cli/compare/v0.268.2...v0.268.3) (2026-12-01)
 
 
