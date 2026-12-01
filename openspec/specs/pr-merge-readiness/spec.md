@@ -79,36 +79,6 @@ No readiness command SHALL block a pull request because its branch is behind its
 - **WHEN** the head branch names no issue
 - **THEN** the command adds no readiness blocker and reads no item
 
-### Requirement: A pull request body must keep the form
-`devops pr check-readiness` SHALL call `body_problems` on the body of the pull request, where the base holds `openspec/changes/` and the title is no plan title. A body that GitHub reports as `null` SHALL count as empty. The command SHALL exit 1 when `body_problems` returns at least one problem.
-
-#### Scenario: A body with no closing line
-- **WHEN** the body has no line `Closes #<issue>` and nothing else blocks the pull request
-- **THEN** `devops pr check-readiness` prints the missing-`Closes` problem and exits 1
-
-#### Scenario: A body in the form
-- **WHEN** the body keeps the form and nothing else blocks the pull request
-- **THEN** `devops pr check-readiness` prints the success line and exits 0
-
-#### Scenario: A base without change folders
-- **WHEN** the base holds no `openspec/changes/`
-- **THEN** the verdict holds no body blocker
-
-#### Scenario: A plan pull request
-- **WHEN** the title is a plan title
-- **THEN** the verdict holds no blocker of the kind body form
-
-### Requirement: Every problem of the body is one blocker
-The verdict SHALL hold one blocker of the kind body form for each problem that `body_problems` returns, in its order. Each blocker SHALL name the pull request number and hold the text of the problem.
-
-#### Scenario: A body with two problems
-- **WHEN** the body has no line `Closes #<issue>` and no line `Change:`
-- **THEN** the verdict holds two blockers of the kind body form, one for each missing line
-
-#### Scenario: A long body
-- **WHEN** the text of the body is longer than 1,000 characters
-- **THEN** the verdict holds a blocker of the kind body form that names the length and the limit
-
 ### Requirement: One conflict judgment
 `devops pr check-readiness`, the implement watch and the Service row `pr_conflicts` SHALL judge a merge conflict with the one function `merge_conflict`. It SHALL return True when `mergeable` is false or the state is `dirty` or `conflicting`, None when `mergeable` is null or the state is `unknown` or empty, and False else.
 
@@ -177,8 +147,8 @@ The command `devops pr check-readiness` SHALL report a compare answer that holds
 - **THEN** The readiness output names GitHub's limit of 300 files and holds no grounding blocker that names a change folder missing from the list.
 
 #### Scenario: The rules that read no file still apply
-- **WHEN** The compare endpoint returns exactly 300 files, the body has no `Closes` line, and the pull request closes two issues.
-- **THEN** The verdict holds the blockers of the body form and of the closing issues beside the one blocker that names the limit.
+- **WHEN** The compare endpoint returns exactly 300 files, and the pull request closes two issues.
+- **THEN** The verdict holds the blockers of the closing issues beside the one blocker that names the limit.
 
 #### Scenario: No suppression is named for a partial list
 - **WHEN** The compare endpoint returns exactly 300 files, one of them is a path that a review.toml suppression covers, and the base keeps no change folders.
@@ -444,3 +414,10 @@ The failed-check hint SHALL be defined in `MESSAGES.pr.failed_check_log_hint` an
 #### Scenario: Catalog formatting
 - **WHEN** the failed-check hint is rendered with `run_id="<run_id>"`
 - **THEN** the formatted string equals `MESSAGES.pr.failed_check_log_hint.format(run_id="<run_id>")`
+
+### Requirement: Readiness judges no form of a delivery body
+`devops pr check-readiness` SHALL add no blocker for the form of the title or of the body of a delivery. The item rules SHALL still hold the one closing issue of the pull request and its archived change.
+
+#### Scenario: A short body
+- **WHEN** the body of a delivery is `x` and nothing else blocks the pull request
+- **THEN** the verdict holds no blocker

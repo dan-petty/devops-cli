@@ -185,12 +185,6 @@ def _running(github: _GitHub) -> None:
             "PR #335 satisfies merge readiness: 0 conflicts, 0 unresolved threads.",
         ),
         (
-            lambda g: g.pull(_pr(body="Check the form of the body of the pull request.")),
-            (),
-            1,
-            "PR #335 body: The body has no line `Closes #<issue>`.",
-        ),
-        (
             lambda g: g.pull(_pr(merged=True, state="closed")),
             (),
             0,
@@ -297,7 +291,6 @@ def _running(github: _GitHub) -> None:
     ],
     ids=[
         "ready",
-        "body-without-closes",
         "merged",
         "closed",
         "conflicts",

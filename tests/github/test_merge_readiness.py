@@ -194,47 +194,10 @@ def test_a_clean_grounded_pull_request_is_ready(github: _GitHub, tmp_path: Path)
     assert (verdict.is_ready, verdict.blockers, verdict.advisories) == (True, (), ())
 
 
-@pytest.mark.parametrize(
-    ("body", "expected"),
-    [
-        (_BODY, []),
-        (f"{_BODY}\n\nCo-authored-by: agent <agent@example.com>", []),
-        (f"{_TEXT}\n\n{_CHANGE}", ["no line `Closes"]),
-        (f"{_TEXT}\n\n{_CLOSES}", ["no line `Change:`"]),
-        (_TEXT, ["no line `Closes", "no line `Change:`"]),
-        (None, ["no line `Closes", "no line `Change:`"]),
-        (f"{'x' * 1001}\n\n{_CLOSES}\n{_CHANGE}", ["The limit is 1000"]),
-        (f"{_BODY}\n<!-- template -->", ["comment of the template"]),
-    ],
-    ids=[
-        "in-form",
-        "attribution-after-change",
-        "no-closes",
-        "no-change",
-        "no-closes-no-change",
-        "empty",
-        "over-limit",
-        "template-comment",
-    ],
-)
-def test_each_problem_of_the_body_form_is_a_blocker(
-    github: _GitHub, tmp_path: Path, body: str | None, expected: list[str]
-) -> None:
-    """The verdict calls `body_problems` and holds one BODY_FORM blocker for each problem it
-    returns, in its order, each naming the pull request (#3259)."""
-    verdict = _assess(tmp_path, _pr(body=body))
-    found = [blocker for blocker in verdict.blocking if blocker.kind is BlockerKind.BODY_FORM]
-    assert len(found) == len(expected)
-    for blocker, part in zip(found, expected, strict=True):
-        assert (blocker.text.startswith("PR #335 body:"), part in blocker.text) == (True, True)
-    assert verdict.is_ready == (not expected)
-
-
-def test_a_base_without_change_folders_judges_no_body(github: _GitHub, tmp_path: Path) -> None:
-    """The form names a change folder, so it applies where the item rules do (#3259)."""
-    github.answer(_CHANGES_DIR, _NOT_FOUND)
-    verdict = _assess(tmp_path, _pr(body=None))
-    assert (verdict.blockers, verdict.is_ready) == ((), True)
+def test_the_verdict_judges_no_form_of_a_delivery_body(github: _GitHub, tmp_path: Path) -> None:
+    """The check `Semantic PR title` and the item rules gate the merge; no rule judges the text of
+    a delivery body (#8045)."""
+    assert _assess(tmp_path, _pr(body="x")).blockers == ()
 
 
 def test_a_merged_pull_request_is_ready_and_nothing_is_read(
@@ -824,16 +787,16 @@ def test_a_compare_answer_at_the_file_limit_is_one_blocker_naming_the_limit(
 def test_a_compare_answer_at_the_file_limit_keeps_the_rules_that_read_no_file(
     github: _GitHub, tmp_path: Path
 ) -> None:
-    """A truncated file list stops only the rules that read it: the body form and the issue the
-    PR closes are still judged (#2530)."""
+    """A truncated file list stops only the rules that read it: the issue the PR closes is still
+    judged (#2530)."""
     github.files(*_AT_THE_LIMIT)
     github.closing(_issue(), _issue(705))
-    verdict = _assess(tmp_path, _pr(body=_TEXT))
+    verdict = _assess(tmp_path)
     assert (
         [blocker.kind for blocker in verdict.blocking],
         sum("300 files" in blocker for blocker in verdict.blockers),
         sum("closes 2 issues" in blocker for blocker in verdict.blockers),
-    ) == ([BlockerKind.BODY_FORM] * 2 + [BlockerKind.GROUNDING] * 2, 1, 1), verdict.blockers
+    ) == ([BlockerKind.GROUNDING] * 2, 1, 1), verdict.blockers
 
 
 def test_a_compare_answer_at_the_file_limit_names_no_suppression(

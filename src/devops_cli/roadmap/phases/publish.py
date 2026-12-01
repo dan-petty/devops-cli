@@ -45,6 +45,7 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import GitOperationError
 from devops_cli.exceptions.roadmap import PublishRefusedError
 from devops_cli.git.worktree_inventory import git_message
+from devops_cli.roadmap.commit_title import fitted_message
 from devops_cli.security.sanitizer import mask_secrets
 
 _OPERATION = "roadmap.phases.publish"
@@ -181,7 +182,8 @@ def _commit(repo: Path, target: PublishTarget, patch: Path, message: str) -> lis
     if not changes:
         return []
     identity = (f"user.name={target.author}", f"user.email={target.email}")
-    git_call(repo, "commit", "--quiet", "-m", message, config=identity, home=home)
+    commit = ("commit", "--quiet", "-m", fitted_message(message))
+    git_call(repo, *commit, config=identity, home=home)
     return [change.path for change in changes]
 
 

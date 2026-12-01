@@ -1798,8 +1798,8 @@ class PRMessages:
         "ready."
     )
     draft_would_open_into: str = (
-        "Would open a draft pull request into {base}. The real run checks the title, the body "
-        "and the labels before it opens anything."
+        "Would open a draft pull request into {base}. The real run checks the body of a plan "
+        "before it opens anything."
     )
     draft_created_into: str = (
         "Opened a draft pull request into {base}. When its checks pass, mark it ready with "
@@ -1827,18 +1827,10 @@ class PRMessages:
     labels_unreadable: str = "{path} can't be read as label specs: {error}"
     labels_refused: str = "{labels} could not be added: {error}"
     labels_unremoved: str = "{labels} could not be removed: {error}"
-    # The form of the title and the body of a pull request (#3198), one text for each problem.
+    # The summary of an issue title and the bodies of pull requests (#3198), one text per problem.
     form_refused: str = "The pull request breaks the form. Nothing was opened:\n{problems}"
     form_title_lines: str = "The title is on more than one line."
     form_title_shape: str = "The title `{title}` is not in the form `<type>(<scope>): <summary>`."
-    form_title_type: str = "The type `{type}` is not a type of the project. The types are: {types}."
-    form_title_breaking: str = (
-        "The title has `!`. Before 1.0.0 nothing is a breaking change, so write no `!`."
-    )
-    form_title_scope: str = (
-        "The scope `{scope}` has no label: {path} does not declare `{label}`. Use a scope with a "
-        "label, or declare the label in the same pull request."
-    )
     form_summary_long: str = (
         "The summary has {length} characters (an emoji counts as two). The limit is {limit}. "
         "Write a shorter summary."
@@ -1847,8 +1839,7 @@ class PRMessages:
         "The summary ends with `...`. A cut summary reads as broken. Write a shorter summary."
     )
     form_body_cut: str = (
-        "The text above `Closes` or `Plans` ends with `...`. A cut text reads as broken. Write "
-        "the whole text."
+        "The text above `Plans` ends with `...`. A cut text reads as broken. Write the whole text."
     )
     form_placeholder: str = "The {part} is a placeholder: `{text}`. Write what the change does."
     form_title_repeat_word: str = (
@@ -1859,35 +1850,22 @@ class PRMessages:
         "The summary of the title repeats the issue number `#{number}` that the title already "
         "gives. Write the number once."
     )
-    form_closes_missing: str = "The body has no line `Closes #<issue>`."
     form_plans_missing: str = "The body has no single line `Plans #{issue}`."
     form_plan_closes: str = "A plan pull request closes no issue: use the line `Plans #<issue>`, and no closing keyword."
     form_plan_change_differs: str = (
         "The line `Plans` names issue {issue}, and the line `Change:` names issue {change}."
     )
     form_plan_order: str = "The line `Plans` comes before the line `Change:`."
-    form_closes_other: str = (
-        "The line `Closes #{closes}` closes another issue. A pull request closes only the issue "
-        "that it delivers, #{issue}."
-    )
     form_closes_many: str = (
         "The body closes {count} issues. A pull request closes one issue, in one line "
         "`Closes #<issue>`."
     )
     form_change_missing: str = (
-        "The body has no line `Change:` in the form of the template: the line holds the folder of "
-        "the change, such as `openspec/changes/archive/<date>-<issue>-<slug>/`, in a code span."
+        "The body has no line `Change:` that holds the folder of the change, such as "
+        "`openspec/changes/<issue>-<slug>/`, in a code span."
     )
-    form_issue_differs: str = (
-        "The line `Closes` names issue {closes}, and the line `Change:` names issue {change}."
-    )
-    form_order: str = "The line `Closes` must come before the line `Change:`."
     form_attribution_first: str = (
-        "The text above `Closes` holds attribution lines. Put them after the line `Change:`."
-    )
-    form_body_short: str = (
-        "The text above `Closes` has {length} characters. Write at least {minimum}: what the "
-        "change does, and why."
+        "The text above `Plans` holds attribution lines. Put them after the line `Change:`."
     )
     form_plan_body_short: str = (
         "The text above `Plans` has {length} characters. Write at least {minimum}: what the "
@@ -1913,6 +1891,10 @@ class PRMessages:
     )
     # `devops pr describe` (#3198).
     describe_no_repo: str = "The repository is unknown. Give it with --repo OWNER/REPO."
+    describe_title_unfit: str = (
+        "The summary gives no title on one line of at most {limit} characters: `{title}` has "
+        "{length}. Write a shorter summary."
+    )
     describe_no_item: str = "Issue #{issue} is no item of the roadmap in {repo}."
     describe_no_change: str = (
         "No change folder for issue #{issue}: {pattern} holds none. Plan the change first."
@@ -1928,7 +1910,7 @@ class PRMessages:
         "The change is not archived. The line `Change:` names the archive folder of {date}. "
         "Run this command again after `devops openspec archive` if the date changes."
     )
-    describe_dry_run_heading: str = "Would read the issue and the labels file to build the form:"
+    describe_dry_run_heading: str = "Would read the issue to build the title and the body:"
     # `devops pr evidence` (#3199).
     evidence_dry_run_heading: str = (
         "Would read the checks of the head commit and write one check-results comment:"
@@ -2067,7 +2049,6 @@ class PRMessages:
         " {limit} files of one comparison, and the compare answer holds {limit} files. No"
         " review.toml suppression is named for these files."
     )
-    body_form_problem: str = "PR #{number} body: {problem}"
     stage_eval_evidence_missing: str = (
         "PR #{number} changes the stage prompt or a stage check ({path}) but its body holds no"
         " stage eval evidence: {problem}. Add `uv run devops roadmap eval stage --replay` with a"
@@ -4404,9 +4385,6 @@ class RoadmapMessages:
         "Closes #{number}\n\nThe job is not finished. It replaces this body when it finishes."
     )
     # The open step checks each attribute of a pull request before it writes it (#5974).
-    open_attributes_refused: str = (
-        "The open step writes no pull request with the title `{title}`: {problems}"
-    )
     open_file_unreadable: str = "The open step cannot read `{path}`: {error}"
     open_title_retyped: str = (
         "The diff of %s changes runtime code under a hidden type, so the open step changed the "
@@ -4427,9 +4405,7 @@ class RoadmapMessages:
         "GitHub did not open the draft pull request of `{branch}`: {output}. The job removed the "
         "branch from origin."
     )
-    implement_stop_body_refused: str = (
-        "The body of the pull request does not pass the form check: {problems}"
-    )
+    implement_stop_body_refused: str = "The body of the pull request is refused: {problems}"
     implement_stop_pull_of_another: str = (
         "The branch `{branch}` has the open pull request #{pull} of `{author}`, which the job did "
         "not open. The job writes nothing to it and keeps the branch."
@@ -4439,8 +4415,8 @@ class RoadmapMessages:
         "puts the title in the subject on the default branch. The title is `{title}`."
     )
     implement_stop_title_refused: str = (
-        "The title of the pull request does not pass the check `Semantic PR title`: {problems} "
-        "The title is `{title}`."
+        "The title of the pull request is no Conventional Commit title of at most {limit} "
+        "characters, so the check `Semantic PR title` refuses it. The title is `{title}`."
     )
     implement_step_needs_item: str = "A step needs --item with --group."
     implement_no_model: str = "A step needs a model or a factory of the tiers of the ladder."
@@ -6174,7 +6150,7 @@ class RoadmapMessages:
         "The rewritten plan of pull request #{number} fails a check, so the run leaves the branch "
         "`{branch}` as it is: {reason}"
     )
-    plan_branches_commit: str = "rewrite the plan of #{issue}"
+    plan_branches_commit: str = "docs(spec): rewrite the plan of #{issue}"
     plan_branches_commit_body: str = (
         "The mechanical rewrite of `plan_rewrite` repairs the plan of the branch. "
         "`devops roadmap plan-recheck --branches` made the commit."

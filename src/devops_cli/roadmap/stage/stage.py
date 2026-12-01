@@ -206,7 +206,6 @@ from devops_cli.roadmap.pull_form import (
     SUMMARY_MAX_CHARS,
     is_placeholder,
     summary_length,
-    title_problems,
 )
 from devops_cli.roadmap.pull_labels import add_pull_labels, read_title_labels, remove_pull_labels
 from devops_cli.roadmap.pull_retry import BODY_TASK, BodyReply
@@ -268,7 +267,6 @@ from devops_cli.roadmap.stage.stage_findings import (
     BODY_GATE,
     PLAN_CHECK_GATE,
     READ_GATE,
-    TITLE_GATE,
     VALIDATE_GATE,
     ExtensionEnd,
     GateExtension,
@@ -2646,8 +2644,6 @@ class _Planner:
         if findings:
             return self._refusal(findings, proposal)
         title = staging_title(target.item.number, proposal.summary)
-        if problems := title_problems(title):
-            return self._refusal(check_findings(TITLE_GATE, problems), proposal)
         body = self._plan_body(target, title, proposal)
         if isinstance(body, _Refused):
             return body

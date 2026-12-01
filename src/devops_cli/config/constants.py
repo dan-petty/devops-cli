@@ -811,6 +811,10 @@ CONST_BRANCH_TYPES: Final[tuple[str, ...]] = (
     "style",
     "chore",
 )
+# The most characters of the first line of a commit message and of a pull request title: the
+# `--message-length-limit` that `.pre-commit-config.yaml` and the job `Semantic PR title` give
+# `cz check`, which refuses a longer line. The generators of this repository stay within it.
+CONST_COMMIT_SUBJECT_MAX_CHARS: Final[int] = 72
 CONST_BRANCH_SLUG_PATTERN: Final[str] = "[a-z0-9]+(?:-[a-z0-9]+)*"
 # `devops repos worktrees add` (#2337) puts the worktree of an issue at `w-<issue>` under this path
 # of the data directory (CONTRIBUTING.md: agent files and worktrees live under `.data/agent/`).

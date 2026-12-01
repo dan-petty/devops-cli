@@ -2,9 +2,9 @@
 title type that `CONST_BRANCH_TYPES` does not list.
 
 The stage job and the implement job leave out an item whose title summary is over
-`SUMMARY_MAX_CHARS` characters (`long_title_reason`), and the check `Semantic PR title` refuses
-the delivery title at the push. No other job shortened such a title, so a person had to edit it.
-This job does it, and `devops roadmap intake` refuses a new candidate with a long summary.
+`SUMMARY_MAX_CHARS` characters (`long_title_reason`). No other job shortened such a title, so a
+person had to edit it. This job does it, and `devops roadmap intake` refuses a new candidate with
+a long summary.
 
 The stage job also leaves out an item whose title type is not listed, such as `security(ssh): x`,
 because its branch has no type. Such an item waited with no comment (#4508). This job writes
@@ -26,8 +26,8 @@ it, makes no model request for it, and does not let it hold a place of `--limit`
 title, the body or the `stage.pr` mark selects the item again. A comment does not.
 
 **The source of the new summary.** The job keeps the type and the scope of a listed type (or of
-the corrected title), and writes only the summary (`build_title`), so `title_problems` holds for
-the new title. When the summary of a corrected title stays too long, the job writes the corrected
+the corrected title), and writes only the summary (`_title_with`), so the rules of the issue title
+hold for the new title. When the summary of a corrected title stays too long, the job writes the corrected
 title with its old summary, and the next round shortens it as for any listed type.
 
 - A Planned item takes the summary of the title of its plan pull request, which the job record
@@ -35,7 +35,7 @@ title with its old summary, and the next round shortens it as for any listed typ
   no model call for a Planned item. When the pull request has no usable title, the job leaves the
   item and comments the reason.
 - Another item gets one request to the background model, and one more with the faults of the
-  first reply. A reply that fails `title_problems` twice leaves the item.
+  first reply. A reply that breaks those rules twice leaves the item.
 
 **A person's edit stays.** The job reads the title changes on the timeline of the item and its
 comments. When someone changed the title after the last comment of a job, or when a title change
@@ -49,11 +49,12 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Protocol
+from typing import Final, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
@@ -72,10 +73,10 @@ from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.ai import ModelGatewayUnreachableError
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubNotAnIssueError
-from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import hash_text
 from devops_cli.roadmap.commit_title import (
+    commit_scope,
     commit_summary,
     commit_type,
     corrected_title,
@@ -88,7 +89,7 @@ from devops_cli.roadmap.job_result import (
     attempt_context,
     log_job_result,
 )
-from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, build_title, summary_length
+from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length, summary_problems
 from devops_cli.roadmap.stores.store import (
     IssueComment,
     Item,
@@ -106,6 +107,8 @@ _ATTEMPTS = 2
 # and a title summary over the limit.
 _KEY_TYPE = "invalid-title-type"
 _KEY_LONG = "long-title"
+# The form of an issue title that the job writes.
+_ISSUE_TITLE: Final[re.Pattern[str]] = re.compile(r"[a-z]+(?:\([^()\s]+\))?: \S.*")
 
 
 class RetitleResult(StrEnum):
@@ -301,12 +304,21 @@ def _request(item: Item, title: str, problems: Sequence[str]) -> str:
 
 
 def _title_with(title: str, summary: str) -> tuple[str | None, str]:
-    """`title` with `summary` as its summary, or None and the problems that the title form
-    finds."""
-    try:
-        return build_title(title, summary, None), ""
-    except ValidationError as exc:
-        return None, str(exc)
+    """`title` with `summary` as its summary, or None and the problems of the issue title: one
+    line, the form `<type>(<scope>): <summary>` and the rules of `summary_problems`."""
+    texts = MESSAGES.pr
+    text = summary.strip()
+    kind, scope = commit_type(title), commit_scope(title)
+    new = f"{kind}({scope}): {text}" if scope else f"{kind}: {text}"
+    if len(new.strip().splitlines()) > 1:
+        problems = [texts.form_title_lines]
+    elif _ISSUE_TITLE.fullmatch(new.strip()) is None:
+        problems = [texts.form_title_shape.format(title=new.strip())]
+    else:
+        problems = summary_problems(text)
+    if problems:
+        return None, "\n".join(f"- {problem}" for problem in problems)
+    return new, ""
 
 
 def _plan_title(store: RoadmapStore, item: Item, title: str) -> TitleChange | TitleSkip:

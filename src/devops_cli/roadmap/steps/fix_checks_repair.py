@@ -57,6 +57,7 @@ from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import default_branch, git
+from devops_cli.roadmap.commit_title import fitted_message
 from devops_cli.roadmap.implement.implement_hooks import install_hook_environments, trusted_config
 from devops_cli.roadmap.implement.implement_limits import TokenCap
 from devops_cli.roadmap.implement.implement_step import (
@@ -267,7 +268,7 @@ def tier1_fix(path: Path, item: int, check: str, log: str) -> Fixed:
     if not written:
         return Fixed(done=False, reason="The fixers of tier 1 changed no file")
     message = f"style: apply the fixers of tier 1 for check {check} (#{item})"
-    git(path, "commit", "-q", "-m", message, operation=_OPERATION)
+    git(path, "commit", "-q", "-m", fitted_message(message), operation=_OPERATION)
     for argv in commands.checks:
         if _exit_status(path, argv, limit) != 0:
             return Fixed(

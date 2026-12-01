@@ -147,10 +147,10 @@ The issue events report no opened issue, so the poll reads the newest issue from
 
 ## The retitle job
 
-`devops roadmap retitle` shortens the title summary of open items that has more than 60 characters. The stage job and the implement job leave out such an item, and the check `Semantic PR title` refuses its delivery title. The job also corrects a title type that the branch types do not list. The stage job leaves out an item with such a type, because its branch has no type.
+`devops roadmap retitle` shortens the title summary of open items that has more than 60 characters. The stage job and the implement job leave out such an item. The job also corrects a title type that the branch types do not list. The stage job leaves out an item with such a type, because its branch has no type.
 
 - It takes the open items whose title has a Conventional Commit type and a summary of more than 60 characters, and the open items whose title type is not listed, also with a short summary. It takes the lowest number first, at most `--limit` (25) in a run. `--item` names one item.
-- For a listed type, it keeps the type and the scope and writes only the summary. The new title passes `title_problems` of `src/devops_cli/roadmap/pull_form.py`.
+- For a listed type, it keeps the type and the scope and writes only the summary. The new title is one line in the form `<type>(<scope>): <summary>`, and its summary passes `summary_problems` of `src/devops_cli/roadmap/pull_form.py`.
 - For an unlisted type that has a correction in the table of `src/devops_cli/roadmap/commit_title.py`, it writes the correction in place of the type and the scope, and keeps the summary: `security(ssh): x` becomes `fix(security): x`. It makes no model call for a short summary. It shortens a long summary of the corrected title in the same run, as for a listed type. When it cannot shorten it, it writes the corrected title with the old summary, and a later run shortens it. The comment names the old type and the types of the project.
 - For an unlisted type that has no correction, it does not change the title. It comments once with the type and the types of the project, and a person edits the title.
 - A Planned item takes the summary of the title of its plan pull request (`plan #<issue> <summary>`), which its job record names. The job makes no model call for it. When that title gives no valid summary, the job leaves the item and comments the reason once.

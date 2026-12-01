@@ -17,7 +17,7 @@ import pytest
 from devops_cli.config.constants import CONST_BRANCH_TYPES, CONST_ROADMAP_RETITLE_COMMENT_MARKER
 from devops_cli.roadmap.commit_title import commit_type
 from devops_cli.roadmap.intake.intake import NewCandidate
-from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length, title_problems
+from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
 from devops_cli.roadmap.retitle import (
     RetitleReply,
     apply_retitle,
@@ -110,10 +110,7 @@ def test_a_security_title_becomes_a_fix_with_the_security_scope_and_no_model_cal
     plan = _round(store, model)
 
     assert _title(store, number) == "fix(security): verify node host keys"
-    assert (commit_type(_title(store, number)), title_problems(_title(store, number))) == (
-        "fix",
-        [],
-    )
+    assert commit_type(_title(store, number)) == "fix"
     assert model.requests == []
     assert f"`{SHORT}` becomes `fix(security): verify node host keys`" in render_retitle_plan(plan)
     (comment,) = _job_comments(store, number)

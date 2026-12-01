@@ -185,18 +185,11 @@ def test_create_reads_the_labels_file_on_the_base_branch(
 
 
 @pytest.mark.usefixtures("status")
-def test_a_scope_with_no_declared_label_opens_nothing_and_names_the_label(
+def test_a_scope_with_no_declared_label_opens_the_draft_with_the_type_label_only(
     runner: CliRunner, roadmap_store: InMemoryRoadmapStore, pull: int
 ) -> None:
     result, gh = _create(runner, "fix(zzz-unknown): a title")
-    assert (
-        result.exit_code,
-        len(gh),
-        _labeled(roadmap_store),
-        "scope/zzz-unknown" in result.stderr,
-        LABELS_PATH in result.stderr,
-        "scope/zzz-unknown" in result.stdout,
-    ) == (1, 0, set(), True, True, False)
+    assert (result.exit_code, len(gh), _labeled(roadmap_store)) == (0, 1, {(pull, "type/bug")})
 
 
 @pytest.mark.usefixtures("status")
@@ -221,7 +214,7 @@ def test_a_refused_label_exits_1_names_it_and_leaves_the_pull_request(
 @pytest.mark.parametrize(
     "text", [None, "not: a list of label specs"], ids=["missing", "unreadable"]
 )
-def test_a_labels_file_that_is_missing_or_unreadable_opens_nothing_and_names_the_file(
+def test_a_labels_file_that_is_missing_or_unreadable_is_named_after_the_draft_opens(
     runner: CliRunner, roadmap_store: InMemoryRoadmapStore, status: ProcessFake, text: str | None
 ) -> None:
     if text is not None:
@@ -233,7 +226,7 @@ def test_a_labels_file_that_is_missing_or_unreadable_opens_nothing_and_names_the
         LABELS_PATH in result.stderr,
         _labeled(roadmap_store),
         len(_status_reads(status)),
-    ) == (1, 0, True, set(), 0)
+    ) == (1, 1, True, set(), 1)
 
 
 def test_the_status_is_set_when_a_label_is_refused(

@@ -21,7 +21,7 @@ from devops_cli.config.defaults import (
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.roadmap.inbox import InboxKind, read_inbox
 from devops_cli.roadmap.intake.intake import NewCandidate
-from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length, title_problems
+from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length, summary_problems
 from devops_cli.roadmap.retitle import (
     GatewayRetitleModel,
     RetitleReply,
@@ -148,7 +148,7 @@ def test_the_pass_keeps_the_type_and_the_scope_and_the_new_title_passes_the_form
         prefix = next(k for k, n in kinds.items() if n == change.item.number)
         assert change.title.startswith(f"{prefix}: ")
         assert summary_length(change.title.partition(": ")[2]) <= SUMMARY_MAX_CHARS
-        assert title_problems(change.title) == []
+        assert summary_problems(change.title.partition(": ")[2]) == []
 
 
 def test_a_title_with_a_short_summary_is_not_selected(store: InMemoryRoadmapStore) -> None:
@@ -413,7 +413,7 @@ def test_the_row_writes_a_title_that_passes_the_form_and_one_comment(
     comments = [
         c for c in store.comments_on(number) if CONST_ROADMAP_RETITLE_COMMENT_MARKER in c.body
     ]
-    assert (_title(store, number), title_problems(_title(store, number)), len(comments)) == (
+    assert (_title(store, number), summary_problems(NEW_SUMMARY), len(comments)) == (
         f"fix(roadmap): {NEW_SUMMARY}",
         [],
         1,

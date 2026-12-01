@@ -66,7 +66,6 @@ from devops_cli.roadmap.grounding import (
     plan_blockers,
     plan_issue,
 )
-from devops_cli.roadmap.pull_form import body_problems
 
 
 @dataclass(frozen=True)
@@ -100,7 +99,6 @@ class BlockerKind(StrEnum):
     THREADS = "threads"
     THREADS_UNREAD = "threads_unread"
     GROUNDING = "grounding"
-    BODY_FORM = "body_form"
     STAGE_EVAL = "stage_eval"
     READINESS = "readiness"
 
@@ -630,14 +628,12 @@ def _judge_grounding(
 ) -> None:
     """Hold a PR to the one Item it delivers, where the base holds `openspec/changes/`.
 
-    A delivery's body must keep the form of `body_problems`, one blocker for each problem (#3259).
-
     A lookup of the change directory that fails for any reason but a 404 can't rule grounding
     out, so the rules still apply and the failure is a blocker. Where grounding does not apply,
     an unread or a truncated file list is a warning, since only the perimeter advisory reads it.
 
     A compare answer that holds GitHub's limit of files can be truncated, so no rule that reads
-    the file list judges it: one blocker names the limit, and the rules of the body and of the
+    the file list judges it: one blocker names the limit, and the rules of a plan body and of the
     issues the PR closes still apply (#2530).
     """
     try:
@@ -679,11 +675,6 @@ def _judge_grounding(
         for text in texts:
             verdict.block(BlockerKind.GROUNDING, text)
         return
-    for problem in body_problems(str(pr_data.get("body") or "")):
-        verdict.block(
-            BlockerKind.BODY_FORM,
-            MESSAGES.pr.body_form_problem.format(number=pr_num, problem=problem),
-        )
     if grounding.into_default:
         grounding = grounding._replace(
             closing=read_closing_issues(owner, repo_name, pr_num, runner=runner)

@@ -12,7 +12,6 @@ from devops_cli.config.defaults import DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT
 from devops_cli.exceptions.roadmap import RoadmapStageError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.planned import PlannedChanges
-from devops_cli.roadmap.pull_form import title_problems
 from devops_cli.roadmap.stage.stage import parse_filters, plan_stage, select_stageable
 from devops_cli.roadmap.stage.stage_change import (
     SUMMARY_MAX_CHARS,
@@ -37,8 +36,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
 LONG_SUMMARY = "Report a clear error when a merge key is unset in the file"
-# The label names that .github/labels.yml declares, as far as these tests need them.
-DECLARED = ("scope/cli", "scope/config", "scope/spec", "scope/roadmap")
 
 
 # The largest number that the schema supports: the lead of the title is longest for it.
@@ -153,7 +150,7 @@ def test_the_schema_refuses_a_summary_that_shows_nothing_to_a_reader(invisible: 
 
 @pytest.mark.parametrize("summary", ["x", "todo", "TBD", "placeholder"])
 def test_the_schema_refuses_a_summary_that_is_a_placeholder_word(summary: str) -> None:
-    """The title lead `plan #<number> ` hides the placeholder from `title_problems`, so the schema
+    """The title lead `plan #<number> ` makes a placeholder summary read as text, so the schema
     refuses the summary itself (#3395)."""
     with pytest.raises(ValueError, match="placeholder"):
         make_stage_proposal(summary=summary)
@@ -250,16 +247,17 @@ def test_a_number_with_more_digits_than_the_schema_supports_stops_the_item_and_c
 
 
 @pytest.mark.parametrize("number", [1, 42, 999, 3249, 12345, LARGEST_NUMBER])
-def test_a_summary_of_the_most_characters_that_the_schema_accepts_gives_a_title_the_form_accepts(
+def test_a_summary_of_the_most_characters_that_the_schema_accepts_fits_the_first_line(
     number: int,
 ) -> None:
-    """The job built a title that its own form check refused (#3249): the schema accepted 60
+    """The job once built a title that its check refused (#3249): the schema accepted 60
     characters, the lead of the title took some, and the cut summary ended with `...`."""
     summary = "a" * stage_summary_limit()
 
     title = staging_title(number, make_stage_proposal(summary=summary).summary)
 
-    assert (title.endswith(summary), title_problems(title, DECLARED)) == (True, [])
+    assert title == f"docs(spec): plan #{number} {summary}"
+    assert len(title) <= 72
 
 
 def test_the_limit_of_the_schema_is_the_room_that_the_title_leaves_for_the_largest_number() -> None:
@@ -322,7 +320,7 @@ def test_the_schema_measures_the_summary_as_the_title_shows_it_so_spare_whitespa
     proposal = make_stage_proposal(summary=summary)
 
     assert len(summary) > limit
-    assert title_problems(staging_title(1, proposal.summary), DECLARED) == []
+    assert len(_summary_of(staging_title(1, proposal.summary))) <= SUMMARY_MAX_CHARS
 
 
 def _utf16_units(text: str) -> int:
@@ -343,7 +341,6 @@ def test_the_limit_counts_a_character_outside_the_basic_plane_as_two_like_the_ci
     title = staging_title(LARGEST_NUMBER, make_stage_proposal(summary=fits).summary)
 
     assert _utf16_units(_summary_of(title)) <= SUMMARY_MAX_CHARS
-    assert title_problems(title, DECLARED) == []
     with pytest.raises(ValueError, match=rf"{limit // 2 * 2 + 2} characters in the title"):
         make_stage_proposal(summary=symbol * (limit // 2 + 1))
 
@@ -396,7 +393,7 @@ def test_a_staging_title_shows_a_word_in_angle_brackets_as_it_is() -> None:
 
 
 def test_the_delivery_title_shows_a_word_in_angle_brackets_as_it_is() -> None:
-    assert delivery_title("fix(config): reject <section>.<option> keys", DECLARED) == (
+    assert delivery_title("fix(config): reject <section>.<option> keys") == (
         "fix(config): reject <section>.<option> keys"
     )
 
@@ -406,18 +403,19 @@ def test_a_title_still_turns_the_opener_of_a_comment_into_an_entity() -> None:
     in the raw text of the comment (#2478, #3504)."""
     assert (
         staging_title(3, "Block <!-- hidden"),
-        delivery_title("fix(config): block <!-- hidden", DECLARED),
+        delivery_title("fix(config): block <!-- hidden"),
     ) == ("docs(spec): plan #3 Block &lt;!-- hidden", "fix(config): block &lt;!-- hidden")
 
 
 def test_a_summary_with_words_in_angle_brackets_fits_as_the_check_counts_it() -> None:
-    """The check `Semantic PR title` counts the characters of the title that GitHub shows, so a
-    word in angle brackets costs its own length and not three more for an entity (#3504)."""
+    """commitizen counts the characters of the title that GitHub shows, so a word in angle
+    brackets costs its own length and not three more for an entity (#3504)."""
     summary = "a" * (stage_summary_limit() - len(" <b>")) + " <b>"
 
     title = staging_title(LARGEST_NUMBER, make_stage_proposal(summary=summary).summary)
 
-    assert (title.endswith(summary), title_problems(title, DECLARED)) == (True, [])
+    assert title == f"docs(spec): plan #{LARGEST_NUMBER} {summary}"
+    assert len(title) <= 72
 
 
 @pytest.mark.parametrize(
@@ -454,40 +452,28 @@ def test_the_staging_pull_request_of_a_bug_and_a_feature_has_the_docs_type_and_t
 
 
 def test_the_delivery_title_is_the_title_of_the_issue() -> None:
-    assert delivery_title("fix(config): report a clear error", DECLARED) == (
+    assert delivery_title("fix(config): report a clear error") == (
         "fix(config): report a clear error"
     )
 
 
-def test_the_delivery_title_keeps_the_type_and_the_scope_and_the_whole_summary() -> None:
+def test_the_delivery_title_never_cuts_a_long_summary() -> None:
     summary = "read the tree of the default branch once " * 3
-    title = delivery_title("perf(roadmap): " + summary, DECLARED)
+    title = delivery_title("perf(roadmap): " + summary)
 
-    assert title == f"perf(roadmap): {summary.strip()}"
-    assert len(summary.strip()) > SUMMARY_MAX_CHARS
+    assert title == f"perf: {summary.strip()}"
     assert not title.endswith("...")
 
 
 def test_the_delivery_title_drops_the_mark_of_a_breaking_change() -> None:
-    assert delivery_title("feat(cli)!: add a flag", DECLARED) == "feat(cli): add a flag"
-
-
-def test_the_delivery_title_drops_a_scope_that_no_label_declares() -> None:
-    """The `Semantic PR title` check refuses a scope that `.github/labels.yml` does not declare
-    (#2800), so the delivery pull request keeps only a declared scope."""
-    assert (
-        delivery_title("fix(floor): report a clear error", DECLARED),
-        delivery_title("fix(cli, floor): report a clear error", DECLARED),
-        delivery_title("fix: report a clear error", DECLARED),
-    ) == ("fix: report a clear error",) * 3
+    assert delivery_title("feat(cli)!: add a flag") == "feat(cli): add a flag"
 
 
 # Four delivery pull requests of the implement job that took the title of the issue (#5341): the
 # item, the title of the issue, the subject of the commit that added its change folder, and the
 # title that names the change of the plan. The plans of #3785 (#5336, its node name is a role
 # here), #4697 (#5324) and #5107 (#5355) are squash commits on `main`. The plan of #2530 (#4980)
-# is the commit of the stage job on its branch. `.github/labels.yml` declares no `scope/tools`.
-REAL_DECLARED = (*DECLARED, "scope/github", "scope/k8s", "scope/telemetry")
+# is the commit of the stage job on its branch.
 REAL_DELIVERIES = [
     (
         3785,
@@ -511,7 +497,7 @@ REAL_DELIVERIES = [
         5107,
         "fix(tools): install-tools --check passes an older openspec binary",
         "docs(spec): plan #5107 Read the OpenSpec version on PATH in the check (#5333)",
-        "fix: Read the OpenSpec version on PATH in the check",
+        "fix(tools): Read the OpenSpec version on PATH in the check",
     ),
     (
         2530,
@@ -527,11 +513,10 @@ def test_the_delivery_title_names_the_change_of_the_plan_and_not_the_goal_of_the
     number: int, issue: str, subject: str, title: str
 ) -> None:
     """The issue states a goal, and the plan states the change that the branch makes (#5341). The
-    title keeps the type and the declared scope of the issue, and the form accepts it."""
+    title keeps the type and the scope of the issue."""
     summary = plan_summary(subject, number)
 
-    assert delivery_title(issue, REAL_DECLARED, summary) == title
-    assert title_problems(title, REAL_DECLARED) == []
+    assert delivery_title(issue, summary) == title
 
 
 @pytest.mark.parametrize(
@@ -556,6 +541,6 @@ def test_a_subject_that_is_no_plan_title_of_the_item_gives_no_summary(subject: s
 
 
 def test_no_plan_summary_keeps_the_summary_of_the_issue() -> None:
-    assert delivery_title("fix(config): report a clear error", DECLARED, None) == (
+    assert delivery_title("fix(config): report a clear error", None) == (
         "fix(config): report a clear error"
     )

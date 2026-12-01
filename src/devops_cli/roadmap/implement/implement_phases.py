@@ -42,6 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 
 from devops_cli.ai.client.models import AIClientError, AICredentialsError
 from devops_cli.config.constants import (
+    CONST_COMMIT_SUBJECT_MAX_CHARS,
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_GITHUB_CLONE_URL,
     CONST_OPENSPEC_ARCHIVE_DIR,
@@ -125,8 +126,7 @@ from devops_cli.roadmap.phases.publish import (
     reset_branch,
 )
 from devops_cli.roadmap.project_profile import ProjectStep, resolve_profile
-from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, build_body, title_problems
-from devops_cli.roadmap.pull_labels import declared_labels
+from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, build_body
 from devops_cli.roadmap.stage.stage_change import (
     closing_keyword_in,
     delivery_title,
@@ -618,29 +618,28 @@ def _change(tree: NewTree, number: int) -> tuple[str, bool] | None:
     return None
 
 
-def _title(
-    store: RoadmapStore, item: Item, summary: str | None, changed: tuple[str, ...], step: str
-) -> str:
-    """The title of the pull request (#2714, #4127, #5341): the type of the changed paths, a
-    declared scope and the summary of the plan; else, or when that title holds a closing keyword,
-    the summary of the title of the issue. A title that the form refuses, or a title of the issue
-    with a closing keyword, which a squash merge would put in the subject, stops the item before
-    the push (#3292, #6670)."""
-    declared = declared_labels(store, ref=None)
+def _title(item: Item, summary: str | None, changed: tuple[str, ...], step: str) -> str:
+    """The title of the pull request (#2714, #4127, #5341): the type of the changed paths, the
+    scope of the issue and the summary of the plan; else, or when that title holds a closing
+    keyword, the summary of the title of the issue. A title with no Conventional Commit type or
+    over the limit of commitizen, and a title of the issue with a closing keyword, which a squash
+    merge would put in the subject, stop the item before the push (#3292, #6670)."""
+    title = delivery_title(item.title)
     if summary is not None:
         issue_kind = commit_type(item.title)
         kind = plan_commit_type(changed, issue_kind) if (changed and issue_kind) else issue_kind
-        candidate = delivery_title(item.title, declared, summary, kind)
+        candidate = delivery_title(item.title, summary, kind)
         # The squash merge takes the title as its subject, so a closing keyword would close
         # another issue (#6670).
-        if not title_problems(candidate, declared) and closing_keyword_in(candidate) is None:
-            return candidate
-    title = delivery_title(item.title, declared)
+        if issue_kind and closing_keyword_in(candidate) is None:
+            title = candidate
     texts = MESSAGES.roadmap
     if (keyword := closing_keyword_in(title)) is not None:
         reason = texts.implement_title_closing_keyword.format(keyword=keyword, title=title)
-    elif problems := title_problems(title, declared):
-        reason = texts.implement_stop_title_refused.format(problems=" ".join(problems), title=title)
+    elif commit_type(title) is None or len(title) > CONST_COMMIT_SUBJECT_MAX_CHARS:
+        reason = texts.implement_stop_title_refused.format(
+            limit=CONST_COMMIT_SUBJECT_MAX_CHARS, title=title
+        )
     else:
         return title
     raise _PublishStop(StopFacts(step=step, reason=reason, push=False))
@@ -678,7 +677,7 @@ def _describe(
     # The title of a draft that exists is a write of the pull request; a new branch gets it at
     # its first push.
     step = MESSAGES.roadmap.implement_step_names["pull_request" if state.pull else "push"]
-    title = _title(store, item, summary, tree.changed, step)
+    title = _title(item, summary, tree.changed, step)
     if found is None:
         return _Facts("", False, title, None, "", tree.changed)
     change, archived = found

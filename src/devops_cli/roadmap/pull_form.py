@@ -1,73 +1,58 @@
-"""The form of the title and the body of a pull request (#3198).
+"""The body of a pull request that the jobs write, and the form of a plan body (#3198, #3314).
 
-One module holds the rules, and nothing else holds them. `devops pr describe` builds a title and
-a body with them, and `devops pr create` checks a title and a body with them. The squash commit
-takes the title as its subject and the body as its message (CONTRIBUTING.md, section 4), so a
-title or a body that breaks the form reads as broken in `git log` and in the changelog.
+commitizen checks each pull request title (#8045), so this module holds no rule of one. It builds
+the body of a delivery (`build_body`) and builds and checks the body of a plan
+(`build_plan_body`, `plan_body_problems`). It also holds the rules of the summary of an issue title
+(`summary_problems`, `summary_length`) and the placeholder rule of a model reply
+(`is_placeholder`, `ReplyText`).
 
+The squash commit takes the body of a pull request as its message (CONTRIBUTING.md, section 4).
 The module never cuts a text. A text that breaks a rule is refused, and the caller writes a
 shorter one. A cut text ends with `...` and reads as a mistake. The functions read no file and make
-no request: the caller passes the labels that the repository declares.
-
-The title checks (`.github/workflows/pr-checks.yml`, and the library workflow that
-`.github/workflows/pr-title.yml` calls) cannot read this module: an action takes static inputs.
-Their summary pattern must allow `SUMMARY_MAX_CHARS` characters.
+no request.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from typing import Annotated, Final, Literal
 
 from pydantic import AfterValidator
 from pydantic_core import PydanticCustomError
 
 from devops_cli.config.constants import (
-    CONST_BRANCH_TYPES,
     CONST_OPENSPEC_ARCHIVED_DIR_RE,
     CONST_OPENSPEC_CHANGE_DIR_RE,
     CONST_ROADMAP_IMPLEMENT_BODY_MAX_CHARS,
-    CONST_ROADMAP_LABELS_PATH,
-    CONST_ROADMAP_SCOPE_LABEL_PREFIX,
 )
 from devops_cli.exceptions import ValidationError
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.commit_title import commit_scope, commit_type
 
-# The most characters of the summary of a title (CONTRIBUTING.md, Naming): the part after
-# `<type>(<scope>): `, which the check `Semantic PR title` measures.
+# The most characters of the summary of an issue title (CONTRIBUTING.md, Naming): the part after
+# `<type>(<scope>): `.
 SUMMARY_MAX_CHARS: Final[int] = 60
-# The characters that JavaScript `.` does not match, so that a title with one has no header.
-_LINE_BREAKS: Final[tuple[str, ...]] = ("\n", "\r", "\u2028", "\u2029")
 # The marks that a text cut short ends with: three periods, or the ellipsis character.
 _CUT_MARKS: Final[tuple[str, ...]] = ("...", "\u2026")
 
 
 def summary_length(text: str) -> int:
-    """The length of `text` as the check `Semantic PR title` counts it. Its pattern `^.{1,60}$`
-    runs in JavaScript, where `.` is a UTF-16 code unit: a character outside the Basic
-    Multilingual Plane, such as an emoji, counts as two (#3249). A lone surrogate, which a byte
-    that is no UTF-8 gives in argv, counts as one, as it does in JavaScript."""
+    """The length of `text` in UTF-16 code units, as GitHub and a browser count it: a character
+    outside the Basic Multilingual Plane, such as an emoji, counts as two (#3249). A lone
+    surrogate, which a byte that is no UTF-8 gives in argv, counts as one."""
     return len(text) + sum(ord(char) > 0xFFFF for char in text)
 
 
-# The most characters of the text above the `Closes` line of a body, or above the `Plans` line of a
-# plan body, with the whitespace at its two ends removed: what the change does and why, as the
-# squash message takes it. The `Closes`, `Change:` and attribution lines do not count, and
-# `measured_body_text` gives the text that each check measures. It is the limit that the implement
-# job already holds.
+# The most characters of the text above the `Plans` line of a plan body, with the whitespace at its
+# two ends removed: what the change does and why, as the squash message takes it. The `Plans`,
+# `Change:` and attribution lines do not count, and `measured_body_text` gives the text that each
+# check measures. The implement job also takes at most this much text for the why of its body.
 BODY_MAX_CHARS: Final[int] = CONST_ROADMAP_IMPLEMENT_BODY_MAX_CHARS
-# The fewest characters of the text above `Closes`: what the change does, and why. A shorter text
+# The fewest characters of the text above `Plans`: what the change does, and why. A shorter text
 # is a placeholder in all but name.
 _BODY_TEXT_MIN_CHARS: Final[int] = 20
 # The most characters after the `Change:` line: the attribution lines of the agent.
 _TRAILER_MAX_CHARS: Final[int] = 400
-# The scope of the pull request of release-please, which the workflow allows.
-_RELEASE_SCOPE: Final[str] = "main"
-_TITLE: Final[re.Pattern[str]] = re.compile(
-    r"(?P<type>[a-z]+)(?:\((?P<scope>[^()\s]+)\))?(?P<bang>!?): (?P<summary>\S.*)"
-)
 # The first word and issue number of a summary, such as `plan #2950 Add coverage`: the word before
 # the number, the number (ASCII digits), and the text after them. Words before the word, spaces
 # before the number, a colon after it and a dash before the text do not hide the repeat (#3255).
@@ -75,7 +60,7 @@ _LEAD: Final[re.Pattern[str]] = re.compile(
     r"(?:\S+\s+)*?(?P<word>[^\W\d_][\w-]*)\s+#(?P<number>[0-9]+)(?![0-9])[\s:\u2013\u2014-]*"
     r"(?P<rest>.*)"
 )
-# The marker line of each form: `Closes #<issue>` in a delivery and `Plans #<issue>` in a plan,
+# The marker line of each body: `Closes #<issue>` in a delivery and `Plans #<issue>` in a plan,
 # when the whitespace at the ends of the line is removed. It ends the text that the body limit
 # measures. The issue has ASCII digits only, because GitHub links no other digit (#6735).
 type MarkerLine = Literal["Closes", "Plans"]
@@ -163,14 +148,6 @@ def _reply_text(text: str) -> str:
 ReplyText = Annotated[str, AfterValidator(_reply_text)]
 
 
-def _declared_scopes(declared: Collection[str]) -> set[str]:
-    """The scopes that the label names `declared` give, and the scope of a release."""
-    prefix = CONST_ROADMAP_SCOPE_LABEL_PREFIX
-    return {name.removeprefix(prefix) for name in declared if name.startswith(prefix)} | {
-        _RELEASE_SCOPE
-    }
-
-
 def _repeat_problems(summary: str) -> list[str]:
     """What a summary that starts with `<word> #<number>` repeats: the word as the first word of
     the text after the number (`plan #2950 plan coverage`), or the number in that text. A later
@@ -189,7 +166,10 @@ def _repeat_problems(summary: str) -> list[str]:
     return problems
 
 
-def _summary_problems(summary: str) -> list[str]:
+def summary_problems(summary: str) -> list[str]:
+    """What breaks the summary of an issue title that a job writes, one text for each problem: the
+    summary has at most `SUMMARY_MAX_CHARS` characters (`summary_length`), ends with no `...`, is
+    no placeholder and repeats no word and no issue number."""
     texts = MESSAGES.pr
     if is_placeholder(summary):
         return [texts.form_placeholder.format(part="summary", text=summary.strip())]
@@ -200,97 +180,6 @@ def _summary_problems(summary: str) -> list[str]:
     if summary.rstrip().endswith(_CUT_MARKS):
         problems.append(texts.form_summary_cut)
     return [*problems, *_repeat_problems(summary)]
-
-
-def title_problems(
-    title: str,
-    declared: Collection[str] | None = None,
-    *,
-    labels_source: str | None = None,
-) -> list[str]:
-    """What breaks the form `<type>(<scope>): <summary>` in `title`, one text for each problem,
-    and none when the title is right.
-
-    The type is one of the Conventional Commit types, there is no `!`, and the summary has at most
-    `SUMMARY_MAX_CHARS` characters (`summary_length`), ends with no `...` and is no placeholder.
-    The title is on one line: the parser of the check `Semantic PR title` refuses a title that has
-    a `\r`, a `\n`, a U+2028 or a U+2029. A scope must have its label in `declared`, the label
-    names that `.github/labels.yml` holds, and `labels_source` names the ref(s) checked when given
-    (#6469). When `declared` is None the scope is not checked against the labels, as a caller that
-    reads no labels file."""
-    texts = MESSAGES.pr
-    if any(mark in title.strip() for mark in _LINE_BREAKS):
-        return [texts.form_title_lines]
-    found = _TITLE.fullmatch(title.strip())
-    if found is None:
-        return [texts.form_title_shape.format(title=title.strip())]
-    problems = []
-    if found["type"] not in CONST_BRANCH_TYPES:
-        problems.append(
-            texts.form_title_type.format(type=found["type"], types=", ".join(CONST_BRANCH_TYPES))
-        )
-    if found["bang"]:
-        problems.append(texts.form_title_breaking)
-    scope = found["scope"]
-    if scope is not None and declared is not None and scope not in _declared_scopes(declared):
-        problems.append(
-            texts.form_title_scope.format(
-                scope=scope,
-                path=labels_source or CONST_ROADMAP_LABELS_PATH,
-                label=f"{CONST_ROADMAP_SCOPE_LABEL_PREFIX}{scope}",
-            )
-        )
-    return [*problems, *_summary_problems(found["summary"])]
-
-
-def title_with_declared_scope(title: str, declared: Collection[str] | None) -> str:
-    """`title` on one line, with no scope when `declared`, the label names of `.github/labels.yml`,
-    holds no label for its scope (#2800, #5974): the check `Semantic PR title` refuses that scope,
-    and the title keeps its type and its summary. With `declared` None, the scope stays."""
-    kept = " ".join(title.split())
-    found = _TITLE.fullmatch(kept)
-    scope = found["scope"] if found else None
-    if found is None or scope is None or declared is None or scope in _declared_scopes(declared):
-        return kept
-    return f"{found['type']}{found['bang']}: {found['summary']}"
-
-
-def open_body_problems(body: str, *, issue: int | None, plan: bool) -> list[str]:
-    """What breaks the body rules that the open step holds before it writes a body (#5974), one
-    text for each problem, and none when the body is right.
-
-    A plan body has the whole form of `plan_body_problems`. A delivery body closes the delivered
-    `issue` in one line `Closes #<issue>` and no other issue, and the limit of `BODY_MAX_CHARS`
-    characters measures the text above the line `Closes` that `measured_body_text` gives, as
-    `body_problems` does at ready (#6735).
-    A draft that the implement job writes before its final body has no `Change:` line yet, so a
-    delivery body needs none here: `body_problems` holds the whole form at ready."""
-    texts = MESSAGES.pr
-    if plan:
-        return plan_body_problems(body, issue) if issue is not None else []
-    lines = body.strip().splitlines()
-    problems, closes, _ = _closing_problems(body, lines)
-    if closes is not None and issue is not None and closes != issue:
-        problems.append(texts.form_closes_other.format(closes=closes, issue=issue))
-    measured = measured_body_text(body, "Closes")
-    if len(measured) > BODY_MAX_CHARS:
-        problems.append(
-            texts.form_body_long.format(line="Closes", length=len(measured), limit=BODY_MAX_CHARS)
-        )
-    return problems
-
-
-def _closing_problems(body: str, lines: Sequence[str]) -> tuple[list[str], int | None, int | None]:
-    """The problems of the `Closes` line, the issue it names and the index of its line."""
-    texts = MESSAGES.pr
-    closing = _marker_lines(lines, "Closes")
-    references = len(_CLOSING_REFERENCE.findall(body))
-    if not closing:
-        return [texts.form_closes_missing], None, None
-    if references != 1 or len(closing) != 1:
-        return [texts.form_closes_many.format(count=max(references, len(closing)))], None, None
-    index, issue = closing[0]
-    return [], issue, index
 
 
 def _change_problems(lines: Sequence[str]) -> tuple[list[str], int | None, int | None]:
@@ -308,44 +197,16 @@ def _change_problems(lines: Sequence[str]) -> tuple[list[str], int | None, int |
     return [], int(match["issue"]), index
 
 
-def body_problems(body: str) -> list[str]:
-    """What breaks the form of `body` in the sense of CONTRIBUTING.md, section 4, one text for each
-    problem, and none when the body is right.
-
-    The body is the text of what the change does and why, then the line `Closes #<issue>` for the
-    one issue it closes, then the line `Change:` with the folder of the change in a code span, then,
-    when given, the attribution lines. The limit of `BODY_MAX_CHARS` characters measures the text
-    above the line `Closes`, with the whitespace at its start and at its end removed, that
-    `measured_body_text` gives: the `Closes` line, the `Change:` line and the attribution lines do
-    not count. The text is no placeholder and keeps nothing of the pull request template."""
-    texts = MESSAGES.pr
-    lines = body.strip().splitlines()
-    problems: list[str] = []
-    closes_problems, closes_issue, closes_at = _closing_problems(body, lines)
-    change_problems, change_issue, change_at = _change_problems(lines)
-    problems += closes_problems + change_problems
-    if closes_issue is not None and change_issue is not None and closes_issue != change_issue:
-        problems.append(texts.form_issue_differs.format(closes=closes_issue, change=change_issue))
-    if closes_at is not None and change_at is not None:
-        if closes_at > change_at:
-            problems.append(texts.form_order)
-        else:
-            problems += _text_problems(measured_body_text(body, "Closes"), line="Closes")
-            problems += _trailer_problems("\n".join(lines[change_at + 1 :]))
-    if _TEMPLATE_COMMENT in body:
-        problems.append(texts.form_template_text)
-    if "BREAKING CHANGE" in body:
-        problems.append(texts.form_body_breaking)
-    return problems
-
-
 def plan_body_problems(body: str, issue: int) -> list[str]:
     """What breaks the form of the body of a plan pull request for `issue` (#3314), one text for
     each problem, and none when the body is right.
 
-    A plan delivers nothing, so its body has the text, then the line `Plans #<issue>` where a
-    delivery has `Closes`, and it closes no issue. The rest is the form of a delivery: the
-    `Change:` line with the active folder of the same issue, and the length and trailer bounds.
+    A plan delivers nothing, so its body has the text, then the line `Plans #<issue>`, then the
+    line `Change:` with the active folder of the same issue in a code span, then, when given, the
+    attribution lines. It closes no issue. The limit of `BODY_MAX_CHARS` characters measures the
+    text above the line `Plans`, with the whitespace at its start and at its end removed, that
+    `measured_body_text` gives. The text is no placeholder and keeps nothing of the pull request
+    template.
     """
     texts = MESSAGES.pr
     lines = body.strip().splitlines()
@@ -364,11 +225,7 @@ def plan_body_problems(body: str, issue: int) -> list[str]:
         if plans_at > change_at:
             problems.append(texts.form_plan_order)
         else:
-            problems += _text_problems(
-                measured_body_text(body, "Plans"),
-                line="Plans",
-                short_message=texts.form_plan_body_short,
-            )
+            problems += _text_problems(measured_body_text(body, "Plans"))
             problems += _trailer_problems("\n".join(lines[change_at + 1 :]))
     if _TEMPLATE_COMMENT in body:
         problems.append(texts.form_template_text)
@@ -398,9 +255,9 @@ def measured_body_text(body: str, line: MarkerLine) -> str:
     with the whitespace at the two ends of the text removed, and the whole body when it has no
     such line: the part that the limit of `BODY_MAX_CHARS` characters measures (#6633).
 
-    The open step, the ready check, the plan form check and the plan check all measure this text,
-    so they agree on one body. The lines are those of `body.strip()`, which the form check reads, so
-    a blank line at the start counts at no check. The form check counts each marker line that
+    The plan form check and the plan check both measure this text, so they agree on one body. The
+    lines are those of `body.strip()`, which the form check reads, so a blank line at the start
+    counts at no check. The form check counts each marker line that
     `marker_issue` takes, so a second marker line below the first one is a problem, and no text
     below the first one passes unmeasured (#6735)."""
     lines = body.strip().splitlines()
@@ -409,11 +266,10 @@ def measured_body_text(body: str, line: MarkerLine) -> str:
     return "\n".join(lines[:end]).rstrip()
 
 
-def _text_problems(text: str, *, line: str, short_message: str | None = None) -> list[str]:
-    """The problems of `text`, the text above the line `line`, `Closes` or `Plans`, that
+def _text_problems(text: str) -> list[str]:
+    """The problems of `text`, the text of a plan body above the line `Plans` that
     `measured_body_text` gives, and of its length: the limit of `BODY_MAX_CHARS` characters
-    measures that text. `short_message` names the line that the text goes above. A text that ends
-    with `...` is cut, and the caller writes the whole text."""
+    measures that text. A text that ends with `...` is cut, and the caller writes the whole text."""
     texts = MESSAGES.pr
     problems = []
     if _ATTRIBUTION.search(text):
@@ -422,13 +278,11 @@ def _text_problems(text: str, *, line: str, short_message: str | None = None) ->
         problems.append(texts.form_placeholder.format(part="body", text=text))
     elif len(text) < _BODY_TEXT_MIN_CHARS:
         problems.append(
-            (short_message or texts.form_body_short).format(
-                length=len(text), minimum=_BODY_TEXT_MIN_CHARS
-            )
+            texts.form_plan_body_short.format(length=len(text), minimum=_BODY_TEXT_MIN_CHARS)
         )
     if len(text) > BODY_MAX_CHARS:
         problems.append(
-            texts.form_body_long.format(line=line, length=len(text), limit=BODY_MAX_CHARS)
+            texts.form_body_long.format(line="Plans", length=len(text), limit=BODY_MAX_CHARS)
         )
     if text.endswith(_CUT_MARKS):
         problems.append(texts.form_body_cut)
@@ -451,36 +305,21 @@ def _refuse(problems: Sequence[str], field: str) -> None:
         raise ValidationError("\n".join(f"- {problem}" for problem in problems), field=field)
 
 
-def build_title(issue_title: str, summary: str, declared: Collection[str] | None) -> str:
-    """The title of the pull request that delivers the issue titled `issue_title`: its type and
-    its scope, then `summary`. `declared` holds the label names of `.github/labels.yml`, or is None
-    when the scope is not checked against them.
-
-    Nothing is cut. A summary that breaks a rule, a scope without a label, or an issue title with
-    no Conventional Commit type raises `ValidationError` that names every problem."""
-    kind = commit_type(issue_title)
-    if kind is None:
-        raise ValidationError(
-            MESSAGES.pr.form_issue_title_type.format(title=issue_title.strip()), field="title"
-        )
-    scope = commit_scope(issue_title)
-    title = f"{kind}({scope}): {summary.strip()}" if scope else f"{kind}: {summary.strip()}"
-    _refuse(title_problems(title, declared), "title")
-    return title
-
-
-def build_body(*, why: str, issue: int, change: str, attribution: Sequence[str] = ()) -> str:
+def build_body(*, why: str, issue: int, change: str | None, attribution: Sequence[str] = ()) -> str:
     """The body of the pull request: `why`, the line `Closes #<issue>`, the line `Change:` with
-    the folder `change` (a path under `openspec/changes/`, with no slash at its end), and each of
-    `attribution` as a paragraph.
+    the folder `change` (a path under `openspec/changes/`, with no slash at its end) when there is
+    one, and each of `attribution` as a paragraph. Nothing is cut.
 
-    Nothing is cut. A body that breaks a rule raises `ValidationError` that names every problem,
-    and the caller writes a shorter `why`."""
-    parts = [why.strip(), f"Closes #{issue}", f"Change: `{change}/`"]
+    A closing keyword before an issue reference in `why` or in `attribution` raises
+    `ValidationError`: a model can write these texts, and the merge would close that issue too."""
+    parts = [why.strip(), f"Closes #{issue}"]
+    if change is not None:
+        parts.append(f"Change: `{change}/`")
     body = "\n\n".join(parts)
     trailer = "\n\n".join(line.strip() for line in attribution if line.strip())
     full = f"{body}\n\n{trailer}" if trailer else body
-    _refuse(body_problems(full), "body")
+    if (closing := len(_CLOSING_REFERENCE.findall(full))) > 1:
+        _refuse([MESSAGES.pr.form_closes_many.format(count=closing)], "body")
     return full
 
 

@@ -53,6 +53,17 @@ def test_a_shown_type_with_code_passes() -> None:
     )
 
 
+def test_a_type_that_the_config_does_not_list_ships_no_runtime_code() -> None:
+    """commitizen accepts `bump`, and release-please releases no type that the config does not
+    list (#8045)."""
+    problem = hidden_type_problem(
+        "bump(cli): raise it", ["src/devops_cli/commands/docs.py"], CONFIG
+    )
+
+    assert problem is not None
+    assert "`bump` ships no release" in problem
+
+
 def test_a_changed_config_changes_the_verdict() -> None:
     config = {
         "changelog-sections": [

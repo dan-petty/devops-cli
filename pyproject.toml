@@ -147,6 +147,9 @@ dev = [
     # environments install lizard so review_window contract and review-facts suites stay reproducible.
     "lizard==1.26.1",
     "pytest-testmon==2.4.1",
+    # `cz check` in the job `Semantic PR title`, with `[tool.commitizen]`. The hooks of
+    # .pre-commit-config.yaml run the same release.
+    "commitizen==4.20.1",
 ]
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.
@@ -158,6 +161,16 @@ coverage = [
 docs = [
     "zensical==0.1.4",
 ]
+
+# The one form of a commit message and of a pull request title: Conventional Commits with the
+# default types of commitizen. The hooks `commitizen` and `commitizen-branch` of
+# .pre-commit-config.yaml and the job `Semantic PR title` of pr-checks.yml read this table. The
+# limit of 72 characters for the first line is the flag `--message-length-limit` of those three
+# calls, because `cz check` 4.20.1 does not read the key `message_length_limit`: its parser passes
+# None for the flag that is not given, and None wins over the key. commitizen only checks:
+# release-please makes the releases.
+[tool.commitizen]
+name = "cz_conventional_commits"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/devops_cli"]

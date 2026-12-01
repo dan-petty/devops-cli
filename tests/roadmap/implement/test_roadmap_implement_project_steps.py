@@ -16,7 +16,6 @@ from pydantic_ai.messages import ModelResponse
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.roadmap.failure import ACTION_BY_CLASS, FailureAction, FailureClass
 from devops_cli.roadmap.planned import PlannedChanges
-from devops_cli.roadmap.pull_form import body_problems
 from devops_cli.roadmap.stop_clear import ClearLimits, clear_stops
 from devops_cli.roadmap.stores.store import ImplementRecordKey, Item
 from tests.support.fakes.process import ProcessAnswer, ProcessCall
@@ -212,7 +211,6 @@ def test_a_project_without_the_archive_step_gets_a_body_that_names_the_active_fo
     job_world.run(two_groups())
 
     (patched,) = job_world.sent("PATCH", f"pulls/{PULL}")
-    assert body_problems(patched["body"]) == []
     assert patched["body"].endswith(f"Change: `openspec/changes/{CHANGE}/`")
 
 

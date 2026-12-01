@@ -1,9 +1,10 @@
 """The Conventional Commit parts of an issue title: its type and its scope (#2715).
 
-The title of an item is `<type>(<scope>): <summary>`. CONTRIBUTING.md names the types, and the
-`Semantic PR title` check holds the form of a pull request title. No maintained Python package
-parses the form, so this module reads the two parts that the roadmap jobs use. It also reads a
-type that `CONST_BRANCH_TYPES` does not list, and gives its correction (#4508).
+The title of an item is `<type>(<scope>): <summary>`. CONTRIBUTING.md names the types, and
+commitizen checks each commit message and pull request title (#8045). commitizen offers a pattern
+that accepts or refuses a message, and no function that gives its type and its scope, so this
+module reads the two parts that the roadmap jobs use. It also reads a type that
+`CONST_BRANCH_TYPES` does not list, and gives its correction (#4508).
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Final
 
-from devops_cli.config.constants import CONST_BRANCH_TYPES
+from devops_cli.config.constants import CONST_BRANCH_TYPES, CONST_COMMIT_SUBJECT_MAX_CHARS
 from devops_cli.lang import MESSAGES
 
 # A title type that `CONST_BRANCH_TYPES` does not list, and the listed type and scope that
@@ -23,6 +24,8 @@ _TITLE_TYPE_CORRECTIONS: Final[dict[str, str]] = {"security": "fix(security)"}
 # The head of a title in the form `<type>(<scope>)!:`, whatever the type: lower-case letters, an
 # optional scope and an optional `!`, then the colon.
 _HEAD: Final[re.Pattern[str]] = re.compile(r"(?P<type>[a-z]+)(?:\([^()]*\))?!?:")
+# The scope of such a head, with its parentheses.
+_HEAD_SCOPE: Final[re.Pattern[str]] = re.compile(r"^([a-z]+)\([^()]*\)")
 
 
 def commit_type(title: str) -> str | None:
@@ -46,6 +49,23 @@ def commit_summary(title: str) -> str:
     """The summary of `title`: the text after its first colon, with no space at its ends. A title
     with no colon has no summary, and the text is empty."""
     return title.partition(":")[2].strip()
+
+
+def fitted_title(title: str) -> str:
+    """`title`, a generated title, without its scope when it is longer than
+    `CONST_COMMIT_SUBJECT_MAX_CHARS` characters. The summary is never cut."""
+    if len(title) <= CONST_COMMIT_SUBJECT_MAX_CHARS:
+        return title
+    return _HEAD_SCOPE.sub(r"\1", title)
+
+
+def fitted_message(message: str) -> str:
+    """`message`, the message of a commit that a job makes. When its first line is longer than
+    `CONST_COMMIT_SUBJECT_MAX_CHARS` characters, a short first line goes before it, so that the
+    hooks of the repository accept the commit and the whole message stays in the body."""
+    if len(message.partition("\n")[0]) <= CONST_COMMIT_SUBJECT_MAX_CHARS:
+        return message
+    return f"chore: commit the work of the job\n\n{message}"
 
 
 def unlisted_type(title: str) -> str | None:

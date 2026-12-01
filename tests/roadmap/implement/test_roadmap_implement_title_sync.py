@@ -10,17 +10,6 @@ from devops_cli.roadmap.implement.implement_run import (
 )
 from devops_cli.roadmap.stage.stage_change import delivery_title
 
-DECLARED = {
-    "scope/roadmap",
-    "scope/k8s",
-    "type/test",
-    "type/infra",
-    "type/bug",
-    "type/docs",
-    "type/ci",
-    "type/feat",
-}
-
 
 def test_plan_commit_type_test_only() -> None:
     """A plan that changes only paths under tests/ uses test."""
@@ -106,10 +95,9 @@ def test_proposal_summary_none_when_both_missing(tmp_path: Path) -> None:
 
 
 def test_delivery_title_with_derived_type_and_summary() -> None:
-    """delivery_title combines the derived Conventional Commit type, declared scope, and summary."""
+    """delivery_title combines the derived Conventional Commit type, scope, and summary."""
     title = delivery_title(
         "perf(roadmap): cache registry_table in stage eval replay",
-        DECLARED,
         summary="pin a single registry read",
         commit_type="test",
     )
@@ -120,28 +108,15 @@ def test_delivery_title_without_summary_uses_issue_summary() -> None:
     """delivery_title preserves the issue summary when summary is None."""
     title = delivery_title(
         "perf(roadmap): cache registry_table in stage eval replay",
-        DECLARED,
         commit_type="test",
     )
     assert title == "test(roadmap): cache registry_table in stage eval replay"
-
-
-def test_delivery_title_drops_undeclared_scope() -> None:
-    """delivery_title drops a scope that is not in declared labels."""
-    title = delivery_title(
-        "perf(floor): cache registry_table in stage eval replay",
-        DECLARED,
-        summary="pin a single registry read",
-        commit_type="test",
-    )
-    assert title == "test: pin a single registry read"
 
 
 def test_delivery_title_keeps_unlisted_issue_type_when_commit_type_is_none() -> None:
     """delivery_title keeps unlisted issue type when commit_type is None."""
     title = delivery_title(
         "wip(cli): add a flag",
-        DECLARED,
         summary="add a flag",
         commit_type=None,
     )
@@ -152,7 +127,6 @@ def test_delivery_title_strips_exclamation() -> None:
     """delivery_title strips exclamation from breaking change."""
     title = delivery_title(
         "feat(roadmap)!: breaking change",
-        DECLARED,
         summary="breaking change",
         commit_type="feat",
     )

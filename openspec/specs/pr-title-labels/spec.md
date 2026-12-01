@@ -48,7 +48,7 @@ A pull request that `devops pr create` labeled from a title with a type and a sc
 - **THEN** the audit reports no finding
 
 ### Requirement: A hidden title type ships no runtime code
-The pull request title check SHALL refuse a title whose type `release-please-config.json` marks hidden when the pull request changes a path under `src/devops_cli/` that does not end with `.md`. The refusal SHALL name the type, the paths and the types that the config shows. A change of documents only SHALL pass, and so SHALL a visible type with the same code change.
+The pull request title check SHALL refuse a title whose type `release-please-config.json` marks hidden, or does not list, when the pull request changes a path under `src/devops_cli/` that does not end with `.md`. The refusal SHALL name the type, the paths and the types that the config shows. A change of documents only SHALL pass, and so SHALL a visible type with the same code change.
 
 #### Scenario: A docs title with runtime code
 - **WHEN** a pull request titled `docs(cli): remove the sync` changes `src/devops_cli/commands/docs.py`
@@ -65,3 +65,7 @@ The pull request title check SHALL refuse a title whose type `release-please-con
 #### Scenario: The config decides the hidden types
 - **WHEN** a test marks `feat` hidden in the config
 - **THEN** a `feat` title with runtime code is refused
+
+#### Scenario: A type that the config does not list
+- **WHEN** a pull request titled `bump(cli): raise it` changes `src/devops_cli/commands/docs.py`
+- **THEN** the check fails and names `bump`
