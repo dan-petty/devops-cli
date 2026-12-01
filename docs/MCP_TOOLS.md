@@ -831,7 +831,7 @@ Execute workload inside an isolated, disposable Docker container sandbox.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `command` | `array[string]` | Yes | - | Workload command to execute inside container sandbox |
-| `image` | `string` | No | `python:3.14-slim` | Docker container image to execute within |
+| `image` | `string` | No | - | Docker container image to execute within. Default: the slim image of the Python that runs devops. |
 | `workspace` | `string` | No | `.` | Workspace directory to mount |
 | `memory` | `string` | No | `2g` | Memory limit (e.g. 2g, 512m) |
 | `cpus` | `number` | No | `2.0` | CPU limit |
@@ -2095,7 +2095,7 @@ Deploy an isolated background container sandbox with security containment.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `command` | `array[string]` | No | - | Optional container command |
-| `image` | `string` | No | `python:3.14-slim` | Container image for the sandbox workload. |
+| `image` | `string` | No | - | Container image for the sandbox workload. Default: the slim image of the Python that runs devops. |
 | `name` | `string` | No | - | Friendly identifier name for the sandbox instance. |
 | `ports` | `array[integer]` | No | - | Container port(s) to dynamically expose on available host ports. |
 | `workspace` | `string` | No | `.` | Host workspace path to mount into container /workspace. |

@@ -3123,7 +3123,14 @@ class SandboxCommandHelp:
     status: str = "Inspect status of deployed sandbox containers."
     stop: str = "Gracefully stop and tear down a sandbox container."
     exec_cmd: str = "Execute a command inside an active sandbox container."
-    image: str = "Container image for the sandbox workload."
+    image: str = (
+        "Container image for the sandbox workload. Default: the slim image of the Python that "
+        "runs devops."
+    )
+    python_image: str = (
+        "Docker container image to execute within. Default: the slim image of the Python that "
+        "runs devops."
+    )
     name: str = "Friendly identifier name for the sandbox instance."
     port: str = "Container port(s) to dynamically expose on available host ports."
     workspace: str = "Host workspace path to mount into container /workspace."

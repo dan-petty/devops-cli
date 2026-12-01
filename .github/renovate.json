@@ -12,26 +12,6 @@
   "kubernetes": {
     "managerFilePatterns": ["/^k8s/devops/.+\\.ya?ml$/"]
   },
-  "customManagers": [
-    {
-      "customType": "regex",
-      "description": "The Python minor of the setup-uv python-version inputs.",
-      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/", "/^\\.github/actions/[^/]+/action\\.ya?ml$/"],
-      "matchStrings": ["python-version: \"(?<currentValue>3\\.\\d+)\""],
-      "depNameTemplate": "python",
-      "datasourceTemplate": "docker",
-      "versioningTemplate": "docker"
-    },
-    {
-      "customType": "regex",
-      "description": "The Python minor of the type checkers and DEFAULT_PYTHON_VERSION.",
-      "managerFilePatterns": ["/^pyproject\\.toml$/", "/^src/devops_cli/config/defaults\\.py$/"],
-      "matchStrings": ["\\n(?:python[_-]version|DEFAULT_PYTHON_VERSION: str) = \"(?<currentValue>3\\.\\d+)\""],
-      "depNameTemplate": "python",
-      "datasourceTemplate": "docker",
-      "versioningTemplate": "docker"
-    }
-  ],
   "packageRules": [
     {
       "description": "OpenTofu reads its providers from the OpenTofu registry.",
@@ -39,7 +19,7 @@
       "registryUrls": ["https://registry.opentofu.org"]
     },
     {
-      "description": "A file under src/devops_cli/ is runtime code, so the update is a fix: the Semantic PR title check refuses a hidden type there, and release-please releases it (#6061). Such a file is DEFAULT_PYTHON_VERSION. No custom manager writes a tool version into a file under src/ (#5585, #4363). A group takes the prefix of its first update, so each group with such a member sets the prefix itself: python runtime.",
+      "description": "A file under src/devops_cli/ is runtime code, so the update is a fix: the Semantic PR title check refuses a hidden type there, and release-please releases it (#6061). This file has no custom manager, so none writes a version into a file under src/ (#5585, #4363).",
       "matchFileNames": ["src/devops_cli/**"],
       "commitMessagePrefix": "fix(deps):"
     },
@@ -68,15 +48,11 @@
       "allowedVersions": "<25.0.0"
     },
     {
-      "description": "Every Python 3.<minor> place. A new minor gets its own branch, so its Dashboard approval does not stop the digest and patch updates.",
+      "description": "The Python of .python-version and of the python images, which the built-in pyenv and dockerfile managers read. A new minor gets its own branch, so its Dashboard approval does not stop the digest and patch updates.",
       "matchPackageNames": ["python"],
       "groupName": "python runtime",
       "commitMessagePrefix": "fix(deps):",
-      "separateMultipleMinor": true,
-      "allowedVersions": "<3.15.0",
-      "prBodyNotes": [
-        "A new Python minor is a migration: change the other `python3.<minor>` paths (`git grep -n 'python3\\.'`) and the `python:3.<minor>-slim` defaults under `src/` in this pull request, then run the full gate."
-      ]
+      "separateMultipleMinor": true
     },
     {
       "description": "A Python minor update waits for Dashboard approval so digest and patch updates continue without delay.",

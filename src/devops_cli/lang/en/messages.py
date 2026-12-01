@@ -2390,7 +2390,6 @@ class CIMessages:
     ci_dry_run_heading: str = (
         "Dry run: no request was made. CI would make these requests, in order:"
     )
-    python_version_check: str = "python version check (3.14+)"
     no_covering_tests: str = (
         "No covering tests found for: {files}. Changed code without a covering test "
         "cannot be verified by a narrowed run."
@@ -2428,7 +2427,7 @@ class CIMessages:
     pytest_coverage: str = "pytest & coverage"
     ruff_check: str = "ruff check"
     ruff_format: str = "ruff format"
-    mypy_check: str = "mypy (py314 strict)"
+    mypy_check: str = "mypy (strict)"
     uv_check: str = "uv check"
     uv_lock: str = "uv lockfile freshness"
     uv_build: str = "uv build (wheel and sdist)"
@@ -2469,7 +2468,6 @@ class CIMessages:
     ci_summary_title: str = "CI Summary"
     col_check: str = "Check"
     col_result: str = "Result"
-    python_version_fail: str = "Strict Python {required}+ requirement failed. Current: {current}"
     cache_hit: str = (
         "Codebase unchanged since last verification. Utilizing CI cache (all checks passed)."
     )

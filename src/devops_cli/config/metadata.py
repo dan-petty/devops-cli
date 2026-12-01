@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import importlib.metadata
 import logging
-import re
+import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,15 +24,13 @@ class ProjectMetadata:
     version: str
     description: str
     requires_python: str
-    python_version: str
 
 
 _DEFAULT_METADATA = ProjectMetadata(
     name="devops-cli",
     version="0.0.0",
     description="DevOps CLI for managing repos, SSH keys, Kubernetes, and more",
-    requires_python=">=3.14",
-    python_version="3.14",
+    requires_python="",
 )
 
 
@@ -46,12 +44,37 @@ def _find_pyproject_path() -> Path | None:
     return None
 
 
-def _parse_python_version(requires_python: str) -> str:
-    """Extract standard major.minor Python version from requires-python specifier."""
-    match = re.search(r"^>=?\s*([\d.]+)", requires_python.strip())
-    if match:
-        return match.group(1)
-    return requires_python.strip() or "3.14"
+def running_python_version() -> str:
+    """The `major.minor` of the running interpreter."""
+    return f"{sys.version_info.major}.{sys.version_info.minor}"
+
+
+def _lowest_python_version(requires_python: str) -> str | None:
+    """The `major.minor` of the lowest `>=` or `~=` bound of a `requires-python` specifier, or
+    None when it holds no such bound."""
+    # A start reads the version record, and it needs no `packaging`.
+    from packaging.specifiers import InvalidSpecifier, SpecifierSet
+    from packaging.version import Version
+
+    try:
+        specifiers = SpecifierSet(requires_python)
+    except InvalidSpecifier as exc:
+        logger.debug("Not a requires-python specifier: %s", exc)
+        return None
+    bounds = [Version(spec.version) for spec in specifiers if spec.operator in (">=", "~=")]
+    if not bounds:
+        return None
+    lowest = min(bounds)
+    return f"{lowest.major}.{lowest.minor}"
+
+
+def _installed_requires_python() -> str:
+    """The `Requires-Python` of the installed devops-cli distribution, empty when it has none."""
+    try:
+        return importlib.metadata.metadata("devops-cli").get("Requires-Python") or ""
+    except importlib.metadata.PackageNotFoundError as exc:
+        logger.debug("devops-cli distribution metadata not found: %s", exc)
+        return ""
 
 
 @functools.lru_cache(maxsize=4)
@@ -70,17 +93,13 @@ def load_project_metadata(pyproject_path: Path | None = None) -> ProjectMetadata
             name = str(project.get("name") or _DEFAULT_METADATA.name)
             version = str(project.get("version") or _DEFAULT_METADATA.version)
             description = str(project.get("description") or _DEFAULT_METADATA.description)
-            requires_python = str(
-                project.get("requires-python") or _DEFAULT_METADATA.requires_python
-            )
-            python_version = _parse_python_version(requires_python)
+            requires_python = str(project.get("requires-python") or "")
 
             return ProjectMetadata(
                 name=name,
                 version=version,
                 description=description,
                 requires_python=requires_python,
-                python_version=python_version,
             )
         except Exception as exc:
             logger.debug("Failed to parse project metadata from %s: %s", target_path, exc)
@@ -91,15 +110,13 @@ def load_project_metadata(pyproject_path: Path | None = None) -> ProjectMetadata
         name = dist_meta.get("Name") or _DEFAULT_METADATA.name
         version = importlib.metadata.version("devops-cli")
         description = dist_meta.get("Summary") or _DEFAULT_METADATA.description
-        requires_python = dist_meta.get("Requires-Python") or _DEFAULT_METADATA.requires_python
-        python_version = _parse_python_version(requires_python)
+        requires_python = dist_meta.get("Requires-Python") or ""
 
         return ProjectMetadata(
             name=name,
             version=version,
             description=description,
             requires_python=requires_python,
-            python_version=python_version,
         )
     except importlib.metadata.PackageNotFoundError as exc:
         logger.debug("devops-cli distribution metadata not found: %s", exc)
@@ -113,8 +130,19 @@ def get_version(pyproject_path: Path | None = None) -> str:
 
 
 def get_project_python_version(pyproject_path: Path | None = None) -> str:
-    """Return project Python runtime version."""
-    return load_project_metadata(pyproject_path).python_version
+    """The Python `major.minor` of a project: the lowest version that the `requires-python` of
+    the project at `pyproject_path` allows, else that of the installed devops-cli, else the
+    running interpreter's."""
+    return (
+        _lowest_python_version(load_project_metadata(pyproject_path).requires_python)
+        or _lowest_python_version(_installed_requires_python())
+        or running_python_version()
+    )
+
+
+def get_project_python_target(pyproject_path: Path | None = None) -> str:
+    """`get_project_python_version` as a Ruff target version, `py<major><minor>`."""
+    return f"py{get_project_python_version(pyproject_path).replace('.', '')}"
 
 
 def reset_project_metadata_cache() -> None:

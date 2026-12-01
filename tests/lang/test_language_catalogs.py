@@ -91,7 +91,7 @@ def test_domain_error_catalogs() -> None:
     """Verify domain-specific error catalog attributes exist and are non-empty."""
     errors = [
         ERRORS.argo.url_not_configured,
-        ERRORS.ci.python_version_fail,
+        ERRORS.ci.checks_failed,
         ERRORS.devcontainer.manifest_not_found,
         ERRORS.docker.cannot_connect,
         ERRORS.grafana.invalid_uid,

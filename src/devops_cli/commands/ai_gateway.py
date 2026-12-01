@@ -33,7 +33,6 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_GATEWAY_SERVICE,
     DEFAULT_AI_GATEWAY_URL,
     DEFAULT_GATEWAY_TUNE_CONCURRENCY,
-    DEFAULT_GATEWAY_TUNE_IMAGE,
     DEFAULT_GATEWAY_TUNE_MAX_TOKENS,
     DEFAULT_GATEWAY_TUNE_MODEL_GROUP,
     DEFAULT_GATEWAY_TUNE_PROMPT_TOKENS,
@@ -42,6 +41,7 @@ from devops_cli.config.defaults import (
     DEFAULT_HTTP_TIMEOUT_SECONDS,
     DEFAULT_LLM_NAMESPACE,
     DEFAULT_POOL_LOAD_WINDOW,
+    DEFAULT_PYTHON_IMAGE,
 )
 from devops_cli.config.settings import get_ai_api_key, load_settings, save_settings
 from devops_cli.core.cli import new_typer
@@ -561,8 +561,13 @@ def tune_cmd(
         str | None, typer.Option("--context", help="Kubernetes context override.")
     ] = None,
     image: Annotated[
-        str, typer.Option("--image", help="Python image for the sweep container.")
-    ] = DEFAULT_GATEWAY_TUNE_IMAGE,
+        str | None,
+        typer.Option(
+            "--image",
+            help="Python image for the sweep container. Default: the slim image of the Python "
+            "that runs devops.",
+        ),
+    ] = None,
     estimate: Annotated[
         bool,
         typer.Option(
@@ -633,7 +638,7 @@ def tune_cmd(
             namespace=namespace,
             deployment=deployment,
             context=resolve_context(context),
-            image=image,
+            image=image or DEFAULT_PYTHON_IMAGE,
             on_deployment=announce,
             estimate=estimate,
         )

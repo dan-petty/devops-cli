@@ -15,6 +15,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
+    DEFAULT_PYTHON_IMAGE,
     DEFAULT_SANDBOX_NETWORK,
 )
 from devops_cli.core.cli import new_typer
@@ -398,9 +399,9 @@ def docker_sandbox(
         typer.Argument(help="Workload command to execute inside container sandbox"),
     ],
     image: Annotated[
-        str,
-        typer.Option("--image", "-i", help="Docker container image to execute within"),
-    ] = "python:3.14-slim",
+        str | None,
+        typer.Option("--image", "-i", help=HELP.sandbox.python_image),
+    ] = None,
     workspace: Annotated[
         Path,
         typer.Option("--workspace", "-w", help="Workspace directory to mount"),
@@ -460,6 +461,7 @@ def docker_sandbox(
     from devops_cli.sandbox.models import container_sandbox_policy
 
     policy = container_sandbox_policy(seccomp_profile)
+    image = image or DEFAULT_PYTHON_IMAGE
 
     effective_mode = network_mode or network
     pub_list = (

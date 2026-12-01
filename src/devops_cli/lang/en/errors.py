@@ -341,8 +341,6 @@ class ArgoErrorMessages:
 
 @dataclass(frozen=True)
 class CIErrorMessages:
-    python_version_fail: str = "Strict Python {required}+ requirement failed. Current: {current}"
-    python_version_failed: str = "Strict Python {version}+ requirement failed. Current: {current}"
     checks_failed: str = "CI Quality Gate checks failed. Resolve errors before releasing."
 
 

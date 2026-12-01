@@ -34,7 +34,6 @@ jobs:
         with:
           enable-cache: false
           version: "0.13.10"
-          python-version: "3.14"
 
       - name: Execute incident drill in mode plan
         timeout-minutes: 5

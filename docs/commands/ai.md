@@ -1809,7 +1809,7 @@ devops ai gateway tune [OPTIONS]
 | `--namespace`, `-n` | `string` | `llm` | Namespace of the gateway deployment. |
 | `--deployment` | `string` | `llm-gateway` | Gateway deployment to run the sweep in. |
 | `--context` | `string` | - | Kubernetes context override. |
-| `--image` | `string` | `python:3.14-slim` | Python image for the sweep container. |
+| `--image` | `string` | - | Python image for the sweep container. Default: the slim image of the Python that runs devops. |
 | `--estimate` | `boolean` | - | Estimate capacity from prior measurements and GPU memory bandwidth without sending load. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |

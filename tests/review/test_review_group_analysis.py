@@ -1699,6 +1699,17 @@ def test_the_environment_names_the_version_that_the_tool_run_recorded() -> None:
     )
 
 
+def test_the_environment_takes_the_language_floor_of_the_reviewed_project(tmp_path: Path) -> None:
+    """The floor of the Python code that a review checks is that of the reviewed project's
+    `requires-python`, so no constant of devops-cli stands for it (#6410)."""
+    from devops_cli.review.analysis import default_environment_facts
+
+    project = tmp_path / "pyproject.toml"
+    project.write_text('[project]\nrequires-python = ">=3.13"\n', encoding="utf-8")
+
+    assert default_environment_facts(pyproject_path=project).language_floor == "py313"
+
+
 def _analyze_plan(client: LLMClient) -> tuple[Any, list[str], bool]:
     """Run review plan job over the one admitted finding through `client`."""
     from devops_cli.review.analysis import (

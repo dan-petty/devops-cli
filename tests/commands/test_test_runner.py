@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from devops_cli.commands.test_cmd import _changed_paths
 from devops_cli.commands.test_cmd import app as app_cli
+from devops_cli.config.defaults import DEFAULT_PYTHON_IMAGE
 from tests.support.fakes.docker_engine import DockerEngineFake
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
@@ -487,7 +488,7 @@ def test_test_sandbox_execution_and_failure(
     """Verify test sandbox execution outputs and error exit codes."""
     ws = tmp_path / "ws"
     ws.mkdir()
-    docker_daemon.add_image("python:3.14-slim")
+    docker_daemon.add_image(DEFAULT_PYTHON_IMAGE)
     docker_daemon.script_every_run(
         stdout=b"Container output\n", stderr=b"Warning output\n", exit_code=0
     )

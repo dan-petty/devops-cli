@@ -11,6 +11,7 @@ from devops_cli.config.commands import (
     build_cosign_sign_cmd,
     build_cosign_verify_cmd,
 )
+from devops_cli.config.defaults import DEFAULT_PYTHON_IMAGE
 from devops_cli.dry_run.requests import PlannedRequest
 
 
@@ -94,7 +95,7 @@ def plan_docker_cache(prune: bool = False) -> list[PlannedRequest]:
 
 def plan_docker_sandbox(
     command: Sequence[str],
-    image: str = "python:3.14-slim",
+    image: str = DEFAULT_PYTHON_IMAGE,
     workspace: Path | str = ".",
     network_mode: str = "isolated",
     read_only: bool = True,

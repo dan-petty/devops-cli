@@ -39,6 +39,7 @@ from devops_cli.commands.sandbox import (
 from devops_cli.commands.sandbox import (
     traces as sandbox_traces,
 )
+from devops_cli.config.defaults import DEFAULT_PYTHON_IMAGE
 from devops_cli.dry_run import get_dry_run_class
 from devops_cli.main import app
 
@@ -120,8 +121,8 @@ def test_sandbox_deploy_plan_lists_the_image_requests(tmp_path: Path) -> None:
     )
     assert result.exit_code == 0
     output = result.output
-    lookup = output.index("DOCKER GET /images/python:3.14-slim/json")
-    pull = output.index("DOCKER POST /images/create?fromImage=python:3.14-slim")
+    lookup = output.index(f"DOCKER GET /images/{DEFAULT_PYTHON_IMAGE}/json")
+    pull = output.index(f"DOCKER POST /images/create?fromImage={DEFAULT_PYTHON_IMAGE}")
     create = output.index("DOCKER POST /containers/create")
     assert lookup < pull < create
     assert "[only if the image is not on the engine]" in output[pull:create]

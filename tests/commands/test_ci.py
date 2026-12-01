@@ -298,7 +298,7 @@ def test_ci_typecheck_command(process_fake: ProcessFake) -> None:
     result = runner.invoke(app, ["typecheck"])
     called = _started(process_fake)
     assert result.exit_code == 0
-    assert any("mypy" in c and "--python-version" in c for c in called)
+    assert any("mypy" in c and "--strict" in c for c in called)
 
 
 def test_ci_test_command(monkeypatch) -> None:
@@ -384,18 +384,6 @@ def test_ci_uv_check_and_lockfile_failures(process_fake: ProcessFake) -> None:
         res_outdated.exit_code,
         res_settings.exit_code,
     ) == (1, 1, 1, 1)
-
-
-def test_ci_python_version_check_failure(monkeypatch) -> None:
-    monkeypatch.setattr(sys, "version_info", (3, 12, 0))
-
-    result = runner.invoke(app, ["typecheck"])
-    assert result.exit_code == 1
-    assert "Strict Python 3.14+ requirement failed" in result.output
-
-    res_settings = runner.invoke(app, ["test-settings"])
-    assert res_settings.exit_code == 1
-    assert "Strict Python 3.14+ requirement failed" in res_settings.output
 
 
 @pytest.mark.usefixtures("ci_root", "ci_head")

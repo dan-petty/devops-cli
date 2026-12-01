@@ -10,7 +10,7 @@ import typer
 import yaml
 
 from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
-from devops_cli.config.defaults import DEFAULT_SANDBOX_NETWORK
+from devops_cli.config.defaults import DEFAULT_PYTHON_IMAGE, DEFAULT_SANDBOX_NETWORK
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.models import CommandDryRunResult
@@ -116,9 +116,7 @@ def _render_instances_table(instances: list[SandboxInstance]) -> None:
 @dry_run_class("request-plan")
 def deploy(
     command: Annotated[list[str] | None, typer.Argument(help="Optional container command")] = None,
-    image: Annotated[
-        str, typer.Option("--image", "-i", help=HELP.sandbox.image)
-    ] = "python:3.14-slim",
+    image: Annotated[str | None, typer.Option("--image", "-i", help=HELP.sandbox.image)] = None,
     name: Annotated[str | None, typer.Option("--name", "-n", help=HELP.sandbox.name)] = None,
     ports: Annotated[list[int] | None, typer.Option("--port", "-p", help=HELP.sandbox.port)] = None,
     workspace: Annotated[
@@ -154,6 +152,7 @@ def deploy(
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> CommandDryRunResult | None:
     """Deploy an isolated background container sandbox with security containment."""
+    image = image or DEFAULT_PYTHON_IMAGE
     effective_network = network_mode or network
     policy = container_sandbox_policy(seccomp_profile)
     profile = policy.seccomp_profile

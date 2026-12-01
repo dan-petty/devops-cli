@@ -35,7 +35,8 @@ RUN --network=none \
 set -eu
 test -d /seed/cache
 lock=$(sha256sum /checkout/uv.lock)
-jq -e --arg lock "${lock%% *}" '.uv and .python == "3.14" and .uv_lock_sha256 == $lock' /seed/seed.json
+python=$(cut -d. -f1,2 /checkout/.python-version)
+jq -e --arg lock "${lock%% *}" --arg python "$python" '.uv and .python == $python and .uv_lock_sha256 == $lock' /seed/seed.json
 version=$(uv --version)
 version=${version#uv }
 test "${version%% *}" = "$(jq -r .uv /seed/seed.json)"

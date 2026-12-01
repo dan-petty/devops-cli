@@ -24,7 +24,7 @@ devops sandbox deploy [OPTIONS] <command>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--image`, `-i` | `string` | `python:3.14-slim` | Container image for the sandbox workload. |
+| `--image`, `-i` | `string` | - | Container image for the sandbox workload. Default: the slim image of the Python that runs devops. |
 | `--name`, `-n` | `string` | - | Friendly identifier name for the sandbox instance. |
 | `--port`, `-p` | `integer` | - | Container port(s) to dynamically expose on available host ports. |
 | `--workspace`, `-w` | `path` | `.` | Host workspace path to mount into container /workspace. |

@@ -30,9 +30,8 @@ env:
   # No tool the jobs run reports usage: the runner's CI=true already stops OpenSpec's events, and
   # this says so for every other tool that honors it.
   DO_NOT_TRACK: "1"
-  # uv runs only its own CPython builds, never the runner image's Python: setup-uv exports
-  # UV_PYTHON=3.14, which a runner's own 3.14 would otherwise satisfy (#1494). Never also set
-  # UV_PYTHON_PREFERENCE; uv refuses to run with both.
+  # uv runs only its own CPython builds, never the runner image's Python (#1494), at the version
+  # of `.python-version`. Never also set UV_PYTHON_PREFERENCE; uv refuses to run with both.
   UV_MANAGED_PYTHON: "1"
 
 # Each job limit is about two times the longest run of the job, and 5 minutes at least, so a hung
