@@ -23,7 +23,7 @@ The premise probe asks the staging commit about each path, class field and ident
 
 ## Which items the job takes
 
-The default filter is `status=ready`. The job takes the Ready items of any type, priority and effort, the highest priority first. `--filter` and `--limit` replace the settings `roadmap.stage.filter` and `roadmap.stage.limit` for one run, and `--item` stages one open Ready issue and ignores both.
+The default filter is `status=ready`. With that default, the job takes the Ready items of any type, priority and effort, the highest priority first. The Service config of [k8s/devops/configmap.yaml](../../k8s/devops/configmap.yaml) also names `type=bug` and `type=security`, so the Service plans bug and security items only (owner decision of 2026-11-30, #7975). `--filter` and `--limit` replace the settings `roadmap.stage.filter` and `roadmap.stage.limit` for one run, and `--item` stages one open Ready issue and ignores both.
 
 A plan is an OpenSpec change, so the job plans only in a repository whose default branch holds `openspec/config.yaml`. In a repository with no such file, it leaves out every item, also the item that `--item` names, with a reason that names the file. It pushes no branch and calls no model, and the stage row names the file in its outcome for onboarding ([onboard](../repos/onboard.md)). `devops roadmap explain` prints the same reason.
 

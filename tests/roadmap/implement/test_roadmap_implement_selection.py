@@ -7,13 +7,13 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError as SettingsValidationError
 
 from devops_cli.config import settings
 from devops_cli.config.constants import CONST_ROADMAP_ACTIONS_BOT_LOGIN
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.implement.implement import (
-    DEFAULT_IMPLEMENT_FILTERS,
     ImplementPlan,
     ImplementTarget,
     dry_run_implement,
@@ -82,7 +82,12 @@ def _reasons(plan: ImplementPlan) -> dict[int, str]:
 
 
 def test_the_default_filter_names_the_ready_and_planned_items() -> None:
-    assert DEFAULT_IMPLEMENT_FILTERS == ("status=ready", "status=planned")
+    assert settings.RoadmapImplementConfig().filter == ["status=ready", "status=planned"]
+
+
+def test_a_filter_entry_of_the_setting_that_names_no_family_is_refused() -> None:
+    with pytest.raises(SettingsValidationError, match="owner"):
+        settings.RoadmapImplementConfig(filter=["owner=agent"])
 
 
 def test_a_staged_low_effort_p1_bug_is_selected_with_its_branch_and_pull_request(
@@ -232,6 +237,34 @@ def test_an_item_whose_plan_names_its_parent_tracker_is_selected(
     plan = _plan(store, stage_repo)
 
     assert [target.item.number for target in plan.selected] == [number]
+
+
+@pytest.fixture
+def bugs_and_security(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The setting `roadmap.implement.filter` takes bug and security items only, for one test."""
+    monkeypatch.setenv(
+        "DEVOPS_CLI_ROADMAP_IMPLEMENT_FILTER",
+        "status=ready,status=planned,type=bug,type=security",
+    )
+    settings.reset_settings_cache()
+    yield
+    monkeypatch.undo()
+    settings.reset_settings_cache()
+
+
+@pytest.mark.usefixtures("bugs_and_security")
+@pytest.mark.parametrize("taken", ["type/bug", "type/security"])
+def test_the_filter_setting_takes_a_type_that_it_names_and_leaves_another_type(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, taken: str
+) -> None:
+    seed_staged(store, labels=("type/feature", "effort/low"), priority="P0-Critical")
+    push_staged_branch(staged_repo, number=2)
+    route_pull_status(api, pull=6, branch=branch_of(2))
+    wanted = seed_staged(store, labels=(taken, "effort/low"), priority="P2-Medium", pull=6)
+
+    plan = _plan(store, staged_repo)
+
+    assert ([target.item.number for target in plan.selected], plan.left_out) == ([wanted], ())
 
 
 def test_an_item_that_the_filter_does_not_name_is_not_in_the_plan(

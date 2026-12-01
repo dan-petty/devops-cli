@@ -159,6 +159,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_ITEM,
     DEFAULT_ROADMAP_IMPLEMENT_EFFORT,
     DEFAULT_ROADMAP_IMPLEMENT_EXTENSION_CALLS,
+    DEFAULT_ROADMAP_IMPLEMENT_FILTER,
     DEFAULT_ROADMAP_IMPLEMENT_ITEM_TIME_LIMIT_SECONDS,
     DEFAULT_ROADMAP_IMPLEMENT_ITEM_TOKEN_BUDGET,
     DEFAULT_ROADMAP_IMPLEMENT_LADDER_TIERS,
@@ -1474,6 +1475,13 @@ class RowCadenceConfig(RowIntervalConfig):
         )
 
 
+def _check_filter_entries(entries: list[str]) -> list[str]:
+    """Each entry of a job filter is `family=value` over the label families of the filter."""
+    for entry in entries:
+        split_filter_entry(entry)
+    return entries
+
+
 class RoadmapStageConfig(RowCadenceConfig):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -1608,12 +1616,7 @@ class RoadmapStageConfig(RowCadenceConfig):
         default=None,
     )
 
-    @field_validator("filter")
-    @classmethod
-    def _check_filter(cls, entries: list[str]) -> list[str]:
-        for entry in entries:
-            split_filter_entry(entry)
-        return entries
+    _check_filter = field_validator("filter")(_check_filter_entries)
 
     @model_validator(mode="after")
     def _limits_nest(self) -> RoadmapStageConfig:
@@ -1643,6 +1646,11 @@ class RoadmapImplementConfig(BaseModel):
     toolset: Annotated[JobToolset, Variable()] = Field(
         description="The tools of an implementation step: `base` is the tools that the job holds today",
         default=DEFAULT_ROADMAP_JOB_TOOLSET,
+    )
+    filter: Annotated[list[str], Variable()] = Field(
+        description="The labels of the items that the implement job takes, as entries `family=value` over the families status, priority, type, value and effort: the values of one family are alternatives, and the families all apply; the job also takes only Ready and Planned items, and the item in progress of a Job that no round reported. `--filter` replaces the setting for one run",
+        default_factory=lambda: list(DEFAULT_ROADMAP_IMPLEMENT_FILTER),
+        min_length=1,
     )
     effort: Annotated[list[str], Variable()] = Field(
         description="The effort values of the implement job's passes, in order. The job takes an item of the first effort. It takes an item of the next effort only when no item of the first effort is selectable. Each value is `low`, `medium` or `high`, given once. A high-effort item stays out of the default set",
@@ -1857,6 +1865,8 @@ class RoadmapImplementConfig(BaseModel):
         if self.step_token_ceiling is None:
             return CONST_ROADMAP_IMPLEMENT_CEILING_FACTOR * self.step_token_budget
         return self.step_token_ceiling
+
+    _check_filter = field_validator("filter")(_check_filter_entries)
 
     @field_validator("effort")
     @classmethod

@@ -177,11 +177,13 @@ data:
     \ `on` reads the near items of an item\n  # from the brain index of valkey-roadmap\
     \ before the model call, and `off` makes no read. A\n  # store that does not answer\
     \ gives an empty digest, and the check runs as before.\n  brain:\n    digest:\
-    \ \"on\"\n  stage:\n    filter:\n      - status=ready\n    limit: 3\n    planned_limit:\
-    \ 20\n    step_tokens: 64000\n    toolset: extended\n    # The stage Jobs that\
-    \ run at once in the cluster, for every repository together (#4559).\n    # Each\
-    \ Job plans one item in a pod of its own, with one model call in flight.\n   \
-    \ jobs: 1\n    # While the stage queue holds 10 or more items, the next stage\
+    \ \"on\"\n  stage:\n    # By the owner decision of 2026-11-30 (#7975), the plan\
+    \ and implement jobs take bug and\n    # security items only.\n    filter:\n \
+    \     - status=ready\n      - type=bug\n      - type=security\n    limit: 3\n\
+    \    planned_limit: 20\n    step_tokens: 64000\n    toolset: extended\n    # The\
+    \ stage Jobs that run at once in the cluster, for every repository together (#4559).\n\
+    \    # Each Job plans one item in a pod of its own, with one model call in flight.\n\
+    \    jobs: 1\n    # While the stage queue holds 10 or more items, the next stage\
     \ round starts 4 minutes\n    # after the last one, not at the interval of the\
     \ row, so a free slot gets its next Job at\n    # the next poll. In the 7 days\
     \ to 2026-11-19 the next Job started a median of 9.1 minutes\n    # after a Job\
@@ -244,21 +246,24 @@ data:
     \ ConfigMap has\n  # it: a failure that selects `change_tier` ends the step. The\
     \ tier is Sonnet by the owner\n  # decision of 2026-11-30 (#7909). A Sonnet tier\
     \ sends the prompts of a step to Anthropic\n  # (SECURITY.md rule 13).\n  implement:\n\
-    \    # The effort values of the passes of the job (#3385): the job takes a low-effort\
-    \ item, and a\n    # medium-effort item only when no low-effort item is selectable.\n\
-    \    effort:\n      - low\n      - medium\n    ladder:\n      edit: [claude-sonnet-5-5]\n\
-    \      repair: [claude-sonnet-5-5]\n    # The limits that end an implement attempt\
-    \ (#5440) are twice the code defaults, by the\n    # owner decision of 2026-11-13\
-    \ for the jobs under 80%, and again on 2026-11-16 (#5583).\n    # The token budgets\
-    \ count new tokens: input that the cache does not hold, and output.\n    # The\
-    \ times nest: a command ends before its step, and a step before its item. The\
-    \ item\n    # time is not twice its default of 12600 s: it stops at the 14400\
-    \ s ceiling of the\n    # deadline of the Job.\n    repair_rounds: 6\n    # The\
-    \ two token budgets are four times the code defaults: the owner rule of 2026-11-16\n\
-    \    # gives every job generous token limits while the jobs are not yet reliable\
-    \ (#5970).\n    step_token_budget: 32000000\n    item_token_budget: 80000000\n\
-    \    command_timeout_seconds: 3600\n    request_timeout_seconds: 2400\n    step_time_limit_seconds:\
-    \ 10800\n    item_time_limit_seconds: 14400\n    deadline_stall_seconds: 8400\n\
-    \    deadline_extension_seconds: 10800\n    digest_clears_per_class: 2\n    digest_clears_per_item:\
-    \ 6\n    continuations_per_item: 4\n    max_requests: 1000\n    max_tool_calls:\
-    \ 3000\n    tool_retries: 10\n    model_resends: 2\n"
+    \    # The items that the job takes: bug and security items only (#7975).\n  \
+    \  filter:\n      - status=ready\n      - status=planned\n      - type=bug\n \
+    \     - type=security\n    # The effort values of the passes of the job (#3385):\
+    \ the job takes a low-effort item, and a\n    # medium-effort item only when no\
+    \ low-effort item is selectable.\n    effort:\n      - low\n      - medium\n \
+    \   ladder:\n      edit: [claude-sonnet-5-5]\n      repair: [claude-sonnet-5-5]\n\
+    \    # The limits that end an implement attempt (#5440) are twice the code defaults,\
+    \ by the\n    # owner decision of 2026-11-13 for the jobs under 80%, and again\
+    \ on 2026-11-16 (#5583).\n    # The token budgets count new tokens: input that\
+    \ the cache does not hold, and output.\n    # The times nest: a command ends before\
+    \ its step, and a step before its item. The item\n    # time is not twice its\
+    \ default of 12600 s: it stops at the 14400 s ceiling of the\n    # deadline of\
+    \ the Job.\n    repair_rounds: 6\n    # The two token budgets are four times the\
+    \ code defaults: the owner rule of 2026-11-16\n    # gives every job generous\
+    \ token limits while the jobs are not yet reliable (#5970).\n    step_token_budget:\
+    \ 32000000\n    item_token_budget: 80000000\n    command_timeout_seconds: 3600\n\
+    \    request_timeout_seconds: 2400\n    step_time_limit_seconds: 10800\n    item_time_limit_seconds:\
+    \ 14400\n    deadline_stall_seconds: 8400\n    deadline_extension_seconds: 10800\n\
+    \    digest_clears_per_class: 2\n    digest_clears_per_item: 6\n    continuations_per_item:\
+    \ 4\n    max_requests: 1000\n    max_tool_calls: 3000\n    tool_retries: 10\n\
+    \    model_resends: 2\n"

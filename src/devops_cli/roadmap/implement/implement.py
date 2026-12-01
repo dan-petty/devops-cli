@@ -130,16 +130,12 @@ from devops_cli.roadmap.trust import is_approved, is_trusted
 
 GIT_OPERATION: Final[str] = "roadmap.implement"
 
-# What the job implements without a `--filter`: the Ready and Planned items, of any type, priority
-# and value (#2906, #2920). The effort of an item picks its pass, from the setting
-# `roadmap.implement.effort` (#3385).
-DEFAULT_IMPLEMENT_FILTERS: Final[tuple[str, ...]] = ("status=ready", "status=planned")
-
 
 def parse_implement_filters(options: Iterable[str]) -> StageFilter:
-    """The filter that the `family=value` options give, or `DEFAULT_IMPLEMENT_FILTERS` with none.
-    A bad option raises `ValidationError`, as the stage job's parser does."""
-    return parse_filters(options, DEFAULT_IMPLEMENT_FILTERS)
+    """The filter that the `family=value` options give, or the setting `roadmap.implement.filter`
+    with none. The effort of an item picks its pass, from the setting `roadmap.implement.effort`
+    (#3385). A bad option raises `ValidationError`, as the stage job's parser does."""
+    return parse_filters(options, load_settings().roadmap.implement.filter)
 
 
 def implement_efforts() -> tuple[str, ...]:
@@ -735,7 +731,6 @@ def render_implement_plan(plan: ImplementPlan) -> str:
 
 
 __all__ = [
-    "DEFAULT_IMPLEMENT_FILTERS",
     "GIT_OPERATION",
     "ImplementPlan",
     "ImplementTarget",

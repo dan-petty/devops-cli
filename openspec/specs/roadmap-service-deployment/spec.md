@@ -231,3 +231,10 @@ Each job task of `k8s/devops/configmap.yaml` except `intake` and `retitle` SHALL
 #### Scenario: The comment of the stage model is read
 - **WHEN** the lines above the task `stage` in the template are read
 - **THEN** they name #7909, the date 2026-11-30, the earlier Sonnet trial of #4204 and its 67 USD a week
+
+### Requirement: The Service plans and builds bug and security items only
+The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `type=bug` and `type=security` in `roadmap.stage.filter` and in `roadmap.implement.filter`, with `status=ready` for stage and `status=ready` and `status=planned` for implement.
+
+#### Scenario: The template is read
+- **WHEN** the template is validated as settings
+- **THEN** both filters name the types `bug` and `security` and no other type

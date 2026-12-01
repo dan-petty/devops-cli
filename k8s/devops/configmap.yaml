@@ -229,8 +229,12 @@ data:
       brain:
         digest: "on"
       stage:
+        # By the owner decision of 2026-11-30 (#7975), the plan and implement jobs take bug and
+        # security items only.
         filter:
           - status=ready
+          - type=bug
+          - type=security
         limit: 3
         planned_limit: 20
         step_tokens: 64000
@@ -322,6 +326,12 @@ data:
       # decision of 2026-11-30 (#7909). A Sonnet tier sends the prompts of a step to Anthropic
       # (SECURITY.md rule 13).
       implement:
+        # The items that the job takes: bug and security items only (#7975).
+        filter:
+          - status=ready
+          - status=planned
+          - type=bug
+          - type=security
         # The effort values of the passes of the job (#3385): the job takes a low-effort item, and a
         # medium-effort item only when no low-effort item is selectable.
         effort:

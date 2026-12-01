@@ -1,0 +1,8 @@
+## ADDED Requirements
+
+### Requirement: The Service plans and builds bug and security items only
+The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `type=bug` and `type=security` in `roadmap.stage.filter` and in `roadmap.implement.filter`, with `status=ready` for stage and `status=ready` and `status=planned` for implement.
+
+#### Scenario: The template is read
+- **WHEN** the template is validated as settings
+- **THEN** both filters name the types `bug` and `security` and no other type
