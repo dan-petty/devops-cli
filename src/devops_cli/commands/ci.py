@@ -2933,10 +2933,10 @@ def job_time(
     client = get_github_session().client
     failed = False
     for check, report in zip(checks, check_job_times(client, target, checks), strict=True):
-        _print_job_time_report(report, workflow=check.workflow, branch=check.branch)
+        _print_job_time_report(report, workflow=check.workflow, scope=check.run_scope)
         if file_issue and report.complete and not report.passes:
             alarm = raise_alarm(
-                client, target, report, workflow=check.workflow, branch=check.branch
+                client, target, report, workflow=check.workflow, scope=check.run_scope
             )
             _print_alarm(alarm, repo=target)
         if not report.passes:
@@ -2953,11 +2953,14 @@ def _print_alarm(alarm: Alarm, *, repo: str) -> None:
 
 def _render_job_time_plan(repo: str, group: Sequence[JobTimeCheck], *, file_issue: bool) -> None:
     """List the requests of one read of `job-time` without making them (#412). The checks of
-    `group` share the workflow, the branch and the count, so one read serves them (#6734)."""
+    `group` share the workflow, the event, the branch and the count, so one read serves them
+    (#6734)."""
     first = group[0]
     base = f"/repos/{repo}/actions"
     planned = [
-        PlannedRequest(method="GET", target=f"{base}/workflows/{first.workflow}/runs"),
+        PlannedRequest(
+            method="GET", target=f"{base}/workflows/{first.workflow}/runs?event={first.event}"
+        ),
         PlannedRequest(
             method="GET",
             target=f"{base}/runs/<run_id>/jobs",
@@ -2998,7 +3001,7 @@ def _render_job_time_plan(repo: str, group: Sequence[JobTimeCheck], *, file_issu
         MESSAGES.ci.job_time_dry_run_heading.format(
             jobs=", ".join(check.job for check in group),
             workflow=first.workflow,
-            branch=first.branch,
+            scope=first.run_scope,
         ),
         planned,
     )
@@ -3095,10 +3098,10 @@ def _render_durations_plan(repo: str, *, workflow: str, branch: str, runs: int) 
     )
 
 
-def _print_job_time_report(report: JobTimeReport, *, workflow: str, branch: str) -> None:
+def _print_job_time_report(report: JobTimeReport, *, workflow: str, scope: str) -> None:
     """Show the seconds of each run read, then say whether the mean is inside the limit."""
     print_table(
-        title=MESSAGES.ci.job_time_title.format(job=report.job, workflow=workflow, branch=branch),
+        title=MESSAGES.ci.job_time_title.format(job=report.job, workflow=workflow, scope=scope),
         columns=["Run ID", "Seconds", "Queue seconds"],
         rows=[
             [str(run.run_id), f"{run.seconds:.0f}", f"{run.queue_seconds:.0f}"]
@@ -3112,7 +3115,7 @@ def _print_job_time_report(report: JobTimeReport, *, workflow: str, branch: str)
                 wanted=report.wanted,
                 job=report.job,
                 workflow=workflow,
-                branch=branch,
+                scope=scope,
                 max_runs=DEFAULT_CI_JOB_TIME_MAX_RUNS,
             )
         )

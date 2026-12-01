@@ -2498,7 +2498,7 @@ class CIMessages:
     test_budget_exceeded: str = "Checks over the {budget} ({budget_seconds} s) budget: {checks}."
     test_budget_slowest_tests: str = "Slowest tests:"
     shard_above_total: str = "Shard {shard} is above the {shards} shards that were asked for."
-    job_time_title: str = "{job}: last runs of {workflow} on {branch}"
+    job_time_title: str = "{job}: last runs of {workflow} on {scope}"
     job_time_ok: str = (
         "The last {count} runs of {job} took {mean:.0f} s on average. The limit is {limit:.0f} s."
     )
@@ -2512,13 +2512,13 @@ class CIMessages:
     )
     job_time_short: str = (
         "Only {found} of the last {wanted} runs of {job} could be read from {workflow} on "
-        "{branch}, so the mean says nothing yet. The read stops after the jobs of {max_runs} runs."
+        "{scope}, so the mean says nothing yet. The read stops after the jobs of {max_runs} runs."
     )
     job_time_no_repo: str = (
         "No repository to read: the checkout has no origin remote. Give one with --repo."
     )
     job_time_dry_run_heading: str = (
-        "Would read the time of {jobs} in the last runs of {workflow} on {branch}"
+        "Would read the time of {jobs} in the last runs of {workflow} on {scope}"
     )
     job_time_issue_filed: str = "Filed the P0 issue https://github.com/{repo}/issues/{number}."
     job_time_issue_updated: str = (

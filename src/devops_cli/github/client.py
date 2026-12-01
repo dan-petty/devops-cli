@@ -805,21 +805,29 @@ class GitHubClient:
         return hits
 
     def get_job_run_times(
-        self, repo: str, *, workflow: str, branch: str, job: str, count: int
+        self, repo: str, *, workflow: str, branch: str, job: str, count: int, event: str = "push"
     ) -> list[JobRunTime]:
         """How long `job` ran, and how long it waited in the queue, in each of the last `count`
-        completed `push` runs of `workflow` on `branch` where it ran to an end, newest first (#2699).
-        It is the read of `get_run_times_of_jobs` for one job."""
+        completed `event` runs of `workflow` on `branch` where it ran to an end, newest first
+        (#2699). It is the read of `get_run_times_of_jobs` for one job."""
         return self.get_run_times_of_jobs(
-            repo, workflow=workflow, branch=branch, jobs=(job,), count=count
+            repo, workflow=workflow, branch=branch, jobs=(job,), count=count, event=event
         )[job]
 
     def get_run_times_of_jobs(
-        self, repo: str, *, workflow: str, branch: str, jobs: Sequence[str], count: int
+        self,
+        repo: str,
+        *,
+        workflow: str,
+        branch: str,
+        jobs: Sequence[str],
+        count: int,
+        event: str = "push",
     ) -> dict[str, list[JobRunTime]]:
         """How long each job of `jobs` ran, and how long it waited in the queue, in each of the
-        last `count` completed `push` runs of `workflow` on `branch` where it ran to an end, newest
-        first (#2699, #6734).
+        last `count` completed `event` runs of `workflow` on `branch` where it ran to an end, newest
+        first (#2699, #6734). An empty `branch` reads the runs of each branch: the listing then
+        sends no `branch` parameter, as the pull request runs of a workflow need (#7970).
 
         The job's own conclusion decides, not the run's. A job that ended `success`, `failure` or
         `timed_out` counts, so a run that failed for another job, such as the guard that reads
@@ -828,14 +836,14 @@ class GitHubClient:
         serves every job of `jobs`, so the checks of one workflow cost one request for each run
         (#6734). The listing is read page by page and stops once each job has `count` runs, so
         the jobs of no later run are asked for. It also stops after the jobs of
-        `DEFAULT_CI_JOB_TIME_MAX_RUNS` runs, so a job that runs only on some pushes, or a name
+        `DEFAULT_CI_JOB_TIME_MAX_RUNS` runs, so a job that runs only in some runs, or a name
         that no run holds, costs a bounded number of requests (#6734). Fewer than `count` runs
         come back for a job when the runs read hold fewer.
         """
         query = urlencode(
             {
-                "branch": branch,
-                "event": "push",
+                **({"branch": branch} if branch else {}),
+                "event": event,
                 "status": "completed",
                 "per_page": DEFAULT_GH_REST_PER_PAGE,
             }

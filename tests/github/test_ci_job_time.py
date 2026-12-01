@@ -169,6 +169,28 @@ def _route_release_runs(
     return ids
 
 
+_DEVCONTAINER_JOB = "DevContainer Image"
+_DEVCONTAINER_RUNS = (
+    f"/repos/{_REPO}/actions/workflows/devcontainer-image.yml/runs"
+    "?event=pull_request&status=completed&per_page=100"
+)
+# The seconds of the job `DevContainer Image` in the 10 pull request runs of issue #7970.
+_DEVCONTAINER_SECONDS = (456.0, 441.0, 423.0, 334.0, 487.0, 405.0, 424.0, 423.0, 437.0, 338.0)
+
+
+def _route_devcontainer_runs(api: GitHubApiFake, seconds: Sequence[float] = (200.0,) * 10) -> None:
+    """Route one completed pull request run of devcontainer-image.yml for each entry of `seconds`,
+    newest first: the seconds the job `DevContainer Image` took in that run."""
+    ids = range(900, 900 + len(seconds))
+    runs = [{"id": run_id, "head_branch": "topic", "event": "pull_request"} for run_id in ids]
+    api.route(
+        "GET", _DEVCONTAINER_RUNS, github_json({"total_count": len(runs), "workflow_runs": runs})
+    )
+    for run_id, took in zip(ids, seconds, strict=True):
+        job = _job(_DEVCONTAINER_JOB, "2026-10-29T10:00:00Z", _ended_after(took))
+        _route_jobs(api, run_id, [job])
+
+
 def _read(count: int = 10) -> list[JobRunTime]:
     return get_github_session().client.get_job_run_times(
         _REPO, workflow="ci.yml", branch="main", job=_JOB, count=count
@@ -204,6 +226,38 @@ def test_the_read_stops_at_the_wanted_runs_and_asks_for_no_more_jobs(
         10,
         [f"GET https://api.github.com{_RUNS}"]
         + [f"GET https://api.github.com{_jobs_path(run['id'])}" for run in runs[:10]],
+    )
+
+
+def test_the_runs_of_an_event_are_listed_with_no_branch_parameter(
+    github_api: GitHubApiFake,
+) -> None:
+    """A read of the `pull_request` runs with an empty branch asks for that event and sends no
+    `branch` parameter. A read that names no event still asks for the `push` runs of its branch
+    (#7970)."""
+    _route_devcontainer_runs(github_api, (300.0,))
+    _route_runs(github_api, [100.0])
+    client = get_github_session().client
+
+    read = client.get_run_times_of_jobs(
+        _REPO,
+        workflow="devcontainer-image.yml",
+        branch="",
+        jobs=(_DEVCONTAINER_JOB,),
+        count=1,
+        event="pull_request",
+    )
+    _read(count=1)
+
+    assert (
+        [run.seconds for run in read[_DEVCONTAINER_JOB]],
+        [line for line in github_api.requested if "/runs?" in line],
+    ) == (
+        [300.0],
+        [
+            f"GET https://api.github.com{_DEVCONTAINER_RUNS}",
+            f"GET https://api.github.com{_RUNS}",
+        ],
     )
 
 
@@ -355,6 +409,7 @@ def test_the_command_exits_0_and_names_the_mean_when_the_job_is_inside_the_limit
     """Twenty runs of 100 s average 100 s, well inside the default limit of 360 s."""
     _route_runs(github_api, [100.0] * 20)
     _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api)
 
     result = cli("ci", "job-time", "--repo", _REPO)
 
@@ -380,6 +435,7 @@ def test_the_default_limit_is_the_target_of_300_s_and_60_s_of_tolerance(
     runners (2026-10-23), so the alarm fails only above 360 s (#5247)."""
     _route_runs(github_api, [seconds] * 20)
     _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api)
 
     result = cli("ci", "job-time", "--repo", _REPO)
 
@@ -392,6 +448,7 @@ def test_the_command_exits_1_and_names_the_mean_when_the_job_is_over_the_limit(
     """Twenty runs of 400 s average 400 s: the check fails and the output says by how much."""
     _route_runs(github_api, [400.0] * 20)
     _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api)
 
     result = cli("ci", "job-time", "--repo", _REPO)
 
@@ -444,6 +501,7 @@ def test_the_command_exits_1_when_fewer_runs_than_wanted_exist(
     """Three runs of 100 s are inside the limit, and still no pass: twenty were asked for."""
     _route_runs(github_api, [100.0] * 3)
     _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api)
 
     result = cli("ci", "job-time", "--repo", _REPO)
 
@@ -647,6 +705,7 @@ def test_a_mean_over_the_limit_files_one_p0_issue_when_none_is_open(
     limit and each run, and ends with the line that finds it the next day (#5247)."""
     _route_runs(github_api, [400.0] * 20)
     _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api)
     _route_alarm_search(github_api, _issue(7, "closed", f"Fixed.\n{_ALARM_LINE}"))
     github_api.route("POST", f"/repos/{_REPO}/issues", github_json({"number": 42}, status=201))
 
@@ -697,6 +756,7 @@ def _filed_body(api: GitHubApiFake, cli: Callable[..., Any], seconds: float) -> 
     """The body of the alarm issue that a run over the limit files when no issue is open."""
     _route_runs(api, [seconds] * 20)
     _route_release_runs(api)
+    _route_devcontainer_runs(api)
     _route_alarm_search(api)
     api.route("POST", f"/repos/{_REPO}/issues", github_json({"number": 42}, status=201))
     cli("ci", "job-time", "--repo", _REPO, "--file-issue")
@@ -715,6 +775,7 @@ def test_a_mean_over_the_limit_writes_the_report_into_the_open_issue_and_posts_n
     (#6199)."""
     _route_runs(github_api, [400.0] * 20)
     _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api)
     other = "<!-- devops-ci-job-time: Service Image Tests of service-image-test.yml on main -->"
     held = f"Renamed by a person.\n{_ALARM_LINE}"
     _route_alarm_search(
@@ -748,6 +809,7 @@ def test_a_later_run_replaces_the_report_in_the_body_and_keeps_the_text_of_a_per
     edited = f"A person's line above.\n\n{filed}A person's line below.\n"
     _route_runs(github_api, [500.0] * 20)
     _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api)
     _route_alarm_search(github_api, _issue(42, "open", edited))
     _route_held_issue(github_api, 42, edited)
 
@@ -774,6 +836,7 @@ def test_a_later_run_with_the_same_report_writes_nothing(
     filed = _filed_body(github_api, cli, 400.0)
     _route_runs(github_api, [400.0] * 20)
     _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api)
     _route_alarm_search(github_api, _issue(42, "open", filed))
     _route_held_issue(github_api, 42, filed)
 
@@ -796,6 +859,7 @@ def test_no_issue_is_searched_or_filed_without_a_full_read_over_the_limit(
     the run searches no issue and writes nothing."""
     _route_runs(github_api, seconds)
     _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api)
 
     cli("ci", "job-time", "--repo", _REPO, "--file-issue")
 
@@ -840,27 +904,107 @@ def test_the_command_exits_1_and_asks_for_a_repository_when_the_checkout_has_no_
 
 
 def test_the_default_checks_hold_the_test_job_and_the_six_release_image_jobs() -> None:
-    """`JOB_TIME_CHECKS` holds seven checks: the test job of ci.yml over 20 runs, and each of the
-    jobs Build, Verify and Attest & Tag of the two release images of release.yml over 10 runs, by
-    the names of the Actions API, each at the 360 s limit. `job_time_checks` narrows to one check
-    when an option is given."""
+    """`JOB_TIME_CHECKS` holds eight checks, each at the 360 s limit: the test job of ci.yml over
+    20 push runs of main; each of the jobs Build, Verify and Attest & Tag of the two release images
+    of release.yml over 10 push runs of main, by the names of the Actions API; and the job
+    DevContainer Image of devcontainer-image.yml over 10 pull request runs of any branch (#7970).
+    `job_time_checks` narrows to one check of push runs when an option is given."""
     from devops_cli.ci.job_time import JOB_TIME_CHECKS, JobTimeCheck, job_time_checks
 
-    assert [(c.workflow, c.branch, c.job, c.runs, c.limit_seconds) for c in JOB_TIME_CHECKS] == [
-        ("ci.yml", "main", "Tests & Coverage", 20, 360.0),
-        ("release.yml", "main", "Publish / MCP Server Image / Build", 10, 360.0),
-        ("release.yml", "main", "Publish / MCP Server Image / Verify", 10, 360.0),
-        ("release.yml", "main", "Publish / MCP Server Image / Attest & Tag", 10, 360.0),
-        ("release.yml", "main", "Publish / Runner Image / Build", 10, 360.0),
-        ("release.yml", "main", "Publish / Runner Image / Verify", 10, 360.0),
-        ("release.yml", "main", "Publish / Runner Image / Attest & Tag", 10, 360.0),
+    release = [
+        ("release.yml", "push", "main", f"Publish / {image} Image / {step}", 10, 360.0)
+        for image in ("MCP Server", "Runner")
+        for step in ("Build", "Verify", "Attest & Tag")
+    ]
+    assert [
+        (c.workflow, c.event, c.branch, c.job, c.runs, c.limit_seconds) for c in JOB_TIME_CHECKS
+    ] == [
+        ("ci.yml", "push", "main", "Tests & Coverage", 20, 360.0),
+        *release,
+        ("devcontainer-image.yml", "pull_request", "", "DevContainer Image", 10, 360.0),
     ]
     assert job_time_checks() == JOB_TIME_CHECKS
     assert job_time_checks(job="Custom Job", runs=5, limit_seconds=180.0) == (
         JobTimeCheck(
-            workflow="ci.yml", branch="main", job="Custom Job", runs=5, limit_seconds=180.0
+            workflow="ci.yml",
+            branch="main",
+            job="Custom Job",
+            runs=5,
+            limit_seconds=180.0,
+            event="push",
         ),
     )
+
+
+def test_the_devcontainer_image_job_of_the_issue_averages_416_8_seconds(
+    github_api: GitHubApiFake, cli: Callable[..., Any]
+) -> None:
+    """The 10 pull request runs of #7970 average 416.8 s, over the 360 s limit: the command names
+    the job, its 10 runs, the mean and the event, and exits 1, though each other check passes."""
+    _route_runs(github_api, [200.0] * 20)
+    _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api, _DEVCONTAINER_SECONDS)
+
+    result = cli("ci", "job-time", "--repo", _REPO)
+
+    said = _said(result)
+    assert (
+        result.exit_code,
+        "the last 10 runs of DevContainer Image took 417 s on average" in said,
+        "DevContainer Image: last runs of devcontainer-image.yml on pull_request" in said,
+        said.count("Over the limit"),
+    ) == (1, True, True, 1)
+
+
+def test_a_devcontainer_image_mean_over_the_limit_files_one_p0_issue(
+    github_api: GitHubApiFake, cli: Callable[..., Any]
+) -> None:
+    """With --file-issue, the mean of 416.8 s files one P0 issue for the job. Its report and its
+    alarm line name the pull request runs, because the check has no branch (#7970)."""
+    _route_runs(github_api, [200.0] * 20)
+    _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api, _DEVCONTAINER_SECONDS)
+    _route_alarm_search(github_api)
+    github_api.route("POST", f"/repos/{_REPO}/issues", github_json({"number": 43}, status=201))
+
+    result = cli("ci", "job-time", "--repo", _REPO, "--file-issue")
+
+    [(path, issue)] = _posted(github_api)
+    line = (
+        "<!-- devops-ci-job-time: DevContainer Image of devcontainer-image.yml on pull_request -->"
+    )
+    assert (
+        result.exit_code,
+        path,
+        issue["title"],
+        "priority/p0-critical" in issue["labels"],
+        "`devcontainer-image.yml` on `pull_request` took 417 s on average" in issue["body"],
+        issue["body"].endswith(f"{line}\n"),
+    ) == (
+        1,
+        f"/repos/{_REPO}/issues",
+        "fix(ci): DevContainer Image averages 417 s, over the 360 s limit",
+        True,
+        True,
+        True,
+    )
+
+
+def test_a_devcontainer_image_mean_of_360_seconds_files_no_issue(
+    github_api: GitHubApiFake, cli: Callable[..., Any]
+) -> None:
+    """A mean on the limit is no breach: the command exits 0 and searches and files no issue."""
+    _route_runs(github_api, [200.0] * 20)
+    _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api, (360.0,) * 10)
+
+    result = cli("ci", "job-time", "--repo", _REPO, "--file-issue")
+
+    assert (
+        result.exit_code,
+        [line for line in github_api.requested if "search" in line],
+        _posted(github_api),
+    ) == (0, [], [])
 
 
 # The run times of the release image jobs of run 44977064803 of 2026-11-22.
@@ -882,6 +1026,7 @@ def test_the_command_reports_the_mean_of_each_release_image_job_of_the_api(
     of each of the six release image jobs, and of no Service Image job, and exits 0 (#6734)."""
     _route_runs(github_api, [200.0] * 20)
     _route_release_runs(github_api, _RELEASE_SECONDS)
+    _route_devcontainer_runs(github_api)
 
     result = cli("ci", "job-time", "--repo", _REPO)
 
@@ -910,6 +1055,7 @@ def test_the_checks_of_one_workflow_ask_for_the_jobs_of_each_run_one_time(
     and the jobs of each run are asked for one time, up to the tenth release run (#6734)."""
     _route_runs(github_api, [200.0] * 20)
     ids = _route_release_runs(github_api)
+    _route_devcontainer_runs(github_api)
 
     cli("ci", "job-time", "--repo", _REPO)
 
@@ -928,6 +1074,7 @@ def test_a_job_with_its_runs_takes_no_older_run_while_the_read_continues_for_ano
     build, attest = "Publish / Runner Image / Build", "Publish / Runner Image / Attest & Tag"
     _route_runs(github_api, [200.0] * 20)
     ids = _route_release_runs(github_api, {build: 200.0}, count=12)
+    _route_devcontainer_runs(github_api)
     skipped = _job(attest, "2026-10-29T10:00:01Z", "2026-10-29T10:00:00Z", "skipped")
     _route_jobs(
         github_api,
@@ -961,6 +1108,7 @@ def test_a_read_that_finds_no_release_image_job_stops_after_a_fixed_count_of_run
     the listing, exits 1 and names the bound, so the daily job ends inside its timeout (#6734)."""
     bound = defaults.DEFAULT_CI_JOB_TIME_MAX_RUNS
     _route_runs(github_api, [200.0] * 20)
+    _route_devcontainer_runs(github_api)
     ids = list(range(5000, 5000 + bound + 50))
     second_page = "/repositories/1/actions/workflows/7/runs?page=2"
     runs = [{"id": run_id, "head_branch": "main", "event": "push"} for run_id in ids]
@@ -1004,6 +1152,7 @@ def test_the_command_files_one_p0_issue_for_a_release_image_job_over_the_limit(
     exits 1."""
     _route_runs(github_api, [200.0] * 20)
     _route_release_runs(github_api, {"Publish / Runner Image / Verify": 380.0})
+    _route_devcontainer_runs(github_api)
     _route_alarm_search(github_api)
     github_api.route("POST", f"/repos/{_REPO}/issues", github_json({"number": 99}, status=201))
 
@@ -1034,6 +1183,7 @@ def test_a_release_image_job_at_the_limit_makes_no_issue_request(
     on the limit, so with --file-issue the command exits 0 and searches and files no issue."""
     _route_runs(github_api, [200.0] * 20)
     _route_release_runs(github_api, {"Publish / Runner Image / Build": 360.0})
+    _route_devcontainer_runs(github_api)
 
     result = cli("ci", "job-time", "--repo", _REPO, "--file-issue")
 
@@ -1052,6 +1202,7 @@ def test_the_command_exits_1_when_fewer_release_runs_than_wanted_exist(
     request."""
     _route_runs(github_api, [200.0] * 20)
     _route_release_runs(github_api, count=2)
+    _route_devcontainer_runs(github_api)
 
     result = cli("ci", "job-time", "--repo", _REPO, "--file-issue")
 
@@ -1097,8 +1248,9 @@ def test_an_option_narrows_the_run_to_one_check(
 def test_a_dry_run_lists_one_plan_for_each_read(
     github_api: GitHubApiFake, cli: Callable[..., Any]
 ) -> None:
-    """A dry run with no option lists two plans: the read of the test job of ci.yml, and the one
-    read of release.yml that serves the six release image jobs (#6734)."""
+    """A dry run with no option lists three plans: the read of the test job of ci.yml, the one
+    read of release.yml that serves the six release image jobs (#6734), and the read of the pull
+    request runs of devcontainer-image.yml (#7970)."""
     result = cli("ci", "job-time", "--repo", _REPO, "--dry-run")
 
     said = _said(result)
@@ -1107,8 +1259,10 @@ def test_a_dry_run_lists_one_plan_for_each_read(
         github_api.requested,
         said.count("actions/workflows/ci.yml/runs"),
         said.count("actions/workflows/release.yml/runs"),
+        said.count("actions/workflows/devcontainer-image.yml/runs?event=pull_request"),
+        "devcontainer-image.yml on pull_request" in said,
         [job for job in _RELEASE_IMAGE_JOBS if job not in said],
-    ) == (0, [], 1, 1, [])
+    ) == (0, [], 1, 1, 1, True, [])
 
 
 def test_generalized_raise_incident_alarm_comments_on_repeat_and_ci_replaces_body(
@@ -1207,8 +1361,8 @@ def test_generalized_raise_incident_alarm_comments_on_repeat_and_ci_replaces_bod
         limit_seconds=300.0,
         runs=(JobRunTime(run_id=2, seconds=420.0, queue_seconds=5.0),),
     )
-    ci_first = raise_alarm(client, _REPO, report_1, workflow="ci.yml", branch="main")
-    ci_second = raise_alarm(client, _REPO, report_2, workflow="ci.yml", branch="main")
+    ci_first = raise_alarm(client, _REPO, report_1, workflow="ci.yml", scope="main")
+    ci_second = raise_alarm(client, _REPO, report_2, workflow="ci.yml", scope="main")
     assert (ci_first.filed, ci_second.filed, ci_first.number == ci_second.number) == (
         True,
         False,
@@ -1216,8 +1370,6 @@ def test_generalized_raise_incident_alarm_comments_on_repeat_and_ci_replaces_bod
     )
     assert "420 s" in stored[ci_first.number]["body"]
     assert "400 s" not in stored[ci_first.number]["body"]
-    assert (
-        alarm_marker("Tests", workflow="ci.yml", branch="main") in stored[ci_first.number]["body"]
-    )
+    assert alarm_marker("Tests", workflow="ci.yml", scope="main") in stored[ci_first.number]["body"]
     assert ALARM_MARKER in stored[ci_first.number]["body"]
     assert len(comments) == 1
