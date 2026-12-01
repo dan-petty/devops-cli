@@ -17,4 +17,4 @@ The CLI SHALL give the Claude request profile and the Claude request settings to
 
 #### Scenario: A direct Anthropic provider
 - **WHEN** a model of `anthropic:claude-sonnet-5-5` is resolved with provider `anthropic`
-- **THEN** the model has no `supports_forced_tool_choice` false value and no `max_tokens` setting
+- **THEN** the model takes no cache break and has no `max_tokens` or `parallel_tool_calls` setting, and its profile is the profile of the Anthropic provider
