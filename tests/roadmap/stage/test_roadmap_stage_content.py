@@ -1040,6 +1040,54 @@ def test_content_problems_accepts_the_helper_rules_own_proposal() -> None:
     assert content_problems(plan) == []
 
 
+def test_content_problems_accepts_the_cost_mark_plan() -> None:
+    """The plan's own acceptance test (#3404): the plan writes the builds-own cost mark and the
+    `New lines:` estimate, so it builds its own `StageProposal` and asserts that `content_problems`
+    returns no problem for it."""
+    sample = make_stage_proposal()
+    group = sample.groups[0].model_copy(
+        update={
+            "title": "Write the cost mark and the line estimates",
+            "kind": GroupKind.BEHAVIOR,
+            "changes": [PLAN_CHECK_FILE, MESSAGES_FILE],
+            "creates": [],
+            "creates_lines": {},
+            "verify": f"uv run devops ci test {TEST_FILE}",
+            "test": (
+                "Write `test_a_group_writes_the_line_estimate_of_each_created_path` in "
+                f"`{TEST_FILE}` first, build the plan's own `StageProposal`, assert that "
+                "`content_problems` returns no problem for it, and verify that "
+                "`src/devops_cli/sample.py` fails on the base, because the writer writes no "
+                "`New lines:` line"
+            ),
+        }
+    )
+    plan = make_stage_proposal(
+        summary="Write the cost mark and the line estimates",
+        why=(
+            "Issue #5217: the stage writer records no builds-own cost mark and no line estimate for "
+            "a created path, so a plan that the reader gives back shows less cost than the writer "
+            "recorded."
+        ),
+        what_changes=[
+            f"`{PLAN_CHECK_FILE}` writes the builds-own sentence and the `New lines:` line.",
+            f"`{MESSAGES_FILE}` holds the two texts.",
+        ],
+        feasibility=[
+            "`src/devops_cli/sample.py` shows the fault, as `def keep(comments):` does, and "
+            "`New lines:` is no text of the writer."
+        ],
+        existing_tool=(
+            "No open tool persists a cost mark in a plan document: about 600k tokens to build, "
+            "about 100k tokens to keep and about 2 hours of elapsed time."
+        ),
+        builds_own=True,
+        groups=[group],
+    )
+
+    assert content_problems(plan) == []
+
+
 def test_a_plan_that_adds_devops_review_to_job_without_runner_capability_is_refused() -> None:
     plan = make_stage_proposal(
         what_changes=["Run `devops review` in the implement job."],

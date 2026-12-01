@@ -5853,6 +5853,12 @@ class RoadmapMessages:
     # The empty value of `reads` ends in no stop of its own: `stage_group_files` ends the sentence.
     stage_group_no_reads: str = "none"
     stage_group_new: str = " (new)"
+    # The line under the files line of a group that creates a path: each created path in a code span
+    # and its estimated number of lines. The plan reader reads them from this line (#5217).
+    stage_group_new_lines: str = "New lines: {lines}"
+    # The last line of `## Existing Tool Considered` of the proposal when the plan builds its own
+    # tool instead of adopting one. The plan reader reads the cost mark from it (#5217).
+    stage_builds_own: str = "This change builds its own tool."
     # The line under the kind and the files of a group: the identifiers that a behavior group adds,
     # each in a code span. The plan reader reads them from this line (#3453).
     stage_group_adds: str = "Adds: {adds}"
