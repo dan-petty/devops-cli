@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.270.1](https://github.com/dan-petty/devops-cli/compare/v0.270.0...v0.270.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **ai:** give Claude names the Claude request profile ([#8037](https://github.com/dan-petty/devops-cli/issues/8037)) ([b4aeb94](https://github.com/dan-petty/devops-cli/commit/b4aeb942d25ecfd4fc78f0e0408c358c38389bc9))
+* **ci:** read the DevContainer Image job in job-time ([#7997](https://github.com/dan-petty/devops-cli/issues/7997)) ([9cf3164](https://github.com/dan-petty/devops-cli/commit/9cf3164c9a1df19fa37e88b4bb42f1829d566b86))
+* **k8s:** Size render pools by the container CPU quota ([#8017](https://github.com/dan-petty/devops-cli/issues/8017)) ([916e4dc](https://github.com/dan-petty/devops-cli/commit/916e4dcb6ef3fafd5f9018d7baf1e5fb64a4cbec))
+
 ## [0.270.0](https://github.com/dan-petty/devops-cli/compare/v0.269.1...v0.270.0) (2026-12-01)
 
 
