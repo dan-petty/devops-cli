@@ -4280,7 +4280,7 @@
           "description": "Target repository in OWNER/REPO format."
         },
         "summary": {
-          "description": "Summary of the title, at most 60 characters (an emoji counts as two): what the change does. The command never cuts it.",
+          "description": "Summary of the title: what the change does. The title, with the type and the scope, has at most 72 characters. The command never cuts it.",
           "type": "string"
         },
         "why": {

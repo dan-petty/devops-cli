@@ -7,13 +7,12 @@ name: PR Checks
 #
 # release-please reads each squash title as a Conventional Commit and drops a title it cannot
 # parse without a warning, so the job `semantic-title` checks the title of every pull request into
-# main. The ruleset of main requires its check, `Semantic PR title` (ADR 0043). The title is also
-# the squash subject and the changelog line, so its summary has at most 60 characters
-# (CONTRIBUTING.md section 4). The action matches subjectPattern against the summary only.
-# The scope is one of the scopes that .github/labels.yml declares, so the pull request gets its
-# scope label (#2800). `main` is the scope of the release pull request. A new scope of the Copier
-# answer `scopes` goes into this list in the same pull request. The job also refuses a title of a
-# hidden type that changes runtime code (#5224).
+# main. The ruleset of main requires its check, `Semantic PR title` (ADR 0043). `cz check` reads
+# the title with `[tool.commitizen]` of pyproject.toml, as the hooks of .pre-commit-config.yaml
+# read each commit message. The flag `--allowed-prefixes` with no value turns off the prefixes that
+# a commit message may start with, such as `Merge`: release-please reads none of them. The first
+# line has at most 72 characters. The job also refuses a title of a type that ships no release,
+# hidden or not listed, when the pull request changes runtime code (#5224).
 #
 # The job `plan-check` runs `devops roadmap plan-check` on a plan pull request of the roadmap
 # Service, and shows the form problems of the plan in its check run (#3103). It is advisory: it
@@ -43,65 +42,6 @@ jobs:
       pull-requests: read
 
     steps:
-      - name: Check the Title Is a Conventional Commit
-        uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          scopes: |
-            adr
-            agent
-            agents
-            ai
-            argo
-            argocd
-            ci
-            cli
-            cloudflare
-            config
-            contributing
-            deps
-            design
-            devcontainer
-            docker
-            docs
-            exceptions
-            fail-to-pass
-            gate
-            gh
-            git
-            github
-            infra
-            k8s
-            lint
-            main
-            mcp
-            monitoring
-            output
-            pr
-            rag
-            release
-            repos
-            research
-            review
-            roadmap
-            sandbox
-            scan
-            sdlc
-            security
-            service
-            spec
-            telemetry
-            terraform
-            tests
-            ui
-            valkey
-            vault
-          subjectPattern: ^.{1,60}$
-          subjectPatternError: >-
-            The summary after "<type>(<scope>): " has more than 60 characters. Shorten it to 60
-            characters or fewer (CONTRIBUTING.md section 4).
-
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -112,8 +52,15 @@ jobs:
         with:
           cache-suffix: title-type
 
-      # A hidden type takes no changelog line and opens no release pull request, so a change of
-      # runtime code under it never ships (#5224). The config names the hidden types.
+      # The title is text of the author of the pull request, so it reaches the shell as a variable.
+      - name: Check the Title Is a Conventional Commit
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: >-
+          uv run cz check --allowed-prefixes --message-length-limit 72 --message "$PR_TITLE"
+
+      # A hidden type, or one that the config does not list, takes no changelog line and opens no
+      # release pull request, so a change of runtime code under it never ships (#5224).
       - name: Check that a Hidden Type Ships No Runtime Code
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

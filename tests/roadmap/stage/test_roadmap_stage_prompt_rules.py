@@ -15,7 +15,6 @@ import pytest
 from pydantic import BaseModel
 
 from devops_cli.ai.task_loader import load_task_prompt
-from devops_cli.config.constants import CONST_ROADMAP_IMPLEMENT_BODY_MAX_CHARS
 from devops_cli.core.command_resolver import resolve_devops_argv
 from devops_cli.roadmap.stage.stage_change import (
     PURPOSE_MIN_CHARS,
@@ -33,7 +32,6 @@ from devops_cli.roadmap.stage.stage_change import (
     StageScenario,
     StageSpec,
     check_proposal,
-    pull_request_body,
     staging_title,
 )
 from devops_cli.roadmap.stage.stage_criteria import PENDING_PERSON, StageCriterion
@@ -49,7 +47,6 @@ _SPLIT_PROMPT = "roadmap_stage_split.md"
 _CODER_PROMPT = "roadmap_stage_coder.md"
 _PLAN_PROMPTS = [_CHANGE_PROMPT, _CODER_PROMPT]
 _PROMPT = load_task_prompt(_CHANGE_PROMPT)
-_CONTRIBUTING = (REPO_ROOT / "CONTRIBUTING.md").read_text("utf-8")
 _CONFIG = (REPO_ROOT / "openspec" / "config.yaml").read_text("utf-8")
 # The largest issue number that the title has to hold with its lead.
 _LARGEST_NUMBER = 999999
@@ -160,21 +157,6 @@ def test_the_prompt_gives_the_form_of_the_title_that_the_job_writes() -> None:
     form = title.replace(str(_LARGEST_NUMBER), "<number>").replace("summary", "<summary>")
 
     assert f"`{form}`" in _PROMPT
-
-
-def test_the_body_of_the_plan_fits_the_body_limit_of_the_contributing_guide() -> None:
-    """The draft body is `Plans #<number>`, the body of the plan and the `Change:` line. With a body
-    of the length that the prompt asks for, the longest number and a long slug, it stays within
-    the limit of a body that CONTRIBUTING.md sets and that the delivery uses, so a body that keeps
-    to the prompt needs no shorter text."""
-    found = re.search(r"in at most ([\d,]+) characters before the trailers", _CONTRIBUTING)
-    assert found is not None
-    limit = int(found.group(1).replace(",", ""))
-    text = "a" * _prompt_limit("pull_request_body")
-    body = pull_request_body(_LARGEST_NUMBER, f"{_LARGEST_NUMBER}-{'a' * 60}", text)
-
-    assert limit == CONST_ROADMAP_IMPLEMENT_BODY_MAX_CHARS
-    assert len(body) <= limit
 
 
 def test_the_purpose_limit_of_the_prompt_is_the_one_of_the_check_and_of_the_config() -> None:

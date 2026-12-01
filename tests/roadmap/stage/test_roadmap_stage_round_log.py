@@ -13,7 +13,7 @@ from devops_cli.config.settings import RoadmapStageConfig
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.round_log import log_gate_returns
 from devops_cli.roadmap.stage.stage_findings import (
-    TITLE_GATE,
+    BODY_GATE,
     StageFinding,
     check_findings,
     stage_finding,
@@ -202,7 +202,7 @@ def test_a_finding_logs_the_tool_or_the_command_that_its_message_names(
                 command="devops ci docs --all", problem="the option `--all` does not exist"
             ),
         ),
-        *check_findings(TITLE_GATE, ["The title is longer than 72 characters."]),
+        *check_findings(BODY_GATE, ["The body is longer than its limit."]),
     ]
 
     with caplog.at_level(logging.INFO):
@@ -213,8 +213,8 @@ def test_a_finding_logs_the_tool_or_the_command_that_its_message_names(
         ' code=stage_problem_trace_tool subject="search_code"',
         f"repo={STAGE_REPO} item=#1976 returns=3 result=refused finding=2/3 gate=citation"
         ' code=stage_problem_command_reference subject="devops ci docs --all"',
-        f"repo={STAGE_REPO} item=#1976 returns=3 result=refused finding=3/3 gate=title"
-        " code=title subject=none",
+        f"repo={STAGE_REPO} item=#1976 returns=3 result=refused finding=3/3 gate=body"
+        " code=body subject=none",
     ]
 
 

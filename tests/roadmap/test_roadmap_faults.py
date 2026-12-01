@@ -281,7 +281,8 @@ def _setup_refused_reply(world: JobWorld, _config: Callable[..., Path]) -> Model
         ProcessAnswer(side_effect=archive_with_why),
     )
     issue = world.store._roadmap.issues[1]
-    world.store._roadmap.issues[1] = issue.model_copy(update={"title": "fix(roadmap): x"})
+    title = "fix(roadmap): the job closes #9"
+    world.store._roadmap.issues[1] = issue.model_copy(update={"title": title})
     return two_groups()
 
 

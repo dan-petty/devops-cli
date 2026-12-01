@@ -1,5 +1,5 @@
 minimum_pre_commit_version: 4.4.0
-default_install_hook_types: [pre-commit, pre-push]
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
 default_stages: [pre-commit]
 
 repos:
@@ -192,3 +192,17 @@ repos:
         files: ^\.github/(workflows|actions)/
         pass_filenames: false
         require_serial: true
+
+  # commitizen checks each commit message with `[tool.commitizen]` of pyproject.toml: Conventional
+  # Commits, and a first line of at most 72 characters. The limit is a flag here, because `cz check`
+  # reads no such key of the table. `commitizen-branch` reads the commits that the pushed branch has
+  # and `origin/main` does not: its default range, from the old tip of the remote branch, also holds
+  # the squash commits of main after a rebase, which end in ` (#<number>)` past the limit. The hook
+  # `branch-current` fetches main before it.
+  - repo: https://github.com/commitizen-tools/commitizen
+    rev: v4.20.1
+    hooks:
+      - id: commitizen
+        args: [--allow-abort, --message-length-limit, "72", --commit-msg-file]
+      - id: commitizen-branch
+        args: [--message-length-limit, "72", --rev-range, "origin/main..$PRE_COMMIT_TO_REF"]

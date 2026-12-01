@@ -2163,7 +2163,7 @@ class RoadmapOpenConfig(RowCadenceConfig):
     )
 
     mode: Annotated[RowMode, Variable()] = Field(
-        description="What the row open of the Service does with a pushed branch that the job record of an open item names and that has no pull request (#5974). `off` sends no request. `plan` logs each branch that the row would open, and writes nothing. `on` runs the open step for each branch: the step checks the title, the body and the labels with the rules of CI, and opens the draft pull request. The command `devops roadmap step open` acts in every mode",
+        description="What the row open of the Service does with a pushed branch that the job record of an open item names and that has no pull request (#5974). `off` sends no request. `plan` logs each branch that the row would open, and writes nothing. `on` runs the open step for each branch: the step gives a title that ships the diff, sets the labels, and opens the draft pull request. The command `devops roadmap step open` acts in every mode",
         default=DEFAULT_ROADMAP_OPEN_MODE,
     )
 

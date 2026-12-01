@@ -1,9 +1,9 @@
-"""A hidden release type cannot ship runtime code (#5224).
+"""A type that ships no release cannot ship runtime code (#5224).
 
 release-please reads the title type of each merged pull request. A type that its config marks
-hidden takes no changelog line and opens no release pull request, so the Service image never gets
-the change. This check refuses a hidden type when the pull request changes runtime code under
-`src/devops_cli/`.
+hidden, or does not list, takes no changelog line and opens no release pull request, so the
+Service image never gets the change. This check refuses such a type when the pull request changes
+runtime code under `src/devops_cli/`.
 
 The open step of the roadmap (#5974) calls the same functions before it writes a title, and puts
 the type of `release_type` in place of a hidden type, so the check and the step cannot disagree.
@@ -61,18 +61,22 @@ def runtime_code(paths: Sequence[str]) -> list[str]:
 
 
 def hidden_type_problem(title: str, paths: Sequence[str], config: Mapping[str, Any]) -> str | None:
-    """The refusal of a hidden title type that ships runtime code, or None."""
+    """The refusal of a title type that ships runtime code and no release, or None: a type that
+    `changelog-sections` of `config` hides or does not list. A config with no sections judges no
+    title."""
     found = _TITLE.match(title.strip())
-    if found is None or found.group("type") not in hidden_types(config):
+    shown = releasable_types(config)
+    if found is None or not config.get("changelog-sections") or found.group("type") in shown:
         return None
     code = runtime_code(paths)
     if not code:
         return None
-    shown = ", ".join(f"`{name}`" for name in releasable_types(config))
+    names = ", ".join(f"`{name}`" for name in shown)
     listed = ", ".join(f"`{path}`" for path in code)
     return (
-        f"The title type `{found.group('type')}` is hidden in {RELEASE_CONFIG_PATH}, so it ships no release, "
-        f"but this pull request changes runtime code: {listed}. Use one of {shown}."
+        f"The title type `{found.group('type')}` ships no release, because {RELEASE_CONFIG_PATH} "
+        f"hides it or does not list it, but this pull request changes runtime code: {listed}. "
+        f"Use one of {names}."
     )
 
 

@@ -46,9 +46,9 @@ import devops_cli.citation as citation
 from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ci.fail_to_pass import is_source_code
 from devops_cli.config.constants import (
+    CONST_COMMIT_SUBJECT_MAX_CHARS,
     CONST_DOCS_CLASS_RECORD,
     CONST_DOCS_CLASS_TOOL_OWNED,
-    CONST_ROADMAP_SCOPE_LABEL_PREFIX,
 )
 from devops_cli.core.paths import safe_resolve_subpath
 from devops_cli.core.test_selection import is_test_module
@@ -57,7 +57,7 @@ from devops_cli.exceptions.roadmap import RoadmapStageError
 from devops_cli.git.branch_form import is_valid_slug
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.agent_run import TraceFacts
-from devops_cli.roadmap.commit_title import commit_scope
+from devops_cli.roadmap.commit_title import commit_scope, fitted_title
 from devops_cli.roadmap.pr_verdict import plan_title_prefix
 from devops_cli.roadmap.pull_form import (
     SUMMARY_MAX_CHARS as SUMMARY_MAX_CHARS,
@@ -3610,32 +3610,28 @@ def plan_summary(subject: str, number: int) -> str | None:
 
 
 def delivery_title(
-    issue_title: str,
-    declared: Collection[str],
-    summary: str | None = None,
-    commit_type: str | None = None,
+    issue_title: str, summary: str | None = None, commit_type: str | None = None
 ) -> str:
     """The title of the pull request that delivers the code of an item (#2714): the type and the
     scope of the issue's title, and `summary`, the summary of the plan (#5341). With `commit_type`,
     the given Conventional Commit type replaces the type of the issue (#4127). The issue states a
-    goal, and the plan states the change that the branch makes. With no `summary`, the title keeps
-    the whole summary of the issue's title. It is never cut, because a cut text ends with `...`
-    and hides the summary (#3200): the form check of the pull request judges a long one. The
-    staging pull request has the type `docs(spec)` (or legacy `docs(openspec)`), which the delivery must not keep. A mark
-    of a breaking change is dropped: the project has none before 1.0.0. A scope whose `scope/*`
-    label is not in `declared` is dropped too, because the `Semantic PR title` check refuses it
-    (#2800)."""
+    goal, and the plan states the change that the branch makes. With no `summary`, or with one that
+    does not fit the title, the title keeps the whole summary of the issue's title. A title over
+    `CONST_COMMIT_SUBJECT_MAX_CHARS` characters loses its scope (`fitted_title`). No summary is
+    cut, because a cut text ends with `...` and hides the summary (#3200): commitizen refuses the
+    title of an issue summary that is too long. The staging pull request has the type `docs(spec)`
+    (or legacy `docs(openspec)`), which the delivery must not keep. A job writes no mark of a
+    breaking change."""
     head, _, issue_summary = issue_title.partition(":")
     head = head.strip().removesuffix("!")
-    scope = commit_scope(issue_title)
     if commit_type is not None:
-        if scope and f"{CONST_ROADMAP_SCOPE_LABEL_PREFIX}{scope}" in declared:
-            head = f"{commit_type}({scope})"
-        else:
-            head = commit_type
-    elif scope and f"{CONST_ROADMAP_SCOPE_LABEL_PREFIX}{scope}" not in declared:
-        head = head.partition("(")[0]
-    return f"{head}: {safe_title(issue_summary if summary is None else summary)}"
+        scope = commit_scope(issue_title)
+        head = f"{commit_type}({scope})" if scope else commit_type
+    if summary is not None:
+        title = f"{head}: {safe_title(summary)}"
+        if len(title) <= CONST_COMMIT_SUBJECT_MAX_CHARS:
+            return title
+    return fitted_title(f"{head}: {safe_title(issue_summary)}")
 
 
 def pull_request_body(number: int, change: str, text: str) -> str:

@@ -1,14 +1,12 @@
 """The roadmap step `open`: open, update or recover the pull request (#5020).
 
 Consolidates draft pull request creation across stage, implement, and recovery sweeps:
-- Checks every attribute with the rules that CI runs before it writes the pull request (#5974): a
-  diff of runtime code gets a type that ships a release (`release_title`), a scope that
-  `.github/labels.yml` declares, a summary that the check `Semantic PR title` accepts, and a body
-  that closes only the delivered issue, or `Plans #N` for a plan (`pull_form`).
+- Gives a diff of runtime code a title type that ships a release (`release_title`, #5974). The
+  step judges no other form of a title or a body: the check `Semantic PR title` does (#8045).
 - Looks up open pull request for the head and base branches first.
 - If it exists, updates only the fields that differ (title, body, labels).
 - If none exists, creates a draft pull request.
-- If GitHub refuses the text, retries once with form-checked text (#3599).
+- If GitHub refuses the text, retries once with the title on one line (#3599).
 - For a delivery pull request, sets Status to In Progress through `write_status`.
 - Records `<kind>.pr` in the item record.
 - Upserts marked comment if provided.
@@ -46,12 +44,7 @@ from devops_cli.github.release_title import (
 )
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.commit_title import commit_type
-from devops_cli.roadmap.pull_form import (
-    open_body_problems,
-    title_problems,
-    title_with_declared_scope,
-)
+from devops_cli.roadmap.commit_title import commit_type, fitted_title
 from devops_cli.roadmap.pull_labels import (
     add_pull_labels,
     declared_labels,
@@ -184,8 +177,8 @@ def _check_refusals(request: OpenRequest) -> None:
                 )
 
 
-def _form_checked_text(title: str, body: str) -> tuple[str, str]:
-    """Sanitize and format title and body according to pull form rules."""
+def _one_line_text(title: str, body: str) -> tuple[str, str]:
+    """The title on one line and the body with no space at its ends, for the one retry (#3599)."""
     clean_title = " ".join(title.strip().splitlines())
     clean_body = body.strip()
     return clean_title, clean_body
@@ -239,8 +232,9 @@ def _release_config(request: OpenRequest) -> dict[str, Any]:
 
 def _shipping_title(request: OpenRequest, title: str, config: dict[str, Any]) -> str:
     """`title` with a type that ships a release when the diff of the head changes runtime code
-    under a hidden type (#5974). The diff is read only for a hidden type, and only when the
-    request holds no files of it."""
+    under a hidden type (#5974). The new title stays within the limit of commitizen
+    (`fitted_title`). The diff is read only for a hidden type, and only when the request holds no
+    files of it."""
     if commit_type(title) not in hidden_types(config):
         return title
     files = request.changed
@@ -250,30 +244,11 @@ def _shipping_title(request: OpenRequest, title: str, config: dict[str, Any]) ->
     paths = [changed.filename for changed in files]
     added = [changed.filename for changed in files if changed.status == ADDED_STATUS]
     shipped = shipping_title(title, paths, added, config)
-    if shipped != title:
-        logger.info(MESSAGES.roadmap.open_title_retyped, request.head, title, shipped)
+    if shipped == title:
+        return title
+    shipped = fitted_title(shipped)
+    logger.info(MESSAGES.roadmap.open_title_retyped, request.head, title, shipped)
     return shipped
-
-
-def checked_request(request: OpenRequest, declared: tuple[str, ...] | None) -> OpenRequest:
-    """`request` with the title and the body that the rules of CI accept (#5974). The step fixes
-    what a rule can decide: a title on one line, a type that ships a release for a diff of runtime
-    code, and no scope that `declared` lacks. Any other problem of the title or the body raises
-    `RoadmapOpenRefusedError` that names every problem, and the step writes nothing."""
-    title = title_with_declared_scope(request.title, declared)
-    title = _shipping_title(request, title, _release_config(request))
-    issue = request.item or issue_of_branch(request.head)
-    problems = [
-        *title_problems(title, declared),
-        *open_body_problems(request.body, issue=issue, plan=request.kind == "plan"),
-    ]
-    if problems:
-        raise RoadmapOpenRefusedError(
-            MESSAGES.roadmap.open_attributes_refused.format(
-                title=title, problems=" ".join(problems)
-            )
-        )
-    return replace(request, title=title)
 
 
 def _upsert_marked_comment(repo: str, pull_number: int, comment_body: str) -> bool:
@@ -420,8 +395,8 @@ def _handle_new_pull(
     except GitHubOperationError:
         if not request.retry_refused:
             raise
-        # Retry once with form-checked text (#3599)
-        clean_title, clean_body = _form_checked_text(request.title, request.body)
+        # Retry once with the title on one line (#3599)
+        clean_title, clean_body = _one_line_text(request.title, request.body)
         created = client.create_draft_pull(
             request.repo,
             title=clean_title,
@@ -471,7 +446,9 @@ def open_or_update(request: OpenRequest) -> OpenResult:
         return OpenResult(number=0, status=OpenStatus.CREATED)
 
     declared = _declared(request)
-    request = checked_request(request, declared)
+    request = replace(
+        request, title=_shipping_title(request, request.title, _release_config(request))
+    )
     client = get_github_session().client
     existing = (
         client.find_open_pull(request.repo, head=request.head, base=request.base)

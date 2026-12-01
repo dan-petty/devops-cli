@@ -51,7 +51,7 @@ Once the job has finished the change and before it pushes the commits, it SHALL 
 
 #### Scenario: The body
 - **WHEN** the job finishes the change of item 7
-- **THEN** the body of the pull request starts with the why of the proposal, holds `Closes #7` before the `Change:` line, and ends with the `Change:` line of the archive folder, and `body_problems` finds no problem
+- **THEN** the body of the pull request starts with the why of the proposal, holds `Closes #7` before the `Change:` line, and ends with the `Change:` line of the archive folder
 
 #### Scenario: A project with no archive step
 - **WHEN** the project declares no archive step, so the change folder stays active
@@ -121,49 +121,6 @@ For a Planned item the job SHALL make the branch `<type>/<issue>-<slug>` at `ori
 #### Scenario: A pull request of a person on the branch
 - **WHEN** the first `publish` pushed the new branch and its Job ended before the draft, and a person then opened a pull request on the branch
 - **THEN** the next `publish` stops the item, writes nothing to that pull request, opens no draft and keeps the branch
-
-### Requirement: The pull request that delivers the code has the type of the issue
-The job SHALL set the delivery pull request title using the Conventional Commit type selected by the changed paths. The summary SHALL come from the proposal `## Summary` section, `## What Changes`, or the issue summary. Before writing the title, the job SHALL check it with the pull request form and fall back to the issue title when invalid. The job SHALL drop undeclared scopes, and SHALL set the title when setting `Closes #<issue>`.
-
-#### Scenario: A test-only plan
-- **WHEN** the staged plan changes only paths under `tests/` and the issue title starts with `perf(roadmap):`
-- **THEN** `_delivery_title()` returns a title that starts with `test(roadmap):`
-
-#### Scenario: A proposal with a summary
-- **WHEN** the archived proposal has a `## Summary` section whose first line is `pin a single registry read` and the changed paths are test-only
-- **THEN** `_delivery_title()` returns `test(roadmap): pin a single registry read`
-
-#### Scenario: A proposal without a summary
-- **WHEN** the proposal has no `## Summary` section and its first `## What Changes` bullet is `- Add two regression tests`
-- **THEN** `_delivery_title()` returns a title whose summary is `Add two regression tests`
-
-#### Scenario: No usable proposal summary
-- **WHEN** the proposal has no `## Summary` and no `## What Changes` section
-- **THEN** `_delivery_title()` returns the title that `delivery_title(self.target.item.title, declared)` returns
-
-#### Scenario: A Staged item
-- **WHEN** the title of the issue is `fix(roadmap): the job drops a comment`, the commit of the staged branch that adds the change folder has the subject `docs(spec): plan #1 Keep the last comment of a thread`, and the job finishes the change
-- **THEN** the title of the pull request becomes `fix(roadmap): Keep the last comment of a thread`
-
-#### Scenario: An issue that states a goal and a plan that states a smaller change
-- **WHEN** the title of issue 3785 is `fix(k8s): find the source of the <gpu-node> host crashes` and its plan commit has the subject `docs(spec): plan #3785 Remove the profiler exclusion of the <gpu-node> node (#5182)` (or legacy `docs(openspec): plan #3785 ...`)
-- **THEN** the title of the pull request is `fix(k8s): Remove the profiler exclusion of the <gpu-node> node`
-
-#### Scenario: A summary at the limit
-- **WHEN** the item has no plan title and the summary of the title of the issue is 60 UTF-16 code units
-- **THEN** the form accepts the title, and the job writes it unchanged
-
-#### Scenario: A long summary
-- **WHEN** the item has no plan title and the summary of the title of the issue is 61 UTF-16 code units
-- **THEN** the job stops the item, and the title of the pull request is not written
-
-#### Scenario: A summary of emoji over the limit
-- **WHEN** the item has no plan title and the summary of the title of the issue is 40 emoji of one code point each, which is 80 UTF-16 code units
-- **THEN** the job stops the item, and the title of the pull request is not written
-
-#### Scenario: A scope that no label declares
-- **WHEN** the title of the issue is `fix(floor): the job drops a comment` and `.github/labels.yml` declares no `scope/floor`
-- **THEN** the title of the pull request is `fix: the job drops a comment`
 
 ### Requirement: One function decides when a draft pull request is ready
 `draft_readiness` SHALL take a draft pull request, its kind (stage plan, implement, agent or person), its recorded item, its check runs and its change folder, and SHALL answer ready, wait or refuse with a reason. A stage plan is complete when its title summary and its body are not placeholders. An implement pull request is complete when every task group is ticked and the change is archived. An agent's or a person's pull request is complete when its author says so.
@@ -339,14 +296,14 @@ The summary of the plan SHALL be the text after `docs(openspec): plan #<issue>` 
 - **THEN** the score rule answers no reason, and the other rules decide
 
 ### Requirement: A refused body is rebuilt once
-The job SHALL send every problem of a refused pull request body to the model one time, and SHALL rebuild the body from the reply. A rebuilt body that passes `body_problems` SHALL be written to the pull request. A rebuilt body that fails SHALL stop the item with the class `refused_reply`, and the job SHALL make no third model call.
+The job SHALL send every problem of a refused pull request body to the model one time, and SHALL rebuild the body from the reply. A rebuilt body that `build_body` accepts SHALL be written to the pull request. A rebuilt body that fails SHALL stop the item with the class `refused_reply`, and the job SHALL make no third model call.
 
 #### Scenario: The first refusal
 - **WHEN** `build_body` refuses the body that the job built
 - **THEN** the job makes one model call that carries the refused text and every problem, and rebuilds the body from the reply
 
 #### Scenario: The rebuilt body passes
-- **WHEN** `body_problems` returns an empty problem list for the rebuilt body
+- **WHEN** `build_body` accepts the rebuilt body
 - **THEN** the job writes the rebuilt body to the pull request and continues the step with no stop
 
 #### Scenario: A second refusal
@@ -410,3 +367,30 @@ The agent phase SHALL rebase once, before the first step, onto the tip of the de
 #### Scenario: The option skips the rebase
 - **WHEN** a runner Job runs `roadmap implement --repo <owner/name> --item 7 --confirm --no-rebase` in a real repository whose `origin/main` holds a commit that the branch lacks
 - **THEN** the agent phase runs no `git rebase`, and `publish` puts the work of the run on the old tip of the branch with a lease on it
+
+### Requirement: The delivery title takes the type of the changes and fits the first line
+The job SHALL set the delivery title with the type that the changed paths select, the scope of the issue and the summary of the plan, else of the issue. It SHALL take the summary of the issue when the other title does not fit 72 characters or holds a closing keyword. A title that has no Conventional Commit type, does not fit with no scope or closes an issue SHALL stop the item.
+
+#### Scenario: A test-only change
+- **WHEN** the staged plan changes only paths under `tests/` and the issue title starts with `perf(roadmap):`
+- **THEN** the title starts with `test(roadmap):`
+
+#### Scenario: A proposal with a summary
+- **WHEN** the archived proposal has a `## Summary` section whose first line is `pin a single registry read` and the changed paths are test-only
+- **THEN** the title is `test(roadmap): pin a single registry read`
+
+#### Scenario: A proposal without a summary
+- **WHEN** the proposal has no `## Summary` section and its first `## What Changes` bullet is `- Add two regression tests`
+- **THEN** the summary of the title is `Add two regression tests`
+
+#### Scenario: A Staged item with a plan title
+- **WHEN** the title of the issue is `fix(roadmap): the job drops a comment` and the commit of the staged branch that adds the change folder has the subject `docs(spec): plan #1 Keep the last comment of a thread`
+- **THEN** the title of the pull request becomes `fix(roadmap): Keep the last comment of a thread`
+
+#### Scenario: A plan summary that does not fit
+- **WHEN** the title with the summary of the plan has more than 72 characters
+- **THEN** the title takes the summary of the issue
+
+#### Scenario: A title that commitizen refuses
+- **WHEN** the title of the issue has no Conventional Commit type, or its summary does not fit with no scope
+- **THEN** the job stops the item, and the title of the pull request is not written

@@ -1637,44 +1637,6 @@ def test_a_proposal_the_rules_refuse_goes_back_to_the_model_once(
     assert len(plan.ready) == 1
 
 
-@pytest.mark.parametrize("summary", ["plan the form of a task", "Plan: the form of a task"])
-def test_a_summary_that_repeats_plan_in_the_title_goes_back_to_the_model_once(
-    summary: str,
-    store: InMemoryRoadmapStore,
-    item: int,
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    openspec: OpenSpecFake,
-) -> None:
-    model_fake.answer(make_stage_proposal(summary=summary), make_stage_proposal())
-
-    plan = _plan(store, stage_repo)
-
-    first, second = _requests(model_fake)
-    assert "problem" not in first
-    assert "repeats the word `plan`" in second["problem"]
-    (change,) = plan.ready
-    assert change.title == "docs(spec): plan #1 Stop the job dropping a comment"
-
-
-def test_a_summary_with_the_issue_number_goes_back_and_stops_the_item_after_the_last_return(
-    store: InMemoryRoadmapStore,
-    item: int,
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    openspec: OpenSpecFake,
-) -> None:
-    model_fake.answer(make_stage_proposal(summary="Stop #1 dropping a comment"))
-
-    plan = _plan(store, stage_repo)
-
-    first, *returned = _requests(model_fake)
-    assert "problem" not in first
-    assert len(returned) == 3
-    assert all("repeats the issue number `#1`" in ask["problem"] for ask in returned)
-    assert plan.ready == ()
-
-
 def _naming(path: str, *, verify: str | None = None) -> StageProposal:
     """The sample proposal, with a second changed file `path` that no group creates."""
     group = make_stage_proposal().groups[0]

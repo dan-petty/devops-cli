@@ -16,7 +16,6 @@ from devops_cli.config.constants import (
     CONST_GH_CLI,
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_PR_API_STATE_MAP,
-    CONST_ROADMAP_LABELS_PATH,
     CONST_ROADMAP_STATUS_IN_PROGRESS,
     CONST_ROADMAP_STATUS_IN_REVIEW,
 )
@@ -113,7 +112,7 @@ from devops_cli.output.serialization import TableJsonFormat
 from devops_cli.roadmap import pull_labels
 from devops_cli.roadmap.implement.implement_pull import Answer, Draft, draft_readiness, read_draft
 from devops_cli.roadmap.pull_status import set_delivered_status
-from devops_cli.roadmap.stores.github_store import issue_args, repository_file_args
+from devops_cli.roadmap.stores.github_store import issue_args
 
 
 class MonitorFormat(StrEnum):
@@ -1090,9 +1089,6 @@ def edit_pr(
             "No changes specified. Use --title, --body, --body-file, --base, or --milestone."
         )
         return
-    if title is not None:
-        _edit_title_checked(title)
-
     cmd = pr_edit_args(number, base, title, resolved_body, repo, milestone)
     res = run_gh(cmd, check=False)
     if res.returncode != 0:
@@ -1355,116 +1351,52 @@ def _finish_created_pr(
 
 
 def _offline_openspec(repo: str | None) -> bool:
-    """Whether a dry run, which reads nothing of GitHub, checks the body with the rules of OpenSpec:
-    the checkout holds `openspec/config.yaml` and `--repo` names no other repository. The dry run
-    cannot read the rules of another repository, so it does not check its body."""
+    """Whether a dry run, which reads nothing of GitHub, checks a plan body with the rules of
+    OpenSpec: the checkout holds `openspec/config.yaml` and `--repo` names no other repository. The
+    dry run cannot read the rules of another repository, so it does not check its body."""
     return repo is None and (_checkout() / CONST_OPENSPEC_CONFIG_PATH).is_file()
 
 
-def _labels_source(repo: str | None, base: str | None, head: str | None) -> str | None:
-    """Name which `.github/labels.yml` ref(s) were checked when `--repo` is set (#6469)."""
-    if repo is None:
-        return None
-    base_ref = f"`{base}`" if base else MESSAGES.pr.create_default_base
-    if head is not None:
-        return f"{CONST_ROADMAP_LABELS_PATH} on {base_ref} or `{head}`"
-    return f"{CONST_ROADMAP_LABELS_PATH} on {base_ref}"
-
-
-def _form_checked(
-    title: str,
-    body: str,
-    repo: str | None,
-    base: str | None,
-    *,
-    head: str | None = None,
-    offline: bool,
+def _plan_body_checked(
+    title: str, body: str, repo: str | None, base: str | None, *, offline: bool
 ) -> None:
-    """Refuse a pull request whose title or body breaks the form of `pull_form` (#3198): print
-    every problem to stderr and exit 1, before anything is opened. The body has the lines
-    `Closes` and `Change:` only where the base branch holds `openspec/config.yaml` (#3767): another
-    repository keeps its own rules for the body. `offline` skips the reads of the labels file and of
-    `openspec/config.yaml`, so a dry run makes no request. The dry run still reads the labels file
-    of this checkout, so a scope with no label is refused as the real run refuses it (#5178), and
-    it takes the switch of OpenSpec from `_offline_openspec`."""
+    """Refuse a plan pull request whose body breaks the plan form of `pull_form` (#3314): print
+    every problem to stderr and exit 1, before anything is opened. The rules apply only where the
+    base branch holds `openspec/config.yaml` (#3767). `offline` skips that read, so a dry run makes
+    no request, and takes the switch from `_offline_openspec`. Another pull request passes: the
+    check `Semantic PR title` judges its title (#8045)."""
     from devops_cli.roadmap.grounding import plan_issue
-    from devops_cli.roadmap.pull_form import body_problems, plan_body_problems, title_problems
+    from devops_cli.roadmap.pull_form import plan_body_problems
 
-    declared: tuple[str, ...] | None = None
+    planned = plan_issue(title)
+    if planned is None:
+        return
     openspec = _offline_openspec(repo) if offline else True
-    if offline and repo is None:
-        # The dry run reads the labels file of this checkout, so it refuses a scope with no label
-        # as the real run does (#5178). A run for another repository cannot read that file here,
-        # and the plan lists the read.
-        local = _checkout() / CONST_ROADMAP_LABELS_PATH
-        if local.is_file():
-            from devops_cli.github.labels import load_label_specs
-
-            try:
-                declared = tuple(spec.name for spec in load_label_specs(local))
-            except GitHubOperationError as exc:
-                print_error(str(exc), safe=True, to_stderr=True)
-                raise typer.Exit(1) from exc
     target = None if offline else _target_repo(repo)
     if target and "/" in target:
         from devops_cli.openspec.project import repository_uses_openspec
-        from devops_cli.roadmap.pull_describe import declared_label_set
         from devops_cli.roadmap.stores.store import get_roadmap_store
 
         try:
-            store = get_roadmap_store(target)
-            declared = declared_label_set(
-                store,
-                ref=base,
-                checkout=_checkout() if repo is None else None,
-                head=head if repo is not None else None,
-            )
-            openspec = repository_uses_openspec(store, ref=base)
-        except (GitHubOperationError, ValidationError) as exc:
+            openspec = repository_uses_openspec(get_roadmap_store(target), ref=base)
+        except GitHubOperationError as exc:
             print_error(str(exc), safe=True, to_stderr=True)
             raise typer.Exit(1) from exc
-    planned = plan_issue(title)
-    if not openspec:
-        form: list[str] = []
-    elif planned is None:
-        form = body_problems(body)
-    else:
-        form = plan_body_problems(body, planned)
-    problems = [
-        *title_problems(title, declared, labels_source=_labels_source(repo, base, head)),
-        *form,
-    ]
-    if problems:
-        listed = "\n".join(f"- {problem}" for problem in problems)
-        print_error(MESSAGES.pr.form_refused.format(problems=listed), safe=True, to_stderr=True)
-        raise typer.Exit(1)
-
-
-def _edit_title_checked(title: str) -> None:
-    """Refuse an edit whose title breaks the form of `pull_form`, with the message of `pr create`
-    (#4782): an edited title can still feed the `PR Title` check."""
-    from devops_cli.roadmap.pull_form import title_problems
-
-    if problems := title_problems(title, None):
+    if openspec and (problems := plan_body_problems(body, planned)):
         listed = "\n".join(f"- {problem}" for problem in problems)
         print_error(MESSAGES.pr.form_refused.format(problems=listed), safe=True, to_stderr=True)
         raise typer.Exit(1)
 
 
 def _plan_describe(repo: str, issue: int) -> None:
-    """Print the requests that `devops pr describe` makes: the read of the issue and of the labels
-    file. Nothing is read or sent."""
+    """Print the request that `devops pr describe` makes: the read of the issue. Nothing is read
+    or sent."""
     plan = [
         PlannedRequest(
             method="GET",
             target=f"repos/{repo}/issues/{issue}",
             argv=(CONST_GH_CLI, *issue_args(repo, issue)),
-        ),
-        PlannedRequest(
-            method="GET",
-            target=f"repos/{repo}/contents/{CONST_ROADMAP_LABELS_PATH}",
-            argv=(CONST_GH_CLI, *repository_file_args(repo, CONST_ROADMAP_LABELS_PATH, ref=None)),
-        ),
+        )
     ]
     render_request_plan(MESSAGES.pr.describe_dry_run_heading, plan)
 
@@ -1481,8 +1413,8 @@ def describe_pr(
     repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.pr.target_repo)] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
-    """Build the title and the body of the pull request that delivers an issue, with the rules
-    that devops pr create checks. It cuts no text: a summary or a body over its limit is refused."""
+    """Build the title and the body of the pull request that delivers an issue. It cuts no text: a
+    summary that gives a title over 72 characters is refused."""
     from datetime import date
 
     from devops_cli.roadmap.pull_describe import describe_pull
@@ -1506,7 +1438,6 @@ def describe_pr(
             why=why,
             attribution=attribution or (),
             today=today,
-            local_labels=repo is None,
         )
     except (GitHubOperationError, ValidationError) as exc:
         print_error(str(exc), safe=True, to_stderr=True)
@@ -1553,17 +1484,14 @@ def create_pr(
     adds the labels that the Conventional Commit title gives, as intake does: fix(ai) gives type/bug
     and scope/ai.
 
-    It opens nothing when the title or the body breaks the form of CONTRIBUTING.md section 4: a
-    Conventional Commit title with a summary of at most 60 characters (an emoji counts as two)
-    and a scope that .github/labels.yml declares, and a body that ends with Closes #<issue> and the
-    Change line, with at most 1,000 characters of text above Closes. devops pr describe builds a
-    title and a body in that form. The rules of the body apply where the base branch holds
-    openspec/config.yaml. In another repository, the command does not check the body.
+    It checks no title: the check Semantic PR title of CI does. It opens nothing when the title
+    names a plan and the body breaks the plan form, where the base branch holds
+    openspec/config.yaml.
     """
     resolved_body = _resolve_body_input(body, body_file)
     body_text = resolved_body if resolved_body is not None else ""
     if dry_run or is_dry_run():
-        _form_checked(title, body_text, repo, base, head=head, offline=True)
+        _plan_body_checked(title, body_text, repo, base, offline=True)
         target = _target_repo(repo)
         plan = plan_pr_create(
             title=title,
@@ -1580,7 +1508,7 @@ def create_pr(
         )
         return
     _require_gh_cli()
-    _form_checked(title, body_text, repo, base, head=head, offline=False)
+    _plan_body_checked(title, body_text, repo, base, offline=False)
     cmd = pr_create_args(title, body_text, base, repo, head)
 
     res = run_gh(cmd, check=False)

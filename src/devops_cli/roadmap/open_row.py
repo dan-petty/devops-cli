@@ -3,8 +3,8 @@
 The implement job records its branch (`implement.branch`) before its first push and opens the pull
 request after the push. A Job that ends between the two leaves a branch with no pull request, and
 the jobs of #4719 and #5029 end at the push. The row finds each such branch and runs the open step
-for it, so that one step derives the title, the body, the labels and the Status, and checks them
-with the rules of CI (`steps/open.py`).
+for it, so that one step derives the labels and the Status, and gives the title a type that ships
+the diff (`steps/open.py`).
 
 A branch is a candidate when:
 - the job record of an open item names it in `implement.branch`, so the row never opens a branch
@@ -51,7 +51,6 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.commit_title import commit_summary
 from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, build_body
-from devops_cli.roadmap.pull_labels import declared_labels
 from devops_cli.roadmap.stage.stage_change import (
     closing_keyword_in,
     delivery_title,
@@ -188,26 +187,19 @@ def delivery_request(
 ) -> OpenRequest:
     """The request of the open step for the delivery branch of `candidate`: the title of the item
     with the summary of its plan, and a body that closes the item and names the change folder of
-    the diff. The open step checks both with the rules of CI before it writes them."""
+    the diff, when the diff has one. A body that would close another issue raises
+    `RoadmapOpenRefusedError`."""
     item = candidate.item
-    try:
-        declared: tuple[str, ...] = declared_labels(store, ref=base)
-    except GitHubFileNotFoundError:
-        declared = ()
     summary = _plan_summary(source, item.number) if source is not None else None
-    title = delivery_title(item.title, declared, summary)
+    title = delivery_title(item.title, summary)
     files = get_github_session().client.get_compare_files(repo, base, candidate.sha).files
     folder = _change_folder(files, item.number)
-    closing = f"\n\nCloses #{item.number}"
-    if folder is None:
-        body = delivery_why(None, item.title, BODY_MAX_CHARS) + closing
-    else:
-        room = BODY_MAX_CHARS
-        why = delivery_why(_proposal(store, folder, candidate.sha), item.title, room)
-        try:
-            body = build_body(why=why, issue=item.number, change=folder)
-        except ValidationError as exc:
-            raise RoadmapOpenRefusedError(str(exc)) from exc
+    proposal = None if folder is None else _proposal(store, folder, candidate.sha)
+    try:
+        why = delivery_why(proposal, item.title, BODY_MAX_CHARS)
+        body = build_body(why=why, issue=item.number, change=folder)
+    except ValidationError as exc:
+        raise RoadmapOpenRefusedError(str(exc)) from exc
     return OpenRequest(
         repo=repo,
         head=candidate.branch,

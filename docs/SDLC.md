@@ -341,7 +341,7 @@ gitGraph
   - Personal accounts have no merge queue and server merges ignore `.gitattributes` merge drivers, so do not plan either to prevent conflicts.
 - **Strict Remote Branch Lifecycle Governance**: Every remote branch on `origin` must have an open Pull Request targeting `main`. Delete remote branches immediately upon PR merge or supersession (`git push origin --delete <branch>` and `git fetch --prune origin`).
 - **Atomic Conventional Commits & PR Titles**:
-  - Use Conventional Commits (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `refactor(scope): ...`, `chore(scope): ...`), checked by `Semantic PR title` and `PR title / Semantic PR title` against the scopes of `.github/labels.yml`; [`CONTRIBUTING.md`](../CONTRIBUTING.md) sets summary and body lengths.
+  - Use Conventional Commits (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `refactor(scope): ...`, `chore(scope): ...`) with a first line of at most 72 characters. `cz check` of commitizen reads each commit message at the hooks and each title in the check `Semantic PR title` ([`CONTRIBUTING.md`](../CONTRIBUTING.md#pull-request-life-cycle)).
   - **No Internal References or Numeric IDs**: Never include internal review session timestamps (e.g. `164259`, `003105`), review IDs, subagent IDs, or arbitrary numbers.
 - **Declarative Code Ownership (`.github/CODEOWNERS`)**: Pull requests automatically assign reviews based on touched file paths (Core CLI, AI/MCP, K8s, Security, CI/CD).
 - **Automated Dependency Updates (`.github/renovate.json`)**:

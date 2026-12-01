@@ -240,7 +240,7 @@ devops pr describe [OPTIONS] <issue>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--summary`, `-s` | `string` | - | Summary of the title, at most 60 characters (an emoji counts as two): what the change does. The command never cuts it. |
+| `--summary`, `-s` | `string` | - | Summary of the title: what the change does. The title, with the type and the scope, has at most 72 characters. The command never cuts it. |
 | `--why` | `string` | - | Text of the body: what the change does, and why. The section Why of the proposal when omitted. |
 | `--attribution` | `string` | - | A paragraph for the end of the body, after the Change line. Repeat the option for more. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
@@ -261,12 +261,9 @@ review. It sets the Status of the roadmap item the pull request closes to In Pro
 adds the labels that the Conventional Commit title gives, as intake does: fix(ai) gives type/bug
 and scope/ai.
 
-It opens nothing when the title or the body breaks the form of CONTRIBUTING.md section 4: a
-Conventional Commit title with a summary of at most 60 characters (an emoji counts as two)
-and a scope that .github/labels.yml declares, and a body that ends with Closes #\<issue\> and the
-Change line, with at most 1,000 characters of text above Closes. devops pr describe builds a
-title and a body in that form. The rules of the body apply where the base branch holds
-openspec/config.yaml. In another repository, the command does not check the body.
+It checks no title: the check Semantic PR title of CI does. It opens nothing when the title
+names a plan and the body breaks the plan form, where the base branch holds
+openspec/config.yaml.
 
 ```bash
 devops pr create [OPTIONS]

@@ -160,13 +160,12 @@ def test_the_title_of_a_long_group_name_is_a_short_commit_title() -> None:
     and a group name that is too long for its summary is shortened at a word boundary (#2346)."""
     from devops_cli.ai.agent_audit.filing import draft_title
     from devops_cli.roadmap.commit_title import commit_summary
-    from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length, title_problems
+    from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
 
     title = draft_title(_LONG_GROUP)
 
     assert title.startswith("fix(ai): ")
     assert summary_length(commit_summary(title)) <= SUMMARY_MAX_CHARS
-    assert title_problems(title) == []
     assert title.startswith("fix(ai): The agent sessions of this repository")
 
 

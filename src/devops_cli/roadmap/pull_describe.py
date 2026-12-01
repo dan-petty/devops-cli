@@ -1,9 +1,9 @@
 """Build the title and the body of the pull request that delivers an issue (#3198).
 
-`devops pr describe` reads three things: the issue, for the type and the scope of the title; the
-change folder of the issue, for the "why" of the body and the `Change:` line; and the labels file,
-for the scopes. The rules are those of `pull_form`: this module only reads and joins. It cuts no
-text, so a summary or a "why" that is too long is refused and the caller writes a shorter one.
+`devops pr describe` reads two things: the issue, for the type and the scope of the title; and the
+change folder of the issue, for the "why" of the body and the `Change:` line. `build_body` of
+`pull_form` builds the body. It cuts no text, so a summary that gives a title over the limit of
+commitizen is refused and the caller writes a shorter one.
 """
 
 from __future__ import annotations
@@ -15,14 +15,14 @@ from pathlib import Path
 from typing import Final
 
 from devops_cli.config.constants import (
+    CONST_COMMIT_SUBJECT_MAX_CHARS,
     CONST_OPENSPEC_ARCHIVE_DIR,
     CONST_OPENSPEC_CHANGES_DIR,
-    CONST_ROADMAP_LABELS_PATH,
 )
 from devops_cli.exceptions import ValidationError
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap import pull_labels
-from devops_cli.roadmap.pull_form import build_body, build_title
+from devops_cli.roadmap.commit_title import commit_scope, commit_type, fitted_title
+from devops_cli.roadmap.pull_form import build_body
 from devops_cli.roadmap.step_files import section_text
 from devops_cli.roadmap.stores.store import RoadmapStore
 
@@ -107,24 +107,28 @@ def proposal_why(change: ChangeFolder, *, issue: int | None = None) -> str:
     return text
 
 
-def declared_label_set(
-    store: RoadmapStore,
-    *,
-    ref: str | None,
-    checkout: Path | None,
-    head: str | None = None,
-) -> tuple[str, ...]:
-    """The label names that the repository declares in `.github/labels.yml` on `ref` (and `head`
-    when given, #6469), and, when `checkout` is given and holds the file, those of the file there.
-    A pull request that adds a scope also adds its label, so the label is in the checkout or on
-    the head ref and not yet on the base branch. A file that cannot be read raises
-    `GitHubOperationError` (the remote refs) or `ValidationError` (the checkout), and both name the
-    file."""
-    names = list(pull_labels.declared_labels_for_refs(store, ref=ref, head=head))
-    local = checkout / CONST_ROADMAP_LABELS_PATH if checkout is not None else None
-    if local is not None and local.is_file():
-        names += pull_labels.checkout_labels(local)
-    return tuple(dict.fromkeys(names))
+def describe_title(issue_title: str, summary: str) -> str:
+    """The title of the pull request that delivers the issue titled `issue_title`: its type and its
+    scope, then `summary` (`fitted_title`). An issue title with no Conventional Commit type, and a
+    summary that gives no title of one line of at most `CONST_COMMIT_SUBJECT_MAX_CHARS`
+    characters, raise `ValidationError`. Nothing is cut."""
+    kind = commit_type(issue_title)
+    if kind is None:
+        raise ValidationError(
+            MESSAGES.pr.form_issue_title_type.format(title=issue_title.strip()), field="title"
+        )
+    scope = commit_scope(issue_title)
+    head = f"{kind}({scope})" if scope else kind
+    text = summary.strip()
+    title = fitted_title(f"{head}: {text}")
+    if len(text.splitlines()) != 1 or len(title) > CONST_COMMIT_SUBJECT_MAX_CHARS:
+        raise ValidationError(
+            MESSAGES.pr.describe_title_unfit.format(
+                title=title, length=len(title), limit=CONST_COMMIT_SUBJECT_MAX_CHARS
+            ),
+            field="summary",
+        )
+    return title
 
 
 def describe_pull(
@@ -137,23 +141,21 @@ def describe_pull(
     why: str | None = None,
     attribution: Sequence[str] = (),
     today: date,
-    local_labels: bool = True,
 ) -> Described:
     """The title and the body of the pull request that delivers `issue` of `repo`, which `store`
     reads.
 
     The type and the scope of the title come from the title of the issue, and its summary is
-    `summary`. The body is `why` (the section `Why` of the proposal when None), `Closes #<issue>`,
-    the `Change:` line, and the paragraphs `attribution`. `local_labels` adds the labels file of the
-    checkout `root` to the scopes. Every refusal is a `ValidationError` that names each problem."""
+    `summary` (`describe_title`). The body is `why` (the section `Why` of the proposal when None),
+    `Closes #<issue>`, the `Change:` line of the checkout `root`, and the paragraphs
+    `attribution`. Every refusal is a `ValidationError`."""
     item = store.item(issue)
     if item is None:
         raise ValidationError(
             MESSAGES.pr.describe_no_item.format(issue=issue, repo=repo), field="issue"
         )
     change = find_change(root, issue, today=today)
-    declared = declared_label_set(store, ref=None, checkout=root if local_labels else None)
-    title = build_title(item.title, summary, declared)
+    title = describe_title(item.title, summary)
     body = build_body(
         why=why if why is not None else proposal_why(change, issue=issue),
         issue=issue,

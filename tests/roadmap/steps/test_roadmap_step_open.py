@@ -45,7 +45,7 @@ LABELS_YML = (
 
 
 def _delivery_body(issue: int) -> str:
-    """A delivery body that closes `issue` in the form of `pull_form` (#5974)."""
+    """A delivery body that closes `issue`."""
     return f"Consolidate pull request opening.\n\nCloses #{issue}"
 
 
@@ -481,7 +481,7 @@ def test_upserts_marked_comment(store: InMemoryRoadmapStore, github_api: GitHubA
     assert len(patches) == 1
 
 
-# ── The attribute rules of CI, held before the write (#5974) ─────────────────
+# ── The type that ships a release, set before the write (#5974) ──────────────
 
 # The labels of an item of the type `test`, with the scopes that the tests of this section use.
 _ATTRIBUTE_LABELS_YML = LABELS_YML + (
@@ -571,33 +571,21 @@ def test_a_runtime_diff_of_a_test_item_gets_a_title_that_ships_a_release_and_pas
     rules_store: InMemoryRoadmapStore, github_api: GitHubApiFake
 ) -> None:
     """#5940: the item has the type `test`, which release-please hides, and the diff changes
-    runtime code. The step writes a type that ships a release, and the title passes the rules
-    that the `Semantic PR title` check runs."""
+    runtime code. The step writes a type that ships a release."""
     from devops_cli.github.release_title import hidden_type_problem
-    from devops_cli.roadmap.pull_form import title_problems
-    from devops_cli.roadmap.title_labels import declared_label_names
 
     files = [(_RUNTIME_PATH, "modified"), ("tests/roadmap/test_roadmap_inbox.py", "modified")]
     result = _open_test_item(rules_store, github_api, files)
 
     posted = _posted_title(github_api)
     config = json.loads(_release_config())
-    declared = declared_label_names(_ATTRIBUTE_LABELS_YML)
     assert (
         posted,
         result.title,
         hidden_type_problem(posted, [path for path, _ in files], config),
-        title_problems(posted, declared),
         "type/bug" in result.labels,
         "type/test" in result.labels,
-    ) == (
-        "fix(roadmap): Keep the Planned limit in the stage job",
-        posted,
-        None,
-        [],
-        True,
-        False,
-    )
+    ) == ("fix(roadmap): Keep the Planned limit in the stage job", posted, None, True, False)
 
 
 def test_a_diff_that_adds_a_runtime_module_gets_the_type_feat(
@@ -631,79 +619,16 @@ def test_a_shown_type_reads_no_diff(
     assert [r for r in github_api.requested if "/compare/" in r] == []
 
 
-def test_a_scope_that_the_labels_file_lacks_is_dropped(
+def test_a_new_type_that_makes_the_title_too_long_drops_the_scope(
     rules_store: InMemoryRoadmapStore, github_api: GitHubApiFake
 ) -> None:
-    _open_test_item(rules_store, github_api, [], title="fix(nowhere): Keep the Planned limit")
+    """A title of 72 characters grows with the type `feat`, and commitizen refuses a longer one."""
+    summary = "a" * 63
+    files = [(_RUNTIME_PATH, "added")]
 
-    assert _posted_title(github_api) == "fix: Keep the Planned limit"
+    _open_test_item(rules_store, github_api, files, title=f"ci(k8s): {summary}")
 
-
-def test_a_long_summary_is_refused_and_nothing_is_written(
-    rules_store: InMemoryRoadmapStore, github_api: GitHubApiFake
-) -> None:
-    from devops_cli.exceptions.roadmap import RoadmapOpenRefusedError
-
-    long_title = "fix(roadmap): " + "Keep the limit " * 5
-
-    with pytest.raises(RoadmapOpenRefusedError, match="60"):
-        _open_test_item(rules_store, github_api, [], title=long_title)
-
-    assert [r for r in github_api.requested if r.startswith("POST")] == []
-
-
-@pytest.mark.parametrize(
-    ("kind", "body", "problem"),
-    [
-        ("plan", "Plan the open step for every pull request.\n\nCloses #{item}", "closes no"),
-        ("delivery", "Deliver the open step for every pull request.\n\nCloses #1", "another"),
-        ("delivery", "Deliver the open step for every pull request.", "Closes #<issue>"),
-    ],
-)
-def test_a_body_that_breaks_the_keyword_rule_is_refused(
-    rules_store: InMemoryRoadmapStore,
-    github_api: GitHubApiFake,
-    kind: str,
-    body: str,
-    problem: str,
-) -> None:
-    """A plan closes no issue, and a delivery closes only the issue that it delivers."""
-    from devops_cli.exceptions.roadmap import RoadmapOpenRefusedError
-    from devops_cli.roadmap.steps.open import OpenRequest, open_or_update
-
-    rules_store.seed_issue("unrelated", fields={ItemField.PRIORITY: "P2-Medium"})
-    item = rules_store.seed_issue(
-        "fix(roadmap): the open step", fields={ItemField.PRIORITY: "P2-Medium"}
-    )
-    request = OpenRequest(
-        repo=REPO,
-        head=f"fix/{item}-open-step",
-        base=BASE,
-        title="fix(roadmap): Check the open step",
-        body=body.format(item=item),
-        kind=kind,
-        item=item,
-        store=rules_store,
-        lookup_existing=False,
-    )
-
-    with pytest.raises(RoadmapOpenRefusedError, match=problem):
-        open_or_update(request)
-
-    assert [r for r in github_api.requested if r.startswith("POST")] == []
-
-
-def test_a_draft_body_over_the_limit_above_closes_is_refused() -> None:
-    """A draft body has no `Change:` line yet, and the limit measures the text above `Closes`, so
-    the `Closes` line does not count (#6633)."""
-    from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, open_body_problems
-
-    at_limit = f"{'a' * BODY_MAX_CHARS}\n\nCloses #5020"
-    over_limit = f"{'a' * (BODY_MAX_CHARS + 1)}\n\nCloses #5020"
-
-    assert open_body_problems(at_limit, issue=5020, plan=False) == []
-    problems = open_body_problems(over_limit, issue=5020, plan=False)
-    assert [f"has {BODY_MAX_CHARS + 1} characters" in problem for problem in problems] == [True]
+    assert _posted_title(github_api) == f"feat: {summary}"
 
 
 @pytest.mark.parametrize(

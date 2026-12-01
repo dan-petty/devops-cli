@@ -107,17 +107,6 @@ The stage replay SHALL catch a recorded placeholder plan as a defect of type `ot
 - **WHEN** The plan of that case holds real text in every field that the content gate reads.
 - **THEN** `replay_case` marks the `content` defect `missed` and reports a failure.
 
-### Requirement: The stage job checks the form of the plan title
-The stage job SHALL run `title_problems` on the title that it builds for the plan. A reply whose title has a problem SHALL go back to the model with the problems, `roadmap.stage.gate_returns` times at most and one more time when the item gets its extra return (`roadmap-stage/returns`, #4851), and a reply with a problem after the last return SHALL stop the item.
-
-#### Scenario: A summary that repeats plan
-- **WHEN** the first reply has the summary `plan the form of a task`
-- **THEN** the job sends the problem that names the word `plan` to the model, and the second reply sets the title
-
-#### Scenario: A summary with the issue number
-- **WHEN** the reply has the summary `Stop #1 dropping a comment` for issue 1, and each returned reply is the same
-- **THEN** the job sends a problem that names `#1`, and the item makes no plan
-
 ### Requirement: A title whose summary is over the limit is refused
 The stage job SHALL refuse an item whose issue title has a Conventional Commit type and a summary longer than `SUMMARY_MAX_CHARS` UTF-16 code units, counted by `summary_length`.
 
@@ -153,7 +142,7 @@ The stage job SHALL refuse an item whose issue title has a Conventional Commit t
 - **THEN** it is false for each
 
 ### Requirement: A title shows a tag as text
-`staging_title` and `delivery_title` SHALL keep each tag of the summary as it is, because a title is plain text. GitHub shows a tag word in a title as text, and the check `Semantic PR title` counts its characters. They SHALL still change the `<` of a comment opener into `&lt;`. They SHALL still put a handle or a link in a code span. The schema SHALL count the summary as the title shows it.
+`staging_title` and `delivery_title` SHALL keep each tag of the summary as it is, because a title is plain text. GitHub shows a tag word in a title as text. They SHALL still change the `<` of a comment opener into `&lt;`. They SHALL still put a handle or a link in a code span. The schema SHALL count the summary as the title shows it.
 
 #### Scenario: A word in angle brackets in a title
 - **WHEN** `staging_title` receives item 3 and the summary `Reject <section>.<option> keys`, and `delivery_title` receives `fix(config): reject <section>.<option> keys`
@@ -165,7 +154,7 @@ The stage job SHALL refuse an item whose issue title has a Conventional Commit t
 
 #### Scenario: A summary of the most characters with a tag
 - **WHEN** the model gives a summary of the most characters that the schema accepts, and the summary ends with `<b>` preceded by a space
-- **THEN** the schema accepts the reply, and the title passes the form check
+- **THEN** the schema accepts the reply, and the title has at most 72 characters
 
 ### Requirement: The plan body passes the plan form before the draft opens
 The stage job SHALL build the body of the draft pull request with `build_plan_body` and SHALL NOT write a body that `plan_body_problems` refuses. A refused body SHALL go back to the model with the other problems of the reply, and a refusal after the last return SHALL stop the item as a reply that fails its checks. A text with a closing keyword SHALL keep its own stop.

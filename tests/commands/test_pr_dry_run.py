@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from typer.testing import CliRunner
 
-from devops_cli.commands import pr as pr_commands
 from devops_cli.commands.pr import (
     check_readiness,
     close_pr,
@@ -271,24 +270,6 @@ def test_the_check_readiness_plan_lists_the_compare_request() -> None:
     )
 
 
-def test_a_dry_run_refuses_a_scope_with_no_label_in_the_checkout(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The dry run reads `.github/labels.yml` of the checkout and refuses the title as the real
-    run does (#5178)."""
-    labels = tmp_path / ".github" / "labels.yml"
-    labels.parent.mkdir()
-    labels.write_text('- name: "scope/ai"\n  color: "DCDCD6"\n  description: "AI"\n')
-    monkeypatch.setattr(pr_commands, "_checkout", lambda: tmp_path)
-
-    result = runner.invoke(
-        app, ["pr", "create", "-t", "feat(devops): a change", "-b", "", "--dry-run"]
-    )
-
-    assert result.exit_code == 1
-    assert "The scope `devops` has no label" in result.output
-
-
 def test_a_dry_run_says_would_open_not_opened() -> None:
     """A dry run opens nothing, so its heading names the plan (#5178)."""
     result = runner.invoke(
@@ -298,22 +279,6 @@ def test_a_dry_run_says_would_open_not_opened() -> None:
     assert result.exit_code == 0, result.output
     assert "Would open a draft pull request" in result.output
     assert "Opened a draft pull request" not in result.output
-
-
-def test_a_dry_run_refuses_a_labels_file_that_it_cannot_read(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A malformed labels file of the checkout stops the dry run with the error of the file
-    (#5178)."""
-    labels = tmp_path / ".github" / "labels.yml"
-    labels.parent.mkdir()
-    labels.write_text("not a list\n", encoding="utf-8")
-    monkeypatch.setattr(pr_commands, "_checkout", lambda: tmp_path)
-
-    result = runner.invoke(app, ["pr", "create", "-t", "feat(ai): a change", "-b", "", "--dry-run"])
-
-    assert result.exit_code == 1
-    assert "Expected list of label specifications" in result.output
 
 
 @pytest.mark.parametrize(

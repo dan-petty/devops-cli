@@ -7,7 +7,7 @@ template, and each field matches any text. When two templates match, the templat
 literal text is the code. A template with less than `_LEAST_LITERAL` characters of literal text,
 such as `{reference}`, matches almost any text, so it gives no code. A text that no template
 matches has the code `uncoded`. A refusal that no gate of `check_gates` makes has the code of its
-check, which is also its gate: `title`, `body`, `validate` or `plan-check` (#4725).
+check, which is also its gate: `body`, `validate` or `plan-check` (#4725).
 `finding_subject` gives the subject that the message of a finding names: the value of its field
 `path`, `tool` or `command` (#5433).
 
@@ -50,7 +50,6 @@ if TYPE_CHECKING:
 CLASSES_FILE: Final[Path] = Path(__file__).with_name("stage_finding_classes.json")
 UNCODED: Final[str] = "uncoded"
 # The gates of the refusals that `check_gates` does not make; each is also the code of its finding.
-TITLE_GATE: Final[str] = "title"
 BODY_GATE: Final[str] = "body"
 VALIDATE_GATE: Final[str] = "validate"
 READ_GATE: Final[str] = "read"
@@ -393,7 +392,6 @@ __all__ = [
     "CLASSES_FILE",
     "PLAN_CHECK_GATE",
     "READ_GATE",
-    "TITLE_GATE",
     "UNCODED",
     "VALIDATE_GATE",
     "CodeSeed",

@@ -26,7 +26,7 @@ Do not run bare `gh` commands. The `devops ci` and `devops pr` commands enforce 
 Follow the draft, monitoring, thread-resolution, ready, done, and final-report rules in [CONTRIBUTING.md](../../../CONTRIBUTING.md#pull-request-life-cycle):
 
 1. Run `uv run devops pr describe <issue> --summary "<summary>"` to print a valid pull request title and body.
-2. Run `uv run devops pr create --title "<title>" --body "<body>"` to open the draft pull request. For a pull request in another repository, add `--repo <owner>/<repo> --head <branch>`. The body needs the lines `Closes` and `Change:` only where the base branch holds `openspec/config.yaml`.
+2. Run `uv run devops pr create --title "<title>" --body "<body>"` to open the draft pull request. For a pull request in another repository, add `--repo <owner>/<repo> --head <branch>`. Write a Conventional Commit title of at most 72 characters and end the body with `Closes #<issue>`.
 3. Run `uv run devops pr monitor <number>` to wait until remote checks settle.
 4. Run `uv run devops pr threads list <number> --unresolved-only` and `uv run devops pr threads reply <thread_id> "<body>"` / `resolve <thread_id>` to address trusted review threads.
 5. Run `uv run devops pr ready <number>` once checks pass and no agent work remains. A pull request with no checks has nothing to wait for when branch or path filters skip every workflow: the command says so and marks it ready with no `--force`.

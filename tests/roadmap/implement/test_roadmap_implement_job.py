@@ -34,7 +34,7 @@ from devops_cli.roadmap.implement.implement import (
     plan_implement,
 )
 from devops_cli.roadmap.implement.implement_run import apply_implement, raise_for_failed
-from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, body_problems
+from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS
 from devops_cli.roadmap.stage.stage_change import closing_keyword_in
 from devops_cli.roadmap.stores.store import ImplementRecordKey
 from tests.support.base_replay import (
@@ -405,12 +405,11 @@ def _rewrite_why(job_world: JobWorld, why: str) -> None:
     )
 
 
-def test_the_body_of_the_pull_request_passes_the_form_check(job_world: JobWorld) -> None:
+def test_the_body_of_the_pull_request_names_the_issue_and_the_change(job_world: JobWorld) -> None:
     """The body is the text, `Closes`, then the `Change:` line (#3215)."""
     job_world.run(two_groups())
 
     (patched,) = job_world.sent("PATCH", f"pulls/{PULL}")
-    assert body_problems(patched["body"]) == []
     assert patched["body"].index("Closes #1") < patched["body"].index("Change:")
 
 
@@ -424,17 +423,17 @@ def test_a_why_that_does_not_fit_the_body_limit_gives_way_to_the_issue_title_and
     (patched,) = job_world.sent("PATCH", f"pulls/{PULL}")
     assert patched["body"].startswith("fix(roadmap): the job drops a comment\n\nCloses #1")
     assert "..." not in patched["body"]
-    assert body_problems(patched["body"]) == []
 
 
-def test_a_body_that_the_form_check_refuses_stops_the_item_before_the_job_writes_it(
+def test_a_body_that_would_close_another_issue_stops_the_item_before_the_job_writes_it(
     job_world: JobWorld,
 ) -> None:
-    """A why that holds a closing keyword gives way to the title of the issue. A title that is a
-    placeholder then fails `build_body`, and the job writes no body."""
+    """A why that holds a closing keyword gives way to the title of the issue. A title that holds
+    one too then fails `build_body`, and the job writes no body."""
     _rewrite_why(job_world, "This work closes #9 when it merges.")
     issue = job_world.store._roadmap.issues[1]
-    job_world.store._roadmap.issues[1] = issue.model_copy(update={"title": "fix(roadmap): x"})
+    title = "fix(roadmap): the job closes #9"
+    job_world.store._roadmap.issues[1] = issue.model_copy(update={"title": title})
 
     applied = job_world.run(two_groups())
 
@@ -451,20 +450,7 @@ def test_a_body_that_the_form_check_refuses_stops_the_item_before_the_job_writes
         FailureClass.REFUSED_REPLY.value,
     )
     assert job_world.sent("PATCH", f"pulls/{PULL}") == []
-    assert "does not pass the form check" in job_world.issue_comments()[0]
-
-
-def test_the_title_of_the_pull_request_has_no_scope_that_the_labels_file_lacks(
-    job_world: JobWorld,
-) -> None:
-    """The `Semantic PR title` check refuses an undeclared scope (#2800), and the title of the
-    issue may hold one."""
-    job_world.store.seed_file(".github/labels.yml", "- name: type/bug\n  color: D73A4A\n")
-
-    job_world.run(two_groups())
-
-    (patched,) = job_world.sent("PATCH", f"pulls/{PULL}")
-    assert patched["title"] == "fix: The job keeps every comment."
+    assert "The body of the pull request is refused" in job_world.issue_comments()[0]
 
 
 PLAN_SUMMARY = "Keep the last comment of a thread"
@@ -511,34 +497,11 @@ def test_a_plan_summary_that_the_form_refuses_gives_way_to_the_summary_of_the_is
     assert patched["title"] == "fix(roadmap): the job drops a comment"
 
 
-def test_a_title_that_the_check_refuses_stops_the_item_before_the_job_writes_it(
-    job_world: JobWorld, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The job keeps the whole summary of the issue (#3200), and the check limits the summary to
-    60 UTF-16 units (#3292). A long summary stops the item, so no title reaches the check."""
-    monkeypatch.setattr(
-        "devops_cli.roadmap.implement.implement_phases.delivery_title",
-        lambda *_args: "Add a flag: ",
-    )
-
-    applied = job_world.run(two_groups())
-
-    status, record = _item(job_world)
-    assert (applied.stopped, status, record.get("implement.stopped")) == (
-        (1,),
-        "Blocked",
-        "pull request",
-    )
-    assert job_world.sent("PATCH", f"pulls/{PULL}") == []
-    assert "not in the form" in job_world.issue_comments()[0]
-
-
-def test_a_title_with_a_type_that_the_project_does_not_declare_stops_the_item(
+def test_a_title_that_commitizen_refuses_stops_the_item_before_the_job_writes_it(
     job_world: JobWorld,
 ) -> None:
     """A person may edit the issue title after staging (#3368). The implement job reads the title
-    again when it publishes, and a type the project does not declare fails the check
-    `Semantic PR title`, so the job stops before it writes the title."""
+    again when it publishes, and it writes no title with no Conventional Commit type."""
     issue = job_world.store._roadmap.issues[1]
     job_world.store._roadmap.issues[1] = issue.model_copy(update={"title": "wip(cli): add a flag"})
 
@@ -551,9 +514,7 @@ def test_a_title_with_a_type_that_the_project_does_not_declare_stops_the_item(
         "pull request",
     )
     assert job_world.sent("PATCH", f"pulls/{PULL}") == []
-    comment = job_world.issue_comments()[0]
-    assert "The type `wip` is not a type of the project" in comment
-    assert "The title is `wip(cli): add a flag`." in comment
+    assert "no Conventional Commit title" in job_world.issue_comments()[0]
 
 
 def test_a_planned_item_with_a_title_that_has_no_type_stops_before_the_first_push(
@@ -583,7 +544,7 @@ def test_a_planned_item_with_a_title_that_has_no_type_stops_before_the_first_pus
     assert planned_world.repo.origin_git("branch", "--list", BRANCH) == ""
     assert not any(request.method == "POST" for request in planned_world.api.sent)
     comment = planned_world.issue_comments()[0]
-    assert "not in the form" in comment
+    assert "no Conventional Commit title" in comment
     assert "The title is `Add a flag: `." in comment
 
 
