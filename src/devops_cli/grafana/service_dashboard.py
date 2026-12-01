@@ -15,6 +15,11 @@ builder, which the sidecar does not provision, so the import keeps that one warn
 Each query uses the Grafana variables `$namespace` and `$workload`. A spec with `variables` keeps
 them as dashboard variables; another spec puts its namespace and workload in their place.
 
+The burn rate and the budget charts read the recording rules of `<uid>-rules.yaml`, which the
+Prometheus of the environment loads. A rule cannot read a Grafana variable: a spec with variables
+records the requests summed by the labels that its variable matchers name, and each chart filters
+the records by the selected values (#7977).
+
 The colors come from the token build (`devops_cli.design`): series 1 and 2 take the hex values of
 `color.data.cat.1` and `color.data.cat.2`, which pass 3:1 on the four Grafana backgrounds. Each
 other color is a Grafana color name that changes with the theme. This module holds no color
@@ -202,6 +207,12 @@ def _limit(name: str, expr: str) -> _Line:
     return _Line(name, expr, GRAFANA_FAIL, _REFERENCE_DASH, reference=True)
 
 
+def _share(failed: str, total: str) -> str:
+    """The share of `failed` in `total`. With requests and no failed request, the failed count is
+    the zero of the requests, not a constant."""
+    return f"({failed} or {total} * 0) / {total}"
+
+
 class _Queries:
     """The PromQL of the SLO and the golden signals of one spec."""
 
@@ -218,15 +229,14 @@ class _Queries:
         return expr.replace("{{.window}}", window)
 
     def error_ratio(self, window: str, function: str = "increase") -> str:
-        """The share of the requests that failed in `window`. With requests and no failed
-        request, the failed count is the zero of the requests, not a constant."""
+        """The share of the requests that failed in `window`."""
         if self._spec.good_events is not None and self._spec.valid_events is not None:
             good = self._with_window(self._spec.good_events, window)
             valid = self._with_window(self._spec.valid_events, window)
             return f"(1 - ({good}) / ({valid}))"
         total = self._sum(function, self._spec.requests, window)
         failed = self._sum(function, self._failed, window)
-        return f"({failed} or {total} * 0) / {total}"
+        return _share(failed, total)
 
     def sli(self) -> str:
         """The share of the requests that succeeded over the SLO window."""
@@ -239,6 +249,28 @@ class _Queries:
     def burn_rate(self, window: str) -> str:
         """How fast the requests of `window` spend the budget: 1 spends it in the SLO window."""
         return f"{self.error_ratio(window)} / {_number(self._spec.budget)}"
+
+    def recorded_burn_rate(self, window: str) -> str:
+        """The query of the burn rate chart over `window`, which reads the recording rules."""
+        if not self._spec.variables:
+            return _record(self._spec, "burn_rate", window)
+        return f"{self._recorded_error_ratio(window)} / {_number(self._spec.budget)}"
+
+    def recorded_budget_left(self) -> str:
+        """The query of the budget chart, which reads the recording rules."""
+        if not self._spec.variables:
+            return _record(self._spec, "budget_left", self._spec.window)
+        ratio = self._recorded_error_ratio(self._spec.window)
+        return f"1 - {ratio} / {_number(self._spec.budget)}"
+
+    def _recorded_error_ratio(self, window: str) -> str:
+        """The share of the failed requests in the records of `window` that the variables
+        select."""
+        sums: dict[str, str] = {}
+        for kind, (_, matchers) in self._spec.selectors().items():
+            selected = ", ".join(matcher.text for matcher in matchers if matcher.variable)
+            sums[kind] = f"sum({_record(self._spec, kind, window)}{{{selected}}})"
+        return _share(sums["failed_requests"], sums["requests"])
 
     def latency(self, quantile: str) -> str:
         return f"histogram_quantile({quantile}, sum by (le) (rate({self._spec.latency}[{_STEP}])))"
@@ -512,38 +544,42 @@ def _slo_tiles(spec: ServiceSpec, queries: _Queries, ids: _Ids) -> Iterator[Buil
     )
 
 
-def _burn_rule_metric(spec: ServiceSpec, window: str) -> str:
-    """The Prometheus recorded metric holding the burn rate of `spec` over `window`."""
+def _record(spec: ServiceSpec, name: str, window: str) -> str:
+    """The Prometheus recorded metric `name` of `spec` over `window`."""
     safe_uid = re.sub(r"[^a-zA-Z0-9_]", "_", spec.uid)
-    return f"slo:{safe_uid}_burn_rate:{window}"
+    return f"slo:{safe_uid}_{name}:{window}"
 
 
-def _budget_rule_metric(spec: ServiceSpec) -> str:
-    """The Prometheus recorded metric holding the rolling budget left of `spec`."""
-    safe_uid = re.sub(r"[^a-zA-Z0-9_]", "_", spec.uid)
-    return f"slo:{safe_uid}_budget_left:{spec.window}"
+def _fixed_rules(spec: ServiceSpec) -> list[dict[str, str]]:
+    """The burn rate of each page window and the budget left, of the service of `spec`."""
+    queries = _Queries(spec)
+    rules = [
+        {"record": queries.recorded_burn_rate(window), "expr": queries.burn_rate(window)}
+        for window, _hours, _share_of_budget in _PAGE_WINDOWS
+    ]
+    rules.append({"record": queries.recorded_budget_left(), "expr": queries.budget_left()})
+    return rules
+
+
+def _variable_rules(spec: ServiceSpec) -> list[dict[str, str]]:
+    """The requests and the failed requests of each window, summed by the labels of the variable
+    matchers. A chart filters them by the selected values, because a rule cannot read a Grafana
+    variable (#7977)."""
+    rules: list[dict[str, str]] = []
+    for window in (*(window for window, _, _ in _PAGE_WINDOWS), spec.window):
+        for kind, (metric, matchers) in spec.selectors().items():
+            labels = ", ".join(dict.fromkeys(m.label for m in matchers if m.variable))
+            fixed = ", ".join(m.text for m in matchers if not m.variable)
+            expr = f"sum by ({labels}) (increase({metric}{{{fixed}}}[{window}]))"
+            rules.append({"record": _record(spec, kind, window), "expr": expr})
+    return rules
 
 
 def burn_rate_rules(spec: ServiceSpec) -> dict[str, Any]:
     """The Prometheus recording rules backing the SLO timeseries charts of `spec`."""
-    queries = _Queries(spec)
     safe_uid = re.sub(r"[^a-zA-Z0-9_]", "_", spec.uid)
-    rules = [
-        {
-            "record": _burn_rule_metric(spec, window),
-            "expr": queries.burn_rate(window),
-        }
-        for window, _hours, _share in _PAGE_WINDOWS
-    ]
-    rules.append({"record": _budget_rule_metric(spec), "expr": queries.budget_left()})
-    rules_doc: dict[str, Any] = {
-        "groups": [
-            {
-                "name": f"{safe_uid}_burn_rate",
-                "rules": rules,
-            }
-        ]
-    }
+    rules = _variable_rules(spec) if spec.variables else _fixed_rules(spec)
+    rules_doc: dict[str, Any] = {"groups": [{"name": f"{safe_uid}_burn_rate", "rules": rules}]}
     if spec.variables:
         return rules_doc
     filled: dict[str, Any] = _fill_in(rules_doc, spec)
@@ -557,12 +593,11 @@ def burn_rate_rules_yaml(spec: ServiceSpec) -> str:
 
 def _burn_chart(spec: ServiceSpec, queries: _Queries) -> _Chart:
     """The 1 h and 6 h burn rates against their page lines, and the 1x pace (C12 c)."""
-    del queries
     lines: list[_Line] = []
     pages: list[_Line] = []
     for index, (window, hours, share) in enumerate(_PAGE_WINDOWS):
         rate = _page_rate(spec, hours, share)
-        lines.append(_series(index, f"{hours} h burn rate", _burn_rule_metric(spec, window)))
+        lines.append(_series(index, f"{hours} h burn rate", queries.recorded_burn_rate(window)))
         pages.append(
             _reference(f"Page line of the {hours} h burn: {_times(rate)}", rate, GRAFANA_FAIL)
         )
@@ -582,7 +617,6 @@ def _burn_chart(spec: ServiceSpec, queries: _Queries) -> _Chart:
 
 def _budget_chart(spec: ServiceSpec, queries: _Queries) -> _Chart:
     """The budget left of the rolling window, with its warn line and its end (C12 b)."""
-    del queries
     days = spec.slo_window_days
     return _Chart(
         title=f"Error budget: left over the rolling {days} days",
@@ -594,7 +628,7 @@ def _budget_chart(spec: ServiceSpec, queries: _Queries) -> _Chart:
         unit="percentunit",
         axis="Budget left (%)",
         lines=(
-            _single("Budget left", _budget_rule_metric(spec)),
+            _single("Budget left", queries.recorded_budget_left()),
             _reference(f"Warn: {_percent(_BUDGET_WARN)} left", _BUDGET_WARN, GRAFANA_WARN),
             _reference("Budget spent", Decimal(0), GRAFANA_FAIL),
         ),
