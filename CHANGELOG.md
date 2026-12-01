@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.267.0](https://github.com/dan-petty/devops-cli/compare/v0.266.0...v0.267.0) (2026-12-01)
+
+
+### Features
+
+* **roadmap:** limit plan and implement jobs to bugs and security ([#7982](https://github.com/dan-petty/devops-cli/issues/7982)) ([f64a8af](https://github.com/dan-petty/devops-cli/commit/f64a8af5c44f4c2f112b604dbe64a496851a9eca)), closes [#7975](https://github.com/dan-petty/devops-cli/issues/7975)
+
 ## [0.266.0](https://github.com/dan-petty/devops-cli/compare/v0.265.4...v0.266.0) (2026-12-01)
 
 
