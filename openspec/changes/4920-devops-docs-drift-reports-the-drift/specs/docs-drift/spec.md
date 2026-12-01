@@ -86,11 +86,11 @@ The command SHALL skip the duplicated-rule rule and the REST fallback of the clo
 - **THEN** The command sends no Qdrant request and prints a message that names the rule `duplicated-rule`.
 
 ### Requirement: Dry run sends no request
-The command SHALL send 0 requests in `--dry-run` mode.
+The command SHALL have the dry-run class `request-plan`. In `--dry-run` mode it SHALL send 0 requests and SHALL print the requests that a real run would send.
 
 #### Scenario: Dry run sends no request
 - **WHEN** A test runs the drift command with `--dry-run` and a request counter on the REST and Qdrant clients.
-- **THEN** The counter records 0 requests.
+- **THEN** The counter records 0 requests, and the output names the planned request to GitHub and the planned request to Qdrant.
 
 ### Requirement: JSON finding schema
 The command SHALL write each finding with file, line, token, rule, class, area, evidence and proposed fix in `--format json`.
