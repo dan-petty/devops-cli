@@ -425,7 +425,11 @@ def test_ollama_model_waits_the_configured_timeout(
 
 
 def _planner_request(
-    remote_bridge: Any, web: WebFake, model: str, prompt: str | list[Any] = "go"
+    remote_bridge: Any,
+    web: WebFake,
+    model: str,
+    prompt: str | list[Any] = "go",
+    **ai_fields: Any,
 ) -> dict[str, Any]:
     """The request body that an agent with a tool output (the shape of the stage planner) sends
     to the gateway for `model` and the user prompt `prompt`, as the web fake recorded it."""
@@ -470,7 +474,7 @@ def _planner_request(
         },
     )
     resolved = remote_bridge.resolve_pydantic_ai_model(
-        model, settings=_remote_settings("gateway", gateway_url=_EXAMPLE_GATEWAY)
+        model, settings=_remote_settings("gateway", gateway_url=_EXAMPLE_GATEWAY, **ai_fields)
     )
 
     result = Agent(resolved, output_type=Proposal).run_sync(prompt)
@@ -556,6 +560,19 @@ def test_only_the_model_of_a_claude_group_takes_a_cache_break(
     )
 
     assert takes_cache_breaks(resolved) is takes
+
+
+@pytest.mark.parametrize(
+    ("ai_fields", "sent"), [({"reasoning_effort": "high"}, "high"), ({}, None)]
+)
+def test_a_claude_group_is_sent_the_reasoning_effort_of_its_task(
+    remote_bridge: Any, web: WebFake, ai_fields: dict[str, str], sent: str | None
+) -> None:
+    """Verify a Claude group gets the reasoning effort that the config of the task sets, and none
+    when the config sets none, so the model then takes its own default (#7974)."""
+    body = _planner_request(remote_bridge, web, "claude-sonnet-5-5", **ai_fields)
+
+    assert body.get("reasoning_effort") == sent
 
 
 @pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-haiku-5-5"])
