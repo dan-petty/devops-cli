@@ -6,6 +6,7 @@ Git runs for real on a checkout in `tmp_path`. `pre-commit` is answered by `proc
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -21,6 +22,7 @@ from devops_cli.roadmap.implement.implement_hooks import (
     commit_stage,
     hook_environment,
     install_hook_environments,
+    pre_commit_command,
     stage_run,
     trusted_config,
 )
@@ -230,6 +232,39 @@ def test_the_install_runs_install_hooks_in_the_hook_home(
             checkout,
             {**checkout_environment(checkout), "PRE_COMMIT_HOME": str(cache / "pre-commit")},
         )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("lock_files", "program"),
+    [(("uv.lock",), "uv run --frozen pre-commit"), ((), "pre-commit")],
+    ids=["uv-lock", "no-uv-lock"],
+)
+def test_the_lock_file_of_the_checkout_decides_which_pre_commit_runs(
+    tmp_path: Path, config: Path, lock_files: tuple[str, ...], program: str
+) -> None:
+    """With a `uv.lock`, the `pre-commit` of the checkout environment runs. With none, the
+    bootstrap built no environment, so the `pre-commit` on PATH runs, which the runner image
+    holds (#7926). Neither command syncs or locks."""
+    for name in ("pyproject.toml", *lock_files):
+        (tmp_path / name).write_text("", encoding="utf-8")
+
+    command = pre_commit_command(tmp_path, config, "install-hooks")
+
+    assert shlex.join(command) == f"{program} install-hooks --config {config}"
+
+
+def test_the_install_in_a_checkout_with_no_lock_file_runs_the_pre_commit_on_path(
+    checkout: Path, programs: ProcessFake, cache: Path, config: Path
+) -> None:
+    """The install reads the lock state of the checkout it runs in, not of the folder of the
+    process, which holds a `uv.lock` (#7926)."""
+    (checkout / "uv.lock").unlink()
+
+    assert install_hook_environments(checkout, config) is None
+
+    assert [command_text(call) for call in programs.calls if "install-hooks" in call.argv] == [
+        f"pre-commit install-hooks --config {config}"
     ]
 
 

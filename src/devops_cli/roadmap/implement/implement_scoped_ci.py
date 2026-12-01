@@ -124,13 +124,15 @@ def plan_tests(source: Path, changed: Iterable[str]) -> ScopedTests:
 
 
 def scoped_checks(
+    source: Path,
     default_branch: str,
     tests: Sequence[str],
     *,
     config: Path | None,
     preset: ToolchainPreset = DEVOPS_CLI_PRESET,
 ) -> list[ScopedCheck]:
-    """The scoped checks of an item, against `origin/<default_branch>`, in the order they run. The
+    """The scoped checks of an item in the checkout `source`, against `origin/<default_branch>`, in
+    the order they run. The
     `pre-push` check runs the hooks of the configuration `config`, and is left out when there is
     none (the repository has no hooks). The `tests` check runs the test modules `tests`, and is
     left out when there are none or the preset has no test command."""
@@ -138,6 +140,7 @@ def scoped_checks(
     checks: list[ScopedCheck] = []
     if config is not None:
         pre_push = pre_commit_command(
+            source,
             config,
             *stage_arguments(
                 CONST_PRE_COMMIT_PRE_PUSH_STAGE,
@@ -163,8 +166,8 @@ def scoped_checks(
 
 def _run_check(source: Path, check: ScopedCheck) -> ScopedResult:
     """Run one check in the checkout, outside any agent shell and with no token: the child is
-    `uv`. The tools of the checkout come first on PATH (#6517). A check that runs out of time
-    failed."""
+    no `git` or `gh` client. The tools of the checkout come first on PATH (#6517). A check that
+    runs out of time failed."""
     shown = " ".join(check.argv)
     limit = load_settings().roadmap.implement.command_timeout_seconds
     began = time.monotonic()

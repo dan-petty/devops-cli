@@ -55,8 +55,12 @@ def test_the_tests_get_the_changed_sources_and_test_modules_and_nothing_else() -
     ]
 
 
-def test_the_checks_are_the_pre_push_stage_the_static_rows_and_the_tests_in_that_order() -> None:
-    checks = scoped_checks("main", ["tests/test_shout.py", "tests/test_other.py"], config=CONFIG)
+def test_the_checks_are_the_pre_push_stage_the_static_rows_and_the_tests_in_that_order(
+    implement_checkout: Path,
+) -> None:
+    checks = scoped_checks(
+        implement_checkout, "main", ["tests/test_shout.py", "tests/test_other.py"], config=CONFIG
+    )
 
     assert [(check.name, " ".join(check.argv)) for check in checks] == [
         ("pre-push", PRE_PUSH),
@@ -68,20 +72,22 @@ def test_the_checks_are_the_pre_push_stage_the_static_rows_and_the_tests_in_that
     ]
 
 
-def test_a_change_with_no_test_module_has_no_test_check() -> None:
-    checks = scoped_checks("main", [], config=CONFIG)
+def test_a_change_with_no_test_module_has_no_test_check(implement_checkout: Path) -> None:
+    checks = scoped_checks(implement_checkout, "main", [], config=CONFIG)
 
     assert [check.name for check in checks] == ["pre-push", "static"]
 
 
-def test_the_pre_push_stage_names_the_default_branch() -> None:
-    (first, *_rest) = scoped_checks("trunk", [], config=CONFIG)
+def test_the_pre_push_stage_names_the_default_branch(implement_checkout: Path) -> None:
+    (first, *_rest) = scoped_checks(implement_checkout, "trunk", [], config=CONFIG)
 
     assert " ".join(first.argv).endswith(f"--from-ref origin/trunk --to-ref HEAD --config {CONFIG}")
 
 
-def test_the_pre_push_check_has_the_hook_home_and_the_others_have_no_variable() -> None:
-    pre_push, static, tests = scoped_checks("main", TESTS, config=CONFIG)
+def test_the_pre_push_check_has_the_hook_home_and_the_others_have_no_variable(
+    implement_checkout: Path,
+) -> None:
+    pre_push, static, tests = scoped_checks(implement_checkout, "main", TESTS, config=CONFIG)
 
     assert (set(pre_push.env), static.env, tests.env) == ({"PRE_COMMIT_HOME"}, {}, {})
 
@@ -102,7 +108,7 @@ def _result(results: list[ScopedResult], name: str) -> ScopedResult:
 def test_a_run_passes_when_every_check_exits_zero(
     implement_checkout: Path, implement_programs: ProcessFake
 ) -> None:
-    checks = scoped_checks("main", ["tests/test_sample.py"], config=CONFIG)
+    checks = scoped_checks(implement_checkout, "main", ["tests/test_sample.py"], config=CONFIG)
 
     results = run_scoped_checks(implement_checkout, checks)
 
@@ -124,7 +130,8 @@ def test_a_run_stops_at_the_first_failed_check_and_keeps_its_output(
     )
 
     results = run_scoped_checks(
-        implement_checkout, scoped_checks("main", ["tests/test_sample.py"], config=CONFIG)
+        implement_checkout,
+        scoped_checks(implement_checkout, "main", ["tests/test_sample.py"], config=CONFIG),
     )
 
     assert [(result.name, result.passed) for result in results] == [
@@ -143,7 +150,9 @@ def test_a_check_that_runs_out_of_time_is_a_failed_check(
 
     implement_programs.answer(lambda call: "pre-push" in call.argv, ProcessAnswer(side_effect=hang))
 
-    (result,) = run_scoped_checks(implement_checkout, scoped_checks("main", [], config=CONFIG))
+    (result,) = run_scoped_checks(
+        implement_checkout, scoped_checks(implement_checkout, "main", [], config=CONFIG)
+    )
 
     assert (result.name, result.passed, "ran out of time" in result.log) == (
         "pre-push",
@@ -161,13 +170,15 @@ def test_the_output_of_a_failed_check_is_masked(
         ProcessAnswer(returncode=1, stdout=f"token {token}\n"),
     )
 
-    results = run_scoped_checks(implement_checkout, scoped_checks("main", [], config=CONFIG))
+    results = run_scoped_checks(
+        implement_checkout, scoped_checks(implement_checkout, "main", [], config=CONFIG)
+    )
 
     assert token not in _result(results, "static").log
 
 
-def test_a_repository_with_no_hooks_has_no_pre_push_check() -> None:
-    checks = scoped_checks("main", TESTS, config=None)
+def test_a_repository_with_no_hooks_has_no_pre_push_check(implement_checkout: Path) -> None:
+    checks = scoped_checks(implement_checkout, "main", TESTS, config=None)
 
     assert [check.name for check in checks] == ["static", "tests"]
 

@@ -20,7 +20,8 @@ lock. So on a stale `package-lock.json` the Node tree can hold packages that the
 name. Neither command writes a tracked file (#6557). A step refuses a dirty worktree, so a stale
 lock of an existing branch is the work of the agent: its shell can run `uv lock` or
 `npm install` and commit the lock. For the same reason the Job starts `pre-commit` with
-`uv run --frozen`: a plain `uv run` locks a stale `uv.lock` again and writes it.
+`uv run --frozen`: a plain `uv run` locks a stale `uv.lock` again and writes it. A checkout with
+no `uv.lock` gets no sync, and the Job starts the `pre-commit` on PATH, which the image holds (#7926).
 After the bootstrap, the dev tools (`ToolSource.CHECKOUT`) come from the venv of the checkout.
 `checkout_environment` puts `node_modules/.bin` and that venv first on the PATH of the agent and
 of the checks that the Job starts. The agent can write both folders. Each git child gets the
@@ -164,7 +165,8 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _checkout("ast-grep", "ci:constructs", "hook:ast-grep-scan"),
     _checkout("zizmor", "ci:zizmor"),
     _checkout("rumdl", "ci:docs"),
-    _checkout("pre-commit", "ci:hadolint", "job"),
+    # The image holds it for a checkout with no `uv.lock` (#7926); a locked one brings its own.
+    _devtools("pre-commit", "ci:hadolint", "job"),
     _devtools("curl", "test:live"),
     _devtools("jq", "test:live"),
     _devtools("promtool", "gate:test"),

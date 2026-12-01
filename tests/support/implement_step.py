@@ -94,6 +94,7 @@ def make_checkout(root: Path, tasks: str = TASKS) -> Path:
     (checkout / "src" / "sample.py").write_text(SAMPLE, encoding="utf-8")
     (checkout / "src" / "other.py").write_text("OTHER = 1\n", encoding="utf-8")
     (checkout / "docs" / "SAMPLE.md").write_text("The sample.\n", encoding="utf-8")
+    (checkout / "uv.lock").write_text("version = 1\n", encoding="utf-8")
     git(checkout, "add", "-A")
     git(checkout, "commit", "-q", "-m", "init")
     return checkout
