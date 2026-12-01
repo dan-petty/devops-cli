@@ -835,12 +835,7 @@ def _create_if_taken(
     held = store.item(number)
     if held is not None and claimed_by(held) is not None:
         return None, True
-    for left in now.left_out:
-        logger.info(
-            MESSAGES.roadmap.implement_round_changed.format(
-                number=number, repo=repo, reason=mask_secrets(left.reason)
-            )
-        )
+    logger.info(MESSAGES.roadmap.implement_round_changed.format(number=number, repo=repo))
     return None, False
 
 

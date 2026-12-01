@@ -29,11 +29,18 @@ Kind: behavior.
 - [x] 3.2 Record the result in `publish` and report it
   - Verification: `$ uv run devops ci test tests/roadmap/implement/test_roadmap_implement_phases.py tests/roadmap/implement/test_roadmap_implement_submit.py tests/roadmap/implement/test_roadmap_implement_record_readers.py`
 
-## 4. Documents
+## 4. The faked clock of the tests
 
 Kind: other.
 
-- [x] 4.1 Describe the rules in `docs/CLUSTER.md` and `docs/ROADMAP_WORKFLOW.md`
+- [x] 4.1 Keep the waits of `subprocess` real in the fixture `clock`, with a contract test
+  - Verification: `$ uv run devops ci test tests/core/test_clock_contract.py tests/roadmap/implement/test_roadmap_implement_deadline.py`
+
+## 5. Documents
+
+Kind: other.
+
+- [x] 5.1 Describe the rules in `docs/CLUSTER.md` and `docs/ROADMAP_WORKFLOW.md`
   - Verification: `$ uv run devops ci --check --only docs,openspec`
 
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

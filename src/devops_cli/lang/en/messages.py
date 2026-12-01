@@ -4085,7 +4085,7 @@ class RoadmapMessages:
     implement_round_left: str = "Left #{number}: an agent or a person claimed it since the plan."
     implement_round_changed: str = (
         "The round creates no Job for #{number} of {repo}, because the selection no longer takes "
-        "it: {reason}"
+        "it. `devops roadmap explain {number}` gives the reason."
     )
     implement_job_skipped: str = (
         "Implement Job {name} left #{number} of {repo} out, so the round counts no attempt. Jobs "

@@ -2885,19 +2885,9 @@ def _stage_job_takes_the_item_after_the_walk(
 
 
 @pytest.mark.parametrize(
-    ("changed", "reason"),
-    [
-        pytest.param(
-            "marked-ready",
-            f"Its plan pull request #{PULL} is ready for review and awaiting merge.",
-            id="the-watch-row-marked-the-plan-ready",
-        ),
-        pytest.param(
-            "stage-job",
-            "Stage Job devops-cli-stage-project-1-0a1b2c works on the item.",
-            id="a-stage-job-checked-the-item-out",
-        ),
-    ],
+    "changed",
+    ["marked-ready", "stage-job"],
+    ids=["the-watch-row-marked-the-plan-ready", "a-stage-job-checked-the-item-out"],
 )
 def test_a_round_creates_no_job_for_an_item_that_changed_after_its_walk(
     store: InMemoryRoadmapStore,
@@ -2906,7 +2896,6 @@ def test_a_round_creates_no_job_for_an_item_that_changed_after_its_walk(
     kube: FakeCluster,
     caplog: pytest.LogCaptureFixture,
     changed: str,
-    reason: str,
 ) -> None:
     number = seed_staged(store)
     if changed == "marked-ready":
@@ -2922,9 +2911,9 @@ def test_a_round_creates_no_job_for_an_item_that_changed_after_its_walk(
         (None, []),
         None,
     )
-    assert [line for line in caplog.messages if reason in line] == [
+    assert [line for line in caplog.messages if line.startswith("The round creates no Job")] == [
         f"The round creates no Job for #{number} of {STAGE_REPO}, because the selection no "
-        f"longer takes it: {reason}"
+        f"longer takes it. `devops roadmap explain {number}` gives the reason."
     ]
 
 

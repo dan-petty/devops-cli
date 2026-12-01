@@ -326,11 +326,11 @@ The Service SHALL create no second Job for an item with a claim or a running Job
 - **THEN** the round creates no Job for that item and creates the Jobs of the other selected items
 
 ### Requirement: The round judges an item again before it creates its Job
-Right before it creates a Job, the round SHALL judge the item again, from a fresh read, with the rules of the selection. For an item that this judge leaves out, it SHALL create no Job, record no Job on the item, and log the reason.
+Right before it creates a Job, the round SHALL judge the item again, from a fresh read, with the rules of the selection. For an item that this judge leaves out, it SHALL create no Job, record no Job on the item, and log one line that names the item.
 
 #### Scenario: The plan is ready after the walk of the round
 - **WHEN** the draft of a selected item is marked ready for review after the plan of the round and before the create
-- **THEN** the round creates no Job, the record holds no `implement.job`, and the log holds the reason
+- **THEN** the round creates no Job, the record holds no `implement.job`, and the log names the item
 
 #### Scenario: A stage Job takes the item after the walk of the round
 - **WHEN** a stage Job checks a selected item out after the plan of the round and before the create

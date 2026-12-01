@@ -23,6 +23,9 @@ The Service and the Job select with the same code, `plan_implement`, at differen
 - `publish` records `implement.result` as `skipped` for a left-out item. The report of such a Job
   counts no attempt, writes no stop, and sets the item back to Planned or Ready. After three in a
   row, the next one stops the item, so a lasting disagreement cannot make Jobs without end.
+- The test fixture `clock` keeps the waits of `subprocess` real. `Popen.wait(timeout=)` polls with
+  `time.sleep`, so under load a real `git` child moved the faked clock by hours, and the second
+  GitHub request of a round found its quota expired.
 
 ## Capabilities
 
