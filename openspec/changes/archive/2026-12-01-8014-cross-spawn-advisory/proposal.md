@@ -7,6 +7,7 @@ The advisory GHSA-ghv9-86vm-4v8m (CVE-2026-137199, critical) covers `cross-spawn
 ## What Changes
 
 - `package.json` overrides `cross-spawn` to 7.1.0, and `package-lock.json` resolves it.
+- The `openspec` stage of the `Dockerfile` deletes only the override of `style-dictionary`, so `npm prune --offline` keeps the override of `cross-spawn`.
 
 ## Capabilities
 

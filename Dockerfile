@@ -69,7 +69,7 @@ FROM node AS openspec
 WORKDIR /usr/local/lib/openspec
 COPY package.json package-lock.json ./
 RUN npm ci --omit=optional --ignore-scripts --no-audit --no-fund && \
-    npm pkg delete devDependencies.style-dictionary overrides && \
+    npm pkg delete devDependencies.style-dictionary overrides.style-dictionary && \
     npm prune --offline --ignore-scripts --no-audit --no-fund && \
     find node_modules -mindepth 1 -maxdepth 1 -type d -empty -delete
 
