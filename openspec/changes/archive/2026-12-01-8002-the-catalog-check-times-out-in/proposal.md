@@ -46,6 +46,7 @@ The premise holds after #8005, which gives a small runner Job 2 CPUs. A probe re
 - On 1 and 2 CPUs, one render for each CPU cuts the slowest git command and costs little time. On 4 CPUs the 8 renders take less time, because a render also waits on the network.
 - With `loky` 3.7.0 and a file mounted at `/sys/fs/cgroup/cpu.max` in a `python:3.14-slim-trixie` container, `os.process_cpu_count()` returned 16 for each value. `render_worker_count()` returned 1, 2 and 3 for the quotas `100000`, `200000` and `250000` of a period of `100000`, and 8 for `max`.
 - On the devcontainer, `taskset -c 0,2` gave 2 workers.
+- `devops k8s catalog --check` of this change, on the environment tree of an infra repository, rendered each Application on 1 CPU with 1 worker in 218 s. On 2 CPUs it took 132 s with 2 workers and 112 s with 8 workers. Each run then stopped at the coverage check of that tree, which is not part of this item.
 - A limit on a cluster node is not checked. The first live check is `uv run devops k8s catalog --check --k8s-dir k8s` in a runner Job.
 
 ## Existing Tool Considered
