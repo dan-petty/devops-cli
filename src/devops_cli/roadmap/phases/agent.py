@@ -12,9 +12,11 @@ checkout of the issue branch, then the hooks of the repository.
    the task of the message under the usage limits of `roadmap.implement`. The log holds one line for
    each tool call, so the Service sees that the Job makes progress.
 4. A change that no commit holds gets one follow-up turn. Then the hooks of the `pre-commit` and
-   `pre-push` stages run from `base` to `HEAD` with the configuration of the default branch, which
-   the agent cannot change. A failed hook goes back into the same conversation, at most
-   `roadmap.implement.repair_rounds` times.
+   `pre-push` stages run from `base` to `HEAD` with the configuration of the default branch. An edit
+   of the file in the checkout turns no hook off. The copy that the run reads is in the scratch home
+   of the agent, and the shell of the agent runs as the same user, so it can write that copy too:
+   this check is advisory, and the checks of the pull request are the authority. A failed hook goes
+   back into the same conversation, at most `roadmap.implement.repair_rounds` times.
 
 These hooks are the only check of the Job on the work. The checks of the pull request are the
 authority. A run that ends with no commit, or with a failed hook, gives its reason and the last
