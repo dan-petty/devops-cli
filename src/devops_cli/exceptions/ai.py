@@ -218,11 +218,11 @@ class TaskPromptNotFoundError(DevOpsCLIError):
 
 
 class PageTextError(DevOpsCLIError):
-    """Raised when the Crawl4AI service returns no usable text for a page.
+    """Raised when the browser server gives no usable text for a page.
 
-    `reason` tells what failed: the HTTP status that the service answered with, the class of a
-    transport failure, or that the reply is not page text. `status` is that HTTP status, else None.
-    The message and the details hold neither the token nor the page URL.
+    `reason` tells what failed: the HTTP error status that the page answered with, the network
+    error or the timeout of the browser, or that the page ended on another kind of address. `status`
+    is that HTTP status, else None. The message and the details hold no page URL.
     """
 
     error_code = "PAGE_TEXT_ERROR"
@@ -232,7 +232,7 @@ class PageTextError(DevOpsCLIError):
         self.reason = reason
         self.status = status
         super().__init__(
-            f"A Crawl4AI page fetch failed: {reason}.",
+            f"A page fetch failed: {reason}.",
             details={"status": status} if status is not None else None,
         )
 

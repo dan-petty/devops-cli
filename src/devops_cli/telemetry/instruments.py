@@ -339,14 +339,14 @@ WEB_SEARCHES_TOTAL = Instrument(
     "did not answer, refused for a query that the guard stopped or an address that the egress check refused, and exhausted for a search that "
     "no provider answered. The backend of the last two is none",
 )
-CRAWL4AI_FETCHES_TOTAL = Instrument(
-    "devops_cli_crawl4ai_fetches_total",
+PAGE_TEXT_FETCHES_TOTAL = Instrument(
+    "devops_cli_page_text_fetches_total",
     InstrumentKind.COUNTER,
     "1",
-    "Page text fetches through the Crawl4AI service, by result: ok, the HTTP status of a fetch that "
-    "the service refused, such as 401 for a wrong token, 429 at its rate limit or 504 when the page "
-    "took too long, or error for a fetch that got no answer or a reply that is not page text. A page "
-    "URL that the client refuses before it sends a request does not count",
+    "Page text fetches through the browser server, by result: ok, the HTTP error status that the "
+    "page answered with, such as 404, or error for a fetch that got no page, such as a server that "
+    "gives no browser, a name that does not resolve, a timeout or a page that ended on an address "
+    "that is not public. A page URL that the client refuses before it connects does not count",
 )
 ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL = Instrument(
     "devops_cli_roadmap_refine_comments_capped_total",
@@ -427,8 +427,8 @@ ROADMAP_PAGE_FETCHES_TOTAL = Instrument(
     "toolset (refine, alternatives or stage) and result: ok for a page whose text the tool returned, "
     "refused for a URL that the tool refused before any request (not https, not named by a search "
     "result or by the item text, or not on a public host), limit for a call over the limit of "
-    "fetches for one item, and error for a fetch that failed. The fetches that reach the Crawl4AI "
-    "service also count in devops_cli_crawl4ai_fetches_total",
+    "fetches for one item, and error for a fetch that failed. The fetches that reach the browser "
+    "server also count in devops_cli_page_text_fetches_total",
 )
 ROADMAP_STAGE_TOTAL = Instrument(
     "devops_cli_roadmap_stage_total",
@@ -1143,7 +1143,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     GITHUB_RATE_LIMIT_USED,
     GITHUB_RATE_LIMIT_RESET,
     WEB_SEARCHES_TOTAL,
-    CRAWL4AI_FETCHES_TOTAL,
+    PAGE_TEXT_FETCHES_TOTAL,
     ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL,
     ROADMAP_COMMENT_REPEATS_REFUSED_TOTAL,
     ROADMAP_RECORD_REPAIRS_TOTAL,
@@ -1341,7 +1341,6 @@ __all__ = [
     "CI_GATE_SLOT_WAIT",
     "COMMAND_DURATION",
     "COMMAND_TOTAL",
-    "CRAWL4AI_FETCHES_TOTAL",
     "DECISION_POINT_DURATION",
     "DECISION_POINT_FAILED_TOTAL",
     "DECISION_POINT_TOTAL",
@@ -1363,6 +1362,7 @@ __all__ = [
     "INFRA_DRIFT_HOSTS",
     "INFRA_RUNS_TOTAL",
     "INSTRUMENTS",
+    "PAGE_TEXT_FETCHES_TOTAL",
     "PROJECT_CI_RUNS",
     "PROJECT_COMMITS",
     "PROJECT_FORKS",

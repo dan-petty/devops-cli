@@ -82,8 +82,8 @@ from devops_cli.roadmap.refine.refine_investigation import (
     investigate,
 )
 from devops_cli.roadmap.stores.store import ItemField
+from tests.support.fakes.browser import BrowserFake
 from tests.support.fakes.http import WebFake
-from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.length_stop import length_stopped_model
@@ -735,25 +735,22 @@ def test_a_round_on_a_public_repository_with_a_key_settles_a_fact_from_the_web(
     ) == (None, True, NextStep.READY, [[url]])
 
 
-_C4A_SERVICE = "http://crawl4ai.devops.svc.cluster.local:11235"
+_BROWSER_SERVER = "ws://127.0.0.1:3000/"
 
 
 @pytest.fixture
-def crawl4ai(config: Callable[..., Path], keyring_store: FakeKeyring, web: WebFake) -> WebFake:
-    """The Crawl4AI service, set and with its token, and a search chain of Firecrawl alone that
-    returns the URL `https://example.com/gitleaks`."""
+def browser(config: Callable[..., Path], web: WebFake, browser_server: BrowserFake) -> BrowserFake:
+    """The browser server, set by its URL, and a search chain of Firecrawl alone that returns the
+    URL `https://example.com/gitleaks`."""
     config(
-        crawl4ai={"url": _C4A_SERVICE},
+        browser={"url": _BROWSER_SERVER},
         search={"providers": ["firecrawl"]},
         firecrawl={"api_key": "fc-test"},
     )
-    keyring_store.set_password("devops-cli", "crawl4ai_api_token", "c4a-token")
     result = {"title": "Gitleaks", "url": "https://example.com/gitleaks", "description": "Scans."}
     web.content(_FIRECRAWL_URL, json.dumps({"success": True, "data": {"web": [result]}}).encode())
-    web.respond(
-        "POST", f"{_C4A_SERVICE}/md", 200, {"success": True, "markdown": "The flag --dir exists."}
-    )
-    return web
+    browser_server.serve_all("The flag --dir exists.")
+    return browser_server
 
 
 def test_fetch_page_is_a_tool_only_when_the_round_gives_the_fetch(git_repo: Path) -> None:
@@ -768,7 +765,7 @@ def test_fetch_page_is_a_tool_only_when_the_round_gives_the_fetch(git_repo: Path
 
 
 def test_a_page_that_a_search_returned_can_be_fetched_and_one_that_it_did_not_cannot(
-    git_repo: Path, crawl4ai: WebFake
+    git_repo: Path, browser: BrowserFake
 ) -> None:
     tools = InvestigationTools(
         source=git_repo, sha=inspect_checkout(git_repo, REPO), web=True, pages=PageFetch("refine")
@@ -786,7 +783,7 @@ def test_a_page_that_a_search_returned_can_be_fetched_and_one_that_it_did_not_ca
         "The flag --dir exists." in str(after.return_value),
         other.metadata,
         cited,
-        [r.url for r in crawl4ai.recorded if r.url.startswith(_C4A_SERVICE)],
+        browser.visits,
         tools.searched,
     ) == (
         ToolOutcome.ERROR,
@@ -794,7 +791,7 @@ def test_a_page_that_a_search_returned_can_be_fetched_and_one_that_it_did_not_ca
         True,
         ToolOutcome.ERROR,
         {"https://example.com/gitleaks"},
-        [f"{_C4A_SERVICE}/md"],
+        ["https://example.com/gitleaks"],
         [
             "fetch_page 'https://example.com/gitleaks'",
             "search_web 'gitleaks dir'",
@@ -805,8 +802,8 @@ def test_a_page_that_a_search_returned_can_be_fetched_and_one_that_it_did_not_ca
 
 
 @time_machine.travel(datetime(2026, 11, 7, 12, 0, tzinfo=UTC), tick=False)
-def test_a_round_on_a_public_repository_with_a_crawl4ai_url_offers_fetch_page(
-    git_repo: Path, crawl4ai: WebFake
+def test_a_round_on_a_public_repository_with_a_browser_url_offers_fetch_page(
+    git_repo: Path, browser: BrowserFake
 ) -> None:
     """The item text names a page, so the model may fetch it with no search. The answer of the
     tool reaches the model inside the frame of outside data, and the request says that the tool
@@ -839,7 +836,7 @@ def test_a_round_on_a_public_repository_with_a_crawl4ai_url_offers_fetch_page(
     )
 
 
-def test_a_round_with_no_crawl4ai_url_offers_no_fetch_page(
+def test_a_round_with_no_browser_url_offers_no_fetch_page(
     git_repo: Path, store: InMemoryRoadmapStore
 ) -> None:
     store.seed_visibility(is_private=False)

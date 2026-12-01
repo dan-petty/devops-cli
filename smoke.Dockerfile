@@ -54,6 +54,8 @@ RUN <<SMOKE
 set -eu
 test "$(id -u)" = 1000
 python -m devops_cli.roadmap.runner_tools
+# The driver of the browser client starts: it is a Node runtime that needs a system library (#8050).
+python -c 'from playwright.sync_api import sync_playwright; sync_playwright().start().stop()'
 if command -v gcc; then exit 1; fi
 SMOKE
 
@@ -75,6 +77,8 @@ set -eu
 test "$(id -u)" = 1000
 kubectl version --client
 helm version
+# The driver of the browser client starts: it is a Node runtime that needs a system library (#8050).
+python -c 'from playwright.sync_api import sync_playwright; sync_playwright().start().stop()'
 SMOKE
 
 # The Service image has the programs of its jobs, and no build or test tool.
@@ -85,6 +89,8 @@ test "$(id -u)" = 1000
 gh --version
 git --version
 openspec --version
+# The driver of the browser client starts: it is a Node runtime that needs a system library (#8050).
+python -c 'from playwright.sync_api import sync_playwright; sync_playwright().start().stop()'
 if command -v uv; then exit 1; fi
 if command -v gcc; then exit 1; fi
 if python -c 'import pytest' 2>/dev/null; then exit 1; fi

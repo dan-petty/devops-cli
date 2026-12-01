@@ -106,7 +106,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `OtlpProtocolError` | `TELEMETRY_ERROR` | `1` | Telemetry | Raised when the OTLP protocol or endpoint asks for gRPC, which devops-cli does not send. |
 | `OutputCapReached` | `OUTPUT_CAP_REACHED` | `15` | Ai | A model reply ended with the finish reason `length`: the model did not stop, and the output cap ended the call (#2869). The message names the cap. The run drops a reply that a hook rejects, so the error holds it in `response`, for the spend. |
 | `OverWindowError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when the inputs of an implement step measure more than the window allows (#3057). |
-| `PageTextError` | `PAGE_TEXT_ERROR` | `1` | Ai | Raised when the Crawl4AI service returns no usable text for a page. |
+| `PageTextError` | `PAGE_TEXT_ERROR` | `1` | Ai | Raised when the browser server gives no usable text for a page. |
 | `PhaseOutputError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when `publish` cannot read an output of the agent phase as data: a link in its path, a file that is not a regular file, a file over its size limit, or text that is not the model of the file (#6601). |
 | `PoolLoadError` | `DEVOPS_CLI_ERROR` | `1` | Ai | Prometheus could not answer a pool load query. |
 | `PublishRefusedError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when `publish` refuses the patch of the agent phase before the push: git cannot apply it, or it adds or changes a link, a gitlink, `.gitmodules` or a workflow file that the plan does not name (#6601). The message names the reason and each path, masked. |
@@ -155,7 +155,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `SecurityError` | `SECURITY_ERROR` | `1` | Security | Base exception for all security, policy, and egress violations. |
 | `ServiceAddressError` | `K8S_ERROR` | `1` | K8s | Raised when a cluster service address cannot be resolved. |
 | `ServiceNotReachableError` | `DEVOPS_CLI_ERROR` | `1` | K8s | A service cannot be reached from outside the cluster. |
-| `ServiceProbeError` | `K8S_SERVICE_PROBE_ERROR` | `1` | K8s | Raised when `devops k8s crawl4ai-check` or `devops k8s searxng-check` cannot probe a service: the forward, the throwaway pod or the probe fails, or a check fails (#3894, #3929). |
+| `ServiceProbeError` | `K8S_SERVICE_PROBE_ERROR` | `1` | K8s | Raised when `devops k8s browser-check` or `devops k8s searxng-check` cannot probe a service: the forward, the throwaway pod or the probe fails, or a check fails (#3894, #3929). |
 | `ServiceRequestError` | `SERVICE_REQUEST_ERROR` | `1` | Http | Raised when a request to a cluster service fails after the attempts of its retry policy. |
 | `ServiceStatusError` | `SERVICE_STATUS_ERROR` | `1` | Telemetry | Raised when querying upstream published service status fails. |
 | `ServiceStoppingError` | `SERVICE_STOPPING` | `1` | Roadmap | Raised when a request ends because the Service is stopping (#2753). |

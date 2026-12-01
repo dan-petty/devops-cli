@@ -158,12 +158,6 @@ CREDENTIALS: tuple[Credential, ...] = (
         "Secret devops/roadmap-service-llm-key (stored in OS keyring)",
     ),
     Credential(
-        "crawl4ai.api_token",
-        "Bearer token of the Crawl4AI service, which `devops k8s push-secrets` writes to Secret "
-        "research/crawl4ai and to Secret devops/devops-cli (stored in OS keyring)",
-        aliases=("CRAWL4AI_API_TOKEN",),
-    ),
-    Credential(
         "gemini.api_key",
         "Google Gemini API key that `devops k8s push-secrets` writes to the LLM gateway Secret "
         "(stored in OS keyring)",

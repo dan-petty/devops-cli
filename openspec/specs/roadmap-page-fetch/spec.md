@@ -5,17 +5,6 @@ The tool `fetch_page` lets refine's investigation and the alternatives check rea
 
 ## Requirements
 
-### Requirement: The tool is on for a public repository with a Crawl4AI address
-A round SHALL give `fetch_page` to refine's investigation and to the alternatives check only when web search is on for the round and `crawl4ai.url` is set. The stage planner SHALL NOT have the tool.
-
-#### Scenario: A public repository with a Crawl4AI address
-- **WHEN** the repository is public, a search provider is configured and `crawl4ai.url` is set
-- **THEN** `fetch_page` is in the tool list of the investigation and of the check
-
-#### Scenario: No Crawl4AI address or a private repository
-- **WHEN** `crawl4ai.url` is empty, or the repository is private
-- **THEN** `fetch_page` is in no tool list
-
 ### Requirement: A fetch needs a named https URL
 The tool SHALL fetch an https URL only, and only a URL that a `search_web` result of the same run returned or that the title or body of the item names. It SHALL refuse any other URL with a message and send no request.
 
@@ -39,7 +28,7 @@ The tool SHALL fetch at most 3 pages in a run. A fetch that fails SHALL use one.
 - **THEN** the first 3 calls give page text, the fourth gives the limit message, and 3 requests reach the service
 
 #### Scenario: A failed fetch
-- **WHEN** the service answers HTTP 500
+- **WHEN** the page answers HTTP 500
 - **THEN** the tool answers with the reason as text, the round goes on, and one fetch is used
 
 ### Requirement: The page text reaches the model as data
@@ -63,3 +52,14 @@ Each call of `PageFetch` SHALL add 1 to `devops_cli_roadmap_page_fetches_total` 
 #### Scenario: A page read of the stage planner is counted
 - **WHEN** the stage planner reads a page for an ask-mode answer
 - **THEN** the counter has one point with the result `ok` for the toolset `stage`
+
+### Requirement: The tool is on for a public repository with a browser server
+A round SHALL give `fetch_page` to refine's investigation and to the alternatives check only when web search is on for the round and `browser.url` is set. The stage planner SHALL NOT have the tool.
+
+#### Scenario: A public repository with a browser server
+- **WHEN** the repository is public, a search provider is configured and `browser.url` is set
+- **THEN** `fetch_page` is in the tool list of the investigation and of the check
+
+#### Scenario: No browser server or a private repository
+- **WHEN** `browser.url` is not set, or the repository is private
+- **THEN** `fetch_page` is in no tool list

@@ -28,10 +28,10 @@ from tests.support.kubectl_calls import (
     verb,
 )
 
-_LABELS = {"app.kubernetes.io/name": "crawl4ai"}
+_LABELS = {"app.kubernetes.io/name": "searxng"}
 _METADATA = PodTarget(role="<metadata>", host="169.254.169.254", port=80)
 _CLUSTER_IP = PodTarget(role="<private-cluster-ip>", host="192.0.2.10", port=8080)
-_PREFIX = "crawl4ai-check"
+_PREFIX = "searxng-check"
 _URL = "http://mcp-server.devops.svc.cluster.local:8001/implementation/mcp"
 _HTTP_PREFIX = "devops-probe"
 _CANNOT_CONNECT = 7

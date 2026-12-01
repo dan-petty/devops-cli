@@ -68,7 +68,6 @@ RUNS_PASSWORD = "runs-keyring-value-0001"
 CACHE_PASSWORD = "cache-keyring-value-0001"
 DEVOPS_CACHE_PASSWORD = "devops-cache-keyring-value-0001"
 TUNNEL_TOKEN = "tunnel-keyring-value-0001"
-CRAWL4AI_TOKEN = "crawl4ai-keyring-value-0001"
 SEARXNG_SECRET = "searxng-keyring-value-0001"
 SEARXNG_METRICS_PASSWORD = "searxng-metrics-keyring-value-0001"
 MCP_TOKEN = "mcp-keyring-value-0001"
@@ -83,7 +82,6 @@ FULL_KEYRING = {
     DEVOPS_CACHE_VALKEY_AUTH_KEY: DEVOPS_CACHE_PASSWORD,
     "cloudflare_tunnel_token": TUNNEL_TOKEN,
     "service_github_app_private_key": APP_KEY,
-    "crawl4ai_api_token": CRAWL4AI_TOKEN,
     "searxng_secret_key": SEARXNG_SECRET,
     "searxng_metrics_password": SEARXNG_METRICS_PASSWORD,
     "mcp_token": MCP_TOKEN,
@@ -303,13 +301,11 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
             ],
             "cloudflared/cloudflared-token": ["token"],
             "devops/valkey-roadmap-auth": ["agent", "brain", "metrics", "users.acl"],
-            "research/crawl4ai": ["CRAWL4AI_API_TOKEN"],
             "research/searxng": ["SEARXNG_SECRET"],
             "research/searxng-metrics-auth": ["password", "username"],
             "devops/mcp-server": ["DEVOPS_CLI_MCP_TOKEN"],
             "devops/devops-cli": [
                 "DEVOPS_CLI_AI_API_KEY",
-                "DEVOPS_CLI_CRAWL4AI_API_TOKEN",
                 "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN",
                 "DEVOPS_CLI_MCP_STAGE_TOKEN",
                 "DEVOPS_CLI_QDRANT_API_KEY",
@@ -340,7 +336,6 @@ def test_keyring_values_without_live_secrets_are_created_and_restart_readers(
         {
             APP_KEY_ENTRY: APP_KEY,
             "DEVOPS_CLI_AI_API_KEY": GATEWAY_KEY,
-            "DEVOPS_CLI_CRAWL4AI_API_TOKEN": CRAWL4AI_TOKEN,
             "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_MCP_STAGE_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_VALKEY_PASSWORD": DEVOPS_CACHE_PASSWORD,
@@ -453,7 +448,6 @@ def test_the_devops_api_key_is_adopted_from_the_gateway_secret_never_generated(
         keyring_store,
         values={
             "service_github_app_private_key": APP_KEY,
-            "crawl4ai_api_token": CRAWL4AI_TOKEN,
             "searxng_secret_key": SEARXNG_SECRET,
             "searxng_metrics_password": SEARXNG_METRICS_PASSWORD,
             "mcp_token": MCP_TOKEN,
@@ -475,7 +469,6 @@ def test_the_devops_api_key_is_adopted_from_the_gateway_secret_never_generated(
         {
             APP_KEY_ENTRY: APP_KEY,
             "DEVOPS_CLI_AI_API_KEY": "sk-live-gateway-0001",
-            "DEVOPS_CLI_CRAWL4AI_API_TOKEN": CRAWL4AI_TOKEN,
             "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_MCP_STAGE_TOKEN": MCP_TOKEN,
             "DEVOPS_CLI_VALKEY_PASSWORD": "live-devops-cache-0001",
@@ -654,7 +647,6 @@ def test_stack_devops_reads_the_app_key_gateway_key_and_webhook_secret_and_runs_
             "service_github_app_webhook_secret",
             "firecrawl_api_key",
             DEVOPS_CACHE_VALKEY_AUTH_KEY,
-            "crawl4ai_api_token",
             "roadmap_service_llm_key",
             "mcp_token",
             "argocd_token",
@@ -758,40 +750,6 @@ def test_no_value_reaches_argv_logs_or_output(
     texts = [argv, caplog.text, result.output, result.stderr if result.stderr_bytes else ""]
     assert (result.exit_code, [v for v in values + encoded if any(v in t for t in texts)]) == (
         0,
-        [],
-    )
-
-
-def test_the_crawl4ai_token_is_made_once_for_both_secrets_and_reaches_no_output(
-    cluster: FakeCluster,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    keyring_store: FakeKeyring,
-) -> None:
-    caplog.set_level(logging.DEBUG)
-    backend = _install(
-        monkeypatch,
-        cluster,
-        keyring_store,
-        values={k: v for k, v in FULL_KEYRING.items() if k != "crawl4ai_api_token"},
-    )
-    dry_run = _push("--dry-run")
-    result = _push()
-    token = backend.writes["crawl4ai_api_token"]
-    argv = " ".join(" ".join(call.argv) for call in cluster.calls)
-    texts = [argv, caplog.text, result.output, dry_run.output]
-    encoded = base64.b64encode(token.encode()).decode()
-    assert (
-        result.exit_code,
-        len(token) >= 43,
-        cluster.live_data("research", "crawl4ai"),
-        cluster.live_data("devops", "devops-cli")["DEVOPS_CLI_CRAWL4AI_API_TOKEN"],
-        [t for t in texts if token in t or encoded in t],
-    ) == (
-        0,
-        True,
-        {"CRAWL4AI_API_TOKEN": token},
-        token,
         [],
     )
 

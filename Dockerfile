@@ -196,9 +196,12 @@ COPY --link --from=uv-seed-record /seed.json /seed.json
 # image, and OpenSpec from the `openspec` stage. The image holds no uv, curl or pip.
 FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS service-deps
 
+# libatomic1: the Node runtime inside the Python package `playwright`, which runs the browser client
+# of the page fetch, loads it (#8050). The stages of smoke.Dockerfile start that runtime.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     git \
     ca-certificates \
+    libatomic1 \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/python3.14/site-packages/pip* /usr/local/bin/pip*
 

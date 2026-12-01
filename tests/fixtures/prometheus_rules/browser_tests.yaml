@@ -1,0 +1,156 @@
+# promtool rule unit tests of the alert group browser in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#8050). Each alert fires on a sample series
+# and stays quiet on a normal one. The series of a workstation (job="devops-cli", from `devops ai
+# fetch-page`), of a page that answers with an error status and of another Deployment are in the
+# quiet cases, and the rules must not count them.
+#
+# tests/prometheus/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files`
+# names, beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts
+# each series at time 0, one sample each `interval`. A counter that grows by 1 each minute gives
+# 59 over the 59 minutes of samples in a 1h range, and increase() makes it 60 by extrapolation to
+# the range. A counter with no sample in the hour before the range started in the range, and the
+# rules give its last value (#2505).
+rule_files:
+  - browser.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: More than half of the fetches getting no page for an hour fires
+    interval: 1m
+    input_series:
+      # In the hour before 90m: 60 fetches ok and 120 with no page. Two thirds fail.
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="ok"}'
+        values: '0+1x90'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}'
+        values: '0+2x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: PageTextFetchesFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "66.67% of the page fetches of the roadmap Service got no page in the last hour"
+              description: "At least 5 page fetches of the roadmap Service got no page in the last hour, and more than half of its fetches. The browser server gave no browser, or the pages did not load. A page that answers with an HTTP error status does not count. Read the warnings with kubectl -n devops logs deployment/roadmap-service, and the server with kubectl -n research logs deployment/browser. Then run devops k8s browser-check (docs/CLUSTER.md, Browser server)."
+
+  - name: Failures that start in the hour count from their first value
+    interval: 1m
+    input_series:
+      # New series: the first flush at 60m holds 8 failed fetches and 2 that succeeded.
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}'
+        values: '_x60 8x30'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="ok"}'
+        values: '_x60 2x30'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: PageTextFetchesFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "80% of the page fetches of the roadmap Service got no page in the last hour"
+              description: "At least 5 page fetches of the roadmap Service got no page in the last hour, and more than half of its fetches. The browser server gave no browser, or the pages did not load. A page that answers with an HTTP error status does not count. Read the warnings with kubectl -n devops logs deployment/roadmap-service, and the server with kubectl -n research logs deployment/browser. Then run devops k8s browser-check (docs/CLUSTER.md, Browser server)."
+      # The hour after the last sample holds no new fetch, so the alert ends.
+      - eval_time: 155m
+        alertname: PageTextFetchesFailing
+        exp_alerts: []
+
+  - name: Fewer than 5 failures stay quiet, also when all of the fetches failed
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}'
+        values: '_x70 3x20'
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: PageTextFetchesFailing
+        exp_alerts: []
+
+  - name: A few failures among many fetches stay quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="ok"}'
+        values: '0+10x90'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}'
+        values: '0+1x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: PageTextFetchesFailing
+        exp_alerts: []
+
+  - name: Pages that answer with an error status stay quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="404"}'
+        values: '0+10x90'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="ok"}'
+        values: '0+1x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: PageTextFetchesFailing
+        exp_alerts: []
+
+  - name: Fetches of a workstation, and a service with no series, stay quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_page_text_fetches_total{job="devops-cli", result="error"}'
+        values: '0+5x90'
+      - series: 'devops_cli_page_text_fetches_total{job="devops-cli", result="ok"}'
+        values: '0+1x90'
+      - series: 'devops_cli_web_searches_total{job="roadmap-service", backend="firecrawl", result="402"}'
+        values: '0+5x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: PageTextFetchesFailing
+        exp_alerts: []
+
+  - name: A Deployment with no available replica fires after 15 minutes
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="research", deployment="browser"}'
+        values: '1x5 0x40'
+      - series: 'kube_deployment_spec_replicas{namespace="research", deployment="browser"}'
+        values: '1x45'
+    alert_rule_test:
+      # The replica went at 5m: the wait of 15 minutes has not ended at 15m.
+      - eval_time: 15m
+        alertname: BrowserUnavailable
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: BrowserUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: research
+              deployment: browser
+            exp_annotations:
+              summary: "The browser server has no available replica"
+              description: "Deployment research/browser wants a replica and has had none available for 15 minutes, so the roadmap Service cannot read page text. Read the events with kubectl -n research describe deployment/browser, and the log with kubectl -n research logs deployment/browser (docs/CLUSTER.md, Browser server)."
+
+  - name: A replica that came back, a Deployment set to 0 replicas, and another Deployment stay quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="research", deployment="browser"}'
+        values: '0x20 1x20'
+      - series: 'kube_deployment_spec_replicas{namespace="research", deployment="browser"}'
+        values: '1x40'
+      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="roadmap-service"}'
+        values: '0x40'
+      - series: 'kube_deployment_spec_replicas{namespace="devops", deployment="roadmap-service"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: BrowserUnavailable
+        exp_alerts: []
+
+  - name: A Deployment that a person set to 0 replicas stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="research", deployment="browser"}'
+        values: '0x40'
+      - series: 'kube_deployment_spec_replicas{namespace="research", deployment="browser"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: BrowserUnavailable
+        exp_alerts: []

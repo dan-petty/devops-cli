@@ -37,6 +37,9 @@ spec:
         # The policy valkey-ingress-roadmap admits only a pod with this label to valkey-roadmap
         # (#4676; docs/CLUSTER.md, valkey-roadmap).
         valkey-client: "true"
+        # The ingress policies of the browser server admit only a pod with this label (#8050;
+        # docs/CLUSTER.md, Browser server).
+        browser-client: "true"
       annotations:
         prometheus.io/scrape: "true"
         # CONST_SERVICE_METRICS_PORT: the metrics server of the Service, which serves the counters
@@ -134,12 +137,6 @@ spec:
                 secretKeyRef:
                   name: valkey-roadmap-auth
                   key: brain
-                  optional: true
-            - name: DEVOPS_CLI_CRAWL4AI_API_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: devops-cli
-                  key: DEVOPS_CLI_CRAWL4AI_API_TOKEN
                   optional: true
             - name: DEVOPS_CLI_CONFIG
               value: /config/devops-cli.yaml

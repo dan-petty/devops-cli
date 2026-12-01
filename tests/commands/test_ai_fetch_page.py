@@ -1,6 +1,6 @@
-"""`devops ai fetch-page` reads the text of one page through the Crawl4AI service (#3892).
+"""`devops ai fetch-page` reads the text of one page through the browser server (#3892, #8050).
 
-The service is the HTTP fake and its token is in the keyring fake. The client has its own tests in
+`BrowserFake` stands in for the Playwright driver. The client has its own tests in
 `tests/ai/test_page_text.py`: these tests cover what the command prints and how it exits.
 """
 
@@ -13,42 +13,36 @@ from typing import Any
 import pytest
 
 from devops_cli.config.defaults import DEFAULT_PAGE_TEXT_MAX_CHARS
-from tests.support.fakes.http import WebFake
-from tests.support.fakes.keyring import FakeKeyring
+from tests.support.fakes.browser import BrowserFake
 
-_SERVICE = "http://127.0.0.1:11235"
-_MD_URL = f"{_SERVICE}/md"
-_TOKEN = "c4a-secret-token"
+_SERVER = "ws://127.0.0.1:13000/"
 _PAGE = "https://example.com/docs/page"
-_REPLY = {"url": _PAGE, "markdown": "# Page title\n\nThe body of the page.", "success": True}
+_TEXT = "Page title\n\nThe body of the page."
 
 
 @pytest.fixture
-def service(config: Callable[..., Path], keyring_store: FakeKeyring, web: WebFake) -> WebFake:
-    """The Crawl4AI service behind a port-forward, with its token in the credential store."""
-    config(crawl4ai={"url": _SERVICE})
-    keyring_store.set_password("devops-cli", "crawl4ai_api_token", _TOKEN)
-    return web
+def server(config: Callable[..., Path], browser_server: BrowserFake) -> BrowserFake:
+    """The browser server behind a port-forward, with the fake browser behind it."""
+    config(browser={"url": _SERVER})
+    return browser_server
 
 
 def test_the_output_holds_the_source_line_and_the_page_text(
-    cli: Callable[..., Any], service: WebFake
+    cli: Callable[..., Any], server: BrowserFake
 ) -> None:
-    service.respond("POST", _MD_URL, 200, _REPLY)
+    server.serve(_PAGE, _TEXT)
 
     result = cli("ai", "fetch-page", _PAGE)
 
     assert result.exit_code == 0
     assert f"Source: {_PAGE}" in result.output
-    assert "# Page title\n\nThe body of the page." in result.output
-    assert result.output.index("Source:") < result.output.index("# Page title")
+    assert _TEXT in result.output
+    assert result.output.index("Source:") < result.output.index("Page title")
     assert "truncated" not in result.output
-    assert _TOKEN not in result.output
 
 
-def test_a_cut_text_says_so(cli: Callable[..., Any], service: WebFake) -> None:
-    reply = {**_REPLY, "markdown": "x" * (DEFAULT_PAGE_TEXT_MAX_CHARS + 10)}
-    service.respond("POST", _MD_URL, 200, reply)
+def test_a_cut_text_says_so(cli: Callable[..., Any], server: BrowserFake) -> None:
+    server.serve(_PAGE, "x" * (DEFAULT_PAGE_TEXT_MAX_CHARS + 10))
 
     result = cli("ai", "fetch-page", _PAGE)
 
@@ -62,61 +56,58 @@ def test_a_cut_text_says_so(cli: Callable[..., Any], service: WebFake) -> None:
         ("http://192.0.2.5/admin", "public web host"),
     ],
 )
-def test_a_refused_page_url_exits_non_zero_with_the_reason_and_sends_nothing(
-    cli: Callable[..., Any], service: WebFake, page: str, reason: str
+def test_a_refused_page_url_exits_non_zero_with_the_reason_and_connects_to_nothing(
+    cli: Callable[..., Any], server: BrowserFake, page: str, reason: str
 ) -> None:
     result = cli("ai", "fetch-page", page)
 
     assert result.exit_code != 0
     assert reason in result.output
-    assert service.recorded == []
+    assert server.started == 0
 
 
-def test_an_empty_service_setting_is_named(
-    cli: Callable[..., Any], config: Callable[..., Path], web: WebFake
+def test_an_unset_server_setting_is_named(
+    cli: Callable[..., Any], config: Callable[..., Path], browser_server: BrowserFake
 ) -> None:
     config()
 
     result = cli("ai", "fetch-page", _PAGE)
 
     assert result.exit_code != 0
-    assert "crawl4ai.url" in result.output
-    assert web.recorded == []
+    assert "browser.url" in result.output
+    assert browser_server.started == 0
 
 
 def test_a_failed_fetch_exits_non_zero_with_the_status(
-    cli: Callable[..., Any], service: WebFake
+    cli: Callable[..., Any], server: BrowserFake
 ) -> None:
-    service.respond("POST", _MD_URL, 503, {"detail": "busy"})
+    server.serve(_PAGE, "busy", status=503)
 
     result = cli("ai", "fetch-page", _PAGE)
 
     assert result.exit_code != 0
     assert "HTTP 503" in result.output
-    assert _TOKEN not in result.output
 
 
-def test_a_dry_run_sends_no_request_and_shows_the_request(
-    cli: Callable[..., Any], service: WebFake
+def test_a_dry_run_connects_to_nothing_and_shows_the_calls(
+    cli: Callable[..., Any], server: BrowserFake
 ) -> None:
     result = cli("ai", "fetch-page", _PAGE, "--dry-run")
 
     assert result.exit_code == 0
-    assert service.recorded == []
-    assert f"POST {_MD_URL}" in result.output
-    assert _PAGE in result.output
-    assert "<crawl4ai.api_token>" in result.output
-    assert _TOKEN not in result.output
+    assert server.started == 0
+    assert f"WebSocket {_SERVER}" in result.output
+    assert f"load {_PAGE}" in result.output
 
 
-def test_a_dry_run_still_refuses_a_page_url_and_an_empty_setting(
-    cli: Callable[..., Any], config: Callable[..., Path], web: WebFake
+def test_a_dry_run_still_refuses_a_page_url_and_an_unset_setting(
+    cli: Callable[..., Any], config: Callable[..., Path], browser_server: BrowserFake
 ) -> None:
     config()
 
     unset = cli("ai", "fetch-page", _PAGE, "--dry-run")
     refused = cli("ai", "fetch-page", "http://192.0.2.5/", "--dry-run")
 
-    assert (unset.exit_code != 0, "crawl4ai.url" in unset.output) == (True, True)
+    assert (unset.exit_code != 0, "browser.url" in unset.output) == (True, True)
     assert refused.exit_code != 0
-    assert web.recorded == []
+    assert browser_server.started == 0

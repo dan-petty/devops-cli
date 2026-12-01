@@ -1928,7 +1928,7 @@ def fetch_page_cmd(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Read the text of one page through the Crawl4AI service."""
+    """Read the text of one page through the browser server."""
     if dry_run or is_dry_run():
         from devops_cli.ai.ai_plans import plan_ai_fetch_page
 

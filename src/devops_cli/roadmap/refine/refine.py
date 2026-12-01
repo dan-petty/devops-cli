@@ -1267,7 +1267,7 @@ def collect_context(
 class WebSearch:
     """The round's web search: whether the investigation searches the web, or, when web search is
     off, the reason, which the plan reports once (#2398). `fetch` is true when the investigation may
-    also fetch the text of a page: web search is on and `crawl4ai.url` is set (#3890)."""
+    also fetch the text of a page: web search is on and `browser.url` is set (#3890)."""
 
     on: bool = False
     off_reason: str | None = None
