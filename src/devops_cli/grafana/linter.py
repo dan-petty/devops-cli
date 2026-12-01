@@ -29,6 +29,7 @@ from devops_cli.models.grafana import DashboardLintIssue, DashboardLintReport
 
 _GRAPH_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "graph", "barchart"})
 _UNIT_REQUIRED_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "stat"})
+_TIME_SERIES_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "graph"})
 _DURATION_UNITS: Final[frozenset[str]] = frozenset({"s", "ms"})
 _RATE_WINDOW_FUNCTIONS: Final[frozenset[str]] = frozenset({"rate", "irate", "increase", "delta"})
 _VALID_RATE_WINDOWS: Final[frozenset[str]] = frozenset(
@@ -47,6 +48,9 @@ ALLOWED_GRAFANA_COLOR_NAMES: Final[frozenset[str]] = frozenset(
         grafana_color("error"),
     }
 )
+# The Grafana default palette, and the legend that Grafana writes from the labels of a series.
+_PALETTE_MODE: Final = "palette-classic"
+_AUTO_LEGEND: Final = "__auto"
 ALLOWED_COLOR_MODES: Final[frozenset[str]] = frozenset(
     {"fixed", "thresholds", "shades", "continuous-cividis"}
 )
@@ -343,14 +347,16 @@ def _check_color_value(raw_color: Any, panel_title: str) -> list[DashboardLintIs
     return []
 
 
-def _check_color_mapping(color_cfg: Any, panel_title: str) -> list[DashboardLintIssue]:
+def _check_color_mapping(
+    color_cfg: Any, panel_title: str, modes: frozenset[str]
+) -> list[DashboardLintIssue]:
     """Validate a Grafana field `color` object (`mode` and optional `fixedColor`)."""
     if not isinstance(color_cfg, dict):
         return []
     issues: list[DashboardLintIssue] = []
     mode = color_cfg.get("mode")
-    if isinstance(mode, str) and mode not in ALLOWED_COLOR_MODES:
-        allowed = ", ".join(sorted(ALLOWED_COLOR_MODES))
+    if isinstance(mode, str) and mode not in modes:
+        allowed = ", ".join(sorted(modes))
         issues.append(
             _issue(
                 "error",
@@ -387,22 +393,40 @@ def _check_fill_opacity(value: Any, panel_title: str) -> list[DashboardLintIssue
     return []
 
 
-def _check_overrides_design(
-    overrides: list[dict[str, Any]], panel_title: str
-) -> list[DashboardLintIssue]:
+def _draws_lines(panel: Panel) -> bool:
+    """Whether `panel` is a time series that draws lines, where a fill hides other series. The
+    fill of a bar, a state timeline or a status history is its data (#7996)."""
+    custom = panel.field_config.defaults.custom if panel.field_config else {}
+    return panel.type in _TIME_SERIES_PANEL_TYPES and custom.get("drawStyle") != "bars"
+
+
+def _color_modes(panel: Panel) -> frozenset[str]:
+    """The color modes of `panel`. A time series with one series for each value of a label can
+    use the default palette, which shades of one color cannot replace (#7996)."""
+    per_label = panel.type in _TIME_SERIES_PANEL_TYPES and any(
+        "{{" in target.legend_format or target.legend_format == _AUTO_LEGEND
+        for target in panel.targets
+    )
+    return ALLOWED_COLOR_MODES | {_PALETTE_MODE} if per_label else ALLOWED_COLOR_MODES
+
+
+def _check_overrides_design(panel: Panel) -> list[DashboardLintIssue]:
     """Validate color, threshold, and fillOpacity properties inside panel field overrides."""
     issues: list[DashboardLintIssue] = []
+    overrides = panel.field_config.overrides if panel.field_config else []
     for override in overrides:
         for prop in override.get("properties", []):
             if not isinstance(prop, dict):
                 continue
             prop_id = prop.get("id")
             if prop_id == "color":
-                issues.extend(_check_color_mapping(prop.get("value"), panel_title))
+                issues.extend(
+                    _check_color_mapping(prop.get("value"), panel.title, _color_modes(panel))
+                )
             elif prop_id == "thresholds":
-                issues.extend(_check_thresholds_block(prop.get("value"), panel_title))
-            elif prop_id == "custom.fillOpacity":
-                issues.extend(_check_fill_opacity(prop.get("value"), panel_title))
+                issues.extend(_check_thresholds_block(prop.get("value"), panel.title))
+            elif prop_id == "custom.fillOpacity" and _draws_lines(panel):
+                issues.extend(_check_fill_opacity(prop.get("value"), panel.title))
     return issues
 
 
@@ -420,10 +444,11 @@ def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
     if panel.field_config is None:
         return issues
     defaults = panel.field_config.defaults
-    issues.extend(_check_color_mapping(defaults.color, panel.title))
+    issues.extend(_check_color_mapping(defaults.color, panel.title, _color_modes(panel)))
     issues.extend(_check_thresholds_block(defaults.thresholds, panel.title))
-    issues.extend(_check_fill_opacity(defaults.custom.get("fillOpacity"), panel.title))
-    issues.extend(_check_overrides_design(panel.field_config.overrides, panel.title))
+    if _draws_lines(panel):
+        issues.extend(_check_fill_opacity(defaults.custom.get("fillOpacity"), panel.title))
+    issues.extend(_check_overrides_design(panel))
     return issues
 
 

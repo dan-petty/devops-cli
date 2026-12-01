@@ -989,6 +989,72 @@ def test_own_dashboard_keeps_every_design_finding(marks: dict[str, Any]) -> None
         assert finding in messages
 
 
+def _design_findings(panel_type: str, *, legend: str = "", draw: str = "") -> list[str]:
+    """The findings of one panel with a unit, a fill of 70 and 20, and the default palette."""
+    palette = {"mode": "palette-classic"}
+    panel = {
+        "id": 1,
+        "type": panel_type,
+        "title": "Chart",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "fieldConfig": {
+            "defaults": {
+                "unit": "short",
+                "color": palette,
+                "custom": {"fillOpacity": 70} | ({"drawStyle": draw} if draw else {}),
+            },
+            "overrides": [{"properties": [{"id": "custom.fillOpacity", "value": 20}]}],
+        },
+        "targets": [{"expr": "up", "refId": "A", "legendFormat": legend}],
+    }
+    report = lint_dashboard(load_dashboard({"uid": "demo", "title": "Demo", "panels": [panel]}))
+    return [issue.message for issue in report.errors]
+
+
+@pytest.mark.parametrize(
+    ("panel_type", "draw", "refused"),
+    [
+        ("timeseries", "", True),
+        ("timeseries", "line", True),
+        ("graph", "", True),
+        ("timeseries", "bars", False),
+        ("state-timeline", "", False),
+        ("status-history", "", False),
+        ("barchart", "", False),
+    ],
+)
+def test_the_zero_fill_rule_holds_only_a_time_series_that_draws_lines(
+    panel_type: str, draw: str, refused: bool
+) -> None:
+    """The fill of a state timeline, a status history or a bar is its data (#7996)."""
+    fills = [m for m in _design_findings(panel_type, draw=draw) if "fillOpacity" in m]
+
+    assert len(fills) == (2 if refused else 0), fills
+
+
+@pytest.mark.parametrize(
+    ("panel_type", "legend", "refused"),
+    [
+        ("timeseries", "{{pod}}", False),
+        ("timeseries", "__auto", False),
+        ("graph", "{{ hostname }} GPU {{gpu}}", False),
+        ("timeseries", "p95", True),
+        ("timeseries", "", True),
+        ("stat", "{{pod}}", True),
+        ("piechart", "{{pod}}", True),
+    ],
+)
+def test_the_default_palette_is_for_a_time_series_with_one_line_for_each_label_value(
+    panel_type: str, legend: str, refused: bool
+) -> None:
+    """Shades of one color cannot tell such lines apart; fixed series keep the design colors
+    (#7996)."""
+    palette = [m for m in _design_findings(panel_type, legend=legend) if "palette-classic" in m]
+
+    assert bool(palette) is refused, palette
+
+
 def test_allowed_hex_colors_pass_three_to_one_on_grafana_backgrounds() -> None:
     """Every allowed series hex meets >= 3:1 WCAG 2.1 contrast on all four Grafana backgrounds (#4762)."""
     from coloraide import Color

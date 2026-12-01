@@ -456,7 +456,7 @@
         "defaults": {
           "unit": "short",
           "custom": {
-            "fillOpacity": 0,
+            "fillOpacity": 70,
             "lineWidth": 0
           },
           "mappings": [
