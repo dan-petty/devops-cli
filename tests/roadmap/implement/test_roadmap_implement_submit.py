@@ -301,7 +301,7 @@ def test_a_plan_with_few_files_gets_a_smaller_job_than_a_plan_with_many(
 
     small, large = (_sized(job) for job in _jobs(kube))
     assert (small, large) == (
-        ("1", "1", "1", "5Gi", "5Gi"),
+        ("2", "2", "2", "5Gi", "5Gi"),
         ("4", "4", "4", "11Gi", "11Gi"),
     )
 

@@ -126,7 +126,7 @@ def test_conflict_on_unclaimed_bot_pr_starts_one_fix_conflict_job(
     config: Callable[..., Path],
     tmp_path: Path,
 ) -> None:
-    """An unclaimed bot PR with CONFLICT starts one fix-conflict Job (`1` CPU / `5Gi`, `--confirm`)."""
+    """An unclaimed bot PR with CONFLICT starts one fix-conflict Job (`2` CPU / `5Gi`, `--confirm`)."""
     config(roadmap={"fix_conflict": {"mode": "on"}})
     issue = store.seed_issue("Conflicting work", fields={ItemField.PRIORITY: "P1-High"})
     pr = store.seed_pull("feat: bot change", head_ref=f"feat/{issue}-conflict")
@@ -154,7 +154,7 @@ def test_conflict_on_unclaimed_bot_pr_starts_one_fix_conflict_job(
     ]
     assert "--confirm" in runner["args"]
     assert (runner["resources"]["requests"]["cpu"], runner["resources"]["requests"]["memory"]) == (
-        "1",
+        "2",
         "5Gi",
     )
     assert job["metadata"]["labels"][COMPONENT_LABEL] == f"roadmap-{ServiceRow.FIX_CONFLICT}"

@@ -370,13 +370,16 @@ spec:
         (object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400)))
       message: The Job must set a deadline (activeDeadlineSeconds) of 14400 seconds at most, a stage Job the deadline of 10800 seconds of its template, and a planner run Job the deadline of 120 seconds of its template.
       reason: Forbidden
-    # The rows of `RUNNER_SIZES`: CPU 1 with 5Gi, and CPU 4 with 11Gi. Each limit equals its
+    # The rows of `RUNNER_SIZES`: CPU 2 with 5Gi, and CPU 4 with 11Gi. Each limit equals its
     # request, so the scheduler places the Job on a node that holds its limit (#7422). The worker
     # count of the test runner equals the CPU limit, because `pytest-xdist` counts the CPUs of the
     # node and not of the pod (#2806). On the three
     # containers the row is of `agent`, and `prepare` and `publish` have the small fixed row of
-    # the template. A stage Job has the size of cronjob-stage.yaml.
+    # the template. A stage Job has the size of cronjob-stage.yaml. An update that keeps the pod
+    # template keeps its size, so a change of a row does not refuse the update of a running Job
+    # of the old row, such as the move of its deadline (#8005).
     - expression: >-
+        (request.operation == "UPDATE" && object.spec.template == oldObject.spec.template) ||
         variables.containers.all(c, has(c.resources) &&
         has(c.resources.requests) && has(c.resources.limits) &&
         has(c.resources.requests.cpu) && has(c.resources.requests.memory) &&
@@ -392,11 +395,11 @@ spec:
         c.resources.limits.cpu == "1" && c.resources.limits.memory == "2Gi") :
         (c.resources.requests.cpu == c.resources.limits.cpu &&
         c.resources.requests.memory == c.resources.limits.memory &&
-        ((c.resources.limits.cpu == "1" && c.resources.requests.memory == "5Gi") ||
+        ((c.resources.limits.cpu == "2" && c.resources.requests.memory == "5Gi") ||
         (c.resources.limits.cpu == "4" && c.resources.requests.memory == "11Gi")) &&
         has(c.env) && c.env.exists(e, e.name == "PYTEST_XDIST_AUTO_NUM_WORKERS" &&
         has(e.value) && e.value == c.resources.limits.cpu)))))
-      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (1 CPU with 5Gi, or 4 CPU with 11Gi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi. A stage Job requests 250m CPU and 1Gi with limits of 1 CPU and 2Gi, the stage size, and a planner run Job requests and limits 1 CPU and 2Gi.
+      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (2 CPU with 5Gi, or 4 CPU with 11Gi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi. A stage Job requests 250m CPU and 1Gi with limits of 1 CPU and 2Gi, the stage size, and a planner run Job requests and limits 1 CPU and 2Gi.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

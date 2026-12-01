@@ -382,7 +382,7 @@ def check_the_job_from_the_runner_template_passes_in_every_image_form() -> None:
             _set_resources(memory="11Gi", limit="11Gi"), "size table", id="large-memory-small-cpu"
         ),
         pytest.param(_set_resources(cpu="4"), "size table", id="large-cpu-small-memory"),
-        pytest.param(_set_workers("2"), "size table", id="workers-differ-from-cpu"),
+        pytest.param(_set_workers("3"), "size table", id="workers-differ-from-cpu"),
         pytest.param(_drop_workers, "size table", id="no-worker-count"),
         pytest.param(_drop_memory_limit, "size table", id="no-memory-limit"),
         pytest.param(_set_resources(limit="16Gi"), "size table", id="memory-limit-above-request"),
@@ -620,6 +620,23 @@ def check_the_policy_admits_exactly_the_cpu_and_memory_pairs_of_the_size_table()
     }
 
     assert admitted == {(row.cpu, row.memory) for row in RUNNER_SIZES}
+
+
+def check_an_update_that_keeps_the_pod_template_passes_with_a_size_that_left_the_table() -> None:
+    """The Service updates a running Job, such as to move its deadline. A change of a row of the
+    table must not refuse that update of a Job that the old row made (#8005)."""
+    job = _changed(_set_resources(cpu="1", memory="5Gi", limit="5Gi"), _set_workers("1"))
+
+    assert (len(_refusals(job)), _refusals(job, update=True)) == (1, [])
+
+
+def check_an_update_that_changes_the_pod_template_to_a_size_outside_the_table_is_refused() -> None:
+    old = _job_of_size(RUNNER_SIZES[0])
+    new = _changed(_set_resources(cpu="1", memory="5Gi", limit="5Gi"), _set_workers("1"))
+
+    refused = _policy_refusals(POLICY_NAME, job=new, old=old, operation="UPDATE")
+
+    assert len(refused) == 1
 
 
 def check_a_job_with_the_size_of_the_template_is_refused() -> None:
