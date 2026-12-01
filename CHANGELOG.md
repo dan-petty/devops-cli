@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.268.0](https://github.com/dan-petty/devops-cli/compare/v0.267.0...v0.268.0) (2026-12-01)
+
+
+### Features
+
+* **ai:** send the task reasoning effort to a Claude gateway group ([#7988](https://github.com/dan-petty/devops-cli/issues/7988)) ([2205b53](https://github.com/dan-petty/devops-cli/commit/2205b53a905c3eed23669762b776759c794d8c03)), closes [#7974](https://github.com/dan-petty/devops-cli/issues/7974)
+
 ## [0.267.0](https://github.com/dan-petty/devops-cli/compare/v0.266.0...v0.267.0) (2026-12-01)
 
 
