@@ -16,7 +16,6 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
-from urllib.parse import urlsplit
 
 import httpx2
 import pytest
@@ -176,24 +175,24 @@ def test_fqdn_addressing_brackets_an_ipv6_ingress_host(
     assert (result.exit_code, _configured_url("grafana.url")) == (0, "https://[2001:db8::1]")
 
 
-def test_special_ipv6_and_scoped_address_parsing() -> None:
-    """Verify ::ffff:192.0.2.1 and fe80::1%eth0 bracket and round-trip cleanly."""
-    for raw in ("::ffff:192.0.2.1", "fe80::1%eth0"):
-        url_str = str(httpx2.URL(scheme="http", host=raw, port=8080))
-        assert url_str == f"http://[{raw}]:8080"
-        parsed_split = urlsplit(url_str)
-        parsed_httpx = httpx2.URL(url_str)
-        assert (
-            parsed_split.hostname,
-            parsed_split.port,
-            parsed_httpx.host,
-            parsed_httpx.port,
-        ) == (
-            raw,
-            8080,
-            raw,
-            8080,
-        )
+@pytest.mark.parametrize(
+    ("host", "written_host"),
+    [
+        ("::ffff:192.0.2.1", "::ffff:192.0.2.1"),
+        ("fe80::1%eth0", "fe80::1%25eth0"),
+    ],
+)
+def test_special_ipv6_and_scoped_address_parsing(host: str, written_host: str) -> None:
+    """A URL writes the `%` before an IPv6 zone as `%25` (RFC 6874), the only form that the URL
+    parser of kubectl accepts, and its host reads back with the plain `%` that a socket needs."""
+    url_str = str(httpx2.URL(scheme="http", host=host, port=8080))
+    read_back = httpx2.URL(url_str)
+
+    assert (url_str, read_back.host, read_back.port) == (
+        f"http://[{written_host}]:8080",
+        host,
+        8080,
+    )
 
 
 def test_tempo_to_otel_endpoint_conversion(
