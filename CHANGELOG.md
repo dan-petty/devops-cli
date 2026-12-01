@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.268.5](https://github.com/dan-petty/devops-cli/compare/v0.268.4...v0.268.5) (2026-12-01)
+
+
+### Bug Fixes
+
+* **roadmap:** create no implement Job for a changing plan ([#8013](https://github.com/dan-petty/devops-cli/issues/8013)) ([f45be1e](https://github.com/dan-petty/devops-cli/commit/f45be1edf96c10be708dbabeb4ea86067c844ce6))
+
 ## [0.268.4](https://github.com/dan-petty/devops-cli/compare/v0.268.3...v0.268.4) (2026-12-01)
 
 
