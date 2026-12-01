@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.268.2](https://github.com/dan-petty/devops-cli/compare/v0.268.1...v0.268.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **monitoring:** keep the line chart design rules off the other panels ([#7998](https://github.com/dan-petty/devops-cli/issues/7998)) ([75f6c64](https://github.com/dan-petty/devops-cli/commit/75f6c64ef7d5901c5e1b673017674dcabb78701f))
+* **roadmap:** run hooks in a checkout that has no uv.lock ([#7995](https://github.com/dan-petty/devops-cli/issues/7995)) ([6577056](https://github.com/dan-petty/devops-cli/commit/6577056270bd3257102c49b3c4e022d45500eeb5))
+
 ## [0.268.1](https://github.com/dan-petty/devops-cli/compare/v0.268.0...v0.268.1) (2026-12-01)
 
 
