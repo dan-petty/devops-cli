@@ -13,6 +13,6 @@
 
 - **A publish workflow that a tag starts.** Each credential that can push a tag could then start a publication (#7980, design A).
 - **This repository owns `release.yml`.** The template then no longer moves the caller, against one owner for each file (`templates/README.md` of the library; #7980, design C).
-- **No condition on the jobs with `needs`.** The scratch publish workflow of the library had no such job (`zz-publish.yml` at commit `aad3a603b5664fc3da391a40e6ab6f9a91ffb788`), so no run shows that they start after a failed release job. A skipped `Verify` job in a call with a passed `Build` job would also leave the release with no tag.
+- **No condition on the jobs with `needs`.** The scratch publish workflow of the library had no such job (`zz-publish.yml` at commit `aad3a603b5664fc3da391a40e6ab6f9a91ffb788`), so no run shows that they start after a failed release job. A skipped `Verify` job would leave its image with no tag and the release a draft.
 - **`job-time` also reads the old job names.** The command would hold two name lists for less than one day of releases: `devops gh api repos/dan-petty/devops-cli/releases` shows more than ten releases a day.
 - **A check of its own that compares the permission answer with the jobs.** The `actionlint` row covers it: with each of the five permissions of the answer removed or lowered in a scratch copy, `actionlint` 1.17.1 exits 1 and names the job. The library says that `actionlint` 1.7.12 does not report it.
