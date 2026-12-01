@@ -91,7 +91,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 |  | `devops workspace generate [OPTIONS]` | Regenerate the workspace file from all repos in the repos directory. |
 |  | `devops workspace open [OPTIONS]` | Open the workspace in VS Code. |
 |  | `devops workspace clean [OPTIONS]` | Clean stale reviews, analysis, logs, traces, benchmarks and cache under the data directory. |
-| [**openspec**](commands/openspec.md) | `devops openspec check` | Run the OpenSpec gate: validate every change and archived change, check the committed skills against a regeneration, render the instructions every agent reads, and find a requirement that two changes rewrite. Exits 1 on any problem. |
+| [**openspec**](commands/openspec.md) | `devops openspec check` | Run the OpenSpec gate: validate every change and archived change, render the instructions every agent reads, and find a requirement that two changes rewrite. Exits 1 on any problem. |
 |  | `devops openspec regenerate` | Rewrite the committed OpenSpec skills with `openspec update --force` under an isolated configuration, so no developer's own profile decides what is written. |
 |  | `devops openspec archive [OPTIONS] <change>` | Archive a change with `openspec archive <change> --yes`, then run `openspec validate --all --strict`. Both runs use an isolated configuration with telemetry off. The command exits 1 when a run fails, or when the archive leaves the change folder in place or makes no archive folder. A failed archive skips the validation. With --dry-run, it lists the two commands and runs none. |
 |  | `devops openspec new [OPTIONS] <issue>` | Create an OpenSpec change folder in project form for an issue. |

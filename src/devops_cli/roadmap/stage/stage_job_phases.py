@@ -791,7 +791,7 @@ _TEXT_MODE: Final[str] = "100644"
 _DELETED: Final[str] = "D"
 # The findings of the gate of OpenSpec that say nothing of the plan: the environment of the check.
 _CI_INFRA_CHECKS: Final[frozenset[GateCheck]] = frozenset(
-    {GateCheck.VERSION, GateCheck.CONFIGURATION, GateCheck.SKILLS, GateCheck.INSTRUCTIONS}
+    {GateCheck.CONFIGURATION, GateCheck.INSTRUCTIONS}
 )
 # The errors of a check that say nothing of the plan: a missing tool, a network or GitHub error.
 _CI_INFRA_ERRORS: Final = (DependencyError, GitHubOperationError, GitOperationError)

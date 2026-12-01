@@ -1,24 +1,27 @@
-"""The OpenSpec gate: what keeps a change folder valid and its tooling as committed (ADR 0010).
+"""The OpenSpec gate: what keeps a change folder valid (ADR 0010).
 
 OpenSpec's own `validate` passes two changes that rewrite one requirement. Its configuration fails
-quietly. So `devops openspec check` runs the pinned tool and reports every problem it finds: the
-binary that `npm ci` installed in the checkout, else the `openspec` on PATH. It reads the version
-that the binary prints first: a binary other than the one that the `package-lock.json` of the
-checkout pins writes other skill text, so no other check runs. Then:
+quietly. So `devops openspec check` runs OpenSpec and reports every problem it finds: the binary
+that `npm ci` installed in the checkout, else the `openspec` on PATH. It runs these checks:
 
-1. `openspec validate --all --strict`, which fails an unknown key in a change's `.openspec.yaml`.
-2. `openspec validate --archived`, a separate run because `--archived` replaces `--all`, which
+1. The length check: no ADDED or MODIFIED requirement of an active change is too long.
+2. `openspec validate --all --strict`, which fails an unknown key in a change's `.openspec.yaml`.
+3. `openspec validate --archived`, a separate run because `--archived` replaces `--all`, which
    fails an archived change with unticked tasks.
-3. A regeneration of the skills under the isolated profile, compared with the tree.
 4. `openspec instructions` for a probe change, failing on any output to standard error, where the
    tool warns with exit 0 about a rule it ignores or a context it drops.
 5. The overlap check: no requirement is rewritten by two active changes.
+6. The scaffold check: no file of an active change holds the scaffold marker.
+
+The gate compares no version of the tool and no file that the tool generates. npm installs the
+version that `package-lock.json` pins, and OpenSpec owns the text of its skills, so an update of
+OpenSpec needs no edit of a file that the gate reads (#8053).
 
 In a dry run the gate starts no process: `plan_check` lists the commands it would run, from the
 arguments that the real run uses.
 
 The gate archives nothing and reads no git history. The pull request that closes a change archives
-it. The tool refuses a delta it cannot apply. Checks 1 and 2 fail what the archive leaves wrong,
+it. The tool refuses a delta it cannot apply. Checks 2 and 3 fail what the archive leaves wrong,
 such as a placeholder Purpose or an unticked task. A tree with no change and no spec passes every
 check vacuously.
 """
@@ -35,16 +38,13 @@ from typing import Any, Final
 
 from devops_cli.config.commands import BIN_OPENSPEC, build_openspec_cmd
 from devops_cli.config.constants import (
-    CONST_NPM_LOCKFILE,
     CONST_OPENSPEC_CHANGES_DIR,
     CONST_OPENSPEC_CONFIG_FILENAME,
     CONST_OPENSPEC_DIR,
     CONST_OPENSPEC_INSTRUCTION_ARTIFACTS,
-    CONST_OPENSPEC_NPM_PACKAGE,
     CONST_OPENSPEC_PROBE_CHANGE,
     CONST_OPENSPEC_SCAFFOLD_MARKER,
 )
-from devops_cli.core.binaries import version_line
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import ToolExecutionError
 from devops_cli.lang import MESSAGES
@@ -53,14 +53,12 @@ from devops_cli.openspec.overlap import (
     overlapping_deltas,
     show_args,
 )
-from devops_cli.openspec.skills import UPDATE_ARGS, skill_drift
 from devops_cli.openspec.tool import (
     LIST_ARGS,
     OpenSpecTool,
     active_changes,
     isolated_environment,
     isolated_openspec,
-    locked_version,
     output_of,
     settings_args,
 )
@@ -73,14 +71,11 @@ from devops_cli.roadmap.stage.stage_change import (
 
 CONFIG_PATH = Path(CONST_OPENSPEC_DIR) / CONST_OPENSPEC_CONFIG_FILENAME
 # The directories a dry run names in place of the real ones: the scratch configuration, the
-# checkout, the scratch copy of the skills and the scratch probe, and an active change.
+# checkout and the scratch probe, and an active change.
 CONFIG_HOME_PLACEHOLDER = "<config-home>"
 CHECKOUT_PLACEHOLDER = "<checkout>"
-SKILLS_COPY_PLACEHOLDER = "<skills-copy>"
 PROBE_PLACEHOLDER = "<probe>"
 CHANGE_PLACEHOLDER = "<change>"
-# The arguments of the run that prints the version of the command on PATH.
-VERSION_ARGS: tuple[str, ...] = ("--version",)
 # The arguments of the run that makes the probe change.
 _PROBE_ARGS: tuple[str, ...] = ("new", "change", CONST_OPENSPEC_PROBE_CHANGE)
 
@@ -93,11 +88,9 @@ class GateCheck(StrEnum):
     """The checks the gate runs, as a finding names them."""
 
     CONFIGURATION = "configuration"
-    VERSION = "version"
     REQUIREMENT_LENGTH = "requirement length"
     VALIDATE = "validate"
     VALIDATE_ARCHIVED = "validate --archived"
-    SKILLS = "skills"
     INSTRUCTIONS = "instructions"
     OVERLAP = "overlap"
     SCAFFOLD = "scaffold"
@@ -115,7 +108,7 @@ class GateFinding:
         return MESSAGES.openspec.finding_line.format(check=self.check, detail=self.detail)
 
 
-# The arguments of the runs of checks 1 and 2, by the check each run is.
+# The arguments of the two validation runs, by the check each run is.
 _VALIDATION_ARGS: dict[GateCheck, tuple[str, ...]] = {
     GateCheck.VALIDATE: ("validate", "--all", "--strict"),
     GateCheck.VALIDATE_ARCHIVED: ("validate", "--archived"),
@@ -127,52 +120,13 @@ def _instruction_args(artifact: str) -> tuple[str, ...]:
     return ("instructions", artifact, "--change", CONST_OPENSPEC_PROBE_CHANGE, "--json")
 
 
-def version_finding(tool: OpenSpecTool, root: Path) -> GateFinding | None:
-    """The problem of a binary that is not at the version that the `package-lock.json` of the
-    checkout at `root` pins: the version it prints, or that it printed none, or a lockfile that
-    pins no OpenSpec. None when it prints the locked version. `check_openspec` and
-    `devops openspec regenerate` both call it, so a write and a check read one version (#5375)."""
-    locked = locked_version(root)
-    if locked is None:
-        return GateFinding(
-            GateCheck.VERSION,
-            MESSAGES.openspec.version_unpinned.format(
-                lockfile=CONST_NPM_LOCKFILE, package=CONST_OPENSPEC_NPM_PACKAGE
-            ),
-        )
-    version_run = tool.run(VERSION_ARGS, root)
-    # A failing `--version` run can still leave partial or stale text on stdout (#5373).
-    printed = version_line(version_run.stdout) if version_run.returncode == 0 else None
-    path = tool.path
-    if printed is None:
-        return GateFinding(
-            GateCheck.VERSION,
-            MESSAGES.openspec.version_unreadable.format(
-                path=path, locked=locked, hint=MESSAGES.openspec.missing_hint
-            ),
-        )
-    if printed != locked:
-        return GateFinding(
-            GateCheck.VERSION,
-            MESSAGES.openspec.version_differs.format(
-                path=path, version=printed, locked=locked, hint=MESSAGES.openspec.missing_hint
-            ),
-        )
-    return None
-
-
 def _validation_findings(tool: OpenSpecTool, root: Path) -> list[GateFinding]:
-    """Checks 1 and 2: every change, spec and archived change validates."""
+    """Every change, spec and archived change validates."""
     return [
         GateFinding(check, output_of(run))
         for check, args in _VALIDATION_ARGS.items()
         if (run := tool.run(args, root)).returncode != 0
     ]
-
-
-def _skill_findings(tool: OpenSpecTool, root: Path) -> list[GateFinding]:
-    """Check 3: the committed skills are what a regeneration writes."""
-    return [GateFinding(GateCheck.SKILLS, drift) for drift in skill_drift(tool, root)]
 
 
 def _instruction_report(run: subprocess.CompletedProcess[str]) -> str:
@@ -182,8 +136,8 @@ def _instruction_report(run: subprocess.CompletedProcess[str]) -> str:
 
 
 def _instruction_findings(tool: OpenSpecTool, root: Path) -> list[GateFinding]:
-    """Check 4: a probe change gets the instructions of every artifact with nothing on standard
-    error. Only the configuration is copied, so the probe leaves the tree alone."""
+    """A probe change gets the instructions of every artifact with nothing on standard error.
+    Only the configuration is copied, so the probe leaves the tree alone."""
     with tempfile.TemporaryDirectory(prefix="openspec-probe-") as scratch:
         probe = Path(scratch)
         (probe / CONST_OPENSPEC_DIR).mkdir()
@@ -222,7 +176,7 @@ def _overlap_findings(
     deltas_by_change: Mapping[str, Sequence[Mapping[str, Any]]],
     unreadable: ToolExecutionError | None,
 ) -> list[GateFinding]:
-    """Check 5: no requirement is rewritten by two active changes."""
+    """No requirement is rewritten by two active changes."""
     if unreadable is not None:
         return [GateFinding(GateCheck.OVERLAP, str(unreadable))]
     return [
@@ -241,7 +195,7 @@ def _overlap_findings(
 
 
 def _scaffold_findings(root: Path) -> list[GateFinding]:
-    """Check 6: no active change file holds the scaffold marker."""
+    """No active change file holds the scaffold marker."""
     changes_dir = root / CONST_OPENSPEC_CHANGES_DIR
     if not changes_dir.is_dir():
         return []
@@ -279,9 +233,6 @@ def check_openspec(root: Path) -> list[GateFinding]:
         missing = MESSAGES.openspec.config_missing.format(path=CONFIG_PATH.as_posix())
         return [GateFinding(GateCheck.CONFIGURATION, missing)]
     with isolated_openspec(root) as tool:
-        version_problem = version_finding(tool, root)
-        if version_problem is not None:
-            return [version_problem]
         changes = active_changes(tool, root)
         deltas_by_change: dict[str, list[dict[str, Any]]] = {}
         delta_error: ToolExecutionError | None = None
@@ -292,7 +243,6 @@ def check_openspec(root: Path) -> list[GateFinding]:
         return [
             *_requirement_length_findings(deltas_by_change),
             *_validation_findings(tool, root),
-            *_skill_findings(tool, root),
             *_instruction_findings(tool, root),
             *_overlap_findings(deltas_by_change, delta_error),
             *_scaffold_findings(root),
@@ -317,10 +267,8 @@ def plan_check() -> list[PlannedRequest]:
     named placeholder. The `show` command of the overlap check runs once for each active change."""
     return [
         *(_planned(args, CONFIG_HOME_PLACEHOLDER) for args in settings_args()),
-        _planned(VERSION_ARGS, CHECKOUT_PLACEHOLDER),
         _planned(LIST_ARGS, CHECKOUT_PLACEHOLDER),
         *(_planned(args, CHECKOUT_PLACEHOLDER) for args in _VALIDATION_ARGS.values()),
-        _planned(UPDATE_ARGS, SKILLS_COPY_PLACEHOLDER),
         _planned(_PROBE_ARGS, PROBE_PLACEHOLDER),
         *(
             _planned(_instruction_args(artifact), PROBE_PLACEHOLDER)

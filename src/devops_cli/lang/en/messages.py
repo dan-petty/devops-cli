@@ -492,22 +492,6 @@ class OpenSpecMessages:
     check_dry_run_each_change: str = "for each active change"
     check_dry_run_output: str = "Would run the OpenSpec gate. The commands above are not run."
     finding_line: str = "{check}: {detail}"
-    skill_differs: str = (
-        "{path} is not what `openspec update` writes under the isolated custom profile: run "
-        "`uv run devops openspec regenerate` and commit the result."
-    )
-    skill_missing: str = (
-        "{path} is what `openspec update` writes under the isolated custom profile and is not in "
-        "the tree: run `uv run devops openspec regenerate` and commit the result."
-    )
-    skill_unexpected: str = (
-        "{path} is not written by `openspec update` under the isolated custom profile: delete it, "
-        "or run `uv run devops openspec regenerate` and commit the result."
-    )
-    skill_tree_missing: str = (
-        "No file matches {pattern}. `openspec update` writes a skill tree only where one exists, "
-        "so `uv run devops openspec regenerate` cannot write it back: restore it from git."
-    )
     overlap: str = (
         '{spec}: the requirement "{requirement}" is rewritten by {changes}: both would archive '
         "and the later would overwrite the earlier with no signal, so fold the items into one "

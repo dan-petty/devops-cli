@@ -68,7 +68,7 @@ from tests.support.roadmap_stage import (
     seed_stageable,
     validate_args,
 )
-from tests.support.roadmap_stage_phases import gate_files, plan_files
+from tests.support.roadmap_stage_phases import plan_files
 
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
@@ -1100,7 +1100,6 @@ def test_the_three_phases_run_in_turn_on_one_run_folder(
     get_github_rate_limiter().update_quota(
         "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
     )
-    stage_repo.track(gate_files(openspec_fake.version))
     openspec_fake.script_sequence(validate_args("1-the-job-drops-a-comment"), (0, VALID_REPORT))
     github_api.route("POST", PULLS, OPENED)
     github_api.route(

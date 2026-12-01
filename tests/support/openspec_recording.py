@@ -5,18 +5,18 @@ directory and runs the gate over it with the real tool, or `devops openspec arch
 the scenario names. It keeps every `openspec` run: its arguments, exit code, standard output and
 standard error. A run's text names the directory it ran in, which differs on every recording, so
 the record holds `{cwd}` in its place. A scenario's runs that equal the `empty` scenario's, such as
-`config set` and `update --force`, are kept once, in `empty`, and the fake falls back to them.
+`config set`, are kept once, in `empty`, and the fake falls back to them.
 
-Record again when the pin in `package-lock.json` changes, or a command the gate or the archive runs,
-with the pinned `openspec` on PATH (`npm ci --ignore-scripts`, then put `node_modules/.bin` first
-on PATH). Record
+Record again when a command the gate or the archive runs changes, with the pinned `openspec` on
+PATH (`npm ci --ignore-scripts`, then put `node_modules/.bin` first on PATH). Record
 inside pytest, so that the isolation of the suite applies: a helper of `tests/support/` runs only
 through pytest. Add a scratch test marked `live("openspec")` that calls `record_scenarios()`, run
 it with `uv run pytest <file> -m live`, and delete it.
 
 No test compares the version of the record with the pin, so a bump of the pin in
 `package-lock.json` needs no new record unless a command of the gate or the archive answers
-otherwise. The `--version` run is answered by the fake, from the pin.
+otherwise. The fake answers the two runs of `devops openspec regenerate` itself: `--version`, from
+the pin, and `update --force`.
 """
 
 from __future__ import annotations
@@ -123,13 +123,13 @@ def record_scenarios(destination: Path | None = None) -> None:
     version = subprocess.run(
         ["openspec", "--version"], capture_output=True, text=True, check=True
     ).stdout.strip()
-    committed_skills = Path(str(files("tests"))).parent
+    checkout = Path(str(files("tests"))).parent
     recorded: dict[str, list[dict[str, Any]]] = {}
     for name, scenario in SCENARIOS.items():
         with tempfile.TemporaryDirectory(prefix="openspec-scenario-") as scratch:
             tree = Path(scratch) / "tree"
             tree.mkdir()
-            build_scenario(name, tree, committed_skills)
+            build_scenario(name, tree, checkout)
             recorded[name] = _record_runs(scenario, tree)
     base = {tuple(run["argv"]): run for run in recorded[BASE_SCENARIO]}
     scenarios = {

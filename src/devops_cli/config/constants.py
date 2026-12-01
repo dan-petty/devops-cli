@@ -487,8 +487,8 @@ CONST_DOCS_ARGV_KNOWN_PLACEHOLDERS: Final[frozenset[str]] = frozenset(
 #   change, and by no other pull request.
 # - record: history, never rewritten to match later code, so no command name in it is checked.
 # - prompt: loaded by code at run time.
-# - tool-generated: written by a pinned tool, `devops openspec regenerate` for OpenSpec's skills, and
-#   checked by regenerating them, never named-checked.
+# - tool-generated: written by a tool, `devops openspec regenerate` for OpenSpec's skills, and never
+#   named-checked.
 # - hand-written: every Markdown file that no other class lists, so a new page needs no entry.
 #   `devops_cli.docs.inventory` computes it, and the inventory holds no entry for it.
 # An entry with a glob wildcard is a pattern and may match no file (`openspec/specs/**/*.md`
@@ -6193,15 +6193,6 @@ CONST_OPENSPEC_ISOLATED_SETTINGS: Final[tuple[tuple[str, str], ...]] = (
     ("telemetry.enabled", "false"),
     ("profile", "custom"),
     ("workflows", json.dumps(list(CONST_OPENSPEC_WORKFLOWS))),
-)
-# The files `openspec update` writes for the agents the project supports, from a checkout's root.
-# Anything else under those directories is not OpenSpec's. Since 2.0 the skills are one copy in
-# `.agents/skills`, which Kilo Code reads, and each `.claude/skills/openspec-*` is a link to its
-# folder there; a glob reads the files through the link.
-CONST_OPENSPEC_GENERATED_GLOBS: Final[tuple[str, ...]] = (
-    ".claude/skills/openspec-*/**/*",
-    ".agents/skills/openspec-*/**/*",
-    ".agents/skills/.openspec-target",
 )
 # The artifacts whose instructions the gate renders for a probe change, and that change's name.
 CONST_OPENSPEC_INSTRUCTION_ARTIFACTS: Final[tuple[str, ...]] = (

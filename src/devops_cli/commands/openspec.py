@@ -17,7 +17,7 @@ from devops_cli.exceptions.tools import ToolExecutionError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.openspec.archive import archive_change, plan_archive
 from devops_cli.openspec.scaffold import scaffold_change
-from devops_cli.openspec.skills import regenerate_skills
+from devops_cli.openspec.skills import regenerate_skills, version_problem
 from devops_cli.openspec.tool import isolated_openspec
 from devops_cli.output import print_error, print_info, print_success
 from devops_cli.telemetry import trace_span
@@ -65,14 +65,12 @@ def regenerate() -> None:
     """Rewrite the committed OpenSpec skills under the isolated custom profile. The command reads
     the version of the binary first, and stops before it writes when that binary is not at the
     version that `package-lock.json` pins (#5375, #6409)."""
-    from devops_cli.openspec.gate import version_finding
-
     root = find_worktree_root()
     with isolated_openspec(root) as tool:
         if not is_dry_run():
-            problem = version_finding(tool, root)
+            problem = version_problem(tool, root)
             if problem is not None:
-                raise ToolExecutionError(problem.detail, tool_name=BIN_OPENSPEC)
+                raise ToolExecutionError(problem, tool_name=BIN_OPENSPEC)
         regenerate_skills(tool, root)
     print_success(MESSAGES.openspec.regenerated)
 

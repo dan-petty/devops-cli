@@ -44,9 +44,7 @@ from tests.support.roadmap_stage import (
 from tests.support.roadmap_stage_phases import (
     PHASE_CHANGE,
     PHASE_ROOT,
-    gate_files,
     hand_over,
-    lockfile,
     plan_files,
     prepare_run,
 )
@@ -75,7 +73,6 @@ def gate_repo(
     get_github_rate_limiter().update_quota(
         "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
     )
-    stage_repo.track(gate_files(openspec_fake.version))
     openspec_fake.script(validate_args(PHASE_CHANGE), 0, VALID_REPORT)
     github_api.route(
         "POST",
@@ -322,17 +319,6 @@ def test_a_state_of_another_item_is_a_plan_defect(
     run = publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now)
 
     assert _end(run, store, gate_repo, number) == REFUSED
-
-
-def test_an_openspec_off_its_pin_is_ci_infra(
-    store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path
-) -> None:
-    gate_repo.track({"package-lock.json": lockfile("0.0.1")})
-
-    run, number = _publish(store, gate_repo, tmp_path, _plan)
-
-    assert run.exit_code is StageJobExit.EVICTED
-    assert _ended(store, gate_repo, number) == (FailureClass.CI_INFRA.value, "Ready", ["main"])
 
 
 def test_a_missing_tool_is_ci_infra(

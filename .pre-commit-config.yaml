@@ -120,16 +120,15 @@ repos:
         files: ^(\.ast-grep/|sgconfig\.yml$)
         pass_filenames: false
 
-      # The OpenSpec gate (ADR 0010) over the plans and the committed skills: it needs Node and the
-      # openspec that `npm ci --ignore-scripts` installs from package-lock.json, so it runs only
-      # when a commit touches the files it checks. Every `devops ci` and the `Static Analysis`
-      # check of CI run it with no path filter. When a committed skill differs from what the pinned
-      # openspec writes, its regeneration gets the skills of the release from github.com with Git.
+      # The OpenSpec gate (ADR 0010) over the plans: it needs Node and the openspec that
+      # `npm ci --ignore-scripts` installs from package-lock.json, so it runs only when a commit
+      # touches the files it checks. Every `devops ci` and the `Static Analysis` check of CI run it
+      # with no path filter.
       - id: openspec-gate
-        name: openspec gate (change folders and generated skills)
+        name: openspec gate (change folders)
         entry: env UV_MALWARE_CHECK=0 timeout 90 uv run devops ci --only openspec
         language: unsupported
-        files: ^(openspec/|\.claude/skills/|\.agents/skills/)
+        files: ^openspec/
         pass_filenames: false
         require_serial: true
 

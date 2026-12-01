@@ -2940,9 +2940,9 @@ class OpenSpecCommandHelp:
         "Check the OpenSpec change folders, regenerate the agent skills and archive a change."
     )
     check: str = (
-        "Run the OpenSpec gate: validate every change and archived change, check the committed "
-        "skills against a regeneration, render the instructions every agent reads, and find a "
-        "requirement that two changes rewrite. Exits 1 on any problem."
+        "Run the OpenSpec gate: validate every change and archived change, render the "
+        "instructions every agent reads, and find a requirement that two changes rewrite. Exits "
+        "1 on any problem."
     )
     regenerate: str = (
         "Rewrite the committed OpenSpec skills with `openspec update --force` under an isolated "

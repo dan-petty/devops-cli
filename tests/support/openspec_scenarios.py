@@ -1,8 +1,7 @@
 """The OpenSpec trees the gate and the archive are recorded and tested over (#1844).
 
-A scenario is a small checkout: `openspec/` with a configuration and some change folders, the
-generated skills the repository commits, and a git repository around them. `build_scenario`
-writes it. `tests/support/openspec_recording.py` runs the real, pinned OpenSpec over each scenario
+A scenario is a small checkout: `openspec/` with a configuration and some change folders, the npm
+lockfile of the repository, and a git repository around them. `build_scenario` writes it. `tests/support/openspec_recording.py` runs the real, pinned OpenSpec over each scenario
 and keeps what it answered, and `tests/support/fakes/openspec.py` answers a test's runs of the
 same commands from that record, so the tree a test builds and the tree the record was made over
 are the same.
@@ -13,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-# The npm lockfile at the root of a checkout, which pins the OpenSpec that the gate runs.
+# The npm lockfile at the root of a checkout, which pins the OpenSpec of the checkout.
 NPM_LOCKFILE = "package-lock.json"
 # A configuration with one rule, written in the folded style the committed one uses.
 CONFIG = """schema: spec-driven
@@ -206,19 +205,14 @@ SCENARIOS: dict[str, OpenSpecScenario] = {
 }
 
 
-def build_scenario(name: str, root: Path, committed_skills: Path) -> None:
-    """Write scenario `name` under `root` with the skills and the npm lockfile read from the
-    checkout `committed_skills`, and make `root` a git repository, which is how `devops` finds the
-    root of a checkout. The lockfile pins the OpenSpec version that the gate compares with."""
-    from devops_cli.openspec.skills import generated_files
-
+def build_scenario(name: str, root: Path, checkout: Path) -> None:
+    """Write scenario `name` under `root` with the npm lockfile of the checkout `checkout`, and
+    make `root` a git repository, which is how `devops` finds the root of a checkout. The lockfile
+    pins the OpenSpec version that `devops openspec regenerate` compares with."""
     scenario = SCENARIOS[name]
     for path, text in scenario.files.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(text, encoding="utf-8")
-    for path, content in generated_files(committed_skills).items():
-        (root / path).parent.mkdir(parents=True, exist_ok=True)
-        (root / path).write_bytes(content)
     lockfile = root / NPM_LOCKFILE
-    lockfile.write_bytes((committed_skills / NPM_LOCKFILE).read_bytes())
+    lockfile.write_bytes((checkout / NPM_LOCKFILE).read_bytes())
     (root / ".git").mkdir(parents=True, exist_ok=True)

@@ -1,35 +1,51 @@
-"""The agent skills OpenSpec generates, kept as the isolated `custom` profile writes them (ADR 0010).
+"""The agent skills OpenSpec generates, written under the isolated `custom` profile (ADR 0010).
 
 The skills are committed, because a cloud agent or a fresh clone never runs an install but reads
 the checkout. `openspec update` has no project-level profile pin, so a developer's wider global
 profile once rewrote six of the eight files and added the archive and sync skills, which write
 `openspec/specs/`, and which only the pull request that closes a change may. A regeneration under
-the isolated configuration (`isolated_openspec`) is the only one that leaves the tree as the
-project commits it.
+the isolated configuration (`isolated_openspec`) is the only one that writes the skills that the
+project commits. No check compares the committed skills with a regeneration, so an update of
+OpenSpec needs no new skills (#8053).
 """
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
-from devops_cli.config.constants import CONST_OPENSPEC_DIR, CONST_OPENSPEC_GENERATED_GLOBS
+from devops_cli.config.constants import CONST_NPM_LOCKFILE, CONST_OPENSPEC_NPM_PACKAGE
+from devops_cli.core.binaries import version_line
 from devops_cli.lang import MESSAGES
-from devops_cli.openspec.tool import OpenSpecTool
+from devops_cli.openspec.tool import OpenSpecTool, locked_version
 
+# The arguments of the run that prints the version of the binary.
+VERSION_ARGS: tuple[str, ...] = ("--version",)
 # The arguments of the run that rewrites the skills, and removes the skills of a workflow the
 # profile does not hold.
 UPDATE_ARGS: tuple[str, ...] = ("update", "--force")
 
 
-def generated_files(directory: Path) -> dict[str, bytes]:
-    """The content of each file OpenSpec's skills occupy under `directory`, by its path from it."""
-    return {
-        path.relative_to(directory).as_posix(): path.read_bytes()
-        for pattern in CONST_OPENSPEC_GENERATED_GLOBS
-        for path in directory.glob(pattern)
-        if path.is_file()
-    }
+def version_problem(tool: OpenSpecTool, root: Path) -> str | None:
+    """Why the binary must write no skill under `root`: it is not at the version that the
+    `package-lock.json` of the checkout pins, it printed no version, or the lockfile pins no
+    OpenSpec. None when it prints the locked version (#5375)."""
+    locked = locked_version(root)
+    if locked is None:
+        return MESSAGES.openspec.version_unpinned.format(
+            lockfile=CONST_NPM_LOCKFILE, package=CONST_OPENSPEC_NPM_PACKAGE
+        )
+    version_run = tool.run(VERSION_ARGS, root)
+    # A failing `--version` run can still leave partial or stale text on stdout (#5373).
+    printed = version_line(version_run.stdout) if version_run.returncode == 0 else None
+    if printed is None:
+        return MESSAGES.openspec.version_unreadable.format(
+            path=tool.path, locked=locked, hint=MESSAGES.openspec.missing_hint
+        )
+    if printed != locked:
+        return MESSAGES.openspec.version_differs.format(
+            path=tool.path, version=printed, locked=locked, hint=MESSAGES.openspec.missing_hint
+        )
+    return None
 
 
 def regenerate_skills(tool: OpenSpecTool, directory: Path) -> None:
@@ -37,48 +53,3 @@ def regenerate_skills(tool: OpenSpecTool, directory: Path) -> None:
     skills of a workflow the profile does not hold. Under any profile but the isolated one this
     would write the archive and sync skills, so it takes the tool `isolated_openspec` gives."""
     tool.run_checked(UPDATE_ARGS, directory)
-
-
-def _drift_message(path: str, committed: dict[str, bytes], regenerated: dict[str, bytes]) -> str:
-    """How `path` differs between the committed skills and a regeneration of them."""
-    if path not in committed:
-        return MESSAGES.openspec.skill_missing.format(path=path)
-    if path not in regenerated:
-        return MESSAGES.openspec.skill_unexpected.format(path=path)
-    return MESSAGES.openspec.skill_differs.format(path=path)
-
-
-def missing_skill_trees(directory: Path) -> list[str]:
-    """The globs of OpenSpec's generated files that match no file under `directory`. `openspec
-    update` finds an agent by the skills it holds, so it cannot write back a tree deleted whole."""
-    return [
-        pattern
-        for pattern in CONST_OPENSPEC_GENERATED_GLOBS
-        if not any(path.is_file() for path in directory.glob(pattern))
-    ]
-
-
-def skill_drift(tool: OpenSpecTool, root: Path) -> list[str]:
-    """One message per skill tree missing from `root`, and per skill file in it that a
-    regeneration under the isolated profile would change, add or remove. The regeneration runs in
-    a scratch copy of the skills."""
-    committed = generated_files(root)
-    with tempfile.TemporaryDirectory(prefix="openspec-skills-") as scratch:
-        copy = Path(scratch)
-        (copy / CONST_OPENSPEC_DIR).mkdir()
-        for path, content in committed.items():
-            (copy / path).parent.mkdir(parents=True, exist_ok=True)
-            (copy / path).write_bytes(content)
-        regenerate_skills(tool, copy)
-        regenerated = generated_files(copy)
-    return [
-        *(
-            MESSAGES.openspec.skill_tree_missing.format(pattern=pattern)
-            for pattern in missing_skill_trees(root)
-        ),
-        *(
-            _drift_message(path, committed, regenerated)
-            for path in sorted(committed.keys() | regenerated.keys())
-            if committed.get(path) != regenerated.get(path)
-        ),
-    ]

@@ -175,14 +175,6 @@
    },
    {
     "argv": [
-     "--version"
-    ],
-    "returncode": 0,
-    "stderr": "",
-    "stdout": "2.1.0\n"
-   },
-   {
-    "argv": [
      "list",
      "--json"
     ],
@@ -208,15 +200,6 @@
     "returncode": 0,
     "stderr": "",
     "stdout": "No archived changes found.\n"
-   },
-   {
-    "argv": [
-     "update",
-     "--force"
-    ],
-    "returncode": 0,
-    "stderr": "- Updating Claude Code...\n\u2714 Updated Claude Code\n- Updating Kilo Code...\n\u2714 Updated Kilo Code\n- Updating Other / Universal (shared .agents skills)...\n\u2714 Updated Other / Universal (shared .agents skills)\n",
-    "stdout": "Force updating 3 tool(s): claude, kilocode, agents\n\n\n\u2713 Updated: Claude Code, Kilo Code, Other / Universal (shared .agents skills) (v2.1.0)\nNote: Your custom profile is missing 2 core workflows: sync, archive\nRun `openspec config profile` to add them, or `openspec config profile core` to use the core set.\nTools: Claude Code, Kilo Code, Other / Universal (shared .agents skills)\n\nRestart your IDE to refresh skills.\n"
    },
    {
     "argv": [

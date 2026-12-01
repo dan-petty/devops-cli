@@ -106,16 +106,12 @@
       "commitMessagePrefix": "fix(deps):"
     },
     {
-      "description": "The OpenSpec devDependency of the root package.json and package-lock.json, which the npm manager updates (#6409). Each release comes on the day it is published, not on the schedule of the preset, so the project uses the newest skills and planning standard (#5078). The skills that OpenSpec generates change with its version, so the branch writes them again.",
+      "description": "The OpenSpec devDependency of the root package.json and package-lock.json, which the npm manager updates (#6409). Each release comes on the day it is published, not on the schedule of the preset, so the project uses the newest planning standard (#5078).",
       "matchManagers": ["npm"],
       "matchPackageNames": ["@fission-ai/openspec"],
       "groupName": "openspec",
       "commitMessagePrefix": "fix(deps):",
-      "schedule": ["at any time"],
-      "prBodyNotes": [
-        "Before the merge, run `npm ci --ignore-scripts` and `uv run --frozen devops openspec regenerate` on this branch and push the generated skills; Renovate runs no upgrade task until #6020. The regeneration needs Git and access to github.com, because OpenSpec installs its skills from the release tag of its repository.",
-        "Before the merge, record OpenSpec again for the tests that replay it (`tests/support/openspec_recording.py` says how), and run `uv run devops openspec check`."
-      ]
+      "schedule": ["at any time"]
     },
     {
       "description": "A feature update writes the devcontainer lockfile again with the Dev Containers CLI of the devtools image.",

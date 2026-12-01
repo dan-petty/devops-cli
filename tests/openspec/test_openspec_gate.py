@@ -13,9 +13,8 @@ from typing import Any
 
 import pytest
 
-from devops_cli.config.constants import CONST_OPENSPEC_SCAFFOLD_MARKER, CONST_OPENSPEC_WORKFLOWS
+from devops_cli.config.constants import CONST_OPENSPEC_SCAFFOLD_MARKER
 from devops_cli.exceptions import DependencyError
-from devops_cli.lang import MESSAGES
 from devops_cli.openspec import gate
 from devops_cli.openspec.gate import GateCheck, GateFinding, check_openspec
 from devops_cli.roadmap.stage import stage_change
@@ -26,22 +25,18 @@ from tests.support.paths import REPO_ROOT
 Cli = Callable[..., Any]
 
 INSTALL_COMMAND = "npm ci --ignore-scripts"
-# The key of OpenSpec in the `packages` of a `package-lock.json`.
-LOCKED_PACKAGE = "node_modules/@fission-ai/openspec"
 # A release of OpenSpec other than the one the lockfile pins.
-OLDER_VERSION = "1.14.3"
+OTHER_VERSION = "1.14.3"
 # The commands the gate runs over a tree with no change and no spec, in order: the isolated
-# configuration, the version of the command on PATH, the change list, the two validations, the
-# regeneration of the skills, the probe change and the instructions of each artifact.
+# configuration, the change list, the two validations, the probe change and the instructions of
+# each artifact.
 EMPTY_TREE_COMMANDS = [
     ("config", "set", "telemetry.enabled", "false"),
     ("config", "set", "profile", "custom"),
     ("config", "set", "workflows", '["propose", "explore", "apply", "update"]'),
-    ("--version",),
     ("list", "--json"),
     ("validate", "--all", "--strict"),
     ("validate", "--archived"),
-    ("update", "--force"),
     ("new", "change", "gate-probe"),
     ("instructions", "proposal", "--change", "gate-probe", "--json"),
     ("instructions", "specs", "--change", "gate-probe", "--json"),
@@ -178,136 +173,12 @@ def test_a_missing_openspec_names_the_command_that_installs_it(
     ) == (1, "DEPENDENCY_MISSING", True, [])
 
 
-def _locked_version() -> str:
-    """The version of OpenSpec that the `package-lock.json` of the repository pins."""
-    lock = json.loads((REPO_ROOT / "package-lock.json").read_text(encoding="utf-8"))
-    return str(lock["packages"][LOCKED_PACKAGE]["version"])
-
-
-def _pin_in_lockfile(tree: Path, version: str) -> None:
-    """Make the `package-lock.json` of `tree` pin OpenSpec at `version`."""
-    lockfile = tree / "package-lock.json"
-    lock = json.loads(lockfile.read_text(encoding="utf-8"))
-    lock["packages"][LOCKED_PACKAGE]["version"] = version
-    lockfile.write_text(json.dumps(lock), encoding="utf-8")
-
-
 def _npm_installed_openspec(tree: Path) -> Path:
     """The `openspec` that `npm ci --ignore-scripts` links into `node_modules/.bin` of `tree`."""
     program = tree / "node_modules" / ".bin" / "openspec"
     program.parent.mkdir(parents=True)
     program.write_text("#!/usr/bin/env node\n", encoding="utf-8")
     return program
-
-
-def test_the_gate_names_the_version_the_binary_prints(openspec_fake: OpenSpecFake) -> None:
-    """A binary other than the lock's writes other skill text, so the gate reports the version it
-    prints and runs no other check: the advice to regenerate would write that text back."""
-    tree = openspec_fake.tree("empty")
-    openspec_fake.version = OLDER_VERSION
-    skill = tree / ".claude/skills/openspec-explore/SKILL.md"
-    skill.write_text(skill.read_text(encoding="utf-8") + "A hand edit.\n", encoding="utf-8")
-
-    [finding] = check_openspec(tree)
-
-    assert (
-        finding.check,
-        OLDER_VERSION in finding.detail,
-        _locked_version() in finding.detail,
-        INSTALL_COMMAND in finding.detail,
-        str(openspec_fake.bin_dir / "openspec") in finding.detail,
-        "regenerate" in finding.detail,
-        [call.argv for call in openspec_fake.calls if call.argv[0] == "update"],
-    ) == (GateCheck.VERSION, True, True, True, True, False, [])
-
-
-def test_the_locked_binary_keeps_the_skill_finding(openspec_fake: OpenSpecFake) -> None:
-    """The command at the lock's version judges the skills, so an edited skill is the finding and
-    the advice to regenerate it still holds."""
-    tree = openspec_fake.tree("empty")
-    openspec_fake.version = _locked_version()
-    skill = tree / ".claude/skills/openspec-explore/SKILL.md"
-    skill.write_text(skill.read_text(encoding="utf-8") + "A hand edit.\n", encoding="utf-8")
-
-    findings = check_openspec(tree)
-
-    assert [(finding.check, RUN_REGENERATE in finding.detail) for finding in findings] == [
-        (GateCheck.SKILLS, True)
-    ]
-
-
-def test_the_gate_reports_a_binary_that_prints_no_version(openspec_fake: OpenSpecFake) -> None:
-    """A binary that cannot state its version cannot be shown to be the lock's, so the gate fails
-    with the unreadable detail instead of judging the skills or reporting a mismatch with None."""
-    tree = openspec_fake.tree("empty")
-    openspec_fake.script(("--version",), 1)
-
-    [finding] = check_openspec(tree)
-
-    expected = MESSAGES.openspec.version_unreadable.format(
-        path=openspec_fake.bin_dir / "openspec",
-        locked=_locked_version(),
-        hint=MESSAGES.openspec.missing_hint,
-    )
-    assert finding == GateFinding(GateCheck.VERSION, expected)
-
-
-@pytest.mark.parametrize("stdout", ["1.17.0\n", f"{OLDER_VERSION}\n", "locked"])
-def test_the_gate_treats_a_nonzero_version_exit_with_output_as_unreadable(
-    openspec_fake: OpenSpecFake, stdout: str
-) -> None:
-    """A nonzero exit of `openspec --version` gives no trustworthy version even when stdout holds
-    a version string, so the gate reports the unreadable finding instead of passing or mismatching."""
-    tree = openspec_fake.tree("empty")
-    locked = _locked_version()
-    version_stdout = f"{locked}\n" if stdout == "locked" else stdout
-    openspec_fake.script(("--version",), 1, stdout=version_stdout, stderr="boom\n")
-
-    [finding] = check_openspec(tree)
-
-    expected = MESSAGES.openspec.version_unreadable.format(
-        path=openspec_fake.bin_dir / "openspec",
-        locked=locked,
-        hint=MESSAGES.openspec.missing_hint,
-    )
-    assert finding == GateFinding(GateCheck.VERSION, expected)
-
-
-def test_the_gate_compares_with_the_lockfile_of_the_checkout(openspec_fake: OpenSpecFake) -> None:
-    """The `package-lock.json` of the checkout is the pin, so a binary at the version of an older
-    pin fails when the lockfile moves, and the finding names both versions."""
-    tree = openspec_fake.tree("empty")
-    openspec_fake.version = _locked_version()
-    _pin_in_lockfile(tree, "9.9.9")
-
-    [finding] = check_openspec(tree)
-
-    assert (
-        finding.check,
-        _locked_version() in finding.detail,
-        "9.9.9" in finding.detail,
-        "package-lock.json" in finding.detail,
-        INSTALL_COMMAND in finding.detail,
-        [call.argv for call in openspec_fake.calls if call.argv[0] == "update"],
-    ) == (GateCheck.VERSION, True, True, True, True, [])
-
-
-def test_a_checkout_whose_lockfile_pins_no_openspec_fails_the_version_check(
-    openspec_fake: OpenSpecFake,
-) -> None:
-    """With no `package-lock.json`, nothing says which OpenSpec writes the skills, so the gate
-    names the lockfile and the package and runs no other check."""
-    tree = openspec_fake.tree("empty")
-    (tree / "package-lock.json").unlink()
-
-    [finding] = check_openspec(tree)
-
-    assert (
-        finding.check,
-        "package-lock.json" in finding.detail,
-        "@fission-ai/openspec" in finding.detail,
-        [call.argv for call in openspec_fake.calls if call.argv[0] == "update"],
-    ) == (GateCheck.VERSION, True, True, [])
 
 
 def test_the_gate_runs_the_openspec_that_npm_installed_in_the_checkout(
@@ -322,23 +193,6 @@ def test_the_gate_runs_the_openspec_that_npm_installed_in_the_checkout(
     findings = check_openspec(tree)
 
     assert (findings, {call.program for call in openspec_fake.calls}) == ([], {str(program)})
-
-
-def test_a_version_finding_names_the_openspec_that_npm_installed(
-    openspec_fake: OpenSpecFake,
-) -> None:
-    """The version finding names the path of the binary that the gate ran."""
-    tree = openspec_fake.tree("empty")
-    program = _npm_installed_openspec(tree)
-    openspec_fake.version = OLDER_VERSION
-
-    [finding] = check_openspec(tree)
-
-    assert (
-        finding.check,
-        str(program) in finding.detail,
-        str(openspec_fake.bin_dir / "openspec") in finding.detail,
-    ) == (GateCheck.VERSION, True, False)
 
 
 @pytest.mark.parametrize(
@@ -442,92 +296,38 @@ def _write_skill(tree: Path, path: str, text: str) -> None:
     (tree / path).write_text(text, encoding="utf-8")
 
 
-RUN_REGENERATE = "run `uv run devops openspec regenerate` and commit the result."
-
-
-def test_a_hand_edited_skill_fails_the_gate(openspec_fake: OpenSpecFake) -> None:
-    """The skills are generated, so a regeneration under the isolated profile must leave the
-    tree as it is."""
+def test_the_gate_passes_skills_that_another_release_wrote(openspec_fake: OpenSpecFake) -> None:
+    """OpenSpec owns the text of its skills, and a release can change it. The gate passes a tree
+    whose skills are not what the installed release writes and starts no `openspec update`, so an
+    update of the package needs no edit of a skill (#8053)."""
     tree = openspec_fake.tree("empty")
-    skill = tree / ".claude/skills/openspec-explore/SKILL.md"
-    skill.write_text(skill.read_text(encoding="utf-8") + "A hand edit.\n", encoding="utf-8")
-
-    assert check_openspec(tree) == [
-        GateFinding(
-            GateCheck.SKILLS,
-            ".claude/skills/openspec-explore/SKILL.md is not what `openspec update` writes "
-            f"under the isolated custom profile: {RUN_REGENERATE}",
-        )
-    ]
-
-
-def test_skills_of_a_wider_profile_fail_the_gate(openspec_fake: OpenSpecFake) -> None:
-    """A developer's global profile once added the archive skill, which writes the living spec
-    that only the pull request that closes a change may: the regeneration removes it, and the
-    tree still holds it."""
-    tree = openspec_fake.tree("empty")
+    _write_skill(tree, ".claude/skills/openspec-explore/SKILL.md", "Text of another release.\n")
     _write_skill(tree, ".agents/skills/openspec-archive-change/SKILL.md", "Archive.\n")
 
-    assert check_openspec(tree) == [
-        GateFinding(
-            GateCheck.SKILLS,
-            ".agents/skills/openspec-archive-change/SKILL.md is not written by `openspec "
-            "update` under the isolated custom profile: delete it, or "
-            f"{RUN_REGENERATE}",
-        )
-    ]
+    findings = check_openspec(tree)
+
+    assert (findings, [call.argv for call in openspec_fake.calls if call.argv[0] == "update"]) == (
+        [],
+        [],
+    )
 
 
-def test_a_skill_the_regeneration_writes_and_the_tree_lacks_fails_the_gate(
-    openspec_fake: OpenSpecFake,
-) -> None:
-    """A skill deleted from the tree is a drift as well."""
+def test_the_gate_compares_no_version_with_the_lockfile(openspec_fake: OpenSpecFake) -> None:
+    """npm installs the version that `package-lock.json` pins. The gate runs the binary that it
+    finds, whatever the lockfile says, and starts no `--version` run (#8053)."""
     tree = openspec_fake.tree("empty")
-    (tree / ".agents/skills/openspec-propose/SKILL.md").unlink()
+    openspec_fake.version = OTHER_VERSION
+    (tree / "package-lock.json").unlink(missing_ok=True)
 
-    assert check_openspec(tree) == [
-        GateFinding(
-            GateCheck.SKILLS,
-            ".agents/skills/openspec-propose/SKILL.md is what `openspec update` writes under the "
-            f"isolated custom profile and is not in the tree: {RUN_REGENERATE}",
-        )
-    ]
+    findings = check_openspec(tree)
 
-
-CLAUDE_SKILLS = ".claude/skills/openspec-*/**/*"
-AGENTS_SKILLS = ".agents/skills/openspec-*/**/*"
-AGENTS_MARKER = ".agents/skills/.openspec-target"
-
-
-@pytest.mark.parametrize(
-    ("deleted", "patterns"),
-    [
-        ([".claude/skills/openspec-*"], [CLAUDE_SKILLS]),
-        ([".claude"], [CLAUDE_SKILLS]),
-        ([".agents"], [AGENTS_SKILLS, AGENTS_MARKER]),
-        ([".claude", ".agents"], [CLAUDE_SKILLS, AGENTS_SKILLS, AGENTS_MARKER]),
-    ],
-    ids=["claude-skills", "claude-tree", "agents-tree", "both-trees"],
-)
-def test_a_deleted_skill_tree_fails_the_gate(
-    openspec_fake: OpenSpecFake, deleted: list[str], patterns: list[str]
-) -> None:
-    """`openspec update` finds an agent by the skills it holds, so a tree deleted whole is not
-    written back by a regeneration and the comparison alone cannot see it: the gate names each
-    glob of the generated files that matches no file, and says to restore it from git."""
-    tree = openspec_fake.tree("empty")
-    for doomed in (path for pattern in deleted for path in tree.glob(pattern)):
-        shutil.rmtree(doomed)
-
-    assert check_openspec(tree) == [
-        GateFinding(
-            GateCheck.SKILLS,
-            f"No file matches {pattern}. `openspec update` writes a skill tree only where one "
-            "exists, so `uv run devops openspec regenerate` cannot write it back: restore it "
-            "from git.",
-        )
-        for pattern in patterns
-    ]
+    assert (
+        findings,
+        [call.argv for call in openspec_fake.calls if call.argv == ("--version",)],
+    ) == (
+        [],
+        [],
+    )
 
 
 def test_a_missing_configuration_is_the_one_problem_and_nothing_is_run(
@@ -564,42 +364,6 @@ def test_a_change_holding_scaffold_marker_fails_the_gate(openspec_fake: OpenSpec
         and "openspec/changes/3203-test-change/proposal.md" in f.detail
         for f in findings
     )
-
-
-def test_a_tree_whose_claude_skills_link_to_the_shared_copy_passes_the_gate(
-    openspec_fake: OpenSpecFake,
-) -> None:
-    """OpenSpec 2.x keeps one copy of each skill in `.agents/skills`, links each
-    `.claude/skills/openspec-*` to its folder there, and keeps no copy in `.kilocode/skills`. The
-    gate reads the files through each link, so the layout that `openspec update` writes passes."""
-    tree = openspec_fake.tree("empty")
-    linked = sorted((tree / ".claude/skills").glob("openspec-*"))
-    for folder in linked:
-        shutil.rmtree(folder)
-        folder.symlink_to(Path("../../.agents/skills") / folder.name, target_is_directory=True)
-
-    assert (check_openspec(tree), [folder.is_symlink() for folder in linked]) == (
-        [],
-        [True] * len(CONST_OPENSPEC_WORKFLOWS),
-    )
-
-
-def test_project_skills_pass_the_gate(openspec_fake: OpenSpecFake) -> None:
-    """Extra project skills under .claude/skills and .agents/skills pass the gate."""
-    tree = openspec_fake.tree("empty")
-    _write_skill(
-        tree,
-        ".claude/skills/devops-openspec-new/SKILL.md",
-        "---\nname: devops-openspec-new\ndescription: test\n---\nRun devops openspec new\n",
-    )
-    _write_skill(
-        tree,
-        ".agents/skills/devops-openspec-new/SKILL.md",
-        "---\nname: devops-openspec-new\ndescription: test\n---\nRun devops openspec new\n",
-    )
-
-    findings = check_openspec(tree)
-    assert findings == []
 
 
 _REQUIREMENT_NAME = "Export widgets"

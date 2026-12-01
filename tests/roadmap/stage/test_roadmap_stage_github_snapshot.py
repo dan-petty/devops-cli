@@ -41,7 +41,7 @@ from tests.support.roadmap_stage import (
     seed_stageable,
     validate_args,
 )
-from tests.support.roadmap_stage_phases import PHASE_CHANGE, gate_files
+from tests.support.roadmap_stage_phases import PHASE_CHANGE
 
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
@@ -715,7 +715,6 @@ def test_phase_all_keeps_live_reads_and_writes_no_snapshot(
 ) -> None:
     stage_repo.track(
         {
-            **gate_files(openspec_fake.version),
             "tests/test_sample.py": "def test_it() -> None: ...\n",
         }
     )

@@ -83,24 +83,17 @@ def test_check_without_openspec_exits_1_naming_the_install_command(
     assert "npm ci --ignore-scripts" in result.output
 
 
-def test_regenerate_writes_the_skills_under_the_isolated_profile_and_never_a_bare_update(
+def test_regenerate_runs_update_under_the_isolated_profile_and_never_a_bare_update(
     cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A bare `openspec update` takes the developer's own profile, which once rewrote six of the
     eight skills and added two that write the living spec."""
     tree = openspec_fake.tree("empty")
-    stale = tree / ".agents/skills/openspec-archive-change/SKILL.md"
-    stale.parent.mkdir(parents=True)
-    stale.write_text("Archive.\n", encoding="utf-8")
     monkeypatch.chdir(tree)
 
     result = cli("openspec", "regenerate")
 
-    assert (
-        result.exit_code,
-        [(call.argv, call.cwd) for call in openspec_fake.calls],
-        stale.exists(),
-    ) == (
+    assert (result.exit_code, [(call.argv, call.cwd) for call in openspec_fake.calls]) == (
         0,
         [
             (("config", "set", "telemetry.enabled", "false"), openspec_fake.calls[0].cwd),
@@ -112,7 +105,6 @@ def test_regenerate_writes_the_skills_under_the_isolated_profile_and_never_a_bar
             (("--version",), tree),
             (("update", "--force"), tree),
         ],
-        False,
     )
 
 
@@ -133,18 +125,17 @@ def test_regenerate_stops_before_it_writes_when_the_binary_is_older(
     ) == (1, [("--version",)])
 
 
-@pytest.mark.parametrize("command", ["check", "regenerate"])
-def test_a_binary_other_than_the_pin_of_the_checkout_lockfile_fails_check_and_regenerate(
-    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch, command: str
+def test_regenerate_compares_with_the_lockfile_of_the_checkout(
+    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The pin is the `package-lock.json` of the checkout: when it moves, the binary at the old
-    version fails both commands, and regenerate writes no skill (#6409)."""
+    version writes no skill, and the output names both versions (#6409)."""
     tree = openspec_fake.tree("empty")
     monkeypatch.chdir(tree)
     printed = _locked_version(tree)
     _move_the_pin(tree, "9.9.9")
 
-    result = cli("openspec", command)
+    result = cli("openspec", "regenerate")
 
     assert (
         result.exit_code,
@@ -154,20 +145,43 @@ def test_a_binary_other_than_the_pin_of_the_checkout_lockfile_fails_check_and_re
     ) == (1, True, True, [])
 
 
-def test_regenerate_stops_when_the_binary_prints_no_version(
+def test_regenerate_stops_when_the_lockfile_pins_no_openspec(
     cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A binary that prints no version line writes no skill either (#5375)."""
+    """With no `package-lock.json`, nothing says which OpenSpec writes the skills, so the command
+    names the lockfile and the package and writes nothing."""
     tree = openspec_fake.tree("empty")
+    (tree / "package-lock.json").unlink()
     monkeypatch.chdir(tree)
-    openspec_fake.script(VERSION_ARGS, 1, "", "")
 
     result = cli("openspec", "regenerate")
 
     assert (
         result.exit_code,
+        "package-lock.json" in result.output,
+        "@fission-ai/openspec" in result.output,
+        [call.argv for call in openspec_fake.calls if call.argv[0] == "update"],
+    ) == (1, True, True, [])
+
+
+@pytest.mark.parametrize("stdout", ["", "locked\n"])
+def test_regenerate_stops_when_the_binary_prints_no_version(
+    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch, stdout: str
+) -> None:
+    """A binary that prints no version line writes no skill either, and a nonzero exit gives no
+    version even when its standard output holds one (#5375, #5373)."""
+    tree = openspec_fake.tree("empty")
+    monkeypatch.chdir(tree)
+    printed = stdout.replace("locked", _locked_version(tree))
+    openspec_fake.script(VERSION_ARGS, 1, printed, "")
+
+    result = cli("openspec", "regenerate")
+
+    assert (
+        result.exit_code,
+        "printed no version line" in result.output,
         [call.argv for call in openspec_fake.calls if call.argv[0] != "config"],
-    ) == (1, [("--version",)])
+    ) == (1, True, [("--version",)])
 
 
 def test_regenerate_names_the_path_the_versions_and_the_hint(
@@ -190,11 +204,33 @@ def test_regenerate_names_the_path_the_versions_and_the_hint(
     ) == (True, True, True, True)
 
 
+def test_regenerate_names_the_openspec_that_npm_installed(
+    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The version error names the path of the binary that the command ran: the one that
+    `npm ci --ignore-scripts` linked into the checkout, not the one on PATH."""
+    tree = openspec_fake.tree("empty")
+    program = tree / "node_modules" / ".bin" / "openspec"
+    program.parent.mkdir(parents=True)
+    program.write_text("#!/usr/bin/env node\n", encoding="utf-8")
+    monkeypatch.chdir(tree)
+    openspec_fake.version = "1.14.3"
+
+    result = cli("openspec", "regenerate")
+
+    printed = "".join(result.output.split())
+    assert (
+        result.exit_code,
+        str(program) in printed,
+        str(openspec_fake.bin_dir / "openspec") in printed,
+    ) == (1, True, False)
+
+
 def test_regenerate_uses_the_tool_environment_and_timeout_for_the_version_run(
     cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The version run of `regenerate` goes through `OpenSpecTool.run`, so it carries the same
-    opt-out environment and isolated configuration as the gate's version run (#5375)."""
+    """The version run of `regenerate` goes through `OpenSpecTool.run`, so it carries the
+    opt-out environment and isolated configuration of every run (#5375)."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "developer-config"))
     monkeypatch.chdir(openspec_fake.tree("empty"))
 
