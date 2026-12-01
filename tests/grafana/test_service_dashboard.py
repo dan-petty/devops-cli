@@ -550,6 +550,77 @@ def test_the_build_writes_the_dashboard_of_each_spec_next_to_the_spec_file(tmp_p
     )
 
 
+def _rules(spec: ServiceSpec) -> dict[str, str]:
+    return {rule["record"]: rule["expr"] for rule in burn_rate_rules(spec)["groups"][0]["rules"]}
+
+
+def _targets(dashboard: dict[str, Any], title: str) -> list[str]:
+    exprs = [target["expr"] for target in _by_title(dashboard, title)["targets"]]
+    return [expr for expr in exprs if not REFERENCE.fullmatch(expr)]
+
+
+def test_the_rules_of_a_spec_with_variables_sum_the_requests_by_the_selected_labels() -> None:
+    """A rule holds no Grafana variable, which Prometheus does not fill in. It keeps the labels
+    that the variable matchers name, and only the other matchers (#7977)."""
+    spec = _spec(
+        variables=True,
+        requests=(
+            'http_requests_total{cluster="prod", namespace="$namespace", app=~"${workload}-v[0-9]+$"}'
+        ),
+        errors='status=~"5.."',
+    )
+
+    total = 'sum by (namespace, app) (increase(http_requests_total{{cluster="prod"}}[{w}]))'
+    failed = (
+        "sum by (namespace, app) (increase(http_requests_total"
+        '{{cluster="prod", status=~"5.."}}[{w}]))'
+    )
+    assert _rules(spec) == {
+        f"slo:shop_cart_{kind}:{window}": expr.format(w=window)
+        for window in ("1h", "6h", "30d")
+        for kind, expr in (("requests", total), ("failed_requests", failed))
+    }
+
+
+def test_the_slo_charts_of_a_spec_with_variables_filter_the_records_by_the_variables() -> None:
+    """The burn rate and the budget follow the selected namespace and workload, with no window in
+    the query (#7977)."""
+    dashboard = service_dashboard(_spec(variables=True))
+
+    def ratio(window: str) -> str:
+        selected = '{service=~"$namespace-$workload-[0-9]+@kubernetes"}'
+        total = f"sum(slo:shop_cart_requests:{window}{selected})"
+        failed = f"sum(slo:shop_cart_failed_requests:{window}{selected})"
+        return f"({failed} or {total} * 0) / {total}"
+
+    assert (
+        _targets(dashboard, "Burn rate: 1 h and 6 h windows"),
+        _targets(dashboard, "Error budget: left over the rolling 30 days"),
+    ) == (
+        [f"{ratio('1h')} / 0.001", f"{ratio('6h')} / 0.001"],
+        [f"1 - {ratio('30d')} / 0.001"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"good_events": "sum(good[{{.window}}])", "valid_events": "sum(valid[{{.window}}])"},
+            "`variables` takes `requests` and `errors`",
+        ),
+        ({"requests": 'total{service="$workload" job="x"}'}, "cannot read the matchers"),
+        ({"errors": "code=500"}, "cannot read the matchers"),
+    ],
+    ids=["good-events", "requests", "errors"],
+)
+def test_a_spec_with_variables_that_the_rules_cannot_sum_is_refused(
+    changes: dict[str, str], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=re.escape(message)):
+        _spec(variables=True, **changes)
+
+
 def test_good_and_valid_events_replace_traefik_requests_in_slo_and_burn_rate() -> None:
     """When `good_events` and `valid_events` are set, the SLI, budget, burn-rate rules, errors,
     and traffic queries use them and hold no Traefik request metric (#5475)."""

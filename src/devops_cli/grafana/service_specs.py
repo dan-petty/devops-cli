@@ -7,10 +7,13 @@ module.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from collections.abc import Mapping
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
+from string import Template
 from typing import Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
@@ -26,6 +29,38 @@ type ProfileType = Literal[
 # The file of the specs.
 SPEC_FILE_NAME: Final = "services.toml"
 _PERCENT: Final = Decimal(100)
+# The Grafana variables that a selector of a spec can name.
+_VARIABLES: Final[frozenset[str]] = frozenset({"namespace", "workload"})
+# One label matcher inside the braces of a PromQL selector, and the comma after it.
+_MATCHER: Final = re.compile(
+    r"""\s*(?P<matcher>(?P<label>[a-zA-Z_]\w*)\s*(?:=~|!~|!=|=)\s*"(?:[^"\\]|\\.)*")\s*(?:,|$)"""
+)
+
+
+@dataclass(frozen=True)
+class Matcher:
+    """One label matcher of a selector: its label, its text, and whether it names a variable."""
+
+    label: str
+    text: str
+
+    @property
+    def variable(self) -> bool:
+        return not _VARIABLES.isdisjoint(Template(self.text).get_identifiers())
+
+
+def label_matchers(text: str) -> list[Matcher]:
+    """The label matchers of `text`, the inside of the braces of a selector. Raises ValueError for
+    a text that holds anything else, so that no matcher is lost."""
+    found: list[Matcher] = []
+    position = 0
+    while position < len(text):
+        match = _MATCHER.match(text, position)
+        if match is None:
+            raise ValueError(f"cannot read the matchers {text!r}")
+        found.append(Matcher(match["label"], match["matcher"]))
+        position = match.end()
+    return found
 
 
 def _resolve_sloth_path(sloth_path: Path, info: ValidationInfo) -> Path:
@@ -105,6 +140,28 @@ class ServiceSpec(BaseModel):
             object.__setattr__(self, "slo_target", objective_ratio)
             object.__setattr__(self, "slo_window_days", SLO_WINDOW_DAYS)
         return self
+
+    @model_validator(mode="after")
+    def _validate_variables(self) -> Self:
+        """Refuse a spec with `variables` whose requests the recording rules cannot sum."""
+        if not self.variables:
+            return self
+        if self.good_events is not None:
+            raise ValueError(
+                "a spec with `variables` takes `requests` and `errors`: the template cannot sum "
+                "`good_events` and `valid_events` by label"
+            )
+        self.selectors()
+        return self
+
+    def selectors(self) -> dict[str, tuple[str, list[Matcher]]]:
+        """The metric and the matchers of the requests and of the failed requests."""
+        metric, _, inside = self.requests.partition("{")
+        requests = label_matchers(inside.removesuffix("}"))
+        return {
+            "requests": (metric, requests),
+            "failed_requests": (metric, [*requests, *label_matchers(self.errors)]),
+        }
 
     @property
     def budget(self) -> Decimal:

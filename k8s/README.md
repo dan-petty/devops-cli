@@ -249,7 +249,7 @@ The product rules, the groups that select a `devops_cli_*` series, are in `devop
 
 ## Dashboards
 
-`devops grafana dashboards lint` (`src/devops_cli/grafana/linter.py`) checks every dashboard JSON under `k8s/devops/dashboards/`, including panels nested inside collapsed rows (#4743). Service dashboards from `src/devops_cli/grafana/service_dashboard.py` also emit `<uid>-rules.yaml` Prometheus recording rules so the burn-rate `timeseries` panel queries `slo:<uid>_burn_rate:<window>` without fixed windows.
+`devops grafana dashboards lint` (`src/devops_cli/grafana/linter.py`) checks every dashboard JSON under `k8s/devops/dashboards/`, including panels nested inside collapsed rows (#4743). Service dashboards from `src/devops_cli/grafana/service_dashboard.py` also emit `<uid>-rules.yaml` Prometheus recording rules so the burn-rate `timeseries` panel queries `slo:<uid>_burn_rate:<window>` without fixed windows. A spec with `variables` records `slo:<uid>_requests:<window>` and `slo:<uid>_failed_requests:<window>`, summed by the labels that its variable matchers name, and each chart filters them by the selected values (#7977). The Prometheus of the environment loads the rules file, else both charts are empty.
 
 - **No `$__range` on non-instant graph panels**: `timeseries`, `graph`, and `barchart` panels reject `$__range` unless `instant` is `true` (`stat` and `bargauge` panels may use `$__range`).
 - **Use adaptive rate windows**: calls to `rate`, `irate`, `increase`, and `delta` inside graph panels require `[$__rate_interval]` or `[$__interval]`, not fixed durations such as `[5m]` or `[1h]`.
