@@ -256,7 +256,7 @@ The product rules, the groups that select a `devops_cli_*` series, are in `devop
 - **No constant fallback (`or vector(0)`)**: graph panels reject `or vector(0)` and constant `or` fallbacks so absent series stay empty or derive zero from the denominator.
 - **Filter high-cardinality labels**: grouping by or interpolating any label in `CONST_GRAFANA_UNBOUNDED_LABELS` (`pod`, `release`, `workflow`, `sub_command`, `run_id`, `item`, `branch`, `host_name`, `client_ip`, `user_agent`) in a graph panel requires a positive matcher (`=` or `=~`) for that label in the query.
 - **Override unit for `histogram_count` on duration panels**: a Prometheus target using `histogram_count` on a panel with default unit `s` or `ms` requires a `byFrameRefID` override matching its `refId` that sets `unit`.
-- **Design rules on own dashboards**: the color, `fillOpacity` and unit rules of [DESIGN.md](../docs/DESIGN.md#grafana) apply to your own dashboards. A copy of an upstream dashboard keeps its published style (#7942). It carries a `gnetId`, as a download from grafana.com does, or the tag `upstream`. Each other rule applies to it too.
+- **Design rules on own dashboards**: the color, `fillOpacity` and unit rules of [DESIGN.md](../docs/DESIGN.md#grafana) apply to your own dashboards. A time series with one line for each value of a label can use the mode `palette-classic`, and the zero `fillOpacity` holds a time series that draws lines only (#7996). A copy of an upstream dashboard keeps its published style (#7942). It carries a `gnetId`, as a download from grafana.com does, or the tag `upstream`. Each other rule applies to it too.
 
 ## Cluster Secrets
 

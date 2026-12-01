@@ -21,11 +21,15 @@ The dashboard schema SHALL keep an absent unit as `None` and SHALL NOT fall back
 - **THEN** the report holds a finding that names the panel and the missing unit
 
 ### Requirement: The linter reports a foreign color
-In a dashboard that is not an upstream copy, the Grafana linter SHALL report a hex or rgb color outside the two series values of `tokens-base.json`, a color name outside `text`, `semi-dark-orange` and `red`, and a field color mode outside `fixed`, `thresholds`, `shades` and `continuous-cividis`.
+In a dashboard that is not an upstream copy, the Grafana linter SHALL report a hex or rgb color outside the two series values of `tokens-base.json`, a color name outside `text`, `semi-dark-orange` and `red`, and a field color mode outside `fixed`, `thresholds`, `shades` and `continuous-cividis`, except `palette-classic` on a time series with one series for each value of a label.
 
 #### Scenario: A dashboard holds a foreign hex, an unknown name and palette-classic
-- **WHEN** the test lints a dashboard with `#ff0000`, `super-light-green` and the mode `palette-classic`
+- **WHEN** the test lints a dashboard of fixed series with `#ff0000`, `super-light-green` and the mode `palette-classic`
 - **THEN** it reports three findings, each naming the value and the panel
+
+#### Scenario: One series for each value of a label
+- **WHEN** a time series with the legend `{{pod}}` or `__auto` uses the mode `palette-classic`
+- **THEN** the report holds no color-mode finding
 
 ### Requirement: Allowed hex values pass 3:1 on the four backgrounds
 A test MUST assert that each hex value that the linter allows has a contrast of 3:1 or more on `#ffffff`, `#f4f5f5`, `#181b1f` and `#111217`.
@@ -35,7 +39,7 @@ A test MUST assert that each hex value that the linter allows has a contrast of 
 - **THEN** each value has a ratio of 3.0 or more on each of the four backgrounds
 
 ### Requirement: The product dashboards follow the design colors
-Each of the product dashboard JSON files under `k8s/devops/dashboards/` MUST hold no color outside the allowlist, no color mode outside the four allowed modes, no `fillOpacity` other than 0, and one unit on each `timeseries` and `stat` panel.
+Each of the product dashboard JSON files under `k8s/devops/dashboards/` MUST hold no color outside the allowlist, no color mode outside the four allowed modes, no `fillOpacity` other than 0 on a time series that draws lines, and one unit on each `timeseries` and `stat` panel.
 
 #### Scenario: The k8s row lints the product dashboards
 - **WHEN** `uv run devops ci --check --only k8s` runs on the branch
@@ -51,3 +55,14 @@ The Grafana linter SHALL treat a dashboard with a `gnetId` or the tag `upstream`
 #### Scenario: An unmarked dashboard is held to the design rules
 - **WHEN** the test lints the same dashboard with a null `gnetId` and no tag `upstream`
 - **THEN** the report holds each color, fill and unit finding
+
+### Requirement: The zero fill holds a time series that draws lines
+The Grafana linter SHALL report a `fillOpacity` other than 0 only on a time series that draws lines, because the fill of a bar, a state timeline or a status history is its data.
+
+#### Scenario: A filled state timeline
+- **WHEN** the test lints a state timeline, a status history, a bar chart and a time series of bars with a fill
+- **THEN** the report holds no fill finding
+
+#### Scenario: A filled line chart
+- **WHEN** the test lints a time series that draws lines with a fill in its defaults and in an override
+- **THEN** the report holds a finding for each
