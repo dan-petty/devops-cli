@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.268.3](https://github.com/dan-petty/devops-cli/compare/v0.268.2...v0.268.3) (2026-12-01)
+
+
+### Code Refactoring
+
+* **release:** use the shared release workflow ([#8006](https://github.com/dan-petty/devops-cli/issues/8006)) ([d012e7d](https://github.com/dan-petty/devops-cli/commit/d012e7d44b2c0922c0d81f9899a38eaeb3bb332b))
+
 ## [0.268.2](https://github.com/dan-petty/devops-cli/compare/v0.268.1...v0.268.2) (2026-12-01)
 
 
