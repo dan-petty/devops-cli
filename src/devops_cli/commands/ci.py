@@ -131,6 +131,15 @@ _REPEAT_SCHEDULING: Final[tuple[str, ...]] = ("--dist", "loadfile")
 # The names of every row in the check registry, in registry order (#5451).
 CHECK_ROW_NAMES: Final[tuple[str, ...]] = CONST_CI_CHECK_ROW_NAMES
 
+# The help of a row whose command does more than check, in place of the generated text. The
+# hygiene hooks of pre-commit have no check-only mode: they fix each file that they refuse (#4779).
+_ROW_HELP: Final[dict[str, str]] = {"hooks": HELP.ci.hooks_row}
+
+
+def _row_help(name: str) -> str:
+    """The help of the row `name`: its own text, or the generated one."""
+    return _ROW_HELP.get(name, f"Run the {name} check.")
+
 
 def _get_project_root() -> Path:
     """The worktree the CI checks verify: the nearest enclosing git work tree, else stop (#7369).
@@ -1039,6 +1048,22 @@ def get_check_specs() -> list[CheckSpec]:
             cmd=["uv", "run", "pre-commit", "run", "hadolint", "--all-files"],
             span_name="ci.step.hadolint",
             metric_step="hadolint",
+        ),
+        CheckSpec(
+            name="hooks",
+            display_title=MESSAGES.ci.hooks,
+            cmd=[
+                "uv",
+                "run",
+                "pre-commit",
+                "run",
+                "--all-files",
+                "--hook-stage",
+                "manual",
+                "--show-diff-on-failure",
+            ],
+            span_name="ci.step.hooks",
+            metric_step="hooks",
         ),
         CheckSpec(
             name="openspec",
@@ -3157,7 +3182,7 @@ def _row_command(name: str) -> Callable[..., None]:
             _run_checks_lifecycle([spec], root, save_cache=False)
 
     command.__name__ = name.replace("-", "_")
-    command.__doc__ = f"Run the {name} check."
+    command.__doc__ = _row_help(name)
     return command
 
 
@@ -3169,7 +3194,7 @@ def _register_row_commands() -> None:
     for name in CHECK_ROW_NAMES:
         if name not in existing:
             cmd = _row_command(name)
-            app.command(name=name, help=f"Run the {name} check.")(cmd)
+            app.command(name=name, help=_row_help(name))(cmd)
 
 
 _register_row_commands()

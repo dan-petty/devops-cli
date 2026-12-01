@@ -243,12 +243,14 @@ def test_pre_commit_hooks_keep_local_no_sync_pins_and_expanded_pre_push() -> Non
         for hook in repo["hooks"]
         if hook.get("language") != "unsupported"
     ] == []
+    # `stages: [pre-commit]` repeats `default_stages`, so only a hook whose manifest names more
+    # stages holds it: it keeps `check-added-large-files` out of `manual` and `pre-push` (#4779).
     assert [
         hook["id"]
         for repo in config["repos"]
         for hook in repo["hooks"]
         if hook.get("stages") == ["pre-commit"]
-    ] == []
+    ] == ["check-added-large-files"]
     assert "uv run --no-sync ruff check" in str(hooks_by_id["ruff-check"]["entry"])
     assert "uv run --no-sync ruff format" in str(hooks_by_id["ruff-format"]["entry"])
     assert hooks_by_id["ast-grep-scan"].get("files") == "^(src|tests)/"

@@ -1683,7 +1683,7 @@
         },
         "check": {
           "default": false,
-          "description": "Run in check-only mode without automatically applying formatting or lint fixes.",
+          "description": "Run in check-only mode without automatically applying formatting or lint fixes. The hooks row still changes the files that a hook fixes.",
           "type": "boolean"
         },
         "dry_run": {
@@ -1714,7 +1714,7 @@
             }
           ],
           "default": null,
-          "description": "Run only the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, openspec, git, test-settings, bwrap, kube-linter, k8s, test-tree, startup-imports, swallowed-failures, domain, roadmap-eval-commits). Comma-separated or repeated."
+          "description": "Run only the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, hooks, openspec, git, test-settings, bwrap, kube-linter, k8s, test-tree, startup-imports, swallowed-failures, domain, roadmap-eval-commits). Comma-separated or repeated."
         },
         "shard": {
           "default": 1,
@@ -1741,7 +1741,7 @@
             }
           ],
           "default": null,
-          "description": "Skip the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, openspec, git, test-settings, bwrap, kube-linter, k8s, test-tree, startup-imports, swallowed-failures, domain, roadmap-eval-commits). Comma-separated or repeated."
+          "description": "Skip the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, hooks, openspec, git, test-settings, bwrap, kube-linter, k8s, test-tree, startup-imports, swallowed-failures, domain, roadmap-eval-commits). Comma-separated or repeated."
         }
       },
       "type": "object"

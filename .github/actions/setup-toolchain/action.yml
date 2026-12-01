@@ -18,6 +18,7 @@ inputs:
     default: |
       .mypy_cache
       .ruff_cache
+      ~/.cache/pre-commit
   save-uv-cache:
     description: >-
       Whether setup-uv saves its cache at the end of the job. Set to "false" in jobs that run
@@ -60,7 +61,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ inputs.tooling-cache-paths }}
-        key: tooling-${{ inputs.cache-suffix }}-${{ runner.os }}-${{ hashFiles('uv.lock', 'pyproject.toml') }}
+        key: tooling-${{ inputs.cache-suffix }}-${{ runner.os }}-${{ hashFiles('uv.lock', 'pyproject.toml', '.pre-commit-config.yaml') }}
         restore-keys: |
           tooling-${{ inputs.cache-suffix }}-${{ runner.os }}-
 

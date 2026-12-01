@@ -247,6 +247,7 @@ the probe measured nothing. |
 |  | `devops ci zizmor [OPTIONS]` | Run the zizmor check. |
 |  | `devops ci constructs [OPTIONS]` | Run the constructs check. |
 |  | `devops ci hadolint [OPTIONS]` | Run the hadolint check. |
+|  | `devops ci hooks [OPTIONS]` | Run the pre-commit hygiene hooks over every tracked file. A local run fixes the files that a hook changes. |
 |  | `devops ci openspec [OPTIONS]` | Run the openspec check. |
 |  | `devops ci git [OPTIONS]` | Run the git check. |
 |  | `devops ci bwrap [OPTIONS]` | Run the bwrap check. |
