@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.266.0](https://github.com/dan-petty/devops-cli/compare/v0.265.4...v0.266.0) (2026-12-01)
+
+
+### Features
+
+* **docs:** Fail the docs check on a delivered issue ([#7965](https://github.com/dan-petty/devops-cli/issues/7965)) ([6b17d20](https://github.com/dan-petty/devops-cli/commit/6b17d20f0268cbf103952051fd9462c4118a63f8))
+
 ## [0.265.4](https://github.com/dan-petty/devops-cli/compare/v0.265.3...v0.265.4) (2026-11-30)
 
 
