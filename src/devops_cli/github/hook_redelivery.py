@@ -8,7 +8,7 @@ import tempfile
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
@@ -18,6 +18,8 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_SERVICE_HOOK_DELIVERY_MAX_AGE_DAYS,
     DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE,
+    DEFAULT_SERVICE_HOOK_REDELIVER_MAX_ATTEMPTS,
+    DEFAULT_SERVICE_HOOK_REDELIVER_MAX_PAGES,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import (
@@ -54,22 +56,45 @@ class AppDelivery(BaseModel):
 
 
 class PendingDelivery(BaseModel):
-    """Newest failed delivery attempt kept per `guid` across cursor advances."""
+    """Newest failed delivery attempt kept per `guid` across cursor advances.
+
+    `last_attempt_at` is when the row last asked for a redelivery. `accepted` is true after a 2xx
+    answer, until GitHub lists a newer delivery of the guid, which replaces the entry (#7920).
+    """
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     id: int
     delivered_at: datetime
     status_code: int
+    last_attempt_at: datetime | None = None
+    accepted: bool = False
 
 
 class RedeliverLedger(BaseModel):
-    """Persisted `redeliver.json` ledger storing the newest seen delivery id and pending guids."""
+    """Persisted `redeliver.json` ledger storing the newest seen delivery id and pending guids.
+
+    A backlog scan that the page cap stops leaves `page_cursor` (the URL of the next page),
+    `scan_newest` (the newest delivery id on the first page of the scan) and `resolved` (the newest
+    success time of each guid that the scan read). The next round continues from `page_cursor`,
+    and the scan sets `cursor` to `scan_newest` only when it ends (#7920).
+    """
 
     model_config = ConfigDict(extra="ignore")
 
     cursor: int | None = None
     pending: dict[str, PendingDelivery] = Field(default_factory=dict)
+    page_cursor: str | None = None
+    scan_newest: int | None = None
+    resolved: dict[str, datetime] = Field(default_factory=dict)
+
+
+class _Backlog(NamedTuple):
+    """What one round read of the delivery list."""
+
+    deliveries: list[AppDelivery]
+    next_url: str | None
+    newest_id: int | None
 
 
 _DELIVERY_LIST_ADAPTER: Final[TypeAdapter[list[AppDelivery]]] = TypeAdapter(list[AppDelivery])
@@ -108,12 +133,13 @@ def _save_ledger(path: Path, ledger: RedeliverLedger) -> None:
 
 
 def _unseen_before_cursor(
-    deliveries: Iterable[AppDelivery], cursor: int | None
+    deliveries: Iterable[AppDelivery], cursor: int | None, cutoff: datetime
 ) -> list[AppDelivery]:
-    """Return deliveries from GitHub's newest-first page that follow `cursor`."""
+    """Return the deliveries of GitHub's newest-first page that come before the scan ends: it
+    ends at an entry at or below `cursor` and at an entry older than `cutoff`."""
     unseen: list[AppDelivery] = []
     for entry in deliveries:
-        if cursor is not None and entry.id == cursor:
+        if (cursor is not None and entry.id <= cursor) or entry.delivered_at < cutoff:
             break
         unseen.append(entry)
     return unseen
@@ -134,15 +160,25 @@ def _merge_pending(
     updates: dict[str, AppDelivery],
     *,
     cutoff: datetime,
+    resolved: dict[str, datetime],
 ) -> dict[str, PendingDelivery]:
-    """Apply unseen per-guid outcomes to pending state and prune entries past the 3-day age limit."""
+    """Apply the per-guid outcomes of a scan to pending state and prune entries past the 3-day age
+    limit. `resolved` holds the newest success time of each guid that the scan read, and this
+    function updates it. A success clears a pending entry only when it is newer than the entry. A
+    failure that is not later than the success of its guid stays out, so an older failure on a
+    deeper page does not revive a guid that a newer success resolved (#7920)."""
     merged = {guid: entry for guid, entry in existing.items() if entry.delivered_at >= cutoff}
     for guid, delivery in updates.items():
         if delivery.succeeded:
-            merged.pop(guid, None)
+            resolved[guid] = max(resolved.get(guid, delivery.delivered_at), delivery.delivered_at)
+            prior = merged.get(guid)
+            if prior is not None and delivery.delivered_at > prior.delivered_at:
+                del merged[guid]
             continue
         if delivery.delivered_at < cutoff:
             merged.pop(guid, None)
+            continue
+        if guid in resolved and delivery.delivered_at <= resolved[guid]:
             continue
         prior = merged.get(guid)
         if prior is None or (delivery.delivered_at, delivery.id) > (prior.delivered_at, prior.id):
@@ -151,25 +187,108 @@ def _merge_pending(
                 delivered_at=delivery.delivered_at,
                 status_code=delivery.status_code,
             )
+    for guid in [guid for guid, seen_at in resolved.items() if seen_at < cutoff]:
+        del resolved[guid]
     return merged
 
 
+def _read_backlog(
+    session: GitHubSession,
+    start_url: str,
+    *,
+    cursor: int | None,
+    cutoff: datetime,
+    token: Callable[[], str],
+) -> _Backlog:
+    """Read the delivery list page by page from `start_url`, at most
+    `DEFAULT_SERVICE_HOOK_REDELIVER_MAX_PAGES` pages. The scan ends at an entry at or below
+    `cursor`, at an entry older than `cutoff`, or at the last page. When the page cap stops it,
+    the result holds the URL of the next page. `newest_id` is the newest id of the first page
+    that this call read (#7920)."""
+    url = start_url
+    unseen: list[AppDelivery] = []
+    newest_id: int | None = None
+    for number in range(1, DEFAULT_SERVICE_HOOK_REDELIVER_MAX_PAGES + 1):
+        raw, next_url = session.listing_page(url, token=token)
+        page = _DELIVERY_LIST_ADAPTER.validate_python(raw or [])
+        if number == 1:
+            newest_id = max((entry.id for entry in page), default=None)
+        recent = _unseen_before_cursor(page, cursor, cutoff)
+        unseen.extend(recent)
+        if len(recent) < len(page) or next_url is None:
+            return _Backlog(unseen, None, newest_id)
+        url = next_url
+    return _Backlog(unseen, url, newest_id)
+
+
+def _next_ledger(
+    ledger: RedeliverLedger,
+    pending: dict[str, PendingDelivery],
+    resolved: dict[str, datetime],
+    backlog: _Backlog,
+) -> RedeliverLedger:
+    """The ledger after a round: a scan that the page cap stopped keeps its page cursor, its
+    newest id and its success record, and keeps the delivery cursor. A scan that ended moves the
+    delivery cursor to the newest id of its first page and clears the others (#7920)."""
+    scan_newest = ledger.scan_newest if ledger.page_cursor else backlog.newest_id
+    if backlog.next_url is not None:
+        return RedeliverLedger(
+            cursor=ledger.cursor,
+            pending=pending,
+            page_cursor=backlog.next_url,
+            scan_newest=scan_newest,
+            resolved=resolved,
+        )
+    cursor = ledger.cursor
+    if scan_newest is not None:
+        cursor = scan_newest if cursor is None else max(cursor, scan_newest)
+    return RedeliverLedger(cursor=cursor, pending=pending)
+
+
+def _attempt_order(
+    pending: dict[str, PendingDelivery], *, now: datetime
+) -> list[tuple[str, PendingDelivery]]:
+    """Return the entries that need an attempt: no accepted ones, the least recently attempted
+    first (never attempted ones before all), then the oldest delivery id (#7920)."""
+    waiting = [(guid, entry) for guid, entry in pending.items() if not entry.accepted]
+    return sorted(
+        waiting,
+        key=lambda item: (
+            (item[1].last_attempt_at is not None, item[1].last_attempt_at or now) + (item[1].id,)
+        ),
+    )
+
+
 def _request_attempts(
-    session: GitHubSession, pending: Iterable[PendingDelivery], *, token: Callable[[], str]
+    session: GitHubSession,
+    ledger: RedeliverLedger,
+    ledger_path: Path,
+    *,
+    now: datetime,
+    token: Callable[[], str],
 ) -> None:
-    """Ask for one redelivery of each entry of `pending`, oldest first. A refused identity or a
-    rate limit ends the round at once. Another refused attempt does not end the others: each one
-    is logged, and the first is raised after the last attempt (#7925)."""
+    """Ask for one redelivery of at most `DEFAULT_SERVICE_HOOK_REDELIVER_MAX_ATTEMPTS` entries of
+    the ledger, in the order of `_attempt_order`. The ledger is saved after each answered attempt,
+    so a later rate limit repeats none of them. A refused identity or a rate limit ends the round
+    at once. Another refused attempt does not end the others: each one is logged, and the first is
+    raised after the last attempt (#7925, #7920)."""
     refused: list[GitHubOperationError] = []
-    for entry in sorted(pending, key=lambda item: item.id):
+    order = _attempt_order(ledger.pending, now=now)
+    for guid, entry in order[:DEFAULT_SERVICE_HOOK_REDELIVER_MAX_ATTEMPTS]:
         path = f"/app/hook/deliveries/{entry.id}/attempts"
+        accepted = False
         try:
             session.rest("POST", path, token=token)
+            accepted = True
         except GitHubUnauthenticatedError, GitHubRateLimitError:
             raise
         except GitHubOperationError as error:
             logger.warning("No redelivery of App delivery %d: %s", entry.id, error)
             refused.append(error)
+        ledger.pending[guid] = entry.model_copy(
+            update={"last_attempt_at": now, "accepted": accepted}
+        )
+        _save_ledger(ledger_path, ledger)
     if refused:
         raise refused[0]
 
@@ -192,29 +311,31 @@ def redeliver_failed_deliveries(
     # A wait for the request budget or a rate limit can outlast a JWT, so each attempt signs one.
     jwt = partial(app_jwt, resolved_app)
     gh_session = session or get_github_session()
+    ledger = _load_ledger(ledger_path)
+    cutoff = now - timedelta(days=DEFAULT_SERVICE_HOOK_DELIVERY_MAX_AGE_DAYS)
     list_path = f"/app/hook/deliveries?per_page={DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE}"
     try:
-        raw: Any = gh_session.rest("GET", list_path, token=jwt)
+        backlog = _read_backlog(
+            gh_session,
+            ledger.page_cursor or list_path,
+            cursor=ledger.cursor,
+            cutoff=cutoff,
+            token=jwt,
+        )
     except GitHubOperationError as error:
         if _is_not_found(error):
             _set_unresolved_gauge(0)
             return 0
         raise
 
-    deliveries = _DELIVERY_LIST_ADAPTER.validate_python(raw or [])
-    ledger = _load_ledger(ledger_path)
-    cutoff = now - timedelta(days=DEFAULT_SERVICE_HOOK_DELIVERY_MAX_AGE_DAYS)
-    unseen = _unseen_before_cursor(deliveries, ledger.cursor)
-    updates = _newest_per_guid(unseen)
-    pending = _merge_pending(ledger.pending, updates, cutoff=cutoff)
-    next_cursor = max((d.id for d in deliveries), default=ledger.cursor)
-    if ledger.cursor is not None and next_cursor is not None:
-        next_cursor = max(ledger.cursor, next_cursor)
-
-    _save_ledger(ledger_path, RedeliverLedger(cursor=next_cursor, pending=pending))
+    resolved = dict(ledger.resolved)
+    updates = _newest_per_guid(backlog.deliveries)
+    pending = _merge_pending(ledger.pending, updates, cutoff=cutoff, resolved=resolved)
+    ledger = _next_ledger(ledger, pending, resolved, backlog)
+    _save_ledger(ledger_path, ledger)
     _set_unresolved_gauge(len(pending))
 
-    _request_attempts(gh_session, pending.values(), token=jwt)
+    _request_attempts(gh_session, ledger, ledger_path, now=now, token=jwt)
     return len(pending)
 
 

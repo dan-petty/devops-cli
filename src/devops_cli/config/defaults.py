@@ -1025,6 +1025,13 @@ DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE: int = 100
 # deliveries, about 3.7 hours of devops-cli on 2026-11-16, so a long stop of the row costs a
 # bounded number of requests.
 DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES: int = 10
+# The most attempts to redeliver App hook deliveries that one round of the row `redeliver` sends
+# (#7920). With the page cap of that row, a round sends at most 52 requests, so a round every
+# 7 minutes stays below the hourly request budget of the Service.
+DEFAULT_SERVICE_HOOK_REDELIVER_MAX_ATTEMPTS: int = 40
+# The most list pages that one round of the row `redeliver` reads (#7920). A backlog that is longer
+# continues in the next round from the page cursor that the ledger stores.
+DEFAULT_SERVICE_HOOK_REDELIVER_MAX_PAGES: int = 12
 # The most items one refine round takes. It is the only cap of a round (#2004).
 DEFAULT_ROADMAP_REFINE_LIMIT: int = 7
 # The most candidates one Service round of intake decides, one model call each (#1360).

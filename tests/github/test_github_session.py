@@ -723,6 +723,34 @@ def test_linked_pages_yield_each_page_as_github_sent_it(
     )
 
 
+def test_a_listing_page_gives_the_page_and_its_next_url_with_the_caller_token(
+    github_api: GitHubApiFake,
+) -> None:
+    """`listing_page` reads one page, sends the caller's token as Bearer, and gives the `rel="next"`
+    URL, or None on a page that links no next one."""
+    second = _LINK_STYLES["page-links"][0]
+    github_api.route("GET", _ISSUES, _page([{"id": 1}], None, next_url=second))
+    github_api.route("GET", second, _page([{"id": 2}], None))
+    session = get_github_session()
+    first_page, first_next = session.listing_page(_ISSUES, token=lambda: "jwt-one")
+    last_page, last_next = session.listing_page(second, token=lambda: "jwt-two")
+    assert (
+        first_page,
+        first_next is not None and first_next.endswith(second),
+        last_page,
+        last_next,
+        [sent.headers["authorization"] for sent in github_api.sent],
+        github_api.requested,
+    ) == (
+        [{"id": 1}],
+        True,
+        [{"id": 2}],
+        None,
+        ["Bearer jwt-one", "Bearer jwt-two"],
+        [f"GET {API}{_ISSUES}", f"GET {API}{second}"],
+    )
+
+
 def test_an_empty_page_ends_the_pages_of_a_listing(github_api: GitHubApiFake) -> None:
     """`[]` is the last page, even when GitHub still links a next page."""
     github_api.route("GET", _ISSUES, _page([], None, next_url=_LINK_STYLES["page-links"][0]))
