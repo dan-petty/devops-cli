@@ -6,7 +6,8 @@ files. The Service counts the files that `tasks.md` of the plan names, and takes
 `pytest-xdist`, which counts the CPUs of the node and not of the pod (#2806). The memory of a row is
 the request and the limit (#7422). The scheduler places a pod by its request only, and the kernel
 cannot take memory back from a process. So a Job with a limit above its request can go to a node
-that cannot hold the limit, and then takes memory from the other pods of the node.
+that cannot hold the limit, and then takes memory from the other pods of the node. The small row has
+2 CPUs: on 1 CPU the pre-push check of devops-cli does not end in its 40 s (#8005).
 
 The admission policy `roadmap-service-jobs` admits the rows of this table and no other size
 (`k8s/devops/roadmap-service/admissionpolicy.yaml`). A gate check holds the two equal. A person who
@@ -66,7 +67,7 @@ class RunnerSize:
 RUNNER_SIZES: Final[tuple[RunnerSize, ...]] = (
     RunnerSize(
         max_files=SMALL_PLAN_MAX_FILES,
-        cpu="1",
+        cpu="2",
         memory="5Gi",
         sample="the 42 runner Jobs of the small row in the 14 days to 2026-11-27 (#7422)",
         peak_bytes=int(4.08 * _GB),

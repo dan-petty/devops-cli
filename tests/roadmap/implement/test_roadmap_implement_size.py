@@ -34,7 +34,7 @@ def test_a_plan_with_few_files_gets_a_smaller_request_than_a_plan_with_many() ->
     few = runner_size(plan_file_count(_tasks(*(f"src/a{n}.py" for n in range(3)))))
     many = runner_size(plan_file_count(_tasks(*(f"src/a{n}.py" for n in range(12)))))
 
-    assert (few.cpu, few.memory, many.cpu, many.memory) == ("1", "5Gi", "4", "11Gi")
+    assert (few.cpu, few.memory, many.cpu, many.memory) == ("2", "5Gi", "4", "11Gi")
 
 
 @pytest.mark.parametrize(
@@ -79,8 +79,8 @@ def test_the_memory_limit_of_each_row_equals_its_memory_request() -> None:
     memory from the other pods of the node (#7422)."""
     assert [row.resources() for row in RUNNER_SIZES] == [
         {
-            "requests": {"cpu": "1", "memory": "5Gi"},
-            "limits": {"cpu": "1", "memory": "5Gi"},
+            "requests": {"cpu": "2", "memory": "5Gi"},
+            "limits": {"cpu": "2", "memory": "5Gi"},
         },
         {
             "requests": {"cpu": "4", "memory": "11Gi"},
