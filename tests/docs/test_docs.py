@@ -370,7 +370,7 @@ def test_one_check_docs_call_introspects_once(generator: DocGenerator, tmp_path:
         patch.object(generator, "introspect_env_vars", return_value=[]),
         patch.object(generator, "introspect_mcp_tools", return_value=[]),
     ):
-        generator.check_docs(tmp_path, check_argv=False)
+        generator.check_docs(tmp_path, check_argv=False, check_paths=False)
         assert mock_introspect.call_count == 1
 
 

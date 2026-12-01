@@ -1742,6 +1742,7 @@ class DocGenerator:
             check_documented_settings,
         )
         from devops_cli.docs.source_argv_collector import check_source_argv
+        from devops_cli.docs.stale_issue import added_change_folder_paths, check_stale_issue_cues
 
         doc_set = docs if docs is not None else self.generate_all_docs(output_dir)
         should_check_argv = (docs is None) if check_argv is None else check_argv
@@ -1756,6 +1757,9 @@ class DocGenerator:
             errors.extend(check_documented_env_vars(self.root_dir))
             errors.extend(check_documented_settings(self.root_dir))
             errors.extend(check_documented_flags(self.root_dir))
+            errors.extend(
+                check_stale_issue_cues(self.root_dir, added_change_folder_paths(self.root_dir))
+            )
 
         for rel_path, expected_content in doc_set.items():
             target_path = output_dir / rel_path
