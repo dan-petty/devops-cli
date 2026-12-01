@@ -20,6 +20,7 @@ the step started (#6559). A step writes nothing to GitHub.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import shlex
@@ -28,7 +29,7 @@ import subprocess
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from http import HTTPStatus
@@ -2311,6 +2312,18 @@ def _count_shell_calls_under(tier: str) -> None:
         broker.tier = tier
 
 
+@contextlib.contextmanager
+def _scratch_home(log: ToolCallLog) -> Iterator[Path]:
+    """Create a scratch `HOME` for one step and drain its usage ledger before cleanup (#5453)."""
+    with tempfile.TemporaryDirectory(prefix="devops-implement-home-") as home:
+        scratch = Path(home)
+        log.home = scratch
+        try:
+            yield scratch
+        finally:
+            log.drain_usage_ledger()
+
+
 def _attempt(
     source: Path,
     model: Any,
@@ -2361,7 +2374,7 @@ def _attempt(
     tried: list[str] = []
     attempt = 0
     seed = conversation.current if conversation is not None else None
-    with tempfile.TemporaryDirectory(prefix="devops-implement-home-") as home:
+    with _scratch_home(log) as home:
         while True:
             tier, attempt = _tier_for_attempt(tiers, attempt, tier_health)
             if tier:
@@ -2373,7 +2386,7 @@ def _attempt(
                 source,
                 inputs.instructions,
                 window,
-                Path(home),
+                home,
                 log,
                 limits,
                 checks=project_checks(inputs.group, inputs.preset),
