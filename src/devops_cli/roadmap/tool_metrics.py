@@ -1,4 +1,7 @@
-"""The metrics of the tool calls of a run of the stage job (#3240).
+"""The metrics of the tool calls of a run of a roadmap job (#3240).
+
+`observe_tool_calls` counts each call of the agent of a job as it runs: the stage job and the
+agent of implement and fix-checks use it.
 
 A run of the stage planner or of its verifier calls read-only tools. `start_run` adds 0 to
 `devops_cli_roadmap_tool_calls_total` for each tool of the toolset before the run calls any, so a
@@ -13,9 +16,27 @@ label `job` from the resource and loses a data point attribute of that name.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import re
+from collections.abc import Callable, Iterable
+from typing import Any, Final
 
 from pydantic import ValidationError
+from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai.capabilities import (
+    Hooks,
+    RawToolArgs,
+    ValidatedToolArgs,
+    WrapToolExecuteHandler,
+)
+from pydantic_ai.exceptions import (
+    ToolFailed,
+    ToolFailedError,
+    ToolRetryError,
+    UnexpectedModelBehavior,
+)
+from pydantic_ai.messages import ToolCallPart
+from pydantic_ai.tools import ToolDefinition
+from pydantic_ai_harness.shell import SHELL_TOOL_NAMES
 from typer._click.exceptions import UsageError
 
 from devops_cli.roadmap.agent_run import RunTrace, ToolErrorClass, ToolOutcome
@@ -28,6 +49,125 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_TOOL_LIMIT_HITS_TOTAL,
     emit,
 )
+from devops_cli.telemetry.usage_errors import usage_error_sequence
+
+# The last lines of a result of the shell tool of the harness: a command that exited with a
+# status other than 0, and a command that ran past its wait (#4493).
+_EXIT_CODE_LINE: Final[re.Pattern[str]] = re.compile(r"\[exit code: (-?\d+)\]")
+_TIMED_OUT_LINE: Final[str] = "[Command timed out after "
+
+# What a caller of `observe_tool_calls` learns of each call: the tool, how it ended and why.
+ToolSeen = Callable[[str, ToolOutcome, ToolErrorClass], None]
+
+
+def is_policy_refusal(error: BaseException) -> bool:
+    """Whether a `PermissionError` is in the cause chain of `error`: the file tools of the harness
+    raise their refusals as a `ModelRetry` from a `PermissionError`, and pydantic-ai raises the retry
+    error from that. A refusal of the shell never reaches here: `ShellRefusal` returns it as a
+    result (#3271)."""
+    cause = error.__cause__
+    while cause is not None:
+        if isinstance(cause, PermissionError):
+            return True
+        cause = cause.__cause__
+    return False
+
+
+def shell_exit_status(result: object) -> int | None:
+    """The exit status that the shell tool of the harness reports in `result` (#4393, #4493), or
+    None. `run_command` ends the result of a command that exits with a status other than 0 with the
+    line `[exit code: <n>]`. It ends the result of a command that ran past its wait with the line of
+    the timeout: the harness killed that command, so it has no status. Any other text is the result
+    of a command that exited with 0. A result that is no text gives none."""
+    if not isinstance(result, str):
+        return None
+    last = result.rstrip().rpartition("\n")[2]
+    if last.startswith(_TIMED_OUT_LINE):
+        return None
+    found = _EXIT_CODE_LINE.fullmatch(last)
+    return int(found.group(1)) if found is not None else 0
+
+
+def _result_outcome(
+    result: object, *, is_shell: bool, usage_hit: bool
+) -> tuple[ToolOutcome, ToolErrorClass]:
+    if usage_hit:
+        return ToolOutcome.ERROR, ToolErrorClass.CLI_USAGE
+    if is_shell:
+        status = shell_exit_status(result)
+        if status is None:
+            return ToolOutcome.ERROR, ToolErrorClass.TIMEOUT
+        if status != 0:
+            return ToolOutcome.ERROR, ToolErrorClass.EXIT_NONZERO
+    text = str(result) if result is not None else ""
+    return (ToolOutcome.OK if text.strip() else ToolOutcome.EMPTY), ToolErrorClass.NONE
+
+
+def observe_tool_calls(
+    hooks: Hooks[None], *, row: str, toolset: str, seen: ToolSeen | None = None
+) -> Hooks[None]:
+    """Add to `hooks` the count of each tool call of a run under `row` and `toolset`, with its
+    outcome and its error class (#5179), and give each count to `seen`. Returns `hooks`."""
+
+    def count(tool: str, outcome: ToolOutcome, error_class: ToolErrorClass) -> None:
+        emit_tool_call(tool, row=row, toolset=toolset, outcome=outcome, error_class=error_class)
+        if seen is not None:
+            seen(tool, outcome, error_class)
+
+    @hooks.on.tool_validate_error
+    async def on_validate_error(
+        _ctx: RunContext[Any],
+        /,
+        *,
+        call: ToolCallPart,
+        tool_def: ToolDefinition,
+        args: RawToolArgs,
+        error: ValidationError | ModelRetry,
+    ) -> ValidatedToolArgs:
+        count(call.tool_name, ToolOutcome.ERROR, ToolErrorClass.INVALID_ARGS)
+        raise error
+
+    @hooks.on.tool_execute
+    async def on_execute(
+        _ctx: RunContext[Any],
+        /,
+        *,
+        call: ToolCallPart,
+        tool_def: ToolDefinition,
+        args: ValidatedToolArgs,
+        handler: WrapToolExecuteHandler,
+    ) -> Any:
+        usage_before = usage_error_sequence()
+        shell = call.tool_name in SHELL_TOOL_NAMES
+        try:
+            result = await handler(args)
+        except (
+            ToolRetryError,
+            UnexpectedModelBehavior,
+            ToolFailed,
+            ToolFailedError,
+            UsageError,
+        ) as exc:
+            if usage_error_sequence() != usage_before:
+                error_class = ToolErrorClass.CLI_USAGE
+            elif is_policy_refusal(exc):
+                error_class = ToolErrorClass.REFUSED
+            else:
+                error_class = error_class_from_exception(exc)
+            refused = shell and error_class is ToolErrorClass.REFUSED
+            count(
+                call.tool_name,
+                ToolOutcome.REFUSED if refused else ToolOutcome.ERROR,
+                error_class,
+            )
+            raise
+        outcome, error_class = _result_outcome(
+            result, is_shell=shell, usage_hit=usage_error_sequence() != usage_before
+        )
+        count(call.tool_name, outcome, error_class)
+        return result
+
+    return hooks
 
 
 def error_class_from_exception(exc: BaseException) -> ToolErrorClass:
@@ -112,6 +252,9 @@ __all__ = [
     "emit_tool_call",
     "end_run",
     "error_class_from_exception",
+    "is_policy_refusal",
+    "observe_tool_calls",
+    "shell_exit_status",
     "start_run",
 ]
 

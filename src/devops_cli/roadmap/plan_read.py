@@ -27,10 +27,8 @@ outside a code span, or that holds no code span, because a name that no field ho
 comparison of the plan with the files. A `manifest` group and an `other` group add no identifier,
 so the model refuses an `adds` value on them.
 
-The reader also reads `## Weakened checks` of `proposal.md` (#3490). `recorded_tests` gives the
-tests that its entries name, and `merged_recorded_tests` gives them for the plan at one commit. The
-step guard trusts only the plan on the default branch: a person merged that text, so the record
-holds what the owner allows under rule 5 of `AGENTS.md`.
+The reader also reads `## Weakened checks` of `proposal.md` (#3490), the checks that the plan
+stops and their safeguards.
 
 The reader keeps the cost mark and the line estimate of a plan (#5217). It reads the builds-own
 sentence at the end of `## Existing Tool Considered` and removes it from `existing_tool`, and it
@@ -135,7 +133,6 @@ _WEAKENED_TITLE: Final[str] = MESSAGES.roadmap.stage_weakened_checks_title
 _WEAKENED_ENTRY: Final[re.Pattern[str]] = re.compile(
     re.sub(r"\\\{(\w+)\\\}", r"(?P<\1>.+?)", re.escape(MESSAGES.roadmap.stage_weakened_entry))
 )
-_RECORDED_TEST: Final[re.Pattern[str]] = re.compile(r"[\w./-]+\.py::\w+(?:\.\w+)*")
 _PENDING_PREFIX: Final[str] = "Pending person: "
 _KINDS: Final[frozenset[str]] = frozenset(kind.value for kind in GroupKind)
 _REFERENCES_TITLE: Final[str] = "Unchanged references"
@@ -358,12 +355,6 @@ def weakened_checks(proposal_md: str) -> list[WeakenedCheck]:
     another form raises `PlanReadError`: a lost entry would stop a removal that a person allowed."""
     section = _section(proposal_md, _WEAKENED_TITLE)
     return [_weakened_check(line) for line in section.splitlines() if line.strip()]
-
-
-def recorded_tests(checks: Sequence[WeakenedCheck]) -> frozenset[str]:
-    """The tests that the `check` texts of `checks` name as `path::name`. A path alone or a name
-    alone records no test: a path would also waive a test that a later commit adds to the file."""
-    return frozenset(name for entry in checks for name in _RECORDED_TEST.findall(entry.check))
 
 
 def _reference(line: str) -> StageReference:
@@ -818,20 +809,6 @@ def change_root(files: Sequence[str], issue: int) -> tuple[str | None, list[str]
             count=len(names), issue=issue, folders=", ".join(f"`{name}`" for name in names)
         )
     ]
-
-
-def merged_recorded_tests(source: Path, rev: str, issue: int, *, operation: str) -> frozenset[str]:
-    """The tests that the plan of `issue` at commit `rev` records (`recorded_tests`). A commit with
-    no active plan of `issue`, or with no `proposal.md` in that plan, records none. It reads only
-    `proposal.md`, so a defect in another file of the plan does not change the guard. Raises
-    `PlanReadError` for a section that the reader refuses."""
-    files = tree_files(source, rev, operation=operation)
-    root, _ = change_root(files, issue)
-    path = f"{root}/{_PROPOSAL}"
-    if root is None or path not in files:
-        return frozenset()
-    text = files_at(source, rev, [path], operation=operation)[path]
-    return recorded_tests(weakened_checks(text))
 
 
 def tasks_at(source: Path, rev: str, issue: int, *, operation: str) -> str:

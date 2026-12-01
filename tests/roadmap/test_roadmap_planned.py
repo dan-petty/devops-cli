@@ -11,7 +11,7 @@ import pytest
 from devops_cli.exceptions import GitOperationError
 from devops_cli.roadmap.planned import PlannedChanges, read_planned_changes
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 from tests.support.roadmap_implement import merge_plan
 from tests.support.roadmap_stage import StageRepo
 

@@ -180,7 +180,7 @@ def test_mark_ready_refuses_an_implement_draft_with_an_unticked_task_group(
     `mark_ready` raises with the reason and sends no `gh pr ready` (#6123)."""
     _api, ready = api_and_ready
 
-    with pytest.raises(RoadmapImplementError, match="Task group 5, Document the rows"):
+    with pytest.raises(RoadmapImplementError, match=r"2 task\(s\) of tasks.md are not ticked"):
         mark_ready("owner/repo", 42, draft=_implement_draft(TASKS_GROUP_5_UNTICKED))
 
     assert ready.calls == []
@@ -219,7 +219,7 @@ def test_mark_ready_with_no_draft_reads_the_draft_and_the_check_runs_of_its_head
     )
     route_file(api, "owner/repo", tasks, HEAD, TASKS_GROUP_5_UNTICKED)
 
-    with pytest.raises(RoadmapImplementError, match="Task group 5, Document the rows"):
+    with pytest.raises(RoadmapImplementError, match=r"2 task\(s\) of tasks.md are not ticked"):
         mark_ready("owner/repo", 42)
 
     assert ready.calls == []

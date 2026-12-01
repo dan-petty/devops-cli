@@ -180,10 +180,9 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
     assert REGISTRY.names == (
         "alternatives.reply_fixable",
         "brain.reference_relevance",
-        "implement.extension",
         "stage.verify_screen",
     )
-    assert REGISTRY.series_count == 42
+    assert REGISTRY.series_count == 24
 
 
 def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mode_on(
@@ -198,21 +197,6 @@ def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mo
     config(roadmap={"decisions": {"brain.reference_relevance": "on"}})
     with pytest.raises(ConfigurationError, match=r"brain\.reference_relevance"):
         load_settings()
-
-
-def test_mode_rule_loads_without_cuts_file_for_implement_extension(
-    config: Callable[..., Path],
-) -> None:
-    """A point in `rule` mode needs no cuts file, while `shadow` and `on` wait until fitted."""
-    config(roadmap={"decisions": {"implement.extension": "rule"}})
-    settings = load_settings()
-
-    assert settings.roadmap.decisions == {"implement.extension": "rule"}
-
-    for bad_mode in ("shadow", "on"):
-        config(roadmap={"decisions": {"implement.extension": bad_mode}})
-        with pytest.raises(ConfigurationError, match=r"implement\.extension"):
-            load_settings()
 
 
 def test_a_point_runs_only_in_shadow_or_on_and_with_a_decision_model(jev: JevFake) -> None:

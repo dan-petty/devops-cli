@@ -9,9 +9,8 @@ is the text that the "Left out" list of the plan prints. The order is the order 
 issue is an open item, then the filter, then the rules of the job, then the limit of a run.
 
 The command calls no model and writes nothing to git or to GitHub. It reads what the plans read.
-The report gives the totals of the last implement run, from the trace in the job record of the
-issue that the command reads (#3217). It gives the state of a stop of the item too: the step, the
-class, the attempts and the action that is left (#3648).
+The report gives the state of a stop of the item too: the step, the class and the action that is
+left (#3648).
 The stage job finds a task group over the budget only after the model plans the item, so the
 command reports that rule from the record of an earlier run (`stage.needs_split`), as the job
 does. The failures ledger of the Service counts failed rounds for each job, not for each item, and
@@ -31,7 +30,6 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_IMPLEMENT_LIMIT
 from devops_cli.config.settings import load_settings
-from devops_cli.exceptions.roadmap import RoadmapImplementError
 from devops_cli.git.worktree_add import read_remote_heads
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
@@ -44,14 +42,6 @@ from devops_cli.roadmap.implement.implement import (
     effort_filter,
     implement_efforts,
     plan_implement,
-)
-from devops_cli.roadmap.implement.implement_trace import (
-    ImplementTrace,
-    TraceDecodeError,
-    TraceEvent,
-    TraceEventKind,
-    TraceSums,
-    decode,
 )
 from devops_cli.roadmap.phase import phase as derive_phase
 from devops_cli.roadmap.phase import phase_age as derive_phase_age
@@ -80,41 +70,9 @@ class JobVerdict(NamedTuple):
 
 
 @dataclass(frozen=True)
-class TraceTotals:
-    """The totals of the last implement run, from its trace (#3217): the tokens in and out, the
-    seconds of the model calls, the repair rounds, the count of each attempt outcome, and the
-    events that the trace bound dropped. The totals include the dropped events when the trace holds
-    their sums (#4457). `dropped_summed` is False for a trace with no such sums, as one from before
-    #4457."""
-
-    tokens_total: int
-    seconds_total: float
-    repair_rounds: int
-    outcomes: dict[str, int]
-    dropped: int
-    dropped_summed: bool
-
-
-def trace_totals(trace: ImplementTrace) -> TraceTotals:
-    """The totals of `trace` (#3217): the tokens and the seconds of its model events, the repair
-    rounds and the outcomes of its attempt events, and the events that the bound dropped. The
-    sums of the dropped events are added, so a long run keeps its totals (#4457)."""
-    sums = TraceSums.of(trace.events) + trace.dropped_sums
-    return TraceTotals(
-        tokens_total=sums.tokens,
-        seconds_total=sums.seconds,
-        repair_rounds=sums.repair_rounds,
-        outcomes=sums.outcomes,
-        dropped=trace.dropped,
-        dropped_summed=trace.dropped_sums != TraceSums(),
-    )
-
-
-@dataclass(frozen=True)
 class Explanation:
-    """The verdict of each job for one issue. `title` is empty for an issue that is no item.
-    `totals` is None for an issue whose record holds no trace of an implement run, and `stop` is
-    None for an item whose record holds no stop."""
+    """The verdict of each job for one issue. `title` is empty for an issue that is no item, and
+    `stop` is None for an item whose record holds no stop."""
 
     repo: str
     number: int
@@ -123,7 +81,6 @@ class Explanation:
     stage: JobVerdict
     implement: JobVerdict
     implement_effort: str = ""
-    totals: TraceTotals | None = None
     phase: str = ""
     phase_age: float = 0.0
     stop: StopState | None = None
@@ -131,20 +88,6 @@ class Explanation:
     tracker_sub_issues: tuple[TrackerEntry, ...] = ()
     tracker_related_issues: tuple[TrackerEntry, ...] = ()
     onboarding_issue: int | None = None
-
-    def as_dict(self) -> dict[str, object]:
-        """The explanation as the JSON object of `explain --json` (#3217): the number, the totals
-        of the last implement run and the events that the bound dropped. Each total is None for an
-        issue whose record holds no trace of a run."""
-        totals = self.totals
-        return {
-            "number": self.number,
-            "tokens_total": totals.tokens_total if totals else None,
-            "seconds_total": totals.seconds_total if totals else None,
-            "repair_rounds": totals.repair_rounds if totals else None,
-            "outcomes": totals.outcomes if totals else None,
-            "dropped": totals.dropped if totals else None,
-        }
 
 
 def _verdict(
@@ -254,30 +197,6 @@ def _implement_verdict(
     return verdict, _implement_effort_line(plan, item, efforts, filters)
 
 
-def _trace_of(item: Item, number: int) -> ImplementTrace | None:
-    """The trace in the job record of `item`, or None when the record holds none. Raises
-    `RoadmapImplementError` for a value of `implement.trace` that is no trace."""
-    text = item.job_record.get(ImplementRecordKey.TRACE)
-    if not text:
-        return None
-    try:
-        return decode(text)
-    except TraceDecodeError as error:
-        raise RoadmapImplementError(
-            MESSAGES.roadmap.explain_trace_unreadable.format(number=number, error=error)
-        ) from error
-
-
-def _totals(item: Item | None, number: int) -> TraceTotals | None:
-    """The totals of the last implement run in the job record of `item`, or None when the issue
-    is no item or its record holds no trace. Raises `RoadmapImplementError` for a value of
-    `implement.trace` that is no trace."""
-    if item is None:
-        return None
-    trace = _trace_of(item, number)
-    return None if trace is None else trace_totals(trace)
-
-
 def explain_item(
     store: RoadmapStore,
     *,
@@ -293,18 +212,14 @@ def explain_item(
     """Why each job takes issue `number` or leaves it out, with no model call and no write.
     `source` is the clone of the repository. A limit left as None is the limit that the Service
     uses for the job: `roadmap.stage.limit` for stage, one item for implement. A `planned_limit`
-    left as None is `roadmap.stage.planned_limit`. The totals come from the trace of the last
-    implement run in the job record of the issue that the call reads."""
+    left as None is `roadmap.stage.planned_limit`."""
     item = store.item(number)
-    totals = _totals(item, number)
     if item is None or item.state is not GitHubState.OPEN:
         texts = MESSAGES.roadmap
         refusal = JobVerdict(
             False, texts.item_left_not_item if item is None else texts.item_left_closed
         )
-        return Explanation(
-            repo, number, item.title if item else "", refusal, refusal, refusal, totals=totals
-        )
+        return Explanation(repo, number, item.title if item else "", refusal, refusal, refusal)
     checkout = Path(source)
     stage_settings = load_settings().roadmap.stage
     reads = _Reads(
@@ -349,7 +264,6 @@ def explain_item(
         stage,
         implement,
         implement_effort=implement_effort,
-        totals=totals,
         phase=item_phase,
         phase_age=item_phase_age,
         stop=stop_state_of(item),
@@ -371,32 +285,6 @@ def _find_onboarding_issue(store: RoadmapStore) -> int | None:
     return None
 
 
-def _totals_lines(explained: Explanation) -> list[str]:
-    """The lines of the totals of the last implement run (#3217): the totals and the events that
-    the bound dropped, or the line that says that the item has no recorded run."""
-    texts = MESSAGES.roadmap
-    totals = explained.totals
-    if totals is None:
-        return [texts.explain_totals_none.format(number=explained.number)]
-    lines = [
-        texts.explain_totals_line.format(
-            tokens_total=totals.tokens_total,
-            seconds_total=totals.seconds_total,
-            repair_rounds=totals.repair_rounds,
-            failed=totals.outcomes.get("failed", 0),
-            passed=totals.outcomes.get("passed", 0),
-        )
-    ]
-    if totals.dropped:
-        dropped = (
-            texts.explain_totals_dropped
-            if totals.dropped_summed
-            else texts.explain_totals_dropped_unsummed
-        )
-        lines.append(dropped.format(count=totals.dropped))
-    return lines
-
-
 def _delivery_pulls(repo: str, item: Item) -> dict[int, PullStatus] | None:
     """The pull request of a drafted delivery, by its number, for the phase; None for another
     item (#6559). The record cannot say whether the draft is still a draft: the watch row or the
@@ -410,9 +298,8 @@ def _delivery_pulls(repo: str, item: Item) -> dict[int, PullStatus] | None:
 
 
 def _stop_lines(explained: Explanation) -> list[str]:
-    """The lines of the stop of the item (#3648): the step, the class, the attempts and the action
-    that is left. A record with no class and no action left says that it holds none, and a record
-    with no attempt event states no count."""
+    """The lines of the stop of the item (#3648): the step, the class and the action that is
+    left. A record with no class and no action left says that it holds none."""
     stop = explained.stop
     if stop is None:
         return []
@@ -423,8 +310,6 @@ def _stop_lines(explained: Explanation) -> list[str]:
         if stop.failure_class
         else texts.explain_stop_no_class
     )
-    if stop.attempts:
-        lines.append(texts.explain_stop_attempts.format(count=stop.attempts))
     lines.append(
         texts.explain_stop_action.format(action=stop.action_left)
         if stop.action_left
@@ -474,8 +359,8 @@ def _tracker_lines(explained: Explanation) -> list[str]:
 
 def render_explanation(explained: Explanation) -> str:
     """The explanation as the report of the command: the issue, then one line for each job, the
-    lines of the stop of the item, the line of the effort set, the command that follows the run of
-    the item, and the totals of the last implement run."""
+    lines of the stop of the item, the line of the effort set, and the command that follows the
+    run of the item."""
     texts = MESSAGES.roadmap
     title = (
         texts.explain_title.format(
@@ -511,100 +396,12 @@ def render_explanation(explained: Explanation) -> str:
     if explained.implement_effort:
         lines.append(explained.implement_effort)
     lines.append(texts.explain_follow.format(command=follow_command(explained.number)))
-    lines.extend(_totals_lines(explained))
-    return "\n".join(lines)
-
-
-def read_trace(store: RoadmapStore, number: int) -> ImplementTrace | None:
-    """The trace of the last run of the implement job for issue `number` (#3032), or None when the
-    record holds none. It reads the one issue and nothing else. Raises `RoadmapImplementError`
-    for an issue that is no item, and for a value of `implement.trace` that is no trace."""
-    item = store.item(number)
-    if item is None:
-        raise RoadmapImplementError(MESSAGES.roadmap.item_left_not_item)
-    return _trace_of(item, number)
-
-
-def _event_line(event: TraceEvent) -> str:
-    """One line for an event: its step, its kind and its fields."""
-    texts = MESSAGES.roadmap
-    fields = event.fields
-    step = event.step or "-"
-    match event.kind:
-        case TraceEventKind.MODEL:
-            return texts.explain_trace_model.format(
-                step=step,
-                model=fields.get("model", ""),
-                tokens_in=fields.get("tokens_in", 0),
-                tokens_out=fields.get("tokens_out", 0),
-                seconds=fields.get("seconds", 0),
-            )
-        case TraceEventKind.TOOL:
-            program = fields.get("program")
-            digest = fields.get("digest")
-            reason = fields.get("reason")
-            status = fields.get("status")
-            return texts.explain_trace_tool.format(
-                step=step,
-                tool=fields.get("tool", ""),
-                program=texts.explain_trace_tool_program.format(program=program) if program else "",
-                digest=texts.explain_trace_tool_digest.format(digest=digest) if digest else "",
-                outcome=fields.get("outcome", ""),
-                status=(
-                    texts.explain_trace_tool_status.format(status=status)
-                    if status is not None
-                    else ""
-                ),
-                reason=texts.explain_trace_tool_reason.format(reason=reason) if reason else "",
-            )
-        case TraceEventKind.CHECK:
-            result = (
-                texts.explain_trace_check_timeout
-                if fields.get("timeout")
-                else texts.explain_trace_check_status.format(status=fields.get("status", ""))
-            )
-            return texts.explain_trace_check.format(
-                step=step, command=fields.get("command", ""), result=result
-            )
-        case TraceEventKind.RETRY:
-            return texts.explain_trace_retry.format(step=step, reason=fields.get("reason", ""))
-        case TraceEventKind.ATTEMPT:
-            tier = fields.get("tier")
-            failure_class = fields.get("class")
-            return texts.explain_trace_attempt.format(
-                step=step,
-                number=fields.get("number", ""),
-                tier=texts.explain_trace_attempt_tier.format(tier=tier) if tier else "",
-                outcome=fields.get("outcome", ""),
-                failure=texts.explain_trace_attempt_failure.format(
-                    failure_class=failure_class, evidence=fields.get("evidence", "")
-                )
-                if failure_class
-                else "",
-                next=fields.get("next", ""),
-            )
-
-
-def render_trace(trace: ImplementTrace | None, *, number: int) -> str:
-    """The trace as the report of `explain --trace`: one line for each event, oldest first, then
-    the count that the bound dropped. A line says that the issue has no trace when `trace` is
-    None."""
-    texts = MESSAGES.roadmap
-    if trace is None:
-        return texts.explain_trace_none.format(number=number)
-    lines = [_event_line(event) for event in trace.events]
-    if trace.dropped:
-        lines.append(texts.explain_trace_dropped.format(count=trace.dropped))
     return "\n".join(lines)
 
 
 __all__ = [
     "Explanation",
     "JobVerdict",
-    "TraceTotals",
     "explain_item",
-    "read_trace",
     "render_explanation",
-    "render_trace",
-    "trace_totals",
 ]

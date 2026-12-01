@@ -59,15 +59,15 @@ python -c 'from playwright.sync_api import sync_playwright; sync_playwright().st
 if command -v gcc; then exit 1; fi
 SMOKE
 
-# The bootstrap of a Job builds the environment of a checkout whose `requires-python` excludes the
-# Python of the image venv, with an interpreter that the image holds, and `uv run --frozen`, which
-# starts the hooks of a Job, runs that interpreter (#7924). The project has no dependency.
+# A Job can set up a checkout whose `requires-python` excludes the Python of the image venv: uv
+# takes an interpreter that the image holds, for the sync and for `uv run --frozen` (#7924). The
+# project has no dependency.
 RUN --network=none <<SMOKE
 set -eu
 mkdir /tmp/probe
 printf '[project]\nname = "probe"\nversion = "0"\nrequires-python = "==3.15.*"\n[dependency-groups]\ndev = []\n' > /tmp/probe/pyproject.toml
 uv --directory /tmp/probe lock --offline
-python -c 'from pathlib import Path; from devops_cli.roadmap.runner_tools import bootstrap_checkout; bootstrap_checkout(Path("/tmp/probe"))'
+uv --directory /tmp/probe sync --locked --offline
 uv --directory /tmp/probe run --frozen --offline python -c 'import sys; assert sys.version_info[:2] == (3, 15), sys.version'
 SMOKE
 

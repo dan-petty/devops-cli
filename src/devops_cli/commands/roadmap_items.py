@@ -239,36 +239,19 @@ def explain_cmd(
     limit: Annotated[
         int | None, typer.Option("--limit", min=1, help=HELP.roadmap.explain_limit)
     ] = None,
-    trace: Annotated[bool, typer.Option("--trace", help=HELP.roadmap.explain_trace)] = False,
-    json_output: Annotated[bool, typer.Option("--json", help=HELP.roadmap.explain_json)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.explain_dry_run)] = False,
 ) -> None:
-    """Say whether the stage job and the implement job take an issue, and why not. With --trace,
-    print the trace of the last run of the implement job instead. With --json, print the totals of
-    that run as a JSON object."""
-    from devops_cli.roadmap.explain import (
-        explain_item,
-        read_trace,
-        render_explanation,
-        render_trace,
-    )
+    """Say whether the stage job and the implement job take an issue, and why not."""
+    from devops_cli.roadmap.explain import explain_item, render_explanation
     from devops_cli.roadmap.implement.implement import parse_implement_filters
     from devops_cli.roadmap.request_plan import explain_requests
     from devops_cli.roadmap.run import model_clone
     from devops_cli.roadmap.stage.stage import parse_filters
 
-    if json_output and trace:
-        _refuse(MESSAGES.roadmap.explain_json_with_trace)
     target = _target(repo)
     if dry_run or is_dry_run():
-        reads, writes = explain_requests(target, item=item, trace=trace)
+        reads, writes = explain_requests(target, item=item)
         render_dry_run("explain", target, reads, writes)
-        return
-    if trace:
-        with _exit_on_failure("Could not read the trace"):
-            _, store = _open_store(target)
-            report = render_trace(read_trace(store, item), number=item)
-        write_stdout(report + "\n")
         return
     with _exit_on_failure("Could not read the options"):
         stage_filters = parse_filters(filters or ())
@@ -285,10 +268,7 @@ def explain_cmd(
             stage_limit=limit,
             implement_limit=limit,
         )
-    if json_output:
-        write_stdout(json.dumps(explained.as_dict()) + "\n")
-    else:
-        write_stdout(render_explanation(explained) + "\n")
+    write_stdout(render_explanation(explained) + "\n")
 
 
 @dry_run_class("request-plan")
@@ -300,16 +280,16 @@ def follow_cmd(
     ] = DEFAULT_LOG_TAIL_LINES,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.follow_dry_run)] = False,
 ) -> None:
-    """Print the trace of the last implement run of an issue as the table of the pull request
-    comment, then the masked tail of the log of the pod of its runner Job while the Job runs."""
+    """Print the runner Job of the last implement run of an issue, and the masked tail of the log
+    of its pod while the Job runs."""
     from devops_cli.k8s.cluster_job_api import ClusterJobs
-    from devops_cli.roadmap.follow import follow_state, render_recorded
+    from devops_cli.roadmap.follow import follow_state, render_state
     from devops_cli.roadmap.follow_live import live_lines
-    from devops_cli.roadmap.request_plan import explain_requests
+    from devops_cli.roadmap.request_plan import follow_requests
 
     target = _target(repo)
     if dry_run or is_dry_run():
-        reads, writes = explain_requests(target, item=item, trace=True)
+        reads, writes = follow_requests(target, item=item)
         render_dry_run("follow", target, reads, writes)
         return
     with _exit_on_failure("Could not read the run"):
@@ -318,9 +298,8 @@ def follow_cmd(
     if held is None:
         _refuse(MESSAGES.roadmap.claim_not_item.format(number=item))
     state = follow_state(held, item)
-    recorded = render_recorded(state)
-    if recorded:
-        write_stdout(recorded + "\n")
+    if shown := render_state(state):
+        write_stdout(shown + "\n")
     if state.job is not None and state.job_state is None:
         with _exit_on_failure("Could not read the live log"):
             live = live_lines(ClusterJobs(), state.job, lines)

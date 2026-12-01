@@ -11,7 +11,7 @@ import json
 import logging
 import subprocess
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -752,37 +752,33 @@ def test_fix_checks_phases_scope_token_permissions(
     )
     from devops_cli.core.process import active_token_permissions
     from devops_cli.github.client import PullStatus
+    from devops_cli.roadmap.phases.agent import AgentReport
     from devops_cli.roadmap.phases.files import OutcomeKind, RunFolders
     from devops_cli.roadmap.phases.publish import NewTree, Published, PublishTarget
     from devops_cli.roadmap.steps import fix_checks_phases
     from devops_cli.roadmap.steps.fix_checks import (
         FixChecksReport,
         FixChecksResult,
-        Fixed,
         FixRound,
         PullCheckout,
         Repair,
     )
-    from devops_cli.roadmap.steps.fix_checks_phases import FixTier
 
     seen: list[tuple[str, dict[str, str] | None]] = []
 
     def _repair(
         workflows: tuple[str, ...] = (),
         publish: Callable[
-            [PublishTarget, Sequence[tuple[bytes, str]], Callable[[NewTree], None]],
+            [PublishTarget, bytes, str, Callable[[NewTree], None]],
             Published | None,
         ]
         | None = None,
     ) -> Repair:
         return Repair(
             checkout=lambda *_a: PullCheckout(path=tmp_path),
-            tier1=lambda *_a: Fixed(done=True),
-            model=lambda _reader: lambda *_a: Fixed(done=True),
-            patch=lambda *_a: None,
+            agent=lambda _request: AgentReport(added=True),
             publish=publish or (lambda *_a: Published(commit="b" * 40, paths=())),
             author=lambda: ("bot[bot]", "bot@example.com"),
-            rebase=lambda *_a: Fixed(done=True),
             workflows=lambda *_a: workflows,
         )
 
@@ -836,21 +832,21 @@ def test_fix_checks_phases_scope_token_permissions(
         lambda _f: SimpleNamespace(
             kind=OutcomeKind.DONE,
             result=FixChecksResult.REPAIRED.value,
-            detail=FixTier.TIER1.value,
             reason="",
-            files=[],
+            warnings=(),
+            counts={},
         ),
     )
-    monkeypatch.setattr(fix_checks_phases, "_branch_patches", lambda *_a: [])
-    monkeypatch.setattr(fix_checks_phases, "_read_patch", lambda *_a: b"diff")
+    monkeypatch.setattr(fix_checks_phases, "read_output", lambda *_a, **_k: b"diff")
     monkeypatch.setattr(fix_checks_phases, "record_outcome", lambda *_a, **_k: None)
-    monkeypatch.setattr(fix_checks_phases, "named_files", lambda *_a, **_k: "")
+    monkeypatch.setattr(fix_checks_phases, "post", lambda *_a, **_k: None)
     monkeypatch.setattr(fix_checks_phases, "_target", capture_ambient_target)
 
     def run_publish(workflows: tuple[str, ...]) -> None:
         def fake_publish(
             _target: PublishTarget,
-            _patches: Sequence[tuple[bytes, str]],
+            _patch: bytes,
+            _message: str,
             _before: Callable[[NewTree], None],
         ) -> Published:
             tag = "fix_checks_publish_wf" if workflows else "fix_checks_publish_no_wf"
@@ -929,7 +925,7 @@ def test_fix_conflict_phases_scope_token_permissions(
         "get_github_session",
         lambda: SimpleNamespace(login="bot[bot]", commit_email="bot@example.com"),
     )
-    monkeypatch.setattr(fix_conflict_phases, "_patches", lambda *_a: [])
+    monkeypatch.setattr(fix_conflict_phases, "read_output", lambda *_a, **_k: b"diff")
     monkeypatch.setattr(
         fix_conflict_phases.fix_conflict, "record_fix_conflict_marks", lambda *_a, **_k: None
     )
@@ -949,7 +945,7 @@ def test_fix_conflict_phases_scope_token_permissions(
             return workflows
 
         def fake_publish_patch(
-            _target: object, _patches: object, before_push: object = None
+            _target: object, _patch: bytes, _message: str, before_push: object = None
         ) -> SimpleNamespace:
             tag = "fix_conflict_publish_wf" if workflows else "fix_conflict_publish_no_wf"
             seen.append((tag, active_token_permissions()))

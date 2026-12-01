@@ -10,41 +10,29 @@ the devtools image gives the version of each tool (#5585, #4361).
 from __future__ import annotations
 
 import ast
-import hashlib
 import importlib.metadata
-import json
-import os
 import shlex
-import subprocess
-import sys
 from collections.abc import Iterator, Sequence
-from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
 from devops_cli.commands.ci import get_check_specs
-from devops_cli.exceptions import ToolExecutionError
 from devops_cli.roadmap.runner_tools import (
-    CHECKOUT_TOOLS,
-    HOOK_PROGRAMS,
     IMAGE_TOOLS,
     NOT_IN_RUNNER,
     RUNNER_TOOLS,
     RunnerTool,
     ToolSource,
-    bootstrap_checkout,
-    checkout_environment,
     expected_text,
     failures,
-    hooks_without_programs,
     main,
     tool_failure,
     tool_names,
 )
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
-from tests.support.implement_step import PREVIEW
+from tests.support.git_calls import PREVIEW
 from tests.support.paths import REPO_ROOT, TESTS_ROOT
 from tests.support.trees import parse_python_file
 
@@ -294,298 +282,20 @@ def test_main_prints_each_failure_and_exits_1(
 ) -> None:
     process_fake.answer(lambda call: call.argv[0] == "uv", ProcessAnswer(returncode=127))
 
-    assert main([]) == 1
+    assert main() == 1
     assert "Runner tool 'uv': `uv --version` exited with status 127." in capsys.readouterr().err
 
 
 def test_main_checks_the_tools_of_the_image_and_no_tool_of_the_checkout(
     every_tool_passes: ProcessFake, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The image holds no dev dependency (#6517): pytest, ruff and mypy come from the venv of a
-    checkout after its bootstrap, so the check of the image runs none of them. It runs the
-    `pre-commit` of the image, which a checkout with no `uv.lock` uses (#7926)."""
-    assert main([]) == 0
+    """The image holds no dev dependency (#6517): pytest, ruff and mypy come from what the setup
+    commands of a checkout build, so the check of the image runs none of them. It runs the
+    `pre-commit` of the image, which installs the git hooks of a checkout (#7926, #8040)."""
+    assert main() == 0
     assert f"All {len(IMAGE_TOOLS)} runner tools are on PATH and run." in capsys.readouterr().out
     started = {call.argv[0] for call in every_tool_passes.calls}
     assert started & {"pytest", "ruff", "mypy", "pre-commit"} == {"pre-commit"}
-
-
-# ── The coder environment of a checkout (#6517) ──────────────────────────────────────────────
-
-SYNC = ("uv", "sync", "--locked", "--group", "dev")
-NPM = ("npm", "ci", "--ignore-scripts")
-# An existing branch: the lock as it is, and no write of a tracked file (#6557).
-FROZEN_SYNC = ("uv", "sync", "--frozen", "--group", "dev")
-NPM_NO_SAVE = ("npm", "install", "--no-save", "--ignore-scripts")
-LOCK = "version = 1\n"
-
-
-def _checkout(root: Path, *files: str) -> Path:
-    checkout = root / "checkout"
-    checkout.mkdir()
-    for name in files:
-        (checkout / name).write_text(LOCK, encoding="utf-8")
-    return checkout
-
-
-def _seed(root: Path, record: dict[str, str]) -> Path:
-    """A uv-seed volume (#4814): a cache with one entry, and the record of what filled it."""
-    seed = root / "uv-seed"
-    (seed / "cache" / "wheels-v5").mkdir(parents=True)
-    (seed / "cache" / "wheels-v5" / "entry").write_text("wheel", encoding="utf-8")
-    (seed / "seed.json").write_text(json.dumps(record), encoding="utf-8")
-    return seed
-
-
-def _record(checkout: Path, **changed: str) -> dict[str, str]:
-    lock = hashlib.sha256((checkout / "uv.lock").read_bytes()).hexdigest()
-    minor = f"{sys.version_info.major}.{sys.version_info.minor}"
-    return {"uv": "job-uv", "python": minor, "uv_lock_sha256": lock, **changed}
-
-
-@pytest.fixture
-def uv_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    cache = tmp_path / "home" / ".cache" / "uv"
-    monkeypatch.setenv("UV_CACHE_DIR", str(cache))
-    return cache
-
-
-def test_the_bootstrap_syncs_the_dev_group_online_and_installs_the_locked_npm_packages(
-    tmp_path: Path, process_fake: ProcessFake, uv_cache: Path
-) -> None:
-    """With no seed, the bootstrap is the online sync of the devcontainer and the clean npm
-    install, both in the checkout."""
-    checkout = _checkout(tmp_path, "uv.lock", "package-lock.json")
-
-    bootstrap_checkout(checkout, seed=tmp_path / "no-seed")
-
-    assert [(_argv(call), call.cwd, call.env) for call in process_fake.calls] == [
-        (SYNC, checkout, {"UV_HTTP_RETRIES": "5", "UV_MALWARE_CHECK": "1"}),
-        (NPM, checkout, None),
-    ]
-    assert not uv_cache.exists()
-
-
-def test_the_bootstrap_copies_a_seed_that_fits_and_syncs_offline(
-    tmp_path: Path, process_fake: ProcessFake, uv_cache: Path
-) -> None:
-    """CI checked the hashes of the seed when it built it, so the offline sync runs with no
-    malware check (#4814)."""
-    process_fake.answer(
-        lambda call: _argv(call) == ("uv", "--version"),
-        ProcessAnswer(stdout="uv job-uv (x86_64-unknown-linux)\n"),
-    )
-    checkout = _checkout(tmp_path, "uv.lock")
-    seed = _seed(tmp_path, _record(checkout))
-
-    bootstrap_checkout(checkout, seed=seed)
-
-    synced = [(_argv(call), call.cwd, call.env) for call in process_fake.calls]
-    assert synced[-1] == ((*SYNC, "--offline"), checkout, {"UV_MALWARE_CHECK": "0"})
-    assert (uv_cache / "wheels-v5" / "entry").read_text(encoding="utf-8") == "wheel"
-
-
-@pytest.mark.parametrize(("locked", "sync"), [(True, SYNC), (False, FROZEN_SYNC)])
-@pytest.mark.parametrize("changed", [{"uv_lock_sha256": "other-lock"}, {"uv": "other-uv"}])
-def test_a_seed_that_does_not_fit_the_checkout_leaves_the_sync_online(
-    tmp_path: Path,
-    process_fake: ProcessFake,
-    uv_cache: Path,
-    changed: dict[str, str],
-    locked: bool,
-    sync: tuple[str, ...],
-) -> None:
-    """A seed of another lock or another uv lacks packages of the checkout, so the sync of either
-    mode runs online and the bootstrap copies nothing (#6557)."""
-    process_fake.answer(
-        lambda call: _argv(call) == ("uv", "--version"), ProcessAnswer(stdout="uv job-uv\n")
-    )
-    checkout = _checkout(tmp_path, "uv.lock")
-    seed = _seed(tmp_path, _record(checkout, **changed))
-
-    bootstrap_checkout(checkout, locked=locked, seed=seed)
-
-    last = process_fake.calls[-1]
-    assert (_argv(last), last.env) == (sync, {"UV_HTTP_RETRIES": "5", "UV_MALWARE_CHECK": "1"})
-    assert not uv_cache.exists()
-
-
-def test_an_unlocked_bootstrap_syncs_the_lock_as_it_is(
-    tmp_path: Path, process_fake: ProcessFake, uv_cache: Path
-) -> None:
-    """The `uv.lock` of an existing branch can be stale. A sync that locks again writes `uv.lock`,
-    and the step then refuses the dirty worktree. So the sync installs the lock as it is
-    (`--frozen`), and the agent locks again in its shell (#6557)."""
-    checkout = _checkout(tmp_path, "uv.lock")
-
-    bootstrap_checkout(checkout, locked=False, seed=tmp_path / "no-seed")
-
-    assert [(_argv(call), call.cwd, call.env) for call in process_fake.calls] == [
-        (FROZEN_SYNC, checkout, {"UV_HTTP_RETRIES": "5", "UV_MALWARE_CHECK": "1"})
-    ]
-
-
-def test_an_unlocked_bootstrap_installs_the_npm_packages_and_saves_no_lock(
-    tmp_path: Path, process_fake: ProcessFake, uv_cache: Path
-) -> None:
-    """On an existing branch `npm ci` refuses a stale `package-lock.json`, and `npm install`
-    writes it again. With `--no-save`, npm installs and writes no `package.json` and no
-    `package-lock.json`, so the step finds a clean worktree (#6557)."""
-    checkout = _checkout(tmp_path, "uv.lock", "package-lock.json")
-
-    bootstrap_checkout(checkout, locked=False, seed=tmp_path / "no-seed")
-
-    assert [(_argv(call), call.cwd) for call in process_fake.calls] == [
-        (FROZEN_SYNC, checkout),
-        (NPM_NO_SAVE, checkout),
-    ]
-
-
-def test_a_seed_that_fits_an_unlocked_bootstrap_syncs_the_lock_offline(
-    tmp_path: Path, process_fake: ProcessFake, uv_cache: Path
-) -> None:
-    """`--frozen` does not resolve: it installs the packages of `uv.lock`, and a seed that fits
-    holds the packages of that `uv.lock`. So the unlocked sync runs offline from the seed, as the
-    locked sync does (#6557)."""
-    process_fake.answer(
-        lambda call: _argv(call) == ("uv", "--version"),
-        ProcessAnswer(stdout="uv job-uv (x86_64-unknown-linux)\n"),
-    )
-    checkout = _checkout(tmp_path, "uv.lock")
-    seed = _seed(tmp_path, _record(checkout))
-
-    bootstrap_checkout(checkout, locked=False, seed=seed)
-
-    synced = [(_argv(call), call.env) for call in process_fake.calls if _argv(call)[1] == "sync"]
-    assert synced == [((*FROZEN_SYNC, "--offline"), {"UV_MALWARE_CHECK": "0"})]
-    assert (uv_cache / "wheels-v5" / "entry").read_text(encoding="utf-8") == "wheel"
-
-
-def test_a_checkout_with_no_lock_file_gets_no_bootstrap_command(
-    tmp_path: Path, process_fake: ProcessFake
-) -> None:
-    bootstrap_checkout(_checkout(tmp_path), seed=tmp_path / "no-seed")
-
-    assert process_fake.calls == []
-
-
-def test_a_failed_sync_raises_with_the_command_and_its_output(
-    tmp_path: Path, process_fake: ProcessFake
-) -> None:
-    process_fake.answer("uv", ProcessAnswer(returncode=2, stderr="error: Failed to fetch\n"))
-    checkout = _checkout(tmp_path, "uv.lock", "package-lock.json")
-
-    with pytest.raises(ToolExecutionError) as raised:
-        bootstrap_checkout(checkout, seed=tmp_path / "no-seed")
-
-    assert str(raised.value) == (
-        "uv sync --locked --group dev exited with status 2.\nerror: Failed to fetch"
-    )
-    assert [_argv(call)[0] for call in process_fake.calls] == ["uv"]
-
-
-def test_the_checkout_environment_puts_node_modules_and_the_venv_of_the_checkout_first(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("PATH", "/usr/bin")
-    checkout = tmp_path / "checkout"
-
-    assert checkout_environment(checkout) == {
-        "PATH": os.pathsep.join(
-            [str(checkout / "node_modules" / ".bin"), str(checkout / ".venv" / "bin"), "/usr/bin"]
-        )
-    }
-
-
-def _venv(checkout: Path, *names: str) -> None:
-    """The programs `names` in the venv of `checkout`, as `uv sync` puts them there."""
-    folder = checkout / ".venv" / "bin"
-    folder.mkdir(parents=True, exist_ok=True)
-    for name in names:
-        (folder / name).write_text("#!/bin/sh\n", encoding="utf-8")
-        (folder / name).chmod(0o755)
-
-
-def test_a_tool_of_the_checkout_runs_from_the_venv_of_the_checkout(
-    tmp_path: Path, process_fake: ProcessFake
-) -> None:
-    checkout = _checkout(tmp_path)
-    _venv(checkout, *(tool.name for tool in CHECKOUT_TOOLS))
-
-    assert failures(CHECKOUT_TOOLS, checkout) == []
-    assert {(call.cwd, call.env["PATH"] if call.env else "") for call in process_fake.calls} == {
-        (checkout, checkout_environment(checkout)["PATH"])
-    }
-
-
-def test_a_tool_of_the_checkout_fails_when_the_venv_of_the_checkout_lacks_it(
-    tmp_path: Path, process_fake: ProcessFake
-) -> None:
-    checkout = _checkout(tmp_path)
-    _venv(checkout, *(tool.name for tool in CHECKOUT_TOOLS if tool.name != "ruff"))
-
-    assert failures(CHECKOUT_TOOLS, checkout) == [
-        f"Runner tool 'ruff' is not in the venv of the checkout {checkout}."
-    ]
-
-
-def test_main_with_a_checkout_bootstraps_it_and_checks_its_tools(
-    tmp_path: Path, process_fake: ProcessFake, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The smoke test of the runner image runs this on a copy of the checkout (#6517)."""
-    checkout = _checkout(tmp_path, "uv.lock")
-
-    def sync(call: ProcessCall) -> subprocess.CompletedProcess[str]:
-        _venv(checkout, *(tool.name for tool in CHECKOUT_TOOLS))
-        return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
-
-    process_fake.answer(
-        lambda call: _argv(call)[:2] == ("uv", "sync"), ProcessAnswer(side_effect=sync)
-    )
-
-    assert main([str(checkout)]) == 0
-    assert f"All {len(CHECKOUT_TOOLS)} runner tools are on PATH and run." in capsys.readouterr().out
-    started = [_argv(call)[0] for call in process_fake.calls]
-    assert started == ["uv", *(tool.check[0] for tool in CHECKOUT_TOOLS)]
-
-
-def test_main_with_a_checkout_exits_1_when_the_bootstrap_fails(
-    tmp_path: Path, process_fake: ProcessFake, capsys: pytest.CaptureFixture[str]
-) -> None:
-    process_fake.answer("uv", ProcessAnswer(returncode=2, stderr="error: Failed to fetch\n"))
-
-    assert main([str(_checkout(tmp_path, "uv.lock"))]) == 1
-    assert "uv sync --locked --group dev exited with status 2." in capsys.readouterr().err
-
-
-def test_a_hook_that_the_job_leaves_out_is_a_hook_of_the_config_and_runs_programs_not_in_the_image() -> (
-    None
-):
-    """The Job leaves out a hook only when its program is a decided absence (#3134)."""
-    config = yaml.safe_load(_text(".pre-commit-config.yaml"))
-    ids = {hook["id"] for repo in config["repos"] for hook in repo["hooks"]}
-
-    assert (
-        sorted(set(HOOK_PROGRAMS) - ids),
-        sorted(
-            p for programs in HOOK_PROGRAMS.values() for p in programs if p not in NOT_IN_RUNNER
-        ),
-    ) == ([], [])
-
-
-def test_a_hook_is_missing_its_program_when_the_program_is_not_on_the_search_path(
-    tmp_path: Path,
-) -> None:
-    empty, held = tmp_path / "empty", tmp_path / "held"
-    empty.mkdir()
-    held.mkdir()
-    (held / "actionlint").write_text("#!/bin/sh\n", encoding="utf-8")
-    (held / "actionlint").chmod(0o755)
-
-    assert (hooks_without_programs(str(empty)), hooks_without_programs(str(held))) == (
-        tuple(HOOK_PROGRAMS),
-        (),
-    )
 
 
 # ── The review scanners run in the pod of a runner Job (#3827) ──────────────────────────────

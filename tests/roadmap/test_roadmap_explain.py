@@ -17,7 +17,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_START_MARKER,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
 )
-from devops_cli.exceptions.roadmap import RoadmapImplementError
 from devops_cli.git import worktree_add
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap import planned
@@ -26,12 +25,9 @@ from devops_cli.roadmap.explain import (
     Explanation,
     JobVerdict,
     explain_item,
-    read_trace,
     render_explanation,
-    render_trace,
 )
 from devops_cli.roadmap.implement.implement import parse_implement_filters
-from devops_cli.roadmap.implement.implement_trace import ImplementTrace
 from devops_cli.roadmap.stage.stage import parse_filters
 from devops_cli.roadmap.stage.stage_rejected import RejectedPlan
 from devops_cli.roadmap.stores.store import (
@@ -45,7 +41,6 @@ from tests.support.roadmap_implement import (
     TITLE,
     JobWorld,
     branch_of,
-    long_run_trace,
     push_staged_branch,
     route_pull_status,
     seed_staged,
@@ -132,8 +127,7 @@ def test_explain_names_the_effort_set_and_whether_the_fallback_applies(
 
     assert (explained.implement, explained.implement_effort) == (JobVerdict(True), line)
     lines = render_explanation(explained).splitlines()
-    assert lines[-3] == line
-    assert lines[-1] == (f"Issue #{medium} has no recorded implement run, so it has no totals.")
+    assert lines[-2] == line
 
 
 def test_a_medium_effort_item_waits_for_the_low_effort_item_that_the_run_takes(
@@ -188,15 +182,11 @@ def test_a_claimed_item_names_its_owner_for_both_jobs(job_world: JobWorld) -> No
 def test_a_stopped_item_names_its_stop_for_the_implement_job(job_world: JobWorld) -> None:
     held = job_world.store.item(job_world.number)
     assert held is not None
-    trace = ImplementTrace(step="group 2")
-    trace.attempt(1, "standard", "check_failed", "ruff check . exited 1", repair=True)
-    trace.attempt(2, "standard", "", "", repair=False)
     job_world.store.set_marks(
         held,
         {
             ImplementRecordKey.STOPPED: "group 2",
             ImplementRecordKey.FAILURE: "check_failed",
-            ImplementRecordKey.TRACE: trace.encode(),
         },
     )
 
@@ -207,11 +197,10 @@ def test_a_stopped_item_names_its_stop_for_the_implement_job(job_world: JobWorld
     )
     stop = getattr(explained, "stop", None)
     assert stop is not None, "the explanation gives no stop of the item"
-    assert (stop.step, stop.failure_class, stop.attempts) == ("group 2", "check_failed", 2)
+    assert (stop.step, stop.failure_class) == ("group 2", "check_failed")
     lines = render_explanation(explained).splitlines()
     assert "Stop: step group 2." in lines
     assert "Stop class: check_failed." in lines
-    assert "Stop attempts: 2." in lines
     assert "Stop action left: none is recorded." in lines
 
     job_world.store.set_marks(held, {ImplementRecordKey.LEFT_ACTION: "wait"})
@@ -232,7 +221,6 @@ def test_a_stopped_item_names_its_stop_for_the_implement_job(job_world: JobWorld
     assert "Stop: step group 3." in bare_lines
     assert "Stop class: none is recorded." in bare_lines
     assert "Stop action left: none is recorded." in bare_lines
-    assert "Stop attempts: 0." not in bare_lines
 
 
 def test_an_unplanned_item_is_taken_by_stage_and_left_out_by_implement(
@@ -460,7 +448,6 @@ def test_the_report_gives_yes_or_no_for_each_job_and_the_reason_of_a_no() -> Non
         "Stage job: no. It is claimed by human.",
         "Implement job: yes.",
         "Follow the run with `devops roadmap follow 7`.",
-        "Issue #7 has no recorded implement run, so it has no totals.",
     ]
 
 
@@ -585,217 +572,6 @@ def test_a_new_item_with_no_round_is_taken_and_a_ready_item_is_not(job_world: Jo
         JobVerdict(True),
         JobVerdict(False, TEXTS.refine_left_ready),
     )
-
-
-# ── The trace of the last run (#3032) ─────────────────────────────────────────────────────
-
-
-def _record_trace(world: JobWorld, number: int, text: str) -> None:
-    item = world.store.item(number)
-    assert item is not None
-    world.store.set_marks(item, {ImplementRecordKey.TRACE: text})
-
-
-def test_the_trace_of_an_item_gives_one_line_for_each_event_in_order(job_world: JobWorld) -> None:
-    number = _seed(job_world)
-    trace = ImplementTrace(step="group 1")
-    trace.model_call("model-a", 100, 20, 1.5)
-    trace.tool_call("shell", "ruff", "abc123abc123", "refused")
-    trace.check("ruff check .", 1)
-    _record_trace(job_world, number, trace.encode())
-    before = (job_world.store.job_writes, job_world.store.comments_on(number))
-
-    report = render_trace(read_trace(job_world.store, number), number=number)
-
-    lines = report.splitlines()
-    assert len(lines) == 3
-    assert lines[0] == "group 1: model model-a, 100/20 tokens, 1.5 s"
-    assert lines[1] == "group 1: tool shell (program ruff) [argument abc123abc123], refused"
-    assert lines[2] == "group 1: check ruff check ., exit status 1"
-    assert (job_world.store.job_writes, job_world.store.comments_on(number)) == before
-
-
-def test_a_shell_call_with_an_exit_status_shows_it_in_the_line(job_world: JobWorld) -> None:
-    """#4393: the line of a tool call shows the digest of its argument, so a reader sees that the
-    model made the same call twice, and the exit status of a shell call."""
-    number = _seed(job_world)
-    trace = ImplementTrace(step="group 1")
-    trace.tool_call("shell", "git", "abc123abc123", "ok", status=128)
-    trace.tool_call("shell", "git", "abc123abc123", "ok", status=0)
-    _record_trace(job_world, number, trace.encode())
-
-    report = render_trace(read_trace(job_world.store, number), number=number)
-
-    assert report.splitlines() == [
-        "group 1: tool shell (program git) [argument abc123abc123], ok (exit status 128)",
-        "group 1: tool shell (program git) [argument abc123abc123], ok (exit status 0)",
-    ]
-
-
-def test_a_tool_call_with_no_digest_shows_no_argument(job_world: JobWorld) -> None:
-    number = _seed(job_world)
-    _record_trace(
-        job_world,
-        number,
-        '{"events":[{"kind":"tool","step":"g","tool":"edit_file","outcome":"ok"}],"dropped":0}',
-    )
-
-    report = render_trace(read_trace(job_world.store, number), number=number)
-
-    assert report.splitlines() == ["g: tool edit_file, ok"]
-
-
-def test_the_trace_says_how_many_earlier_events_the_bound_dropped(job_world: JobWorld) -> None:
-    number = _seed(job_world)
-    _record_trace(job_world, number, '{"events":[],"dropped":12}')
-
-    report = render_trace(read_trace(job_world.store, number), number=number)
-
-    assert report == "12 earlier event(s) are not kept."
-
-
-def test_an_item_with_no_trace_says_so(job_world: JobWorld) -> None:
-    number = _seed(job_world)
-
-    trace = read_trace(job_world.store, number)
-
-    assert trace is None
-    assert render_trace(trace, number=number) == f"Issue #{number} has no trace of a run."
-
-
-def test_a_trace_that_is_not_json_raises_an_error_that_names_the_key(job_world: JobWorld) -> None:
-    number = _seed(job_world)
-    _record_trace(job_world, number, "not json")
-
-    with pytest.raises(RoadmapImplementError, match=r"implement\.trace"):
-        read_trace(job_world.store, number)
-
-
-def test_a_trace_read_reads_the_one_issue_once(
-    job_world: JobWorld, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    number = _seed(job_world)
-    reads: list[int] = []
-    item = job_world.store.item
-    monkeypatch.setattr(job_world.store, "item", lambda n: (reads.append(n), item(n))[1])
-
-    read_trace(job_world.store, number)
-
-    assert reads == [number]
-
-
-# ── The totals of the last run (#3217) ────────────────────────────────────────────────────
-
-
-def _totals_trace() -> ImplementTrace:
-    """The trace of a run with one model event and two attempts: a failed one that a repair
-    round follows, and a passed one that ends the step."""
-    trace = ImplementTrace(step="group 1")
-    trace.model_call("model-a", 1200, 300, 90.0)
-    trace.attempt(1, "standard", "check_failed", "ruff check . exited 1", repair=True)
-    trace.attempt(2, "standard", "", "", repair=False)
-    return trace
-
-
-def test_the_totals_of_the_last_run_sum_the_tokens_the_seconds_and_the_outcomes(
-    job_world: JobWorld,
-) -> None:
-    number = _seed(job_world)
-    _record_trace(job_world, number, _totals_trace().encode())
-
-    explained = _explain(job_world, number)
-
-    totals = getattr(explained, "totals", None)
-    assert totals is not None, "the explanation gives no totals of the last run"
-    assert (
-        totals.tokens_total,
-        totals.seconds_total,
-        totals.repair_rounds,
-        totals.outcomes,
-        totals.dropped,
-    ) == (1500, 90.0, 1, {"failed": 1, "passed": 1}, 0)
-
-
-def test_the_report_names_the_totals_of_the_last_run(job_world: JobWorld) -> None:
-    number = _seed(job_world)
-    _record_trace(job_world, number, _totals_trace().encode())
-
-    report = render_explanation(_explain(job_world, number))
-
-    assert report.splitlines()[-1] == (
-        "Last implement run: 1500 tokens, 90.0 s, 1 repair round(s), 1 failed and 1 passed "
-        "outcome(s)."
-    )
-    assert "1 repair round" in report
-
-
-def test_the_report_names_the_events_that_the_bound_dropped_beside_the_totals(
-    job_world: JobWorld,
-) -> None:
-    """#4457: the trace holds the sums of its dropped events, so the totals include them."""
-    number = _seed(job_world)
-    _record_trace(job_world, number, '{"events":[],"dropped":12,"dropped_tokens":100}')
-
-    report = render_explanation(_explain(job_world, number))
-
-    assert report.splitlines()[-1] == (
-        "12 earlier event(s) are not kept in the trace, and the totals include them."
-    )
-
-
-def test_the_report_of_a_trace_with_no_dropped_sums_says_that_the_totals_leave_them_out(
-    job_world: JobWorld,
-) -> None:
-    """#4457: a trace from before the sums holds only the count of its dropped events, so the
-    totals leave them out."""
-    number = _seed(job_world)
-    _record_trace(job_world, number, '{"events":[],"dropped":12}')
-
-    report = render_explanation(_explain(job_world, number))
-
-    assert report.splitlines()[-1] == (
-        "12 earlier event(s) are not kept in the trace, and the totals leave them out."
-    )
-
-
-def test_the_totals_of_a_long_run_count_the_events_that_the_bound_dropped(
-    job_world: JobWorld,
-) -> None:
-    """#4457: the bound drops every model event of a long run, and the totals still give the
-    tokens and the seconds of the full run."""
-    number = _seed(job_world)
-    trace = long_run_trace()
-    _record_trace(job_world, number, trace.encode())
-
-    totals = _explain(job_world, number).totals
-
-    assert totals is not None
-    assert totals.dropped > 0
-    assert (
-        totals.tokens_total,
-        totals.seconds_total,
-        totals.repair_rounds,
-        totals.outcomes,
-    ) == (2_030_000, 400.0, 0, {"failed": 1})
-
-
-def test_an_item_with_no_recorded_run_says_so_and_gives_no_totals(job_world: JobWorld) -> None:
-    number = _seed(job_world)
-
-    explained = _explain(job_world, number)
-
-    assert getattr(explained, "totals", None) is None
-    assert render_explanation(explained).splitlines()[-1] == (
-        f"Issue #{number} has no recorded implement run, so it has no totals."
-    )
-
-
-def test_a_trace_that_is_not_json_stops_the_report_and_names_the_key(job_world: JobWorld) -> None:
-    number = _seed(job_world)
-    _record_trace(job_world, number, "not json")
-
-    with pytest.raises(RoadmapImplementError, match=r"implement\.trace"):
-        _explain(job_world, number)
 
 
 def test_explain_item_prints_phase_and_phase_age(job_world: JobWorld) -> None:

@@ -5,25 +5,36 @@ The phases work the issue branch as a developer does, on the run folder of `road
 - `prepare` (App token, no code of the pull request) checks the claim, makes a plain clone of the
   repository on GitHub in `work/`, switches to the issue branch, sets Status In Progress and
   records the base and the lease: the base is the tip of the default branch, or the lease when
-  the run makes no rebase of a pushed branch. It records `implement.base`, where the branch stood
-  before the first Job of the item, and the summary of the plan once. It writes the state file in
-  `state/` and the inputs of the agent in `work/`: the item, its comments, the clone and the
-  rebase choice.
-- `agent` (no GitHub credential) reads its inputs, rebases onto the base and settles each stop as a
-  developer does, runs the steps of the open groups, the documents, the archive and the scoped
-  checks, and writes the why of the body. It writes the patches from the base: `work.patch` up to the archive commit, `archive.patch` with the archive commit
-  alone and `after.patch` with the commits after it, so the archive stays its own commit. `outcome.json` holds the end of the run (done, returned,
-  question or stopped) and the data of the run for the writes of `publish`.
+  the run makes no rebase of a pushed branch. It records the summary of the plan once. It writes
+  the state file in `state/` and the inputs of the agent in `work/`: the item, its comments, the
+  clone and the rebase choice.
+- `agent` (no GitHub credential) rebases onto the base and runs one agent on the change of the item
+  (`phases/agent.py`), which checks its commits with the hooks of the repository. A run that ends
+  with committed work that passes them writes the patch from the base. `outcome.json` holds the
+  end of the run and its report.
 - `publish` (App token, no code of the pull request) reads the outputs as data, masks each text of
   them, checks the claim, and makes the GitHub writes of the outcome (`RunReport`). For a run that
-  pushes, it applies the patches in a new repository as commits of the bot and pushes with a lease
-  on the old tip (`publish_patch`); it reads the title and the body from the new tree. It then
-  opens or updates the draft, comments the run and sets the Status. It never marks the draft ready.
-  A return to New first takes back what earlier Jobs of the item pushed (`_withdraw`).
+  ended well, it applies the patch in a new repository as one commit of the bot and pushes with a
+  lease on the old tip (`publish_patch`); it reads the title and the body from the new tree. It
+  then opens or updates the draft, comments the run and sets the Status. It never marks the draft
+  ready.
 
-`implement_round` runs the three phases in one process, which `--phase all` uses: the state of
-`prepare` stays in memory. The runner template runs each phase in its own container (#3700).
-The marks of the run come at its end, from `publish`.
+**A stop.** A rebase that a conflict stops, a run of the agent with no commit or with a failed hook,
+and a failed command stop the item: `publish` pushes nothing, comments the step, the reason and the
+last message of the agent, sets Status Blocked, and records `implement.stopped`. The item gets no
+new run until a clear rule of the Service removes the stop: a person's comment `implement: retry`,
+a new runner image (`stop_clear.py`), or, for a Job that ended with no result, a continuation
+(#3721).
+
+**A claim** (#2910). The Service holds the item with `owner/service` while the Job runs. `prepare`
+reads the item before it clones, and `publish` before it writes and again right before the push.
+When an agent or a person holds it by then, the job ends the item at once: it pushes nothing,
+opens no pull request, comments why, and changes neither the Status nor the owner.
+
+`implement_round` runs the three phases in one process, which `--phase all` uses
+(`apply_implement`): the state of `prepare` stays in memory. The runner template runs each phase in
+its own container (#3700). Only the agent container holds no GitHub credential, so only
+`--phase agent` installs the git hooks of the repository.
 """
 
 from __future__ import annotations
@@ -32,13 +43,12 @@ import json
 import re
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from enum import StrEnum
-from pathlib import Path
-from typing import Any
+from pathlib import Path, PurePosixPath
+from typing import Any, Final
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from devops_cli.ai.client.models import AIClientError, AICredentialsError
 from devops_cli.config.constants import (
@@ -47,27 +57,28 @@ from devops_cli.config.constants import (
     CONST_GITHUB_CLONE_URL,
     CONST_OPENSPEC_ARCHIVE_DIR,
     CONST_OPENSPEC_CHANGES_DIR,
+    CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS,
     CONST_ROADMAP_IMPLEMENT_RUNS_DIR,
     CONST_ROADMAP_IMPLEMENT_SCRATCH_DIR,
-    CONST_ROADMAP_PHASE_AFTER_PATCH_FILE,
-    CONST_ROADMAP_PHASE_ARCHIVE_PATCH_FILE,
     CONST_ROADMAP_PHASE_INPUT_FILE,
     CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
+    CONST_ROADMAP_PHASE_PATCH_FILE,
     CONST_ROADMAP_PHASE_PATCH_MAX_BYTES,
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_PHASE_SUMMARY_FILE,
-    CONST_ROADMAP_PHASE_WORK_PATCH_FILE,
     publish_token_permissions,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import token_permissions_scope
+from devops_cli.core.process_hardening import deny_environment_reads
 from devops_cli.core.repo import resolve_data_path
 from devops_cli.exceptions import (
     DevOpsCLIError,
     GitHubUnauthenticatedError,
     GitOperationError,
     RoadmapImplementError,
+    SecurityError,
     ServiceStoppingError,
 )
 from devops_cli.exceptions.roadmap import PhaseOutputError
@@ -78,13 +89,11 @@ from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.project import uses_openspec
 from devops_cli.output import print_info
+from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.commit_title import commit_type
 from devops_cli.roadmap.failure import FailureAction, FailureClass, StepName
 from devops_cli.roadmap.implement.implement import GIT_OPERATION, ImplementPlan, ImplementTarget
-from devops_cli.roadmap.implement.implement_amend import Amendment
-from devops_cli.roadmap.implement.implement_comments import StepComments
-from devops_cli.roadmap.implement.implement_disk import log_disk_use
 from devops_cli.roadmap.implement.implement_pull import (
     Answer,
     ChangeFacts,
@@ -93,19 +102,8 @@ from devops_cli.roadmap.implement.implement_pull import (
     draft_readiness,
 )
 from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
-from devops_cli.roadmap.implement.implement_run import (
-    _ARCHIVE_MESSAGE,
-    _error_stop,
-    _ItemRun,
-    _RecordedSpend,
-    _StopError,
-    plan_commit_type,
-    proposal_summary,
-)
-from devops_cli.roadmap.implement.implement_scoped_ci import ScopedResult
-from devops_cli.roadmap.implement.implement_step import StepOutcome
-from devops_cli.roadmap.implement.implement_strength import StrengthReport
-from devops_cli.roadmap.implement.implement_trace import ImplementTrace, TraceDecodeError, decode
+from devops_cli.roadmap.item_comments import SectionForm, fit_comments, held_comments
+from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, AgentSpend, run_agent
 from devops_cli.roadmap.phases.checkout import clone_branch
 from devops_cli.roadmap.phases.files import (
     AgentSummary,
@@ -115,6 +113,7 @@ from devops_cli.roadmap.phases.files import (
     read_run_file,
     write_json,
 )
+from devops_cli.roadmap.phases.guard import require_runner
 from devops_cli.roadmap.phases.patch import write_patch
 from devops_cli.roadmap.phases.publish import (
     NewTree,
@@ -122,10 +121,10 @@ from devops_cli.roadmap.phases.publish import (
     PublishTarget,
     delete_branch,
     git_call,
+    merged_workflows,
     publish_patch,
-    reset_branch,
 )
-from devops_cli.roadmap.project_profile import ProjectStep, resolve_profile
+from devops_cli.roadmap.phases.rebase import rebase_or_abort
 from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, build_body
 from devops_cli.roadmap.stage.stage_change import (
     closing_keyword_in,
@@ -134,27 +133,19 @@ from devops_cli.roadmap.stage.stage_change import (
     safe_text,
 )
 from devops_cli.roadmap.status_sync import StatusFacts, job_holds, write_status
+from devops_cli.roadmap.step_files import section_text
 from devops_cli.roadmap.step_metrics import observe_implement
-from devops_cli.roadmap.steps.fix_checks_repair import merged_workflows
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult, Item, RoadmapStore
 from devops_cli.security.sanitizer import mask_secrets
 
 _SHA = r"^[0-9a-f]{40}$"
 _LEASE = r"^([0-9a-f]{40})?$"
-_TARGET: TypeAdapter[ImplementTarget] = TypeAdapter(ImplementTarget)
-_COMMENTS: TypeAdapter[StepComments] = TypeAdapter(StepComments)
-# The message of the commit of the work of the run, which `publish` writes. The archive keeps
-# its own message (`_ARCHIVE_MESSAGE`).
-_WORK_MESSAGE = "{title} (#{number})"
-# The patches of the agent phase, in the order of their commits: the work, the archive commit
-# alone, and what follows the archive (#6670).
-_PATCH_FILES = (
-    CONST_ROADMAP_PHASE_WORK_PATCH_FILE,
-    CONST_ROADMAP_PHASE_ARCHIVE_PATCH_FILE,
-    CONST_ROADMAP_PHASE_AFTER_PATCH_FILE,
-)
-# The base of a branch that the first Job of the item made (`implement.base`).
-_NEW_BRANCH = "new"
+_ROW: Final[str] = "implement"
+# The message of the commit of the run, which `publish` writes.
+_WORK_MESSAGE: Final[str] = "{title} (#{number})"
+_WHY_HEADINGS: Final[frozenset[str]] = frozenset({"why"})
+_SUMMARY_HEADINGS: Final[frozenset[str]] = frozenset({"summary"})
+_WHAT_CHANGES_HEADINGS: Final[frozenset[str]] = frozenset({"what changes"})
 
 
 class _Model(BaseModel):
@@ -163,7 +154,7 @@ class _Model(BaseModel):
 
 class ImplementState(_Model):
     """`state/state.json`, which `prepare` writes and a separate `publish` reads: the item, its
-    branch and draft, the base of the patches, the lease, the default branch, the summary of the
+    branch and draft, the base of the patch, the lease, the default branch, the summary of the
     plan from the git log, and whether the target archives a change. `ended` says that `prepare`
     ended the run and wrote its end, and `reason` says why the plan left the item out, which
     `publish` prints for the log that the Service reads (#6743)."""
@@ -182,72 +173,45 @@ class ImplementState(_Model):
 
 
 class AgentInput(_Model):
-    """`work/input.json`, the inputs of the agent phase: the clone, the base of the patches, the
+    """`work/input.json`, the inputs of the agent phase: the clone, the base of the patch, the
     tip of the default branch that the rebase goes onto, whether the run rebases, as `prepare`
     chose it with the base, the item and its comments."""
 
     repo: str
     checkout: str
-    base: str
-    onto: str
+    base: str = Field(pattern=_SHA)
+    onto: str = Field(pattern=_SHA)
     rebase: bool = True
     default: str
-    target: dict[str, Any]
-    comments: dict[str, Any]
-
-
-class ReturnKind(StrEnum):
-    """Why a run returns its item to New (#5881): a premise that a step found false, or an `Adds:`
-    line that names an identifier that the branch defines."""
-
-    PREMISE_FAILED = "premise_failed"
-    PREMISE_DEFINED = "premise_defined"
-
-
-class RunData(_Model):
-    """What the steps of the run did, for the comments and the record that `publish` writes."""
-
-    outcomes: tuple[StepOutcome, ...] = ()
-    amendments: tuple[Amendment, ...] = ()
-    scoped: tuple[ScopedResult, ...] = ()
-    scoped_notes: tuple[str, ...] = ()
-    skipped_steps: tuple[ProjectStep, ...] = ()
-    trace: str = ""
-    strength: StrengthReport | None = None
-    conflict_files: tuple[str, ...] = ()
+    item: int
+    title: str
+    body: str = ""
+    comments: str = ""
 
 
 class ImplementOutcome(_Model):
-    """`out/outcome.json` of the implement agent phase: the end of the run, the data of the run,
-    the stop or the return with its evidence, and the why of the body of the pull request."""
+    """`out/outcome.json` of the implement agent phase: the end of the run, the report of the
+    agent, and the facts of a stop."""
 
     kind: OutcomeKind
-    run: RunData = RunData()
+    report: AgentReport = AgentReport()
     stop: StopFacts | None = None
-    returned: ReturnKind | None = None
-    evidence: str = ""
-    why: str = ""
 
     @model_validator(mode="after")
     def _complete(self) -> ImplementOutcome:
-        if self.kind in (OutcomeKind.STOPPED, OutcomeKind.QUESTION) and self.stop is None:
-            raise ValueError("a stopped outcome names its stop")
-        if self.kind is OutcomeKind.RETURNED and self.returned is None:
-            raise ValueError("a returned outcome names its return")
+        if (self.kind is OutcomeKind.STOPPED) != (self.stop is not None):
+            raise ValueError("only a stopped outcome names a stop")
         return self
 
 
 @dataclass(frozen=True)
 class AgentTools:
-    """What the agent phase runs with: the model and its window, the models of the tiers, the
-    splitter of a group over the window, the rewriter of the body, and whether it rebases."""
+    """What the agent phase runs with: the model and its window, and whether to install the git
+    hooks, which only a process with no GitHub credential does."""
 
     model: Any
     window: int
-    model_for_tier: Callable[[str], Any] | None = None
-    splitter: Any = None
-    rewriter: Any = None
-    rebase: bool = True
+    install_hooks: bool = False
 
 
 @dataclass(frozen=True)
@@ -279,6 +243,69 @@ class _Claimed(Exception):
         self.owner = owner
 
 
+@dataclass(frozen=True)
+class ImplementFailure:
+    """An item whose run failed in a way that left it alone: the class of the error and why."""
+
+    number: int
+    title: str
+    error: str
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class ImplementApplied:
+    """What a run did: the items it took to a draft pull request with the final title and body
+    (#6559), the items it stopped, the items it ended because an agent or a person claimed them
+    (#2910), and the items whose stop or finish could not be written."""
+
+    drafted: tuple[int, ...] = ()
+    stopped: tuple[int, ...] = ()
+    failed: tuple[ImplementFailure, ...] = ()
+    yielded: tuple[int, ...] = ()
+
+
+def plan_commit_type(paths: Iterable[str], issue_type: str | None) -> str | None:
+    """The Conventional Commit type that the changed paths select (#4127). A change of only
+    `tests/` uses `test`; only `docs/`, `openspec/` or Markdown files uses `docs`; only
+    `.github/workflows/` or `.github/actions/` uses `ci`; any other set keeps the type of the
+    issue title."""
+    relevant = [
+        p for p in paths if not (p == "openspec/changes" or p.startswith("openspec/changes/"))
+    ]
+    if not relevant or issue_type is None:
+        return issue_type
+    if all(p.startswith("tests/") for p in relevant):
+        return "test"
+    if all(
+        p.startswith(("docs/", "openspec/")) or PurePosixPath(p).suffix == ".md" for p in relevant
+    ):
+        return "docs"
+    if all(p.startswith((".github/workflows/", ".github/actions/")) for p in relevant):
+        return "ci"
+    return issue_type
+
+
+def proposal_summary(text: str | None, section: str = "all") -> str | None:
+    """The summary from `text`, the text of a `proposal.md`, or None when there is none: the first
+    non-empty line of `## Summary` when `section` is 'summary' or 'all', else the first bullet of
+    `## What Changes` when `section` is 'changes' or 'all', else None (#4127)."""
+    if text is None:
+        return None
+    if section in ("summary", "all") and (sec := section_text(text, _SUMMARY_HEADINGS)):
+        body = sec.partition("\n")[2]
+        first_line = next((line.strip() for line in body.splitlines() if line.strip()), None)
+        if first_line:
+            return first_line
+    if section in ("changes", "all") and (sec := section_text(text, _WHAT_CHANGES_HEADINGS)):
+        body = sec.partition("\n")[2]
+        for line in body.splitlines():
+            s = line.strip()
+            if s.startswith(("- ", "* ")) and (bullet := s[2:].strip()):
+                return bullet
+    return None
+
+
 def _runs() -> Path:
     """The folder of the run folders of `--phase all`, in the data folder of the Job."""
     folder = resolve_data_path(load_settings().data.dir) / CONST_ROADMAP_IMPLEMENT_RUNS_DIR
@@ -293,7 +320,25 @@ def _fresh(store: RoadmapStore, number: int) -> Item:
     return held
 
 
+def _error_stop(step: str, exc: Exception) -> StopFacts:
+    """The stop that an error ends the run with: its class and its message, secrets masked. A
+    command that the process runner refuses before it starts (`SecurityError`) is `refused_tool`,
+    as a new runner image meets the same refusal (#5887)."""
+    reason = MESSAGES.roadmap.implement_stop_error.format(
+        error=type(exc).__name__, message=mask_secrets(str(exc))
+    )
+    klass = FailureClass.REFUSED_TOOL if isinstance(exc, SecurityError) else None
+    return StopFacts(step=step, reason=reason, failure_class=klass)
+
+
 # ── prepare ──
+
+
+def _comments(store: RoadmapStore, number: int) -> str:
+    """The comments of the item that the agent reads, as one section of its task (#6167)."""
+    held = held_comments(store.comments_on(number))
+    form = SectionForm()
+    return form.text(fit_comments(held, CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS, form))
 
 
 def prepare_implement(
@@ -326,19 +371,12 @@ def prepare_implement(
         (clone.path / CONST_ROADMAP_IMPLEMENT_SCRATCH_DIR).mkdir(parents=True, exist_ok=True)
         marks: dict[Any, str | None] = {
             ImplementRecordKey.BRANCH: target.branch,
-            ImplementRecordKey.TRACE: None,
             ImplementRecordKey.RESULT: None,
-            ImplementRecordKey.CHECK_LOG: None,
-            ImplementRecordKey.CONFLICT: None,
             ImplementRecordKey.PUBLISHED_SHA: None,
             ImplementRecordKey.REPAIR_ROUNDS: None,
             # The draft of this run: a draft of an earlier Job that the plan did not find open goes.
             ImplementRecordKey.PR: str(target.pull) if target.pull is not None else None,
         }
-        record = target.item.job_record
-        if not record.get(ImplementRecordKey.BASE):
-            # Where the branch stood before the first Job of the item pushed, for a return (#3677).
-            marks[ImplementRecordKey.BASE] = clone.lease or _NEW_BRANCH
         if target.retry:
             for key in (
                 ImplementRecordKey.STOPPED,
@@ -350,6 +388,7 @@ def prepare_implement(
             ):
                 marks[key] = None
         write_status(store, _fresh(store, number), StatusFacts(job_active=True), marks=marks)
+        record = target.item.job_record
         try:
             proposal = f":(glob){CONST_OPENSPEC_CHANGES_DIR}/{number}-*/proposal.md"
             subject = git_call(
@@ -363,15 +402,10 @@ def prepare_implement(
                 proposal,
                 home=folders.state,
             )
-            preset = resolve_profile(clone.path, f"origin/{clone.default}").preset
-            archive = bool(
-                preset.archive_argv
-                and uses_openspec(clone.path, f"origin/{clone.default}", operation=GIT_OPERATION)
-            )
-            comments = StepComments.read(store, number, clone.path)
+            archive = uses_openspec(clone.path, f"origin/{clone.default}", operation=GIT_OPERATION)
+            comments = _comments(store, number)
         except (DevOpsCLIError, subprocess.TimeoutExpired) as exc:
-            stop = _error_stop(MESSAGES.roadmap.implement_step_names["rebase"], exc)
-            report.stop(_facts(stop), "")
+            report.stop(_error_stop(MESSAGES.roadmap.implement_step_names["rebase"], exc))
             write_json(
                 folders.state / CONST_ROADMAP_PHASE_STATE_FILE,
                 ImplementState(repo=repo, item=number, ended=True),
@@ -402,8 +436,10 @@ def prepare_implement(
             onto=clone.base,
             rebase=rebase,
             default=clone.default,
-            target=_TARGET.dump_python(target, mode="json"),
-            comments=_COMMENTS.dump_python(comments, mode="json"),
+            item=number,
+            title=target.item.title,
+            body=mask_secrets(target.item.body),
+            comments=comments,
         )
         write_json(folders.work / CONST_ROADMAP_PHASE_INPUT_FILE, inputs)
         return state
@@ -424,131 +460,98 @@ def prepare_left_out(plan: ImplementPlan, item: int, folders: RunFolders) -> Non
         )
 
 
-def _facts(stop: _StopError) -> StopFacts:
-    """The facts of the stop of a step."""
-    return StopFacts(
-        step=stop.step,
-        reason=stop.reason,
-        last_message=stop.last_message,
-        push=stop.push,
-        kept_branch=stop.kept_branch,
-        diff=stop.diff,
-        diff_cut=stop.diff_cut,
-        status=stop.status,
-        check=stop.check,
-        check_log=stop.check_log,
-        repair_rounds=stop.repair_rounds,
-        tier_changes=stop.tier_changes,
-        failure_class=stop.failure_class,
-        action_left=stop.action_left,
-        conflict_files=stop.conflict_files,
-    )
-
-
 # ── agent ──
 
 
-@dataclass(frozen=True)
-class _OneItem:
-    """The item of the inputs, as the steps read it: the agent phase reads no store."""
+def _task(inputs: AgentInput, taken: tuple[str, ...]) -> str:
+    """The task of the agent: the change of the item, the files of the default branch that the
+    rebase took, and the item and its comments as data."""
+    texts = MESSAGES.roadmap
+    folder = Path(inputs.checkout) / CONST_OPENSPEC_CHANGES_DIR
+    changes = sorted(path.name for path in folder.glob(f"{inputs.item}-*") if path.is_dir())
+    template = texts.agent_task_implement if changes else texts.agent_task_archived
+    parts = [
+        template.format(
+            change=f"{CONST_OPENSPEC_CHANGES_DIR}/{changes[0]}" if changes else "",
+            number=inputs.item,
+            repo=inputs.repo,
+            default=inputs.default,
+        )
+    ]
+    if taken:
+        parts.append(texts.agent_task_taken.format(files=", ".join(f"`{name}`" for name in taken)))
+    parts.append(texts.agent_task_item.format(title=inputs.title, body=inputs.body))
+    if inputs.comments:
+        parts.append(inputs.comments)
+    return "\n\n".join(parts)
 
-    held: Item
 
-    def item(self, number: int) -> Item | None:
-        return self.held if number == self.held.number else None
-
-
-def _run_data(run: _ItemRun) -> RunData:
-    return RunData(
-        outcomes=tuple(run.outcomes),
-        amendments=tuple(run.amendments),
-        scoped=tuple(run.scoped),
-        scoped_notes=tuple(run.scoped_notes),
-        skipped_steps=tuple(run.skipped_steps),
-        trace=run.trace.encode(),
-        strength=run.strength,
-        conflict_files=run.conflict_files,
-    )
-
-
-def _agent_outcome(run: _ItemRun) -> tuple[ImplementOutcome, bool]:
-    """Run the item: the outcome, and whether its commits go to `publish`."""
+def _agent_outcome(inputs: AgentInput, tools: AgentTools) -> ImplementOutcome:
+    """The rebase and the run of the agent: the outcome of the phase."""
+    names = MESSAGES.roadmap.implement_step_names
+    path = Path(inputs.checkout)
+    step = names["rebase"]
     try:
-        run.execute()
-    except _StopError as stop:
-        return _stopped(run, stop), stop.push
+        taken: tuple[str, ...] = ()
+        if inputs.rebase:
+            rebased = rebase_or_abort(path, inputs.onto, operation=GIT_OPERATION)
+            if rebased.reason:
+                stop = StopFacts(
+                    step=step,
+                    reason=rebased.reason,
+                    failure_class=FailureClass.CONFLICT
+                    if rebased.conflict
+                    else FailureClass.CI_INFRA,
+                    action_left=FailureAction.WAIT if rebased.conflict else None,
+                )
+                return ImplementOutcome(kind=OutcomeKind.STOPPED, stop=stop)
+            taken = rebased.taken
+        step = names["agent"]
+        report = run_agent(
+            tools.model,
+            AgentRequest(
+                checkout=path,
+                base=inputs.onto,
+                default_ref=f"origin/{inputs.default}",
+                task=_task(inputs, taken),
+                row=_ROW,
+                install_hooks=tools.install_hooks,
+            ),
+            window=tools.window,
+        )
     except AICredentialsError, GitHubUnauthenticatedError, ServiceStoppingError:
         raise
     except (DevOpsCLIError, AIClientError, subprocess.TimeoutExpired) as exc:
-        error = _error_stop(run.step, exc)
-        return _stopped(run, error), error.push
-    if run.returned:
-        kind = (
-            ReturnKind.PREMISE_DEFINED
-            if run.returned == MESSAGES.roadmap.implement_comment_premise_defined
-            else ReturnKind.PREMISE_FAILED
-        )
-        return (
-            ImplementOutcome(
-                kind=OutcomeKind.RETURNED, run=_run_data(run), returned=kind, evidence=run.evidence
-            ),
-            False,
-        )
-    return ImplementOutcome(kind=OutcomeKind.DONE, run=_run_data(run), why=run.why), True
-
-
-def _stopped(run: _ItemRun, stop: _StopError) -> ImplementOutcome:
-    """The outcome of a stop. The disk use of the home volume at the step goes to the log of the
-    Job first (#6076)."""
-    log_disk_use(run.path, stop.step)
-    question = stop.failure_class is FailureClass.PLAN_DEFECT and (
-        stop.action_left is FailureAction.WAIT
+        return ImplementOutcome(kind=OutcomeKind.STOPPED, stop=_error_stop(step, exc))
+    if not report.reason:
+        return ImplementOutcome(kind=OutcomeKind.DONE, report=report)
+    stop = StopFacts(
+        step=step,
+        reason=report.reason,
+        last_message=report.last_message,
+        check=report.check,
+        check_log=report.log,
+        repair_rounds=report.repair_rounds,
+        failure_class=report.failure,
     )
-    return ImplementOutcome(
-        kind=OutcomeKind.QUESTION if question else OutcomeKind.STOPPED,
-        run=_run_data(run),
-        stop=_facts(stop),
-    )
+    return ImplementOutcome(kind=OutcomeKind.STOPPED, report=report, stop=stop)
 
 
 def agent_implement(folders: RunFolders, tools: AgentTools) -> None:
-    """The agent phase of one item: the run in the clone of `prepare`, then the patches and the
+    """The agent phase of one item: the run in the clone of `prepare`, then the patch and the
     outcome. A run folder whose `prepare` ended the run holds no inputs, and the phase writes
     nothing. It reads no store and makes no GitHub call."""
     inputs_file = folders.work / CONST_ROADMAP_PHASE_INPUT_FILE
     if not inputs_file.is_file():
         return
     inputs = AgentInput.model_validate_json(inputs_file.read_text(encoding="utf-8"))
-    target = _TARGET.validate_python(inputs.target)
-    run = _ItemRun(
-        _OneItem(target.item),
-        inputs.repo,
-        Path(inputs.checkout),
-        target,
-        tools.model,
-        tools.window,
-        inputs.default,
-        onto=inputs.onto,
-        model_for_tier=tools.model_for_tier,
-        splitter=tools.splitter,
-        rewriter=tools.rewriter,
-        rebase=inputs.rebase,
-        comments=_COMMENTS.validate_python(inputs.comments),
-    )
-    outcome, push = _agent_outcome(run)
-    if push and outcome.kind is not OutcomeKind.DONE:
-        run._drop_uncommitted()
+    outcome = _agent_outcome(inputs, tools)
     out = folders.make_out()
-    patches = [out / name for name in _PATCH_FILES]
-    if push:
-        # The work up to the archive commit, the archive commit alone, and what follows it.
-        archived = run.archive_commit(inputs.base)
-        ends = [f"{archived}^", archived, "HEAD"] if archived else ["HEAD", "HEAD", "HEAD"]
-        for start, end, patch in zip([inputs.base, *ends[:2]], ends, patches, strict=True):
-            write_patch(run.path, start, patch, head=end)
+    patch = out / CONST_ROADMAP_PHASE_PATCH_FILE
+    if outcome.kind is OutcomeKind.DONE:
+        write_patch(Path(inputs.checkout), inputs.base, patch, head="HEAD")
     else:
-        for patch in patches:
-            patch.write_bytes(b"")
+        patch.write_bytes(b"")
     write_json(out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     write_json(out / CONST_ROADMAP_PHASE_SUMMARY_FILE, AgentSummary())
 
@@ -563,7 +566,7 @@ def _masked(value: Any) -> Any:
     if isinstance(value, list):
         return [_masked(item) for item in value]
     if isinstance(value, dict):
-        # A key names a tool or a tier in a line of a comment, so it goes on one line too.
+        # An error of the model names a key that the model does not declare.
         return {safe_text(mask_secrets(str(key))): _masked(item) for key, item in value.items()}
     return value
 
@@ -575,36 +578,31 @@ def read_implement_outcome(folders: RunFolders) -> ImplementOutcome:
     )
     try:
         outcome = ImplementOutcome.model_validate(_masked(json.loads(data)))
-        if outcome.run.trace:
-            decode(outcome.run.trace)
-    except (ValueError, ValidationError, TraceDecodeError) as exc:
+    except (ValueError, ValidationError) as exc:
         raise PhaseOutputError("The output `outcome.json` is not of its model") from exc
+    # A tool names a line of the result line of the Job, so it goes on one line.
+    tools = outcome.report.tools
+    safe = tools.model_copy(
+        update={"top": safe_text(tools.top), "error_class": safe_text(tools.error_class)}
+    )
+    update: dict[str, Any] = {"report": outcome.report.model_copy(update={"tools": safe})}
     if outcome.stop is not None:
         # The step names a line of a comment and the mark `implement.stopped`.
-        stop = replace(outcome.stop, step=safe_text(outcome.stop.step))
-        outcome = outcome.model_copy(update={"stop": stop})
-    return outcome
+        update["stop"] = replace(outcome.stop, step=safe_text(outcome.stop.step))
+    return outcome.model_copy(update=update)
 
 
 def _report(store: RoadmapStore, state: ImplementState, outcome: ImplementOutcome) -> RunReport:
     item = _fresh(store, state.item)
     target = ImplementTarget(item=item, branch=state.branch, pull=state.pull)
-    run = outcome.run
     held = item.job_record.get(ImplementRecordKey.SPEND)
     return RunReport(
         store,
         state.repo,
         target,
         state.pull,
-        outcomes=list(run.outcomes),
-        amendments=list(run.amendments),
-        scoped=list(run.scoped),
-        scoped_notes=list(run.scoped_notes),
-        skipped_steps=list(run.skipped_steps),
-        trace=decode(run.trace) if run.trace else ImplementTrace(),
-        strength=run.strength,
-        conflict_files=run.conflict_files,
-        earlier=_RecordedSpend.model_validate_json(held) if held else _RecordedSpend(),
+        run=outcome.report,
+        earlier=AgentSpend.model_validate_json(held) if held else AgentSpend(),
     )
 
 
@@ -642,15 +640,14 @@ def _title(item: Item, summary: str | None, changed: tuple[str, ...], step: str)
         )
     else:
         return title
-    raise _PublishStop(StopFacts(step=step, reason=reason, push=False))
+    raise _PublishStop(StopFacts(step=step, reason=reason))
 
 
 def _body(item: Item, change: str, why: str) -> str:
-    """The body of the pull request from the why of the agent, checked again (#3215): masked, on
-    one line, short enough, and with no closing keyword; else the title of the item."""
-    room = BODY_MAX_CHARS
+    """The body of the pull request from the why of the proposal, checked (#3215): masked, on one
+    line, short enough, and with no closing keyword; else the title of the item."""
     for text in (safe_text(mask_secrets(why)), safe_text(item.title)):
-        if not text or len(text) > room or closing_keyword_in(text) is not None:
+        if not text or len(text) > BODY_MAX_CHARS or closing_keyword_in(text) is not None:
             continue
         try:
             return build_body(why=text, issue=item.number, change=change)
@@ -661,14 +658,11 @@ def _body(item: Item, change: str, why: str) -> str:
             step=MESSAGES.roadmap.implement_step_names["pull_request"],
             reason=MESSAGES.roadmap.implement_stop_body_refused.format(problems=change),
             failure_class=FailureClass.REFUSED_REPLY,
-            push=False,
         )
     )
 
 
-def _describe(
-    store: RoadmapStore, state: ImplementState, item: Item, tree: NewTree, why: str
-) -> _Facts:
+def _describe(store: RoadmapStore, state: ImplementState, item: Item, tree: NewTree) -> _Facts:
     """The facts of the new tree: the change, the title, the body and the tasks."""
     found = _change(tree, state.item)
     proposal = tree.text(f"{found[0]}/proposal.md") if found else None
@@ -682,32 +676,20 @@ def _describe(
         return _Facts("", False, title, None, "", tree.changed)
     change, archived = found
     tasks = tree.text(f"{change}/tasks.md") or ""
+    why = section_text(proposal or "", _WHY_HEADINGS).partition("\n")[2]
     return _Facts(change, archived, title, _body(item, change, why), tasks, tree.changed)
 
 
 def _push(
-    store: RoadmapStore,
-    state: ImplementState,
-    outcome: ImplementOutcome,
-    report: RunReport,
-    folders: RunFolders,
-    *,
-    metadata: bool,
+    store: RoadmapStore, state: ImplementState, report: RunReport, folders: RunFolders
 ) -> tuple[Published | None, _Facts | None]:
-    """The publish of the patches: the commit and the facts of the new tree.
-    The claim check runs right before the push; for a draft that exists, `metadata` writes its
-    title and body first (#3991)."""
+    """The publish of the patch: the commit and the facts of the new tree. The claim check runs
+    right before the push; a draft that exists gets its title and body first (#3991)."""
     number = state.item
     item = _fresh(store, number)
-    patches = [
-        (
-            read_output(folders, name, limit=CONST_ROADMAP_PHASE_PATCH_MAX_BYTES),
-            message.format(title=safe_text(item.title), number=number),
-        )
-        for name, message in zip(
-            _PATCH_FILES, (_WORK_MESSAGE, _ARCHIVE_MESSAGE, _WORK_MESSAGE), strict=True
-        )
-    ]
+    patch = read_output(
+        folders, CONST_ROADMAP_PHASE_PATCH_FILE, limit=CONST_ROADMAP_PHASE_PATCH_MAX_BYTES
+    )
     session = get_github_session()
     target = PublishTarget(
         url=CONST_GITHUB_CLONE_URL.format(repo=state.repo),
@@ -723,15 +705,16 @@ def _push(
     def before_push(tree: NewTree) -> None:
         if (owner := claimed_by(_fresh(store, number))) is not None:
             raise _Claimed(owner)
-        facts = _describe(store, state, item, tree, outcome.why)
-        if metadata and state.pull is not None and facts.body is not None:
+        facts = _describe(store, state, item, tree)
+        if state.pull is not None and facts.body is not None:
             report.delivery_metadata(state.pull, facts.title, facts.body)
         held.append(facts)
 
+    message = _WORK_MESSAGE.format(title=safe_text(item.title), number=number)
     # The new repository goes to the temporary folder: `publish` mounts the run folder read-only
     # (#3700).
     with token_permissions_scope(publish_token_permissions(workflows=bool(target.workflow_paths))):
-        published = publish_patch(target, patches, before_push=before_push)
+        published = publish_patch(target, patch, message, before_push=before_push)
     if published is not None:
         store.set_marks(_fresh(store, number), {ImplementRecordKey.PUBLISHED_SHA: published.commit})
     return published, (held[0] if held else None)
@@ -757,7 +740,6 @@ def _open_draft(
                 reason=MESSAGES.roadmap.implement_stop_pull_of_another.format(
                     branch=state.branch, pull=found.number, author=found.author
                 ),
-                push=False,
             )
         )
     try:
@@ -794,24 +776,29 @@ def _open_draft(
                 reason=MESSAGES.roadmap.implement_stop_draft_failed.format(
                     branch=state.branch, output=mask_secrets(str(exc))
                 ),
-                push=False,
             )
         ) from exc
     store.set_marks(_fresh(store, state.item), {ImplementRecordKey.PR: str(opened.number)})
     return opened.number
 
 
-def _require_complete(store: RoadmapStore, state: ImplementState, pull: int, facts: _Facts) -> None:
+def _require_complete(
+    store: RoadmapStore,
+    state: ImplementState,
+    pull: int,
+    facts: _Facts,
+    report: AgentReport,
+) -> None:
     """Stop the item when `draft_readiness` refuses the draft `pull` with no check runs (#6559):
-    the change is present, each group is ticked, it is archived where the target requires it, and
-    a change of the stage prompt holds its eval scores. The facts come from the new tree."""
+    the change is present, each task is ticked, and it is archived where the target requires it.
+    The facts come from the new tree."""
     status = get_github_session().client.get_pull_status(state.repo, pull)
     change: ChangeFacts | None = None
-    if facts.change and facts.archived:
-        change = ChangeFacts(archived=True, tasks_text=facts.tasks)
-    elif facts.change:
+    if facts.change:
         change = ChangeFacts(
-            archived=False, tasks_text=facts.tasks, archive_required=state.archive_required
+            archived=facts.archived,
+            tasks_text=facts.tasks,
+            archive_required=state.archive_required,
         )
     files = tuple(PullRequestFile(filename=name, status="modified") for name in facts.changed)
     draft = Draft(
@@ -824,7 +811,11 @@ def _require_complete(store: RoadmapStore, state: ImplementState, pull: int, fac
     readiness = draft_readiness(draft)
     if readiness.answer is not Answer.READY:
         raise _PublishStop(
-            StopFacts(step=MESSAGES.roadmap.implement_step_names["ready"], reason=readiness.reason)
+            StopFacts(
+                step=MESSAGES.roadmap.implement_step_names["ready"],
+                reason=readiness.reason,
+                last_message=report.last_message,
+            )
         )
 
 
@@ -839,16 +830,15 @@ def _publish_done(
     readiness of the draft and the end at the draft. The push and the draft are the sample of the
     step `publish` of the metrics."""
     with observe_implement(state.repo, StepName.PUBLISH):
-        published, facts = _push(store, state, outcome, report, folders, metadata=True)
+        published, facts = _push(store, state, report, folders)
         if published is None or facts is None:
             raise _PublishStop(
                 StopFacts(
                     step=MESSAGES.roadmap.implement_step_names["push"],
                     reason=MESSAGES.roadmap.implement_stop_publish_empty,
-                    push=False,
                 )
             )
-        # The pushed tree passed the scoped checks (#4070).
+        # The pushed tree passed the hooks of the repository (#4070).
         store.set_marks(
             _fresh(store, state.item), {ImplementRecordKey.CHECKED_SHA: published.commit}
         )
@@ -859,44 +849,9 @@ def _publish_done(
     if state.pull is None and facts.body is not None:
         report.delivery_metadata(pull, facts.title, facts.body)
     report.comment(pull)
-    _require_complete(store, state, pull, facts)
+    _require_complete(store, state, pull, facts, outcome.report)
     report.end_drafted(pull, published.commit)
     return ImplementResult.DRAFTED
-
-
-def _publish_stop(
-    store: RoadmapStore,
-    state: ImplementState,
-    outcome: ImplementOutcome,
-    report: RunReport,
-    folders: RunFolders,
-) -> ImplementResult:
-    """The writes of a stopped run: the push of the groups that passed, then the stop (#3645)."""
-    stop = outcome.stop
-    if stop is None:
-        raise PhaseOutputError("The outcome of the agent phase names no stop")
-    note = ""
-    if stop.push:
-        try:
-            published, facts = _push(
-                store, state, outcome, report, folders, metadata=stop.kept_branch
-            )
-            if published is not None and facts is not None and state.pull is None:
-                report.pull = _open_draft(store, state, published, facts.title)
-            if published is not None and stop.kept_branch:
-                note = MESSAGES.roadmap.implement_stop_kept_branch.format(
-                    branch=state.branch, sha=published.commit
-                )
-        except _Claimed:
-            raise
-        except _PublishStop as exc:
-            note = MESSAGES.roadmap.implement_stop_push_failed.format(
-                output=mask_secrets(exc.stop.reason)
-            )
-        except (DevOpsCLIError, GitOperationError) as exc:
-            note = MESSAGES.roadmap.implement_stop_push_failed.format(output=mask_secrets(str(exc)))
-    report.stop(stop, note)
-    return ImplementResult.STOPPED
 
 
 def publish_implement(
@@ -921,34 +876,21 @@ def publish_implement(
         try:
             if (owner := claimed_by(item)) is not None:
                 raise _Claimed(owner)
-            return _publish_outcome(store, state, outcome, report, folders)
+            if outcome.stop is not None:
+                report.stop(outcome.stop)
+                return ImplementResult.STOPPED
+            return _publish_done(store, state, outcome, report, folders)
         except _Claimed as claimed:
             report.yield_to(claimed.owner, _boundary(outcome))
             return ImplementResult.YIELDED
         except _PublishStop as exc:
-            report.stop(exc.stop, "")
+            report.stop(exc.stop)
             return ImplementResult.STOPPED
         except AICredentialsError, GitHubUnauthenticatedError, ServiceStoppingError:
             raise
-        except (DevOpsCLIError, subprocess.TimeoutExpired) as exc:
-            step = MESSAGES.roadmap.implement_step_names["push"]
-            report.stop(replace(_facts(_error_stop(step, exc)), push=False), "")
+        except (DevOpsCLIError, GitOperationError, subprocess.TimeoutExpired) as exc:
+            report.stop(_error_stop(MESSAGES.roadmap.implement_step_names["push"], exc))
             return ImplementResult.STOPPED
-
-
-def _publish_outcome(
-    store: RoadmapStore,
-    state: ImplementState,
-    outcome: ImplementOutcome,
-    report: RunReport,
-    folders: RunFolders,
-) -> ImplementResult:
-    """The GitHub writes of each kind of outcome: a return, a draft or a stop."""
-    if outcome.kind is OutcomeKind.RETURNED:
-        return _publish_return(state, outcome, report)
-    if outcome.kind is OutcomeKind.DONE:
-        return _publish_done(store, state, outcome, report, folders)
-    return _publish_stop(store, state, outcome, report, folders)
 
 
 def _boundary(outcome: ImplementOutcome) -> str:
@@ -957,55 +899,6 @@ def _boundary(outcome: ImplementOutcome) -> str:
     if outcome.stop is None:
         return MESSAGES.roadmap.implement_boundary_end
     return MESSAGES.roadmap.implement_boundary_stop.format(step=outcome.stop.step)
-
-
-def _withdraw(state: ImplementState, base: str | None, report: RunReport) -> None:
-    """Take back what earlier Jobs of the item pushed, before a return to New (#3677). A branch that
-    the first Job found goes back to `base`; a branch that it made (`new`) goes, with its draft.
-    Each push has a lease on the tip that `prepare` found, so a push of a person stays. A push
-    that ran clears `implement.base` at once, before the close of the draft, so a `publish` that
-    runs again after a kill pushes nothing a second time."""
-    if not base or not state.lease or state.lease == base:
-        return
-    target = PublishTarget(
-        url=CONST_GITHUB_CLONE_URL.format(repo=state.repo),
-        branch=state.branch,
-        base=state.lease if base == _NEW_BRANCH else base,
-        lease=state.lease,
-        author="",
-        email="",
-    )
-    if base != _NEW_BRANCH:
-        reset_branch(target)
-    else:
-        delete_branch(target)
-    report.store.set_marks(report.fresh(), {ImplementRecordKey.BASE: None})
-    if base == _NEW_BRANCH and state.pull is not None:
-        get_github_session().client.close_pull(state.repo, state.pull)
-
-
-def _publish_return(
-    state: ImplementState, outcome: ImplementOutcome, report: RunReport
-) -> ImplementResult:
-    """The return of the item to New with the evidence of the agent (#5881), after the withdraw
-    of the pushes of earlier Jobs. A withdraw that fails stops the item and returns nothing."""
-    try:
-        _withdraw(state, report.fresh().job_record.get(ImplementRecordKey.BASE), report)
-    except DevOpsCLIError as exc:
-        reason = MESSAGES.roadmap.implement_stop_withdraw_failed.format(
-            branch=state.branch, output=mask_secrets(str(exc))
-        )
-        step = MESSAGES.roadmap.implement_step_names["push"]
-        raise _PublishStop(StopFacts(step=step, reason=reason, push=False)) from exc
-    texts = MESSAGES.roadmap
-    defined = outcome.returned is ReturnKind.PREMISE_DEFINED
-    template = (
-        texts.implement_comment_premise_defined
-        if defined
-        else texts.implement_comment_premise_failed
-    )
-    report.return_to_new(template, outcome.evidence)
-    return ImplementResult.RETURNED
 
 
 def _read_state(folders: RunFolders) -> ImplementState:
@@ -1059,31 +952,97 @@ def publish_phase(
 
 
 def implement_round(
-    store: RoadmapStore, repo: str, target: ImplementTarget, tools: AgentTools
+    store: RoadmapStore,
+    repo: str,
+    target: ImplementTarget,
+    tools: AgentTools,
+    *,
+    rebase: bool = True,
 ) -> ImplementResult:
     """The three phases of one item in one process, on a new run folder of the data folder
     (`--phase all`). The state of `prepare` stays in memory, and the run folder goes with its
     clone when the round ends."""
     with tempfile.TemporaryDirectory(prefix="devops-implement-", dir=_runs()) as root:
         folders = RunFolders(Path(root))
-        prepared = prepare_implement(store, repo, target, folders, rebase=tools.rebase)
+        prepared = prepare_implement(store, repo, target, folders, rebase=rebase)
         if isinstance(prepared, ImplementResult):
             return prepared
         agent_implement(folders, tools)
         return publish_implement(store, prepared, folders) or ImplementResult.STOPPED
 
 
+def apply_implement(
+    store: RoadmapStore,
+    plan: ImplementPlan,
+    *,
+    model: Any,
+    window: int,
+    rebase: bool = True,
+) -> ImplementApplied:
+    """Run each selected item of the plan on the three phases in one process (`--phase all`),
+    one item after the other. A stopped item does not stop the run, and an item whose writes fail
+    is reported while the others still run. Rejected GitHub or model credentials stop the run.
+    Raises `RoadmapImplementError` before anything runs unless the process is a runner Job for
+    the plan's repository (`require_runner`). It then makes its own process unreadable by the shell
+    of an agent, which runs as the same user (`deny_environment_reads`). The process holds the App
+    key, so the run installs no git hook. `prepare` makes a new clone for each item."""
+    require_runner(plan.repo)
+    deny_environment_reads()
+    tools = AgentTools(model, window, install_hooks=False)
+    ended: dict[ImplementResult, list[int]] = {kind: [] for kind in ImplementResult}
+    failed: list[ImplementFailure] = []
+    for target in plan.selected:
+        item = target.item
+        try:
+            with ensure_agent_run_context(_ROW, item.number, 1):
+                how = implement_round(store, plan.repo, target, tools, rebase=rebase)
+        except AICredentialsError, GitHubUnauthenticatedError, ServiceStoppingError:
+            raise
+        except (DevOpsCLIError, AIClientError) as exc:
+            failed.append(
+                ImplementFailure(
+                    item.number, item.title, type(exc).__name__, mask_secrets(str(exc))
+                )
+            )
+            continue
+        ended[how].append(item.number)
+    return ImplementApplied(
+        tuple(ended[ImplementResult.DRAFTED]),
+        tuple(ended[ImplementResult.STOPPED]),
+        tuple(failed),
+        tuple(ended[ImplementResult.YIELDED]),
+    )
+
+
+def raise_for_failed(failures: Iterable[ImplementFailure]) -> None:
+    """Fail the run after the other items ran, naming each item that failed with the class of its
+    error. Raises `RoadmapImplementError`."""
+    failed = tuple(failures)
+    if not failed:
+        return
+    texts = MESSAGES.roadmap
+    items = ", ".join(
+        texts.implement_job_failed_item.format(
+            number=f.number, error=f.error, reason=f": {f.reason}" if f.reason else ""
+        )
+        for f in failed
+    )
+    raise RoadmapImplementError(texts.implement_job_failed.format(count=len(failed), items=items))
+
+
 __all__ = [
     "AgentInput",
     "AgentTools",
+    "ImplementApplied",
+    "ImplementFailure",
     "ImplementOutcome",
     "ImplementState",
-    "ReturnKind",
-    "RunData",
     "agent_implement",
+    "apply_implement",
     "implement_round",
     "prepare_implement",
     "publish_implement",
     "publish_phase",
+    "raise_for_failed",
     "read_implement_outcome",
 ]

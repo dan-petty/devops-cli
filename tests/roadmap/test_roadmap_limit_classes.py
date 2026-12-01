@@ -31,12 +31,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
 )
-from devops_cli.roadmap.implement.implement_step import (
-    output_cap,
-    run_fix_step,
-    run_step,
-    step_usage_limits,
-)
 from devops_cli.roadmap.stage.stage_toolbox import ToolboxClient, run_limits
 
 CLASSES: Final = frozenset({"raised", "guard", "window", "setting", "kept", "other"})
@@ -503,50 +497,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "was 240; the loop guard of a step, with the Job deadline as the only other stop of a looping model; a setting since #5440",
     ),
-    "CONST_ROADMAP_IMPLEMENT_TOOL_MAX_CHARS": (
-        "raised",
-        "was 16,000; one tool result, a twelfth of the window",
-    ),
-    "DEFAULT_ROADMAP_IMPLEMENT_TOOL_RETRIES": (
-        "setting",
-        "failures of a tool in a row before the run ends; a setting since #5440",
-    ),
-    "DEFAULT_ROADMAP_IMPLEMENT_EXTENSION_CALLS": (
-        "setting",
-        "the tool calls that the rule implement.extension reads (#4394); it gives room, no run is cut by it; a setting since #5440",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_EXTENSION_MIN_EDITS": (
-        "other",
-        "the edits that the rule implement.extension asks for (#4394); no run is cut by it",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_EXTENSION_PERCENT": (
-        "other",
-        "the size of the one extension of a step budget (#4394); the ceiling bounds it, no run is cut by it",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_EXTENSION_WINDOW_MAX_SHARE": (
-        "guard",
-        "maximum prompt context window share before soft-cap extension stops at outer_limits (#4847)",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_EXTENSION_TIME_MARGIN_SECONDS": (
-        "guard",
-        "minimum seconds before step or item time deadline required for soft-cap extension (#4847)",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_EXTENSION_LOOP_IDENTICAL_CALLS": (
-        "guard",
-        "identical tool call and answer repeats that trip the implement.extension loop_guard (#4847)",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_EXTENSION_LOOP_FAILED_CALLS": (
-        "guard",
-        "identical failing tool call repeats that trip the implement.extension loop_guard (#4847)",
-    ),
-    "DEFAULT_ROADMAP_IMPLEMENT_MODEL_RESENDS": (
-        "setting",
-        "resends of a request that the provider failed with the status 400; a setting since #5440",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_TURN_RESERVE_TOKENS": (
-        "window",
-        "the share of the window that the inputs leave to the turns",
-    ),
     "CONST_ROADMAP_IMPLEMENT_OUTPUT_WINDOW_SHARE": (
         "window",
         "the output cap of a reply is the window divided by this",
@@ -581,17 +531,11 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "GitHub comment of 65,536 characters, read by a person",
     ),
-    "CONST_ROADMAP_IMPLEMENT_DIFF_CHARS": (
-        "kept",
-        "GitHub comment of 65,536 characters, read by a person",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_DIFF_READ_CHARS": ("kept", "the secret masking is slower than linear"),
     "CONST_ROADMAP_IMPLEMENT_REASON_PATHS": ("kept", "paths in a stop reason, read by a person"),
     "CONST_ROADMAP_IMPLEMENT_VERIFY_CHARS": (
         "kept",
         "the words of a verification command must fit one process argument list (E2BIG at about 128000)",
     ),
-    "CONST_ROADMAP_IMPLEMENT_REASON_TESTS": ("kept", "tests in a stop reason, read by a person"),
     "CONST_ROADMAP_IMPLEMENT_CHECK_LOG_CHARS": (
         "kept",
         "GitHub comment of 65,536 characters, read by a person; the end of a log holds the failure",
@@ -604,26 +548,9 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "fits the reason above with the line that names the stage",
     ),
-    "CONST_ROADMAP_IMPLEMENT_SCOPED_TEST_MODULES": (
+    "CONST_ROADMAP_IMPLEMENT_PLAN_CHARS": (
         "kept",
-        "bounds the run time of the scoped tests; the required checks of CI run the rest",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_REFUSED_PROGRAMS": ("kept", "programs in a stop reason"),
-    "CONST_ROADMAP_IMPLEMENT_LOG_COMMAND_WORDS": ("kept", "the command that the Job log shows"),
-    "CONST_ROADMAP_IMPLEMENT_LOG_COMMAND_CHARS": ("kept", "the command that the Job log shows"),
-    "CONST_ROADMAP_IMPLEMENT_LOG_COMMAND_READ_CHARS": (
-        "kept",
-        "the secret masking is slower than linear",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_LOG_REASON_CHARS": ("kept", "a line of the Job log"),
-    "CONST_ROADMAP_IMPLEMENT_STOP_REASONS": ("kept", "reasons in a stop, read by a person"),
-    "CONST_ROADMAP_IMPLEMENT_TRACE_CHARS": (
-        "kept",
-        "the record in the issue body, read by a person",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_TABLE_ROWS": (
-        "kept",
-        "GitHub comment of 65,536 characters, read by a person",
+        "the end of the output of openspec validate in a reason, read by a person",
     ),
     # ── Jev completeness check of a draft (#4308) ─────────────────────────────────────────
     "CONST_ROADMAP_JEV_MAX_CRITERIA": (
@@ -648,7 +575,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "the eval says the set is too small below this for a label",
     ),
     "CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES": ("kept", "lines of the Job log in a comment"),
-    "CONST_ROADMAP_IMPLEMENT_FIX_GROUP": ("other", "the number of the group of a fix step"),
     "DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS": (
         "setting",
         "was 600; under the router timeout of the gateway",
@@ -682,25 +608,9 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "already a setting; the repair turns of a step",
     ),
-    "DEFAULT_ROADMAP_IMPLEMENT_STEP_TOKEN_BUDGET": (
-        "setting",
-        "a setting (#3053); above the largest done step (5.9 million), below the stops (7 to 10 million)",
-    ),
-    "CONST_ROADMAP_IMPLEMENT_CEILING_FACTOR": (
-        "other",
-        "a policy value (#4505): the default of the ceiling setting is twice the loaded step budget",
-    ),
-    "DEFAULT_ROADMAP_IMPLEMENT_ITEM_TOKEN_BUDGET": (
-        "setting",
-        "a setting (#3053); above the largest item that finished its steps (16.6 million)",
-    ),
     "DEFAULT_ROADMAP_IMPLEMENT_STEP_TIME_LIMIT_SECONDS": (
         "setting",
         "a setting (#3053); above one verification command (1800 s) and a few model calls",
-    ),
-    "DEFAULT_ROADMAP_IMPLEMENT_ITEM_TIME_LIMIT_SECONDS": (
-        "setting",
-        "a setting (#3053); below the ceiling of the Job, so the stop names itself",
     ),
     "DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_CLASS": (
         "setting",
@@ -728,15 +638,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_RUN_ERROR_CHARS": ("kept", "the error text in a log and a reason"),
     "CONST_ROADMAP_RUN_ERROR_READ_CHARS": ("kept", "the secret masking is slower than linear"),
     "CONST_ROADMAP_RUN_TRACE_ARGUMENT_CHARS": ("kept", "the argument of a tool call in a trace"),
-    "CONST_ROADMAP_EVAL_DETAIL_NAMES": ("kept", "names in the report of an eval"),
-    "CONST_ROADMAP_EVAL_TASK_CHARS": ("kept", "the task text in the report of an eval"),
-    "CONST_ROADMAP_EVAL_DETAIL_CHARS": ("kept", "the detail text in the report of an eval"),
-    "DEFAULT_ROADMAP_EVAL_HARBOR_TIMEOUT_SECONDS": (
-        "kept",
-        "the time limit of one trial, written into the task configuration of the task; the "
-        "export option sets it for one run, and the task format of the pinned Harbor version "
-        "reads it",
-    ),
     "CONST_ROADMAP_INBOX_CLAIM_DAYS": ("other", "the age at which a claim of an item ends"),
     "CONST_ROADMAP_INBOX_LABEL_NAMES": ("kept", "labels of an item in the inbox"),
     "DEFAULT_ROADMAP_INTAKE_SHORTLIST": (
@@ -835,10 +736,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "(60 first catalogue, 24 three brain.* points, 8 resolve.question_class) plus 18 for "
         "implement.extension (#4847); protects the metrics store without cutting runs",
     ),
-    "CONST_ROADMAP_DECISION_POINT_TIMEOUT_SECONDS": (
-        "guard",
-        "timeout in seconds for a soft-cap decision point model call before fallback (#4847)",
-    ),
     "CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES": (
         "other",
         "minimum labelled outcomes required before fitting a soft-cap point for mode on (#4847)",
@@ -899,11 +796,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP": (
         "setting",
         "new (#5019); the hard cap of conflicting files for automated conflict resolution",
-    ),
-    "DEFAULT_ROADMAP_FIX_CHECKS_TOKEN_BUDGET": (
-        "setting",
-        "new (#5971); the cap of the model fix of one fix-checks run, by the owner direction of "
-        "2026-11-16",
     ),
     "DEFAULT_ROADMAP_REVIEW_ROUNDS": (
         "setting",
@@ -1080,55 +972,40 @@ def test_a_removed_limit_does_not_come_back(name: str) -> None:
     assert [module.__name__ for module in (constants, defaults) if name in vars(module)] == []
 
 
-def test_a_step_and_a_toolbox_run_default_to_the_guards_of_their_jobs() -> None:
+def test_a_toolbox_run_defaults_to_the_guards_of_its_job() -> None:
     """The tests that reach a limit pass small limits, so that a run reaches them in a few
     requests (#4688). The jobs give none, and run at the guards that the settings hold (#5440)."""
-    step = UsageLimits(
-        request_limit=defaults.DEFAULT_ROADMAP_IMPLEMENT_MAX_REQUESTS,
-        tool_calls_limit=defaults.DEFAULT_ROADMAP_IMPLEMENT_MAX_TOOL_CALLS,
-    )
     toolbox_run = UsageLimits(
         request_limit=defaults.DEFAULT_ROADMAP_STAGE_MAX_REQUESTS,
         tool_calls_limit=defaults.DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS,
     )
 
-    assert [
-        inspect.signature(caller).parameters["usage_limits"].default
-        for caller in (run_step, run_fix_step, ToolboxClient)
-    ] == [None, None, None]
-    assert (step_usage_limits(), run_limits()) == (step, toolbox_run)
+    assert inspect.signature(ToolboxClient).parameters["usage_limits"].default is None
+    assert run_limits() == toolbox_run
 
 
 # ── The limits fit the windows ────────────────────────────────────────────────────────────
 
 
-def test_the_inputs_of_a_step_and_the_reserve_of_its_turns_fit_the_implement_window() -> None:
-    assert (
-        DEFAULT_ROADMAP_STAGE_STEP_TOKENS + constants.CONST_ROADMAP_IMPLEMENT_TURN_RESERVE_TOKENS
-        <= DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW
-    )
+def _output_cap(window: int) -> int:
+    """The output cap of a reply of the agent of the implement job."""
+    return window // constants.CONST_ROADMAP_IMPLEMENT_OUTPUT_WINDOW_SHARE
 
 
-def test_a_packed_file_fits_the_budget_of_a_step_and_a_tool_result_a_share_of_the_window() -> None:
-    window = DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW
-    result_tokens = constants.CONST_ROADMAP_IMPLEMENT_TOOL_MAX_CHARS // 4
-
-    assert (
-        constants.CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS <= DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
-        result_tokens <= window // 8,
-    ) == (True, True)
+def test_a_packed_file_fits_the_budget_of_a_step() -> None:
+    assert constants.CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS <= DEFAULT_ROADMAP_STAGE_STEP_TOKENS
 
 
 def test_the_output_cap_of_a_reply_leaves_the_inputs_of_a_step_in_the_window() -> None:
     window = DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW
 
-    assert output_cap(window) + DEFAULT_ROADMAP_STAGE_STEP_TOKENS <= window
+    assert _output_cap(window) + DEFAULT_ROADMAP_STAGE_STEP_TOKENS <= window
 
 
 def test_a_reply_at_the_output_cap_ends_before_the_deadline_of_the_call() -> None:
     """The deadline is more than a cold read of the window (90 s) and a reply at the cap at the
     rate of the longest measured call (38 tokens per second)."""
-    seconds = 90 + output_cap(DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW) / 38
+    seconds = 90 + _output_cap(DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW) / 38
 
     assert seconds < DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS
 
@@ -1145,11 +1022,9 @@ def test_the_lines_of_the_repo_map_fit_one_tool_answer() -> None:
 def test_the_texts_of_a_stop_fit_one_comment_of_65536_characters() -> None:
     comment = 65536
     parts = (
-        constants.CONST_ROADMAP_IMPLEMENT_DIFF_CHARS
-        + constants.CONST_ROADMAP_IMPLEMENT_REASON_CHARS
+        constants.CONST_ROADMAP_IMPLEMENT_REASON_CHARS
         + constants.CONST_ROADMAP_IMPLEMENT_LAST_MESSAGE_CHARS
         + constants.CONST_ROADMAP_IMPLEMENT_CHECK_LOG_CHARS
-        + constants.CONST_ROADMAP_IMPLEMENT_TABLE_ROWS * 300
     )
 
     assert parts < comment

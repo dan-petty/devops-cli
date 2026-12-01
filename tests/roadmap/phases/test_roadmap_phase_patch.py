@@ -9,7 +9,7 @@ import pytest
 
 from devops_cli.roadmap.phases.patch import write_patch
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 from tests.support.roadmap_stage import StageRepo, run_git
 
 pytestmark = pytest.mark.usefixtures("keyring_store")

@@ -71,12 +71,12 @@ def test_a_confirmed_round_in_a_runner_makes_its_process_unreadable_before_the_s
     flag first, then checks that it is a runner, as the fix-checks Job does. The spy replaces the
     kernel call, which would change the test run."""
     from devops_cli.core import process_hardening
-    from devops_cli.roadmap.implement import implement_run
+    from devops_cli.roadmap.phases import guard
     from devops_cli.roadmap.steps import fix_conflict
     from devops_cli.roadmap.steps.fix_conflict import FixConflictReport, FixConflictResult
 
     seen: list[str] = []
-    monkeypatch.setattr(implement_run, "require_runner", lambda _repo: seen.append("runner"))
+    monkeypatch.setattr(guard, "require_runner", lambda _repo: seen.append("runner"))
     monkeypatch.setattr(
         process_hardening, "deny_environment_reads", lambda: seen.append("unreadable")
     )
@@ -116,12 +116,12 @@ def test_each_confirmed_phase_makes_its_process_unreadable_before_the_phase(
     it holds no App key, and the other phases that they act as the App, as the phases of
     fix-checks do (#6703)."""
     from devops_cli.core import process_hardening
-    from devops_cli.roadmap.implement import implement_run
+    from devops_cli.roadmap.phases import guard
     from devops_cli.roadmap.steps import fix_conflict_phases
 
     seen: list[str] = []
-    monkeypatch.setattr(implement_run, "require_runner", lambda _repo: seen.append("runner"))
-    monkeypatch.setattr(implement_run, "require_agent_runner", lambda: seen.append("agent runner"))
+    monkeypatch.setattr(guard, "require_runner", lambda _repo: seen.append("runner"))
+    monkeypatch.setattr(guard, "require_agent_runner", lambda: seen.append("agent runner"))
     monkeypatch.setattr(
         process_hardening, "deny_environment_reads", lambda: seen.append("unreadable")
     )

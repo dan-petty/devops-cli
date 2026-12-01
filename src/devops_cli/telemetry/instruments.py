@@ -493,10 +493,10 @@ DECISION_POINT_TOTAL = Instrument(
     "nothing. A point writes only the resolvers that it has: one resolver besides the fallback "
     "gives 8 series, a rule and a model give 14 across shadow and on, and a point that supports "
     "rule mode adds 4 series (18 total). The registry refuses a catalogue of more "
-    "than 110 series: 92 from ADR 0044 section 7 (60 for the first catalogue, 24 for the "
-    "three brain.* points and 8 for resolve.question_class) plus 18 for implement.extension. The registry holds "
-    "stage.verify_screen (8 series), alternatives.reply_fixable (8 series), brain.reference_relevance "
-    "(8 series), and implement.extension (18 series). The "
+    "than 92 series, from ADR 0044 section 7 (60 for the first catalogue, 24 for the three "
+    "brain.* points and 8 for resolve.question_class). The registry holds stage.verify_screen "
+    "(8 series), alternatives.reply_fixable (8 series) and brain.reference_relevance (8 "
+    "series). The "
     "decision record and the outcome record of each decision are log lines that share an "
     "identifier, and their join gives the false-clear rate of a point",
 )
@@ -678,13 +678,12 @@ ROADMAP_STEP_SECONDS = Instrument(
     "Seconds that one step of a roadmap job took, one sample for each call of the step, by repo, "
     "row, step and result: ok or error. The labels are those of devops_cli_roadmap_row_seconds "
     "with a step. The stage row sends select, plan, gate, review and apply. The implement row "
-    "sends checks and publish with the same labels (#4067): checks is one call of the scoped "
-    "checks with its fix rounds, and publish is the push of the branch with the scoped checks "
-    "left out. The push of a stop is not timed. A refused reply adds a second plan sample and a "
+    "sends publish with the same labels (#4067): the push of the branch and the draft. A stop "
+    "pushes nothing and adds no sample. A refused reply adds a second plan sample and a "
     "second gate sample, so a sample is one call and not one item. A gate that finds a problem "
     "has the result ok. A job with no review model adds no review sample. One repository adds at "
-    "most 10 series for the stage row (5 steps and 2 results) and 4 series for the implement row "
-    "(2 steps and 2 results): 14 series. The histogram buckets add none",
+    "most 10 series for the stage row (5 steps and 2 results) and 2 series for the implement row "
+    "(1 step and 2 results): 12 series. The histogram buckets add none",
 )
 ROADMAP_INTAKE_CANDIDATES_TOTAL = Instrument(
     "devops_cli_roadmap_intake_candidates_total",
@@ -725,17 +724,6 @@ ROADMAP_INTAKE_JEV_FIELDS_TOTAL = Instrument(
     "whose title gives no type, and the duplicate counts only for a candidate with a nearest "
     "item. Nothing counts while the setting is off. The metric adds at most 25 series: 5 fields "
     "and 5 outcomes. One mode writes 10 (on) or 15 (shadow) of them",
-)
-ROADMAP_IMPLEMENT_EXTENSION_TOTAL = Instrument(
-    "devops_cli_roadmap_implement_extension_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "Decisions of the rule implement.extension (#4394), one count for each time an implement step "
-    "reaches its token budget, by decision: extended (the step got its one extension) or halted "
-    "(the step stopped with the class limit_reached). A step that reaches the end of its "
-    "extension counts halted, so one step counts at most two decisions. A decision adds 1 to its "
-    "series and 0 to the other, so both series exist from the first decision. The metric adds 2 "
-    "series",
 )
 ROADMAP_STAGE_GATE_REFUSALS_TOTAL = Instrument(
     "devops_cli_roadmap_stage_gate_refusals_total",
@@ -1184,7 +1172,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_INTAKE_CANDIDATES_TOTAL,
     ROADMAP_JEV_COMPLETENESS_TOTAL,
     ROADMAP_INTAKE_JEV_FIELDS_TOTAL,
-    ROADMAP_IMPLEMENT_EXTENSION_TOTAL,
     ROADMAP_STAGE_GATE_EXTENSION_ENDS_TOTAL,
     ROADMAP_STAGE_GATE_EXTENSION_TOTAL,
     ROADMAP_STAGE_GATE_PROBLEMS,

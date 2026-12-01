@@ -6,7 +6,6 @@ Tests run in-process against FastMCP role endpoints, making no network requests.
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,32 +15,19 @@ from pydantic_ai import Agent
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import ToolReturn, ToolReturnPart
 from pydantic_ai.models.test import TestModel
-from pydantic_ai.usage import UsageLimits
 
 from devops_cli.ai.mcp.remote import build_role_server
+from devops_cli.ai.mcp.roles import ROLE_PLANNING
 from devops_cli.config.settings import (
     RoadmapConfig,
-    RoadmapImplementConfig,
     RoadmapMcpConfig,
     RoadmapStageConfig,
     Settings,
-    get_mcp_implement_token,
     get_mcp_stage_token,
 )
 from devops_cli.exceptions.roadmap import RoadmapMcpUnavailableError
 from devops_cli.roadmap.agent_run import RunTrace, ToolOutcome
-from devops_cli.roadmap.implement.implement_limits import StepBudget
-from devops_cli.roadmap.implement.implement_step import (
-    IMPLEMENT_LOCAL_TOOL_NAMES,
-    StepInputs,
-    TaskGroup,
-    _attempt,
-    build_agent,
-)
-from devops_cli.roadmap.implement.implement_tool_log import ToolCallLog
 from devops_cli.roadmap.mcp import (
-    ROLE_IMPLEMENTATION,
-    ROLE_PLANNING,
     RoadmapMcpToolset,
     build_roadmap_mcp_toolset,
     roadmap_mcp_url,
@@ -56,7 +42,6 @@ def test_default_mcp_settings() -> None:
     settings = Settings()
     assert settings.roadmap.mcp.url is None
     assert settings.roadmap.stage.mcp is False
-    assert settings.roadmap.implement.mcp is False
 
 
 def test_roadmap_mcp_unavailable_error_attributes() -> None:
@@ -67,18 +52,13 @@ def test_roadmap_mcp_unavailable_error_attributes() -> None:
 
 
 def test_roadmap_mcp_url() -> None:
-    base = "http://mcp-server:8000"
-    assert roadmap_mcp_url(base, ROLE_PLANNING) == "http://mcp-server:8000/planning/mcp"
-    assert roadmap_mcp_url(base, ROLE_IMPLEMENTATION) == "http://mcp-server:8000/implementation/mcp"
-    # Existing trailing slash or subpath
-    assert (
-        roadmap_mcp_url("http://mcp-server:8000/", ROLE_PLANNING)
-        == "http://mcp-server:8000/planning/mcp"
-    )
-    assert (
-        roadmap_mcp_url("http://mcp-server:8000/planning/mcp", ROLE_PLANNING)
-        == "http://mcp-server:8000/planning/mcp"
-    )
+    expected = "http://mcp-server:8000/planning/mcp"
+
+    # With or without a trailing slash or the path of the role
+    assert [
+        roadmap_mcp_url(base)
+        for base in ("http://mcp-server:8000", "http://mcp-server:8000/", expected)
+    ] == [expected] * 3
 
 
 def test_build_roadmap_mcp_toolset_disabled() -> None:
@@ -86,11 +66,9 @@ def test_build_roadmap_mcp_toolset_disabled() -> None:
         roadmap=RoadmapConfig(
             mcp=RoadmapMcpConfig(url="http://mcp-server:8000"),
             stage=RoadmapStageConfig(mcp=False),
-            implement=RoadmapImplementConfig(mcp=False),
         )
     )
-    assert build_roadmap_mcp_toolset(ROLE_PLANNING, settings=settings) is None
-    assert build_roadmap_mcp_toolset(ROLE_IMPLEMENTATION, settings=settings) is None
+    assert build_roadmap_mcp_toolset(settings=settings) is None
 
 
 def test_build_roadmap_mcp_toolset_missing_url() -> None:
@@ -102,7 +80,7 @@ def test_build_roadmap_mcp_toolset_missing_url() -> None:
     with pytest.raises(
         RoadmapMcpUnavailableError, match=r"Roadmap MCP server URL is not configured\."
     ):
-        build_roadmap_mcp_toolset(ROLE_PLANNING, settings=settings)
+        build_roadmap_mcp_toolset(settings=settings)
 
 
 def test_build_roadmap_mcp_toolset_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -113,40 +91,29 @@ def test_build_roadmap_mcp_toolset_enabled(monkeypatch: pytest.MonkeyPatch) -> N
             stage=RoadmapStageConfig(mcp=True),
         )
     )
-    toolset = build_roadmap_mcp_toolset(ROLE_PLANNING, settings=settings)
+    toolset = build_roadmap_mcp_toolset(settings=settings)
     assert toolset is not None
     assert toolset._target_url == "http://mcp-server:8000/planning/mcp"
 
 
-def test_get_mcp_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_get_mcp_stage_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEVOPS_CLI_MCP_STAGE_TOKEN", "stage-secret-token")
-    monkeypatch.setenv("DEVOPS_CLI_MCP_IMPLEMENT_TOKEN", "implement-secret-token")
     assert get_mcp_stage_token() == "stage-secret-token"
-    assert get_mcp_implement_token() == "implement-secret-token"
 
 
-def test_build_roadmap_mcp_toolset_implement_and_client_override(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("DEVOPS_CLI_MCP_IMPLEMENT_TOKEN", "implement-token")
+def test_build_roadmap_mcp_toolset_client_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEVOPS_CLI_MCP_STAGE_TOKEN", "stage-token")
     server = FastMCP("override-server")
     settings = Settings(
         roadmap=RoadmapConfig(
             mcp=RoadmapMcpConfig(url="http://mcp-server:8000"),
-            implement=RoadmapImplementConfig(mcp=True),
+            stage=RoadmapStageConfig(mcp=True),
         )
     )
-    toolset = build_roadmap_mcp_toolset(
-        ROLE_IMPLEMENTATION,
-        client=server,
-        settings=settings,
-    )
+    toolset = build_roadmap_mcp_toolset(client=server, settings=settings)
+
     assert toolset is not None
     assert toolset._target_url == "http://mcp-server:8000"
-
-    toolset_default = build_roadmap_mcp_toolset(ROLE_IMPLEMENTATION, settings=settings)
-    assert toolset_default is not None
-    assert toolset_default._target_url == "http://mcp-server:8000/implementation/mcp"
 
 
 @pytest.mark.asyncio
@@ -195,33 +162,21 @@ _BRAIN_ENTRY = (
 )
 
 
-def _mcp_settings(role: str) -> Settings:
-    """The settings that turn on the MCP toolset of `role`. The client replaces the URL and the
-    token of the role server."""
-    if role == ROLE_PLANNING:
-        return Settings(roadmap=RoadmapConfig(stage=RoadmapStageConfig(mcp=True)))
-    return Settings(roadmap=RoadmapConfig(implement=RoadmapImplementConfig(mcp=True)))
-
-
 @pytest.fixture
 def planning_role_server() -> FastMCP:
     """The in-process role server of the planning job, which holds its read-only tools."""
     return build_role_server(ROLE_PLANNING)
 
 
-@pytest.fixture
-def implementation_role_server() -> FastMCP:
-    """The in-process role server of the implementation job, which holds its read-only tools."""
-    return build_role_server(ROLE_IMPLEMENTATION)
-
-
 async def _brain_search_through(
-    role: str, server: FastMCP, dispatcher: DispatcherFake
+    server: FastMCP, dispatcher: DispatcherFake
 ) -> tuple[list[ToolReturnPart], list[Any]]:
-    """Call `brain_search` through the toolset of `role` against its in-process role server, and
-    give the tool returns and the recorded tool calls."""
+    """Call `brain_search` through the toolset of the planning role against its in-process role
+    server, and give the tool returns and the recorded tool calls. The client replaces the URL and
+    the token of the role server."""
     dispatcher.answer(_BRAIN_ENTRY, command=("brain", "search"))
-    toolset = build_roadmap_mcp_toolset(role, client=server, settings=_mcp_settings(role))
+    settings = Settings(roadmap=RoadmapConfig(stage=RoadmapStageConfig(mcp=True)))
+    toolset = build_roadmap_mcp_toolset(client=server, settings=settings)
     assert toolset is not None
     trace = RunTrace()
     agent = Agent(TestModel(call_tools=["brain_search"]), toolsets=[toolset])
@@ -242,24 +197,7 @@ async def test_the_planning_job_reaches_brain_search(
 ) -> None:
     """The planning toolset holds `brain_search`: the call reaches the brain through the role
     server, the tool returns the one entry, and the dispatcher records one `brain search`."""
-    returns, calls = await _brain_search_through(
-        ROLE_PLANNING, planning_role_server, mcp_dispatcher
-    )
-
-    assert (len(returns), [call.name for call in calls]) == (1, ["brain_search"])
-    assert '"number": 7' in str(returns[0].content)
-    assert mcp_dispatcher.last.sub_args[:2] == ("brain", "search")
-
-
-@pytest.mark.asyncio
-async def test_the_implementation_job_reaches_brain_search(
-    implementation_role_server: FastMCP, mcp_dispatcher: DispatcherFake
-) -> None:
-    """The implementation toolset holds `brain_search` too: the call returns the one entry, and the
-    dispatcher records one `brain search`."""
-    returns, calls = await _brain_search_through(
-        ROLE_IMPLEMENTATION, implementation_role_server, mcp_dispatcher
-    )
+    returns, calls = await _brain_search_through(planning_role_server, mcp_dispatcher)
 
     assert (len(returns), [call.name for call in calls]) == (1, ["brain_search"])
     assert '"number": 7' in str(returns[0].content)
@@ -357,30 +295,6 @@ async def test_server_unavailable_at_start(refusing_port: int) -> None:
     assert exc_info.value.url == url
 
 
-def test_implement_step_build_agent_with_mcp(tmp_path: Path) -> None:
-    server = FastMCP("implement-mcp")
-
-    @server.tool
-    def scan_infra() -> str:
-        return "infra ok"
-
-    mcp_toolset = RoadmapMcpToolset(server, local_tool_names=IMPLEMENT_LOCAL_TOOL_NAMES)
-    model = TestModel()
-    log = ToolCallLog()
-    budget = StepBudget(progress=log.progress)
-    agent = build_agent(
-        model,
-        tmp_path,
-        "instructions",
-        10000,
-        tmp_path / "home",
-        log,
-        budget,
-        mcp_toolset=mcp_toolset,
-    )
-    assert mcp_toolset in agent.toolsets
-
-
 class _OutputSchema(BaseModel):
     reply: str
 
@@ -413,52 +327,3 @@ def test_investigate_with_mcp_toolset() -> None:
     assert len(trace.tool_calls) == 1
     assert trace.tool_calls[0].name == "investigate_remote"
     assert trace.tool_calls[0].outcome == ToolOutcome.OK
-
-
-def test_implement_attempt_builds_mcp_toolset_from_settings(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    server = FastMCP("implement-attempt-mcp")
-    settings = Settings(
-        roadmap=RoadmapConfig(
-            implement=RoadmapImplementConfig(mcp=True),
-        )
-    )
-    monkeypatch.setattr(
-        "devops_cli.roadmap.implement.implement_step.load_settings",
-        lambda: settings,
-    )
-    in_proc_toolset = RoadmapMcpToolset(server, local_tool_names=IMPLEMENT_LOCAL_TOOL_NAMES)
-    monkeypatch.setattr(
-        "devops_cli.roadmap.implement.implement_step.build_roadmap_mcp_toolset",
-        lambda *args, **kwargs: in_proc_toolset,
-    )
-
-    captured: dict[str, Any] = {}
-
-    def fake_turn(agent: Any, *args: Any, **kwargs: Any) -> Any:
-        captured["toolsets"] = agent.toolsets
-        raise RuntimeError("stop after turn")
-
-    monkeypatch.setattr("devops_cli.roadmap.implement.implement_step._run_agent", fake_turn)
-    tg = TaskGroup(1, "title", (), "prompt")
-    inputs = StepInputs(tg, tmp_path, "tasks", "item", "inst", "msg", 1000)
-    log = ToolCallLog()
-
-    with pytest.raises(RuntimeError, match="stop after turn"):
-        _attempt(
-            tmp_path,
-            TestModel(),
-            1000,
-            inputs,
-            1,
-            None,  # type: ignore[arg-type]
-            log,
-            tiers=(),
-            model_for_tier=None,
-            tier_health=lambda _: {},
-            limits=StepBudget(progress=log.progress),
-            usage_limits=UsageLimits(),
-        )
-
-    assert in_proc_toolset in captured.get("toolsets", [])

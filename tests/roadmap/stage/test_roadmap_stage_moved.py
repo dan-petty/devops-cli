@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 from tests.support.roadmap_stage import StageRepo
 
 if TYPE_CHECKING:

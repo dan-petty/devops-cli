@@ -250,3 +250,5 @@ The pull request of #4792 amends the catalogue on 2026-11-12. It adds the point 
 2026-11-15: Fact out of date: the cookbook functions but `route_with_jev` and the auto mode left (#5276).
 2026-11-25: Living detail moved to `openspec/specs/decision-workflows/spec.md`: `rule` mode, ordered guards, fit bar, and `implement.extension` 110-series bound (#4847).
 2026-11-29: Superseded by ADR 0044.
+
+2026-12-01: Fact out of date: the registry holds no `implement.extension` point. One agent run replaced the task-group steps and their token budgets, and the series bound is 92 (#8040).

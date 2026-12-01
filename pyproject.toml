@@ -85,8 +85,6 @@ dependencies = [
     "detect-agent==0.6.0",
     "packageurl-python==0.17.6",
     "jq==1.13.0",
-    "harbor==0.27.0",
-    "tomlkit==0.15.3",
     "numpy==2.5.5",
     "pytrec-eval-terrier==0.5.11",
     "boto3==1.44.17",
@@ -415,8 +413,6 @@ pytest_add_cli_args_test_selection = [
     "--deselect=tests/core/test_git_contract.py::test_a_scenario_over_the_process_fake_starts_the_recorded_commands_and_gives_the_result[review_window]",
     # Replays review_window scenario which reads git tracking of a multi-commit history.
     "--deselect=tests/roadmap/project_review/test_review_facts.py::test_the_facts_of_a_version_window",
-    # Reads git tracking of the checkout during implement job execution.
-    "--deselect=tests/roadmap/implement/test_roadmap_implement_job.py::test_a_retry_clears_the_stop_before_the_first_step",
     # the checkout's .venv
     "--deselect=tests/sandbox/test_host_sandbox.py::test_every_allowlisted_criteria_binary_resolves_inside_the_sandbox_mounts",
 ]
@@ -483,9 +479,6 @@ DEP002 = [
     "openai",
     # lizard ships no type information, so roadmap/project_review/facts.py loads it by name.
     "lizard",
-    # roadmap/implement/implement_eval_harbor_run.py calls the harbor program through the process
-    # seam and imports nothing of it (#3104).
-    "harbor",
 ]
 DEP003 = [
     "pydantic_evals",

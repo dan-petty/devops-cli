@@ -61,8 +61,6 @@ from devops_cli.exceptions.k8s import (
     KubernetesLoggingError,
 )
 from devops_cli.exceptions.roadmap import (
-    ImplementEvalError,
-    RefusedPullReply,
     RoadmapAlternativesError,
     RoadmapClaimError,
     RoadmapImplementError,
@@ -199,7 +197,6 @@ __all__ = [
     "GitOperationError",
     "GiteaAccessBlocked",
     "GiteaError",
-    "ImplementEvalError",
     "InvalidBranchNameError",
     "InvalidURLError",
     "KeyringUnavailableError",
@@ -208,7 +205,6 @@ __all__ = [
     "KubernetesError",
     "KubernetesLoggingError",
     "LogfireConfigurationError",
-    "RefusedPullReply",
     "RegistryReadError",
     "RegistryTagNotFoundError",
     "RoadmapAlternativesError",

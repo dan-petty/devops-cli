@@ -24,16 +24,6 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Mode now.** `rule`.
 - **Bar.** Deterministic schema-code check proven on recorded refused alternatives replies (`#4864`), needing no model resolver.
 
-### `implement.extension`
-
-- **Resolver chain.** `rule`, `fallback` (`#7381` adds Jev in `shadow` beside the rule).
-- **Questions.** Fixed `Noul` checkpoint question metadata in `src/devops_cli/roadmap/implement/implement_limits.py` (unused while `asks_model=False`).
-- **Evidence.** Progress counts over the last 20 tool calls (`ProgressDigest`: edits and refused commands).
-- **Cuts file.** `implement_extension_cuts.json` (unfitted, in the `implement` package; `FIT_BAR_POINTS` enforces the fit bar).
-- **Bands.** `continue`, `review`, and `flag` govern one step-token extension up to `step_token_ceiling`.
-- **Mode now.** `rule`.
-- **Bar for `on`.** Zero errors across the 33 labelled checkpoints (`#4394`) for the rule; any model switch-on additionally requires passing `FIT_BAR_POINTS` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks in `decision_table.py`).
-
 ### `brain.reference_relevance`
 
 - **Resolver chain.** `model`, `fallback` (runs only on public repositories; private repositories skip per ADR 0023 section 7).

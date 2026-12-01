@@ -6,7 +6,7 @@ Verifies:
 - A person commit past the default branch fails a confirmed round
 - An item with an owner label or human claim is refused
 - Conflict on a release path stops with class conflict
-- Archive-only conflict ends with clean push and 0 model requests
+- A conflict of generated documents and `uv.lock` ends with a clean push and 0 model requests
 - Soft and hard caps hold
 - Strict validation runs before push
 - Without --confirm the step runs no code of the pull request and writes nothing
@@ -16,7 +16,6 @@ Verifies:
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -42,7 +41,6 @@ from devops_cli.roadmap.steps.fix_conflict import (
     FixConflictResult,
     check_merge_tree_conflict,
     dry_run_fix_conflict,
-    is_archive_path,
     is_generated_docs_path,
     is_lockfile_path,
     is_release_path,
@@ -50,7 +48,6 @@ from devops_cli.roadmap.steps.fix_conflict import (
 )
 from devops_cli.roadmap.stores.store import FixConflictRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_implement import STEPS_DECLARATION, STEPS_FILE
 from tests.support.run_folders import read_only_run
 
 if TYPE_CHECKING:
@@ -119,10 +116,6 @@ def test_is_path_helpers() -> None:
     assert not is_release_path("pyproject.toml", '+dependencies = ["foo>=1.2"]')
     assert not is_release_path("uv.lock", '+version = "1.2.0"')
     assert not is_release_path("src/module.py")
-
-    assert is_archive_path("openspec/specs/capability/spec.md")
-    assert is_archive_path("openspec/changes/archive/2026-11-16-42-slug/tasks.md")
-    assert not is_archive_path("openspec/changes/42-slug/tasks.md")
 
     assert is_generated_docs_path("docs/CLI_REFERENCE.md")
     assert is_generated_docs_path("docs/commands/roadmap.md")
@@ -563,9 +556,8 @@ def test_a_clone_that_fails_ends_the_round(monkeypatch: pytest.MonkeyPatch, tmp_
     assert (report.result, report.reason) == (FixConflictResult.FAILED, "clone failed")
 
 
-# Tier 1 runs code of the checkout of the pull request: `uv run devops docs generate` and `uv lock`
-# start the entry point of the project and its build hooks. The double of the `uv` process writes
-# one of these into the clone, as such code can.
+# Tier 1 runs code of the checkout of the pull request: `uv lock` starts the build hooks of the
+# project. The double of the `uv` process writes one of these into the clone, as such code can.
 _WRITTEN = (
     "pre-push hook",
     "remote.origin.pushurl",
@@ -657,7 +649,7 @@ def _repositories(tmp_path: Path) -> tuple[Path, Path, Path, Path, InMemoryRoadm
     _git(tmp_path, "clone", "-q", str(upstream), str(seed))
     _git(seed, "config", "user.name", "Alice Human")
     _git(seed, "config", "user.email", "alice@example.com")
-    _commit_files(seed, {STEPS_FILE: STEPS_DECLARATION}, "chore: declare the steps")
+    _commit_files(seed, {"README.md": "# Test\n"}, "chore: start")
     store = InMemoryRoadmapStore(repo=REPO)
     number = store.seed_issue(
         title="feat: test", labels=("status/in-progress", "priority/p2-medium")
@@ -681,58 +673,6 @@ def _finish(
     _bot(clone)
     head = _git(seed, "rev-parse", branch)
     return _Pull(upstream, other, clone, seen, branch, head, number, store)
-
-
-def _spec(text: str = "") -> dict[str, str | None]:
-    return {_SPEC: f"# Test Spec\n\n## Requirements\nInitial req.\n{text}"}
-
-
-def _pull_with_archive_conflict(
-    tmp_path: Path,
-    *,
-    after: bool = False,
-    squashed: bool = False,
-    spec_fix: bool = False,
-    docs: bool = False,
-    archived: bool = True,
-    other_item: bool = False,
-) -> _Pull:
-    """A bot pull request whose archive commit conflicts with main on `_SPEC`. With `after`, a bot
-    commit follows the archive commit. With `squashed`, one commit holds the code, the change and
-    its archive. With `spec_fix`, a bot commit after the archive changes only the spec. With
-    `docs`, the archive commit and main also change a generated document. With no `archived`, a
-    commit that changes only the spec takes the place of the archive commit. With `other_item`, the
-    archive commit also archives the change of another item."""
-    parts = _repositories(tmp_path)
-    seed, number = parts[3], parts[5]
-    _commit_files(seed, {**_spec(), _DOCS: "# v1\n"}, "chore: initial specs")
-    _bot(seed)
-    branch = f"feat/{number}-test-cap"
-    _git(seed, "checkout", "-q", "-b", branch)
-    change = f"openspec/changes/{number}-test-cap/tasks.md"
-    other = {"openspec/changes/41-other/tasks.md": "- [x] other\n"} if other_item else {}
-    feat = {change: "- [x] task done\n", "src/a.py": "A = 1\n", **other}
-    _commit_files(seed, feat, f"feat: {number}")
-    moved = f"openspec/changes/archive/2026-11-16-{number}-test-cap/tasks.md"
-    files = {**_spec(f"Added req {number}.\n"), change: None, moved: "- [x] task done\n"}
-    if other_item:
-        files["openspec/changes/41-other/tasks.md"] = None
-        files["openspec/changes/archive/2026-11-16-41-other/tasks.md"] = "- [x] other\n"
-    if not archived:
-        files = _spec(f"Added req {number}.\n")
-    _commit_files(seed, {**files, **({_DOCS: "# v1\narchive\n"} if docs else {})}, "docs: specs")
-    if squashed:
-        _git(seed, "reset", "-q", "--soft", "HEAD~2")
-        _git(seed, "commit", "-q", "-m", f"feat: implement {number}")
-    if after:
-        _commit_files(seed, {"src/fix.py": "F = 1\n"}, "fix: a check")
-    if spec_fix:
-        _commit_files(seed, _spec(f"Added req {number}, fixed by the bot.\n"), "fix: spec wording")
-    _git(seed, "checkout", "-q", "main")
-    _git(seed, "config", "user.name", "Alice Human")
-    main = {**_spec("Main req concurrent.\n"), **({_DOCS: "# v1\nmain\n"} if docs else {})}
-    _commit_files(seed, main, "chore: concurrent spec update")
-    return _finish(tmp_path, parts, branch)
 
 
 _DOCS_BASE: dict[str, str | None] = {_DOCS: "# v1\n", _LOCK: "version = 1\n"}
@@ -801,18 +741,6 @@ def _write_into_clone(pull: _Pull, checkout: Path, written: str | None) -> None:
         hook.chmod(0o755)
 
 
-def _archive_change(cwd: Path, number: int) -> Path:
-    """Move `openspec/changes/<number>-test-cap` into the test archive destination idempotently."""
-    changes = cwd / "openspec" / "changes"
-    active = changes / f"{number}-test-cap"
-    destination = changes / "archive" / f"2026-11-21-{number}-test-cap"
-    if destination.exists():
-        shutil.rmtree(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(active, destination)
-    return destination
-
-
 def _with_pull_request_code(
     monkeypatch: pytest.MonkeyPatch,
     pull: _Pull,
@@ -823,13 +751,9 @@ def _with_pull_request_code(
     timeout: str | None = None,
 ) -> list[list[str]]:
     """Run the step against `pull`: GitHub gives its status, each `uv` process is the code of the
-    pull request, `openspec archive` moves the change folder and `openspec validate` gives
-    `valid`. git runs for real through the process runner, which gives the token to each git
-    child. The list holds each `uv` process."""
+    pull request, and `openspec validate` gives `valid`. git runs for real through the process
+    runner, which gives the token to each git child. The list holds each `uv` process."""
     ran: list[list[str]] = []
-
-    def archive(cwd: Path) -> None:
-        _archive_change(cwd, pull.number)
 
     def run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if cmd[0] == BIN_UV:
@@ -838,8 +762,6 @@ def _with_pull_request_code(
                 return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="it failed: MARK-7f3a")
             if timeout is not None and timeout in cmd:
                 raise subprocess.TimeoutExpired(cmd, 1800)
-            if "openspec" in cmd and "archive" in cmd:
-                archive(Path(kwargs["cwd"]))
             _write_into_clone(pull, Path(kwargs["cwd"]), written)
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
         if cmd[0] == BIN_OPENSPEC:
@@ -856,15 +778,15 @@ def test_without_confirm_the_step_runs_no_code_of_the_pull_request(
 ) -> None:
     """Without --confirm, as on a workstation, the step finds the conflict and returns its plan,
     which names the runner Job. It runs no fixer of tier 1, pushes nothing and writes no record."""
-    pull = _pull_with_archive_conflict(tmp_path)
+    pull = _pull_with_docs_conflict(tmp_path)
     ran = _with_pull_request_code(monkeypatch, pull, "pre-push hook")
 
     report = run_fix_conflict(pull.store, REPO, pull.number)
 
     assert ran == []
     assert pull.written() == []
-    assert (report.result, report.files) == (FixConflictResult.PLANNED, (_SPEC,))
-    assert report.reason.startswith("Plan: drop the archive commit of the item")
+    assert (report.result, report.files) == (FixConflictResult.PLANNED, (_DOCS, _LOCK))
+    assert report.reason.startswith("Plan: take the default branch for these files")
     assert "runner Job" in report.reason
     assert pull.pushed() == pull.head
     item = pull.store.item(pull.number)
@@ -880,7 +802,7 @@ def test_a_confirmed_round_pushes_only_to_the_url_that_it_read_after_the_clone(
     write a hook or a git setting into the clone. `publish` pushes from a new repository, which no
     code of the pull request touched, to the repository on GitHub."""
     config(roadmap={"implement": {"in_runner": True}})
-    pull = _pull_with_archive_conflict(tmp_path)
+    pull = _pull_with_docs_conflict(tmp_path)
     ran = _with_pull_request_code(monkeypatch, pull, written)
 
     report = run_fix_conflict(pull.store, REPO, pull.number, confirm=True)
@@ -897,7 +819,7 @@ def test_the_three_phases_on_one_run_folder_settle_and_push(
     """`prepare`, `agent` and `publish` run one after the other on one run folder, as the three
     containers of #3700 run them (#6703). The agent phase makes no GitHub call, tier 1 runs only
     in it, and `publish` pushes the settled branch with a lease on the judged head."""
-    pull = _pull_with_archive_conflict(tmp_path)
+    pull = _pull_with_docs_conflict(tmp_path)
     ran = _with_pull_request_code(monkeypatch, pull)
     folders = RunFolders(tmp_path / "run")
     client = fix_conflict.get_github_session().client
@@ -925,82 +847,6 @@ def test_the_three_phases_on_one_run_folder_settle_and_push(
     assert report is not None
     assert (report.result, report.rounds) == (FixConflictResult.RESOLVED, 1)
     assert pull.pushed() == report.head != pull.head
-
-
-def test_an_archive_commit_that_is_not_the_tip_is_dropped_and_written_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """At the stop on the archive commit, the round runs `git rebase --skip`, so HEAD stays on the
-    head branch and the commit after the archive commit stays. After the rebase it archives the
-    change again, in a commit of its own on the tip."""
-    pull = _pull_with_archive_conflict(tmp_path, after=True)
-    _with_pull_request_code(monkeypatch, pull)
-
-    report = run_fix_conflict(pull.store, REPO, pull.number, confirm=True)
-
-    assert (report.result, report.reason) == (FixConflictResult.RESOLVED, "")
-    assert pull.pushed_file("src/fix.py") == "F = 1\n"
-    assert pull.pushed_file("src/a.py") == "A = 1\n"
-    assert pull.pushed_file(f"openspec/changes/archive/2026-11-21-{pull.number}-test-cap/tasks.md")
-    subject = _git(pull.upstream, "log", "-1", "--format=%s", pull.branch)
-    assert subject == f"docs(spec): archive the change (#{pull.number})"
-
-
-def test_an_archive_commit_that_holds_other_paths_stops_the_round(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The round drops a commit only when each of its paths is an OpenSpec path or a generated
-    document. A commit that also holds code, such as one squashed commit, stops the round, and the
-    head branch does not change."""
-    pull = _pull_with_archive_conflict(tmp_path, squashed=True)
-    ran = _with_pull_request_code(monkeypatch, pull)
-
-    report = run_fix_conflict(pull.store, REPO, pull.number, confirm=True)
-
-    assert (report.result, report.reason) == (
-        FixConflictResult.STOPPED,
-        "Conflict could not be resolved by Tier 1",
-    )
-    assert (ran, pull.pushed()) == ([], pull.head)
-
-
-@pytest.mark.parametrize(
-    "variant",
-    [{"spec_fix": True}, {"archived": False}, {"other_item": True}],
-    ids=["a spec fix after the archive", "a spec commit with no archive", "two items archived"],
-)
-def test_a_conflicting_spec_commit_that_is_no_archive_commit_stops_the_round(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: dict[str, bool]
-) -> None:
-    """The round drops only the archive commit of the item, which moves its change folder into the
-    archive and touches no other change. Another commit with only OpenSpec paths, such as a fix of
-    the spec after the archive, a spec commit of a pull request that never archived, or a commit
-    that also archives another item, stops the round when it conflicts."""
-    pull = _pull_with_archive_conflict(tmp_path, **variant)
-    _with_pull_request_code(monkeypatch, pull)
-
-    report = run_fix_conflict(pull.store, REPO, pull.number, confirm=True)
-
-    assert (report.result, report.reason) == (FixConflictResult.STOPPED, _NOT_SETTLED)
-    assert pull.pushed() == pull.head
-
-
-def test_an_archive_commit_whose_generated_document_conflicts_too_is_dropped(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The archive commit that a round writes also holds the generated documents. When main changes
-    the spec and such a document, tier 1 takes main for the document first, then drops the archive
-    commit and archives the change again."""
-    pull = _pull_with_archive_conflict(tmp_path, docs=True)
-    _with_pull_request_code(monkeypatch, pull)
-
-    plan = run_fix_conflict(pull.store, REPO, pull.number)
-    report = run_fix_conflict(pull.store, REPO, pull.number, confirm=True)
-
-    assert plan.reason.startswith("Plan: drop the archive commit of the item")
-    assert (report.result, report.reason) == (FixConflictResult.RESOLVED, "")
-    subject = _git(pull.upstream, "log", "-1", "--format=%s", pull.branch)
-    assert subject == f"docs(spec): archive the change (#{pull.number})"
 
 
 def test_a_generated_document_that_main_deleted_stays_deleted(
@@ -1043,37 +889,6 @@ def test_a_round_that_git_refuses_stops_and_counts(
     item = pull.store.item(pull.number)
     assert item is not None
     assert item.job_record.get(FixConflictRecordKey.ROUNDS) == "1"
-
-
-def test_a_skip_that_git_refuses_stops_the_round(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Each `--skip` or `--continue` moves the rebase on or stops the round. A call that fails and
-    leaves the rebase on the same commit is a stop of git, which the round records."""
-    from devops_cli.roadmap import clone_git
-
-    pull = _pull_with_archive_conflict(tmp_path)
-    _with_pull_request_code(monkeypatch, pull)
-    code = clone_git.run_subprocess
-    skips: list[int] = []
-
-    def refused(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        if cmd[-2:] == ["rebase", "--skip"]:
-            skips.append(1)
-            if len(skips) > 3:
-                raise RuntimeError("the round skips again and again")
-            return subprocess.CompletedProcess(cmd, 128, "", "fatal: could not discard changes")
-        return code(cmd, **kwargs)
-
-    monkeypatch.setattr(clone_git, "run_subprocess", refused)
-
-    report = run_fix_conflict(pull.store, REPO, pull.number, confirm=True)
-
-    assert (report.result, report.reason) == (
-        FixConflictResult.STOPPED,
-        "`git rebase --skip` failed: fatal: could not discard changes",
-    )
-    assert (len(skips), pull.pushed()) == (1, pull.head)
 
 
 @pytest.mark.parametrize("ending", ["validation fails", "the remote refuses", "nothing past main"])
@@ -1127,7 +942,7 @@ def test_a_docs_and_lockfile_round_completes_with_no_environment_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A round on a conflict of a generated document and `uv.lock` continues the rebase with
-    `-c core.editor=true`, generates both files again and pushes. No git call of the step sets an
+    `-c core.editor=true`, locks again and pushes. No git call of the step sets an
     environment variable, because the process runner refuses an override such as `GIT_EDITOR`."""
     pull = _pull_with_docs_conflict(tmp_path)
     ran = _with_pull_request_code(monkeypatch, pull)
@@ -1144,7 +959,7 @@ def test_a_docs_and_lockfile_round_completes_with_no_environment_override(
     report = run_fix_conflict(pull.store, REPO, pull.number, confirm=True)
 
     assert (report.result, report.reason) == (FixConflictResult.RESOLVED, "")
-    assert [cmd[1:] for cmd in ran] == [["lock"], ["run", "devops", "docs", "generate"]]
+    assert [cmd[1:] for cmd in ran] == [["lock"]]
     assert pull.pushed() == report.head != pull.head
     assert git_env
     assert set(git_env) == {None}
@@ -1260,8 +1075,7 @@ def test_the_plan_and_the_round_stop_on_the_version_line_of_pyproject(
 @pytest.mark.parametrize(
     ("conflicts", "mode", "release", "plan"),
     [
-        ((_SPEC,), "on", False, "Plan: drop the archive commit of the item"),
-        ((_DOCS, _SPEC), "on", False, "Plan: drop the archive commit of the item"),
+        ((_DOCS, _SPEC), "on", False, "Plan: stop, because tier 1 settles only"),
         ((_DOCS, _LOCK), "on", False, "Plan: take the default branch for these files"),
         ((_LOCK,), "on", True, "Plan: stop on the release path"),
         (("src/feature.py",), "on", False, "Plan: stop, because tier 1 settles only"),
@@ -1279,42 +1093,22 @@ def test_the_plan_says_what_a_confirmed_round_does(
 # ── The phases: the stops and the refusals (#6703) ──
 
 
-@pytest.mark.parametrize(
-    ("fails", "reason"),
-    [("lock", "uv lock failed"), ("generate", "devops docs generate failed")],
-)
 def test_a_program_of_tier_1_that_fails_stops_the_round(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: str, reason: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A program of tier 1 that fails at a stop ends the round as a stop that names it. The rebase
     is aborted, the round is recorded, and nothing is pushed."""
     pull = _pull_with_docs_conflict(tmp_path)
-    _with_pull_request_code(monkeypatch, pull, fails=fails)
+    _with_pull_request_code(monkeypatch, pull, fails="lock")
 
     report = run_fix_conflict(pull.store, REPO, pull.number, confirm=True)
 
     item = pull.store.item(pull.number)
     assert item is not None
     assert (report.result, report.rounds) == (FixConflictResult.STOPPED, 1)
-    assert report.reason.startswith(reason)
+    assert "uv lock" in report.reason
     assert "MARK-7f3a" in report.reason
     assert (item.job_record.get(FixConflictRecordKey.ROUNDS), pull.pushed()) == ("1", pull.head)
-
-
-def test_an_archive_that_fails_after_the_skip_stops_the_round(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The rebase skips the archive commit, and the archive again fails: the round stops with the
-    output of the archive, and pushes nothing."""
-    pull = _pull_with_archive_conflict(tmp_path)
-    _with_pull_request_code(monkeypatch, pull, fails="archive")
-
-    report = run_fix_conflict(pull.store, REPO, pull.number, confirm=True)
-
-    assert report.result == FixConflictResult.STOPPED
-    assert report.reason.startswith("The change could not be archived again: ")
-    assert report.reason.endswith("exited with status 1. it failed: MARK-7f3a")
-    assert pull.pushed() == pull.head
 
 
 def test_with_tier_1_off_a_conflict_stops_the_round(
@@ -1492,7 +1286,7 @@ def test_a_plan_on_a_host_with_no_app_gives_the_plan(
     """Without `--confirm` the round makes a plan and pushes nothing, so its clone needs no App:
     a host with no `service.github_app.slug` gets the plan (#6703)."""
     config(service={"github_app": {"slug": None}})
-    pull = _pull_with_archive_conflict(tmp_path)
+    pull = _pull_with_docs_conflict(tmp_path)
     ran = _with_pull_request_code(monkeypatch, pull)
 
     report = run_fix_conflict(pull.store, REPO, pull.number)
@@ -1568,7 +1362,13 @@ def test_a_claim_after_a_stop_of_the_agent_keeps_the_stop(
     """The agent phase stops on a conflict that no rule settles, and then a person claims the
     item. The round pushes nothing, so `publish` keeps the stop and the reason of the agent in
     both run modes: it checks the admission bounds only right before a push (#6703)."""
-    pull = _pull_with_archive_conflict(tmp_path, spec_fix=True)
+    source = "src/feature.py"
+    pull = _pull_with_docs_conflict(
+        tmp_path,
+        base={source: "A = 0\n"},
+        branch_files={source: "A = 1\n"},
+        main={source: "A = 2\n"},
+    )
     _with_pull_request_code(monkeypatch, pull)
 
     def claim() -> None:
@@ -1596,24 +1396,3 @@ def test_a_claim_after_a_stop_of_the_agent_keeps_the_stop(
     )
     assert item.job_record.get(FixConflictRecordKey.RESULT) == FixConflictResult.STOPPED.value
     assert pull.pushed() == pull.head
-
-
-def test_archive_double_removes_existing_destination_before_move(tmp_path: Path) -> None:
-    """Archiving the same pull number twice removes the existing archive destination first (#7338)."""
-    changes = tmp_path / "openspec" / "changes"
-    active = changes / "42-test-cap"
-    archive_dir = changes / "archive" / "2026-11-21-42-test-cap"
-    archive_dir.mkdir(parents=True)
-    (archive_dir / "tasks.md").write_text("- [x] stale\n", encoding="utf-8")
-
-    active.mkdir(parents=True)
-    (active / "tasks.md").write_text("- [x] first\n", encoding="utf-8")
-    first = _archive_change(tmp_path, 42)
-    assert first == archive_dir
-    assert (first / "tasks.md").read_text(encoding="utf-8") == "- [x] first\n"
-
-    active.mkdir(parents=True)
-    (active / "tasks.md").write_text("- [x] second\n", encoding="utf-8")
-    second = _archive_change(tmp_path, 42)
-    assert second == archive_dir
-    assert (second / "tasks.md").read_text(encoding="utf-8") == "- [x] second\n"

@@ -32,13 +32,10 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from devops_cli.config.constants import CONST_ROADMAP_TYPE_LABEL_PREFIX
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.decision_fit import halves
-from devops_cli.roadmap.explain import trace_totals
-from devops_cli.roadmap.implement.implement_trace import decode
 from devops_cli.roadmap.intake.intake_jev import JevField
 from devops_cli.roadmap.intake.intake_jev_shadow import ShadowAnswer, ShadowObservation
 from devops_cli.roadmap.stores.store import (
     GitHubState,
-    ImplementRecordKey,
     IntakeRecordKey,
     IssueRecord,
     item_of,
@@ -101,7 +98,6 @@ class Observed:
     final: Mapping[str, str | None]
     closed_duplicate: bool
     state: GitHubState = GitHubState.OPEN
-    trace_seconds: float | None = None
 
 
 @dataclass(frozen=True)
@@ -111,7 +107,6 @@ class EffortSignalEntry:
     number: int
     changed_lines: int
     changed_files: int
-    trace_seconds: float | None
     jev_effort: str
     jev_probability: float
     triage_effort: str
@@ -206,11 +201,6 @@ def _closed_duplicate(issue: IssueRecord) -> bool:
     return issue.state is GitHubState.CLOSED and issue.state_reason == _DUPLICATE_REASON
 
 
-def _trace_seconds(issue: IssueRecord) -> float | None:
-    raw = issue.job_record.get(ImplementRecordKey.TRACE)
-    return trace_totals(decode(raw)).seconds_total if raw else None
-
-
 def observed_issues(issues: Iterable[IssueRecord]) -> tuple[list[Observed], int]:
     """The issues that hold a shadow record, oldest first, and the count of marks that cannot be
     read. A pull request has no record."""
@@ -232,7 +222,6 @@ def observed_issues(issues: Iterable[IssueRecord]) -> tuple[list[Observed], int]
                 _final_labels(issue),
                 _closed_duplicate(issue),
                 state=issue.state,
-                trace_seconds=_trace_seconds(issue),
             )
         )
     return found, unreadable
@@ -311,7 +300,6 @@ class _RawEffortSignal:
     number: int
     changed_lines: int
     changed_files: int
-    trace_seconds: float | None
     answer: ShadowAnswer
 
 
@@ -336,7 +324,6 @@ def _classify_signals(
                 number=item.number,
                 changed_lines=item.changed_lines,
                 changed_files=item.changed_files,
-                trace_seconds=item.trace_seconds,
                 jev_effort=item.answer.jev,
                 jev_probability=item.answer.probability,
                 triage_effort=item.answer.triage,
@@ -395,7 +382,6 @@ def _effort_stats(
                 number=each.number,
                 changed_lines=changed_lines,
                 changed_files=changed_files,
-                trace_seconds=each.trace_seconds,
                 answer=answer,
             )
         )
@@ -513,16 +499,10 @@ def _render_effort_section(effort: EffortStats) -> list[str]:
     )
     if effort.signals:
         total_files = sum(e.changed_files for e in effort.entries)
-        traces = [e.trace_seconds for e in effort.entries if e.trace_seconds is not None]
-        trace_part = (
-            f", trace seconds: {sum(traces):.1f}s across {len(traces)} item(s)"
-            if traces
-            else ", trace seconds: none recorded"
-        )
         lines.append(
             f"- Accuracy vs signal band: Jev {_ratio(effort.jev_right, effort.signals)}, "
             f"triage {_ratio(effort.triage_right, effort.signals)} "
-            f"(changed files total: {total_files}{trace_part})"
+            f"(changed files total: {total_files})"
         )
         cells = " | ".join(
             f"{_band_name(low, high)} {_ratio(right, total)}"

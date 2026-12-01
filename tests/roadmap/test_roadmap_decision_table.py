@@ -46,7 +46,7 @@ def test_on_is_refused_for_a_point_with_no_cuts_file_and_shadow_is_not(
 
 
 def test_each_point_of_the_table_has_its_cuts_file_so_it_takes_on() -> None:
-    """Fitted points take `on`; `implement.extension` stays unfitted and takes `rule` (#4847)."""
+    """Fitted points take `on`; a point of the fit bar takes `rule` with no fit (#4847)."""
     from devops_cli.roadmap.decision_table import FIT_BAR_POINTS
 
     fitted = {name: path for name, path in POINT_CUTS.items() if name not in FIT_BAR_POINTS}
@@ -55,9 +55,6 @@ def test_each_point_of_the_table_has_its_cuts_file_so_it_takes_on() -> None:
     check_modes(dict.fromkeys(fitted, "on"))
     check_modes(dict.fromkeys(FIT_BAR_POINTS & POINT_CUTS.keys(), "rule"))
 
-    assert not POINT_CUTS["implement.extension"].is_file()
-    with pytest.raises(ValueError, match="rule"):
-        check_modes({"implement.extension": "on"})
     # The start cuts of `brain.reference_relevance` hold no labelled case (#4672): `shadow` loads,
     # and the fit bar refuses `on`.
     check_modes({"brain.reference_relevance": "shadow"})

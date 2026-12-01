@@ -1,12 +1,12 @@
 """No git call of the implement job that reaches `origin` runs a program that the agent names (GHSA).
 
-The agent of a step runs as the user of the Job, so it can write the git configuration of the home
-folder and of the clone. `prepare` clones before the agent phase, and `publish` pushes from a new
-repository that reads no configuration file of the home folder or of the clone. A local git call of
-the agent phase runs the hooks that the agent wrote; in the runner Job the agent phase holds no
-token (#3700). Git runs for real through the process runner, which pins the session's token
-(`PINNED_GITHUB_TOKEN`) on each git child. Each planted program writes its name and the
-`GH_TOKEN` that it sees into one file.
+The agent runs as the user of the Job, so it can write the git configuration of the home folder and
+of the clone. `prepare` clones before the agent phase, and `publish` pushes from a new repository
+that reads no configuration file of the home folder or of the clone. A local git call of the agent
+phase runs the hooks that the agent wrote; in the runner Job the agent phase holds no token
+(#3700). Git runs for real through the process runner, which pins the session's token
+(`PINNED_GITHUB_TOKEN`) on each git child. Each planted program writes its name and the `GH_TOKEN`
+that it sees into one file.
 """
 
 from __future__ import annotations
@@ -20,16 +20,12 @@ from pathlib import Path
 import pytest
 
 from devops_cli.core.process import DefaultProcessRunner
-from devops_cli.roadmap.implement.implement_step import commands_failure
-from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
-from tests.support.implement_step import make_checkout
-from tests.support.model_script import ModelScript, say, tool_calls
-from tests.support.roadmap_implement import (
-    BRANCH,
-    JobWorld,
-    group_one_calls,
-    group_two_calls,
-)
+from tests.support.fakes.github import github_json
+from tests.support.fakes.process import ProcessAnswer, ProcessCall
+from tests.support.git_calls import git
+from tests.support.model_script import ModelScript, say
+from tests.support.roadmap_implement import BRANCH, JobWorld, run_clone
+from tests.support.roadmap_stage import STAGE_REPO
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -112,29 +108,35 @@ def _ran(capture: Path) -> set[str]:
     return {line.split()[0] for line in seen.splitlines() if line.strip()}
 
 
-def test_no_network_git_call_runs_a_program_that_the_home_folder_names(
-    real_git: JobWorld, tmp_path: Path, home_gitconfig: Path
+def _plant_and_deliver(
+    world: JobWorld, planted: str, capture: Path, folder: Path, home_gitconfig: Path
+) -> ModelScript:
+    """A model whose shell writes the hooks and the credential helper into the git configuration
+    that `planted` names, and then delivers the change."""
+    hooks, helper = _plants(folder, capture)
+    deliver = world.delivery()
+
+    def effect() -> None:
+        if planted == "home":
+            with home_gitconfig.open("a", encoding="utf-8") as config:
+                config.write(f"[core]\n\thooksPath = {hooks}\n[credential]\n\thelper = {helper}\n")
+        else:
+            git(run_clone(), "config", "core.hooksPath", str(hooks))
+            git(run_clone(), "config", "credential.helper", str(helper))
+        deliver()
+
+    return ModelScript(say("Done."), effects={1: effect})
+
+
+@pytest.mark.parametrize("planted", ["home", "clone"])
+def test_no_network_git_call_runs_a_program_that_the_agent_names(
+    real_git: JobWorld, tmp_path: Path, home_gitconfig: Path, planted: str
 ) -> None:
-    """A turn of the agent writes hooks and a credential helper into the git configuration of the
-    home folder. The run pushes its branch from the new repository of `publish`, which reads no
-    configuration file of the home folder, so neither the helper nor the `pre-push` hook runs. A
-    local commit of the agent phase runs the `pre-commit` hook. The job reads the home folder
-    before the first turn too, when a Job has a new one, so the plant waits for it."""
+    """The run pushes its branch from the new repository of `publish`, so neither the helper nor
+    the `pre-push` hook runs. A local commit of the agent runs the `pre-commit` hook, which shows
+    that the plant holds."""
     capture = tmp_path / "capture.txt"
-    hooks, helper = _plants(tmp_path / "planted", capture)
-
-    def plant() -> None:
-        with home_gitconfig.open("a", encoding="utf-8") as config:
-            config.write(f"[core]\n\thooksPath = {hooks}\n[credential]\n\thelper = {helper}\n")
-
-    script = ModelScript(
-        tool_calls(*group_one_calls()),
-        say("Group 1 is done."),
-        say("Group 1 is done."),
-        tool_calls(*group_two_calls()),
-        say("Group 2 is done."),
-        effects={2: plant},
-    )
+    script = _plant_and_deliver(real_git, planted, capture, tmp_path / "planted", home_gitconfig)
 
     applied = real_git.run(script)
 
@@ -144,64 +146,20 @@ def test_no_network_git_call_runs_a_program_that_the_home_folder_names(
     assert ("pre-commit" in ran, "pre-push" in ran, "helper" in ran) == (True, False, False)
 
 
-def test_no_network_git_call_runs_a_program_that_the_configuration_of_the_clone_names(
-    real_git: JobWorld, tmp_path: Path
+@pytest.mark.parametrize("planted", ["home", "clone"])
+def test_the_delete_of_a_refused_branch_runs_no_program_that_the_agent_names(
+    real_git: JobWorld, tmp_path: Path, home_gitconfig: Path, planted: str
 ) -> None:
-    """A turn of the agent writes a hook folder and a credential helper into the configuration of
-    the clone. `publish` pushes from its own repository, so neither the helper nor the `pre-push`
-    hook runs."""
-    capture = tmp_path / "capture.txt"
-    hooks, helper = _plants(tmp_path / "planted", capture)
-
-    def plant() -> None:
-        real_git.repo.git("config", "core.hooksPath", str(hooks))
-        real_git.repo.git("config", "credential.helper", str(helper))
-
-    script = ModelScript(
-        tool_calls(*group_one_calls()),
-        say("Group 1 is done."),
-        say("Group 1 is done."),
-        tool_calls(*group_two_calls()),
-        say("Group 2 is done."),
-        effects={2: plant},
+    """GitHub refuses the draft of a new branch, so `publish` deletes the branch that it pushed.
+    That second network git call runs from a new repository too."""
+    real_git.api.route(
+        "POST", f"/repos/{STAGE_REPO}/pulls", github_json({"message": "refused"}, status=422)
     )
+    capture = tmp_path / "capture.txt"
+    script = _plant_and_deliver(real_git, planted, capture, tmp_path / "planted", home_gitconfig)
 
-    real_git.run(script)
+    applied = real_git.run(script)
 
+    assert applied.stopped == (1,)
+    assert real_git.repo.origin_git("branch", "--list", BRANCH) == ""
     assert {"pre-push", "helper"} & _ran(capture) == set()
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "git ls-remote --upload-pack={probe} {remote}",
-        "git -c gc.auto=0 ls-remote --upload-pack={probe} {remote}",
-        "git fetch --upload-pack={probe} {remote}",
-    ],
-)
-def test_a_verification_command_that_reaches_a_remote_runs_no_program_with_the_token(
-    implement_programs: ProcessFake, tmp_path: Path, command: str
-) -> None:
-    """A plan can name a network git call as a verification command. The step runs none: in the
-    checkout, such a call reads the configuration that the agent can write, and the process runner
-    gives each git call the token. The probe that the command names never runs."""
-    implement_programs.answer("git", ProcessAnswer(side_effect=_through_the_runner))
-    checkout = make_checkout(tmp_path)
-    capture = tmp_path / "capture.txt"
-    probe = tmp_path / "probe"
-    probe.write_text(
-        f"#!/bin/sh\nprintf 'probe %s\\n' \"${{#GH_TOKEN}}\" >> '{capture}'\nexit 1\n",
-        encoding="utf-8",
-    )
-    probe.chmod(0o755)
-    named = command.format(probe=probe, remote=checkout)
-
-    reason = commands_failure(checkout, [named]) or ""
-
-    assert (
-        capture.exists(),
-        reason.startswith(f"The verification command {named} is refused: "),
-    ) == (
-        False,
-        True,
-    )

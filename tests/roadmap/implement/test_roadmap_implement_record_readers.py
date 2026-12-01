@@ -23,7 +23,6 @@ ROADMAP = "src/devops_cli/roadmap"
 
 # The key, then where it is read: ("code", file) or ("text", file, a text that the file holds).
 READERS: Final[dict[str, tuple[str, ...]]] = {
-    "implement.group": ("text", SPEC, "`implement.group` (the last group that passed)"),
     "implement.sha": ("text", SPEC, "`implement.sha` (the commit it ended on)"),
     "implement.branch": (
         "text",
@@ -36,15 +35,11 @@ READERS: Final[dict[str, tuple[str, ...]]] = {
     "implement.failure": ("code", f"{ROADMAP}/stop_clear.py"),
     "implement.left_action": ("text", DOCUMENT, "The action left with the stop"),
     "implement.check": ("text", DOCUMENT, "The check that failed in the stop"),
-    "implement.check_log": ("code", f"{ROADMAP}/implement/implement_run.py"),
-    "implement.conflict": ("code", f"{ROADMAP}/implement/implement_run.py"),
-    "implement.base": ("code", f"{ROADMAP}/implement/implement_phases.py"),
     "implement.plan_summary": ("code", f"{ROADMAP}/implement/implement_phases.py"),
-    "implement.checked_sha": ("code", f"{ROADMAP}/implement/implement_run.py"),
+    "implement.checked_sha": ("code", f"{ROADMAP}/steps/open.py"),
     "implement.published_sha": ("code", f"{ROADMAP}/implement/implement_phases.py"),
     "implement.spend": ("code", f"{ROADMAP}/implement/implement_submit.py"),
     "implement.spend_counted": ("code", f"{ROADMAP}/implement/implement_submit.py"),
-    "implement.trace": ("code", f"{ROADMAP}/explain.py"),
     "implement.job": ("code", f"{ROADMAP}/status_sync.py"),
     "implement.job_state": ("code", f"{ROADMAP}/status_sync.py"),
     "implement.job_digest": ("code", f"{ROADMAP}/stop_clear.py"),

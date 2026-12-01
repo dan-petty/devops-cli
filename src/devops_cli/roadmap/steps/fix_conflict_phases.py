@@ -13,14 +13,13 @@ fix-checks do:
   reaches the agent counts (#6620), also when the agent phase ends with no outcome, and writes the
   state file and the inputs of the agent.
 - `agent` (model key only, no GitHub call) runs tier 1: it rebases onto `onto` and settles each stop
-  with the shared rules (`rebase_onto`). A skipped archive commit is archived again, and the
-  generated documents and `uv.lock` take the side of main and are made again, which runs code of
-  the pull request. Then the strict validation of the specs, and the check that a commit is past
-  main. It writes the patches from `onto`: the work up to the archive commit, the archive commit
-  alone, and the commits after it. A round that does not end settled, also on an error, aborts the
-  rebase and gives the branch back the judged head: one cleanup path.
+  with the shared rules (`rebase_onto`): the generated documents and `uv.lock` take the side of
+  main, and `uv lock` runs, which runs code of the pull request. Then the strict validation of the
+  specs, and the check that a commit is past main. It writes the patch from `onto`. A round that
+  does not end settled, also on an error, aborts the rebase and gives the branch back the judged
+  head: one cleanup path.
 - `publish` (App key) reads the outcome as data. Right before a push it checks the admission bounds
-  again with the judged head (`before_push`), and it pushes the patches as commits of the bot on
+  again with the judged head (`before_push`), and it pushes the patch as one commit of the bot on
   `onto` with a lease on the judged head (`publish_patch`). A round that pushes nothing keeps the
   result of the agent, in a separate `publish` as in `--phase all`. It works in a new repository that no code of the pull request touched, so a
   hook or a setting that tier 1 wrote into the clone changes nothing. `publish` writes the result
@@ -42,15 +41,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_GITHUB_CLONE_URL,
-    CONST_ROADMAP_PHASE_AFTER_PATCH_FILE,
-    CONST_ROADMAP_PHASE_ARCHIVE_PATCH_FILE,
     CONST_ROADMAP_PHASE_INPUT_FILE,
     CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
+    CONST_ROADMAP_PHASE_PATCH_FILE,
     CONST_ROADMAP_PHASE_PATCH_MAX_BYTES,
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_PHASE_SUMMARY_FILE,
-    CONST_ROADMAP_PHASE_WORK_PATCH_FILE,
     publish_token_permissions,
 )
 from devops_cli.config.settings import load_settings
@@ -72,18 +69,14 @@ from devops_cli.roadmap.phases.files import (
     write_json,
 )
 from devops_cli.roadmap.phases.patch import write_patch
-from devops_cli.roadmap.phases.publish import NewTree, PublishTarget, publish_patch
-from devops_cli.roadmap.phases.rebase import (
-    ARCHIVE_MESSAGE,
-    archive_change,
-    archive_commit,
-    commit_changed,
-    rebase_in_progress,
-    rebase_onto,
+from devops_cli.roadmap.phases.publish import (
+    NewTree,
+    PublishTarget,
+    merged_workflows,
+    publish_patch,
 )
-from devops_cli.roadmap.project_profile import resolve_profile
+from devops_cli.roadmap.phases.rebase import rebase_in_progress, rebase_onto
 from devops_cli.roadmap.steps import fix_conflict
-from devops_cli.roadmap.steps.fix_checks_repair import merged_workflows
 from devops_cli.roadmap.steps.fix_conflict import (
     ConflictRound,
     FixConflictReport,
@@ -95,14 +88,7 @@ from devops_cli.security.sanitizer import mask_secrets
 # The operation that a failed git call of the phases names.
 _OPERATION = "roadmap fix-conflict"
 _SHA = r"^[0-9a-f]{40}$"
-# The patches of the agent phase, in the order of their commits: the work up to the archive
-# commit, the archive commit alone, and the commits after it.
-_PATCH_FILES = (
-    CONST_ROADMAP_PHASE_WORK_PATCH_FILE,
-    CONST_ROADMAP_PHASE_ARCHIVE_PATCH_FILE,
-    CONST_ROADMAP_PHASE_AFTER_PATCH_FILE,
-)
-# The message of a commit of the work of the branch, from the title of the item.
+# The message of the commit of the branch, from the title of the item.
 _WORK_MESSAGE = "{title} (#{number})"
 # The results that an outcome of the agent phase may give.
 _AGENT_RESULTS = frozenset(
@@ -275,32 +261,23 @@ def _program(path: Path, argv: Sequence[str]) -> None:
 
 
 def _rebase(path: Path, inputs: ConflictInput) -> AgentOutcome | None:
-    """The rebase onto `onto`: with tier 1, each stop settled by the shared rules and a skipped
-    archive commit archived again; without it, any stop ends the round. None when the branch sits
-    on `onto`, else the outcome of the stop."""
+    """The rebase onto `onto`: with tier 1, each stop settled by the shared rules; without it, any
+    stop ends the round. None when the branch sits on `onto`, else the outcome of the stop."""
     if not inputs.tier1:
         try:
             git(path, "rebase", "--quiet", inputs.onto, operation=_OPERATION)
         except GitOperationError:
             return _stopped(fix_conflict.NOT_SETTLED)
         return None
-    preset = resolve_profile(path, inputs.onto).preset
 
     def generate(argv: Sequence[str]) -> None:
         _program(path, argv)
 
-    def commit(message: str) -> None:
-        commit_changed(path, message, operation=_OPERATION)
-
-    ended = rebase_onto(
-        path, inputs.onto, inputs.item, generate, docs=preset.docs_step, operation=_OPERATION
-    )
+    ended = rebase_onto(path, inputs.onto, generate, operation=_OPERATION)
     if not ended.started:
         return _stopped(mask_secrets(str(ended.error)))
     if ended.error is not None:
         return _stopped(mask_secrets(str(ended.error)) if ended.stuck else fix_conflict.NOT_SETTLED)
-    if ended.skipped:
-        archive_change(path, inputs.item, preset, generate, commit, docs=preset.docs_step)
     return None
 
 
@@ -344,17 +321,8 @@ def _round(path: Path, inputs: ConflictInput) -> AgentOutcome:
     return outcome
 
 
-def _write_patches(path: Path, inputs: ConflictInput, out: Path) -> None:
-    """The patches from `onto`: the work up to the archive commit of the item, the archive commit
-    alone, and the commits after it."""
-    archived = archive_commit(path, inputs.onto, inputs.item, operation=_OPERATION)
-    ends = [f"{archived}^", archived, "HEAD"] if archived else ["HEAD", "HEAD", "HEAD"]
-    for start, end, name in zip([inputs.onto, *ends[:2]], ends, _PATCH_FILES, strict=True):
-        write_patch(path, start, out / name, head=end)
-
-
 def agent_phase(folders: RunFolders) -> None:
-    """`--phase agent`: the round of tier 1 in the clone, then the patches and the outcome. A run
+    """`--phase agent`: the round of tier 1 in the clone, then the patch and the outcome. A run
     folder whose `prepare` ended the round holds no inputs, and the phase writes nothing."""
     inputs_file = folders.work / CONST_ROADMAP_PHASE_INPUT_FILE
     if not inputs_file.is_file():
@@ -363,11 +331,11 @@ def agent_phase(folders: RunFolders) -> None:
     path = Path(inputs.checkout)
     outcome = _round(path, inputs)
     out = folders.make_out()
+    patch = out / CONST_ROADMAP_PHASE_PATCH_FILE
     if outcome.kind is OutcomeKind.DONE:
-        _write_patches(path, inputs, out)
+        write_patch(path, inputs.onto, patch, head="HEAD")
     else:
-        for name in _PATCH_FILES:
-            (out / name).write_bytes(b"")
+        patch.write_bytes(b"")
     write_json(out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     write_json(out / CONST_ROADMAP_PHASE_SUMMARY_FILE, AgentSummary())
 
@@ -401,17 +369,6 @@ class _AdmissionError(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
-
-
-def _patches(folders: RunFolders, title: str, number: int) -> list[tuple[bytes, str]]:
-    """The patches of the agent, each with the message of its commit, the empty ones left out."""
-    work = _WORK_MESSAGE.format(title=mask_secrets(" ".join(title.split())), number=number)
-    messages = (work, ARCHIVE_MESSAGE.format(number=number), work)
-    patches = [
-        (read_output(folders, name, limit=CONST_ROADMAP_PHASE_PATCH_MAX_BYTES), message)
-        for name, message in zip(_PATCH_FILES, messages, strict=True)
-    ]
-    return [(patch, message) for patch, message in patches if patch.strip()]
 
 
 def publish_round(
@@ -467,9 +424,15 @@ def publish_round(
             with token_permissions_scope(
                 publish_token_permissions(workflows=bool(target.workflow_paths))
             ):
-                published = publish_patch(
-                    target, _patches(folders, title, number), before_push=before_push
+                patch = read_output(
+                    folders,
+                    CONST_ROADMAP_PHASE_PATCH_FILE,
+                    limit=CONST_ROADMAP_PHASE_PATCH_MAX_BYTES,
                 )
+                message = _WORK_MESSAGE.format(
+                    title=mask_secrets(" ".join(title.split())), number=number
+                )
+                published = publish_patch(target, patch, message, before_push=before_push)
         except _AdmissionError as exc:
             record(FixConflictResult.REFUSED)
             reason = exc.reason

@@ -65,7 +65,7 @@ def fix_checks_cmd(
     ] = False,
 ) -> None:
     """Repair a failed check on a pull request (#5023). With `--confirm` the command runs only in
-    a runner Job, and gives the step the checkout of the pull request and its fixers (#5971)."""
+    a runner Job, and gives the step the checkout of the pull request and its agent (#5971)."""
     if pull is None:
         print_error("Pass --pull <number>.")
         raise typer.Exit(1)
@@ -117,11 +117,8 @@ def _run(
         set_root_span_attribute("service.row", "fix_checks")
     target = _repository(repo)
     if confirm:
-        from devops_cli.roadmap.implement.implement_run import (
-            require_agent_runner,
-            require_runner,
-        )
-        from devops_cli.roadmap.steps.fix_checks_repair import job_repair
+        from devops_cli.roadmap.phases.guard import require_agent_runner, require_runner
+        from devops_cli.roadmap.steps.fix_checks_phases import job_repair
 
         # The agent phase holds the model key only; the other phases act as the App (#6601).
         if phase is RunPhase.AGENT:
@@ -170,7 +167,8 @@ def _phase(
     from devops_cli.roadmap.stores.store import get_roadmap_store
 
     if phase is RunPhase.AGENT:
-        agent_phase(folders, repair)
+        # Only this container holds no GitHub credential, so only it installs the git hooks.
+        agent_phase(folders, repair, install_hooks=True)
         return None
     store = get_roadmap_store(target)
     client = get_github_session().client

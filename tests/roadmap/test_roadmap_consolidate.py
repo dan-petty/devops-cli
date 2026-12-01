@@ -40,7 +40,7 @@ from devops_cli.roadmap.stores.store import CloseReason, ConsolidateRecordKey, I
 from tests.support.fakes.model import deterministic_embedding
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 from tests.support.roadmap_stage import StageRepo
 
 REPO = "example/roadmap"

@@ -429,47 +429,38 @@ class ImplementResult(StrEnum):
     DRAFTED = "drafted"
     STOPPED = "stopped"
     YIELDED = "yielded"
-    RETURNED = "returned"
     SKIPPED = "skipped"
 
 
 class ImplementRecordKey(StrEnum):
-    """What the implement job records in an Item's job record (#2665): the last task group that
-    passed, the commit the job ended on, the branch and the pull request it works on (#2714), the
-    step that stopped the item and the class of its failure (#3065), the check that failed and the
-    end of its log (#3476), the files of a rebase conflict as a JSON list (#3646), the spend of its steps as JSON, and the trace of its last run as JSON
-    (#3032). A person clears
+    """What the implement job records in an Item's job record (#2665): the commit the job ended on,
+    the branch and the pull request it works on (#2714), the step that stopped the item and the
+    class of its failure (#3065), the check that failed (#3476), the model requests and tokens of
+    its runs as JSON, and the counts of the tool calls of its last run. A person clears
     `implement.stopped` with a comment. The Service records the runner Job it made for the item
     and, once the Job ended, its state (#2667), and the digest of the runner image that the template
     named when it made the Job (#2912): the digest of the stop that the Job leaves. The Service
     keeps the digest clears of an item as a JSON list, and the time of the last comment of a clear
     (#3481); a clear of a stop does not remove them. The Service also keeps the count of the Jobs
     that it started to continue a run that ended without a result (#3721).
-    `implement.base` holds where the item branch stood before the first Job of the item pushed: the
-    sha of the branch, or `new` when there was none. A return to New puts the branch back there
-    (#3677, #6670). `implement.plan_summary` holds the plan title that the first `prepare` read,
-    because `publish` puts the plan commit into a commit of the bot (#5341, #6670).
+    `implement.plan_summary` holds the plan title that the first `prepare` read, because
+    `publish` puts the plan commit into a commit of the bot (#5341, #6670).
     `implement.checked_sha` and `implement.published_sha` hold the commit that `publish` pushed
-    (#4070, #3702): an agent phase that starts at that head runs no scoped check. The job clears
-    them, and `implement.base`, at the end of a drafted run and at a return to New.
+    (#4070, #3702). The job clears them at the end of a drafted run.
     `implement.result` holds how the run of the job ended (`ImplementResult`, #4071). The job
     writes it as the last mark of its end and clears it in its first write, and the Service clears
-    it when it records a new Job. `implement.check_log` and `implement.conflict` hold the stop of
-    the earlier Job: the next Job hands them to its first step and clears them.
+    it when it records a new Job.
     `implement.spend_counted` holds the tokens of `implement.spend` that the token counter already
     holds (#4200): the Service writes it when it reports a Job, and a retry clears it with the
-    spend. A return to New keeps the spend, and the report of that Job counts it and then clears
-    the spend and its count (#5881). `implement.needs_fix` holds the draft that the Service logged
-    as left out for the label `verdict/fix-plan`, so it logs the item once (#4477); a round that
-    judges the item and does not leave it out for the label clears the mark. `implement.skips`
-    counts the Jobs of the item in a row that ended `skipped`: the Service writes it when it
-    reports such a Job, and clears it at the report of a Job with another end (#8001).
-    `implement.left_action`
-    holds the action left with the stop (#3648), as a value of `FailureAction`, so a person reads it
-    in `devops roadmap explain` and `devops roadmap inbox`; a retry and each clear rule of the
+    spend. `implement.needs_fix` holds the draft that the Service logged as left out for the label
+    `verdict/fix-plan`, so it logs the item once (#4477); a round that judges the item and does not
+    leave it out for the label clears the mark. `implement.skips` counts the Jobs of the item in a
+    row that ended `skipped`: the Service writes it when it reports such a Job, and clears it at
+    the report of a Job with another end (#8001). `implement.left_action` holds the action left
+    with the stop (#3648), as a value of `FailureAction`, so a person reads it in
+    `devops roadmap explain` and `devops roadmap inbox`; a retry and each clear rule of the
     Service remove it with the stop."""
 
-    GROUP = "implement.group"
     SHA = "implement.sha"
     BRANCH = "implement.branch"
     PR = "implement.pr"
@@ -477,16 +468,12 @@ class ImplementRecordKey(StrEnum):
     FAILURE = "implement.failure"
     LEFT_ACTION = "implement.left_action"
     CHECK = "implement.check"
-    CHECK_LOG = "implement.check_log"
-    CONFLICT = "implement.conflict"
-    BASE = "implement.base"
     PLAN_SUMMARY = "implement.plan_summary"
     CHECKED_SHA = "implement.checked_sha"
     PUBLISHED_SHA = "implement.published_sha"
     RESULT = "implement.result"
     SPEND = "implement.spend"
     SPEND_COUNTED = "implement.spend_counted"
-    TRACE = "implement.trace"
     JOB = "implement.job"
     JOB_STATE = "implement.job_state"
     JOB_DIGEST = "implement.job_digest"

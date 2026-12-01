@@ -154,6 +154,7 @@ def _pull_state(api: GitHubApiFake, *, merged: bool, pull: int, branch: str) -> 
     )
 
 
+@pytest.mark.usefixtures("openspec_passes")
 def test_a_merged_plan_sets_planned_and_submits_one_job(
     store: InMemoryRoadmapStore,
     stage_repo: StageRepo,

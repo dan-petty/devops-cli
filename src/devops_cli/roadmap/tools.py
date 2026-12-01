@@ -1,18 +1,18 @@
 """The one registry of the tools of every roadmap job and MCP role (#3244).
 
-Three hosts choose the tools of a model that works on the project: the stage planner, the implement
-step and the MCP role servers. `TOOLS` names each tool once, with its one-line purpose, its
-read-only flag and the holders that name it. A holder is one table of a host: the toolsets `stage`,
-`stage-extended` and `implement`, and the MCP job roles `planning`, `implementation` and `review`.
+Two hosts choose the tools of a model that works on the project: the stage planner and the MCP
+role servers. `TOOLS` names each tool once, with its one-line purpose, its read-only flag and the
+holders that name it. A holder is one table of a host: the toolsets `stage`, `stage-extended` and
+`stage-research`, and the MCP job roles `planning`, `implementation` and `review`.
 `tool_names` gives the names of one holder in table order, and `check_tables` reports each name of
 any table that the registry lacks. The stage tools and the MCP role tables read their names here,
 so a name that leaves the table leaves every host, and a name that joins it joins the hosts that
 its holders name.
 
-The table holds no function: the stage tools are methods of `StageTools`, the implement tools are
-capabilities of the harness `Coder`, and the role tools are generated from the commands of the CLI,
-so no single callable exists for each name. The table unifies the names, the purposes and the
-flags.
+The table holds no function: the stage tools are methods of `StageTools`, and the role tools are
+generated from the commands of the CLI, so no single callable exists for each name. The table
+unifies the names, the purposes and the flags. The agent of the implement job takes the tools of
+the harness `Coder` as they are, so the table does not name them.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ from typing import Final
 HOLDER_STAGE: Final = "stage"
 HOLDER_STAGE_EXTENDED: Final = "stage-extended"
 HOLDER_STAGE_RESEARCH: Final = "stage-research"
-HOLDER_IMPLEMENT: Final = "implement"
 HOLDER_PLANNING: Final = "planning"
 HOLDER_IMPLEMENTATION: Final = "implementation"
 HOLDER_REVIEW: Final = "review"
@@ -34,7 +33,6 @@ HOLDERS: Final[tuple[str, ...]] = (
     HOLDER_STAGE,
     HOLDER_STAGE_EXTENDED,
     HOLDER_STAGE_RESEARCH,
-    HOLDER_IMPLEMENT,
     HOLDER_PLANNING,
     HOLDER_IMPLEMENTATION,
     HOLDER_REVIEW,
@@ -45,8 +43,6 @@ _STAGE: Final[frozenset[str]] = frozenset(
 )
 _STAGE_EXTENDED: Final[frozenset[str]] = frozenset({HOLDER_STAGE_EXTENDED, HOLDER_STAGE_RESEARCH})
 _STAGE_RESEARCH: Final[frozenset[str]] = frozenset({HOLDER_STAGE_RESEARCH})
-_IMPLEMENT: Final[frozenset[str]] = frozenset({HOLDER_IMPLEMENT})
-_STAGE_AND_IMPLEMENT: Final[frozenset[str]] = _STAGE | _IMPLEMENT
 _EVERY_JOB_ROLE: Final[frozenset[str]] = frozenset(
     {HOLDER_PLANNING, HOLDER_IMPLEMENTATION, HOLDER_REVIEW}
 )
@@ -70,16 +66,10 @@ def _read(purpose: str, holders: frozenset[str]) -> ToolEntry:
     return ToolEntry(purpose, holders, read_only=True)
 
 
-def _write(purpose: str, holders: frozenset[str]) -> ToolEntry:
-    """An entry of a tool that writes a file or runs a program."""
-    return ToolEntry(purpose, holders, read_only=False)
-
-
 TOOLS: Final[dict[str, ToolEntry]] = {
-    # The nine tools of the toolset `stage`, which `stage-extended` also holds (#3037). The first
-    # two serve the implement step too, so their purpose fits both hosts.
-    "list_files": _read("Lists the files and directories under a directory.", _STAGE_AND_IMPLEMENT),
-    "read_file": _read("Reads the numbered lines of a file.", _STAGE_AND_IMPLEMENT),
+    # The nine tools of the toolset `stage`, which `stage-extended` also holds (#3037).
+    "list_files": _read("Lists the files and directories under a directory.", _STAGE),
+    "read_file": _read("Reads the numbered lines of a file.", _STAGE),
     "search_code": _read(
         "Finds a text in the files of the staged commit and lists each match with its line.",
         _STAGE,
@@ -95,11 +85,10 @@ TOOLS: Final[dict[str, ToolEntry]] = {
         _STAGE,
     ),
     "read_spec": _read("Reads a base spec of the project, or one requirement of it.", _STAGE),
-    # The tool that reads the comments of the item that a job holds, which each stage toolset and
-    # the implement step have (#6167). It reads no repository and no host.
+    # The tool that reads the comments of the item that a job holds, which each stage toolset has
+    # (#6167). It reads no repository and no host.
     "read_comment": _read(
-        "Reads one comment of the item whole, page by page, or lists every comment.",
-        _STAGE_AND_IMPLEMENT,
+        "Reads one comment of the item whole, page by page, or lists every comment.", _STAGE
     ),
     # The three tools that `stage-extended` adds (#3238).
     "references": _read(
@@ -126,18 +115,6 @@ TOOLS: Final[dict[str, ToolEntry]] = {
         "Searches the web and returns titles, URLs and cut snippets.",
         _STAGE_RESEARCH,
     ),
-    # The tools that the implement step adds to the harness `Coder`.
-    "write_file": _write("Writes the whole text of a file of the workspace.", _IMPLEMENT),
-    "edit_file": _write(
-        "Replaces a text in a file of the workspace with another text.", _IMPLEMENT
-    ),
-    "grep": _read(
-        "Finds a text in the files of the workspace and lists each match with its line.", _IMPLEMENT
-    ),
-    "run_command": _write(
-        "Runs a command of the allowlist in the workspace and waits until it ends.", _IMPLEMENT
-    ),
-    "create_directory": _write("Creates a directory in the workspace.", _IMPLEMENT),
     # The reads of GitHub, which every job role holds.
     "gh_issue_list": _read(
         "Lists the issues of the repository on GitHub, with their labels and milestone.",
@@ -230,22 +207,8 @@ def check_tables(tables: Mapping[str, Iterable[str]]) -> list[str]:
     ]
 
 
-TOOLS_PLACEHOLDER = "{{tools}}"
-
-
-def tools_table() -> str:
-    """The Markdown table of the tools of the implement step, from the tools registry."""
-    names = tool_names(HOLDER_IMPLEMENT)
-    rows = [
-        f"| `{name}` | {'read' if TOOLS[name].read_only else 'write'} | {TOOLS[name].purpose} |"
-        for name in names
-    ]
-    return "\n".join(["| Tool | Access | Use |", "| :--- | :--- | :--- |", *rows])
-
-
 __all__ = [
     "HOLDERS",
-    "HOLDER_IMPLEMENT",
     "HOLDER_IMPLEMENTATION",
     "HOLDER_PLANNING",
     "HOLDER_REVIEW",
@@ -253,9 +216,7 @@ __all__ = [
     "HOLDER_STAGE_EXTENDED",
     "HOLDER_STAGE_RESEARCH",
     "TOOLS",
-    "TOOLS_PLACEHOLDER",
     "ToolEntry",
     "check_tables",
     "tool_names",
-    "tools_table",
 ]

@@ -12,7 +12,7 @@ FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858
 # server images copy single tools from it. This file names no tool version: Renovate moves the tag
 # and the digest of this line, in the devtools group with the devcontainer image (#4361). The runner
 # uses the OpenSpec of this image. The OpenSpec pin of the project reaches a runner Job through the
-# coder bootstrap (#6517) after #6409.
+# setup commands of the repository, which the agent runs (#8040).
 FROM ghcr.io/dan-petty/devtools:1.7.3@sha256:2f434110fa3a19dd4e8ca6a51064118c8f1217b5939f1d5df8a780a37e858be5 AS devtools
 
 # The runtime requirements of `uv.lock` with the `review` extra, with their hashes and without the
@@ -77,9 +77,8 @@ RUN npm ci --omit=optional --ignore-scripts --no-audit --no-fund && \
 # The devtools image gives the tools that the steps, the gate and the hooks run: git, gh, uv,
 # Python, Node, OpenSpec, actionlint, promtool, Trivy, OpenTofu, shellcheck, curl, jq and others.
 # This stage adds the user of the Job and the venv of the runtime requirements of `uv.lock`, with
-# the `review` extra. The image holds no dev dependency: the implement and fix-checks Jobs build the
-# venv of their checkout with the dev group before their first agent step
-# (`bootstrap_checkout` in `src/devops_cli/roadmap/runner_tools.py`, #6517). The devtools image runs
+# the `review` extra. The image holds no dev dependency: the agent of an implement or fix-checks Job
+# runs the setup commands of its repository (#8040). The devtools image runs
 # `apt-get upgrade` of sid in its own build, and the runner takes a new devtools image each week
 # through Renovate, so the runner runs no `apt-get upgrade` of its own.
 # `RUNNER_TOOLS` in `src/devops_cli/roadmap/runner_tools.py` lists the programs that a Job needs,
@@ -154,7 +153,7 @@ ENTRYPOINT ["tini", "--", "devops"]
 
 # The uv cache seed for runner Job checkouts (#4814). Built FROM `devtools` so it carries the
 # exact uv and Python 3.14 of `runner`. It fills `/cache` with the dev requirements of `uv.lock`,
-# as the sync of `bootstrap_checkout` in `src/devops_cli/roadmap/runner_tools.py` needs them, and
+# as a `uv sync --group dev` of a checkout needs them, and
 # installs the stub project of `lock` as editable, which puts the build backend of the project into
 # the cache. It reads only `lock`, so a release, which changes only the version, builds it from
 # cache and keeps its layer (#7208). The stage `uv-seed-smoke` of `smoke.Dockerfile` syncs a
@@ -180,8 +179,7 @@ RUN uv venv /tmp/venv && \
     rm -rf /tmp/venv && \
     find /cache ! -type l -exec chmod a+rX {} +
 
-# `seed.json` records the `uv.lock` of the seed, which `_seed_fits` compares with the one of a
-# checkout. This stage is the only one of the seed that a release builds again.
+# `seed.json` records the `uv.lock` of the seed. This stage is the only one of the seed that a release builds again.
 FROM uv-seed-build AS uv-seed-record
 COPY uv.lock ./
 RUN /usr/bin/python3.14 -c 'import hashlib, json, pathlib, subprocess, sys; pathlib.Path("/seed.json").write_text(json.dumps({"uv": subprocess.check_output(["uv", "--version"], text=True).split()[1], "python": f"{sys.version_info.major}.{sys.version_info.minor}", "uv_lock_sha256": hashlib.sha256(pathlib.Path("uv.lock").read_bytes()).hexdigest()}) + "\n", encoding="utf-8")' && \

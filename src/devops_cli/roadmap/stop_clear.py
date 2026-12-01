@@ -1,7 +1,7 @@
 """The clear rules of a stop (#2912): how an item leaves Blocked.
 
 A stop of the implement job sets the Status Blocked and records `implement.stopped`
-(`implement_run.py`, `implement_submit.py`). Three rules take it out of Blocked, and the row
+(`implement_phases.py`, `implement_submit.py`). Three rules take it out of Blocked, and the row
 `implement` runs them before it plans:
 
 - **`retry`**: the owner, a member or a collaborator commented `implement: retry` after the last
@@ -10,18 +10,16 @@ A stop of the implement job sets the Status Blocked and records `implement.stopp
   (a pod that the kernel killed or evicted, a Job that the Service ended by its stall, a Job that
   no longer exists), and the class of the stop has the action `retry` in `ACTION_BY_CLASS`
   (#3721). The new Job takes the branch from `origin`. Only `publish` pushes, at the end of a run
-  (#3702), so a continuation runs every group of the Job that ended again. The record
-  `implement.continuations` counts the Jobs
-  that the Service started this way, and the setting `roadmap.implement.continuations_per_item`
+  (#3702), so a continuation runs the whole item again. The record `implement.continuations`
+  counts the Jobs that the Service started this way, and the setting `roadmap.implement.continuations_per_item`
   bounds it. Only a sign in the log gives the class `oom`, because the Service reads no pod
   status (#3727). A stop of a step that the runner wrote has its own classes and rules, and is no
   continuation.
 - **`digest`**: the digest in the template of CronJob `devops-cli-runner` differs from
   `implement.job_digest`, the digest of the Job that left the stop, and the class of the stop has the
   action `retry` in `ACTION_BY_CLASS` (#3481). A new runner image may fix the cause of such a stop,
-  so the Service tries the item once more. A new image cannot fix a plan, a premise, a refused tool,
-  a failed test or a lost test, so a stop of another class, or with no class on record, waits for a
-  retry.
+  so the Service tries the item once more. A new image cannot fix a plan or the work on it, so a
+  stop of another class, or with no class on record, waits for a retry.
 
 A clear removes `implement.stopped`, sets the Status that `derive_status` gives (Ready, or Planned
 when the plan is on the default branch) through the one Status writer (`write_status`), and

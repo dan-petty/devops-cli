@@ -30,7 +30,7 @@ from devops_cli.roadmap.stage.stage_change import (
 from devops_cli.roadmap.stores.store import encode_job_record, with_record
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.process import ProcessCall, ProcessFake
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 from tests.support.roadmap_stage import VALID_REPORT, StageRepo, heavy_group, run_git
 
 ISSUE = 1

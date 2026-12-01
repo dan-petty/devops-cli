@@ -33,8 +33,8 @@ the head commit, whatever the working tree of the checkout holds.
 - The tests of a changed manifest (#3972): a plan that changes a YAML manifest under `k8s/` names
   each test file that references the manifest. A test file references a manifest when it holds the
   file name of the manifest and the name of its folder, because the test builds the path from those
-  parts. The `paths` gate refuses the plan that leaves a test out and names the test, because the
-  implement job cannot edit a test outside the `Changes:` list of its group.
+  parts. The `paths` gate refuses the plan that leaves a test out and names the test, so the plan
+  covers each test of the change.
 - The test of a changed module (#3414): a behavior group that changes an existing Python module
   under `src/` names an existing test of that module. A test file is a test of a module when it
   imports the module, or a package whose `__init__.py` imports it, at any depth of the test
@@ -48,7 +48,7 @@ the head commit, whatever the working tree of the checkout holds.
   and [plan-recheck](plan-recheck.md) report this refusal, and this command does not.
 - The read: the reader reports each change file that it cannot read, each task group that the
   model refuses, each criterion that the model refuses (such as `Group 0`) and each
-  `Verification:` command that the implement step cannot run, as a `read` problem. It never ends in a traceback.
+  `Verification:` command outside the project form, as a `read` problem. It never ends in a traceback.
   The reader takes the kind of each task group from its `Kind:` line (#5205). A plan that the
   stage job wrote before that line existed has none, and a hand-written plan of that time may name
   a word that is no kind, such as `documentation`: the reader then reads a group whose first task
@@ -60,9 +60,6 @@ the head commit, whatever the working tree of the checkout holds.
   identifier that a behavior group adds, each in a code span, such as ``Adds: `_delivery_title` ``.
   A group with no such line adds no identifier. The reader refuses a line that names an
   identifier outside a code span, or that holds no code span, as a `read` problem of `tasks.md`.
-  The implement job reads the same line through `TaskGroup.added_names` for the premise check of
-  a behavior group: it returns the item to New when the branch tip already defines a name of the
-  line.
 - The size of each task group (#3499): the command measures each group with `measure_groups`, the
   function of the stage job, on the tracked files of the head commit. The item and the files of the
   change folder are the shared text, as in the stage job. It reports a `group-over-budget` problem

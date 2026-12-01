@@ -4,9 +4,9 @@ section 8; #5019).
 Tier 1 (deterministic, no model) settles each stop of the rebase onto the default branch with the
 shared rules of `roadmap/phases/rebase.py`, as implement and fix-checks do. It takes the side of
 the default branch for generated documents and `uv.lock` (`git checkout --ours`, or `git rm` when
-that side has no file) and makes them again at that stop. It drops only the archive commit of the
-item, which touches no other change (`git rebase --skip`), and archives the change again after the
-rebase, in a commit of its own. Tier 2 (model) is not built: another conflict stops the round. Each
+that side has no file), and runs `uv lock` again for a conflict of `uv.lock`. It runs no generator
+of the documents: the checks of the pull request find a stale document. Tier 2 (model) is not
+built: another conflict stops the round. Each
 round that reaches the agent phase counts in the record, which `prepare` writes before the agent
 runs; one that does not end `resolved`, also on an error, aborts the rebase and gives the clone back
 the judged head. A failed program of tier 1 gives its exit status and the end of its output in the
@@ -14,8 +14,8 @@ reason of the stop.
 
 The round runs on the phases `prepare`, `agent` and `publish` (`fix_conflict_phases.py`, #6703).
 This module holds the admission (`admit_round`), the release rule, the caps, the plan and the
-record. Tier 1 runs code of the checkout of the pull request: `devops docs generate` and `uv lock`
-start the project and its build hooks. So it runs only with `confirm`, in the agent phase, which
+record. Tier 1 runs code of the checkout of the pull request: `uv lock` starts the build hooks of
+the project. So it runs only with `confirm`, in the agent phase, which
 the command runs only in a runner Job, after the Job makes its process unreadable and adopts the
 orphans of that code, as fix-checks does. Without `confirm`, as on a workstation, the round ends in
 `prepare` with `planned`: it runs no code of the checkout, pushes nothing and writes no record.
@@ -41,11 +41,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
 
-from devops_cli.config.commands import BIN_OPENSPEC, BIN_UV
+from devops_cli.config.commands import BIN_OPENSPEC
 from devops_cli.config.constants import (
     CONST_CHANGELOG_FILENAME,
     CONST_GIT_CLI,
     CONST_PYPROJECT_FILENAME,
+    CONST_ROADMAP_IMPLEMENT_OUTPUT_TAIL_LINES,
 )
 from devops_cli.config.settings import RoadmapFixConflictConfig, load_settings
 from devops_cli.core.process import run_subprocess
@@ -57,7 +58,6 @@ from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.claim import claim_labels, claimed_by
-from devops_cli.roadmap.implement.implement_step import output_tail
 from devops_cli.roadmap.stores.store import (
     FixConflictRecordKey,
     Item,
@@ -77,8 +77,8 @@ _RELEASE_PATHS: Final[frozenset[str]] = frozenset(
 )
 NOT_SETTLED: Final[str] = "Conflict could not be resolved by Tier 1"
 _RUNNER_NOTE: Final[str] = (
-    "Tier 1 runs code of the pull request (`devops docs generate`, `uv lock`), so it runs only "
-    "with --confirm in a runner Job."
+    "Tier 1 runs code of the pull request (`uv lock`), so it runs only with --confirm in a runner "
+    "Job."
 )
 _GENERATED_DOC_PATHS: Final[frozenset[str]] = frozenset(
     {
@@ -147,11 +147,6 @@ def is_release_path(path: str, diff_text: str = "") -> bool:
     return path == CONST_PYPROJECT_FILENAME and bool(
         re.search(r"^[+-]\s*version\s*=\s*", diff_text, re.MULTILINE)
     )
-
-
-def is_archive_path(path: str) -> bool:
-    """Whether a path belongs to OpenSpec archive or specs (#5019)."""
-    return path.startswith("openspec/specs/") or path.startswith("openspec/changes/archive/")
 
 
 def is_generated_docs_path(path: str) -> bool:
@@ -261,36 +256,23 @@ def admission_bounds(
     return None
 
 
-def _tier1_kind(conflicts: Sequence[str]) -> str:
-    """How tier 1 settles a stop or a plan on the conflicted paths `conflicts`: `generated` when
-    each is a generated document or `uv.lock`, `archive` when the others are archive paths, else
-    `stop`. The plan and the round both ask it."""
-    others = [c for c in conflicts if not (is_generated_docs_path(c) or is_lockfile_path(c))]
-    if not others:
-        return "generated"
-    return "archive" if all(is_archive_path(c) for c in others) else "stop"
+def _settles(conflicts: Sequence[str]) -> bool:
+    """Whether tier 1 settles a stop or a plan on the conflicted paths `conflicts`: each is a
+    generated document or `uv.lock`. The plan and the round both ask it."""
+    return all(is_generated_docs_path(c) or is_lockfile_path(c) for c in conflicts)
 
 
 def plan_reason(conflicts: Sequence[str], tier1_mode: str, release: bool) -> str:
     """What a confirmed round would do with the conflicted paths `conflicts`, by the rules of tier
-    1 (`_tier1_kind`). `release` is the answer of `release_conflict`."""
-    kind = _tier1_kind(conflicts)
+    1 (`_settles`). `release` is the answer of `release_conflict`."""
     if tier1_mode != "on":
         action = "stop, because roadmap.fix_conflict.tier1_mode is not on"
     elif release:
         action = "stop on the release path"
-    elif kind == "archive":
-        action = (
-            "drop the archive commit of the item if that commit conflicts, take the default "
-            "branch for generated documents and uv.lock, and archive the change again with tier "
-            "1; another conflicting OpenSpec commit stops the round"
-        )
-    elif kind == "generated":
-        action = "take the default branch for these files and generate them again with tier 1"
+    elif _settles(conflicts):
+        action = "take the default branch for these files with tier 1"
     else:
-        action = (
-            "stop, because tier 1 settles only archive, generated document and lockfile conflicts"
-        )
+        action = "stop, because tier 1 settles only generated document and lockfile conflicts"
     return f"Plan: {action}. {_RUNNER_NOTE}"
 
 
@@ -433,22 +415,15 @@ def run_program(cwd: Path, argv: Sequence[str]) -> subprocess.CompletedProcess[s
 def tier1_failure(
     argv: Sequence[str], done: subprocess.CompletedProcess[str]
 ) -> RoadmapImplementError:
-    """The stop of a round whose program of tier 1 failed: what tier 1 made again, and the exit
-    status and the last lines of the output, as implement gives them (`output_tail`). The round
-    masks the reason before it writes it."""
-    words = list(argv)
-    if words[:2] == [BIN_UV, "lock"]:
-        lead = "uv lock failed"
-    elif words[-2:] == ["docs", "generate"]:
-        lead = "devops docs generate failed"
-    elif "archive" in words:
-        lead = "The change could not be archived again"
-    else:
-        lead = f"`{' '.join(words[:5])}` failed"
+    """The stop of a round whose program of tier 1 failed: its exit status and the last lines of
+    its output. The round masks the reason before it writes it."""
+    output = f"{done.stdout or ''}{done.stderr or ''}".strip().splitlines()
     detail = MESSAGES.roadmap.implement_stop_program_failed.format(
-        command=shlex.join(words), status=done.returncode, output=output_tail(done)
+        command=shlex.join(argv),
+        status=done.returncode,
+        output="\n".join(output[-CONST_ROADMAP_IMPLEMENT_OUTPUT_TAIL_LINES:]),
     )
-    return RoadmapImplementError(f"{lead}: {detail}")
+    return RoadmapImplementError(detail)
 
 
 def run_fix_conflict(

@@ -210,7 +210,7 @@ tests:
           - labels: '{class="timeout", repo="dan-petty/devops-cli"}'
             value: 3
 
-  - name: outcome, token-per-PR, decision, and extension queries evaluate cleanly (#4868)
+  - name: outcome, token-per-PR and decision queries evaluate cleanly (#4868)
     shape: sparse_counter
     interval: 15m
     input_series:
@@ -226,10 +226,6 @@ tests:
         values: "0+1x8"
       - series: 'devops_cli_decision_point_total{job="roadmap-service", point="stage.verify_screen", resolver="rule", band="continue", mode="shadow"}'
         values: "0+3x8"
-      - series: 'devops_cli_roadmap_implement_extension_total{job="roadmap-service", decision="extended"}'
-        values: "0+1x8"
-      - series: 'devops_cli_roadmap_implement_extension_total{job="roadmap-service", decision="halted"}'
-        values: "0+0x8"
     promql_expr_test:
       - panel: "Outcomes: plan PRs per day by repository"
         ref_id: A
@@ -273,13 +269,3 @@ tests:
         exp_samples:
           - labels: '{point="stage.verify_screen"}'
             value: 0.25
-      - panel: "Outcomes: implement extension decisions in the range"
-        ref_id: A
-        variables: { __range: 2h, job: roadmap-service }
-        expr: 'sum by (decision) (increase(devops_cli_roadmap_implement_extension_total{job=~"$job"}[$__range]))'
-        eval_time: 2h
-        exp_samples:
-          - labels: '{decision="extended"}'
-            value: 8
-          - labels: '{decision="halted"}'
-            value: 0

@@ -59,3 +59,5 @@ Chosen option: "One decision-model record with resolver chains, external catalog
 ## Status History
 
 2026-11-29: Supersedes ADR 0019 and ADR 0020 (#5239).
+
+2026-12-01: Fact out of date: the point `implement.extension` is gone with the task-group steps of the implement job (#8040).

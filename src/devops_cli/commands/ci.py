@@ -2184,9 +2184,8 @@ def _collected_test_count(targets: list[str], keyword: str | None) -> int | None
         raise typer.Exit(CONST_EXIT_CANCELLED) from None
     else:
         if result.returncode == 0:
-            from devops_cli.roadmap.implement.implement_test_form import collected_items
-
-            return collected_items(result.stdout or "")
+            # A quiet collection prints one line with a test id for each collected item.
+            return sum("::" in line for line in (result.stdout or "").splitlines())
         if result.returncode == 5:
             return 0
         reason = f"exit code {result.returncode}"

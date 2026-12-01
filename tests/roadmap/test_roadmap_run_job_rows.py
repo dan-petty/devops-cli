@@ -430,12 +430,12 @@ def test_the_implement_runner_root_span_carries_the_row(
 ) -> None:
     """The `implement` runner Job sets `service.row="implement"` on the root span of its CLI trace
     (#5415)."""
-    from devops_cli import ai
     from devops_cli.ai.client import factory
     from devops_cli.core import process_hardening
     from devops_cli.roadmap import run
-    from devops_cli.roadmap.implement import implement, implement_run
+    from devops_cli.roadmap.implement import implement, implement_phases
     from devops_cli.roadmap.implement.implement import ImplementPlan
+    from devops_cli.roadmap.phases import guard
     from devops_cli.roadmap.stage.stage import LeftOut
 
     config(roadmap={"implement": {"in_runner": True}})
@@ -444,11 +444,11 @@ def test_the_implement_runner_root_span_carries_the_row(
         left_out=(LeftOut(number=1, title="Item one", reason="not ready"),),
     )
     monkeypatch.delenv("TRACEPARENT", raising=False)
-    monkeypatch.setattr(implement_run, "require_runner", lambda _repo: None)
-    monkeypatch.setattr(implement_run, "deny_environment_reads", lambda: None)
+    monkeypatch.setattr(guard, "require_runner", lambda _repo: None)
+    monkeypatch.setattr(implement_phases, "require_runner", lambda _repo: None)
+    monkeypatch.setattr(implement_phases, "deny_environment_reads", lambda: None)
     monkeypatch.setattr(process_hardening, "deny_environment_reads", lambda: None)
     monkeypatch.setattr(factory, "get_task_model", lambda _task: None)
-    monkeypatch.setattr(ai.client, "get_llm_client", lambda **_: None)
     monkeypatch.setattr(implement, "plan_implement", lambda *_, **__: plan)
     monkeypatch.setattr(run, "model_clone", lambda _repo: tmp_path)
 

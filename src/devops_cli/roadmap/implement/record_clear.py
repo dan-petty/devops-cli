@@ -12,11 +12,9 @@ if TYPE_CHECKING:
 # The keys of an implement delivery that a discard or runner return clears, keeping job/spend state
 # for the Service report (#5251).
 DELIVERY_CLEAR_KEYS: Final[tuple[ImplementRecordKey, ...]] = (
-    ImplementRecordKey.GROUP,
     ImplementRecordKey.SHA,
     ImplementRecordKey.BRANCH,
     ImplementRecordKey.PR,
-    ImplementRecordKey.BASE,
     ImplementRecordKey.PLAN_SUMMARY,
     ImplementRecordKey.CHECKED_SHA,
     ImplementRecordKey.PUBLISHED_SHA,
@@ -33,8 +31,6 @@ RUN_CLEAR_KEYS: Final[tuple[ImplementRecordKey, ...]] = (
     ImplementRecordKey.FAILURE,
     ImplementRecordKey.LEFT_ACTION,
     ImplementRecordKey.CHECK,
-    ImplementRecordKey.CHECK_LOG,
-    ImplementRecordKey.CONFLICT,
     ImplementRecordKey.REPAIR_ROUNDS,
     ImplementRecordKey.NEEDS_FIX,
 )

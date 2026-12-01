@@ -40,7 +40,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.openspec.tool import OpenSpecTool
 from devops_cli.roadmap.agent_run import RunLimit, RunTrace, StopCause, StopReason
 from devops_cli.roadmap.ask_tools import research_ask
-from devops_cli.roadmap.mcp import ROLE_PLANNING, RoadmapMcpToolset, build_roadmap_mcp_toolset
+from devops_cli.roadmap.mcp import RoadmapMcpToolset, build_roadmap_mcp_toolset
 from devops_cli.roadmap.page_fetch import TOOLSET_STAGE, PageFetch
 from devops_cli.roadmap.refine.refine_investigation import InvestigationStopped, investigate
 from devops_cli.roadmap.stage.stage_change import StageProposal
@@ -179,7 +179,7 @@ class ToolboxClient:
         self._mcp_toolset: RoadmapMcpToolset | None = mcp_toolset
         if self._mcp_toolset is None and settings.roadmap.stage.mcp:
             self._mcp_toolset = build_roadmap_mcp_toolset(
-                ROLE_PLANNING, local_tool_names=self._tool_names, settings=settings
+                local_tool_names=self._tool_names, settings=settings
             )
         # A caller that wants the runs of two clients in one order passes one list to both (#3039).
         self.traces: list[RunTrace] = [] if traces is None else traces

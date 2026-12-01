@@ -1159,7 +1159,7 @@ class _Publish:
             identity=identity,
         )
         try:
-            published = publish_patch(target, [(self.patch, message)], before_push=self.check)
+            published = publish_patch(target, self.patch, message, before_push=self.check)
         except PublishRefusedError as exc:
             raise RoadmapStageError(texts.stage_publish_patch_refused.format(error=exc)) from exc
         if published is None:

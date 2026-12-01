@@ -218,15 +218,13 @@ def _blocked_line(item: Item, repo: str, now: datetime) -> InboxLine:
 
 def _stop_texts(item: Item, state: StopState) -> tuple[str, str]:
     """The subject and the clear text of the line of a stopped item (#3648): the step, the class
-    of the failure, the attempts of that step when there is more than one, and the action left
-    beside the retry comment. A class or an action that the record does not hold says so."""
+    of the failure, and the action left beside the retry comment. A class or an action that the
+    record does not hold says so."""
     texts = MESSAGES.roadmap
     if state.failure_class:
         subject = texts.inbox_subjects["stopped"].format(
             title=item.title, step=state.step, failure_class=state.failure_class
         )
-        if state.attempts > 1:
-            subject += texts.inbox_stopped_attempts.format(attempts=state.attempts)
     else:
         subject = texts.inbox_subjects["stopped_no_class"].format(title=item.title, step=state.step)
     if state.action_left:

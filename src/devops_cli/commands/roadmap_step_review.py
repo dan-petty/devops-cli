@@ -82,7 +82,7 @@ def review_cmd(
     try:
         withdraw: Withdraw | None = None
         if confirm and load_settings().roadmap.review.mode == "on":
-            from devops_cli.roadmap.implement.implement_run import require_runner
+            from devops_cli.roadmap.phases.guard import require_runner
 
             require_runner(target)
             withdraw = job_withdraw(target, source)
