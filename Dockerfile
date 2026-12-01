@@ -100,6 +100,10 @@ ENV UV_COMPILE_BYTECODE=1 \
 RUN groupadd -g 1000 devops && \
     useradd -u 1000 -g 1000 -m -d /home/devops -s /bin/bash devops
 
+# `tini` is PID 1 of the runner and reaps each orphan of a command of the agent. With `devops` as
+# PID 1, each orphan stayed a zombie until the pod reached its process limit (#8054).
+RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+
 RUN git config --system credential.https://github.com.helper '!gh auth git-credential' && \
     git config --system credential.https://gist.github.com.helper '!gh auth git-credential'
 
@@ -146,7 +150,7 @@ USER 1000:1000
 # A Job of this image runs to its end. Kubernetes runs no health check of Docker (Trivy DS-0026).
 HEALTHCHECK NONE
 
-ENTRYPOINT ["devops"]
+ENTRYPOINT ["tini", "--", "devops"]
 
 # The uv cache seed for runner Job checkouts (#4814). Built FROM `devtools` so it carries the
 # exact uv and Python 3.14 of `runner`. It fills `/cache` with the dev requirements of `uv.lock`,

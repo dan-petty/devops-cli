@@ -52,6 +52,9 @@ runs:
             ;;
           runner)
             docker run --rm "$IMAGE" --version
+            # The first program of the entrypoint, PID 1, reaps an orphan of a command (#8054).
+            init=$(docker image inspect "$IMAGE" --format '{{index .Config.Entrypoint 0}}')
+            docker run --rm --entrypoint "$init" "$IMAGE" -- sh -c '(sleep 0.2 &); sleep 1; if grep -ls "^State:[[:space:]]*Z" /proc/[0-9]*/status; then echo "PID 1 reaped no orphan"; exit 1; fi'
             size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
             if [ "$size" -gt 7000000000 ]; then echo "The runner image is $size bytes, over the bound of 7000000000."; exit 1; fi
             docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$IMAGE" -c "import getpass, pathlib, subprocess; from devops_cli.config.settings import load_settings; from devops_cli.core.process import run_subprocess; from devops_cli.output.file_writer import write_text_file; write_text_file(load_settings().data.dir / 'probe.txt', 'ok'); repo = pathlib.Path.home() / 'probe'; subprocess.run(['git', 'init', '-q', str(repo)], check=True); assert run_subprocess(['git', 'status', '--porcelain'], cwd=repo).returncode == 0; assert getpass.getuser() == 'devops'"
