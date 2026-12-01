@@ -99,7 +99,9 @@ def test_a_scoped_check_gets_the_command_limit_of_the_setting(
 
     run_scoped_checks(
         implement_checkout,
-        scoped_checks("main", ["tests/test_sample.py"], config=PRE_COMMIT_CONFIG),
+        scoped_checks(
+            implement_checkout, "main", ["tests/test_sample.py"], config=PRE_COMMIT_CONFIG
+        ),
     )
 
     assert {call.timeout for call in implement_programs.calls} == {41}
@@ -117,7 +119,9 @@ def test_a_scoped_check_that_runs_out_of_time_names_the_limit_of_the_setting(
 
     (result, *_rest) = run_scoped_checks(
         implement_checkout,
-        scoped_checks("main", ["tests/test_sample.py"], config=PRE_COMMIT_CONFIG),
+        scoped_checks(
+            implement_checkout, "main", ["tests/test_sample.py"], config=PRE_COMMIT_CONFIG
+        ),
     )
 
     assert (result.passed, "41" in result.log) == (False, True)

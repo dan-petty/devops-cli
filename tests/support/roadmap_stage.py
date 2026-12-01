@@ -185,6 +185,8 @@ def _build_stage_repo(root: Path) -> StageRepo:
         "openspec/config.yaml": "schema: spec-driven\n",
         "openspec/specs/roadmap-refine/spec.md": "# roadmap-refine Specification\n",
         "src/devops_cli/sample.py": SAMPLE_SOURCE,
+        # A locked uv project, so the implement job starts its `pre-commit` with `uv run`.
+        "uv.lock": "# The lock of the sample project.\n",
     }
     for name, text in files.items():
         (clone / name).parent.mkdir(parents=True, exist_ok=True)

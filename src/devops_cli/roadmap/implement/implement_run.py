@@ -1262,7 +1262,11 @@ class _ItemRun:
         if tests.note and tests.note not in self.scoped_notes:
             self.scoped_notes.append(tests.note)
         checks = scoped_checks(
-            self.default, tests.paths, config=self._hooks_config(), preset=self.profile.preset
+            self.path,
+            self.default,
+            tests.paths,
+            config=self._hooks_config(),
+            preset=self.profile.preset,
         )
         results = run_scoped_checks(self.path, checks)
         self.scoped.extend(results)

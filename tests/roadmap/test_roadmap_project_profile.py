@@ -42,21 +42,23 @@ def test_a_commit_with_no_profile_file_resolves_to_neutral_preset(
 
     # Scoped checks with no hooks hold no argv that names uv or devops ci
     checks_no_hooks = scoped_checks(
-        "main", ["tests/test_shout.py"], config=None, preset=profile.preset
+        stage_repo.clone, "main", ["tests/test_shout.py"], config=None, preset=profile.preset
     )
     assert checks_no_hooks == []
 
     # Scoped checks with hooks hold only pre-push
     checks_with_hooks = scoped_checks(
-        "main", ["tests/test_shout.py"], config=CONFIG, preset=profile.preset
+        stage_repo.clone, "main", ["tests/test_shout.py"], config=CONFIG, preset=profile.preset
     )
     assert len(checks_with_hooks) == 1
     assert checks_with_hooks[0].name == "pre-push"
     assert not any("devops" in part for part in checks_with_hooks[0].argv)
 
 
-def test_devops_cli_preset_parity() -> None:
-    checks = scoped_checks("main", ["tests/test_shout.py"], config=CONFIG, preset=DEVOPS_CLI_PRESET)
+def test_devops_cli_preset_parity(tmp_path: Path) -> None:
+    checks = scoped_checks(
+        tmp_path, "main", ["tests/test_shout.py"], config=CONFIG, preset=DEVOPS_CLI_PRESET
+    )
 
     assert [c.name for c in checks] == ["pre-push", "static", "tests"]
     assert DEVOPS_CLI_PRESET.docs_step is True

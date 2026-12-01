@@ -5,7 +5,7 @@
 child with `pre-commit run --hook-stage <stage>`, and installs no git hook. A hook installed in
 the clone would run inside `git commit` and `git push`, and the process runner gives every `git`
 child the GitHub token of the session. The agent can edit the configuration, so a hook of its own
-would hold the token. The child here is `uv`, which gets no token. The Job runs the stage itself
+would hold the token. The child here is `uv` or `pre-commit`, and it gets no token. The Job runs the stage itself
 before the commit and before the push, so a failed hook reaches the agent while a repair round
 is left.
 
@@ -35,6 +35,7 @@ from devops_cli.config.constants import (
     CONST_PRE_COMMIT_HOME_ENV,
     CONST_PRE_COMMIT_TRUSTED_CONFIG_FILE,
     CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS,
+    CONST_UV_LOCK_FILENAME,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import run_subprocess
@@ -148,18 +149,22 @@ def output_text(stdout: str | None, stderr: str | None) -> str:
     return text[-CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS:]
 
 
-def pre_commit_command(config: Path, *args: str) -> list[str]:
-    """The command line of `pre-commit <args>` with the configuration `config`, started with `uv`
-    from the environment of the checkout. `--frozen` uses `uv.lock` as it is: a plain `uv run`
-    locks a stale `uv.lock` again and writes it, and the step then refuses the dirty worktree
-    (#6557). The child is no `git` or `gh` client, so it holds no token."""
-    return [BIN_UV, "run", "--frozen", BIN_PRE_COMMIT, *args, "--config", str(config)]
+def pre_commit_command(source: Path, config: Path, *args: str) -> list[str]:
+    """The command line of `pre-commit <args>` in the checkout `source`, with the configuration
+    `config`. A checkout with a `uv.lock` gets the `pre-commit` of its environment, started with
+    `uv run --frozen`: a plain `uv run` locks a stale `uv.lock` again and writes it, and the step
+    then refuses the dirty worktree (#6557). The bootstrap builds no environment for a checkout
+    with no `uv.lock`, so it gets the `pre-commit` on PATH, which the runner image holds (#7926).
+    The child is no `git` or `gh` client, so it holds no token."""
+    locked = (source / CONST_UV_LOCK_FILENAME).is_file()
+    environment = (BIN_UV, "run", "--frozen") if locked else ()
+    return [*environment, BIN_PRE_COMMIT, *args, "--config", str(config)]
 
 
 def _pre_commit(source: Path, config: Path, *args: str) -> HookRun:
     """Run `pre-commit <args>` in the checkout, with the tools of the checkout first on PATH
     (#6517). A run that runs out of time is a failure that no repair round can fix."""
-    command = pre_commit_command(config, *args)
+    command = pre_commit_command(source, config, *args)
     limit = load_settings().roadmap.implement.command_timeout_seconds
     try:
         done = run_subprocess(

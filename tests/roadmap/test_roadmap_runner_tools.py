@@ -301,12 +301,13 @@ def test_main_prints_each_failure_and_exits_1(
 def test_main_checks_the_tools_of_the_image_and_no_tool_of_the_checkout(
     every_tool_passes: ProcessFake, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The image holds no dev dependency (#6517): pytest, ruff, mypy and pre-commit come from the
-    venv of a checkout after its bootstrap, so the check of the image runs none of them."""
+    """The image holds no dev dependency (#6517): pytest, ruff and mypy come from the venv of a
+    checkout after its bootstrap, so the check of the image runs none of them. It runs the
+    `pre-commit` of the image, which a checkout with no `uv.lock` uses (#7926)."""
     assert main([]) == 0
     assert f"All {len(IMAGE_TOOLS)} runner tools are on PATH and run." in capsys.readouterr().out
     started = {call.argv[0] for call in every_tool_passes.calls}
-    assert started & {"pytest", "ruff", "mypy", "pre-commit"} == set()
+    assert started & {"pytest", "ruff", "mypy", "pre-commit"} == {"pre-commit"}
 
 
 # ── The coder environment of a checkout (#6517) ──────────────────────────────────────────────
