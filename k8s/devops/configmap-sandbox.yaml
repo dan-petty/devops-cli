@@ -19,25 +19,16 @@ data:
     \ stays on local/qwen3.8:27b only while its\n  # grade is above 90% over 7 days\
     \ and its largest request stays under 256,000 tokens (owner\n  # decision of 2026-11-13).\
     \ A task that sets no model uses ai.model. The embedding slot stays\n  # the embedding\
-    \ model, because a chat model cannot embed.\n  # By the owner decision of 2026-11-30\
-    \ (#7909), the plan and implement tasks name\n  # claude-sonnet-5-5: stage, stage_review,\
-    \ fix_plan, fix_plan_review, implement and\n  # implement_split. Their prompts\
-    \ leave the cluster to Anthropic (SECURITY.md rule 13). Use\n  # the bare group\
-    \ name: anthropic/claude-sonnet-5-5 gets no Claude request profile (#7910).\n\
-    \  # A call of the group that fails goes to deepseek-v4.1-flash-1017 (the gateway\
-    \ fallback).\n  # Each of these tasks sets reasoning_effort high by the owner\
-    \ decision of 2026-11-30\n  # (#7974), so the effort does not follow the default\
-    \ of the vendor. A ladder tier of the\n  # implement job takes the setting of\
-    \ the task implement.\n  # Each prompt of a DeepSeek slot leaves the cluster to\
-    \ OpenRouter (SECURITY.md rule 13).\n  # The DeepSeek slots name the gateway group\
-    \ deepseek-v4.1-flash-1017. On 2026-11-16 its\n  # dated model waited about 300\
-    \ s for its first token on OpenRouter, and every job call\n  # failed until a\
-    \ person moved the slots to deepseek-v4.1-flash (#5988). The group now does\n\
-    \  # this itself (#5990): a failed call or a failed health check takes the dated\
-    \ model out of\n  # the routing, the next calls go to order 2 (the undated model,\
-    \ about 4 times the input\n  # price), and the dated model gets its calls back\
-    \ when its checks pass. A call in flight\n  # when the stall begins still fails,\
-    \ and the client sends it again (#5965).\n  model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \ model, because a chat model cannot embed.\n  # Each prompt of a DeepSeek slot\
+    \ leaves the cluster to OpenRouter (SECURITY.md rule 13).\n  # The DeepSeek slots\
+    \ name the gateway group deepseek-v4.1-flash-1017. On 2026-11-16 its\n  # dated\
+    \ model waited about 300 s for its first token on OpenRouter, and every job call\n\
+    \  # failed until a person moved the slots to deepseek-v4.1-flash (#5988). The\
+    \ group now does\n  # this itself (#5990): a failed call or a failed health check\
+    \ takes the dated model out of\n  # the routing, the next calls go to order 2\
+    \ (the undated model, about 4 times the input\n  # price), and the dated model\
+    \ gets its calls back when its checks pass. A call in flight\n  # when the stall\
+    \ begins still fails, and the client sends it again (#5965).\n  model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
     \  # `model` and `tasks.*.model` name generative models: they write the plans,\
     \ comments, code\n  # and findings, and they use tools. A decision model is a\
     \ different kind: it answers one\n  # closed question (yes/no, one option or a\
@@ -73,62 +64,66 @@ data:
     \ per million and charges no output (k8s/README.md of\n    # dan-petty/homelab,\
     \ #4296). The client records the tokens of each Jev decision call in the\n   \
     \ # spend ledger.\n    typesafe/jev-1.14:\n      prompt_usd_per_million: 0.042\n\
-    \      completion_usd_per_million: 0.0\n  tasks:\n    # The stage job plans with\
-    \ Sonnet by the owner decision of 2026-11-30 (#7909). Earlier,\n    # Sonnet was\
-    \ the planner's model from 2026-11-09 (#4204) to 2026-11-10 (#4369) and cost\n\
-    \    # about 67 USD a week there. At the token volume of the 7 days to 2026-11-30,\
-    \ with 96%\n    # of the input from the cache, stage on Sonnet costs about 125\
-    \ USD a day.\n    # A plan run needs about 38,000 tokens for its first request\
-    \ and 1.5 million input tokens\n    # in 23 requests, and the run ends its tools\
-    \ at three quarters of the window. At 65,536\n    # tokens the tools ended after\
-    \ 2 or 3 requests, and the model answered with a placeholder\n    # (#3880). No\
-    \ provider limit sets 256,000 tokens now: the Sonnet group allows 1,000,000\n\
-    \    # input tokens. On DeepSeek, the stage run reached its window stop in 5 of\
-    \ the 28\n    # six-hour periods of the 7 days to 2026-11-19\n    # (devops_cli_roadmap_tool_limit_hits_total,\
-    \ limit \"window\").\n    stage:\n      model: claude-sonnet-5-5\n      reasoning_effort:\
-    \ high\n      context_window: 256000\n    # The review run of a plan has the read\
-    \ tools of the planner, so it takes the default\n    # window of 32,768 tokens\
-    \ when it sets none. The run ends its tools at three quarters of\n    # the window,\
+    \      completion_usd_per_million: 0.0\n  tasks:\n    # The roadmap jobs plan\
+    \ with DeepSeek through the gateway group deepseek-v4.1-flash-1017\n    # (#3155),\
+    \ which moves a call to the undated model while the dated model stalls (#5990).\n\
+    \    # By the owner decision of 2026-11-10 the planner names\n    # DeepSeek again\
+    \ (#4369), and the one-model rule of #3874 holds for each job that has no\n  \
+    \  # trial. Sonnet was the planner's model from 2026-11-09 (#4204) and cost about\n\
+    \    # 67 USD a week there. A later trial may name Sonnet again with context_window\
+    \ 200000;\n    # the Sonnet group allows 1,000,000 input tokens. The plan and\
+    \ implement tasks named\n    # Sonnet again from 2026-11-30 (#7909), and by the\
+    \ owner decision of 2026-12-01 (#8028)\n    # they name DeepSeek.\n    # A plan\
+    \ run needs about 38,000 tokens for its first request and 1.5 million input tokens\n\
+    \    # in 23 requests, and the run ends its tools at three quarters of the window.\
+    \ At 65,536\n    # tokens the tools ended after 2 or 3 requests, and the model\
+    \ answered with a placeholder\n    # (#3880). No provider limit sets 256,000 tokens\
+    \ now: on 2026-11-19 each fp8 endpoint of\n    # the group offered 1,000,000 tokens\
+    \ or more, and the group allows 1,048,576. The stage\n    # run reached its window\
+    \ stop in 5 of the 28 six-hour periods of the 7 days to 2026-11-19\n    # (devops_cli_roadmap_tool_limit_hits_total,\
+    \ limit \"window\").\n    stage:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    # The review run of a plan has the read tools\
+    \ of the planner, so it takes the default\n    # window of 32,768 tokens when\
+    \ it sets none. The run ends its tools at three quarters of\n    # the window,\
     \ which is 24,576 tokens: too soon for the first request and 8 tool calls\n  \
     \  # (#3911). A run that the window ends too soon fails the item.\n    stage_review:\n\
-    \      model: claude-sonnet-5-5\n      reasoning_effort: high\n      context_window:\
+    \      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n      context_window:\
     \ 256000\n    # The step fix-plan repairs a plan with the stage planner and its\
     \ review, on tasks of its\n    # own, so a trial of the stage job does not move\
-    \ it.\n    fix_plan:\n      model: claude-sonnet-5-5\n      reasoning_effort:\
-    \ high\n      context_window: 256000\n    fix_plan_review:\n      model: claude-sonnet-5-5\n\
-    \      reasoning_effort: high\n      context_window: 256000\n    # Refine ran\
-    \ a trial on the local model from 2026-11-16, and returned to DeepSeek on the\n\
-    \    # same day: 2 of its first 8 runs ended with no structured reply (UnexpectedModelBehavior).\n\
-    \    refine:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n    \
-    \  context_window: 256000\n    refine_review:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \ it.\n    fix_plan:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    fix_plan_review:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    # Refine ran a trial on the local model from\
+    \ 2026-11-16, and returned to DeepSeek on the\n    # same day: 2 of its first\
+    \ 8 runs ended with no structured reply (UnexpectedModelBehavior).\n    refine:\n\
+    \      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n      context_window:\
+    \ 256000\n    refine_review:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
     \      context_window: 256000\n    # The alternatives check ran a trial on the\
     \ local model from 2026-11-16, and returned to\n    # DeepSeek on the same day:\
     \ it passed 8 of 20 runs, and 11 ended with no structured reply\n    # (UnexpectedModelBehavior)\
     \ (#5933).\n    alternatives:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
     \      context_window: 256000\n    consolidate:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
     \      context_window: 256000\n    # The implement job runs every step on the\
-    \ same group (#3573), Sonnet by the owner\n    # decision of 2026-11-30 (#7909).\
-    \ Its prompts, which hold the code of the repository,\n    # leave the cluster\
-    \ to Anthropic (SECURITY.md rule 13). The window is 256,000 tokens.\n    # No\
-    \ provider limit sets it: the Sonnet group allows 1,000,000 input tokens. The\
-    \ task\n    # implement_split is the call that splits a task group of the job.\n\
-    \    implement:\n      model: claude-sonnet-5-5\n      reasoning_effort: high\n\
-    \      context_window: 256000\n    implement_split:\n      model: claude-sonnet-5-5\n\
-    \      reasoning_effort: high\n      context_window: 256000\n    # The fix-checks\
-    \ Job runs a step of the implement job, so its task gets the window of the\n \
-    \   # implement task. With no entry, its window is the code default of 128,000\
-    \ tokens.\n    # fix_checks passed 1 of 8 runs in the 7 days to 2026-11-19, and\
-    \ a limit of a job under\n    # 80% goes up. No failure of the 8 is a window stop.\n\
-    \    fix_checks:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
-    \      context_window: 256000\n    # Intake and retitle run on the local model\
-    \ in the cluster, by the owner decision of\n    # 2026-11-15, so their prompts\
-    \ stay in the cluster.\n    intake:\n      model: local/qwen3.8:27b\n    retitle:\n\
-    \      model: local/qwen3.8:27b\n    chat:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
-    \    embedding:\n      model: local/qwen3-embedding:0.6b\n# devops-cli's cache\
-    \ Valkey in namespace llm (llm/valkey-devops.yaml of dan-petty/homelab):\n# the\
-    \ embedding cache and the threat-intelligence cache. Its password reaches the\
-    \ pod from\n# Secret devops-cli as DEVOPS_CLI_VALKEY_PASSWORD, never from this\
-    \ ConfigMap.\nvalkey:\n  url: valkey://valkey-devops.llm.svc.cluster.local:6379/0\n\
+    \ same group (#3573). Its prompts, which hold\n    # the code of the repository,\
+    \ leave the cluster to OpenRouter (SECURITY.md rule 13). The\n    # window is\
+    \ 256,000 tokens. No provider limit sets it: on 2026-11-19 each fp8 endpoint of\n\
+    \    # the group offered 1,000,000 tokens or more, and the group allows 1,048,576.\
+    \ The task\n    # implement_split is the call that splits a task group of the\
+    \ job.\n    implement:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    implement_split:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \      context_window: 256000\n    # The fix-checks Job runs a step of the implement\
+    \ job, so its task gets the window of the\n    # implement task. With no entry,\
+    \ its window is the code default of 128,000 tokens.\n    # fix_checks passed 1\
+    \ of 8 runs in the 7 days to 2026-11-19, and a limit of a job under\n    # 80%\
+    \ goes up. No failure of the 8 is a window stop.\n    fix_checks:\n      model:\
+    \ openrouter/deepseek/deepseek-v4.1-flash-1017\n      context_window: 256000\n\
+    \    # Intake and retitle run on the local model in the cluster, by the owner\
+    \ decision of\n    # 2026-11-15, so their prompts stay in the cluster.\n    intake:\n\
+    \      model: local/qwen3.8:27b\n    retitle:\n      model: local/qwen3.8:27b\n\
+    \    chat:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n    embedding:\n\
+    \      model: local/qwen3-embedding:0.6b\n# devops-cli's cache Valkey in namespace\
+    \ llm (llm/valkey-devops.yaml of dan-petty/homelab):\n# the embedding cache and\
+    \ the threat-intelligence cache. Its password reaches the pod from\n# Secret devops-cli\
+    \ as DEVOPS_CLI_VALKEY_PASSWORD, never from this ConfigMap.\nvalkey:\n  url: valkey://valkey-devops.llm.svc.cluster.local:6379/0\n\
     # Qdrant in namespace llm, the vector store of the RAG index. The pods send the\
     \ read-only key\n# from Secret devops-cli as DEVOPS_CLI_QDRANT_API_KEY, never\
     \ from this ConfigMap (#3823).\nqdrant:\n  url: http://qdrant.llm.svc.cluster.local:6333\n\
@@ -249,26 +244,28 @@ data:
     \ and changes no issue. The switch\n    # to `on` is #6588.\n    references: plan\n\
     \  # Every step class of the implement job has one tier (#3573), as the cluster\
     \ ConfigMap has\n  # it: a failure that selects `change_tier` ends the step. The\
-    \ tier is Sonnet by the owner\n  # decision of 2026-11-30 (#7909). A Sonnet tier\
-    \ sends the prompts of a step to Anthropic\n  # (SECURITY.md rule 13).\n  implement:\n\
-    \    # The items that the job takes: bug and security items only (#7975).\n  \
-    \  filter:\n      - status=ready\n      - status=planned\n      - type=bug\n \
-    \     - type=security\n    # The effort values of the passes of the job (#3385):\
-    \ the job takes a low-effort item, and a\n    # medium-effort item only when no\
-    \ low-effort item is selectable.\n    effort:\n      - low\n      - medium\n \
-    \   ladder:\n      edit: [claude-sonnet-5-5]\n      repair: [claude-sonnet-5-5]\n\
-    \    # The limits that end an implement attempt (#5440) are twice the code defaults,\
-    \ by the\n    # owner decision of 2026-11-13 for the jobs under 80%, and again\
-    \ on 2026-11-16 (#5583).\n    # The token budgets count new tokens: input that\
-    \ the cache does not hold, and output.\n    # The times nest: a command ends before\
-    \ its step, and a step before its item. The item\n    # time is not twice its\
-    \ default of 12600 s: it stops at the 14400 s ceiling of the\n    # deadline of\
-    \ the Job.\n    repair_rounds: 6\n    # The two token budgets are four times the\
-    \ code defaults: the owner rule of 2026-11-16\n    # gives every job generous\
-    \ token limits while the jobs are not yet reliable (#5970).\n    step_token_budget:\
-    \ 32000000\n    item_token_budget: 80000000\n    command_timeout_seconds: 3600\n\
-    \    request_timeout_seconds: 2400\n    step_time_limit_seconds: 10800\n    item_time_limit_seconds:\
-    \ 14400\n    deadline_stall_seconds: 8400\n    deadline_extension_seconds: 10800\n\
-    \    digest_clears_per_class: 2\n    digest_clears_per_item: 6\n    continuations_per_item:\
+    \ owner decided on 2026-11-10\n  # (#4371) to use DeepSeek first. The code of\
+    \ #4274 supports more tiers for each class, and a\n  # Sonnet tier is a later\
+    \ trial, after a Sonnet investigation. A Sonnet tier sends the prompts\n  # of\
+    \ a step to Anthropic (SECURITY.md rule 13).\n  implement:\n    # The items that\
+    \ the job takes: bug and security items only (#7975).\n    filter:\n      - status=ready\n\
+    \      - status=planned\n      - type=bug\n      - type=security\n    # The effort\
+    \ values of the passes of the job (#3385): the job takes a low-effort item, and\
+    \ a\n    # medium-effort item only when no low-effort item is selectable.\n  \
+    \  effort:\n      - low\n      - medium\n    ladder:\n      edit: [openrouter/deepseek/deepseek-v4.1-flash-1017]\n\
+    \      repair: [openrouter/deepseek/deepseek-v4.1-flash-1017]\n    # The limits\
+    \ that end an implement attempt (#5440) are twice the code defaults, by the\n\
+    \    # owner decision of 2026-11-13 for the jobs under 80%, and again on 2026-11-16\
+    \ (#5583).\n    # The token budgets count new tokens: input that the cache does\
+    \ not hold, and output.\n    # The times nest: a command ends before its step,\
+    \ and a step before its item. The item\n    # time is not twice its default of\
+    \ 12600 s: it stops at the 14400 s ceiling of the\n    # deadline of the Job.\n\
+    \    repair_rounds: 6\n    # The two token budgets are four times the code defaults:\
+    \ the owner rule of 2026-11-16\n    # gives every job generous token limits while\
+    \ the jobs are not yet reliable (#5970).\n    step_token_budget: 32000000\n  \
+    \  item_token_budget: 80000000\n    command_timeout_seconds: 3600\n    request_timeout_seconds:\
+    \ 2400\n    step_time_limit_seconds: 10800\n    item_time_limit_seconds: 14400\n\
+    \    deadline_stall_seconds: 8400\n    deadline_extension_seconds: 10800\n   \
+    \ digest_clears_per_class: 2\n    digest_clears_per_item: 6\n    continuations_per_item:\
     \ 4\n    max_requests: 1000\n    max_tool_calls: 3000\n    tool_retries: 10\n\
     \    model_resends: 2\n"
