@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.269.0](https://github.com/dan-petty/devops-cli/compare/v0.268.5...v0.269.0) (2026-12-01)
+
+
+### Features
+
+* **k8s:** run plan and implement jobs on DeepSeek again ([#8030](https://github.com/dan-petty/devops-cli/issues/8030)) ([62b3d45](https://github.com/dan-petty/devops-cli/commit/62b3d45720ac12f6da4a27807c728722c4c18bdd))
+
 ## [0.268.5](https://github.com/dan-petty/devops-cli/compare/v0.268.4...v0.268.5) (2026-12-01)
 
 
