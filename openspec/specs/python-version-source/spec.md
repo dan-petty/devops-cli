@@ -65,3 +65,10 @@ The `runner` and `uv-seed` stages of the `Dockerfile` SHALL take the Python mino
 #### Scenario: The seed records the version of the file
 - **WHEN** CI builds the target `uv-seed-smoke` of `smoke.Dockerfile`
 - **THEN** the `python` of `seed.json` equals the minor of `.python-version`
+
+### Requirement: The version file names the minor only
+`.python-version` SHALL hold a `major.minor` version with no patch, so that a new patch of Python needs no edit and no newer uv.
+
+#### Scenario: The file holds no patch
+- **WHEN** a person reads `.python-version`
+- **THEN** it holds `3.14` and not `3.14.10`

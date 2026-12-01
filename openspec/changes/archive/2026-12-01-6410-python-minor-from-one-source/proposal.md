@@ -30,7 +30,7 @@ A new Python minor needs hand edits (#6410). Custom managers of `.github/renovat
 - A Python minor update changes `.python-version` and the `FROM` lines only.
 - `[tool.mypy] python_version`, `[tool.ty.environment] python-version` and `requires-python` stay the lowest version that the project supports. A person raises them.
 - The default image follows the interpreter that runs devops.
-- CI runs the patch of `.python-version`, and no longer the newest patch of the minor that the pinned uv knows.
+- `.python-version` names the minor only (`3.14`). uv takes the newest patch that the pinned uv knows, so a new patch needs no edit and no newer uv, and the file changes only at a new minor.
 - The cap `<3.15.0` held a real block: `cel-expr-python` and `lupa` had no `cp315` wheel (#7291). The Dashboard approval is now the one hold.
 
 This change fits one pull request.
