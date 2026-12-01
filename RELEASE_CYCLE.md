@@ -1,13 +1,23 @@
 # Release Cycle — devops-cli
 
-This page is for the person who releases `devops-cli`. [release-please](https://github.com/googleapis/release-please) makes every release from `main`. On each push to `main` that opens or updates a release pull request, the release workflow turns on GitHub auto-merge with the release App token (#6851), and GitHub merges it when its checks pass. The workflow `release-merge.yml` also runs every 6 hours as a safety net when every guard holds ([Scheduled Merge](#scheduled-merge)), and a person can merge it at any time. release-please writes `CHANGELOG.md`, `.release-please-manifest.json` and the version lines, so nobody edits those by hand. Agents change the release workflow and its configuration only through ordinary pull requests.
+This page is for the person who releases `devops-cli`. [release-please](https://github.com/googleapis/release-please) makes every release from `main`. On each push to `main` that opens or updates a release pull request, the release workflow turns on GitHub auto-merge with the release App token (#6851), and GitHub merges it when its checks pass. The workflow `release-merge.yml` also runs every 6 hours as a safety net when every guard holds ([Scheduled Merge](#scheduled-merge)), and a person can merge it at any time. release-please writes `CHANGELOG.md`, `.release-please-manifest.json` and the version lines, so nobody edits those by hand. Agents change the release workflows and their configuration only through ordinary pull requests.
 
 ## How the Release Pull Request Is Made
 
 1. Every pull request into `main` has a [Conventional Commit](https://www.conventionalcommits.org/) title, and the squash commit takes it ([`CONTRIBUTING.md`](CONTRIBUTING.md)).
-2. On each push to `main`, the `Release` workflow (`.github/workflows/release.yml`) runs [release-please-action](https://github.com/googleapis/release-please-action). It opens one release pull request, or updates the one that is open.
+2. On each push to `main`, the `Release` workflow ([`release.yml`](.github/workflows/release.yml)) calls the reusable release workflow of [dan-petty/github-workflows](https://github.com/dan-petty/github-workflows). Its job `Release / Release Please` runs [release-please-action](https://github.com/googleapis/release-please-action). It opens one release pull request, or updates the one that is open.
 3. release-please derives the version from the titles merged since the last release. The release pull request holds that version, the new section of `CHANGELOG.md`, `.release-please-manifest.json` and the version lines of `pyproject.toml` and `uv.lock`.
 4. The release pull request shows the same required checks as every pull request. It runs no test shard: its `Tests & Coverage` passes when `Tests & Coverage` passed in the push run of `main` that it is based on ([ADR 0043](docs/adr/0043-required-checks-and-main-ruleset-gate-merges.md)). First, the job `Tests on Main` runs `devops_cli.release.release_files` from the base commit and fails if the pull request changes any path outside the release-please file set, while a clean release pull request keeps its automatic merge; then it waits for the push run of `main` to end.
+
+## Release Workflow Files
+
+| File | Owner | Content |
+| :--- | :--- | :--- |
+| [`release.yml`](.github/workflows/release.yml) | The repository template of `dan-petty/github-workflows` | The call of the release workflow of the library, at a pinned commit, and the call of `publish.yml` for a release |
+| [`publish.yml`](.github/workflows/publish.yml) | This repository | The jobs that publish a release |
+| [`release-image.yml`](.github/workflows/release-image.yml) | This repository | The three jobs of one image of the `Dockerfile` |
+
+Do not edit `release.yml` by hand. `copier update` writes it again from the library and from the answers of `.copier-answers.yml` ([`CONTRIBUTING.md`](CONTRIBUTING.md), Template Updates).
 
 ## Scheduled Merge
 
@@ -43,47 +53,80 @@ A person can merge the release pull request at any time, and must do so when a g
 
 ## Automatic Merge
 
-On each push to `main` that opens or updates a release pull request, the step `Enable auto-merge on the release pull request` of `release.yml` turns on auto-merge with the release App token (#6851). GitHub merges it when the required checks and the rules of the `main` ruleset pass. If they already passed, GitHub merges it at once. The App token does it, because a merge that `GITHUB_TOKEN` makes starts no workflow, and then no run creates the release.
+On each push to `main` that opens or updates a release pull request, the step `Enable auto-merge on the release pull request` of the job `Release / Release Please` turns on auto-merge with the release App token (#6851). GitHub merges it when the required checks and the rules of the `main` ruleset pass. If they already passed, GitHub merges it at once. The App token does it, because a merge that `GITHUB_TOKEN` makes starts no workflow, and then no run creates the release.
 
 The scheduled workflow `release-merge.yml` also runs every 6 hours as a safety net ([Scheduled Merge](#scheduled-merge)), and a person can merge at any time. To stop an automatic release, turn off auto-merge in the release pull request (**Disable auto-merge** in the GitHub web UI) before its checks pass, or set the label `hold-release`.
 
 ## What the Merge Publishes
 
-The `Release` run of the merge creates the tag and the GitHub release as a draft (`draft` and `force-tag-creation` in `release-please-config.json`). The repository has immutable releases, which `devops repos onboard` turns on: a published release takes no more files, and its tag cannot move. The image jobs publish first. `Upload Release Assets` starts only when each image job of the table passed (#7444). It attaches the files to the draft and then publishes it, in one step. So a consumer that pins a published release finds each image of the release with its tag. Renovate, which updates the git pins of other repositories, is such a consumer. These jobs publish, in this order:
+The `Release` run of the merge creates the tag and the GitHub release as a draft (`draft` and `force-tag-creation` in `release-please-config.json`). Then its job `Publish` calls [`publish.yml`](.github/workflows/publish.yml) with the release tag and the commit that the tag names. A run that creates no release shows one skipped job `Publish`.
+
+The repository has immutable releases, which `devops repos onboard` turns on: a published release takes no more files, and its tag cannot move. The image jobs publish first. `Publish / Upload Release Assets` starts only when each image job of the table passed (#7444). It attaches the files to the draft and then publishes it, in one step. So a consumer that pins a published release finds each image of the release with its tag. Renovate, which updates the git pins of other repositories, is such a consumer. These jobs publish, in this order:
 
 | Job | Publishes |
 | :--- | :--- |
-| `Build DevContainer Image`, `Smoke-Test DevContainer Image`, `Attest & Tag DevContainer Image` | `ghcr.io/dan-petty/devops-cli/devcontainer`, tagged with the release tag and `latest` |
-| `Service Image / Build`, `Service Image / Verify`, `Service Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/service`, tagged with the release tag and `latest` |
-| `Runner Image / Build`, `Runner Image / Verify`, `Runner Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/runner`, the image of the implement Job, tagged with the release tag and `latest` |
-| `MCP Server Image / Build`, `MCP Server Image / Verify`, `MCP Server Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/mcp-server`, the image of Deployment `mcp-server`, tagged with the release tag and `latest` |
-| `UV Seed Image / Build`, `UV Seed Image / Verify`, `UV Seed Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/uv-seed`, the uv cache of the checkouts of the runner Jobs, tagged with the release tag and `latest` |
-| `Upload Release Assets` | The wheel, the sdist and `SHA256SUMS.txt`, attached to the draft release, and then the release itself |
+| `Publish / Build DevContainer Image`, `Publish / Smoke-Test DevContainer Image`, `Publish / Attest & Tag DevContainer Image` | `ghcr.io/dan-petty/devops-cli/devcontainer`, tagged with the release tag and `latest` |
+| `Publish / Service Image / Build`, `Publish / Service Image / Verify`, `Publish / Service Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/service`, tagged with the release tag and `latest` |
+| `Publish / Runner Image / Build`, `Publish / Runner Image / Verify`, `Publish / Runner Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/runner`, the image of the implement Job, tagged with the release tag and `latest` |
+| `Publish / MCP Server Image / Build`, `Publish / MCP Server Image / Verify`, `Publish / MCP Server Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/mcp-server`, the image of Deployment `mcp-server`, tagged with the release tag and `latest` |
+| `Publish / UV Seed Image / Build`, `Publish / UV Seed Image / Verify`, `Publish / UV Seed Image / Attest & Tag` | `ghcr.io/dan-petty/devops-cli/uv-seed`, the uv cache of the checkouts of the runner Jobs, tagged with the release tag and `latest` |
+| `Publish / Upload Release Assets` | The wheel, the sdist and `SHA256SUMS.txt`, attached to the draft release, and then the release itself |
 
 The `Build` job of an image builds the image one time and pushes it by digest, with no tag. The `Verify` job pulls that digest, runs [`.github/actions/image-smoke`](.github/actions/image-smoke/action.yml) (the same smoke definition that `ci.yml` runs on [`smoke.Dockerfile`](smoke.Dockerfile) and container checks), and scans it. The `Attest & Tag` job attests the digest, puts the release tag and `latest` on it, and checks that each tag names that digest. Each image goes through its own three jobs of [`release-image.yml`](.github/workflows/release-image.yml), so a failed job of one image stops no job of another image. But a failed job of any image stops the publication: the release stays a draft ([A Release That Stays a Draft](#a-release-that-stays-a-draft)). A digest that fails `Verify` gets no tag, and Image Updater reads only `latest`, so that digest reaches no cluster.
 
 Argo CD Image Updater then moves the Service, the CronJob templates of the runner image and Deployment `mcp-server` onto the new image digests ([`docs/CLUSTER.md`](docs/CLUSTER.md#service-image-updates), Service Image Updates).
 
+### Signer of Each Image
+
+The build provenance of each image names the workflow that signed it.
+
+| Image | Signer workflow |
+| :--- | :--- |
+| `devcontainer` | `https://github.com/dan-petty/devops-cli/.github/workflows/publish.yml@refs/heads/main` |
+| `service`, `runner`, `mcp-server`, `uv-seed` | `https://github.com/dan-petty/devops-cli/.github/workflows/release-image.yml@refs/heads/main` |
+
+A `devcontainer` image of a release from before #7980 has the signer `https://github.com/dan-petty/devops-cli/.github/workflows/release.yml@refs/heads/main`.
+
+To verify one image with the GitHub CLI, give the signer of the table:
+
+```bash
+gh attestation verify oci://ghcr.io/dan-petty/devops-cli/devcontainer:latest \
+  --repo dan-petty/devops-cli \
+  --cert-identity https://github.com/dan-petty/devops-cli/.github/workflows/publish.yml@refs/heads/main
+```
+
 ## When a Publish Job Fails
 
 1. Open the failed `Release` run in the **Actions** tab of the repository.
-2. Read the log of each failed job.
-3. If the cause is outside the repository, such as a registry outage, click **Re-run failed jobs**. The jobs that passed keep their results. A re-run of a `Verify` job pulls and scans the same digest again. GitHub also runs each job that needs a failed job, so `Upload Release Assets` then publishes the release.
-4. If the scan of an image finds a vulnerability that a new package outside the repository fixes, open the `Build` job of that image and re-run that job. GitHub also re-runs the `Verify` and `Attest & Tag` jobs of the image, and then `Upload Release Assets`. So the new build takes the new packages, `Verify` scans the new digest, and the job publishes the release after the new tag. A published release takes no file, so `Upload Release Assets` fails with HTTP 422 in a re-run after the publication. The image keeps its new tags. Do not use **Re-run all jobs**: release-please then runs again, finds no release to create, and each image job skips.
-5. If the cause is in the repository, fix it in a pull request into `main`. The fix ships in the next release.
+2. Read the log of each failed job. Look at the result of the job `Release / Release Please`.
+3. If the cause is in the repository, fix it in a pull request into `main`. The fix ships in the next release.
+4. If the job `Release / Release Please` also failed, do not click **Re-run failed jobs** first. Follow [The Release Job Also Failed](#the-release-job-also-failed).
+5. If the cause is outside the repository, such as a registry outage, click **Re-run failed jobs**. The jobs that passed keep their results. A re-run of a `Verify` job pulls and scans the same digest again. GitHub also runs each job that needs a failed job, so `Publish / Upload Release Assets` then publishes the release.
+6. If the scan of an image finds a vulnerability that a new package outside the repository fixes, open the `Build` job of that image and re-run that job. GitHub also re-runs the `Verify` and `Attest & Tag` jobs of the image, and then `Publish / Upload Release Assets`. So the new build takes the new packages, `Verify` scans the new digest, and the job publishes the release after the new tag. A published release takes no file, so `Publish / Upload Release Assets` fails with HTTP 422 in a re-run after the publication. The image keeps its new tags.
+
+Do not use **Re-run all jobs**: release-please then runs again, finds no release to create, and the run skips `Publish`.
+
+### The Release Job Also Failed
+
+release-please can report a release and then fail, for example at the next release pull request. The run then publishes, and no later run reports that release. If a publish job fails in such a run, keep the outputs of the failed release job:
+
+1. Do not click **Re-run failed jobs** or **Re-run all jobs**. The release job then runs again and finds no new release, so the run skips `Publish`.
+2. Open one failed publish job and re-run only that job. GitHub also runs each job that needs it.
+3. Wait for the end of that attempt. Then do step 2 for the next failed publish job.
+4. After the release is published, click **Re-run failed jobs** to run the release job again. The next push to `main` does the same work.
 
 ### A Release That Stays a Draft
 
-A release stays a draft when an image job or `Upload Release Assets` fails, or when `Release Please` fails after it created the draft. The tag exists in each case. Until the publication, the release is not the latest release, and the roadmap Service comments no `Released in <tag>`. A tool that reads the published releases, such as Renovate, does not see it.
+A release stays a draft when an image job or `Publish / Upload Release Assets` fails, or when `Release / Release Please` fails after it created the draft and reports no release. The tag exists in each case. Until the publication, the release is not the latest release, and the roadmap Service comments no `Released in <tag>`. A tool that reads the published releases, such as Renovate, does not see it.
 
-When `Release Please` fails, the run builds no package file and no image, because each publish job needs that job. Look at the labels of the release pull request:
+When the release job fails and the run shows one skipped job `Publish`, the run built no package file and no image. Look at the labels of the release pull request:
 
 - With the label `autorelease: pending`, each `Release` run tries the release again. Delete the draft, which keeps the tag, and then click **Re-run failed jobs**. The re-run creates the draft again and runs the publish jobs. With no deletion, a second draft for the same tag can result.
 - Without that label, no run creates this release again. Publish the draft by hand (step 2). This version gets no image, and the next release ships the changes in its images.
 
-When an image job fails, `Upload Release Assets` skips. When only `Upload Release Assets` fails, each image already has its tag.
+When an image job fails, `Publish / Upload Release Assets` skips. When only `Publish / Upload Release Assets` fails, each image already has its tag.
 
-1. If no newer release is published, click **Re-run failed jobs** ([When a Publish Job Fails](#when-a-publish-job-fails)). When the failed jobs pass, `Upload Release Assets` runs. The upload replaces the files that the draft already holds, and the job then publishes. A re-run uses the workflow file of the failed run, so a later fix of the workflow does not apply to it. Never use **Re-run all jobs**: release-please finds no release to create, so the job skips.
+1. If no newer release is published, re-run the failed jobs ([When a Publish Job Fails](#when-a-publish-job-fails)). When they pass, `Publish / Upload Release Assets` runs. The upload replaces the files that the draft already holds, and the job then publishes. A re-run uses the workflow file of the failed run, so a later fix of the workflow does not apply to it. Never use **Re-run all jobs**: release-please finds no release to create, so the run skips `Publish`.
 2. Publish the draft by hand, in the GitHub web UI under **Releases**, when no re-run can publish it, or when a newer release is published. When an image job failed, publish it only after each image of the table has the release tag. A consumer that pins the release needs its images. Else keep the draft: the next release ships the changes with its images. After the publication, no file can be added or replaced. If the upload of the last run passed, publish the files as they are. If not, make all three files from one build: delete each file that the draft holds, check out the tag, run `uv build --clear`, run `cd dist && sha256sum -- * > SHA256SUMS.txt`, and attach the wheel, the sdist and `SHA256SUMS.txt`. Without `--clear`, `dist/` can keep old builds, and the checksum file lists them. When a newer release is published, clear **Set as the latest release**.
 3. The publication can fail with HTTP 403 or 404 when the files under `.github/workflows/` on `main` differ from those of the release commit. GitHub then asks for the `workflows` permission, which `GITHUB_TOKEN` cannot have ([Update a release](https://docs.github.com/en/rest/releases/releases#update-a-release)). A re-run fails the same way, so publish by hand.
 

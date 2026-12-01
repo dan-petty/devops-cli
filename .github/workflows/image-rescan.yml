@@ -2,7 +2,7 @@ name: Image Rescan
 
 # Rescans the published container images daily for vulnerabilities that are published after a
 # release, and reports them to GitHub Code Scanning (#6406). The matrix scans the latest tag of
-# each image that release.yml publishes, with exit code 0.
+# each image that publish.yml publishes, with exit code 0.
 on:
   schedule:
     # Daily at 04:45 UTC, after the 04:15 UTC devcontainer build and 04:30 UTC service image tests,

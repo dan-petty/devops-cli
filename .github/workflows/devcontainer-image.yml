@@ -1,6 +1,6 @@
 name: DevContainer Image
 
-# Builds the devcontainer image with the actions release.yml uses (#1895), pushes it by digest to a
+# Builds the devcontainer image with the actions publish.yml uses (#1895), pushes it by digest to a
 # registry on the runner, starts it as its remote user, and publishes nothing. It runs on the daily
 # schedule, on a manual run and on a pull request that changes an image input other than src/: the
 # build definition, which pins the devtools image, the build context filter, the project and lock

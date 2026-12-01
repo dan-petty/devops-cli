@@ -46,7 +46,7 @@ current. So the seed holds each package that either sync installs. With no seed,
 another lock, the sync runs online with `UV_HTTP_RETRIES=5`. The Job never needs the seed to
 start.
 
-The smoke test of the runner image in `ci.yml` and `release.yml` runs
+The smoke test of the runner image in `ci.yml` and `release-image.yml` runs
 `python -m devops_cli.roadmap.runner_tools` on the built image, which checks the tools of the
 image, and `python -m devops_cli.roadmap.runner_tools <checkout>` on a copy of the checkout, which
 runs the bootstrap and checks the tools of the checkout. A test in

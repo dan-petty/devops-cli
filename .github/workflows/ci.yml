@@ -41,8 +41,8 @@ env:
 # steps after it (#4677).
 # The release pull request runs only the required checks: each job that no rule of `main` reads
 # skips a branch of this repository whose name starts with `release-please--`. That pull request
-# changes `pyproject.toml` and `uv.lock`, which are image inputs, and release.yml starts and scans
-# each image that it builds before it tags it (#4637).
+# changes `pyproject.toml` and `uv.lock`, which are image inputs, and the release (publish.yml)
+# starts and scans each image that it builds before it tags it (#4637).
 jobs:
   # Fast-failing static gates. Split from the test suite so lint, typing, and formatting
   # errors surface in roughly a minute instead of queuing behind the full suite.
@@ -433,20 +433,20 @@ jobs:
           fi
 
   # AGENTS.md rule 5: a check that averages more than 5 minutes is a P0 bug, with 1 minute of
-  # tolerance for the variation of the runners. The run of one pull request is one sample, so
-  # this job reads the last twenty completed pushes to main from the Actions API, and the last ten
-  # release runs of the jobs Build, Verify and Attest & Tag of the MCP Server and Runner images of
-  # release.yml, such as `Runner Image / Build`. It fails when the mean of any check is over 360 s
-  # (#2699, #5247, #6522, #6734). One read of release.yml serves its six checks and stops after a
-  # fixed count of runs, so the job ends inside its timeout. Then it writes its report into the
-  # body of the open P0 issue of the check, or files one when none is open, so one breach has
+  # tolerance for the variation of the runners. The run of one pull request is one sample, so this
+  # job reads the last twenty completed pushes to main from the Actions API, and the last ten
+  # release runs of the jobs Build, Verify and Attest & Tag of the MCP Server and Runner images in
+  # release.yml, such as `Publish / Runner Image / Build`. It fails when the mean of any check is
+  # over 360 s (#2699, #5247, #6522, #6734). One read of release.yml serves its six checks and stops
+  # after a fixed count of runs, so the job ends inside its timeout. Then it writes its report into
+  # the body of the open P0 issue of the check, or files one when none is open, so one breach has
   # one issue. The time of a run is the run time of the slowest shard job plus that of the job
   # `Tests & Coverage`, which joins the shards (#3050). The time the jobs waited for a runner is
-  # shown on its own line and is not counted (#4634). The job runs only on the daily schedule and
-  # on a manual run: a merge does not change the window of twenty runs much, and a red alarm on
-  # each push to main hid the result of the tests of that push (#4634). No pull request waits for
-  # it. It reads the conclusion of the test job, not of the run, so a failed run still gives its
-  # test time to the window. It needs `actions: read`, and `issues: write` for the P0 issue.
+  # shown on its own line and is not counted (#4634). The job runs only on the daily schedule and on
+  # a manual run: a merge does not change the window of twenty runs much, and a red alarm on each
+  # push to main hid the result of the tests of that push (#4634). No pull request waits for it. It
+  # reads the conclusion of the test job, not of the run, so a failed run still gives its test time
+  # to the window. It needs `actions: read`, and `issues: write` for the P0 issue.
   job-time:
     name: Test Job Duration
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -476,7 +476,7 @@ jobs:
         run: uv run devops ci job-time --repo "$GITHUB_REPOSITORY" --file-issue
 
   # Builds, smoke-tests and scans the Service image of every pull request but the release pull
-  # request, without pushing it; release.yml publishes it when a release is created (#1486).
+  # request, without pushing it; publish.yml publishes it when a release is created (#1486).
   service-image:
     name: Service Image
     if: >-
@@ -551,7 +551,7 @@ jobs:
           # The final stage runs `apt-get upgrade`: never reuse it, or a cached layer keeps
           # packages a security update has since fixed.
           no-cache-filters: service
-          # The image jobs of a pull request read the registry cache that release.yml writes, and
+          # The image jobs of a pull request read the registry cache that the release writes, and
           # write none: the release is the one writer of the tag (#4646). The package is public,
           # so the read needs no login and no `packages` permission (#6404).
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}/service:buildcache
@@ -575,7 +575,7 @@ jobs:
   # release pull request, without pushing them (#2667, #3220). One job builds both targets with one
   # bake call, so a push starts one hosted job fewer and each pull request queues behind fewer
   # jobs (#4649). Each target keeps its own registry cache and rebuilds its own final stage;
-  # release.yml publishes both images when a release is created.
+  # publish.yml publishes both images when a release is created.
   mcp-server-image:
     name: Runner Image
     if: >-
