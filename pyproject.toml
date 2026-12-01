@@ -92,6 +92,7 @@ dependencies = [
     "boto3==1.44.16",
     "botocore==1.44.16",
     "python-ulid==4.2.0",
+    "loky==3.7.0",
 ]
 
 [project.optional-dependencies]

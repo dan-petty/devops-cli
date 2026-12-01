@@ -84,6 +84,8 @@ _UPDATER_KIND = "ImageUpdater"
 _PLAN = ("upgrade.cattle.io/v1", "Plan")
 _PLAN_CONTAINERS = ("prepare", "upgrade")
 _KUSTOMIZE = ("kubectl", "kustomize")
+# Images resolved at the same time: each resolve waits on its registry, so the CPUs set no bound.
+_RESOLVE_WORKERS = 8
 
 
 @dataclass(frozen=True)
@@ -692,5 +694,5 @@ def resolve_image_pins(
     def resolve(item: tuple[str, tuple[str, ...]]) -> PinResolution:
         return resolve_image(item[0], item[1], client, timeout=timeout)
 
-    with ThreadPoolExecutor(max_workers=render_worker_count()) as pool:
+    with ThreadPoolExecutor(max_workers=_RESOLVE_WORKERS) as pool:
         return list(pool.map(resolve, pins.pinned.items()))

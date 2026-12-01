@@ -639,15 +639,13 @@ def test_an_image_with_a_tag_and_a_digest_is_a_pin_that_resolves_by_its_digest(
     )
 
 
-def test_each_pool_of_the_image_pins_follows_the_render_worker_count(
+def test_the_render_pools_of_the_image_pins_follow_the_render_worker_count(
     tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The collect, the write of the renders and the resolve each run in a pool that
-    `render_worker_count()` sizes, and the three modules keep no fixed `_WORKERS` constant
-    (#8002)."""
+    """The renders of the collect and of the write run in pools that `render_worker_count()` sizes.
+    The resolve waits on the registries, so its pool keeps 8 workers on any CPU count (#8002)."""
     from concurrent.futures import ThreadPoolExecutor
 
-    from devops_cli.k8s import app_render, catalog
     from devops_cli.k8s import image_pins as image_pins_module
 
     sizes: list[int] = []
@@ -664,18 +662,14 @@ def test_each_pool_of_the_image_pins_follows_the_render_worker_count(
     _chart_answers(process_fake)
     env = _env(_tree(tmp_path / "repo", _PRODUCT_PIN))
 
-    pins = collect_image_pins(env)
+    collect_image_pins(env)
     image_pins_module.write_application_renders(env, tmp_path / "work")
     with http_client(EgressLevel.PUBLIC) as client:
         image_pins_module.resolve_image_pins(
             ImagePins(pinned={}, managed=(), local={}, latest={}), client, timeout=5.0
         )
 
-    assert (
-        sizes,
-        [hasattr(module, "_WORKERS") for module in (catalog, app_render, image_pins_module)],
-        bool(pins.pinned),
-    ) == ([2, 2, 2], [False, False, False], True)
+    assert sizes == [2, 2, 8]
 
 
 def test_an_image_with_a_registry_host_a_date_tag_and_a_digest_resolves_by_its_digest(

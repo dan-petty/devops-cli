@@ -89,8 +89,7 @@ def test_each_path_source_is_built_into_a_file_named_for_its_application_and_pla
 def test_the_pool_of_the_builds_follows_the_render_worker_count(
     tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The builds run in a pool that `render_worker_count()` sizes, and the module keeps no fixed
-    `_WORKERS` constant (#8002)."""
+    """The builds run in a pool that `render_worker_count()` sizes (#8002)."""
     from concurrent.futures import ThreadPoolExecutor
 
     from devops_cli.k8s import app_render
@@ -109,7 +108,7 @@ def test_the_pool_of_the_builds_follows_the_render_worker_count(
 
     app_render.write_path_renders(_tree(tmp_path / "repo"), tmp_path / "work")
 
-    assert (sizes, hasattr(app_render, "_WORKERS")) == ([2], False)
+    assert sizes == [2]
 
 
 def test_the_folder_of_the_builds_holds_no_file_of_a_fetched_source(

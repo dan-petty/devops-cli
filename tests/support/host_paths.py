@@ -37,7 +37,6 @@ _ALLOWED_PREFIXES = (
     "/lib",
     "/lib64",
     "/usr/share",
-    "/sys/fs/cgroup",
 )
 
 

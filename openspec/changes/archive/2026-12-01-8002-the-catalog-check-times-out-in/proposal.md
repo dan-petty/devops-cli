@@ -2,49 +2,55 @@
 
 ## Why
 
-#8002: `devops k8s catalog --check` renders in a fixed pool of 8 threads. In a container with a limit of 1 CPU, the renders slow each other down and a remote base fetch can pass the 27 s git limit of kustomize. The command then fails, and an implement job spends all its repair rounds. The worker count must follow the CPU quota of the container.
+#8002: `devops k8s catalog --check` renders in a fixed pool of 8 threads. In a container with a limit of 1 CPU, the renders slow each other down and a remote base fetch can pass the 27 s git limit of kustomize. The command then fails, and an implement job spends all its repair rounds. The worker count must follow the CPUs that the process can use.
 
 ## What Changes
 
-- Add `src/devops_cli/k8s/workers.py` with `render_worker_count(cgroup_root=...)`. It reads the cgroup v2 `cpu.max` file, then the cgroup v1 quota and period files, then `os.process_cpu_count()`. It returns a whole number from 1 through 8.
-- Use `render_worker_count()` as `max_workers` of the thread pool in `src/devops_cli/k8s/catalog.py:def build_catalog`.
-- Use `render_worker_count()` for the pool of `src/devops_cli/k8s/app_render.py:def write_path_renders` and for the three pools of `src/devops_cli/k8s/image_pins.py`. Remove the three fixed `_WORKERS` constants.
-- Add spec requirements to the new capability `k8s-render-workers`, to `k8s-service-catalog` and to `k8s-image-pins`.
-- Leave the pod template unchanged. The helper reads the cgroup quota, so no `PYTHON_CPU_COUNT` variable and no manifest change are needed.
+- Add the dependency `loky==3.7.0` and the type stub `typings/loky.pyi`.
+- Add `src/devops_cli/k8s/workers.py` with `render_worker_count()`: the count of `loky.cpu_count()`, at most 8. `loky.cpu_count()` takes the least of the CPUs of the host, the CPU affinity and the cgroup CPU quota (v2 and v1), and is at least 1.
+- Use `render_worker_count()` as `max_workers` of the render pools: one in `src/devops_cli/k8s/catalog.py:def build_catalog`, one in `src/devops_cli/k8s/app_render.py:def write_path_renders`, and two in `src/devops_cli/k8s/image_pins.py` (`write_application_renders` and `collect_image_pins`).
+- Keep 8 workers in the pool of `src/devops_cli/k8s/image_pins.py:def resolve_image_pins`. Each resolve waits on a registry and starts no process, so a CPU quota must not make the resolve serial.
+- Leave the pod template unchanged.
 - The change fits one pull request.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `k8s-render-workers`: A cgroup v2 quota sets the render workers, A cgroup v1 quota sets the render workers, The process CPU count is the fallback, The worker count stays between 1 and 8
+- `k8s-render-workers`: The render workers follow the usable CPUs
 
 ### Modified Capabilities
 
-- `k8s-image-pins`: The image pin pools follow the worker count
+- `k8s-image-pins`: The image pin renders follow the worker count
 - `k8s-service-catalog`: The render pools follow the worker count
 
 ## Impact
 
-- Code: `src/devops_cli/k8s/workers.py`, `src/devops_cli/k8s/catalog.py`, `src/devops_cli/k8s/app_render.py`, `src/devops_cli/k8s/image_pins.py`
-- Tests: `tests/k8s/test_workers.py`, `tests/k8s/test_k8s_catalog.py`, `tests/k8s/test_app_render.py`, `tests/k8s/test_image_pins.py`
+- Code: `src/devops_cli/k8s/workers.py`, `src/devops_cli/k8s/catalog.py`, `src/devops_cli/k8s/app_render.py`, `src/devops_cli/k8s/image_pins.py`, `typings/loky.pyi`
+- Dependencies: `pyproject.toml`, `uv.lock` (`loky` and its one dependency, `cloudpickle`)
+- Tests: `tests/support/fakes/host_cpus.py`, `tests/k8s/test_workers.py`, `tests/k8s/test_k8s_catalog.py`, `tests/k8s/test_app_render.py`, `tests/k8s/test_image_pins.py`
 
 ## Feasibility
 
-- Tool call `search_code({"text":"_WORKERS","path":"src/devops_cli/k8s"})` showed the fixed pool in three modules: src/devops_cli/k8s/app_render.py:43:`_WORKERS: Final[int] = 8`, src/devops_cli/k8s/catalog.py:58:`_WORKERS: Final[int] = 8` and src/devops_cli/k8s/image_pins.py:88:`_WORKERS = 8`. The staged value of `_WORKERS` is 8 in each module.
-- The same search showed the pools that use it: src/devops_cli/k8s/app_render.py:98:`with ThreadPoolExecutor(max_workers=_WORKERS) as pool:`, src/devops_cli/k8s/catalog.py:1026:`with ThreadPoolExecutor(max_workers=_WORKERS) as pool:`, and three pools in src/devops_cli/k8s/image_pins.py at lines 494, 584 and 697, such as src/devops_cli/k8s/image_pins.py:494:`with ThreadPoolExecutor(max_workers=_WORKERS) as pool:`. That is five pools in three modules.
-- Tool call `search_code({"text":"def ","path":"src/devops_cli/k8s/app_render.py"})` showed src/devops_cli/k8s/app_render.py:73:`def write_path_renders(`, which holds the app render pool.
-- Probe line: `The path `src/devops_cli/k8s/catalog.py` is a file of the staging commit.` Probe line: `The path `cpu.max` is no file of the staging commit. No commit in the history deleted or renamed it.` The cgroup names are file names inside a cgroup root, not repository paths. `src/devops_cli/k8s/workers.py` is a new file that the issue asks to create.
-- The catalog imports image pins, so image pins cannot import the catalog: src/devops_cli/k8s/catalog.py:`from devops_cli.k8s.image_pins import application_chart_commands, application_renders`. This is why the helper needs its own module.
-- The project requires a Python that has `os.process_cpu_count()`. This is read from the earlier stage run of this item, and it is not checked again in this run: not checked.
-- The tests of the three modules sit in `tests/k8s/test_app_render.py`, `tests/k8s/test_image_pins.py` and `tests/k8s/test_k8s_catalog.py`. The context shows `Defined at: src/devops_cli/k8s/catalog.py:1012` for `build_catalog`, and the test `tests/k8s/test_k8s_catalog.py`. The new module `tests/k8s/test_workers.py` mirrors the package `src/devops_cli/k8s/`. The change keeps the signature of `build_catalog`, so no caller changes.
-- Precondition of `render_worker_count`: it needs no checkout, no client and no network. It reads files under `cgroup_root`, so a test uses `tmp_path` and patches `os.process_cpu_count`.
-- No new program or command runs. The `verify` commands use `uv run devops ci test`, which the runner image has through `uv` and `pytest`. No failure class or pod setting is new. The helper only reads files under `/sys/fs/cgroup`, which a read-only root filesystem allows.
-- The full effect on a 1 CPU pod is not checked: no tool of this run can render a kustomize remote base, and `kustomize` is NOT_IN_RUNNER. The first live check is `uv run devops k8s catalog --check --k8s-dir k8s`. It needs a checkout of the environment repository and a network, and a person runs it.
+The premise holds after #8005, which gives a small runner Job 2 CPUs. A probe rendered the remote base `devops-cli//k8s/devops/dashboards?ref=v0.265.4` 8 times with `kubectl kustomize` v1.37.3 on a 16 CPU devcontainer, with `taskset` to set the CPUs and `GIT_TRACE2_EVENT` to time each git command. Each row holds two runs. The limit of kustomize is 27 s for each git command.
+
+| CPUs | Renders at a time | Slowest git command | Time for 8 renders |
+| ---: | ---: | --- | --- |
+| 1 | 8 | 25.1 s, 19.5 s | 39.7 s, 34.5 s |
+| 1 | 1 | 3.7 s, 7.2 s | 46.9 s, 40.3 s |
+| 2 | 8 | 15.6 s, 20.6 s | 26.6 s, 22.6 s |
+| 2 | 2 | 4.4 s, 9.9 s | 27.8 s, 23.8 s |
+| 4 | 8 | 6.5 s, 7.3 s | 12.0 s, 15.3 s |
+| 4 | 4 | 13.5 s, 4.7 s | 24.2 s, 18.1 s |
+
+- On 1 and 2 CPUs, one render for each CPU cuts the slowest git command and costs little time. On 4 CPUs the 8 renders take less time, because a render also waits on the network.
+- With `loky` 3.7.0 and a file mounted at `/sys/fs/cgroup/cpu.max` in a `python:3.14-slim-trixie` container, `os.process_cpu_count()` returned 16 for each value. `render_worker_count()` returned 1, 2 and 3 for the quotas `100000`, `200000` and `250000` of a period of `100000`, and 8 for `max`.
+- On the devcontainer, `taskset -c 0,2` gave 2 workers.
+- A limit on a cluster node is not checked. The first live check is `uv run devops k8s catalog --check --k8s-dir k8s` in a runner Job.
 
 ## Existing Tool Considered
 
-No open, maintained library reads the cgroup v2 `cpu.max` quota or the cgroup v1 quota files. The alternatives check in the issue body records verdict none, and psutil and joblib give only the CPU count or affinity. The change builds `src/devops_cli/k8s/workers.py`. Cost: about 60 lines, 3,000 tokens to build, 1,000 tokens to keep and fix, and 30 minutes. The change deletes the three `_WORKERS` constants.
+`loky` (https://github.com/joblib/loky, BSD-3-Clause, release 3.7.0 of 2026-09-29) covers the need: `loky.cpu_count()` reads the cgroup v2 `cpu.max` file, the cgroup v1 quota and period files, and the CPU affinity. The alternatives check in the issue body gives the verdict none, and says that `joblib` gives the CPU count or affinity only. The source of `loky/backend/context.py` shows the opposite: `_cpu_count_cgroup` reads the quota. The change uses `loky` and builds no reader of cgroup files. `psutil` reads no quota. The change deletes the three `_WORKERS` constants.
 
 ## Dependencies
 
