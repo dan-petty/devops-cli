@@ -271,8 +271,7 @@ A fresh interpreter that imports `devops_cli.dry_run.state` SHALL load neither `
 
 The `devops ci` gate SHALL print each row line with its literal name in square brackets, escaped
 so that Rich markup does not consume it. The name SHALL be the same string that `--only` and
-`--skip` accept. The completed, skipped, timed-out, cancelled and `python_version` lines SHALL
-carry it.
+`--skip` accept. The completed, skipped, timed-out and cancelled lines SHALL carry it.
 
 #### Scenario: A completed row shows its name
 
@@ -451,3 +450,10 @@ The `push.paths` and `pull_request.paths` triggers of `.github/workflows/copilot
 #### Scenario: Workflow checks verify every setup input
 - **WHEN** `uv run devops ci --check --only actionlint,zizmor,docs` runs on the workflow
 - **THEN** all checks pass on `.github/workflows/copilot-setup-steps.yml`
+
+### Requirement: The gate holds no Python version row
+`devops ci` MUST NOT run a `python_version` row or refuse a command for the version of its interpreter. uv holds each run to `requires-python`.
+
+#### Scenario: A gate run holds the selected rows only
+- **WHEN** `git grep -nE '_verify_python_314_environment|python_version_check' -- src` runs
+- **THEN** it returns no match
