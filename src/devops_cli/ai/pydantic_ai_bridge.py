@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic_ai.concurrency import AnyConcurrencyLimit
 from pydantic_ai.exceptions import UserError
 from pydantic_ai.models.concurrency import limit_model_concurrency
 from pydantic_ai.models.fallback import FallbackModel
-from pydantic_ai.settings import ModelSettings
 
 from devops_cli.config.constants import (
     CONST_AI_CASCADE_PROVIDERS,
@@ -35,6 +34,9 @@ from devops_cli.config.settings import (
     load_settings,
 )
 from devops_cli.exceptions import ConfigurationError
+
+if TYPE_CHECKING:
+    from openai.types.shared import ReasoningEffort
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +99,7 @@ def _resolve_remote_provider_endpoint(
     return name, ai_cfg.api_base_url or copilot_base or typesafe_base
 
 
-def _claude_group_model(name: str, provider_factory: Any) -> Any:
+def _claude_group_model(name: str, provider_factory: Any, effort: str | None) -> Any:
     """The chat model of a Claude group on a gateway, with the profile that forbids a forced tool
     choice. A Claude model answers 400 to `tool_choice` `required`, which an agent with a tool
     output sends, and a gateway fallback then hides the 400 (#4205). With the profile, the agent
@@ -110,17 +112,24 @@ def _claude_group_model(name: str, provider_factory: Any) -> Any:
     `disable_parallel_tool_use`, so the model makes one tool call in a reply and the gateway
     joins no arguments of several calls into one JSON text that does not parse (#4228).
 
-    A `CachePoint` of a user prompt becomes `cache_control` on the part before it (#7922)."""
+    A `CachePoint` of a user prompt becomes `cache_control` on the part before it (#7922). The
+    request sends `effort`, the reasoning effort of the task, and none when the config sets none,
+    so the model then takes its own default (#7974)."""
+    from pydantic_ai.models.openai import OpenAIChatModelSettings
+
     from devops_cli.ai.models.claude_group import ClaudeGroupChatModel
 
+    settings = OpenAIChatModelSettings(
+        max_tokens=CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS, parallel_tool_calls=False
+    )
+    if effort:
+        settings["openai_reasoning_effort"] = cast("ReasoningEffort", effort)
     provider_name, _, target = name.partition(":")
     return ClaudeGroupChatModel(
         target,
         provider=provider_factory(provider_name),
         profile={"supports_forced_tool_choice": False},
-        settings=ModelSettings(
-            max_tokens=CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS, parallel_tool_calls=False
-        ),
+        settings=settings,
     )
 
 
@@ -175,7 +184,9 @@ def _resolve_remote_inferred_model(model_str: str, active_settings: Settings) ->
         if _is_jev_decision_name(name):
             model_obj = _jev_decision_model(name, _provider_factory)
         elif to_gateway and name.startswith(_CLAUDE_GROUP_NAME_PREFIX):
-            model_obj = _claude_group_model(name, _provider_factory)
+            model_obj = _claude_group_model(
+                name, _provider_factory, active_settings.ai.reasoning_effort
+            )
         else:
             model_obj = infer_model(name, provider_factory=_provider_factory)
         if to_gateway:

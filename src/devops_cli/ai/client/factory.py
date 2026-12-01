@@ -164,7 +164,8 @@ def get_tier_model(tier: str, *, settings: Settings | None = None) -> Any:
     A gateway group, local or hosted, is sent to the configured gateway whatever `ai.provider`
     is, so a local tier never reaches a hosted provider and a hosted group is reached only when
     the ladder names it. An `ollama:<tag>` tier is the local model of that tag. The client
-    override of a test wins, as it does in `get_task_model`.
+    override of a test wins, as it does in `get_task_model`. A tier takes every other setting,
+    such as the reasoning effort, from the task `implement` (#7974).
     """
     from pydantic_ai.models import Model
 
@@ -174,7 +175,8 @@ def get_tier_model(tier: str, *, settings: Settings | None = None) -> Any:
     from devops_cli.ai.pydantic_ai_bridge import resolve_pydantic_ai_model
     from devops_cli.config.settings import load_settings
 
-    active_settings = settings or load_settings()
+    loaded = settings or load_settings()
+    active_settings = loaded.model_copy(update={"ai": loaded.ai.for_task("implement")})
     if tier.strip().startswith("ollama:"):
         return resolve_pydantic_ai_model(tier.strip(), settings=active_settings)
     gateway = active_settings.ai.gateway_provider

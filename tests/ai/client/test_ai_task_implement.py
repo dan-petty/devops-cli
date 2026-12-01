@@ -60,6 +60,27 @@ def test_the_tier_model_of_a_local_group_goes_to_the_gateway(
     assert isinstance(model, Model)
 
 
+def test_a_tier_model_takes_the_reasoning_effort_of_the_implement_task(
+    config: Callable[..., Path],
+) -> None:
+    """A step of the implement job runs on a ladder tier, which takes the settings of the task
+    `implement` and of no other task (#7974)."""
+    config(
+        ai={
+            "provider": "gateway",
+            "gateway_url": "https://gateway.example.com",
+            "tasks": {"implement": {"reasoning_effort": "high"}},
+        }
+    )
+
+    model = factory.get_tier_model("claude-sonnet-5-5")
+
+    assert (model.model_name, (model.settings or {}).get("openai_reasoning_effort")) == (
+        "claude-sonnet-5-5",
+        "high",
+    )
+
+
 def test_the_tier_model_of_an_ollama_tag_is_the_local_model(config: Callable[..., Path]) -> None:
     config(ai={"provider": "ollama"})
 

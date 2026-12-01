@@ -25,44 +25,47 @@ data:
     \ leave the cluster to Anthropic (SECURITY.md rule 13). Use\n  # the bare group\
     \ name: anthropic/claude-sonnet-5-5 gets no Claude request profile (#7910).\n\
     \  # A call of the group that fails goes to deepseek-v4.1-flash-1017 (the gateway\
-    \ fallback).\n  # Each prompt of a DeepSeek slot leaves the cluster to OpenRouter\
-    \ (SECURITY.md rule 13).\n  # The DeepSeek slots name the gateway group deepseek-v4.1-flash-1017.\
-    \ On 2026-11-16 its\n  # dated model waited about 300 s for its first token on\
-    \ OpenRouter, and every job call\n  # failed until a person moved the slots to\
-    \ deepseek-v4.1-flash (#5988). The group now does\n  # this itself (#5990): a\
-    \ failed call or a failed health check takes the dated model out of\n  # the routing,\
-    \ the next calls go to order 2 (the undated model, about 4 times the input\n \
-    \ # price), and the dated model gets its calls back when its checks pass. A call\
-    \ in flight\n  # when the stall begins still fails, and the client sends it again\
-    \ (#5965).\n  model: openrouter/deepseek/deepseek-v4.1-flash-1017\n  # `model`\
-    \ and `tasks.*.model` name generative models: they write the plans, comments,\
-    \ code\n  # and findings, and they use tools. A decision model is a different\
-    \ kind: it answers one\n  # closed question (yes/no, one option or a rubric) with\
-    \ a calibrated probability and writes\n  # no text. TypeSafe Jev (`typesafe/jev-1.14`)\
-    \ is the decision model of this project. A\n  # workflow uses the model that `ai.decision_model`\
-    \ names, only at a registered decision\n  # point, and a deterministic rule goes\
-    \ first (ADR 0020). With `ai.decision_model` empty,\n  # every point does what\
-    \ it does today. `devops ai ask-jev` asks Jev directly. This section\n  # refuses\
-    \ a key that it does not know, and the Service, runner and MCP server images all\n\
-    \  # load this ConfigMap. Each image knows the key since #4397: on 2026-11-15\
-    \ the Service, a\n  # runner Job and the MCP server printed an empty value and\
-    \ no error for `devops config get\n  # ai.decision_model` (#4446). docs/roadmap/stage.md\
-    \ gives the order.\n  # A point in the mode `shadow` records the answer of the\
-    \ model and keeps the rule, and a\n  # point in the mode `on` takes the answer\
-    \ when its fitted cut exists (ADR 0020).\n  decision_model: typesafe/jev-1.14\n\
-    \  # A model call is sent at most two times. The gateway owns the retries: it\
-    \ retries a failed\n  # call of the group up to 5 times and then falls back (router_settings\
-    \ in\n  # llm/gateway/config.yaml of dan-petty/homelab). The client sends a call\
-    \ again only when\n  # the call did not reach the gateway, or when its stream\
-    \ failed before its first event\n  # (#5965), and each send is a call that the\
-    \ provider bills (k8s/README.md of\n  # dan-petty/homelab, LLM Gateway).\n  max_retries:\
-    \ 1\n  # The spend reports value local tokens at the hosted price of these two\
-    \ models, by the\n  # owner decision of 2026-11-09 (#4241). The prices are the\
-    \ OpenRouter quotes: 0.035 USD\n  # input and 1.50 USD output for chat, and 0.01\
-    \ USD for embeddings, per million tokens.\n  # genai-prices does not know both\
-    \ names, so `price_overrides` below holds their prices\n  # (#4242). A price that\
-    \ `devops ai cost set-price` saved in the file pricing_overrides.json\n  # of\
-    \ the data volume wins over the price here for the same model.\n  reference_model:\
+    \ fallback).\n  # Each of these tasks sets reasoning_effort high by the owner\
+    \ decision of 2026-11-30\n  # (#7974), so the effort does not follow the default\
+    \ of the vendor. A ladder tier of the\n  # implement job takes the setting of\
+    \ the task implement.\n  # Each prompt of a DeepSeek slot leaves the cluster to\
+    \ OpenRouter (SECURITY.md rule 13).\n  # The DeepSeek slots name the gateway group\
+    \ deepseek-v4.1-flash-1017. On 2026-11-16 its\n  # dated model waited about 300\
+    \ s for its first token on OpenRouter, and every job call\n  # failed until a\
+    \ person moved the slots to deepseek-v4.1-flash (#5988). The group now does\n\
+    \  # this itself (#5990): a failed call or a failed health check takes the dated\
+    \ model out of\n  # the routing, the next calls go to order 2 (the undated model,\
+    \ about 4 times the input\n  # price), and the dated model gets its calls back\
+    \ when its checks pass. A call in flight\n  # when the stall begins still fails,\
+    \ and the client sends it again (#5965).\n  model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \  # `model` and `tasks.*.model` name generative models: they write the plans,\
+    \ comments, code\n  # and findings, and they use tools. A decision model is a\
+    \ different kind: it answers one\n  # closed question (yes/no, one option or a\
+    \ rubric) with a calibrated probability and writes\n  # no text. TypeSafe Jev\
+    \ (`typesafe/jev-1.14`) is the decision model of this project. A\n  # workflow\
+    \ uses the model that `ai.decision_model` names, only at a registered decision\n\
+    \  # point, and a deterministic rule goes first (ADR 0020). With `ai.decision_model`\
+    \ empty,\n  # every point does what it does today. `devops ai ask-jev` asks Jev\
+    \ directly. This section\n  # refuses a key that it does not know, and the Service,\
+    \ runner and MCP server images all\n  # load this ConfigMap. Each image knows\
+    \ the key since #4397: on 2026-11-15 the Service, a\n  # runner Job and the MCP\
+    \ server printed an empty value and no error for `devops config get\n  # ai.decision_model`\
+    \ (#4446). docs/roadmap/stage.md gives the order.\n  # A point in the mode `shadow`\
+    \ records the answer of the model and keeps the rule, and a\n  # point in the\
+    \ mode `on` takes the answer when its fitted cut exists (ADR 0020).\n  decision_model:\
+    \ typesafe/jev-1.14\n  # A model call is sent at most two times. The gateway owns\
+    \ the retries: it retries a failed\n  # call of the group up to 5 times and then\
+    \ falls back (router_settings in\n  # llm/gateway/config.yaml of dan-petty/homelab).\
+    \ The client sends a call again only when\n  # the call did not reach the gateway,\
+    \ or when its stream failed before its first event\n  # (#5965), and each send\
+    \ is a call that the provider bills (k8s/README.md of\n  # dan-petty/homelab,\
+    \ LLM Gateway).\n  max_retries: 1\n  # The spend reports value local tokens at\
+    \ the hosted price of these two models, by the\n  # owner decision of 2026-11-09\
+    \ (#4241). The prices are the OpenRouter quotes: 0.035 USD\n  # input and 1.50\
+    \ USD output for chat, and 0.01 USD for embeddings, per million tokens.\n  # genai-prices\
+    \ does not know both names, so `price_overrides` below holds their prices\n  #\
+    \ (#4242). A price that `devops ai cost set-price` saved in the file pricing_overrides.json\n\
+    \  # of the data volume wins over the price here for the same model.\n  reference_model:\
     \ qwen3.8:27b\n  reference_embedding_model: qwen/qwen3-embedding-8b\n  price_overrides:\n\
     \    qwen3.8:27b:\n      prompt_usd_per_million: 0.035\n      completion_usd_per_million:\
     \ 1.50\n    qwen/qwen3-embedding-8b:\n      prompt_usd_per_million: 0.01\n   \
@@ -82,21 +85,22 @@ data:
     \ provider limit sets 256,000 tokens now: the Sonnet group allows 1,000,000\n\
     \    # input tokens. On DeepSeek, the stage run reached its window stop in 5 of\
     \ the 28\n    # six-hour periods of the 7 days to 2026-11-19\n    # (devops_cli_roadmap_tool_limit_hits_total,\
-    \ limit \"window\").\n    stage:\n      model: claude-sonnet-5-5\n      context_window:\
-    \ 256000\n    # The review run of a plan has the read tools of the planner, so\
-    \ it takes the default\n    # window of 32,768 tokens when it sets none. The run\
-    \ ends its tools at three quarters of\n    # the window, which is 24,576 tokens:\
-    \ too soon for the first request and 8 tool calls\n    # (#3911). A run that the\
-    \ window ends too soon fails the item.\n    stage_review:\n      model: claude-sonnet-5-5\n\
-    \      context_window: 256000\n    # The step fix-plan repairs a plan with the\
-    \ stage planner and its review, on tasks of its\n    # own, so a trial of the\
-    \ stage job does not move it.\n    fix_plan:\n      model: claude-sonnet-5-5\n\
-    \      context_window: 256000\n    fix_plan_review:\n      model: claude-sonnet-5-5\n\
-    \      context_window: 256000\n    # Refine ran a trial on the local model from\
-    \ 2026-11-16, and returned to DeepSeek on the\n    # same day: 2 of its first\
-    \ 8 runs ended with no structured reply (UnexpectedModelBehavior).\n    refine:\n\
-    \      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n      context_window:\
-    \ 256000\n    refine_review:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \ limit \"window\").\n    stage:\n      model: claude-sonnet-5-5\n      reasoning_effort:\
+    \ high\n      context_window: 256000\n    # The review run of a plan has the read\
+    \ tools of the planner, so it takes the default\n    # window of 32,768 tokens\
+    \ when it sets none. The run ends its tools at three quarters of\n    # the window,\
+    \ which is 24,576 tokens: too soon for the first request and 8 tool calls\n  \
+    \  # (#3911). A run that the window ends too soon fails the item.\n    stage_review:\n\
+    \      model: claude-sonnet-5-5\n      reasoning_effort: high\n      context_window:\
+    \ 256000\n    # The step fix-plan repairs a plan with the stage planner and its\
+    \ review, on tasks of its\n    # own, so a trial of the stage job does not move\
+    \ it.\n    fix_plan:\n      model: claude-sonnet-5-5\n      reasoning_effort:\
+    \ high\n      context_window: 256000\n    fix_plan_review:\n      model: claude-sonnet-5-5\n\
+    \      reasoning_effort: high\n      context_window: 256000\n    # Refine ran\
+    \ a trial on the local model from 2026-11-16, and returned to DeepSeek on the\n\
+    \    # same day: 2 of its first 8 runs ended with no structured reply (UnexpectedModelBehavior).\n\
+    \    refine:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n    \
+    \  context_window: 256000\n    refine_review:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
     \      context_window: 256000\n    # The alternatives check ran a trial on the\
     \ local model from 2026-11-16, and returned to\n    # DeepSeek on the same day:\
     \ it passed 8 of 20 runs, and 11 ended with no structured reply\n    # (UnexpectedModelBehavior)\
@@ -108,13 +112,14 @@ data:
     \ to Anthropic (SECURITY.md rule 13). The window is 256,000 tokens.\n    # No\
     \ provider limit sets it: the Sonnet group allows 1,000,000 input tokens. The\
     \ task\n    # implement_split is the call that splits a task group of the job.\n\
-    \    implement:\n      model: claude-sonnet-5-5\n      context_window: 256000\n\
-    \    implement_split:\n      model: claude-sonnet-5-5\n      context_window: 256000\n\
-    \    # The fix-checks Job runs a step of the implement job, so its task gets the\
-    \ window of the\n    # implement task. With no entry, its window is the code default\
-    \ of 128,000 tokens.\n    # fix_checks passed 1 of 8 runs in the 7 days to 2026-11-19,\
-    \ and a limit of a job under\n    # 80% goes up. No failure of the 8 is a window\
-    \ stop.\n    fix_checks:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
+    \    implement:\n      model: claude-sonnet-5-5\n      reasoning_effort: high\n\
+    \      context_window: 256000\n    implement_split:\n      model: claude-sonnet-5-5\n\
+    \      reasoning_effort: high\n      context_window: 256000\n    # The fix-checks\
+    \ Job runs a step of the implement job, so its task gets the window of the\n \
+    \   # implement task. With no entry, its window is the code default of 128,000\
+    \ tokens.\n    # fix_checks passed 1 of 8 runs in the 7 days to 2026-11-19, and\
+    \ a limit of a job under\n    # 80% goes up. No failure of the 8 is a window stop.\n\
+    \    fix_checks:\n      model: openrouter/deepseek/deepseek-v4.1-flash-1017\n\
     \      context_window: 256000\n    # Intake and retitle run on the local model\
     \ in the cluster, by the owner decision of\n    # 2026-11-15, so their prompts\
     \ stay in the cluster.\n    intake:\n      model: local/qwen3.8:27b\n    retitle:\n\

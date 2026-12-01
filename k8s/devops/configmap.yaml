@@ -28,6 +28,9 @@ data:
       # implement_split. Their prompts leave the cluster to Anthropic (SECURITY.md rule 13). Use
       # the bare group name: anthropic/claude-sonnet-5-5 gets no Claude request profile (#7910).
       # A call of the group that fails goes to deepseek-v4.1-flash-1017 (the gateway fallback).
+      # Each of these tasks sets reasoning_effort high by the owner decision of 2026-11-30
+      # (#7974), so the effort does not follow the default of the vendor. A ladder tier of the
+      # implement job takes the setting of the task implement.
       # Each prompt of a DeepSeek slot leaves the cluster to OpenRouter (SECURITY.md rule 13).
       # The DeepSeek slots name the gateway group deepseek-v4.1-flash-1017. On 2026-11-16 its
       # dated model waited about 300 s for its first token on OpenRouter, and every job call
@@ -93,6 +96,7 @@ data:
         # (devops_cli_roadmap_tool_limit_hits_total, limit "window").
         stage:
           model: claude-sonnet-5-5
+          reasoning_effort: high
           context_window: 256000
         # The review run of a plan has the read tools of the planner, so it takes the default
         # window of 32,768 tokens when it sets none. The run ends its tools at three quarters of
@@ -100,14 +104,17 @@ data:
         # (#3911). A run that the window ends too soon fails the item.
         stage_review:
           model: claude-sonnet-5-5
+          reasoning_effort: high
           context_window: 256000
         # The step fix-plan repairs a plan with the stage planner and its review, on tasks of its
         # own, so a trial of the stage job does not move it.
         fix_plan:
           model: claude-sonnet-5-5
+          reasoning_effort: high
           context_window: 256000
         fix_plan_review:
           model: claude-sonnet-5-5
+          reasoning_effort: high
           context_window: 256000
         # Refine ran a trial on the local model from 2026-11-16, and returned to DeepSeek on the
         # same day: 2 of its first 8 runs ended with no structured reply (UnexpectedModelBehavior).
@@ -133,9 +140,11 @@ data:
         # implement_split is the call that splits a task group of the job.
         implement:
           model: claude-sonnet-5-5
+          reasoning_effort: high
           context_window: 256000
         implement_split:
           model: claude-sonnet-5-5
+          reasoning_effort: high
           context_window: 256000
         # The fix-checks Job runs a step of the implement job, so its task gets the window of the
         # implement task. With no entry, its window is the code default of 128,000 tokens.
