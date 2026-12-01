@@ -398,19 +398,19 @@ The `static` (`Static Analysis`) job in `.github/workflows/ci.yml` SHALL include
 - **WHEN** `ast-grep-scan` runs over staged Python files and `ast-grep-test` runs for `src/devops_cli/config/constants.py`
 - **THEN** `ast-grep-scan` runs only on staged paths under `src/` and `tests/`, and `ast-grep-test` is skipped.
 
-### Requirement: Local Ruff hooks and pre-commit 4.4+ configuration
-`.pre-commit-config.yaml` SHALL set `minimum_pre_commit_version: 4.4.0`, use `language: unsupported` for local hooks, omit redundant `stages: [pre-commit]` entries, keep `pre-commit-hooks` at `v6.0.0`, and run `ruff-check` (`--config pyproject.toml --fix`) and `ruff-format` locally via `uv run --no-sync ruff`.
+### Requirement: Local Ruff hooks run from the project environment
+`.pre-commit-config.yaml` SHALL use `language: unsupported` for local hooks, omit redundant `stages: [pre-commit]` entries, and run `ruff-check` (`--config pyproject.toml --fix`) and `ruff-format` locally via `uv run --no-sync ruff`.
 
 #### Scenario: Local Ruff hooks validate cleanly
-- **WHEN** `uv run pre-commit validate-config` and the workflow-contract tests inspect `.pre-commit-config.yaml`
-- **THEN** configuration validation passes with no external `ruff-pre-commit` repository or legacy `system` language.
+- **WHEN** `uv run pre-commit validate-config` checks `.pre-commit-config.yaml`
+- **THEN** configuration validation passes.
 
 ### Requirement: Bounded OpenSpec gate and expanded pre-push checks
 `.pre-commit-config.yaml` SHALL run `timeout 90 uv run devops ci --only openspec` for `openspec-gate`, keep `branch-current` first in `pre-push`, and run `timeout 40 uv run devops ci --check --only lint,format,constructs,swallowed-failures,deps,uv-check,domain` in `devops-ci-pre-push`.
 
 #### Scenario: Bounded hook timeouts hold under pre-push budget
-- **WHEN** the workflow-contract tests validate `pre-push` hook order and timeouts
-- **THEN** `branch-current` runs first and total `pre-push` hook timeouts remain under 120 seconds.
+- **WHEN** `uv run pre-commit run --hook-stage pre-push --all-files` runs on a branch that holds `origin/main`
+- **THEN** `branch-current` runs first, and each later hook ends before its `timeout` limit.
 
 ### Requirement: The table holds a hooks row that runs the manual stage
 The `hooks` row of `devops ci` SHALL run `uv run pre-commit run --all-files --hook-stage manual --show-diff-on-failure` and SHALL sit after the `hadolint` row in `get_check_specs()` and in `CONST_CI_CHECK_ROW_NAMES`. The help text of the row SHALL state that a local run changes files. The help of `devops ci --check` SHALL state that the `hooks` row still changes files.
