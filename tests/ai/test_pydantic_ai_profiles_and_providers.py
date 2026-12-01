@@ -13,6 +13,7 @@ from devops_cli.ai.thinking_stream import (
     extract_think_blocks,
     strip_think_blocks,
 )
+from devops_cli.config.constants import CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions import SSRFBlockedError
 from tests.support.fakes.http import WebFake
@@ -519,6 +520,86 @@ def test_a_claude_group_profile_allows_no_forced_tool_choice(remote_bridge: Any)
         claude.profile.get("supports_forced_tool_choice", True),
         other.profile.get("supports_forced_tool_choice", True),
     ) == (False, True)
+
+
+@pytest.mark.parametrize(
+    "model", ["claude-sonnet-5-5", "anthropic/claude-sonnet-5-5", "litellm:claude-sonnet-5-5"]
+)
+def test_each_accepted_name_of_a_claude_group_gets_the_claude_profile(
+    remote_bridge: Any, model: str
+) -> None:
+    """Verify the alias, a provider-prefixed name and a gateway-prefixed name of one Claude group
+    get the same profile and the same request settings (#7910)."""
+    resolved = remote_bridge.resolve_pydantic_ai_model(
+        model, settings=_remote_settings("gateway", gateway_url=_EXAMPLE_GATEWAY)
+    )
+    settings = resolved.settings or {}
+
+    assert (
+        resolved.profile.get("supports_forced_tool_choice"),
+        settings.get("max_tokens"),
+        settings.get("parallel_tool_calls"),
+    ) == (False, CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS, False)
+
+
+def test_the_alias_and_a_provider_prefixed_name_of_a_claude_group_agree(remote_bridge: Any) -> None:
+    """Verify the alias and the provider-prefixed name of one Claude model resolve to the same
+    profile and the same request settings (#7910)."""
+    settings = _remote_settings("gateway", gateway_url=_EXAMPLE_GATEWAY)
+
+    alias = remote_bridge.resolve_pydantic_ai_model("claude-sonnet-5-5", settings=settings)
+    prefixed = remote_bridge.resolve_pydantic_ai_model(
+        "anthropic/claude-sonnet-5-5", settings=settings
+    )
+
+    assert (
+        alias.profile.get("supports_forced_tool_choice"),
+        (alias.settings or {}).get("max_tokens"),
+        (alias.settings or {}).get("parallel_tool_calls"),
+    ) == (
+        prefixed.profile.get("supports_forced_tool_choice"),
+        (prefixed.settings or {}).get("max_tokens"),
+        (prefixed.settings or {}).get("parallel_tool_calls"),
+    )
+
+
+def test_a_provider_prefixed_claude_name_is_sent_tool_choice_auto(
+    remote_bridge: Any, web: WebFake
+) -> None:
+    """Verify an agent with a tool output sends `auto` for a provider-prefixed name of a Claude
+    group, and the gateway still gets the full route (#7910)."""
+    body = _planner_request(remote_bridge, web, "anthropic/claude-sonnet-5-5")
+
+    assert (body.get("tool_choice"), body.get("model")) == ("auto", "anthropic/claude-sonnet-5-5")
+
+
+def test_a_gateway_route_that_is_not_a_claude_group_keeps_the_profile_of_its_provider(
+    remote_bridge: Any,
+) -> None:
+    """Verify a gateway route that is not a Claude group keeps `supports_forced_tool_choice` at
+    its default true and holds no `max_tokens` setting (#7910)."""
+    resolved = remote_bridge.resolve_pydantic_ai_model(
+        "openai/gpt-4o", settings=_remote_settings("gateway", gateway_url=_EXAMPLE_GATEWAY)
+    )
+
+    assert resolved.profile.get("supports_forced_tool_choice", True) is True
+    assert "max_tokens" not in (resolved.settings or {})
+
+
+def test_a_claude_name_under_a_direct_provider_takes_no_gateway_settings(
+    remote_bridge: Any,
+) -> None:
+    """Verify the Claude request profile stays on the gateway path: a direct Anthropic model takes
+    no cache break and no request settings of a Claude group (#7910)."""
+    from devops_cli.ai.models.claude_group import takes_cache_breaks
+
+    resolved = remote_bridge.resolve_pydantic_ai_model(
+        "anthropic:claude-sonnet-5-5", settings=_remote_settings("anthropic")
+    )
+    settings = resolved.settings or {}
+
+    assert takes_cache_breaks(resolved) is False
+    assert ("max_tokens" in settings, "parallel_tool_calls" in settings) == (False, False)
 
 
 @pytest.mark.parametrize(
