@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.270.4](https://github.com/dan-petty/devops-cli/compare/v0.270.3...v0.270.4) (2026-12-01)
+
+
+### Bug Fixes
+
+* **ci:** stop checking skills against the OpenSpec version ([#8069](https://github.com/dan-petty/devops-cli/issues/8069)) ([5b4ac50](https://github.com/dan-petty/devops-cli/commit/5b4ac509d6e8b53870a571e229d192fb220f1122))
+* **roadmap:** reap the orphans that fill the pod process limit ([#8059](https://github.com/dan-petty/devops-cli/issues/8059)) ([dda7c5d](https://github.com/dan-petty/devops-cli/commit/dda7c5d3e77ee05be80f908b2919836bfbfd4f97))
+
+
+### Code Refactoring
+
+* **pr:** check titles and commits with commitizen ([#8066](https://github.com/dan-petty/devops-cli/issues/8066)) ([4a5a964](https://github.com/dan-petty/devops-cli/commit/4a5a96423a9eca53bf568eadfd114255b1268c5c)), closes [#8045](https://github.com/dan-petty/devops-cli/issues/8045)
+
 ## [0.270.3](https://github.com/dan-petty/devops-cli/compare/v0.270.2...v0.270.3) (2026-12-01)
 
 
