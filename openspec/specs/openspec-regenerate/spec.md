@@ -17,10 +17,14 @@ the OpenSpec pin of the root `package-lock.json`.
 
 #### Scenario: The lockfile of the checkout moves the pin
 - **WHEN** the fake binary prints the version of the old pin and the `package-lock.json` of the tree pins `9.9.9`
-- **THEN** `devops openspec check` and `devops openspec regenerate` each exit 1, the output names both versions, and the fake records no `openspec update --force` call
+- **THEN** `devops openspec regenerate` exits 1, the output names both versions, and the fake records no `openspec update --force` call
+
+#### Scenario: A checkout with no lockfile
+- **WHEN** the tree has no `package-lock.json` and `devops openspec regenerate` runs
+- **THEN** the command exits 1, the output names `package-lock.json` and `@fission-ai/openspec`, and the fake records no `openspec update --force` call
 
 #### Scenario: A binary that prints no version
-- **WHEN** the fake answers the `--version` run with exit 1 and no output, and `devops openspec regenerate` runs
+- **WHEN** the fake answers the `--version` run with exit 1, with or without a version on standard output, and `devops openspec regenerate` runs
 - **THEN** the command exits 1 and the fake records no `openspec update --force` call
 
 #### Scenario: The locked binary on PATH
@@ -38,12 +42,8 @@ The error of the version finding of `devops openspec regenerate` SHALL name the 
 - **WHEN** the fake binary prints `1.14.3`, the `package-lock.json` of the tree pins another version, and `devops openspec regenerate` runs
 - **THEN** the command's error text holds the fake binary path, `1.14.3`, the locked version and the text of `MESSAGES.openspec.missing_hint`, which names `npm ci --ignore-scripts`
 
-### Requirement: One version guard serves check and regenerate
-The version guard SHALL be one function of `src/devops_cli/openspec/gate.py` that `check_openspec` and `regenerate` both call, and its version run SHALL go through `OpenSpecTool.run`, so it uses the same opt-out environment and timeout as the version run of the gate.
-
-#### Scenario: Check and regenerate share the finding
-- **WHEN** the fake binary prints `1.14.3` and `check_openspec` and `devops openspec regenerate` both run
-- **THEN** both report the same `GateCheck.VERSION` detail, and the regenerate run records no `openspec update --force` call
+### Requirement: The version run takes the environment of every run
+The version run of `devops openspec regenerate` SHALL go through `OpenSpecTool.run`, so it uses the opt-out environment, the isolated configuration and the timeout of every `openspec` run.
 
 #### Scenario: The environment of the version run
 - **WHEN** the fake records the environment of the `--version` run of `devops openspec regenerate`

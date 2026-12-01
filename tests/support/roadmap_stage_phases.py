@@ -1,7 +1,6 @@
 """The run folder of the stage Job on its phases, for the tests of `publish` (#6705).
 
-`prepare_run` runs `prepare` on a stage repository, which the gate of OpenSpec reads as sound: a
-`package-lock.json` that pins the OpenSpec of the fake. `hand_over` writes the outputs of an agent
+`prepare_run` runs `prepare` on a stage repository, and `hand_over` writes the outputs of an agent
 phase in `out/`, as a stub agent leaves them: the patch of the files that it gives, made from the
 base with `git diff` in the clone of `prepare`, the body candidate and the outcome.
 """
@@ -29,23 +28,6 @@ from tests.support.roadmap_stage import STAGE_REPO, StageRepo, run_git, seed_sta
 
 PHASE_CHANGE = "1-the-job-drops-a-comment"
 PHASE_ROOT = f"openspec/changes/{PHASE_CHANGE}"
-# The key of OpenSpec in the `packages` of a `package-lock.json`.
-_LOCK_KEY = "node_modules/@fission-ai/openspec"
-
-
-def lockfile(version: str) -> str:
-    """A `package-lock.json` that pins OpenSpec at `version`."""
-    return json.dumps({"lockfileVersion": 3, "packages": {_LOCK_KEY: {"version": version}}})
-
-
-def gate_files(version: str) -> dict[str, str]:
-    """The files that the gate of OpenSpec reads as sound in a stage repository, with OpenSpec
-    pinned at `version`: the generated skills that the repository commits, and the lockfile."""
-    from devops_cli.openspec.skills import generated_files
-    from tests.support.paths import REPO_ROOT
-
-    skills = {path: content.decode("utf-8") for path, content in generated_files(REPO_ROOT).items()}
-    return {**skills, "package-lock.json": lockfile(version)}
 
 
 def plan_files(
@@ -141,9 +123,7 @@ __all__ = [
     "PHASE_CHANGE",
     "PHASE_ROOT",
     "agent_clone",
-    "gate_files",
     "hand_over",
-    "lockfile",
     "plan_files",
     "prepare_run",
 ]

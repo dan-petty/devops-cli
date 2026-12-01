@@ -19,25 +19,6 @@ In a dry run, `devops openspec check` SHALL start no process and read no output 
 - **WHEN** the plan is compared with the commands that the gate runs over a tree with no change and no spec
 - **THEN** the plan lists the same commands in the same order, and then the `show` command that runs once for each active change
 
-### Requirement: The gate reads the version of the binary that it runs
-`devops openspec check` SHALL run `openspec --version` before its other checks and SHALL report one problem naming the printed version, the locked version, the command path and `npm ci --ignore-scripts` when the printed version differs from the `@fission-ai/openspec` version of the `package-lock.json` at the root of the checkout. When that lockfile is absent or pins no `@fission-ai/openspec`, the gate SHALL report one problem naming the lockfile and the package, and SHALL run no other check.
-
-#### Scenario: An older command replaces the skill advice
-- **WHEN** the `openspec` command prints `1.14.3`, the `package-lock.json` of the checkout pins another version, and a committed skill differs from a regeneration
-- **THEN** the output holds `1.14.3`, the locked version and `npm ci --ignore-scripts`, holds no `regenerate`, and the gate ran no `openspec update --force`
-
-#### Scenario: The locked command keeps the skill check
-- **WHEN** the `openspec` command prints the version that the `package-lock.json` of the checkout pins and a committed skill differs from a regeneration
-- **THEN** the output holds the skill path and `uv run devops openspec regenerate`
-
-#### Scenario: The lockfile of the checkout moves the pin
-- **WHEN** the `openspec` command prints the version of the old pin and the `package-lock.json` of the checkout pins `9.9.9`
-- **THEN** the gate reports one `version` problem that names both versions and `package-lock.json`, and runs no `openspec update --force`
-
-#### Scenario: A checkout with no lockfile
-- **WHEN** the checkout has no `package-lock.json`
-- **THEN** the gate reports one `version` problem that names `package-lock.json` and `@fission-ai/openspec`, and runs no `openspec update --force`
-
 ### Requirement: Each run takes a scratch home
 Each `openspec` run of `devops openspec check` SHALL set `XDG_CONFIG_HOME` and `HOME` to the one scratch directory of the gate, so that OpenSpec reads no profile of the person and writes no file under the home of the person.
 
@@ -45,23 +26,16 @@ Each `openspec` run of `devops openspec check` SHALL set `XDG_CONFIG_HOME` and `
 - **WHEN** the gate runs over a tree with no change and no spec, and `HOME` names the home of the person
 - **THEN** every `openspec` run has one `HOME`, which is its `XDG_CONFIG_HOME` and not the home of the person
 
-### Requirement: The skill check reads the layout of OpenSpec 2
-The skill check of `devops openspec check` SHALL read the skills in `.agents/skills/openspec-*` and through each link `.claude/skills/openspec-*`, and SHALL require no skill in `.kilocode/skills`.
-
-#### Scenario: a_tree_whose_claude_skills_link_to_the_shared_copy_passes_the_gate
-- **WHEN** each `.claude/skills/openspec-*` folder of a tree with no change is a link to its folder in `.agents/skills`, and the tree has no `.kilocode/skills`
-- **THEN** the gate reports no problem
-
 ### Requirement: The gate runs the OpenSpec that npm installed in the checkout
-`devops openspec check`, `devops openspec regenerate`, `devops openspec archive`, `devops openspec new` and `devops roadmap plan-check` SHALL run `node_modules/.bin/openspec` of the checkout when that file exists, in place of the `openspec` on PATH, and the version problem SHALL name its path. With no such file, they SHALL run the `openspec` on PATH.
+`devops openspec check`, `devops openspec regenerate`, `devops openspec archive`, `devops openspec new` and `devops roadmap plan-check` SHALL run `node_modules/.bin/openspec` of the checkout when that file exists, in place of the `openspec` on PATH, and the version error of `regenerate` SHALL name its path. With no such file, they SHALL run the `openspec` on PATH.
 
 #### Scenario: The project install runs with no openspec on PATH
 - **WHEN** the checkout holds `node_modules/.bin/openspec` and PATH resolves no `openspec`
 - **THEN** `check_openspec` passes the tree, and each `openspec` run started `node_modules/.bin/openspec` of the checkout
 
 #### Scenario: The version problem names the project install
-- **WHEN** the checkout holds `node_modules/.bin/openspec`, PATH resolves another `openspec`, and the binary prints `1.14.3`
-- **THEN** the version problem names the path of `node_modules/.bin/openspec` of the checkout and not the path on PATH
+- **WHEN** the checkout holds `node_modules/.bin/openspec`, PATH resolves another `openspec`, the binary prints `1.14.3` and `devops openspec regenerate` runs
+- **THEN** the version error names the path of `node_modules/.bin/openspec` of the checkout and not the path on PATH
 
 ### Requirement: Modified requirement length
 `devops openspec check` SHALL refuse each `MODIFIED` requirement of an active change whose text has more than `REQUIREMENT_MAX_CHARS` characters, reporting the requirement name, length, and limit before CLI validation runs.
@@ -112,23 +86,13 @@ The OpenSpec gate SHALL inspect active changes only and MUST NOT fail on a long 
 - **WHEN** `devops openspec check` runs from a linked worktree holding an invalid active change below an outer workspace checkout
 - **THEN** the command reports findings under the linked worktree and no finding from the outer workspace checkout
 
-### Requirement: Gate unreadable version detail
-The OpenSpec gate MUST report the full `MESSAGES.openspec.version_unreadable` detail when `openspec --version` exits nonzero.
+### Requirement: The gate leaves the version and the skills to their tools
+`devops openspec check` SHALL start no `openspec --version` run and no `openspec update` run, and SHALL report no problem for the version of the binary or for the text of a generated skill.
 
-#### Scenario: Nonzero version exit in the gate
-- **WHEN** a gate test runs `check_openspec` and the fake `openspec --version` exits 1
-- **THEN** the `GateCheck.VERSION` finding detail equals the formatted `MESSAGES.openspec.version_unreadable` text
+#### Scenario: The skills of another release
+- **WHEN** a committed skill holds other text than the binary writes, and `check_openspec` runs
+- **THEN** the gate reports no problem and starts no `openspec update`
 
-### Requirement: Gate reads nonzero exit as no version
-`version_finding` MUST treat a nonzero exit of `openspec --version` as no version even when stdout holds version text.
-
-#### Scenario: Gate nonzero exit with version output
-- **WHEN** the `openspec --version` run exits 1 and prints `1.17.0` or an older version to stdout
-- **THEN** `version_finding` reports the unreadable version finding instead of passing or reporting `version_differs`
-
-### Requirement: Hand-edited skill proves early return
-The version-mismatch gate test MUST hand-edit a committed `SKILL.md` so the missing `regenerate` check proves early return.
-
-#### Scenario: Hand-edited committed skill
-- **WHEN** a gate test hand-edits a committed `SKILL.md` with an older `openspec` binary and runs `check_openspec`
-- **THEN** the finding detail holds `npm ci --ignore-scripts` and does not hold `regenerate`
+#### Scenario: A version other than the pin
+- **WHEN** the binary prints `1.14.3`, the tree has no `package-lock.json`, and `check_openspec` runs
+- **THEN** the gate reports no problem and starts no `openspec --version` run

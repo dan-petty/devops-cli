@@ -14,16 +14,11 @@ gate and `devops openspec archive` run, over each scenario of `tests/support/ope
 the scenario fails the test, naming the command, so a change to the commands the code starts fails
 here until the record is made again. The fake does two things beyond replaying. A test may script
 a command's answer (`script`) or make it hang (`hang`), for the failures a recording cannot hold: a
-tool that dies with no JSON, or that runs past its timeout. And it writes what `openspec update
---force` writes, in each agent's tree that already holds a skill: the skills the repository
-commits, which are the real tool's output at the pin, and it removes every other skill of
-OpenSpec's, as the real tool removes a workflow the profile does not hold (tried: 1.14.3 removed a
-hand-made `openspec-archive-change`). Since 2.0 the real tool keeps one copy in `.agents/skills`,
-links each `.claude/skills/openspec-*` to its folder there, and removes the copies in
-`.kilocode/skills`; the fake writes each file as a regular file, which the gate reads as it reads
-a file through a link. It moves the folder of a change that a recorded `archive`
-run archives, to the folder that run names, as the real tool does (#4270); a scripted `archive`
-moves nothing unless the test gives it an `effect`. It answers `list --specs --json` from the tree,
+tool that dies with no JSON, or that runs past its timeout. It moves the folder of a change that a
+recorded `archive` run archives, to the folder that run names, as the real tool does (#4270); a
+scripted `archive` moves nothing unless the test gives it an `effect`. It answers
+`update --force` with success and writes no skill, which no code reads. It answers
+`list --specs --json` from the tree,
 as the real tool does, unless a test scripts it (#4622): the stage job lists the base specs of
 each checkout that it plans, and a record of one tree cannot answer for another. It answers
 `--version` with the version it stands for, so a test says which release PATH holds (`version`).
@@ -62,6 +57,8 @@ _ARCHIVED_AS = re.compile(r"archived as '(?P<folder>[^']+)'")
 LIST_SPECS = ("list", "--specs", "--json")
 # The run that prints the version of the tool, which the fake answers from `version`.
 VERSION_ARGS = ("--version",)
+# The run that writes the skills, which the fake answers with success.
+UPDATE_ARGS = ("update", "--force")
 
 
 @dataclass(frozen=True)
@@ -84,13 +81,13 @@ class OpenSpecFake:
         version: str,
         scenarios: dict[str, dict[tuple[str, ...], RecordedRun]],
         bin_dir: Path,
-        committed_skills: Path,
+        checkout: Path,
         trees: Path,
     ) -> None:
         self.version = version
         self.scenarios = scenarios
         self.bin_dir = bin_dir
-        self.committed_skills = committed_skills
+        self.checkout = checkout
         self.trees = trees
         self.scenario = BASE_SCENARIO
         self.installed = True
@@ -105,7 +102,7 @@ class OpenSpecFake:
         """Build the checkout of `scenario` for the test and answer the runs recorded over it."""
         root = self.trees / scenario
         root.mkdir()
-        build_scenario(scenario, root, self.committed_skills)
+        build_scenario(scenario, root, self.checkout)
         self.scenario = scenario
         return root
 
@@ -139,13 +136,16 @@ class OpenSpecFake:
         return self._real_which(cmd, mode, path)
 
     def _derived(self, arguments: tuple[str, ...], cwd: Path) -> RecordedRun | None:
-        """The run the fake answers from itself, for a command whose answer the record cannot hold:
-        the version the fake stands for, and the listing of the capabilities of the tree. None for
-        every other command, and for a command a test scripted."""
+        """The run the fake answers from itself, for a command whose answer the record does not
+        hold: the version the fake stands for, the update of the skills, and the listing of the
+        capabilities of the tree. None for every other command, and for a command a test
+        scripted."""
         if arguments in self._scripted or arguments in self._sequences:
             return None
         if arguments == VERSION_ARGS:
             return RecordedRun(arguments, 0, f"{self.version}\n", "")
+        if arguments == UPDATE_ARGS:
+            return RecordedRun(arguments, 0, "", "")
         if arguments == LIST_SPECS:
             return RecordedRun(arguments, 0, spec_listing(cwd), "")
         return None
@@ -167,32 +167,6 @@ class OpenSpecFake:
                 pytrace=False,
             )
         return runs[argv]
-
-    def _update(self, cwd: Path) -> None:
-        """What `openspec update --force` leaves under `cwd` with the isolated profile: in each
-        agent's tree that already holds a skill of OpenSpec's (or the `.agents` marker), the
-        committed skills and no other skill of OpenSpec's. It finds an agent by its skills, so a
-        tree that was deleted whole stays deleted (tried: 1.14.3 printed "No configured tools
-        found" and wrote nothing; 2.1.0 finds Claude Code only by a skill or a link in
-        `.claude/skills`)."""
-        from devops_cli.openspec.skills import generated_files
-
-        configured = tuple(
-            tree
-            for tree in (".claude", ".agents", ".kilocode")
-            if any(
-                entry.name.startswith("openspec-") or entry.name == ".openspec-target"
-                for entry in (cwd / tree / "skills").glob("*")
-            )
-        )
-        for tree in configured:
-            for stale in (cwd / tree / "skills").glob("openspec-*"):
-                shutil.rmtree(stale)
-        (cwd / ".agents/skills/.openspec-target").unlink(missing_ok=True)
-        for path, content in generated_files(self.committed_skills).items():
-            if path.startswith(configured):
-                (cwd / path).parent.mkdir(parents=True, exist_ok=True)
-                (cwd / path).write_bytes(content)
 
     def _archive(self, cwd: Path, change: str, recorded: RecordedRun) -> None:
         """Move the folder of `change` to the folder a successful recorded run names."""
@@ -230,8 +204,6 @@ class OpenSpecFake:
         recorded = self._derived(arguments, cwd)
         if recorded is None:
             recorded = self._recorded(arguments)
-        if arguments == ("update", "--force"):
-            self._update(cwd)
         if arguments in self._effects:
             self._effects[arguments](cwd)
         elif arguments[:1] == ("archive",) and arguments not in self._scripted:

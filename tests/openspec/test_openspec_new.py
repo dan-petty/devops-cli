@@ -205,8 +205,8 @@ def test_two_runs_write_the_same_bytes(
 
     from tests.support.openspec_scenarios import build_scenario
 
-    build_scenario("empty", tree1, openspec_fake.committed_skills)
-    build_scenario("empty", tree2, openspec_fake.committed_skills)
+    build_scenario("empty", tree1, openspec_fake.checkout)
+    build_scenario("empty", tree2, openspec_fake.checkout)
 
     monkeypatch.chdir(tree1)
     res1 = cli("openspec", "new", "3203", "--title", TITLE)
