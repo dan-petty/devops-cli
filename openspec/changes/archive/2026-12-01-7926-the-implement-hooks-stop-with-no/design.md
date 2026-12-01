@@ -17,4 +17,4 @@
 
 ## Limits
 
-A repository with no `uv.lock` and no toolchain declaration runs only its hooks. A step that names a test form still runs `uv run pytest --collect-only`, which needs a locked project. This change does not cover it.
+A repository with no `uv.lock` and no toolchain declaration runs only its hooks. A step that names a test form still runs `uv run pytest --collect-only`. In a project with no `uv.lock`, that command writes one. This change does not cover it (#7999).

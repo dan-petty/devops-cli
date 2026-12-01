@@ -21,7 +21,7 @@ name. Neither command writes a tracked file (#6557). A step refuses a dirty work
 lock of an existing branch is the work of the agent: its shell can run `uv lock` or
 `npm install` and commit the lock. For the same reason the Job starts `pre-commit` with
 `uv run --frozen`: a plain `uv run` locks a stale `uv.lock` again and writes it. A checkout with
-no `uv.lock` gets no sync, and the Job starts the `pre-commit` of the image (#7926).
+no `uv.lock` gets no sync, and the Job starts the `pre-commit` on PATH, which the image holds (#7926).
 After the bootstrap, the dev tools (`ToolSource.CHECKOUT`) come from the venv of the checkout.
 `checkout_environment` puts `node_modules/.bin` and that venv first on the PATH of the agent and
 of the checks that the Job starts. The agent can write both folders. Each git child gets the

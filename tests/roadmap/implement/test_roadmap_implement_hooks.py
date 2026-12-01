@@ -254,6 +254,20 @@ def test_the_lock_file_of_the_checkout_decides_which_pre_commit_runs(
     assert shlex.join(command) == f"{program} install-hooks --config {config}"
 
 
+def test_the_install_in_a_checkout_with_no_lock_file_runs_the_pre_commit_on_path(
+    checkout: Path, programs: ProcessFake, cache: Path, config: Path
+) -> None:
+    """The install reads the lock state of the checkout it runs in, not of the folder of the
+    process, which holds a `uv.lock` (#7926)."""
+    (checkout / "uv.lock").unlink()
+
+    assert install_hook_environments(checkout, config) is None
+
+    assert [command_text(call) for call in programs.calls if "install-hooks" in call.argv] == [
+        f"pre-commit install-hooks --config {config}"
+    ]
+
+
 def test_a_failed_install_gives_its_output(
     checkout: Path, programs: ProcessFake, cache: Path, config: Path
 ) -> None:
