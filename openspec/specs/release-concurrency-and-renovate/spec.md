@@ -1,16 +1,9 @@
 # release-concurrency-and-renovate Specification
 
 ## Purpose
-Isolate release workflow concurrency runs per branch reference, and configure Renovate, through a shared preset, to update every pin of the Service repositories on a fixed schedule, with security fixes at once, limits for the CI cap, taxonomy labels and titles that pass the semantic title check.
+Keep the runs of the release workflow from overlapping, and configure Renovate, through a shared preset, to update every pin of the Service repositories on a fixed schedule, with security fixes at once, limits for the CI cap, taxonomy labels and titles that pass the semantic title check.
 
 ## Requirements
-
-### Requirement: The release workflow isolates concurrency per branch
-`.github/workflows/release.yml` SHALL configure its concurrency block with `group: release-${{ github.ref }}` and `cancel-in-progress: false`, so that release runs on separate branch references do not block or cancel one another.
-
-#### Scenario: The release workflow manifest is read
-- **WHEN** `.github/workflows/release.yml` is parsed as a workflow mapping
-- **THEN** its `concurrency` property equals `{"group": "release-${{ github.ref }}", "cancel-in-progress": false}`
 
 ### Requirement: Renovate manages Terraform, devcontainers, pre-commit, and action digests under taxonomy labels
 The shared preset `github>dan-petty/infra//renovate/base` SHALL label each update `type/chore` and `scope/deps`, add `scope/ci` to github-actions, pre-commit and devcontainer updates, add `scope/infra` to dockerfile, docker-compose, kubernetes, argocd, helm-values and terraform updates, pin the digests of github-actions and dockerfile, and turn the pre-commit manager on. Each label SHALL exist in `.github/labels.yml` or in the workflow labels.
@@ -102,8 +95,19 @@ The repository configuration SHALL give each update that changes a file under `s
 - **AND** no update changes the runner tools table `RUNNER_TOOLS`, because it holds no version
 
 ### Requirement: Release workflow requests owner review and Renovate avoids per-package automerge opt-outs
-`.github/workflows/release.yml` SHALL include a `Request review on the release pull request` step in the `release-please` job using `steps.app.outputs.token` to request `dan-petty` on open release pull requests when the author is not `dan-petty` and `dan-petty` is not already requested. `.github/renovate.json` SHALL NOT override `automerge` to `false` on package rules, so approved updates merge automatically once checks pass.
+The job `Release / Release Please`, which `.github/workflows/release.yml` calls from the library `github-workflows`, SHALL use the release App token in its step `Request review on the release pull request` to request `dan-petty` on open release pull requests when the author is not `dan-petty` and `dan-petty` is not already requested. `.github/renovate.json` SHALL NOT override `automerge` to `false` on package rules, so approved updates merge automatically once checks pass.
 
 #### Scenario: Release workflow and Renovate config pass validation
 - **WHEN** a person or CI runs `uv run devops ci --check --only actionlint,zizmor` and `renovate-config-validator --strict --no-global .github/renovate.json`
+- **THEN** both commands exit 0
+
+### Requirement: The release runs do not overlap
+`.github/workflows/release.yml`, the render of the repository template, SHALL put each run in the concurrency group `release` with `cancel-in-progress: false`. No job of `publish.yml` SHALL set that group, because the run holds it until `publish.yml` ends.
+
+#### Scenario: A push during a release run
+- **WHEN** a commit is pushed to `main` while a `Release` run publishes
+- **THEN** the live check `devops gh run list --workflow release.yml --limit 5` shows the later run as waiting until the earlier run ends
+
+#### Scenario: The workflows pass their checks
+- **WHEN** a person runs `uv run devops ci --check --only actionlint,zizmor`
 - **THEN** both commands exit 0

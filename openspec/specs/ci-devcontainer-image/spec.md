@@ -33,7 +33,7 @@ The build action SHALL build the image with the Dev Containers CLI of the `devco
 
 #### Scenario: The workflows pass their checks
 - **WHEN** a person runs `uv run devops ci --check --only actionlint,zizmor`
-- **THEN** both rows pass for `devcontainer-image.yml`, `release.yml` and the two actions
+- **THEN** both rows pass for `devcontainer-image.yml`, `publish.yml` and the two actions
 
 ### Requirement: Base stage without the project
 The `.devcontainer/Dockerfile` SHALL define a `base` stage that holds the base image, the tools and the dependencies, and SHALL keep the project package and its install out of that stage.
@@ -64,11 +64,11 @@ The project build SHALL push with `push-by-digest=true` and SHALL write the fina
 - **THEN** the `image` step output equals the `containerimage.digest` value in the project build metadata file, and the push uses `push-by-digest=true`
 
 ### Requirement: Release tags the smoke-tested project digest
-`release.yml` SHALL pass the digest of the project build to the smoke test, the attestation and the tag, and SHALL NOT tag the Feature build digest.
+`publish.yml` SHALL pass the digest of the project build to the smoke test, the attestation and the tag, and SHALL NOT tag the Feature build digest.
 
 #### Scenario: The release tags the smoke-tested project digest
 - **WHEN** a person runs `docker buildx imagetools inspect ghcr.io/dan-petty/devops-cli/devcontainer:<release-tag> --format '{{json .Manifest}}'` after a release
-- **THEN** the tag resolves to the digest that the `Smoke-Test DevContainer Image` job started and the `Attest & Tag DevContainer Image` job attested
+- **THEN** the tag resolves to the digest that the `Publish / Smoke-Test DevContainer Image` job started and the `Publish / Attest & Tag DevContainer Image` job attested
 
 ### Requirement: Feature build keeps the registry cache
 The action SHALL pass `cache-from` to both builds and `cache-to` to the Feature build, so a release that changes only `src/` reads the Feature layers from the registry cache.

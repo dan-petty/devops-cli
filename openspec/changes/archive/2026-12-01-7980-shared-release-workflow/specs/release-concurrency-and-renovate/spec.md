@@ -14,7 +14,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Release workflow requests owner review and Renovate avoids per-package automerge opt-outs
-The job `Release / Release Please`, which `.github/workflows/release.yml` calls from `dan-petty/github-workflows`, SHALL use the release App token in its step `Request review on the release pull request` to request `dan-petty` on open release pull requests when the author is not `dan-petty` and `dan-petty` is not already requested. `.github/renovate.json` SHALL NOT override `automerge` to `false` on package rules, so approved updates merge automatically once checks pass.
+The job `Release / Release Please`, which `.github/workflows/release.yml` calls from the library `github-workflows`, SHALL use the release App token in its step `Request review on the release pull request` to request `dan-petty` on open release pull requests when the author is not `dan-petty` and `dan-petty` is not already requested. `.github/renovate.json` SHALL NOT override `automerge` to `false` on package rules, so approved updates merge automatically once checks pass.
 
 #### Scenario: Release workflow and Renovate config pass validation
 - **WHEN** a person or CI runs `uv run devops ci --check --only actionlint,zizmor` and `renovate-config-validator --strict --no-global .github/renovate.json`

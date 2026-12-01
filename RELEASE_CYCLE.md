@@ -5,7 +5,7 @@ This page is for the person who releases `devops-cli`. [release-please](https://
 ## How the Release Pull Request Is Made
 
 1. Every pull request into `main` has a [Conventional Commit](https://www.conventionalcommits.org/) title, and the squash commit takes it ([`CONTRIBUTING.md`](CONTRIBUTING.md)).
-2. On each push to `main`, the `Release` workflow ([`release.yml`](.github/workflows/release.yml)) calls the reusable release workflow of [dan-petty/github-workflows](https://github.com/dan-petty/github-workflows). Its job `Release / Release Please` runs [release-please-action](https://github.com/googleapis/release-please-action). It opens one release pull request, or updates the one that is open.
+2. On each push to `main`, the `Release` workflow ([`release.yml`](.github/workflows/release.yml)) calls the reusable release workflow of the library `github-workflows`. Its job `Release / Release Please` runs [release-please-action](https://github.com/googleapis/release-please-action). It opens one release pull request, or updates the one that is open.
 3. release-please derives the version from the titles merged since the last release. The release pull request holds that version, the new section of `CHANGELOG.md`, `.release-please-manifest.json` and the version lines of `pyproject.toml` and `uv.lock`.
 4. The release pull request shows the same required checks as every pull request. It runs no test shard: its `Tests & Coverage` passes when `Tests & Coverage` passed in the push run of `main` that it is based on ([ADR 0043](docs/adr/0043-required-checks-and-main-ruleset-gate-merges.md)). First, the job `Tests on Main` runs `devops_cli.release.release_files` from the base commit and fails if the pull request changes any path outside the release-please file set, while a clean release pull request keeps its automatic merge; then it waits for the push run of `main` to end.
 
@@ -13,7 +13,7 @@ This page is for the person who releases `devops-cli`. [release-please](https://
 
 | File | Owner | Content |
 | :--- | :--- | :--- |
-| [`release.yml`](.github/workflows/release.yml) | The repository template of `dan-petty/github-workflows` | The call of the release workflow of the library, at a pinned commit, and the call of `publish.yml` for a release |
+| [`release.yml`](.github/workflows/release.yml) | The repository template of `github-workflows` | The call of the release workflow of the library, at a pinned commit, and the call of `publish.yml` for a release |
 | [`publish.yml`](.github/workflows/publish.yml) | This repository | The jobs that publish a release |
 | [`release-image.yml`](.github/workflows/release-image.yml) | This repository | The three jobs of one image of the `Dockerfile` |
 
@@ -78,21 +78,21 @@ Argo CD Image Updater then moves the Service, the CronJob templates of the runne
 
 ### Signer of Each Image
 
-The build provenance of each image names the workflow that signed it.
+The build provenance of each image names the workflow of this repository that signed it, at `refs/heads/main`.
 
 | Image | Signer workflow |
 | :--- | :--- |
-| `devcontainer` | `https://github.com/dan-petty/devops-cli/.github/workflows/publish.yml@refs/heads/main` |
-| `service`, `runner`, `mcp-server`, `uv-seed` | `https://github.com/dan-petty/devops-cli/.github/workflows/release-image.yml@refs/heads/main` |
+| `devcontainer` | `.github/workflows/publish.yml` |
+| `service`, `runner`, `mcp-server`, `uv-seed` | `.github/workflows/release-image.yml` |
 
-A `devcontainer` image of a release from before #7980 has the signer `https://github.com/dan-petty/devops-cli/.github/workflows/release.yml@refs/heads/main`.
+A `devcontainer` image of a release from before #7980 has the signer `.github/workflows/release.yml`.
 
-To verify one image with the GitHub CLI, give the signer of the table:
+To verify one image with the GitHub CLI, give the signer of the table. `<owner>` is the owner of this repository.
 
 ```bash
-gh attestation verify oci://ghcr.io/dan-petty/devops-cli/devcontainer:latest \
-  --repo dan-petty/devops-cli \
-  --cert-identity https://github.com/dan-petty/devops-cli/.github/workflows/publish.yml@refs/heads/main
+gh attestation verify oci://ghcr.io/<owner>/devops-cli/devcontainer:latest \
+  --repo <owner>/devops-cli \
+  --cert-identity https://github.com/<owner>/devops-cli/.github/workflows/publish.yml@refs/heads/main
 ```
 
 ## When a Publish Job Fails

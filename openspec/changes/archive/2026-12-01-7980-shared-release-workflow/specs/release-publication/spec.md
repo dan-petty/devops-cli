@@ -5,7 +5,7 @@
 
 #### Scenario: A run with no release
 - **WHEN** a push to `main` creates no release
-- **THEN** the live check `devops gh api repos/dan-petty/devops-cli/actions/runs/<run>/jobs --jq '[.jobs[] | [.name, .conclusion]]'` gives `Release / Release Please` as `success` and one job `Publish` as `skipped`
+- **THEN** the live check `devops gh api repos/:owner/:repo/actions/runs/<run>/jobs --jq '[.jobs[] | [.name, .conclusion]]'` gives `Release / Release Please` as `success` and one job `Publish` as `skipped`
 
 #### Scenario: The call and its permissions
 - **WHEN** a maintainer runs `uv run devops ci --check --only actionlint,zizmor`
@@ -13,7 +13,7 @@
 
 #### Scenario: GitHub accepts the permissions
 - **WHEN** the first push to `main` after the merge starts the `Release` run
-- **THEN** the live check `devops gh api repos/dan-petty/devops-cli/actions/runs/<run> --jq .conclusion` does not give `startup_failure`
+- **THEN** the live check `devops gh api repos/:owner/:repo/actions/runs/<run> --jq .conclusion` does not give `startup_failure`
 
 ### Requirement: A publish job reads only the jobs that it needs
 Each job of `publish.yml` and of `release-image.yml` that needs another job SHALL run only when each job that it needs passed and the run is not cancelled. The result of the job `Release / Release Please` SHALL NOT decide it.
@@ -24,13 +24,13 @@ Each job of `publish.yml` and of `release-image.yml` that needs another job SHAL
 
 #### Scenario: The release job fails after it reports a release
 - **WHEN** the job `Release / Release Please` of a run reports a release and then fails
-- **THEN** the live check `devops gh api repos/dan-petty/devops-cli/actions/runs/<run>/jobs --jq '[.jobs[] | select(.name | startswith("Publish / ")) | .conclusion] | unique'` gives `["success"]` when each publish job passed
+- **THEN** the live check `devops gh api repos/:owner/:repo/actions/runs/<run>/jobs --jq '[.jobs[] | select(.name | startswith("Publish / ")) | .conclusion] | unique'` gives `["success"]` when each publish job passed
 
 ### Requirement: Each image attestation names its signer workflow
 The build provenance of the `devcontainer` image SHALL name the signer `.github/workflows/publish.yml@refs/heads/main`, and the provenance of the `service`, `runner`, `mcp-server` and `uv-seed` images SHALL name `.github/workflows/release-image.yml@refs/heads/main`. `RELEASE_CYCLE.md` SHALL name both signers.
 
 #### Scenario: The signer of a released image
-- **WHEN** a person reads `devops gh api repos/dan-petty/devops-cli/attestations/<digest> --jq '.attestations[0].bundle.verificationMaterial.certificate.rawBytes'` for an image of the first release after the merge and decodes the certificate with `base64 -d | openssl x509 -inform DER -noout -ext subjectAltName`
+- **WHEN** a person reads `devops gh api repos/:owner/:repo/attestations/<digest> --jq '.attestations[0].bundle.verificationMaterial.certificate.rawBytes'` for an image of the first release after the merge and decodes the certificate with `base64 -d | openssl x509 -inform DER -noout -ext subjectAltName`
 - **THEN** the subject alternative name is the signer of that image
 
 ## MODIFIED Requirements
@@ -55,7 +55,7 @@ The job `Publish / Upload Release Assets` SHALL start only after each job of the
 - **THEN** both checks pass, and the `needs` of the job `assets` hold each job of `publish.yml` with the permission `packages: write`
 
 ### Requirement: Release pull request review guard reads GitHub REST pull request fields
-The step `Request review on the release pull request` of the job `Release / Release Please`, which `.github/workflows/release.yml` calls from `dan-petty/github-workflows`, SHALL read `.user.login` and `.requested_reviewers` from `gh api "repos/$REPOSITORY/pulls/$number"` rather than from the release-please `pr` output.
+The step `Request review on the release pull request` of the job `Release / Release Please`, which `.github/workflows/release.yml` calls from the library `github-workflows`, SHALL read `.user.login` and `.requested_reviewers` from `gh api "repos/$REPOSITORY/pulls/$number"` rather than from the release-please `pr` output.
 
 #### Scenario: Release pull request already has reviewer or owner author
 - **WHEN** `Request review on the release pull request` runs for an open release pull request

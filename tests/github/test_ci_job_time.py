@@ -100,8 +100,8 @@ _RELEASE_RUNS = (
 )
 
 
-# The jobs of a run of release.yml on main (#7980). release.yml calls the release workflow of
-# dan-petty/github-workflows and, for a release, publish.yml, which calls release-image.yml one
+# The jobs of a run of release.yml on main (#7980). release.yml calls the release workflow of the
+# library github-workflows and, for a release, publish.yml, which calls release-image.yml one
 # time for each image. GitHub names each job of a call `<caller job> / <called job>`, so an image
 # job is `Publish / <Title> Image / <job>`. A run that makes no release skips the call of
 # publish.yml, and GitHub shows it as one skipped job `Publish`.

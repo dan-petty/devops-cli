@@ -2,7 +2,7 @@
 
 ## Why
 
-The repository template of `dan-petty/github-workflows` owns `.github/workflows/release.yml`. This repository kept its own file of 377 lines there, which also published the packages, the images and the attestations. So each release of the library conflicted in that file, and `copier recopy` removed each publish job (#7980). The owner chose design B on 2026-12-01.
+The repository template of the library `github-workflows` owns `.github/workflows/release.yml`. This repository kept its own file of 377 lines there, which also published the packages, the images and the attestations. So each release of the library conflicted in that file, and `copier recopy` removed each publish job (#7980). The owner chose design B on 2026-12-01.
 
 ## What Changes
 
@@ -26,7 +26,7 @@ The repository template of `dan-petty/github-workflows` owns `.github/workflows/
 
 ## Feasibility
 
-- `devops gh api repos/dan-petty/github-workflows/git/ref/tags/v0.5.0` gives the commit `351a347cbd7b7acbf42a9b5cf7a2cbfbf18ce310`.
+- `devops gh api repos/<owner>/github-workflows/git/ref/tags/v0.5.0` gives the commit `351a347cbd7b7acbf42a9b5cf7a2cbfbf18ce310`.
 - `uvx copier update --vcs-ref v0.5.0` with Copier 9.19.1 gave one conflict, in `release.yml`. The file in the tree equals a new render of the same answers.
 - The union of the permissions of the jobs of `publish.yml` and `release-image.yml` equals the answer `release_publish_permissions`. In a scratch copy, `actionlint` 1.17.1 reports each of the five permissions when it is removed from the answer.
 - A parse of the old and the new files shows that only the `needs`, the `if` and the tag and commit expressions of the publish jobs differ.

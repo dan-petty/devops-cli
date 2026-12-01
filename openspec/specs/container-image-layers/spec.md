@@ -110,11 +110,11 @@ The `mcp-server-image` job of `.github/workflows/ci.yml` SHALL bake `uv-seed` wi
 - **THEN** the command exits 0 and reports no finding in `.github/workflows/ci.yml`
 
 ### Requirement: Release publishes and verifies the uv-seed image
-`.github/workflows/release.yml` SHALL include `uv-seed` in its `image` matrix (`category: trivy-image-uv-seed`, `scan-exit-code: "1"`), and `.github/workflows/release-image.yml` SHALL smoke-test `seed.json` and offline `--network none` sync in `verify` when `inputs.image == 'uv-seed'`.
+`.github/workflows/publish.yml` SHALL include `uv-seed` in its `image` matrix (`category: trivy-image-uv-seed`, `scan-exit-code: "1"`), and `.github/workflows/release-image.yml` SHALL smoke-test `seed.json` and offline `--network none` sync in `verify` when `inputs.image == 'uv-seed'`.
 
 #### Scenario: Release workflow checks accept the uv-seed matrix entry and smoke test
-- **WHEN** `uv run devops ci --check --only actionlint,zizmor` runs after editing `.github/workflows/release.yml` and `.github/workflows/release-image.yml`
-- **THEN** the command exits 0 and reports no finding in `.github/workflows/release.yml` or `.github/workflows/release-image.yml`
+- **WHEN** `uv run devops ci --check --only actionlint,zizmor` runs after editing `.github/workflows/publish.yml` and `.github/workflows/release-image.yml`
+- **THEN** the command exits 0 and reports no finding in `.github/workflows/publish.yml` or `.github/workflows/release-image.yml`
 
 ### Requirement: The image checks that need no container are build stages
 `smoke.Dockerfile` SHALL define the stages `service-smoke`, `mcp-server-smoke`, `runner-smoke` and `uv-seed-smoke`, each of which starts from the image that a build argument names, by default the local tag of the target. The image jobs of `ci.yml` and the `Verify` job of `release-image.yml` SHALL build the stage of each image that they check, and a failed check SHALL fail the build. A release MUST NOT publish a stage of this file.

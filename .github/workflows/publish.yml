@@ -1,9 +1,9 @@
 name: Publish
 
-# The publication of one release (#7980, ADR 0013). release.yml, which the repository template of
-# dan-petty/github-workflows renders, calls this workflow in the run that creates a release, also
-# when its release job then fails. It gives the tag of the release and the commit that the tag
-# names, and it passes no secret: each job uses the job token, and OIDC for the attestations.
+# The publication of one release (#7980, ADR 0013). release.yml, which the repository template
+# renders, calls this workflow in the run that creates a release, also when its release job then
+# fails. It gives the tag of the release and the commit that the tag names, and it passes no secret:
+# each job uses the job token, and OIDC for the attestations.
 # The release is a draft. The job assets runs last: it starts only after each image job passes, so
 # a consumer that pins a release finds its images (#7444). It publishes the release after it
 # attaches the files: the repository has immutable releases, and a published release takes no more
