@@ -60,18 +60,18 @@ _ISSUE_NUMBER: Final[re.Pattern[str]] = re.compile(r"(?<![\w/])#(\d+)\b")
 # The most identifiers and paths that the evidence of one member names.
 _EVIDENCE_NAMES: Final[int] = 3
 # The version of the fingerprint rule: a change to the mask or to the keys makes a new one.
-_FINGERPRINT_VERSION: Final[str] = "1"
+_FINGERPRINT_VERSION: Final[str] = "consolidate/v1"
 # What a title holds in place of a number and of a value of the body, so two items of one family
 # give one template. Neither token holds a digit.
 _NUMBER_TOKEN: Final[str] = "<n>"
 _KEY_TOKEN: Final[str] = "<key>"
 # The separator of the parts of a fingerprint, which no part holds.
 _UNIT_SEPARATOR: Final[str] = "\x1f"
-# The lines of a code-scanning summary that name a key value, in the order of the fingerprint: the
-# rule, the alert number of its heading and the path.
+# The list lines of a body that name a key value, in the order of the fingerprint: the rule, the
+# alert and the path, in the form of the issues of a code-scanning alert, such as `- alert 12: <url>`.
 _KEY_LINES: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(r"^\s*[-*]\s*Rule:\s*(?P<value>\S.*?)\s*$", re.MULTILINE | re.IGNORECASE),
-    re.compile(r"^#{1,6}\s*Code-scanning alert\s+(?P<value>\d+)\s*$", re.MULTILINE | re.IGNORECASE),
+    re.compile(r"^\s*[-*]\s*alert\s+(?P<value>\d+)\b", re.MULTILINE | re.IGNORECASE),
     re.compile(r"^\s*[-*]\s*Path:\s*(?P<value>\S.*?)\s*$", re.MULTILINE | re.IGNORECASE),
 )
 _DIGITS: Final[re.Pattern[str]] = re.compile(r"\d+")
@@ -182,8 +182,8 @@ def _sharing(cited: Mapping[int, set[str]]) -> dict[tuple[int, int], set[str]]:
 
 def _key_values(issue: IssueRecord) -> list[str]:
     """The values of the keys that the body of `issue` names, in the order of the fingerprint: the
-    rule id, the alert number of the code-scanning heading, the path, and the declared hardening
-    surfaces that the cited paths give, sorted."""
+    rule id, the alert number, the path, and the declared hardening surfaces that the cited paths
+    give, sorted."""
     text = text_of_a_person(issue.body)
     values = [
         found.group("value")
@@ -205,11 +205,12 @@ def _first_stable_key(values: Sequence[str]) -> str | None:
 def _masked_title(title: str, key_values: Sequence[str]) -> str:
     """`title` with each key value that it holds in place of a key token, then each run of digits
     in place of a number token. Two titles of one family that differ only by their paths and
-    their numbers give one template."""
-    masked = title
-    for value in key_values:
-        masked = masked.replace(value, _KEY_TOKEN)
-    return _DIGITS.sub(_NUMBER_TOKEN, masked)
+    their numbers give one template. A value of digits only is a number. One pass takes the longest
+    value first, so a rule id inside a path leaves no part of the path."""
+    words = sorted((value for value in key_values if not value.isdigit()), key=len, reverse=True)
+    if words:
+        title = re.sub("|".join(map(re.escape, words)), _KEY_TOKEN, title)
+    return _DIGITS.sub(_NUMBER_TOKEN, title)
 
 
 def _is_split_part(issue: IssueRecord) -> bool:

@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A bot family is found by its fingerprint
-The consolidate shortlists SHALL give a `FINGERPRINT` to an open item that a trusted bot filed, from the filer login, the title with each number and each key value masked, and the first stable key of the body. Two items with one fingerprint SHALL be members of each other's shortlist with the `FINGERPRINT` evidence, and that evidence SHALL be the strongest of the member.
+The consolidate shortlists SHALL give a `FINGERPRINT` to an open item that a trusted bot filed and whose body names a key: the first of a rule line, an alert line, a path line or the set of declared hardening surfaces. The digest holds the filer, that key and the title with its numbers and key values masked. Two items with one fingerprint SHALL be members of each other's shortlist, and that evidence SHALL be the strongest of the member.
 
 #### Scenario: Two items of one bot family
 - **WHEN** Two open items that the same bot login filed hold the same masked title template and the same first stable key.
@@ -10,6 +10,18 @@ The consolidate shortlists SHALL give a `FINGERPRINT` to an open item that a tru
 #### Scenario: One Trivy rule in two files
 - **WHEN** Two bot-filed items give the same rule id and different paths, and each title holds that rule id and that path.
 - **THEN** The mask replaces each key value that the body names and the title holds, the rule id and the path included, both items carry one fingerprint, and they join one family.
+
+#### Scenario: A key value inside another one
+- **WHEN** The rule id of two bot-filed items is a part of the path that one title holds.
+- **THEN** The mask replaces the whole path, and both items carry one fingerprint.
+
+#### Scenario: An alert line and no rule line
+- **WHEN** The bodies of two bot-filed items name one path, name no rule and name two different alerts.
+- **THEN** The alert is the key, and the two fingerprints differ.
+
+#### Scenario: A body with no key
+- **WHEN** The body of a bot-filed item names no rule, no alert, no path and no declared hardening surface.
+- **THEN** The item gets no `FINGERPRINT`.
 
 ### Requirement: The hardening-audit items form one family
 The consolidate shortlists SHALL give the seventeen hardening-audit items one fingerprint, and SHALL put each of them on the shortlist of each other with the `FINGERPRINT` evidence.
@@ -59,7 +71,7 @@ The consolidate shortlists SHALL keep the shortlist output of an item without a 
 For each open item as an anchor, the job SHALL list the other open items that cite the same path, cite the same identifier, link to the anchor, share a `FINGERPRINT` with the anchor, or are among its nearest items by embedding, and SHALL keep the evidence for each member. The build SHALL make no call to a language model. A shortlist SHALL hold at most `DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS` members that share no `FINGERPRINT`, and SHALL keep every member of a fingerprint family.
 
 #### Scenario: A shared path
-- **WHEN** two open item bodies both cite `src/devops_cli/roadmap/stores/store.py`
+- **WHEN** two open item bodies both cite `src/devops_cli/roadmap/stores/store.py:100`
 - **THEN** each is a member of the shortlist of the other, with the evidence "shared path"
 
 #### Scenario: A shared path and a shared identifier
@@ -76,7 +88,8 @@ For each open item as an anchor, the job SHALL list the other open items that ci
 
 #### Scenario: Links
 - **WHEN** an item is blocked by another, is the sub-issue of another, or names another after "Depends on", "Related", "Split from", "Split off" or "Merged into"
-- **THEN** the other item is a member of its shortlist, with the evidence "link", and a number under a nested bullet of such a line counts too
+- **THEN** the other item is a member of its shortlist, with the evidence "link"
+- **AND** a number under a nested bullet of such a line counts too
 
 #### Scenario: Only open items
 - **WHEN** a body names a closed issue or a pull request
@@ -91,8 +104,8 @@ For each open item as an anchor, the job SHALL list the other open items that ci
 - **THEN** the only calls are to the embedder and the store reads
 
 #### Scenario: The length of a shortlist
-- **WHEN** an anchor has more members than `DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS`
-- **THEN** the shortlist keeps the members with the strongest evidence, and a tie goes to the lower number
+- **WHEN** an anchor has more members that share no `FINGERPRINT` than `DEFAULT_ROADMAP_CONSOLIDATE_MEMBERS`
+- **THEN** of those members, the shortlist keeps the ones with the strongest evidence, and a tie goes to the lower number
 
 #### Scenario: A fingerprint family stays above the member cap
 - **WHEN** Seventeen items share a fingerprint and the anchor cites ten other items that share no fingerprint.

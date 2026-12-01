@@ -8,10 +8,11 @@ act on it.
 
 1. It builds the shortlists of the open items with tools only (`consolidate_shortlist.py`): shared
    paths, shared identifiers, links, the nearest embeddings and the bot fingerprint.
-   The bot fingerprint is the fourth signal and the strongest one. It groups open items that one
-   bot filed with the same title template and the same first stable key in the body. A person-filed
-   item, an item with sub-issues and an item that split from another item get no fingerprint.
-   No common-citation cut and no member cap removes a family that a fingerprint groups.
+   The bot fingerprint is the strongest signal. It groups the open items that one bot filed with
+   the same title template and the same first key in the body: a rule, an alert, a path, or the set
+   of declared hardening surfaces. A person-filed item, an item with sub-issues, an item that split
+   from another item and an item whose body names no key get no fingerprint. The common-citation
+   cut and the member cap remove no member of such a family.
 2. It removes what a rule excludes (see below), and asks the judge about each shortlist that no
    earlier plan judged, at most `--limit` of them (default 10).
 3. The judge makes two tool-less `chat_structured` calls with the client of
