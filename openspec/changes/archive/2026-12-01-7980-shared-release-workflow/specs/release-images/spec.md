@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Each image promotes on its own
-`.github/workflows/publish.yml` SHALL call `release-image.yml` from one job whose matrix names `service`, `runner` and `mcp-server`, with `fail-fast: false`. A failed job of one image MUST NOT cancel or skip a job of another image.
+`.github/workflows/publish.yml` SHALL call `release-image.yml` from one job whose matrix names `service`, `runner`, `mcp-server` and `uv-seed`, with `fail-fast: false`. A failed job of one image MUST NOT cancel or skip a job of another image.
 
 #### Scenario: The workflows are validated
 - **WHEN** a developer runs `uv run devops ci --check --only actionlint,zizmor`
