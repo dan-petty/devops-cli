@@ -1197,6 +1197,9 @@ DEFAULT_ROADMAP_IMPLEMENT_LIMIT: int = 1
 # The effort values of the implement job's passes, in order (#3385): the job takes an item of the
 # first effort, and an item of the next effort only when no item of the first is selectable.
 DEFAULT_ROADMAP_IMPLEMENT_EFFORT: Final[tuple[str, ...]] = ("low", "medium")
+# What the implement job takes when no `--filter` names another set (#2906, #2920): the Ready and
+# Planned items of any type, priority and value. The effort setting picks the pass.
+DEFAULT_ROADMAP_IMPLEMENT_FILTER: Final[tuple[str, ...]] = ("status=ready", "status=planned")
 # How often the implement row is due on its own, besides its first run (#2667). A round only reads
 # the Jobs and the plan; the Job itself runs for up to two hours.
 DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES: int = 7
