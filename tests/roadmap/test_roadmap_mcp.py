@@ -47,7 +47,7 @@ def test_default_mcp_settings() -> None:
 def test_roadmap_mcp_unavailable_error_attributes() -> None:
     err = RoadmapMcpUnavailableError("http://mcp.local:8000")
     assert err.url == "http://mcp.local:8000"
-    assert "http://mcp.local:8000" in str(err)
+    assert err.url in str(err)
     assert err.error_code == "ROADMAP_MCP_UNAVAILABLE"
 
 
