@@ -1028,6 +1028,10 @@ DEFAULT_SERVICE_HOOK_DELIVERY_MAX_PAGES: int = 10
 # (#7920). With the page cap of that row, a round sends at most 52 requests, so a round every
 # 7 minutes stays below the hourly request budget of the Service.
 DEFAULT_SERVICE_HOOK_REDELIVER_MAX_ATTEMPTS: int = 40
+# The most redelivery attempts that the row `redeliver` sends for one guid (#8033). The count of a
+# guid goes on across its newer failed deliveries, so one guid that the Service always refuses uses
+# a small part of the 40 attempts of a round.
+DEFAULT_SERVICE_HOOK_REDELIVER_MAX_ATTEMPTS_PER_GUID: int = 5
 # The most list pages that one round of the row `redeliver` reads (#7920). A backlog that is longer
 # continues in the next round from the page cursor that the ledger stores.
 DEFAULT_SERVICE_HOOK_REDELIVER_MAX_PAGES: int = 12
