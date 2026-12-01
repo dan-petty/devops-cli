@@ -103,6 +103,7 @@ from devops_cli.roadmap.stage.stage_registry import (
 )
 from devops_cli.roadmap.step_files import code_spans, named_files, packed_file, parse_task_groups
 from devops_cli.roadmap.step_rules import rules_sections
+from devops_cli.roadmap.toolchains import DEVOPS_CLI_PRESET, ToolchainPreset
 from devops_cli.roadmap.tools import HOLDER_STAGE_EXTENDED, tool_names
 
 if TYPE_CHECKING:
@@ -2991,6 +2992,7 @@ def check_gates(
     judged: Collection[str] = (),
     pyproject_diff: str = "",
     base_pyproject: str = "",
+    preset: ToolchainPreset = DEVOPS_CLI_PRESET,
 ) -> dict[ProposalGate, list[str]]:
     """What each gate of `check_proposal` finds wrong in `proposal`, one sentence each, under the
     name of the gate. Every gate has a key, and a gate that finds nothing has an empty list. The
@@ -3017,7 +3019,7 @@ def check_gates(
             *command_citation_problems(proposal, requirements),
             *proposal_evidence_problems(proposal),
         ],
-        ProposalGate.FORM: form_problems(proposal.groups),
+        ProposalGate.FORM: form_problems(proposal.groups, preset),
         ProposalGate.EVAL_REPLAY: eval_replay_problems(proposal.groups),
         ProposalGate.PATHS: [
             *path_problems(proposal.groups, tree, manifest_references, change=change),
@@ -3079,6 +3081,7 @@ def check_proposal(
     judged: Collection[str] = (),
     pyproject_diff: str = "",
     base_pyproject: str = "",
+    preset: ToolchainPreset = DEVOPS_CLI_PRESET,
 ) -> list[str]:
     """What the rules of `openspec/config.yaml` and the files of the commit find wrong in
     `proposal`, one sentence each. `known` holds the names of the capabilities under
@@ -3109,8 +3112,9 @@ def check_proposal(
     plan runs for the trace gate, and a caller that gives none judges no claim of a run (#3266).
     `judged` holds the Feasibility sentences that the trace gate of an earlier run passed: the
     step `fix-plan` gives the sentences of the plan that it repairs, and the gate does not judge
-    them again (#5391). The problems are those of `check_gates`, joined in the order of the
-    gates."""
+    them again (#5391). `preset` is the toolchain of the repository: the form gate refuses a
+    documents check that it does not declare (#7985). The problems are those of `check_gates`,
+    joined in the order of the gates."""
     found = check_gates(
         proposal,
         known,
@@ -3136,6 +3140,7 @@ def check_proposal(
         judged=judged,
         pyproject_diff=pyproject_diff,
         base_pyproject=base_pyproject,
+        preset=preset,
     )
     return joined_problems(found)
 
@@ -3417,11 +3422,11 @@ def _paths(paths: Sequence[str], created: Collection[str] = ()) -> str:
     return ", ".join(f"`{p}`{mark if p in created else ''}" for p in paths)
 
 
-def _task_texts(group: StageGroup) -> list[str]:
+def _task_texts(group: StageGroup, preset: ToolchainPreset = DEVOPS_CLI_PRESET) -> list[str]:
     """The tasks of `group` in order, with no number. A `behavior` group starts with its failing
     test, and a `manifest` group with its failing case. An `other` group has no test: its work
     comes first, with the check that proves it. A group that changes a document ends with its
-    documents task."""
+    documents task, in the form of the toolchain `preset` of the repository."""
     texts = MESSAGES.roadmap
     if group.kind in _CASE_FIRST_KINDS:
         tasks = [
@@ -3433,14 +3438,14 @@ def _task_texts(group: StageGroup) -> list[str]:
     else:
         tasks = [texts.stage_task_pass.format(work=group.implementation, verify=group.verify)]
     if group.documentation is not None:
-        tasks.append(_documents_task(group.documentation, group.changes))
+        tasks.append(_documents_task(group.documentation, group.changes, preset))
     return tasks
 
 
 def _task_work_texts(group: StageGroup) -> list[str]:
     """The work text of each task of `group`, in the order of `_task_texts`: the test task of a
     `behavior` group or the case task of a `manifest` group, its implementation task, and its
-    documents task. The `Verification:` line, the `process` check and the fixed documents command
+    documents task. The `Verification:` line, the `process` check and the documents check
     are no work of a task, so two tasks may share one and stay two tasks (#3456)."""
     works = [group.test] if group.kind in _CASE_FIRST_KINDS else []
     works.extend((group.implementation, group.documentation))
@@ -3467,15 +3472,18 @@ def document_work(documentation: str) -> str:
     )
 
 
-def _documents_task(documentation: str, changes: Sequence[str]) -> str:
+def _documents_task(documentation: str, changes: Sequence[str], preset: ToolchainPreset) -> str:
     """The documents task of a group. It ends with the step that regenerates the documents only
     when the group changes a command, an option or a message, because only those change the
-    generated text (#3226)."""
+    generated text (#3226). It holds a `Verification:` line only where the toolchain `preset`
+    declares a documents check (#7985)."""
     texts = MESSAGES.roadmap
     work = document_work(documentation)
     if regenerates_documents(changes):
         work += texts.stage_task_regenerate.format(command=REGENERATE_DOCUMENTS)
-    return texts.stage_task_documents.format(work=work)
+    if preset.docs_command is None:
+        return work
+    return texts.stage_task_documents.format(work=work, command=preset.docs_command)
 
 
 def regenerates_documents(changes: Sequence[str]) -> bool:
@@ -3485,7 +3493,7 @@ def regenerates_documents(changes: Sequence[str]) -> bool:
     return any(path.startswith(_REGENERATE_PREFIXES) for path in changes)
 
 
-def group_text(index: int, group: StageGroup) -> str:
+def group_text(index: int, group: StageGroup, preset: ToolchainPreset = DEVOPS_CLI_PRESET) -> str:
     """The group as `tasks.md` holds it, numbered `index`: its kind and its files on one line, the
     `Adds:` line of the identifiers that it adds, and the tasks of its kind. The plan reader reads
     the kind from that line, because a `manifest` group has the tasks of a `behavior` group
@@ -3501,7 +3509,7 @@ def group_text(index: int, group: StageGroup) -> str:
     adds = "\n" + texts.stage_group_adds.format(adds=_paths(group.adds)) if group.adds else ""
     tasks = "".join(
         f"- [ ] {index}.{number} {task}\n"
-        for number, task in enumerate(_task_texts(group), start=1)
+        for number, task in enumerate(_task_texts(group, preset), start=1)
     )
     return f"## {index}. {group.title}\n\n{files}{adds}\n\n{tasks}"
 
@@ -3537,8 +3545,12 @@ def _follow_up_section(groups: Sequence[StageGroup]) -> str:
     return f"## Workflow follow-up\n\n- {MESSAGES.roadmap.stage_pending_review}\n"
 
 
-def _tasks_file(groups: Sequence[StageGroup], criteria: Sequence[StageCriterion] = ()) -> str:
-    sections = "\n".join(group_text(i, g) for i, g in enumerate(groups, start=1))
+def _tasks_file(
+    groups: Sequence[StageGroup],
+    criteria: Sequence[StageCriterion] = (),
+    preset: ToolchainPreset = DEVOPS_CLI_PRESET,
+) -> str:
+    sections = "\n".join(group_text(i, g, preset) for i, g in enumerate(groups, start=1))
     body = f"# Tasks\n\n{sections}\n{_criteria_section(criteria)}{_follow_up_section(groups)}"
     return body.rstrip("\n") + "\n"
 
@@ -3549,15 +3561,17 @@ def render_change(
     known: Collection[str],
     *,
     created: date,
+    preset: ToolchainPreset = DEVOPS_CLI_PRESET,
 ) -> dict[str, str]:
-    """The files of the change `change`, by path from the repository root."""
+    """The files of the change `change`, by path from the repository root. `preset` is the
+    toolchain of the repository of the plan."""
     root = f"{_CHANGES_DIRECTORY}/{change}"
     skip = "skip_specs: true\n" if proposal.skip_specs else ""
     files = {
         f"{root}/.openspec.yaml": f"schema: spec-driven\ncreated: {created.isoformat()}\n{skip}",
         f"{root}/proposal.md": _proposal_file(proposal, known),
         f"{root}/design.md": _design_file(proposal),
-        f"{root}/tasks.md": _tasks_file(proposal.groups, proposal.criteria),
+        f"{root}/tasks.md": _tasks_file(proposal.groups, proposal.criteria, preset),
     }
     for spec in proposal.specs:
         files[spec_file_path(change, spec.capability)] = spec_file(spec)
@@ -3710,6 +3724,7 @@ def measure_groups(
     groups: Sequence[StageGroup],
     *,
     shared: Sequence[str],
+    preset: ToolchainPreset = DEVOPS_CLI_PRESET,
 ) -> list[MeasuredGroup]:
     """The measure of each group: the tokens of `shared` (the item and the files of the change
     folder), of the group's own text, of the files and the rules that its step reads under `root`,
@@ -3718,7 +3733,7 @@ def measure_groups(
     shared_tokens = sum(count_tokens(text) for text in shared)
     measured: list[MeasuredGroup] = []
     for index, group in enumerate(groups, start=1):
-        text = group_text(index, group)
+        text = group_text(index, group, preset)
         read_tokens, files = _reads(root, text)
         tokens = (
             shared_tokens

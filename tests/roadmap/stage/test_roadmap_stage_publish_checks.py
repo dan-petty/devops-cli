@@ -375,3 +375,34 @@ def test_a_group_over_the_budget_stops_with_the_owner_question(
     assert item.job_record.get(StageRecordKey.FAILED_CLASS) is None
     assert item.job_record.get(StageRecordKey.PENDING) is None
     assert gate_repo.origin_git("branch", "--format=%(refname:short)").split() == ["main"]
+
+
+@pytest.mark.parametrize(
+    ("declaration", "end"),
+    [
+        (None, REFUSED),
+        (
+            '[project]\ntoolchain = "devops-cli"\n',
+            (StageJobExit.RESULT, (None, "Ready", [BRANCH, "main"])),
+        ),
+    ],
+)
+def test_a_documents_check_that_the_repository_does_not_declare_is_a_plan_defect(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    tmp_path: Path,
+    declaration: str | None,
+    end: tuple[Any, ...],
+) -> None:
+    if declaration is not None:
+        gate_repo.track({".devops/roadmap.toml": declaration})
+    group = make_stage_proposal().groups[0].model_dump()
+    group["changes"] = [*group["changes"], "CONTEXT.md"]
+    group["documentation"] = "Document the job in `CONTEXT.md`"
+    proposal = make_stage_proposal(groups=[group])
+
+    run, number = _publish(
+        store, gate_repo, tmp_path, lambda now: dict(plan_files(now.date(), proposal))
+    )
+
+    assert _end(run, store, gate_repo, number) == end

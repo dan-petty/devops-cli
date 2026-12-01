@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic import BaseModel, ConfigDict, Field
 
 from devops_cli.roadmap.stage.stage_overlap import Overlap
+from devops_cli.roadmap.toolchains import DEVOPS_CLI_PRESET, ToolchainPreset
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
@@ -45,6 +46,8 @@ class StageRequest(BaseModel):
     context: str
     capabilities: list[Any]
     budget: int
+    # The documents check of the toolchain of the repository, absent when it declares none (#7985).
+    documents_check: str | None = None
     rejected_plan: str | None = None
     # The open pull requests that change a cited path, as the model reads them.
     overlaps: list[dict[str, Any]] | None = None
@@ -92,6 +95,7 @@ def gate_arguments(
     judged: Collection[str] = (),
     pyproject_diff: str = "",
     base_pyproject: str = "",
+    preset: ToolchainPreset = DEVOPS_CLI_PRESET,
 ) -> dict[str, Any]:
     """The keyword arguments of `check_proposal` and `check_gates` after the proposal. The request
     gives the inputs that the item fixes; the other inputs depend on the commit and on the
@@ -119,4 +123,5 @@ def gate_arguments(
         "judged": judged,
         "pyproject_diff": pyproject_diff,
         "base_pyproject": base_pyproject,
+        "preset": preset,
     }

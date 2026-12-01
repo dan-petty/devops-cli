@@ -18,6 +18,12 @@ from devops_cli.roadmap.stage.stage_change import StageGroup, group_text, render
 from devops_cli.roadmap.stage.stage_eval_cases import StageCase, load_cases
 from devops_cli.roadmap.stage.stage_form import form_problems
 from devops_cli.roadmap.step_files import TaskGroup, parse_task_groups
+from devops_cli.roadmap.toolchains import (
+    DEVOPS_CLI_PRESET,
+    NEUTRAL_PRESET,
+    PRESETS,
+    ToolchainPreset,
+)
 from devops_cli.roadmap.verification_command import verification_problem
 from tests.support.builders import make_stage_proposal
 from tests.support.paths import REPO_ROOT
@@ -299,3 +305,42 @@ def test_an_inline_span_outside_a_verification_line_is_no_marker_error() -> None
     plan = read_change(files)
 
     assert [group.title for group in plan.groups] == ["Keep the last comment"]
+
+
+@pytest.mark.parametrize("name", ["neutral", "python", "shell"])
+def test_a_preset_with_no_documents_check_gives_the_documents_task_none(name: str) -> None:
+    proposal = make_stage_proposal(groups=[WITH_DOCUMENTS])
+    files = render_change("1-x", proposal, [], created=date(2026, 11, 2), preset=PRESETS[name])
+    tasks = files["openspec/changes/1-x/tasks.md"]
+    (parsed,) = parse_task_groups(tasks)
+
+    assert DOCUMENTS_CHECK not in tasks
+    assert (len(parsed.tasks), parsed.tasks[2].verification) == (3, ())
+    assert parsed.verification_commands == (BEHAVIOR["verify"],)
+
+
+def test_the_plan_of_the_devops_cli_preset_does_not_change() -> None:
+    proposal = make_stage_proposal(groups=[WITH_DOCUMENTS])
+    created = date(2026, 11, 2)
+
+    tasks = render_change("1-x", proposal, [], created=created, preset=DEVOPS_CLI_PRESET)[
+        "openspec/changes/1-x/tasks.md"
+    ]
+
+    assert (
+        "- [ ] 1.3 Document the fix in `docs/TESTING.md`\n"
+        "  - Verification: `$ uv run devops ci docs` passes\n"
+    ) in tasks
+
+
+@pytest.mark.parametrize("preset", [DEVOPS_CLI_PRESET, NEUTRAL_PRESET])
+@pytest.mark.parametrize("group", [BEHAVIOR, OTHER, BY_HAND])
+def test_the_reader_gives_back_the_whole_documents_work_of_each_preset(
+    group: dict[str, Any], preset: ToolchainPreset
+) -> None:
+    documentation = "Edit `README.md` and verify that `! git grep -n old docs/` passes"
+    proposal = make_stage_proposal(groups=[{**group, "documentation": documentation}])
+
+    files = render_change("1-x", proposal, [], created=date(2026, 11, 2), preset=preset)
+
+    assert read_change(files).groups[0].documentation == documentation

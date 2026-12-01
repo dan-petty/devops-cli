@@ -105,11 +105,15 @@ The mechanical rewrite SHALL keep every task group, its number, its title and it
 - **THEN** each group has the same number, title and order, and only the lines that a rule names differ.
 
 ### Requirement: The rewrite adds a Verification line
-The rewrite SHALL add one `Verification:` line under the first task of each group that has none. The command SHALL be `uv run devops ci test` with the test files of the `Changes:` line, or `uv run devops ci docs` when the group changes only documents. A behavior group SHALL get the `fails on the base` form. The rewrite SHALL NOT write a command that `read_verification` refuses.
+The rewrite SHALL add one `Verification:` line under the first task of each group that has none. The command SHALL be `uv run devops ci test` with the test files of the `Changes:` line, or the documents check of the toolchain preset of the repository when the group changes only documents. A behavior group SHALL get the `fails on the base` form. The rewrite SHALL NOT write a command that `read_verification` refuses.
 
 #### Scenario: A group with a test file
 - **WHEN** a group has no `Verification:` line and its `Changes:` line names `tests/test_sample.py`
 - **THEN** the rewritten group has the line `Verification:` with the command `uv run devops ci test tests/test_sample.py`, and `read_verification` accepts the command.
+
+#### Scenario: A document group of a neutral repository
+- **WHEN** a group changes only documents, has no `Verification:` line, and the preset of the repository is `neutral`
+- **THEN** the rewrite adds no line to the group
 
 ### Requirement: The rewrite changes a sample path to a bare name
 The rewrite SHALL change a path that a task text names to its bare file name when the tree lacks the path and no group lists or creates it.
@@ -256,3 +260,14 @@ With `--issues <file>`, `devops roadmap plan-recheck` SHALL read the issues from
 #### Scenario: A run with a listing file
 - **WHEN** the command runs with `--issues` and a store factory that raises on any call
 - **THEN** the command gives the folder the result that a run with the store gives, and the factory gets no call
+
+### Requirement: A run with a base refuses an undeclared documents check
+A run with a base SHALL refuse, with the gate `docs-check`, each verification command of `tasks.md` that is the documents check of a toolchain preset which the preset of the repository does not declare. A message that another gate gave already SHALL be no second refusal. A run with no base SHALL judge only the `verify` command of a group, with the form gate.
+
+#### Scenario: A documents task of a neutral repository
+- **WHEN** a branch of a `neutral` repository holds a plan whose documents task has the `Verification:` line `uv run devops ci docs`, and the run has a base
+- **THEN** the folder is refused with the gate `docs-check`
+
+#### Scenario: A documents task of a devops-cli repository
+- **WHEN** the same plan is on a branch of a `devops-cli` repository
+- **THEN** the run refuses nothing for the documents task

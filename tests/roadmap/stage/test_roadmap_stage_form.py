@@ -30,6 +30,7 @@ from devops_cli.roadmap.stage.stage_form import (
 )
 from devops_cli.roadmap.stage.stage_overlap import Overlap
 from devops_cli.roadmap.stage.stage_paths import StagedTree
+from devops_cli.roadmap.toolchains import DEVOPS_CLI_PRESET, NEUTRAL_PRESET
 from tests.support.builders import make_stage_proposal
 from tests.support.paths import REPO_ROOT
 
@@ -767,3 +768,31 @@ def test_a_manifest_verify_that_names_the_folder_of_its_path_is_accepted() -> No
     )
 
     assert [text for text in form_problems([group]) if "manifest group must be" in text] == []
+
+
+DOCS_VERIFY_PROBLEM = (
+    "Group 1 gives the command `uv run devops ci docs`, a documents check that the toolchain of "
+    "this repository does not declare. Remove the command, and give another check."
+)
+
+
+def test_the_form_check_refuses_an_undeclared_documents_check_as_the_verify_command() -> None:
+    plan = _plan("docs/TESTING.md", verify="uv run devops ci docs")
+
+    assert form_problems(plan.groups, NEUTRAL_PRESET) == [DOCS_VERIFY_PROBLEM]
+
+
+def test_the_form_check_accepts_the_documents_check_that_the_toolchain_declares() -> None:
+    plan = _plan("docs/TESTING.md", verify="uv run devops ci docs")
+
+    assert form_problems(plan.groups, DEVOPS_CLI_PRESET) == []
+
+
+def test_the_gates_of_a_plan_judge_the_documents_check_with_the_preset() -> None:
+    plan = _plan("docs/TESTING.md", verify="uv run devops ci docs")
+    tree = StagedTree(["docs/TESTING.md"])
+
+    refused = check_proposal(plan, ["comment-thread"], tree, registry=(), preset=NEUTRAL_PRESET)
+    accepted = check_proposal(plan, ["comment-thread"], tree, registry=())
+
+    assert (DOCS_VERIFY_PROBLEM in refused, DOCS_VERIFY_PROBLEM in accepted) == (True, False)

@@ -59,7 +59,7 @@ edits and no other:
 - **A `Verification:` line.** A group with no marked command gets a line under its first task. A
   marked command is a code span of the line that starts with `$ `; the step reads no other code span
   as a command. The command comes from the plan: `uv run devops ci test` with the test files of the `Changes:` line of the
-  group, or `uv run devops ci docs` when the group changes only documents. A group of the kind
+  group, or the documents check of the toolchain preset of the repository when the group changes only documents; a preset with no documents check gives such a group no line ([the documents check of a plan](stage.md#the-documents-check-of-a-plan)). A group of the kind
   `behavior` gets the `fails on the base` form, and any other group gets the `passes` form. The
   rewrite writes no command that the implement step refuses. A group that changes no test file and
   no document gets no line, because no text of the plan gives a command. The command does not guess.
@@ -183,6 +183,8 @@ tree of the ref. The judge of each folder adds the rules of the stage plan:
 
 - the rules of `staged_problems` of [`plan-check`](plan-check.md): the title and the body, the
   gates, the size of each group (`group-over-budget`) and the phrases;
+- the documents check of each `Verification:` line of `tasks.md` (`docs-check`): a command that
+  [the toolchain preset of the repository does not declare](stage.md#the-documents-check-of-a-plan);
 - the test references of the removal scan (`removal-reference`): a test that names a function, a
   class or a constant that the plan removes, and that no task handles.
 

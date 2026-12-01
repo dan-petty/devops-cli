@@ -65,6 +65,7 @@ from devops_cli.roadmap.plan_read import (
     tree_files,
 )
 from devops_cli.roadmap.pr_verdict import is_plan_title, plan_title_prefix
+from devops_cli.roadmap.project_profile import resolve_profile
 from devops_cli.roadmap.pull_form import (
     BODY_MAX_CHARS,
     SUMMARY_MAX_CHARS,
@@ -86,6 +87,7 @@ from devops_cli.roadmap.stage.stage_registry import RegistryCount, registry_tabl
 from devops_cli.roadmap.stage.stage_validate import validate_change
 from devops_cli.roadmap.stores.store import split_record
 from devops_cli.roadmap.title_labels import declared_label_names
+from devops_cli.roadmap.toolchains import ToolchainPreset
 
 GIT_OPERATION: Final[str] = "roadmap.plan-check"
 SEMANTIC_TITLE_CHECK: Final[str] = "Semantic PR title"
@@ -171,8 +173,9 @@ class PlanFolder:
     with the files of the folder. `known` holds the capabilities of the base specs and
     `requirements` the requirement names of each. `item_title` and `item_body` are the title of
     the issue and its body with no record block: the shared text of the measure, and the
-    acceptance criteria of the gates. `budget` is the step budget of a group, and `registry` the
-    registry places that the tests of the tree declare."""
+    acceptance criteria of the gates. `budget` is the step budget of a group, `registry` the
+    registry places that the tests of the tree declare, and `preset` the toolchain that the default
+    branch of the repository declares."""
 
     root: str
     files: Mapping[str, str]
@@ -185,6 +188,7 @@ class PlanFolder:
     item_body: str
     budget: int
     registry: Sequence[RegistryCount]
+    preset: ToolchainPreset
 
 
 def _session_client() -> PlanReads:
@@ -531,6 +535,7 @@ def _gate_problems(proposal: StageProposal, folder: PlanFolder) -> list[PlanProb
             base_scenarios=folder.base_scenarios,
             issue_body=folder.item_body,
             registry=folder.registry,
+            preset=folder.preset,
         )
     ]
 
@@ -565,7 +570,7 @@ def _size_problems(proposal: StageProposal, folder: PlanFolder) -> list[PlanProb
     file counts one line."""
     texts = MESSAGES.roadmap
     shared = shared_texts(folder.item_title, folder.item_body, folder.files)
-    measured = measure_groups(folder.checkout, proposal.groups, shared=shared)
+    measured = measure_groups(folder.checkout, proposal.groups, shared=shared, preset=folder.preset)
     path = f"{folder.root}/tasks.md"
     problems: list[PlanProblem] = []
     created: set[str] = set()
@@ -711,6 +716,7 @@ def plan_check(
             item_body=body,
             budget=load_settings().roadmap.stage.step_tokens,
             registry=registry_table(tree),
+            preset=resolve_profile(source, base_rev).preset,
         )
         proposal, found = folder_problems(folder)
     problems.extend(found)

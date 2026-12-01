@@ -1,10 +1,12 @@
-"""The toolchain presets of the implement job (#4635).
+"""The toolchain presets of the target repositories (#4635).
 
-A preset holds the checks and the commands of one toolchain.
+A preset holds the checks and the commands of one toolchain. The implement job runs them, and the
+writers of a plan name no documents check but the one of the preset (#7985).
 """
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Final
@@ -43,6 +45,11 @@ class ToolchainPreset:
     step_gates: str | None
     review_bullet: str | None
     self_hosting: bool
+
+    @property
+    def docs_command(self) -> str | None:
+        """The documents check as a plan writes it, or None when the toolchain declares none."""
+        return None if self.docs_verification is None else shlex.join(self.docs_verification)
 
 
 DEVOPS_CLI_PRESET: Final[ToolchainPreset] = ToolchainPreset(

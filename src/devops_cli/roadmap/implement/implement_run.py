@@ -985,7 +985,7 @@ class _ItemRun:
         amended_groups: set[int],
     ) -> bool:
         tree = StagedTree.read(self.path, operation=GIT_OPERATION)
-        judged = judge(request, tasks_text, tree)
+        judged = judge(request, tasks_text, tree, preset=self.profile.preset)
         if isinstance(judged, Applied):
             tasks_file.write_text(judged.tasks_md, encoding="utf-8")
             self._commit_if_changed(
@@ -1046,7 +1046,7 @@ class _ItemRun:
         split = ask_split(self.splitter, asked)
         self.split_done = True
 
-        form_probs = form_problems(split.groups)
+        form_probs = form_problems(split.groups, self.profile.preset)
         if form_probs:
             raise _StopError(
                 self.step,
@@ -1081,7 +1081,9 @@ class _ItemRun:
             if (change / name).exists()
         ]
         shared = [self.target.item.body, *change_docs]
-        measured = measure_groups(self.path, split.groups, shared=shared)
+        measured = measure_groups(
+            self.path, split.groups, shared=shared, preset=self.profile.preset
+        )
         over = next((m for m in measured if m.tokens > err.limit), None)
         if over is not None:
             raise _StopError(
@@ -1107,7 +1109,8 @@ class _ItemRun:
                 new_md = new_md.replace(g.text, renumbered_text, 1)
 
         split_rendered = "\n\n".join(
-            group_text(group.number + i, sg).rstrip() for i, sg in enumerate(split.groups)
+            group_text(group.number + i, sg, self.profile.preset).rstrip()
+            for i, sg in enumerate(split.groups)
         )
         new_md = new_md.replace(group.text, split_rendered, 1)
 

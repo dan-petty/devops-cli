@@ -4,9 +4,10 @@ A plan that the stage job wrote before a gate existed can fail that gate today. 
 most of these plans, and each one is mechanical:
 
 - A group with no marked `Verification:` command (a code span that starts with `$ `) gets a
-  line under its first task. The command comes from the plan: `uv run devops ci test` with the test files of the `Changes:` line, or `uv run devops ci
-  docs` when the group changes only documents. A command that the step refuses is not written, and
-  a group that names neither gets no line.
+  line under its first task. The command comes from the plan: `uv run devops ci test` with the test files of the `Changes:` line, or the documents check
+  of the toolchain preset of the repository when the group changes only documents. A command that
+  the step refuses is not written, and a group that names neither gets no line. A preset with no
+  documents check gives such a group no line (#7985).
 - An existing `Verification:` line that lacks `$ ` gets `$ ` prepended to its command code span (#3967).
 - A path in a task text that the tree lacks, and that no group lists or creates, is a sample path
   that a test writes at run time. It becomes a bare name, as the stage prompt asks.
@@ -31,12 +32,12 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.plan_read import PlanReadError, created_paths, group_files
 from devops_cli.roadmap.stage.stage_paths import StagedTree
 from devops_cli.roadmap.step_files import TaskGroup, file_lines, parse_task_groups
+from devops_cli.roadmap.toolchains import DEVOPS_CLI_PRESET, ToolchainPreset
 from devops_cli.roadmap.verification_command import verification_problem
 
 _DESIGN: Final[str] = "design.md"
 _TASKS: Final[str] = "tasks.md"
 _TEST_COMMAND: Final[str] = "uv run devops ci test"
-_DOCS_COMMAND: Final[str] = "uv run devops ci docs"
 _COMMAND_MARK: Final[str] = "$ "
 # The test files that one command line can name without a quote.
 _PLAIN_PATH: Final[re.Pattern[str]] = re.compile(r"[\w./-]+")
@@ -117,10 +118,10 @@ def _bare_names(group: TaskGroup, lines: list[str], tree: StagedTree, known: set
     return notes
 
 
-def _command(group: TaskGroup) -> str | None:
+def _command(group: TaskGroup, preset: ToolchainPreset) -> str | None:
     """The command that proves `group`, from the plan, or None when the plan gives none: the tests
-    of the `Changes:` line, else the documents check for a group that changes only documents. The
-    step must be able to run the command."""
+    of the `Changes:` line, else the documents check of `preset` for a group that changes only
+    documents. The step must be able to run the command."""
     try:
         changes = group_files(group.text).changes
     except PlanReadError:
@@ -130,8 +131,8 @@ def _command(group: TaskGroup) -> str | None:
     tests = [p for p in dict.fromkeys(changes) if p.startswith("tests/") and p.endswith(".py")]
     if tests:
         command = f"{_TEST_COMMAND} {' '.join(tests)}"
-    elif changes and all(path.endswith(".md") for path in changes):
-        command = _DOCS_COMMAND
+    elif preset.docs_command and changes and all(path.endswith(".md") for path in changes):
+        command = preset.docs_command
     else:
         return None
     return command if verification_problem(command) is None else None
@@ -168,7 +169,9 @@ def _mark_verification(group: TaskGroup, lines: list[str]) -> list[str]:
     return notes
 
 
-def _verification(group: TaskGroup, lines: Sequence[str]) -> tuple[int, str, str] | None:
+def _verification(
+    group: TaskGroup, lines: Sequence[str], preset: ToolchainPreset
+) -> tuple[int, str, str] | None:
     """The line to add to `group`, as the number of the line to add it after, the text of the line
     and the note. None when the group has a `Verification:` line or the plan gives no command."""
     if (
@@ -178,7 +181,7 @@ def _verification(group: TaskGroup, lines: Sequence[str]) -> tuple[int, str, str
         or group.tasks[0].line < 0
     ):
         return None
-    command = _command(group)
+    command = _command(group, preset)
     if command is None:
         return None
     texts = MESSAGES.roadmap
@@ -199,7 +202,9 @@ def _insert(lines: list[str], after: int, text: str) -> None:
         lines.insert(after + 1, text)
 
 
-def _rewrite_tasks(tasks_md: str, tree: StagedTree) -> tuple[str, list[str]]:
+def _rewrite_tasks(
+    tasks_md: str, tree: StagedTree, preset: ToolchainPreset
+) -> tuple[str, list[str]]:
     """The text of `tasks.md` after the rewrite, and one note for each edit."""
     groups = parse_task_groups(tasks_md)
     lines = file_lines(tasks_md)
@@ -208,17 +213,26 @@ def _rewrite_tasks(tasks_md: str, tree: StagedTree) -> tuple[str, list[str]]:
     for group in groups:
         notes.extend(_bare_names(group, lines, tree, known))
         notes.extend(_mark_verification(group, lines))
-    added = [found for group in groups if (found := _verification(group, lines)) is not None]
+    added = [
+        found for group in groups if (found := _verification(group, lines, preset)) is not None
+    ]
     for after, text, _ in sorted(added, reverse=True):
         _insert(lines, after, text)
     notes.extend(note for _, _, note in sorted(added))
     return "".join(lines), notes
 
 
-def rewrite_plan(root: str, files: Mapping[str, str], tree: StagedTree) -> PlanRewrite:
+def rewrite_plan(
+    root: str,
+    files: Mapping[str, str],
+    tree: StagedTree,
+    *,
+    preset: ToolchainPreset = DEVOPS_CLI_PRESET,
+) -> PlanRewrite:
     """Rewrite the change folder `root` (a path from the repository root) in `files`. `tree` is
-    the tracked files of the commit that the plan is judged on. The result holds all the files of
-    the folder, and the files that differ. A plan that needs no change comes back as it was."""
+    the tracked files of the commit that the plan is judged on, and `preset` is the toolchain of
+    the repository. The result holds all the files of the folder, and the files that differ. A
+    plan that needs no change comes back as it was."""
     rewritten = dict(files)
     notes: list[str] = []
     design = f"{root}/{_DESIGN}"
@@ -227,7 +241,7 @@ def rewrite_plan(root: str, files: Mapping[str, str], tree: StagedTree) -> PlanR
         notes.append(MESSAGES.roadmap.plan_rewrite_note_design)
     tasks = f"{root}/{_TASKS}"
     if tasks in files:
-        rewritten[tasks], found = _rewrite_tasks(files[tasks], tree)
+        rewritten[tasks], found = _rewrite_tasks(files[tasks], tree, preset)
         notes.extend(found)
     changes = tuple(
         FileChange(path, files.get(path), text)

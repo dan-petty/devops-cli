@@ -56,6 +56,7 @@ from devops_cli.roadmap.stage.stage_registry import RegistryCount, registry_tabl
 from devops_cli.roadmap.stage.stage_specs import read_base_specs
 from devops_cli.roadmap.stage.stage_toolbox import ToolboxClient
 from devops_cli.roadmap.stores.store import Item
+from devops_cli.roadmap.toolchains import DEVOPS_CLI_PRESET
 from devops_cli.security.sanitizer import mask_secrets
 
 _OPERATION = "roadmap.eval.stage"
@@ -223,6 +224,9 @@ def run_case(
                 sha=case.base_commit,
                 step_tokens=step_tokens,
                 facts_source=repository,
+                # A case holds a commit of this repository, which can be older than its
+                # toolchain declaration (#7985).
+                preset=DEVOPS_CLI_PRESET,
             )
             outcome, reason = _planned_as(planned)
         except AICredentialsError:

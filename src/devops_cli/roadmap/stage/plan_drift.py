@@ -48,6 +48,7 @@ from devops_cli.roadmap.plan_check import (
 )
 from devops_cli.roadmap.plan_read import change_root, scenario_names_at, specs_at, tree_files
 from devops_cli.roadmap.pr_verdict import PLAN_TITLE_PREFIX, is_plan_title
+from devops_cli.roadmap.project_profile import resolve_profile
 from devops_cli.roadmap.stage.stage_paths import StagedTree
 from devops_cli.roadmap.stage.stage_registry import registry_table
 from devops_cli.roadmap.stage.stage_verify import FIX_PLAN_LABEL
@@ -179,6 +180,7 @@ def plan_drift_problems(
             item_body=body,
             budget=load_settings().roadmap.stage.step_tokens,
             registry=registry_table(tree),
+            preset=resolve_profile(source, base).preset,
         )
         _, problems = folder_problems(folder)
     return problems

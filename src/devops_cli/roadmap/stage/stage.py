@@ -202,6 +202,7 @@ from devops_cli.roadmap.planned import (
     planned_limit_priorities,
     read_planned_changes,
 )
+from devops_cli.roadmap.project_profile import resolve_profile
 from devops_cli.roadmap.pull_form import (
     SUMMARY_MAX_CHARS,
     is_placeholder,
@@ -397,6 +398,7 @@ from devops_cli.roadmap.stores.store import (
     StageRecordKey,
 )
 from devops_cli.roadmap.time_budget import TimeBudget
+from devops_cli.roadmap.toolchains import DEVOPS_CLI_PRESET, ToolchainPreset
 from devops_cli.roadmap.trust import TITLE_LEFT_OUT, is_approved, is_trusted
 from devops_cli.security.sanitizer import mask_secrets, redact_text
 from devops_cli.telemetry.instruments import (
@@ -1446,8 +1448,12 @@ class _Planner:
         dependency_title: Callable[[int], str | None] | None = None,
         jev_route: Callable[..., JevRouteDecision] | None = None,
         comments_on: Callable[[int], Sequence[IssueComment]] | None = None,
+        preset: ToolchainPreset = DEVOPS_CLI_PRESET,
     ) -> None:
         self._client = client
+        # The toolchain of the repository: its documents check is the one that a plan names
+        # (#7985).
+        self._preset = preset
         # The read of the comments of an item (#6167): the store of the round when the caller has
         # one, and no comment otherwise. The comments of the item in hand, read once for its
         # request, its plan key and `read_comment`.
@@ -2491,6 +2497,7 @@ class _Planner:
             context=context,
             capabilities=self._capabilities(),
             budget=self._budget,
+            documents_check=self._preset.docs_command,
             rejected_plan=self._rejected.get(item.number),
             overlaps=[overlap.entry() for overlap in pulls] or None,
             metric_senders={name: list(files) for name, files in senders.items()} or None,
@@ -2766,6 +2773,7 @@ class _Planner:
                 classes=classes,
                 trace=trace,
                 judged=self._judged,
+                preset=self._preset,
             ),
         )
         if self._pull_repo:
@@ -2802,16 +2810,22 @@ class _Planner:
     def _tree_of(self, target: StageTarget, proposal: StageProposal) -> StagedTree:
         """The files that exist when the change is written: the tracked files of the commit and
         the files of the change folder, which the job writes in the same commit."""
-        files = render_change(target.change, proposal, self._known, created=self._today)
+        files = self._render(target, proposal)
         return self._tree.with_files(files)
+
+    def _render(self, target: StageTarget, proposal: StageProposal) -> dict[str, str]:
+        """The files of the change of `target` that the job writes for `proposal`."""
+        return render_change(
+            target.change, proposal, self._known, created=self._today, preset=self._preset
+        )
 
     def _build(
         self, target: StageTarget, proposal: StageProposal
     ) -> tuple[dict[str, str], list[MeasuredGroup]]:
-        files = render_change(target.change, proposal, self._known, created=self._today)
+        files = self._render(target, proposal)
         item = target.item
         shared = shared_texts(item.title, item.body, files)
-        measured = measure_groups(self._source, proposal.groups, shared=shared)
+        measured = measure_groups(self._source, proposal.groups, shared=shared, preset=self._preset)
         return files, measured
 
     def _fit(
@@ -2891,6 +2905,7 @@ class _Planner:
             item_body=target.item.body,
             budget=self._budget,
             registry=self._registry,
+            preset=self._preset,
         )
         found = staged_problems(folder, number=target.item.number, title=title, body=body)
         return [problem.line for problem in found]
@@ -3615,6 +3630,7 @@ def _planner_of(
     comments_on: Callable[[int], Sequence[IssueComment]] | None = None,
     task: str = STAGE_TASK,
     review_task: str = STAGE_REVIEW_TASK,
+    preset: ToolchainPreset | None = None,
 ) -> _Planner:
     """The planner for the checkout at `sha`: it reads the tracked files, the capabilities and the
     context window of the task `task` once. With a `toolbox` model, a plan run calls the
@@ -3628,7 +3644,9 @@ def _planner_of(
     `HEAD` supplies a runner fact file that the staged commit lacks (#4207). `gate_returns` is the
     returns of a refused reply; without it, the planner reads `roadmap.stage.gate_returns`.
     `time_budget` stops the planner before a model call once it is spent (#5363). `comments_on`
-    reads the comments of an item for its request and for `read_comment` (#6167)."""
+    reads the comments of an item for its request and for `read_comment` (#6167). The plan takes
+    the toolchain that commit `sha` declares (`resolve_profile`), so it names no documents check
+    that the repository does not declare (#7985); `preset` replaces it."""
     window = task_window(task)
     verify_window = task_window(review_task)
     traces: list[RunTrace] = []
@@ -3674,6 +3692,7 @@ def _planner_of(
         time_budget=time_budget,
         dependency_title=dependency_title,
         comments_on=comments_on,
+        preset=preset or resolve_profile(checkout, sha).preset,
     )
 
 
@@ -3685,6 +3704,7 @@ def plan_item(
     sha: str,
     step_tokens: int | None = None,
     facts_source: Path | None = None,
+    preset: ToolchainPreset | None = None,
 ) -> StagedChange | OverBudget:
     """Plans `item` as the job does, in the checkout at `sha`, and writes nothing (#3028).
 
@@ -3699,12 +3719,20 @@ def plan_item(
     passes the repository as `facts_source`: the planner reads each of those files at the case
     commit and then in that checkout (#4207). The job passes none. The failure classes and the
     runner tools come from the installed modules, so a commit that lacks them still plans (#4628).
+    A case commit can also be older than the toolchain declaration of the repository, so the golden
+    set gives `preset`; without it the commit decides, as in a run (#7985).
     """
     budget = step_tokens or load_settings().roadmap.stage.step_tokens
     target = _target_of(item)
     with openspec_tool() as tool:
         planner = _planner_of(
-            client, checkout, sha, budget=budget, tool=tool, facts_source=facts_source
+            client,
+            checkout,
+            sha,
+            budget=budget,
+            tool=tool,
+            facts_source=facts_source,
+            preset=preset,
         )
         outcome = planner.plan(target)
     if isinstance(outcome, Blocked):

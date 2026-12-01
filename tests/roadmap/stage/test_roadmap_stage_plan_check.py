@@ -29,6 +29,7 @@ from devops_cli.roadmap.stage.stage_change import (
     staging_title,
 )
 from devops_cli.roadmap.stage.stage_paths import StagedTree
+from devops_cli.roadmap.toolchains import DEVOPS_CLI_PRESET
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import FIXTURES
@@ -165,6 +166,7 @@ def _folder(repo: StageRepo, change: str, files: Mapping[str, str]) -> PlanFolde
         item_body=ITEM_BODY,
         budget=DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
         registry=(),
+        preset=DEVOPS_CLI_PRESET,
     )
 
 

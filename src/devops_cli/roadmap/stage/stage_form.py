@@ -16,6 +16,10 @@ folder holds most of the tests that read a manifest or a config file, so a plan 
 there (#6080): a test checks the source code (#6060). A file under `tests/` that is no test module
 (a fixture, a helper, a `conftest.py`) is not judged.
 
+A command that is the documents check of a toolchain is a problem where the toolchain of the
+repository does not declare it (#7985): `docs_check_problems` reads the same function as the stop
+rule of the implement job, so the gate and that rule judge a command in the same way.
+
 A task text holds more than one word, with a code span as one word. A path or a word alone says
 nothing to the step: `tests/roadmap/test_stage.py` is no task, and `Add a test in
 tests/roadmap/test_stage.py for a bare task` is one (#3255). The gate counts words and parses no
@@ -26,12 +30,17 @@ from __future__ import annotations
 
 import re
 import shlex
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from devops_cli.config.constants import CONST_ROADMAP_IMPLEMENT_VERIFY_CHARS
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.toolchains import (
+    DEVOPS_CLI_PRESET,
+    ToolchainPreset,
+    undeclared_docs_checks,
+)
 from devops_cli.roadmap.verification_command import (
     NEGATIVE_SEARCH_WORD,
     NegativeSearch,
@@ -89,6 +98,17 @@ def _verify_problems(number: int, command: str) -> list[str]:
             texts.stage_problem_verify_run.format(group=number, command=named, reason=reason)
         )
     return problems
+
+
+def docs_check_problems(number: int, commands: Iterable[str], preset: ToolchainPreset) -> list[str]:
+    """One problem for each command of group `number` that is a documents check which the
+    toolchain `preset` does not declare (#7985)."""
+    return [
+        MESSAGES.roadmap.stage_problem_docs_check.format(
+            group=number, command=shown(command, CONST_ROADMAP_IMPLEMENT_VERIFY_CHARS)
+        )
+        for command in undeclared_docs_checks(preset, commands)
+    ]
 
 
 def _test_modules_in(text: str) -> list[PurePosixPath]:
@@ -295,9 +315,12 @@ def search_problems(
     return problems
 
 
-def form_problems(groups: Sequence[StageGroup]) -> list[str]:
+def form_problems(
+    groups: Sequence[StageGroup], preset: ToolchainPreset = DEVOPS_CLI_PRESET
+) -> list[str]:
     """One sentence for each task text of one word, for each `verify` command that is not in the
-    project form, and for each new test module outside the mirror directories."""
+    project form or that is a documents check which the toolchain `preset` of the repository does
+    not declare, and for each new test module outside the mirror directories."""
     texts = MESSAGES.roadmap
     mirrors = _mirror_directories(groups)
     problems: list[str] = []
@@ -305,6 +328,7 @@ def form_problems(groups: Sequence[StageGroup]) -> list[str]:
         problems.extend(_task_problems(number, group))
         if group.verify is not None:
             problems.extend(_verify_problems(number, group.verify))
+            problems.extend(docs_check_problems(number, [group.verify.strip()], preset))
         problems.extend(_behavior_test_run_problems(number, group))
         problems.extend(_manifest_verify_problems(number, group))
         if group.kind == "other":

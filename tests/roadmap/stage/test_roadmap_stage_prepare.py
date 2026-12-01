@@ -397,3 +397,29 @@ def test_prepare_goes_on_when_the_issue_of_an_active_change_folder_left_the_repo
     assert run is None
     assert (_state(folders).item, _state(folders).ended) == (6, False)
     assert [record["number"] for record in listing] == [6, 4]
+
+
+@pytest.mark.parametrize(
+    ("declaration", "check"),
+    [(None, None), ('[project]\ntoolchain = "devops-cli"\n', "uv run devops ci docs")],
+)
+def test_the_scaffold_and_the_inputs_hold_the_documents_check_of_the_repository(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    folders: RunFolders,
+    declaration: str | None,
+    check: str | None,
+) -> None:
+    if declaration is not None:
+        stage_repo.track({".devops/roadmap.toml": declaration})
+    number = seed_stageable(store)
+
+    assert _prepare(store, stage_repo, folders, number) is None
+
+    clone = folders.work / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME
+    tasks = _git(clone, "show", f"HEAD:openspec/changes/{CHANGE}/tasks.md")
+    inputs = StageAgentInput.model_validate_json(
+        (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).read_text(encoding="utf-8")
+    )
+    assert ("uv run devops ci docs" in tasks) is (check is not None)
+    assert inputs.documents_check == check

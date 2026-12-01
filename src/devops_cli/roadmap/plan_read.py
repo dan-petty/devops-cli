@@ -446,7 +446,9 @@ def _documents(text: str, changes: Sequence[str]) -> str:
     """The work of the documents task `text` of a group that changes `changes`: the text without
     the step that the writer adds at its end (`regenerates_documents`). A work that names the
     command of the step keeps it, so the reader cuts the step only at the end and only from a
-    task that the writer gives one (#5952)."""
+    task that the writer gives one (#5952). The writer gives this task no command in its text, and
+    no `Verification:` line where the toolchain declares no documents check, so a work that ends
+    in the words of such a command keeps them (#7985)."""
     if regenerates_documents(changes):
         return text.removesuffix(_DOCUMENTS_MARK).strip()
     return text.strip()
@@ -547,7 +549,7 @@ def _group(group: TaskGroup) -> StageGroup:
             raise PlanReadError(_TASKS, MESSAGES.roadmap.plan_read_bad_task.format(text=first.text))
         implementation = _task(group, 1).text
         documentation = (
-            _documents(_task(group, 2).text, files.changes) if len(group.tasks) > 2 else None
+            _documents(_task_texts(group)[2], files.changes) if len(group.tasks) > 2 else None
         )
         return StageGroup(
             title=group.title,
@@ -564,7 +566,7 @@ def _group(group: TaskGroup) -> StageGroup:
         )
     implementation, process = _split_process(first.text)
     other_documentation = (
-        _documents(_task(group, 1).text, files.changes) if len(group.tasks) > 1 else None
+        _documents(_task_texts(group)[1], files.changes) if len(group.tasks) > 1 else None
     )
     return StageGroup(
         title=group.title,

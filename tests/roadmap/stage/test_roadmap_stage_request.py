@@ -71,6 +71,7 @@ MODEL_KEYS = [
     "context",
     "capabilities",
     "budget",
+    "documents_check",
     "rejected_plan",
     "overlaps",
     "metric_senders",
@@ -89,6 +90,7 @@ def _fields(**overrides: Any) -> dict[str, Any]:
         "context": "### Context\n\nThe sample keeps the comments.",
         "capabilities": ["comment-thread"],
         "budget": 6000,
+        "documents_check": "uv run devops ci docs",
         "rejected_plan": "A person rejected the plan: the sample is out of date.",
         "overlaps": [PULL.entry()],
         "metric_senders": {METRIC: ["docs/TELEMETRY.md"]},
@@ -124,6 +126,7 @@ def test_model_json_unchanged_for_a_request_with_every_key() -> None:
         "context": "### Context\n\nThe sample keeps the comments.",
         "capabilities": ["comment-thread"],
         "budget": 6000,
+        "documents_check": "uv run devops ci docs",
         "rejected_plan": "A person rejected the plan: the sample is out of date.",
         "overlaps": [PULL.entry()],
         "metric_senders": {METRIC: ["docs/TELEMETRY.md"]},
@@ -135,6 +138,7 @@ def test_model_json_unchanged_for_a_request_with_every_key() -> None:
 def test_model_json_unchanged_for_a_request_with_no_optional_key() -> None:
     request = _request(
         comments=None,
+        documents_check=None,
         rejected_plan=None,
         overlaps=None,
         metric_senders=None,
@@ -237,9 +241,9 @@ def test_model_json_unchanged_through_the_planner(
 
     (call,) = model_fake.calls
     request = json.loads(call.prompt)
-    assert list(request) == [
-        key for key in MODEL_KEYS if key not in {"comments", "rejected_plan", "issue_dependencies"}
-    ]
+    # The repository declares no toolchain, so the request holds no documents check.
+    absent = {"comments", "documents_check", "rejected_plan", "issue_dependencies"}
+    assert list(request) == [key for key in MODEL_KEYS if key not in absent]
     assert {key: request[key] for key in ("number", "title", "body", "budget")} == {
         "number": 1,
         "title": "fix(roadmap): the job drops a comment",

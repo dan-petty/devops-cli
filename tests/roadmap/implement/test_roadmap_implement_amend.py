@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from devops_cli.lang.en.messages import MESSAGES
 from devops_cli.roadmap.implement.implement_amend import (
     Amendment,
@@ -12,6 +14,7 @@ from devops_cli.roadmap.implement.implement_amend import (
     parse_request,
 )
 from devops_cli.roadmap.stage.stage_paths import StagedTree
+from devops_cli.roadmap.toolchains import DEVOPS_CLI_PRESET, NEUTRAL_PRESET
 
 SAMPLE_TASKS = """\
 # Tasks
@@ -662,3 +665,55 @@ def test_judge_refuses_add_path_with_old_given() -> None:
     outcome = judge(request, SAMPLE_TASKS, tree)
     assert isinstance(outcome, Refused)
     assert outcome.reason == MESSAGES.roadmap.implement_amend_refused_path_status
+
+
+DOCS_CHECK = "uv run devops ci docs"
+_GROUP_TWO = SAMPLE_TASKS.partition("## 2. Second group")[2].partition("## Criteria")[0]
+DOCS_REQUESTS = {
+    # The paths of a command request stay the same, so neither command names one.
+    "command": {"old": "uv run devops docs check", "new": DOCS_CHECK},
+    "task": {"new": "Check the documents", "verify": DOCS_CHECK},
+    "group": {
+        "new": "## 2. Second group"
+        + _GROUP_TWO.partition("- [ ] 2.1")[0]
+        + f"- [ ] 2.1 Both tasks\n  - Verification: `$ {DOCS_CHECK}`\n",
+    },
+}
+
+
+def _docs_request(kind: str) -> PlanRequest:
+    return PlanRequest.model_validate(
+        {"kind": kind, "group": 2, "defect": "d", "evidence": "e", **DOCS_REQUESTS[kind]}
+    )
+
+
+def _docs_tasks(kind: str) -> str:
+    if kind != "command":
+        return SAMPLE_TASKS
+    return SAMPLE_TASKS.replace(
+        "uv run devops ci test tests/roadmap/test_sample.py", "uv run devops docs check"
+    )
+
+
+@pytest.mark.parametrize("kind", ["command", "task", "group"])
+def test_an_amendment_adds_no_documents_check_that_the_toolchain_does_not_declare(
+    kind: str,
+) -> None:
+    tree = StagedTree(["tests/roadmap/test_sample.py"])
+
+    refused = judge(_docs_request(kind), _docs_tasks(kind), tree, preset=NEUTRAL_PRESET)
+
+    assert isinstance(refused, Refused)
+    assert refused.reason == MESSAGES.roadmap.implement_amend_refused_docs_check.format(
+        command=DOCS_CHECK
+    )
+
+
+@pytest.mark.parametrize("kind", ["command", "task", "group"])
+def test_an_amendment_adds_the_documents_check_that_the_toolchain_declares(kind: str) -> None:
+    tree = StagedTree(["tests/roadmap/test_sample.py"])
+
+    applied = judge(_docs_request(kind), _docs_tasks(kind), tree, preset=DEVOPS_CLI_PRESET)
+
+    assert isinstance(applied, Applied)
+    assert f"`$ {DOCS_CHECK}`" in applied.tasks_md

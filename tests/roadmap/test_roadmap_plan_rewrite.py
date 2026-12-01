@@ -12,6 +12,7 @@ from devops_cli.roadmap.plan_rewrite import rewrite_plan
 from devops_cli.roadmap.stage.stage_change import render_change
 from devops_cli.roadmap.stage.stage_paths import StagedTree
 from devops_cli.roadmap.step_files import parse_task_groups
+from devops_cli.roadmap.toolchains import NEUTRAL_PRESET
 from devops_cli.roadmap.verification_command import Verification, read_verification
 from tests.support.builders import make_stage_proposal
 
@@ -308,3 +309,16 @@ def test_only_first_code_span_on_verification_line_is_marked() -> None:
     assert "  - Verification: `$ uv run pytest tests/test_1.py` passes with `arg`" in rewritten
     assert "`sample_arg`" in rewritten
     assert "`$ sample_arg`" not in rewritten
+
+
+def test_a_rewrite_adds_no_documents_check_that_the_toolchain_does_not_declare() -> None:
+    rewritten = rewrite_plan(ROOT, _files(NO_VERIFICATION), TREE, preset=NEUTRAL_PRESET)
+
+    tasks = rewritten.files[TASKS_PATH]
+    assert "uv run devops ci docs" not in tasks
+    assert [g.verification_commands for g in parse_task_groups(tasks)] == [
+        ("uv run devops ci test tests/test_sample.py",),
+        ("uv run devops ci test tests/test_keep.py tests/test_more.py",),
+        (),
+        (),
+    ]

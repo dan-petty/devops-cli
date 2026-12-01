@@ -484,6 +484,8 @@ class _Judge:
             )
         ) is not None:
             return dependency
+        # No `preset`: the run judges a documents check of a staged plan and stops the item
+        # (#7983), so the selection must not leave that item out (#7985).
         problems = check_proposal(
             proposal,
             known,

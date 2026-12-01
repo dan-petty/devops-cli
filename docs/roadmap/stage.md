@@ -21,6 +21,16 @@ The overlap read is one GraphQL request for each 100 open pull requests. The con
 
 The premise probe asks the staging commit about each path, class field and identifier that the issue cites, with at most `CONST_ROADMAP_STAGE_PROBE_MAX_COMMANDS` read-only git commands. A dotted reference such as `PullStatus.labels` is a class field when the commit defines `PullStatus`. The probe writes the file and the line of the field, or says that the class defines no such field, and it writes no path line for the reference. An identifier is defined when a source file of the commit defines it: a Python `def`, `class` or assignment line, or a symbol of that name that the tree-sitter grammar of another language finds, such as a Rust `fn` or a shell function. A Markdown file defines nothing. An identifier that only files of other languages name needs a second command to read them, so with one command left the probe lists it as not probed. The probe also lists it as not probed when more than `CONST_ROADMAP_DEFINITION_READ_FILES` such files name it and none of those that the lookup reads defines it. The plan request holds these lines, and a `feasibility` that quotes none of them is refused.
 
+## The documents check of a plan
+
+A plan names no documents check but the one of the toolchain preset that `.devops/roadmap.toml` declares on the default branch of the target ([project profile](../ROADMAP_WORKFLOW.md#the-three-gates), #7985). A repository with no file has the `neutral` preset, which declares none.
+
+- The request of the planner holds the command in the key `documents_check`, and so do the inputs of the agent phase. The key is absent, or null in the agent phase, when the preset declares none.
+- A documents task and the documents task of the scaffold hold the `Verification:` line of that command, and no such line without one.
+- The form check refuses the documents check of another preset as the `verify` command of a group. The [recheck from a base](plan-recheck.md#judge-a-branch-from-a-base), the check of the stage agent and of `publish`, refuses it on each `Verification:` line of `tasks.md`.
+
+The rule covers the documents check only. Another command of a preset that the target lacks, such as `uv run devops ci test`, is not refused.
+
 ## Which items the job takes
 
 The default filter is `status=ready`. With that default, the job takes the Ready items of any type, priority and effort, the highest priority first. The Service config of [k8s/devops/configmap.yaml](../../k8s/devops/configmap.yaml) also names `type=bug` and `type=security`, so the Service plans bug and security items only (owner decision of 2026-11-30, #7975). `--filter` and `--limit` replace the settings `roadmap.stage.filter` and `roadmap.stage.limit` for one run, and `--item` stages one open Ready issue and ignores both.

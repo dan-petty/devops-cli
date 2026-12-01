@@ -50,11 +50,13 @@ from devops_cli.roadmap.plan_read import (
     tree_files,
 )
 from devops_cli.roadmap.plan_rewrite import PlanRewrite, rewrite_plan, write_rewrite
+from devops_cli.roadmap.project_profile import resolve_profile
 from devops_cli.roadmap.stage.stage_change import check_gates
 from devops_cli.roadmap.stage.stage_paths import StagedTree
 from devops_cli.roadmap.stage.stage_registry import RegistryCount, registry_table
 from devops_cli.roadmap.stage.stage_validate import validate_change
 from devops_cli.roadmap.stores.store import RoadmapStore
+from devops_cli.roadmap.toolchains import DEVOPS_CLI_PRESET, ToolchainPreset
 
 GIT_OPERATION: Final[str] = "roadmap.plan-branches"
 logger = logging.getLogger(__name__)
@@ -142,9 +144,16 @@ def open_plan_pulls(
     return tuple(kept)
 
 
-def branch_rewrite(source: Path, pull: PlanBranch, default: str, tree: StagedTree) -> BranchRewrite:
+def branch_rewrite(
+    source: Path,
+    pull: PlanBranch,
+    default: str,
+    tree: StagedTree,
+    *,
+    preset: ToolchainPreset = DEVOPS_CLI_PRESET,
+) -> BranchRewrite:
     """The mechanical rewrite of the change folder of `pull`, judged against the default-branch
-    tree `tree`.
+    tree `tree` and the toolchain `preset` that the default branch declares.
 
     The pass fetches the branch and the default branch first, so it reads the head that `origin`
     holds and not a stale ref of the clone, and a rebase onto `origin/<default>` needs no second
@@ -165,7 +174,7 @@ def branch_rewrite(source: Path, pull: PlanBranch, default: str, tree: StagedTre
         [path for path in paths if path.startswith(f"{root}/")],
         operation=GIT_OPERATION,
     )
-    rewrite = rewrite_plan(root, files, tree)
+    rewrite = rewrite_plan(root, files, tree, preset=preset)
     result = BranchResult.REWRITTEN if rewrite.changes else BranchResult.UNCHANGED
     return BranchRewrite(pull, head, root, result, rewrite)
 
@@ -220,6 +229,7 @@ def _plan_problem(
     base_scenarios: Mapping[str, Collection[str]],
     issue_body: str,
     registry: Sequence[RegistryCount] = (),
+    preset: ToolchainPreset = DEVOPS_CLI_PRESET,
 ) -> str | None:
     """What the plan reader, the gates or `openspec validate` find wrong in the rewritten plan, or
     None when every check passes."""
@@ -236,6 +246,7 @@ def _plan_problem(
         base_scenarios=base_scenarios,
         issue_body=issue_body,
         registry=registry,
+        preset=preset,
     )
     problems = [problem for gate in found.values() for problem in gate]
     if problems:
@@ -259,6 +270,7 @@ def push_rewrite(
     base_scenarios: Mapping[str, Collection[str]],
     issue_body: str = "",
     registry: Sequence[RegistryCount] = (),
+    preset: ToolchainPreset = DEVOPS_CLI_PRESET,
 ) -> BranchRewrite:
     """Rebase the branch of `target` onto `default` in a detached worktree, write `rewrite` there,
     check it, and push it as one commit with a lease on the head that the pass read.
@@ -292,6 +304,7 @@ def push_rewrite(
             base_scenarios=base_scenarios,
             issue_body=issue_body,
             registry=registry,
+            preset=preset,
         )
         if problem is not None:
             reason = texts.plan_branches_invalid.format(
@@ -347,9 +360,10 @@ def rewrite_open_branches(
     known, requirements = specs_at(source, rev, operation=GIT_OPERATION, files=paths)
     base_scenarios = scenario_names_at(source, rev, operation=GIT_OPERATION, files=paths)
     registry = registry_table(source)
+    preset = resolve_profile(source, rev).preset
     records: list[BranchRewrite] = []
     for pull in open_plan_pulls(store, reads, repo, default):
-        record = branch_rewrite(source, pull, default, tree)
+        record = branch_rewrite(source, pull, default, tree, preset=preset)
         if confirm and record.result is BranchResult.REWRITTEN and record.rewrite is not None:
             item = store.item(pull.issue)
             record = push_rewrite(
@@ -364,6 +378,7 @@ def rewrite_open_branches(
                 base_scenarios=base_scenarios,
                 issue_body=item.body if item is not None else "",
                 registry=registry,
+                preset=preset,
             )
         records.append(record)
     return BranchRun(repo, default, confirm, tuple(records))

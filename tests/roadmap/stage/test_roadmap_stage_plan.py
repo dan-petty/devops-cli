@@ -2334,7 +2334,7 @@ def _changed(title: str, *paths: str) -> StageGroup:
         "reads": [],
     }
     if not any(path.startswith("src/") for path in paths):
-        update |= {"kind": "other", "test": None, "verify": "uv run devops ci docs"}
+        update |= {"kind": "other", "test": None, "verify": "uv run devops openspec check"}
     return StageGroup.model_validate({**make_stage_proposal().groups[0].model_dump(), **update})
 
 
@@ -3329,7 +3329,7 @@ def test_the_job_time_premise_reads_the_limit_from_the_body() -> None:
             "reads": ["src/devops_cli/sample.py"],
             "changes": ["src/devops_cli/sample.py"],
             "test": None,
-            "verify": "uv run devops ci docs",
+            "verify": "uv run devops openspec check",
             "creates": [],
             "creates_lines": {},
             "implementation": "Update docs, and run this check by hand: check something",
@@ -3503,3 +3503,37 @@ def test_a_stage_run_judging_two_items_builds_the_registry_table_once(
     assert len(plan.ready) == 2
     assert len(calls) == 1
     assert calls[0] == stage_repo.clone
+
+
+DEVOPS_CLI_DECLARATION = '[project]\ntoolchain = "devops-cli"\n'
+
+
+@pytest.mark.usefixtures("openspec")
+@pytest.mark.parametrize(
+    ("declaration", "check"),
+    [(None, None), (DEVOPS_CLI_DECLARATION, "uv run devops ci docs")],
+)
+def test_the_plan_holds_the_documents_check_that_the_repository_declares(
+    store: InMemoryRoadmapStore,
+    item: int,
+    stage_repo: StageRepo,
+    model_fake: ModelFake,
+    open_pulls_api: GitHubApiFake,
+    declaration: str | None,
+    check: str | None,
+) -> None:
+    if declaration is not None:
+        stage_repo.track({".devops/roadmap.toml": declaration})
+    group = make_stage_proposal().groups[0].model_dump()
+    group["changes"] = [*group["changes"], "CONTEXT.md"]
+    group["documentation"] = "Document the job in `CONTEXT.md`"
+    model_fake.answer(make_stage_proposal(groups=[group]))
+
+    plan = _plan(store, stage_repo)
+
+    (change,) = plan.ready
+    tasks = change.files[f"openspec/changes/{CHANGE}/tasks.md"]
+    (request,) = _requests(model_fake)
+    assert "1.3 Document the job in `CONTEXT.md`" in tasks
+    assert ("uv run devops ci docs" in tasks) is (check is not None)
+    assert request.get("documents_check") == check

@@ -33,6 +33,7 @@ from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.clone_git import branch_authors, checkout_at, default_branch
 from devops_cli.roadmap.plan_check import PlanFolder, PlanProblem, folder_problems
 from devops_cli.roadmap.plan_read import change_root, tree_files
+from devops_cli.roadmap.project_profile import resolve_profile
 from devops_cli.roadmap.stage.stage_paths import StagedTree
 from devops_cli.roadmap.stage.stage_registry import registry_table
 from devops_cli.roadmap.stage.stage_specs import read_base_specs
@@ -178,10 +179,12 @@ def _plan_problems(
     tree: Sequence[str],
     client: GitHubClient,
     tool: OpenSpecTool | None,
+    base: str,
 ) -> tuple[PlanProblem, ...]:
     """What the plan check finds in the change files of `item` at `head` (#3387): the reader of the
     folder `root`, the stage gates and the size of each group, on the full tracked tree of the
-    commit, so that a path of the tree reads as present."""
+    commit, so that a path of the tree reads as present. `base`, the default branch of the clone,
+    declares the toolchain of the repository."""
     if root is None:
         return ()
     files = {
@@ -201,6 +204,7 @@ def _plan_problems(
             item_body=item.body,
             budget=load_settings().roadmap.stage.step_tokens,
             registry=registry_table(worktree),
+            preset=resolve_profile(source, base).preset,
         )
         _, problems = folder_problems(folder)
     return tuple(problems)
@@ -240,9 +244,8 @@ def held_draft(
     # after it.
     app_authored = _app_authored(source, branch)
     head = status.head_sha
-    compared = client.get_compare_files(
-        repo, default or default_branch(source, operation=_GIT_OPERATION), head
-    )
+    default = default or default_branch(source, operation=_GIT_OPERATION)
+    compared = client.get_compare_files(repo, default, head)
     tree = tree_files(source, head, operation=_GIT_OPERATION)
     root, _ = change_root(tree, item.number)
     outside = tuple(
@@ -266,6 +269,7 @@ def held_draft(
             tree=tree,
             client=client,
             tool=tool,
+            base=f"origin/{default}",
         ),
         outside_paths=outside,
         restaged=restaged_now(item),

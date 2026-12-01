@@ -4340,6 +4340,10 @@ class RoadmapMessages:
     implement_amend_refused_command_form: str = (
         "A verification command must start with `uv run devops` and be runnable by the step."
     )
+    implement_amend_refused_docs_check: str = (
+        "The toolchain of this repository does not declare the documents check `{command}`. A plan "
+        "cannot add it."
+    )
     implement_amend_refused_criteria: str = "An amendment cannot change the criteria section."
     implement_amend_refused_no_group: str = "The plan has no group {group}."
     implement_comment_premise_failed: str = (
@@ -5712,6 +5716,10 @@ class RoadmapMessages:
         "Group {group} gives the `verify` command `{command}`, and the step cannot run it: "
         "{reason}. Give `uv run devops <command>` or `! git grep -n <name> src/ tests/`."
     )
+    stage_problem_docs_check: str = (
+        "Group {group} gives the command `{command}`, a documents check that the toolchain of "
+        "this repository does not declare. Remove the command, and give another check."
+    )
     stage_problem_behavior_verify_test: str = (
         "Group {group} gives the `verify` command `{command}`, which runs no test module of the "
         "group. Run {module}."
@@ -5908,7 +5916,8 @@ class RoadmapMessages:
     stage_task_test: str = "{test}\n  - Verification: `$ {verify}` fails on the base"
     stage_task_pass: str = "{work}\n  - Verification: `$ {verify}` passes"
     stage_task_process: str = "{work}, and run this check by hand: {process}"
-    stage_task_documents: str = "{work}\n  - Verification: `$ uv run devops ci docs` passes"
+    # The documents task of a toolchain with a documents check. Else the task is its work (#7985).
+    stage_task_documents: str = "{work}\n  - Verification: `$ {command}` passes"
     # The step that regenerates the documents. A group that changes a command, an option or a
     # message ends its documents task with it. The plan reader splits the task at this text.
     stage_task_regenerate: str = ", and run `{command}`"

@@ -21,6 +21,7 @@ from devops_cli.github.issues import get_repository_issue
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.tool import isolated_openspec
 from devops_cli.roadmap.commit_title import commit_type
+from devops_cli.roadmap.toolchains import DEVOPS_CLI_PRESET, ToolchainPreset
 
 
 @dataclass(frozen=True)
@@ -95,9 +96,12 @@ def scaffold_design() -> str:
     )
 
 
-def scaffold_tasks() -> str:
-    """Generate the project tasks.md content."""
+def scaffold_tasks(preset: ToolchainPreset = DEVOPS_CLI_PRESET) -> str:
+    """Generate the project tasks.md content. The documents task holds the documents check of the
+    toolchain `preset` of the repository, and no line when it declares none (#7985)."""
     marker = CONST_OPENSPEC_SCAFFOLD_MARKER
+    docs = preset.docs_command
+    check = "" if docs is None else f"  - Verification: `$ {docs}` {marker}\n"
     return (
         "# Tasks\n\n"
         "## 1. Behavior\n\n"
@@ -107,7 +111,7 @@ def scaffold_tasks() -> str:
         f"  - Verification: `$ uv run devops ci test tests/test_scaffold.py` {marker}\n\n"
         "## 2. Documents\n\n"
         f"- [ ] 2.1 Update documentation {marker}\n"
-        f"  - Verification: `$ uv run devops ci docs` {marker}\n"
+        f"{check}"
     )
 
 

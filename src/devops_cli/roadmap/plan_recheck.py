@@ -39,8 +39,9 @@ With `base`, a commit, and the name of the default branch, the pass makes no fet
 of the default branch: it judges only the folders that `git diff --name-only <base>..<branch>`
 names, on the tree of the branch. The judge of each folder adds the rules of the stage plan: the
 rules of `staged_problems` (the title, the body, the gates, the size of each group and the
-phrases) on the title and the body that `stage_candidate` builds from the body candidate, and the
-test references of the removal scan. `BranchRecheck.failed` names each folder that is not `ok`.
+phrases) on the title and the body that `stage_candidate` builds from the body candidate, the
+documents check of each `Verification:` line, and the test references of the removal scan.
+`BranchRecheck.failed` names each folder that is not `ok`.
 
 The pass reads the issues through `RecheckReads`: a store, or `ListingIssues`, the issue listing
 that `prepare` of the stage Job writes, which opens no store.
@@ -76,9 +77,11 @@ from devops_cli.roadmap.plan_read import (
 )
 from devops_cli.roadmap.plan_rewrite import PlanRewrite, rewrite_plan
 from devops_cli.roadmap.planned import PlannedChanges, planned_changes_at, read_planned_changes
+from devops_cli.roadmap.project_profile import resolve_profile
 from devops_cli.roadmap.stage.stage_candidate import Candidate, plan_texts, read_candidate
 from devops_cli.roadmap.stage.stage_change import StageProposal, check_gates
 from devops_cli.roadmap.stage.stage_findings import READ_GATE
+from devops_cli.roadmap.stage.stage_form import docs_check_problems
 from devops_cli.roadmap.stage.stage_paths import (
     StagedTree,
     record_module_tests,
@@ -89,15 +92,18 @@ from devops_cli.roadmap.stage.stage_removal_references import scan_removal_refer
 from devops_cli.roadmap.stage.stage_validate import validate_change
 from devops_cli.roadmap.step_files import parse_task_groups
 from devops_cli.roadmap.stores.store import GitHubState, IssueRecord, Item, item_of
+from devops_cli.roadmap.toolchains import ToolchainPreset
 
 GIT_OPERATION: Final[str] = "roadmap.plan-recheck"
 # The gates of a refusal that `check_gates` does not name (#3498).
 GATE_READ: Final[str] = READ_GATE
 GATE_OPENSPEC: Final[str] = "openspec"
 # The gates of the rules that a run with a base adds (#6705): a problem of the body candidate,
-# and a test that names a name that the plan removes and that no task handles.
+# a test that names a name that the plan removes and that no task handles, and a documents check
+# that the toolchain of the repository does not declare (#7985).
 GATE_CANDIDATE: Final[str] = "candidate"
 GATE_REMOVAL: Final[str] = "removal-reference"
+GATE_DOCS_CHECK: Final[str] = "docs-check"
 _DESIGN: Final[str] = "design.md"
 _TASKS: Final[str] = "tasks.md"
 _ACTIVE: Final[re.Pattern[str]] = re.compile(CONST_OPENSPEC_CHANGE_DIR_RE)
@@ -327,6 +333,8 @@ class _Pass:
     tool: OpenSpecTool
     test_search: Callable[[str], Sequence[str]]
     registry: Sequence[RegistryCount]
+    # The toolchain that the default branch of the repository declares (#7985).
+    preset: ToolchainPreset
     stage: _StageRules | None = None
 
 
@@ -429,7 +437,7 @@ def _record(shared: _Pass, issue: int, folder: str) -> PlanRecord:
         reason = texts.plan_recheck_delivered.format(paths=listed, branch=shared.name, issue=issue)
         return PlanRecord(folder, issue, PlanResult.DELIVERED, (reason,), verified=verified)
     readable = _reads(files, root)
-    rewrite = rewrite_plan(root, files, shared.tree)
+    rewrite = rewrite_plan(root, files, shared.tree, preset=shared.preset)
     judged = rewrite.files
     try:
         proposal = read_change(judged)
@@ -453,6 +461,7 @@ def _record(shared: _Pass, issue: int, folder: str) -> PlanRecord:
         manifest_references=record_test_references(proposal.groups, shared.test_search),
         module_tests=record_module_tests(proposal.groups, shared.tree, shared.test_search),
         registry=shared.registry,
+        preset=shared.preset,
     )
     refusals = [
         Refusal(folder, gate.value, problem)
@@ -492,8 +501,9 @@ def _stage_refusals(
 ) -> list[Refusal]:
     """The refusals of the rules of the stage plan that a run with a base adds (#6705): the
     problems of the body candidate, the problems of `staged_problems` on the title and the body
-    that `stage_candidate` builds, and each test reference of the removal scan that no task
-    handles. A problem whose message `held` holds already is no second refusal."""
+    that `stage_candidate` builds, each documents check of `tasks.md` that the toolchain does not
+    declare, on any task, and each test reference of the removal scan that no task handles. A
+    problem whose message `held` holds already is no second refusal."""
     item = shared.open_items.get(issue)
     title, body = (item.title, item.body) if item is not None else ("", "")
     try:
@@ -512,6 +522,7 @@ def _stage_refusals(
         item_body=body,
         budget=rules.budget,
         registry=shared.registry,
+        preset=shared.preset,
     )
     messages = {refusal.message for refusal in held}
     found = [Refusal(folder, GATE_CANDIDATE, problem) for problem in texts.problems]
@@ -519,6 +530,14 @@ def _stage_refusals(
         Refusal(folder, problem.rule, problem.message)
         for problem in staged_problems(plan, number=issue, title=texts.title, body=texts.body)
         if problem.message not in messages
+    )
+    # The stage agent writes `tasks.md`, and a documents task holds a `Verification:` line that
+    # the proposal does not keep, so this rule reads the file (#7985).
+    found.extend(
+        Refusal(folder, GATE_DOCS_CHECK, message)
+        for group in parse_task_groups(files.get(f"{plan.root}/{_TASKS}", ""))
+        for message in docs_check_problems(group.number, group.verification_commands, shared.preset)
+        if message not in messages
     )
     scan = scan_removal_references(shared.source, files)
     found.extend(
@@ -542,6 +561,7 @@ def _judge(
     open_items: dict[int, Item],
     closed: frozenset[int],
     tool: OpenSpecTool,
+    preset: ToolchainPreset,
     stage: _StageRules | None = None,
 ) -> tuple[PlanRecord, ...]:
     """The record of each active folder of `planned`, judged on the tree at `rev`."""
@@ -562,6 +582,7 @@ def _judge(
         tool=tool,
         test_search=_test_search(source, rev),
         registry=registry_table(source),
+        preset=preset,
         stage=stage,
     )
     return tuple(_record(shared, issue, folder) for issue, folder in sorted(planned.active.items()))
@@ -632,6 +653,7 @@ def _recheck_from_base(
         open_items=open_items,
         closed=closed,
         tool=tool,
+        preset=resolve_profile(source, base).preset,
         stage=rules,
     )
     return PlanRecheck(default, (), BranchRecheck(branch, judged, base))
@@ -676,13 +698,28 @@ def recheck_plans(
     open_items = {item.number: item for item in store.open_items()}
     issues = [*planned.active, *([] if on_branch is None else on_branch.active)]
     closed = _closed_issues(store, open_items, issues)
+    preset = resolve_profile(source, rev).preset
     records = _judge(
-        source, planned, rev, planned.default, open_items=open_items, closed=closed, tool=tool
+        source,
+        planned,
+        rev,
+        planned.default,
+        open_items=open_items,
+        closed=closed,
+        tool=tool,
+        preset=preset,
     )
     if branch is None or on_branch is None:
         return PlanRecheck(planned.default, records)
     judged = _judge(
-        source, on_branch, branch, branch, open_items=open_items, closed=closed, tool=tool
+        source,
+        on_branch,
+        branch,
+        branch,
+        open_items=open_items,
+        closed=closed,
+        tool=tool,
+        preset=preset,
     )
     return PlanRecheck(planned.default, records, BranchRecheck(branch, judged))
 
@@ -818,6 +855,7 @@ def render_recheck(recheck: PlanRecheck) -> str:
 
 __all__ = [
     "GATE_CANDIDATE",
+    "GATE_DOCS_CHECK",
     "GATE_REMOVAL",
     "BranchRecheck",
     "ListingIssues",

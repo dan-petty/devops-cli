@@ -508,7 +508,7 @@ def test_a_group_of_the_kind_other_that_only_creates_a_file_has_no_problem(
                 "creates": ["docs/roadmap/plan-check.md"],
                 "creates_lines": {"docs/roadmap/plan-check.md": 1},
                 "implementation": "Write the page about the plan check",
-                "verify": "uv run devops ci docs",
+                "verify": "uv run devops openspec check",
             }
         ],
     )

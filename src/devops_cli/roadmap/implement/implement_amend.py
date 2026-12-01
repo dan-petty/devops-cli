@@ -20,6 +20,11 @@ from devops_cli.roadmap.step_files import (
     TaskGroup,
     parse_task_groups,
 )
+from devops_cli.roadmap.toolchains import (
+    DEVOPS_CLI_PRESET,
+    ToolchainPreset,
+    undeclared_docs_checks,
+)
 from devops_cli.roadmap.verification_command import verification_problem
 from devops_cli.security.sanitizer import mask_secrets
 
@@ -339,8 +344,52 @@ def _validate_target(request: PlanRequest, target: TaskGroup) -> Refused | None:
     return None
 
 
-def judge(request: PlanRequest, tasks_md: str, tree: StagedTree) -> Applied | Refused:
-    """Judge a plan amendment request against the repository tree and tasks.md."""
+def _judge_kind(
+    request: PlanRequest, target: TaskGroup, tree: StagedTree
+) -> tuple[str, Amendment] | Refused:
+    """The new text of the group and the amendment of a request, by the rule of its kind."""
+    match request.kind:
+        case "path":
+            return _judge_path(request, target, tree)
+        case "add_path":
+            return _judge_add_path(request, target, tree)
+        case "command":
+            return _judge_command(request, target, tree)
+        case "task":
+            return _judge_task(request, target)
+        case "group":
+            return _judge_group(request, target)
+        case _:
+            return Refused(MESSAGES.roadmap.implement_amend_refused_scope, request=request)
+
+
+def _docs_check_refusal(
+    request: PlanRequest, target: TaskGroup, new_text: str, preset: ToolchainPreset
+) -> Refused | None:
+    """The refusal of an amendment that adds a documents check which the toolchain `preset` of the
+    repository does not declare (#7985), or None. It reads the commands that the new text of the
+    group holds and the old text lacks, so one rule covers each kind of request."""
+    added = (
+        command
+        for group in parse_task_groups(new_text)
+        for command in group.verification_commands
+        if command not in target.verification_commands
+    )
+    if not (undeclared := undeclared_docs_checks(preset, added)):
+        return None
+    reason = MESSAGES.roadmap.implement_amend_refused_docs_check.format(command=undeclared[0])
+    return Refused(reason, request=request)
+
+
+def judge(
+    request: PlanRequest,
+    tasks_md: str,
+    tree: StagedTree,
+    *,
+    preset: ToolchainPreset = DEVOPS_CLI_PRESET,
+) -> Applied | Refused:
+    """Judge a plan amendment request against the repository tree, tasks.md and the toolchain
+    `preset` of the repository."""
     if (refused := _structural_refusal(request)) is not None:
         return refused
 
@@ -354,24 +403,13 @@ def judge(request: PlanRequest, tasks_md: str, tree: StagedTree) -> Applied | Re
     if (refused := _validate_target(request, target)) is not None:
         return refused
 
-    match request.kind:
-        case "path":
-            result = _judge_path(request, target, tree)
-        case "add_path":
-            result = _judge_add_path(request, target, tree)
-        case "command":
-            result = _judge_command(request, target, tree)
-        case "task":
-            result = _judge_task(request, target)
-        case "group":
-            result = _judge_group(request, target)
-        case _:
-            return Refused(MESSAGES.roadmap.implement_amend_refused_scope, request=request)
-
+    result = _judge_kind(request, target, tree)
     if isinstance(result, Refused):
         return result
 
     new_target_text, amendment = result
+    if (refused := _docs_check_refusal(request, target, new_target_text, preset)) is not None:
+        return refused
     new_md = tasks_md.replace(target.text, new_target_text, 1)
     new_md = _record_amendment(new_md, amendment.bullet())
     return Applied(tasks_md=new_md, amendment=amendment)

@@ -88,6 +88,7 @@ from devops_cli.roadmap.plan_read import PlanReadError, read_change
 from devops_cli.roadmap.plan_recheck import ListingIssues, recheck_plans
 from devops_cli.roadmap.plan_recheck import PlanResult as RecheckResult
 from devops_cli.roadmap.planned import PlannedChanges, open_plan_creates
+from devops_cli.roadmap.project_profile import resolve_profile
 from devops_cli.roadmap.refine.refine import stage_comment_text
 from devops_cli.roadmap.refine.refine_investigation import task_window
 from devops_cli.roadmap.stage.stage import (
@@ -141,6 +142,7 @@ from devops_cli.roadmap.stage.stage_rejected import reasons_of
 from devops_cli.roadmap.stage.stage_validate import validate_change
 from devops_cli.roadmap.stores.store import IssueRecord, Item, RoadmapStore, StageRecordKey
 from devops_cli.roadmap.time_budget import TimeBudget
+from devops_cli.roadmap.toolchains import DEVOPS_CLI_PRESET, ToolchainPreset
 from devops_cli.roadmap.trust import TITLE_LEFT_OUT, is_trusted
 from devops_cli.security.sanitizer import mask_secrets, redact_text
 from devops_cli.server.service import RequestBudget
@@ -208,8 +210,9 @@ class StageAgentInput(_Model):
     """`work/input.json`, the inputs of the agent phase (#6705): the repository, the item with its
     whole body and each comment, the base, the default branch, the branch, the change folder and
     its date, the lines of the probe of the body, the paths that the open plans create, the reason
-    of a rejected plan, the step budget of a group, the room of the body text and the end time of
-    the time budget."""
+    of a rejected plan, the step budget of a group, the documents check of the toolchain of the
+    repository (None when it declares none), the room of the body text and the end time of the
+    time budget."""
 
     repo: str
     item: int
@@ -226,6 +229,7 @@ class StageAgentInput(_Model):
     creates: dict[str, int] = Field(default_factory=dict)
     rejected: str | None = None
     step_tokens: int
+    documents_check: str | None = None
     body_room: int
     deadline: AwareDatetime
 
@@ -274,16 +278,18 @@ def issue_listing(store: RoadmapStore, planned: PlannedChanges, item: Item) -> L
     return ListingIssues(tuple(records))
 
 
-def scaffold_files(change: str, number: int, created: date) -> dict[str, str]:
+def scaffold_files(
+    change: str, number: int, created: date, preset: ToolchainPreset = DEVOPS_CLI_PRESET
+) -> dict[str, str]:
     """The scaffold of the change folder `change` of item `number`, dated `created`, by path from
     the repository root: each file holds the marker that `devops openspec check` refuses until the
-    agent replaces it."""
+    agent replaces it. `preset` is the toolchain of the repository."""
     root = f"{CONST_OPENSPEC_CHANGES_DIR}/{change}"
     return {
         f"{root}/.openspec.yaml": f"schema: spec-driven\ncreated: {created.isoformat()}\n",
         f"{root}/proposal.md": scaffold_proposal(number),
         f"{root}/design.md": scaffold_design(),
-        f"{root}/tasks.md": scaffold_tasks(),
+        f"{root}/tasks.md": scaffold_tasks(preset),
     }
 
 
@@ -434,7 +440,8 @@ class _Prepare:
             identity=identity,
         )
         created = (self.now or datetime.now(UTC)).date()
-        for name, text in scaffold_files(target.change, number, created).items():
+        preset = resolve_profile(source, plan.sha).preset
+        for name, text in scaffold_files(target.change, number, created, preset).items():
             (clone.path / name).parent.mkdir(parents=True, exist_ok=True)
             (clone.path / name).write_text(text, encoding="utf-8")
         git_call(clone.path, "add", "--", f"{CONST_OPENSPEC_CHANGES_DIR}/{target.change}")
@@ -468,6 +475,7 @@ class _Prepare:
                 creates=reads.creates,
                 rejected=_rejected_reason(self.store, plan, target),
                 step_tokens=plan.budget,
+                documents_check=preset.docs_command,
                 body_room=body_room(number, target.change),
                 deadline=self.deadline,
             ),
@@ -643,6 +651,7 @@ def _request(inputs: StageAgentInput, listing: Path) -> str:
             "open_plan_creates": inputs.creates,
             "rejected_plan": inputs.rejected,
             "budget": inputs.step_tokens,
+            "documents_check": inputs.documents_check,
             "body_room": inputs.body_room,
             "change_folder": f"{CONST_OPENSPEC_CHANGES_DIR}/{inputs.change}",
             "branch": inputs.branch,
@@ -1109,7 +1118,10 @@ class _Publish:
         if texts.problems:
             raise RoadmapStageError(" ".join(texts.problems))
         measured = measure_groups(
-            source, proposal.groups, shared=shared_texts(item.title, item.body, files)
+            source,
+            proposal.groups,
+            shared=shared_texts(item.title, item.body, files),
+            preset=resolve_profile(source, self.state.base).preset,
         )
         groups = tuple(
             MeasuredGroup(

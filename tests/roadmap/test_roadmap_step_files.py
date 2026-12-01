@@ -66,7 +66,8 @@ def test_the_line_that_the_stage_template_writes_gives_its_command() -> None:
 
 def test_the_documents_task_of_the_stage_template_gives_its_command() -> None:
     text = MESSAGES.roadmap.stage_task_documents.partition("\n")[2]
-    group = _group(text.removeprefix("  - Verification: "))
+    line = text.format(command="uv run devops ci docs")
+    group = _group(line.removeprefix("  - Verification: "))
 
     assert group.verification_commands == ("uv run devops ci docs",)
 

@@ -23,6 +23,7 @@ from tests.support.roadmap_implement import (
     STAGE_NAME,
     JobWorld,
     branch_of,
+    undeclare_steps,
     write_change,
 )
 from tests.support.roadmap_stage import StageRepo
@@ -415,3 +416,38 @@ def test_a_missing_splitter_stops_the_item_as_plan_defect(
     status, record = _item(job_world)
     assert status == "Blocked"
     assert record.get("implement.failure") == "plan_defect"
+
+
+def test_a_split_writes_no_documents_check_that_the_toolchain_does_not_declare(
+    job_world: JobWorld,
+) -> None:
+    job_world.store.write_issue_body(1, THREE_CRITERIA_BODY)
+    make_heavy_files(job_world.repo, count=6)
+    job_world.repo.track({"tests/test_shout.py": "# test shout\n"})
+    undeclare_steps(job_world.repo)
+    set_staged_tasks(job_world.repo, THREE_GROUPS_TASKS)
+    reply = _make_split_reply()
+    first = reply.groups[0].model_copy(
+        update={
+            "changes": ["src/devops_cli/shout.py", "CONTEXT.md"],
+            "documentation": "Document the part in `CONTEXT.md`",
+        }
+    )
+    splitter = _SplitClientFake(reply.model_copy(update={"groups": [first, reply.groups[1]]}))
+    # The run stops at the model call of the second group, after the commit of the split.
+    script = ModelScript(
+        tool_calls(
+            ("edit_file", {"path": TASKS_PATH, "old_text": "- [ ] 1.1", "new_text": "- [x] 1.1"}),
+            ("write_file", {"path": "src/devops_cli/shout.py", "content": SHOUT}),
+        ),
+        say("Group 1 is done."),
+        say("Group 1 is done."),
+        say("I cannot do group 2."),
+        say("I cannot do group 2."),
+    )
+
+    job_world.run(script, splitter=splitter, window=WINDOW)
+
+    tasks = job_world.repo.origin_git("show", f"{BRANCH}:{TASKS_PATH}")
+    assert "2.2 Document the part in `CONTEXT.md`" in tasks
+    assert "uv run devops ci docs" not in tasks
