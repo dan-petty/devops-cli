@@ -140,11 +140,11 @@ The rewrite SHALL add a `design.md` stub to a folder that has none, and `read_ch
 - **THEN** the command exits with an error that names `--source` and writes no file.
 
 ### Requirement: A plan with no way forward leaves the implement queue
-A Planned item whose merged plan fails `check_proposal` SHALL be left out of the implement job with the reason `implement_left_plan`, and `devops roadmap explain` SHALL name its first problem.
+A Planned item whose merged plan fails `openspec validate` SHALL be left out of the implement job with the reason `implement_left_plan`, and `devops roadmap explain` SHALL give the end of the output of the validation.
 
 #### Scenario: A merged plan with a placeholder task
-- **WHEN** the default branch holds the plan of a Planned item with the task `1.1 x`
-- **THEN** `plan_implement` selects no target, and `explain_item` gives the reason that holds the first problem.
+- **WHEN** the default branch holds the plan of a Planned item that `openspec validate` refuses
+- **THEN** `plan_implement` selects no target, and `explain_item` gives the reason
 
 ### Requirement: Mark existing verification commands
 The plan rewrite SHALL prepend `$ ` to the code span of each existing `Verification:` line that lacks the marker.

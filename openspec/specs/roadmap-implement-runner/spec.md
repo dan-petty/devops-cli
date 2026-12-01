@@ -270,7 +270,7 @@ The runner CronJob MUST set `OTEL_SERVICE_NAME` to `roadmap-implement`, and the 
 - **THEN** each of its containers `prepare`, `agent` and `publish` holds `OTEL_SERVICE_NAME` with the value `roadmap-implement`.
 
 ### Requirement: The runner tools table names each tool that the gate and the hooks need
-`RUNNER_TOOLS` in `devops_cli.roadmap.runner_tools` SHALL list each program that a runner Job needs, its source (the base system, the devtools image, the project or the venv of the checkout), why it is there, and the command that proves it runs. `NOT_IN_RUNNER` SHALL name each program that a step of the Job does not count on, with the reason. The module SHALL hold no tool version: the devtools image and `uv.lock` give them.
+`RUNNER_TOOLS` in `devops_cli.roadmap.runner_tools` SHALL list each program that a runner Job needs, its source (the base system, the devtools image, the project or the venv of the checkout), why it is there, and the command that proves it runs. `NOT_IN_RUNNER` SHALL name each program that the Job does not count on, with the reason. The module SHALL hold no tool version: the devtools image and `uv.lock` give them.
 
 #### Scenario: A source of the gate needs a program that is in neither table
 - **WHEN** a program of a `devops ci` row, of a hook of `.pre-commit-config.yaml`, of a required job of `ci.yml` or of a live-marked test is in neither `RUNNER_TOOLS` nor `NOT_IN_RUNNER`
@@ -298,29 +298,6 @@ The runner image SHALL hold no uv cache of root and no requirement file of the b
 - **WHEN** a person runs `docker run --rm --user 0 --entrypoint sh <runner image> -c 'test -z "$(find /root/.cache/uv /lock -type f 2>/dev/null)"'`
 - **THEN** the command exits 0
 
-### Requirement: The runner tool check fails on a missing tool
-The smoke test of the runner image SHALL run `python -m devops_cli.roadmap.runner_tools` as user 1000 on the loaded image, which checks each image tool, and with a copy of the checkout as its argument, which runs the bootstrap and checks each tool of the checkout. The check SHALL fail when an image program is not on PATH, a checkout program is not in `<checkout>/.venv/bin`, a version command fails, the project prints another version, or the bootstrap fails. It SHALL compare no other version.
-
-#### Scenario: A tool is missing or at another version
-- **WHEN** a program of the image is not on PATH, its version command exits non-zero, or the project prints a version other than the version of its installed distribution
-- **THEN** the check names the tool and exits 1
-
-#### Scenario: A tool of the devtools image prints any version
-- **WHEN** the version command of a tool that the devtools image gives exits 0
-- **THEN** the check of the tool passes, and the check runs only that version command
-
-#### Scenario: Every tool passes
-- **WHEN** every version command of an image tool exits 0, and the project prints its installed version
-- **THEN** the check prints the number of image tools, runs no version command of a tool of the checkout, and exits 0
-
-#### Scenario: A tool of the checkout is missing from its venv
-- **WHEN** the check runs with a checkout whose `.venv/bin` lacks `ruff`
-- **THEN** the check names `ruff` and the checkout and exits 1
-
-#### Scenario: The check of a checkout runs its bootstrap first
-- **WHEN** the check runs with a checkout that holds `uv.lock`
-- **THEN** it runs `uv sync --locked --group dev` in the checkout, then the version command of each tool of the checkout there, and exits 1 with the output of the sync when the sync fails
-
 ### Requirement: The smoke test of the runner image runs the tool check and bounds the size
 The smoke test of the runner image in `ci.yml` and in the `Verify` job of `release-image.yml` SHALL build the stage `runner-smoke` of `smoke.Dockerfile`, which runs the tool check of the image. It SHALL then run, with the same text in both files, the tool check of a copy of the checkout and `uv run ruff --version`, `uv run pytest --version` and `uv run mypy --version` in that copy, and SHALL fail when the image is larger than 7000000000 bytes.
 
@@ -335,95 +312,16 @@ The Runner Image job of `ci.yml` and the `Verify` job of the runner image in the
 - **WHEN** the Runner Image job scans a runner image whose devtools tools hold fixed HIGH findings
 - **THEN** the scan step exits 0, the job log names each finding, and code scanning lists them under `trivy-image-runner`
 
-### Requirement: A Job builds the coder environment of its checkout
-The implement Job and the model fix of the fix-checks Job SHALL call `bootstrap_checkout` (`devops_cli.roadmap.runner_tools`) on their checkout before their first agent step. It SHALL run `uv sync --group dev` when `uv.lock` exists and an npm install when a root `package-lock.json` exists: `--locked` and `npm ci` on the new branch of a Planned item, else `--frozen` and `npm install --no-save`. It SHALL write no tracked file. Tier 1 of fix-checks SHALL run no bootstrap.
-
-#### Scenario: The implement Job bootstraps before the hooks and the first model request
-- **WHEN** the implement Job runs a staged item whose default branch holds `uv.lock` and `package-lock.json`
-- **THEN** it runs `uv sync --frozen --group dev` and then `npm install --no-save --ignore-scripts` in the worktree, after the rebase, before `pre-commit install-hooks` and before the first model request
-
-#### Scenario: A stale lock of a staged branch stays for the agent
-- **WHEN** the implement Job runs a staged item whose `uv.lock` and `package-lock.json` do not match `pyproject.toml` and `package.json`
-- **THEN** the sync installs `uv.lock` as it is, npm writes no lock, `uv run --frozen pre-commit install-hooks` writes no `uv.lock`, and the item does not stop before its first model request
-
-#### Scenario: A Planned item syncs with its lock
-- **WHEN** the implement Job runs a Planned item whose default branch holds `uv.lock`
-- **THEN** the sync is `uv sync --locked --group dev`
-
-#### Scenario: A checkout with no lock file
-- **WHEN** the bootstrap runs in a checkout that holds neither `uv.lock` nor `package-lock.json`
-- **THEN** it runs no command
-
-#### Scenario: Tier 1 repairs a stale lock with no bootstrap
-- **WHEN** the fix-checks checkout opens a branch whose `uv.lock` is stale and tier 1 gets a lockfile failure
-- **THEN** the checkout opens, tier 1 runs `uv lock` and `uv lock --check`, and no sync runs
-
-#### Scenario: The model fix bootstraps its worktree
-- **WHEN** the fix-checks round reaches the model fix on a branch that holds `uv.lock`
-- **THEN** it runs `uv sync --frozen --group dev` in the worktree before the first model request
-
-#### Scenario: A stale lock of a fix-checks branch stays for the agent
-- **WHEN** the model fix of fix-checks runs on a head branch whose `uv.lock` and `package-lock.json` do not match `pyproject.toml` and `package.json`, and the default branch holds `.pre-commit-config.yaml`
-- **THEN** the bootstrap and the install of the hook environments write no tracked file, and the model fix reaches its first model request
-
-### Requirement: The hook commands of a Job lock nothing
-The Job SHALL start each `pre-commit` command with `uv run --frozen` when the checkout holds `uv.lock`, and SHALL start the `pre-commit` on PATH when it holds none. So the install of the hook environments and the hook stages write no `uv.lock` and need no lock file.
-
-#### Scenario: The install of the hook environments on a stale lock
-- **WHEN** the implement Job or the model fix of fix-checks installs the hook environments in a worktree whose `uv.lock` does not match `pyproject.toml`
-- **THEN** the command is `uv run --frozen pre-commit install-hooks --config <config>`, and `uv.lock` stays as it is
-
-#### Scenario: The install of the hook environments with no lock file
-- **WHEN** the implement Job installs the hook environments in a worktree that holds `pyproject.toml` and no `uv.lock`
-- **THEN** the command is `pre-commit install-hooks --config <config>`, and no `uv` command runs
-
-### Requirement: A failed bootstrap ends the Job before its first agent step
-A bootstrap command that exits non-zero or runs out of time SHALL raise `ToolExecutionError` with the command and its output. The implement Job SHALL stop the item at the step `bootstrap` with nothing to push, and the model fix of fix-checks SHALL fail with the error and make no model request.
-
-#### Scenario: A failed bootstrap stops the implement item
-- **WHEN** the sync of the implement Job exits 2
-- **THEN** the item stops at the step `bootstrap` with no model request and no push, and the comment holds the output of the sync
-
-#### Scenario: A failed bootstrap fails the model fix
-- **WHEN** the sync of the model fix of fix-checks exits 2
-- **THEN** the round ends as failed with the output of the sync, and no model request was made
-
-### Requirement: The bootstrap uses the uv seed when it fits
-`bootstrap_checkout` SHALL use the uv-seed volume `/opt/uv-seed` only when it holds `cache/` and a `seed.json` that names the uv version, the `<major>.<minor>` Python version of the Job and the sha256 of the checkout's `uv.lock`. Then it SHALL copy `cache/` into `UV_CACHE_DIR` and run the `--locked` or `--frozen` sync offline with `UV_MALWARE_CHECK=0`. Else it SHALL sync online with `UV_HTTP_RETRIES=5` and `UV_MALWARE_CHECK=1`.
-
-#### Scenario: No seed
-- **WHEN** the bootstrap runs with no seed volume
-- **THEN** it runs the online sync with `UV_HTTP_RETRIES=5` and `UV_MALWARE_CHECK=1`, and writes nothing into the uv cache
-
-#### Scenario: A seed that fits
-- **WHEN** the seed holds a cache entry and a `seed.json` that fits the uv, the Python and the `uv.lock` of the checkout
-- **THEN** the cache entry is in `UV_CACHE_DIR`, and the last command is the offline sync with `UV_MALWARE_CHECK=0`: `--locked` on a new branch, `--frozen` on an existing branch
-
-#### Scenario: A seed of another lock or another uv
-- **WHEN** `seed.json` names another lock hash or another uv version
-- **THEN** the bootstrap runs the online sync and copies nothing
-
 ### Requirement: The agent and the checks of a Job find the tools of the checkout first
-The shell of the agent of a step, the `pre-commit` runs, the scoped checks, the exit checks of a step other than the base replay, the project programs of the implement Job and the tier-1 commands of fix-checks SHALL get a PATH that starts with `<checkout>/node_modules/.bin` and `<checkout>/.venv/bin`, then the PATH of the Job process. The Job process and each child that gets a token SHALL keep the PATH of the image.
-
-#### Scenario: The checks of the implement Job
-- **WHEN** the implement Job runs the `pre-commit` stage, the `pre-push` stage and the static scoped check
-- **THEN** the PATH of each child starts with `node_modules/.bin` and `.venv/bin` of the worktree
+The shell of the agent of a Job and its `pre-commit` runs SHALL get a PATH that starts with `<checkout>/node_modules/.bin` and `<checkout>/.venv/bin`, then the PATH of the Job process. The Job process and each child that gets a token SHALL keep the PATH of the image.
 
 #### Scenario: The shell of the agent
-- **WHEN** a step builds the shell of its agent for a checkout
+- **WHEN** the Job builds the shell of its agent for a checkout
 - **THEN** the PATH of the shell starts with `node_modules/.bin` and `.venv/bin` of that checkout
 
-### Requirement: The base replay of a step runs the pytest of the checkout
-The base replay of a behavior group SHALL run the pytest of `<checkout>/.venv/bin/python` by its absolute path. The replay names its interpreter and does not read PATH, the image venv holds no pytest, and the replay runs in the folder of the base tree.
-
-#### Scenario: The base replay of a behavior group
-- **WHEN** a step replays the test files of a behavior group on its base commit
-- **THEN** the replay starts `<checkout>/.venv/bin/python -m pytest`
-
-#### Scenario: A step in the current folder
-- **WHEN** a person runs a step with no `--source`, so the checkout is `.`
-- **THEN** the replay starts the absolute path of `.venv/bin/python` of the current folder
+#### Scenario: The checks of the implement Job
+- **WHEN** the Job runs the hooks of the repository
+- **THEN** the PATH of each `pre-commit` child starts with `node_modules/.bin` and `.venv/bin` of the checkout
 
 ### Requirement: The runner image holds the scanners of a review
 The runner image SHALL hold Gitleaks, Pluto, osv-scanner, golangci-lint and Semgrep from the devtools image, at the versions of the installed tools. Each of the five SHALL be an entry of `RUNNER_TOOLS` with the source `ToolSource.DEVTOOLS` and SHALL NOT be an entry of `NOT_IN_RUNNER`. Each binary of the analyzer table of the review SHALL be an entry of `RUNNER_TOOLS`.
@@ -452,15 +350,15 @@ The runner image SHALL hold Gitleaks, Pluto, osv-scanner, golangci-lint and Semg
 - **THEN** the command refuses before it reads the inputs
 
 ### Requirement: A network git call of the implement job runs in a folder that no agent wrote
-Each git call of the implement job that reaches `origin` SHALL run in a folder that no agent wrote: the new clone of `prepare` in the run folder, before the agent phase, or the new repository of `publish`. Each git call of `prepare` and `publish` SHALL set `CONST_GIT_ISOLATED_CONFIG_ENV` and get the helper of `gh` from `-c` values. `publish` SHALL give its calls a home folder of the run. No call with the token SHALL touch the clone of the agent phase.
-
-#### Scenario: Programs that the home folder of the Job names
-- **WHEN** a turn of the agent writes into the git configuration of the home folder a hook folder with a `pre-commit`, `post-commit`, `pre-push` and `reference-transaction` hook and a credential helper, each of which writes the `GH_TOKEN` that it sees, and the job runs a Planned item to its pull request
-- **THEN** the branch of the item is on `origin`, the `pre-commit` hook ran at a local commit of the agent phase, and neither the credential helper nor the `pre-push` hook ran
+Each git call of the implement job that reaches `origin` SHALL run in a folder that no agent wrote: the new clone of `prepare` in the run folder, before the agent phase, or the new repository of `publish`. Each git call of `prepare` and `publish` SHALL set `CONST_GIT_ISOLATED_CONFIG_ENV` and get the helper of `gh` from `-c` values. `publish` SHALL give its calls a home folder of the run. No network call with the token SHALL touch the clone of the agent phase.
 
 #### Scenario: A credential helper in the clone
-- **WHEN** a turn of the agent adds a credential helper and a `pre-push` hook to the configuration of its clone
+- **WHEN** the agent adds a credential helper and a `pre-push` hook to the configuration of its clone
 - **THEN** `publish` pushes from its own repository, and neither program runs
+
+#### Scenario: Programs that the home folder of the Job names
+- **WHEN** the agent writes into the git configuration of the home folder of the Job a hook folder and a credential helper that write the `GH_TOKEN` that they see
+- **THEN** neither the credential helper nor a hook of that folder runs in `prepare` or `publish`
 
 ### Requirement: The Job builder sets each container of the phases
 When the pod template holds the init containers `prepare` and `agent` and the container `publish`, `build_job` SHALL give each container the args with its own `--phase` and `--work /run/roadmap`, and the same environment. Only `agent` SHALL get the resources of the unit. A template with one container SHALL keep the args, the environment and the resources on its container.
@@ -538,18 +436,11 @@ The dry run of `devops k8s run-job` SHALL read no CronJob. For the runner templa
 - **WHEN** the dry run of `--template runner` runs
 - **THEN** it sends no request, and shows one create, of the three containers, and no container `runner`
 
-### Requirement: Scoped implement static checks omit constructs
-`CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS` SHALL list `("docs", "openspec")`, relying on the pre-push hook stage to run `constructs` once per push.
-
-#### Scenario: Scoped check plan builds static row command without constructs
-- **WHEN** `scoped_checks` builds the static check command from `CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS`
-- **THEN** the command runs `--only docs,openspec` and omits `constructs`.
-
 ### Requirement: The runner image holds pre-commit
 `RUNNER_TOOLS` SHALL name `pre-commit` as a tool of the devtools image, so the check of the image runs it.
 
 #### Scenario: The check of the image
-- **WHEN** `python -m devops_cli.roadmap.runner_tools` runs with no checkout
+- **WHEN** `python -m devops_cli.roadmap.runner_tools` runs
 - **THEN** it runs `pre-commit --version`
 
 ### Requirement: The runner reaps the orphans of a command
@@ -562,3 +453,43 @@ The entrypoint of the runner image SHALL start `devops` under an init process th
 #### Scenario: The image loses the init
 - **WHEN** the first program of the entrypoint of the built runner image does not reap an orphan
 - **THEN** the smoke check of the runner image fails
+
+### Requirement: The check of the runner image fails on a missing tool
+The smoke test of the runner image SHALL run `python -m devops_cli.roadmap.runner_tools` as user 1000 on the loaded image, which checks each image tool. The check SHALL fail when an image program is not on PATH, a version command fails, or the project prints another version. It SHALL compare no other version.
+
+#### Scenario: A tool is missing or at another version
+- **WHEN** a program of the image is not on PATH, its version command exits non-zero, or the project prints a version other than the version of its installed distribution
+- **THEN** the check names the tool and exits 1
+
+#### Scenario: A tool of the devtools image prints any version
+- **WHEN** the version command of a tool that the devtools image gives exits 0
+- **THEN** the check of the tool passes, and the check runs only that version command
+
+#### Scenario: Every tool passes
+- **WHEN** every version command of an image tool exits 0, and the project prints its installed version
+- **THEN** the check prints the number of image tools and exits 0
+
+### Requirement: Forward a usage error of the agent run
+The agent run SHALL forward each valid usage-error ledger record from its scratch `home` to the job telemetry (`cli_usage_error` log record and `devops_cli_usage_error_total` counter) with the caller `agent` and the agent tool `devops_implement`. It SHALL drain the ledger once when the run ends, also when the run fails, reading only complete newline-terminated lines from a byte offset.
+
+#### Scenario: Wrong devops form in the shell of the agent
+- **WHEN** the shell of the agent records a `devops ci constructz` usage error in the ledger under the scratch `home`, and the run ends
+- **THEN** the job telemetry receives one `cli_usage_error` log record with `usage.caller="agent"`, `usage.agent_tool="devops_implement"`, and `usage.kind="unknown_command"`, and one `devops_cli_usage_error_total` increment
+
+#### Scenario: A partial line
+- **WHEN** the ledger holds one complete line and one line with no newline at the end of the run
+- **THEN** the drain emits the complete line and leaves the partial line
+
+### Requirement: Drop an unknown ledger field
+The drain SHALL drop a ledger line that does not parse as a JSON object, holds a field not defined by `UsageErrorRecord`, or fails `UsageErrorRecord` validation, and SHALL count each dropped line.
+
+#### Scenario: Ledger line with an unknown field
+- **WHEN** the drain reads a ledger line with an extra field not defined on `UsageErrorRecord`
+- **THEN** no usage-error telemetry is emitted for that line and the dropped count rises by one
+
+### Requirement: Keep argument values out of the record
+The forwarded usage-error record MUST hold only schema fields sanitized via CLI-name validation and MUST hold no argument value.
+
+#### Scenario: Ledger line with an argument value
+- **WHEN** the drain reads a ledger line whose `name` field holds an argument value that is not a valid CLI name
+- **THEN** the emitted `cli_usage_error` log record sets `usage.name` to `<value>` and no field holds the argument value

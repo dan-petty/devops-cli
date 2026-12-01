@@ -29,7 +29,7 @@ The implement job and the model fix of the fix-checks job put checks of devops-c
 
 ## Impact
 
-- A config that sets `ai.tasks.implement_split` fails to load, because `ai.tasks` refuses an unknown key. A person removes it from each live ConfigMap and override before the new image runs ([Go-live check](../../../docs/CLUSTER.md#go-live-check)). The other removed keys are ignored.
+- A config that sets `ai.tasks.implement_split` fails to load, because `ai.tasks` refuses an unknown key. A person removes it from each live ConfigMap and override before the new image runs ([Go-live check](../../../../docs/CLUSTER.md#go-live-check)). The other removed keys are ignored.
 - The Job pushes nothing of a stopped run.
 - The `harbor` dependency leaves the project.
 - The change fits one pull request.

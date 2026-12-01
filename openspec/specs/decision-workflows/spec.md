@@ -111,15 +111,15 @@ The variable `DEVOPS_CLI_AI_DECISION_MODEL` SHALL set `ai.decision_model`. The v
 - **THEN** the load fails and the error names `roadmap.decisions`
 
 ### Requirement: The registry bounds the series of its catalogue
-The registry SHALL refuse a catalogue of points whose label sets of `devops_cli_decision_point_total` are more than `110`, the bound that `CONST_ROADMAP_DECISION_POINT_MAX_SERIES` holds (`92` prior points plus `18` for `implement.extension`: `7` in `shadow`, `7` in `on`, `4` in `rule`). A point SHALL list the label sets that it can write across its supported modes.
+The registry SHALL refuse a catalogue of points whose label sets of `devops_cli_decision_point_total` are more than the bound that `CONST_ROADMAP_DECISION_POINT_MAX_SERIES` holds. A point SHALL list the label sets that it can write across its supported modes.
 
 #### Scenario: Too many points
-- **WHEN** a test builds a catalogue whose label sets are more than `CONST_ROADMAP_DECISION_POINT_MAX_SERIES`
+- **WHEN** a test builds a catalogue whose label sets are more than the constant
 - **THEN** the registry raises an error that names the bound that the constant holds
 
 #### Scenario: The catalogue at the bound
-- **WHEN** a test builds a registry whose label sets are at `CONST_ROADMAP_DECISION_POINT_MAX_SERIES` (`110`)
-- **THEN** the registry loads and its series count does not exceed `CONST_ROADMAP_DECISION_POINT_MAX_SERIES`
+- **WHEN** a test builds a registry whose label sets are at the bound
+- **THEN** the registry loads and its series count does not exceed the constant
 
 ### Requirement: The settings check the modes without the points
 The settings SHALL check the keys and the modes of `roadmap.decisions` against a table of the name and the cuts file of each point, and SHALL NOT import `pydantic_ai` or a point module to do it. The table SHALL hold the same names and cuts files as the registry. The settings SHALL accept `off` and `rule` without a cuts file and SHALL refuse `shadow` and `on` for a point whose cuts file is not in the repository, with the error naming the point and the path.
@@ -214,10 +214,10 @@ A `DecisionPoint` MAY declare ordered `Guard` checks evaluated before rule and m
 - **THEN** `ResolverChain` stops at that guard, records its name in `DecisionRecord.guard`, and sends zero model requests
 
 ### Requirement: Fit bar gates mode on
-Before a fit-bar-gated point (such as `implement.extension`) can run in mode `on`, its cuts file SHALL satisfy the fit bar: at least `30` labelled outcomes, at least `10` cases per label, and a passing halves evaluation (`report` with passing halves metrics). No default constant cut SHALL substitute for fitted cuts. Both `check_modes` at settings load and `ResolverChain` at runtime SHALL refuse or block `on` activation without fitted cuts meeting the fit bar.
+Before a fit-bar-gated point (such as `brain.reference_relevance`) can run in mode `on`, its cuts file SHALL satisfy the fit bar: at least `30` labelled outcomes, at least `10` cases per label, and a passing halves evaluation (`report` with passing halves metrics). No default constant cut SHALL substitute for fitted cuts. Both `check_modes` at settings load and `ResolverChain` at runtime SHALL refuse or block `on` activation without fitted cuts meeting the fit bar.
 
 #### Scenario: Unfitted or undersized cuts fail the fit bar for mode on
-- **WHEN** `check_modes` checks `{"implement.extension": "on"}` with a missing file, fewer than `30` cases, fewer than `10` per label, or a failed halves report
+- **WHEN** `check_modes` checks `{"brain.reference_relevance": "on"}` with a missing file, fewer than `30` cases, fewer than `10` per label, or a failed halves report
 - **THEN** `check_modes` refuses the configuration with an error naming the point
 
 #### Scenario: Fitted cuts meeting the fit bar pass
@@ -234,13 +234,6 @@ Before a fit-bar-gated point (such as `implement.extension`) can run in mode `on
 #### Scenario: Timeout or model error falls back to the rule inside a running event loop
 - **WHEN** `decide` or `adecide` runs inside `asyncio.run(...)` with a holding or failing fake model at `5.0 s` (or shorter test timeout)
 - **THEN** it raises no `RuntimeError`, counts the failure under `devops_cli_decision_point_failed_total`, and returns the fallback/rule outcome cleanly
-
-### Requirement: Implement extension is registered as a soft-cap decision point
-The registry SHALL hold `implement.extension` (`IMPLEMENT_EXTENSION`), pairing closed `NoulQuestion` prompts, `5.0` s timeout, ordered guards, and the progress rule (`18` series: `7` in `shadow`, `7` in `on`, `4` in `rule`), and `POINT_CUTS` SHALL declare its unfitted cuts path so `Mode.RULE` runs without a cuts file while `shadow` and `on` wait until fitted cuts exist.
-
-#### Scenario: implement.extension accepts rule and rejects unfitted shadow/on
-- **WHEN** `check_modes` checks `implement.extension`
-- **THEN** `"rule"` and `"off"` pass without a cuts file while `"shadow"` and `"on"` are refused until fitted cuts exist
 
 ### Requirement: Unprefixed and gateway Jev targets require a version digit
 `is_jev_model_target` and `is_decision_model_name` in `src/devops_cli/config/settings.py` SHALL accept a Jev target only when a digit follows `jev-` (`^(?:typesafe/)?jev-\d`). `is_decision_model_name`, `_is_jev_decision_name`, and `_model_prefix_and_target` in `src/devops_cli/ai/pydantic_ai_bridge.py` SHALL use this rule so unversioned router names do not pass validation or resolve to `SystemOneModel`.

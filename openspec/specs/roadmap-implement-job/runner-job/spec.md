@@ -6,7 +6,7 @@ The runner Job of an implement item: how the Service submits it, the arguments a
 ## Requirements
 
 ### Requirement: The job runs steps only in a runner
-The job SHALL run a step only when the setting `roadmap.implement.in_runner` is true. With it false, `--confirm` SHALL run no step. It SHALL start a runner Job for the Item that `--item` names (see "A workstation starts the runner Job for one Item"), or refuse before it reads a repository, writes to git or to GitHub, or calls a model, and name the supported command. `apply_implement` SHALL raise `RoadmapImplementError` that names the setting. `--plan` and `--dry-run` SHALL run a step in no case.
+The job SHALL run its agent only when `roadmap.implement.in_runner` is true. With it false, `--confirm` SHALL start a runner Job for the Item that `--item` names, or refuse before it reads a repository, writes to git or to GitHub, or calls a model, and name the supported command. `apply_implement` SHALL raise `RoadmapImplementError` that names the setting. `--plan` and `--dry-run` SHALL run the agent in no case.
 
 #### Scenario: A workstation or the Service pod
 - **WHEN** `devops roadmap implement --confirm` runs with `roadmap.implement.in_runner` false and no `--item`
@@ -14,7 +14,7 @@ The job SHALL run a step only when the setting `roadmap.implement.in_runner` is 
 
 #### Scenario: The library
 - **WHEN** `apply_implement` runs with `roadmap.implement.in_runner` false
-- **THEN** it raises `RoadmapImplementError` that names `roadmap.implement.in_runner`, the model is not asked, and no git command and no GitHub request runs
+- **THEN** it raises `RoadmapImplementError` that names `roadmap.implement.in_runner`, and the model is not asked
 
 ### Requirement: The Service submits implement Jobs for the disjoint items of one repository
 The status lane of the Service SHALL have a row `implement` after `metrics`, due every ten minutes and on a first run. It runs in the job clone. A round SHALL count the Jobs with the repository label that have not ended, against the setting `roadmap.implement.max_parallel_jobs`. It SHALL plan the Staged and Planned items of the default filter up to the free slots. It creates one Job for each from CronJob `devops-cli-runner`, in plan order. The Service SHALL run no step itself.
@@ -62,7 +62,7 @@ A round SHALL read the Job of each item whose record holds `implement.job` and n
 - **THEN** `implement.job_state` is `gone`, and the item gets a comment that the Job no longer exists
 
 ### Requirement: A Job that leaves its item eligible stops the item
-When a reported Job leaves its item neither In Review nor stopped, and its result is not `drafted`, `yielded` or `returned`, the round SHALL set the item Blocked and record `implement.stopped` as `job`, except for a left-out Job that counts no attempt. No Job SHALL be created for the item before a clear rule runs.
+When a reported Job leaves its item neither In Review nor stopped, and its result is not `drafted` or `yielded`, the round SHALL set the item Blocked and record `implement.stopped` as `job`, except for a left-out Job that counts no attempt. No Job SHALL be created for the item before a clear rule runs.
 
 #### Scenario: A Job that failed
 - **WHEN** the Job of an item has the condition Failed, the item is In Progress, the record holds no `implement.result`, and no continuation applies to it
@@ -71,7 +71,7 @@ When a reported Job leaves its item neither In Review nor stopped, and its resul
 - **AND** the next round creates no Job for the item
 
 ### Requirement: A runner process cannot be read by its own shell
-Before the first step, the job in a runner SHALL clear the dumpable flag of its own process with `prctl(PR_SET_DUMPABLE, 0)`, so that no child reads `/proc/<pid>/environ` of the job. A call that the kernel refuses SHALL make `apply_implement` raise `RoadmapImplementError`, and no step SHALL run. The step of the agent SHALL get none of the variables of the job, except `UV_CACHE_DIR`, `UV_PYTHON`, `PYTEST_XDIST_AUTO_NUM_WORKERS`, `DEVOPS_CLI_BROKER_URL` and `DEVOPS_CLI_BROKER_TOKEN`.
+Before it starts an agent, the job in a runner SHALL clear the dumpable flag of its own process with `prctl(PR_SET_DUMPABLE, 0)`, so that no child reads `/proc/<pid>/environ` of the job. A call that the kernel refuses SHALL make `apply_implement` raise `RoadmapImplementError`, and no agent SHALL run. The shell of the agent SHALL get none of the variables of the job, except the cache folder of `uv`, `PYTEST_XDIST_AUTO_NUM_WORKERS` and the PATH.
 
 #### Scenario: A child reads the environment of its parent
 - **WHEN** a process sets the flag, holds a variable in its starting environment, and starts a child that opens `/proc/<parent pid>/environ`
@@ -79,7 +79,7 @@ Before the first step, the job in a runner SHALL clear the dumpable flag of its 
 
 #### Scenario: The refusal
 - **WHEN** `prctl` returns -1 and `apply_implement` runs a plan
-- **THEN** `apply_implement` raises `RoadmapImplementError` that names `PR_SET_DUMPABLE`, and no step, no model request and no program runs
+- **THEN** `apply_implement` raises `RoadmapImplementError` that names `PR_SET_DUMPABLE`, and no model request and no program runs
 
 ### Requirement: The job runs no step without a token for its repository
 Before any step, `devops roadmap implement --confirm` and `apply_implement` SHALL raise `RoadmapImplementError` unless the process acts as the GitHub App and `service.github_app.token_repository` equals the repository of the plan. The message SHALL name the setting. A Job made by `devops k8s run-job` SHALL get that setting from `--repo`, and `run-job` SHALL refuse the runner template without `--repo`.
@@ -182,40 +182,6 @@ The comment that reports a Job that ended SHALL name `implement.job_digest` when
 - **WHEN** the round reports a Job whose record holds a digest
 - **THEN** the comment names that digest
 
-### Requirement: The job runs a project step only where the target declares it
-The job SHALL run the docs step and the archive step only when the default branch of the target repository declares the step in `.devops/roadmap.toml` under `[implement.steps]`. The job SHALL read the file from the default branch and SHALL NOT read the checkout. A default branch with no file SHALL declare no step. A file that is not valid SHALL stop the item and run no step.
-
-#### Scenario: A target with no declaration skips the docs step
-- **WHEN** the default branch of the target holds no `.devops/roadmap.toml` and the job reaches `_finish_change` or `_scoped_rounds`
-- **THEN** the job runs no docs command and the job ends with a pull request
-
-#### Scenario: A target with no declaration skips the archive step
-- **WHEN** the default branch of the target holds no `.devops/roadmap.toml` and the job reaches `_finish_change`
-- **THEN** the job archives no change folder and does not fail, and the pull request is ready with the change not archived
-
-#### Scenario: An agent edit of the declaration changes no step
-- **WHEN** an agent adds or removes the declaration in the checkout and the default branch is unchanged
-- **THEN** the job runs the steps that the default branch declares and no other
-
-#### Scenario: A target that declares the steps runs them
-- **WHEN** the default branch declares `docs = true` and `archive = true`
-- **THEN** the job runs the docs command and archives the change folder
-
-#### Scenario: A declaration that is not valid
-- **WHEN** the file on the default branch names a step that does not exist
-- **THEN** the job stops the item with the path of the file in the reason and runs no step
-
-### Requirement: The comment of the job names each skipped step
-The comment of the job on the pull request SHALL name each step that the job skipped and the file that did not declare it.
-
-#### Scenario: Steps skipped
-- **WHEN** the job skips the docs step and the archive step
-- **THEN** the comment lists `step docs` and `step archive` as skipped
-
-#### Scenario: Steps run
-- **WHEN** the job runs both steps
-- **THEN** the comment names no skipped step
-
 ### Requirement: The Service sizes the runner Job from the plan
 The Service SHALL choose the CPU and the memory of the container `agent` of a runner Job from the table `RUNNER_SIZES` by the number of files that the plan names: the small row (CPU 2, memory 5Gi) for at most 10 files, and the large row (CPU 4, memory 11Gi) for more. The CPU limit SHALL equal the CPU request, and the memory limit SHALL equal the memory request. `prepare` and `publish` SHALL keep the small row of the template, and the other values of the template SHALL stay.
 
@@ -260,7 +226,7 @@ The Service SHALL clear `implement.result` in the write that records a new Job o
 - **THEN** the record holds `implement.job` and no `implement.result`
 
 ### Requirement: The report reads the result of a Job
-The round SHALL read `implement.result` when it reports a Job that ended. A Job with the result `drafted`, `yielded` or `returned` SHALL cause no stop of the item, and `skipped` follows the rules for a left-out Job. A Job with no result SHALL get its stop and its class from the Status of the item and the tail of its log, with `classify_failure`.
+The round SHALL read `implement.result` when it reports a Job that ended. A Job with the result `drafted` or `yielded` SHALL cause no stop of the item, and `skipped` follows the rules for a left-out Job. A Job with no result SHALL get its stop and its class from the Status of the item and the tail of its log, with `classify_failure`.
 
 #### Scenario: A yielded Job
 - **WHEN** the Job of an item ended, the item is In Progress, and the record holds `implement.result` equal to `yielded`
@@ -280,21 +246,6 @@ A round SHALL report the Job of a closed item whose record holds `implement.job`
 #### Scenario: A closed item whose Job is gone
 - **WHEN** a closed item records a Job that the cluster does not list
 - **THEN** the round records no state and no counter changes
-
-### Requirement: A runner Job writes the disk use of its home volume
-In a runner Job, the end of each step of the agent and each stop of the job SHALL write one line to the Job log with the step, the bytes on the disk of the worktree and the home, and their 8 largest folders, largest first. The line SHALL read `du -x -B1 -d 1 <worktree> <home>` and SHALL name a folder of the worktree as `worktree/<name>`. Outside a runner Job, the job SHALL read no disk use.
-
-#### Scenario: The end of a step in a runner Job
-- **WHEN** a step ends in a runner Job, and du reports the worktree with `.data`, `.venv`, `mutants`, `src`, `tests` and `docs`, and home with `.cache`, `.data` and `.config`
-- **THEN** the Job log holds one line with the total of the two arguments and the 8 largest folders, and `.config` is not in it
-
-#### Scenario: A stop of the job
-- **WHEN** group 2 of an item stops in a runner Job
-- **THEN** the last disk use line of the Job log names the step `group 2`
-
-#### Scenario: Outside a runner Job
-- **WHEN** a step ends and `roadmap.implement.in_runner` is false
-- **THEN** no `du` command starts and the log holds no disk use line
 
 ### Requirement: The round comments only on a Job that left no result
 The round SHALL comment on the item only for a Job whose runner left no result, or for a Job that is gone. A Job whose runner wrote its result, a stop included, SHALL get no comment: the comment of the runner is the report of the run, and the record holds the state and the digest of the Job.

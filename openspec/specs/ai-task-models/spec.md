@@ -39,7 +39,7 @@ When a variable or a config file sets a field of `ai.tasks.embedding` other than
 - **THEN** `ai.for_task("implement").context_window` is 64000 and its model is still `devops-coder`
 
 ### Requirement: Each roadmap job reads a task of its own
-Each model role of a roadmap job SHALL read a task of its own in `ai.tasks`: `intake`, `retitle`, `refine`, `refine_review`, `alternatives`, `consolidate`, `stage`, `stage_review`, `fix_plan`, `fix_plan_review`, `implement` or `implement_split`. A field that a task leaves unset SHALL take the value of `ai`, and of no other task. No roadmap job SHALL read the tasks `analysis`, `verification` or `triage`, and a config that sets them SHALL still load.
+Each model role of a roadmap job SHALL read a task of its own in `ai.tasks`: `intake`, `retitle`, `refine`, `refine_review`, `alternatives`, `consolidate`, `stage`, `stage_review`, `fix_plan`, `fix_plan_review`, `implement`. A field that a task leaves unset SHALL take the value of `ai`, and of no other task. No roadmap job SHALL read the tasks `analysis`, `verification` or `triage`, and a config that sets them SHALL still load.
 
 #### Scenario: A model for refine alone
 - **WHEN** the config sets `ai.model` and `ai.tasks.refine.model`, and no other task

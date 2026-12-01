@@ -237,21 +237,6 @@ The gateway render SHALL set `model_info.id` to the service name on each Ollama 
 - **WHEN** `cascade` builds from settings without `ai.portkey_url`, and when a config file declaring `ai.portkey_url` is loaded
 - **THEN** `cascade` resolves without `ConfigurationError` and includes only LiteLLM and Ollama, while loading `ai.portkey_url` fails naming `devops config unset ai.portkey_url`
 
-### Requirement: A request to a Claude group carries the reasoning effort of its task
-The CLI SHALL send the setting `reasoning_effort` of the task on every agent request to a Claude group of the gateway, and SHALL send none when the setting is empty. A ladder tier of the implement job SHALL take the settings of the task `implement`.
-
-#### Scenario: A task with an effort
-- **WHEN** an agent sends a request to `claude-sonnet-5-5` for a task whose `reasoning_effort` is `high`
-- **THEN** the request body holds `reasoning_effort` with the value `high`
-
-#### Scenario: A task with no effort
-- **WHEN** an agent sends a request to `claude-sonnet-5-5` and no setting names an effort
-- **THEN** the request body holds no `reasoning_effort`
-
-#### Scenario: A ladder tier
-- **WHEN** the config sets `ai.tasks.implement.reasoning_effort` to `high` and a step takes a ladder tier of a Claude group
-- **THEN** the model of the tier carries the effort `high`
-
 ### Requirement: Each accepted name of a Claude group gets the same request profile
 The CLI SHALL give the Claude request profile and the Claude request settings to each accepted name of a Claude group of the gateway, whether the name is the alias, a provider-prefixed name or a gateway-prefixed name. The CLI MUST NOT give them to a gateway route that is not a Claude group, nor to a model of a direct provider.
 
@@ -270,3 +255,14 @@ The CLI SHALL give the Claude request profile and the Claude request settings to
 #### Scenario: A direct Anthropic provider
 - **WHEN** a model of `anthropic:claude-sonnet-5-5` is resolved with provider `anthropic`
 - **THEN** the model takes no cache break and has no `max_tokens` or `parallel_tool_calls` setting, and its profile is the profile of the Anthropic provider
+
+### Requirement: A request to a Claude group sends the reasoning effort of its task
+The CLI SHALL send the setting `reasoning_effort` of the task on every agent request to a Claude group of the gateway, and SHALL send none when the setting is empty.
+
+#### Scenario: A task with an effort
+- **WHEN** an agent sends a request to `claude-sonnet-5-5` for a task whose `reasoning_effort` is `high`
+- **THEN** the request body holds `reasoning_effort` with the value `high`
+
+#### Scenario: A task with no effort
+- **WHEN** an agent sends a request to `claude-sonnet-5-5` and no setting names an effort
+- **THEN** the request body holds no `reasoning_effort`

@@ -218,13 +218,6 @@ The line that `devops roadmap inbox` prints for a stopped item SHALL name the cl
 - **WHEN** An open item holds `status/blocked` and a job record with `implement.stopped`, `implement.failure` and `implement.left_action`.
 - **THEN** The subject of the line names the class, and the clear of the line names the action left beside the retry comment.
 
-### Requirement: The inbox line states the attempts of a stopped step
-The line of a stopped item SHALL state the number of attempts of the stopped step when `implement.trace` holds more than one, and SHALL state no number for one attempt.
-
-#### Scenario: Two attempts of the stopped step
-- **WHEN** The trace of a stopped item holds two attempt events of the stopped step, and the trace of a second stopped item holds one.
-- **THEN** The subject of the first line states the count of 2, and the subject of the second line states no count.
-
 ### Requirement: The inbox line of a stop with no class on record
 The line of a stopped item whose record holds no `implement.failure` SHALL name the step and the retry comment, and SHALL state that the record holds no class.
 

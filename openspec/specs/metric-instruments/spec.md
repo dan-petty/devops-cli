@@ -215,24 +215,6 @@ The intake round SHALL add 0 to `devops_cli_roadmap_intake_candidates_total` for
 - **WHEN** the intake round places one candidate
 - **THEN** the counter holds 1 for `placed` and 0 for the other three results
 
-### Requirement: The implement job sends the seconds of its checks and its publish
-The implement job SHALL send one sample of `devops_cli_roadmap_step_seconds` with the attributes `repo`, `row` `implement`, `step` and `result` for each call of the scoped checks (`checks`) and for each publish of a branch (`publish`). The `result` SHALL be `error` when the step raised an error, else `ok`.
-
-#### Scenario: A run sends one sample for each step
-- **WHEN** a test runs the implement job over a Staged item and over a Planned item with passing checks
-- **THEN** the histogram holds one sample for each of `checks` and `publish` with `row` `implement` and `result` `ok`
-
-#### Scenario: Scoped checks that no fix repairs
-- **WHEN** a scoped check fails after the last fix round
-- **THEN** the histogram holds one `checks` sample with `result` `error`, and no `publish` sample
-
-### Requirement: The publish sample excludes the checks and the push of a stop
-The `publish` sample SHALL cover only the push and the draft pull request, and SHALL NOT cover the scoped checks. The push of a stop of the job SHALL send no sample.
-
-#### Scenario: Publish excludes the checks
-- **WHEN** the scoped checks take 10 seconds and the push takes 2 seconds
-- **THEN** the `checks` sample holds at least 10 seconds and the `publish` sample holds less than 10 seconds
-
 ### Requirement: The implement series are counted in the text of the instrument
 One repository SHALL add 6 series for the implement row (3 steps, 2 results), and the buckets SHALL add none. The text of the instrument SHALL say "6 series", and `docs/TELEMETRY.md` SHALL hold it.
 
@@ -361,3 +343,10 @@ A snapshot whose read of the items fails MUST send no sample of the gauge.
 #### Scenario: The store raises
 - **WHEN** the read of the label events raises `GitHubOperationError`
 - **THEN** the snapshot sends no sample of the gauge, and the report holds an empty claim map
+
+### Requirement: The implement job sends the seconds of its publish
+The implement job SHALL send one sample of `devops_cli_roadmap_step_seconds` with the attributes `repo`, `row` `implement`, `step` `publish` and `result` for each publish of a branch: the push and the draft pull request. The `result` SHALL be `error` when the step raised an error, else `ok`. A stop SHALL send no sample.
+
+#### Scenario: A run sends one sample
+- **WHEN** a test runs the implement job over a Staged item and over a Planned item
+- **THEN** the histogram holds one `publish` sample for each run with `row` `implement` and `result` `ok`

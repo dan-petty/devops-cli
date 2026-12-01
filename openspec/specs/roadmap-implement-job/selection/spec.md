@@ -215,50 +215,12 @@ The example ConfigMap SHALL hold `roadmap.implement.effort` with its default val
 - **WHEN** a test reads `k8s/devops/configmap.example.yaml`
 - **THEN** the value of `roadmap.implement.effort` is `low` and then `medium`
 
-### Requirement: The job leaves out an item whose plan fails the check
-The implement selection SHALL run `check_proposal` on the plan of a Staged or Planned item before it returns a target, and it SHALL leave the item out with the first problem as its reason when the check returns problems. It SHALL run no plan check on a Staged item whose branch head holds the archived change of the issue and no active one, because the job archives a change only after the plan passed the check.
-
-#### Scenario: A Staged item with a placeholder task
-- **WHEN** The branch of a Staged item holds a plan with the placeholder task `1.1 x`.
-- **THEN** `plan_implement` returns no target for the item and its reason holds the first problem.
-
-#### Scenario: A Planned item with a placeholder task
-- **WHEN** The default branch holds the plan of a Planned item with the placeholder task `1.1 x`.
-- **THEN** `plan_implement` returns no target and makes no branch for the item.
-
-#### Scenario: A plan that passes the check
-- **WHEN** The plan of the item passes every `check_proposal` gate.
-- **THEN** `plan_implement` returns the item as a target.
-
-#### Scenario: A plan with two problems
-- **WHEN** The plan returns two or more problems and the job leaves the item out.
-- **THEN** The reason of the item holds the first problem and no later problem.
-
-#### Scenario: A plan that the reader refuses
-- **WHEN** The change folder of the item is missing or holds a file that the reader cannot parse.
-- **THEN** `plan_implement` returns no target, makes no branch, and its reason names the read problem.
-
-#### Scenario: A test path that no file holds
-- **WHEN** The verification command of group 1 names a test path that the staged commit does not hold and that no group creates.
-- **THEN** `plan_implement` returns no target for the item, and its reason names the path, so no run starts to amend the path.
-
-#### Scenario: A branch whose change is archived
-- **WHEN** The branch head of a Staged item holds `openspec/changes/archive/<date>-1-<slug>/` and no `openspec/changes/1-*/`, and a person comments `implement: retry` after a stop
-- **THEN** `plan_implement` returns the item as a target
-
 ### Requirement: The plan check lists the default tree once for each run
 The implement selection SHALL list the files of `origin/<default>` one time for a run. It SHALL give that list to the plan check of every item that the run judges.
 
 #### Scenario: A run over two Planned items
 - **WHEN** A run judges two Planned items in one call to `plan_implement`.
 - **THEN** The run lists the files of `origin/<default>` one time.
-
-### Requirement: The plan check reads the base specs once for each run
-The implement selection SHALL read each base spec file of `origin/<default>` one time for a run. It SHALL find the spec files in the one listing of the default tree.
-
-#### Scenario: Two items need the base specs
-- **WHEN** A run judges two items whose plans the check compares with the base specs.
-- **THEN** The run reads each base spec file of `origin/<default>` one time.
 
 ### Requirement: The plan check lists the branch of each Staged item
 The implement selection SHALL list the files of the branch of each Staged item that it judges. Each Staged item has its own branch.
@@ -280,25 +242,6 @@ The implement selection SHALL leave out a Planned item whose plan check needs th
 #### Scenario: Git fails to list the default tree
 - **WHEN** A run judges two Planned items and `git ls-tree` of `origin/<default>` fails.
 - **THEN** `plan_implement` returns no target, and each item has a left-out reason that says its plan cannot be read from git.
-
-### Requirement: The job reads the record of a removal from the default branch
-The job SHALL give each step the tests that the `## Weakened checks` section of the plan on `origin/<default>` names as `path::name`. The job MUST NOT read that record from the checkout, because the agent can edit the checkout. A plan that is not on the default branch records no test. A section that the plan reader refuses SHALL leave the item out of the plan of a run. When the default branch gets such a section after that plan, the job SHALL stop the item with the class `plan_defect`.
-
-#### Scenario: A merged plan records the removal
-- **WHEN** the plan on the default branch names `tests/test_old.py::test_a`, and the step removes that test
-- **THEN** the step reports done, and the job goes on to the next group
-
-#### Scenario: The agent writes the record
-- **WHEN** the plan on the default branch records nothing, and the agent adds an entry to the `proposal.md` of the checkout and removes the test
-- **THEN** the item stops with the class `tests_lost` and the action `wait`
-
-#### Scenario: A section in another form at the plan of a run
-- **WHEN** the section on the default branch holds a line that the plan reader refuses
-- **THEN** the plan leaves the item out, and the reason holds the line
-
-#### Scenario: A section in another form after the plan of a run
-- **WHEN** the default branch gets such a line after the plan selected the item
-- **THEN** the item stops with the class `plan_defect` before the step calls the model
 
 ### Requirement: The job leaves out a Staged item whose draft holds the label verdict/fix-plan
 The implement selection SHALL leave out a Staged item while its open draft pull request holds the label `verdict/fix-plan`, with a reason that names the label and the pull request. The row `implement` of the Service SHALL log such an item once for each draft and record the draft in `implement.needs_fix`. The selection SHALL take the item again when the label is gone, and a round that judges the item and does not leave it out for the label SHALL clear the mark.
@@ -440,3 +383,18 @@ The job SHALL leave out an item whose record holds `stage.job`, with a reason th
 #### Scenario: A stage Job revises the plan
 - **WHEN** a Staged item records the check-out of a stage Job in `stage.job`
 - **THEN** the plan selects nothing and leaves the item out with the reason that the stage Job works on it
+
+### Requirement: The job leaves out an item whose plan openspec refuses
+The implement selection SHALL run `openspec validate <change> --type change --no-interactive` on an export of the OpenSpec folder of the revision of an item, and SHALL leave the item out when it fails, or when an issue that `## Dependencies` of the proposal names is open. A plan SHALL need no numbered task group and no `Reads:`, `Changes:` or `Verification:` line. A Staged item whose branch head holds only the archived change SHALL get no check.
+
+#### Scenario: A plan that fails the validation
+- **WHEN** `openspec validate` refuses the change of a Planned item
+- **THEN** the job selects no target, and the reason holds the output of the validation
+
+#### Scenario: A plan with plain tasks
+- **WHEN** `tasks.md` holds checkboxes with no numbered group, and the change validates
+- **THEN** the job selects the item
+
+#### Scenario: A branch whose change is archived
+- **WHEN** the branch head of a Staged item holds the archived change and no active one, and a person comments `implement: retry`
+- **THEN** the job selects the item

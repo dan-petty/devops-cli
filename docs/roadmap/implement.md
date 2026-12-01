@@ -73,7 +73,7 @@ On a workstation, `--item <n> --confirm` starts that runner Job for the item. It
 | :--- | :--- |
 | The job: the filter, the order, the effort passes | [roadmap-implement-job/selection](../../openspec/specs/roadmap-implement-job/selection/spec.md) |
 | The Job of an item: its submission, its size, its deadline | [roadmap-implement-job/runner-job](../../openspec/specs/roadmap-implement-job/runner-job/spec.md), [roadmap-implement-job/deadline](../../openspec/specs/roadmap-implement-job/deadline/spec.md) |
-| The agent run and its checks | `roadmap-implement-job/agent` |
+| The agent run and its checks | [roadmap-implement-job/agent](../../openspec/specs/roadmap-implement-job/agent/spec.md) |
 | The branch, the push, the pull request | [roadmap-implement-job/pull-request](../../openspec/specs/roadmap-implement-job/pull-request/spec.md) |
 | The stop of an item | [roadmap-implement-job/stops](../../openspec/specs/roadmap-implement-job/stops/spec.md) |
 | The record, the spend, the metrics | [roadmap-implement-job/record](../../openspec/specs/roadmap-implement-job/record/spec.md) |

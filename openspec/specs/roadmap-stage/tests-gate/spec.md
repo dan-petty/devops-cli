@@ -6,7 +6,7 @@ The test rules of a plan: the project form of a verify command, the mirror test 
 ## Requirements
 
 ### Requirement: A verify command has the project form
-`check_proposal` SHALL refuse a group whose `verify` command does not start with `uv run devops` as a whole word, unless it is a negative search. It SHALL refuse a `verify` command of the project form that the implement step refuses to run, and the problem SHALL hold the reason of the step. The reason SHALL come from the table that the step reads, so that the gate and the step cannot differ.
+`check_proposal` SHALL refuse a group whose `verify` command does not start with `uv run devops` as a whole word, unless it is a negative search. It SHALL refuse a `verify` command of the project form that the reader of verification commands refuses, and the problem SHALL hold the reason of the reader. The reason SHALL come from the table that the plan reader reads, so that the gate and the reader cannot differ.
 
 #### Scenario: A pytest verify command is refused
 - **WHEN** a group gives the `verify` command `uv run pytest tests/roadmap/test_stage.py`
@@ -18,11 +18,11 @@ The test rules of a plan: the project form of a verify command, the mirror test 
 
 #### Scenario: A negative search that the step refuses
 - **WHEN** a group gives the `verify` command `! git grep -n name src/ | cat` or `! git grep -O name src/`
-- **THEN** `check_proposal` returns a problem that names the command and the reason that the step gives
+- **THEN** `check_proposal` returns a problem that names the command and the reason that the reader gives
 
 #### Scenario: A verify command that the step runs
 - **WHEN** a group gives any of the commands `uv run devops ci`, `uv run devops docs check`, `! git grep -n absent_name src/ tests/` and `! git grep -nI -F old_name -- src/ tests/`
-- **THEN** `check_proposal` returns no problem, and the step runs each of them
+- **THEN** `check_proposal` returns no problem
 
 ### Requirement: The prompt and the rules give a mirrored test path
 The stage prompt and `openspec/config.yaml` SHALL give only example test paths whose folder under `tests/` mirrors a package of `src/devops_cli/`.
@@ -243,7 +243,7 @@ The stage prompt of a run with the toolset `extended` SHALL tell the planner to 
 - **THEN** `check_proposal` returns a problem that names the path and asks for the folder that mirrors the package of the source code that it tests
 
 ### Requirement: A plan of a manifest names the tests that reference it
-The stage job SHALL refuse a plan that changes a YAML manifest under `k8s/` and lists no test file that references that manifest, because the implement job cannot edit a test outside the `Changes:` list of the plan.
+The stage job SHALL refuse a plan that changes a YAML manifest under `k8s/` and lists no test file that references that manifest, so that the plan covers each test of the manifest.
 
 #### Scenario: The plan omits the test of the manifest
 - **WHEN** the plan changes `k8s/devops/networkpolicy.yaml`, the job records `tests/commands/k8s/test_sample.py` as a reference to it, and the plan lists no such test

@@ -55,7 +55,7 @@ The table test of the classifier SHALL use the stop texts of the issues #2175, #
 - **THEN** the `mypy` stop of #2175 is `types`, the tool retries of #2735 are `refused_tool`, the Ollama error of #2747 is `parser`, the failed tests of #2924 are `test`, and each synthetic stop has the class of its pattern
 
 ### Requirement: One default action for each class
-`ACTION_BY_CLASS` SHALL give each class exactly one default action: `provider`, `timeout`, `ci_infra`, `head_moved` and `form_check` `retry`; `parser` `change_tier`; `test`, `lint`, `types` and `conflict` `repair`; `plan_defect` `amend`; `premise_false` `return`; `oom`, `output_cap` and `limit_reached` `raise_limit`; `refused_tool`, `refused_reply`, `no_change_in_fix`, `read_only_path`, `tests_lost`, `outside_plan`, `git_config`, `plan_unreadable` and `spend_limit` `wait`.
+`ACTION_BY_CLASS` SHALL give each class exactly one default action: `provider`, `timeout`, `ci_infra`, `head_moved` and `form_check` `retry`; `test`, `lint`, `types` and `conflict` `repair`; `plan_defect` `amend`; `premise_false` `return`; `oom`, `output_cap` and `limit_reached` `raise_limit`; `parser`, `refused_tool`, `refused_reply`, `no_change_in_fix`, `read_only_path`, `tests_lost`, `outside_plan`, `git_config`, `plan_unreadable` and `spend_limit` `wait`.
 
 #### Scenario: The table
 - **WHEN** a test reads the table
@@ -64,21 +64,6 @@ The table test of the classifier SHALL use the stop texts of the issues #2175, #
 #### Scenario: A new runner image and a lost test
 - **WHEN** an item stopped with the class `tests_lost`, and the digest in the template differs from the digest of its Job
 - **THEN** the rule `digest` does not clear the stop
-
-### Requirement: The action left
-`left_action` SHALL give the default action of the class, or `wait` when the action taken is that default.
-
-#### Scenario: A repair that did not work
-- **WHEN** the class is `types` and the job took `repair`
-- **THEN** the action left is `wait`
-
-#### Scenario: A tier change that did not work
-- **WHEN** the class is `parser` and the job took `change_tier`
-- **THEN** the action left is `wait`
-
-#### Scenario: No action taken
-- **WHEN** the class is `oom` and the job took no action
-- **THEN** the action left is `raise_limit`
 
 ### Requirement: A refused verification command is a refused tool
 The classifier SHALL give the class `refused_tool` to the text of a stop that starts with the message in which the step refused a verification command, for a program, an option, a shape or a length. It SHALL read this rule before the rules for the other causes, whatever words the command or the reason holds. The rule SHALL follow the message of the step. The default action of the class SHALL stay `wait`.
@@ -114,7 +99,7 @@ A stop whose text holds `Read-only file system` or `EROFS` SHALL have the class 
 A stop with the class `limit_reached` SHALL have the action `raise_limit`.
 
 #### Scenario: A spent budget
-- **WHEN** a step stops because it spent `roadmap.implement.step_token_budget`
+- **WHEN** a run stops because it reached `roadmap.implement.max_requests`
 - **THEN** the class of the stop is `limit_reached` and the action left is `raise_limit`
 
 ### Requirement: An exception type gives a failure class
@@ -137,8 +122,8 @@ The module `failure.py` SHALL hold `StepName`, a string enum of the steps that t
 
 #### Scenario: The step names
 - **WHEN** a test reads the values of `StepName`
-- **THEN** it finds `plan`, `apply`, `investigate`, `place`, `select`, `gate`, `review`, `checks` and `publish`, each once, and each one word
-- **AND** only the metric names `select`, `gate`, `review`, `checks` and `publish`
+- **THEN** it finds `plan`, `apply`, `investigate`, `place`, `select`, `gate`, `review` and `publish`, each once, and each one word
+- **AND** only the metric names `select`, `gate`, `review` and `publish`
 
 #### Scenario: An old record
 - **WHEN** a record of a failed stage item holds the step `plan` written before the new members existed
@@ -156,11 +141,11 @@ The module `failure.py` SHALL hold the read-only mapping `RETRY_AFTER` from each
 - **THEN** it finds 1 hour for `provider`, `plan_defect`, `ci_infra` and `spend_limit`, 6 hours for `parser` and `plan_unreadable`, and 0 for `head_moved`
 
 ### Requirement: A rebase that does not start is no conflict
-When git refuses to start a rebase of the implement job, as in a checkout that holds changes, the job SHALL run no `git rebase --abort`, its reason SHALL say that the rebase did not start, and the stop SHALL have the class `ci_infra`, not `conflict`. A new Job starts from a new worktree, so the default action `retry` applies.
+When git refuses to start a rebase of the implement job, as in a checkout that holds changes, the job SHALL run no `git rebase --abort`, its reason SHALL say that the rebase did not start, and the stop SHALL have the class `ci_infra`, not `conflict`. A new Job starts from a new clone, so the default action `retry` applies.
 
 #### Scenario: A checkout that holds a changed file at the start
-- **WHEN** a tracked file of the checkout is changed when the job rebases at the start of the run
-- **THEN** the item stops at the rebase with the class `ci_infra`, the comment says that the rebase did not start and names no abort, `implement.conflict` holds no file, and the job runs no `git rebase --abort`
+- **WHEN** a tracked file of the checkout is changed when the job rebases
+- **THEN** the item stops at the rebase with the class `ci_infra`, the comment says that the rebase did not start and names no abort, and the job runs no `git rebase --abort`
 
 ### Requirement: The foreign-change stop carries outside_plan
 The stop of an extra repair turn whose turn changed a path outside the allowed set SHALL carry `FailureClass.OUTSIDE_PLAN`, and its class SHALL NOT depend on the path text or the failed check name.
@@ -188,17 +173,13 @@ The stop of an extra repair turn whose turn changed a path outside the allowed s
 - **WHEN** the text is `Could not run the stage Job: The model refused the key (HTTP 403).`
 - **THEN** the class is not `spend_limit`
 
-### Requirement: A test-first stop is a plan defect
-The classifier SHALL give `FailureClass.PLAN_DEFECT` to a stop whose text matches `implement_stop_no_test_file`, `implement_stop_base_passes` or `implement_stop_base_errors`. The implement step SHALL give `FailureClass.PLAN_DEFECT` to each test-first stop.
+### Requirement: The action left of a stop
+`left_action` SHALL give the default action of the class, or `wait` when the action taken is that default.
 
-#### Scenario: Behavior group changes no test file
-- **WHEN** a behavior group changes no file under `tests/`
-- **THEN** the failure class is `plan_defect` and the action is `amend`
+#### Scenario: A repair that did not work
+- **WHEN** the class is `types` and the job took `repair`
+- **THEN** the action left is `wait`
 
-#### Scenario: Tests pass on base commit
-- **WHEN** tests of a behavior group pass on the base commit and repair rounds are exhausted
-- **THEN** the failure class is `plan_defect` and the action is `amend`
-
-#### Scenario: Tests error on base commit
-- **WHEN** tests of a behavior group error on the base commit and repair rounds are exhausted
-- **THEN** the failure class is `plan_defect` and the action is `amend`
+#### Scenario: No action taken
+- **WHEN** the class is `oom` and the job took no action
+- **THEN** the action left is `raise_limit`
