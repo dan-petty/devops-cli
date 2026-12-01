@@ -3818,6 +3818,13 @@ class RoadmapMessages:
         "collects one item for each case, and a loop over the cases collects one item. Write the "
         "test in the form that the task names."
     )
+    # A documents check that fails on the base stops the run before a model (#7983).
+    implement_stop_base_check_failed: str = (
+        "The plan names a documents check that the toolchain of this repository does not "
+        "declare, and the check does not pass on the base commit, which holds no work of the item. "
+        "So it cannot judge the work of a step, and the run made no model request. Take the command "
+        "out of the plan, or name another check.\n{failure}"
+    )
     implement_base_fails: str = "fails on the base commit"
     implement_base_passes: str = "passes on the base commit"
     implement_base_errors: str = "stops with an error on the base commit"

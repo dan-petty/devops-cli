@@ -102,7 +102,7 @@ from devops_cli.roadmap.implement.implement_amend import (
     judge,
     parse_request,
 )
-from devops_cli.roadmap.implement.implement_base_replay import BaseStatus
+from devops_cli.roadmap.implement.implement_base_replay import BaseStatus, VerifiedCommand
 from devops_cli.roadmap.implement.implement_comments import StepComments
 from devops_cli.roadmap.implement.implement_hooks import (
     commit_stage,
@@ -137,6 +137,7 @@ from devops_cli.roadmap.implement.implement_step import (
     StepOutcome,
     StepStatus,
     TierSpend,
+    commands_failure,
     find_change,
     run_fix_step,
     run_step,
@@ -174,6 +175,7 @@ from devops_cli.roadmap.stores.store import (
     ImplementResult,
     RoadmapStore,
 )
+from devops_cli.roadmap.toolchains import undeclared_docs_checks
 from devops_cli.security.sanitizer import mask_secrets
 
 _WHY_HEADINGS = frozenset({"why"})
@@ -882,6 +884,47 @@ class _ItemRun:
         self._return_to_new(MESSAGES.roadmap.implement_comment_premise_defined, "\n".join(evidence))
         return True
 
+    def _prove_docs_checks(self, groups: Sequence[TaskGroup]) -> None:
+        """Run each documents check of an open group of `groups` that the toolchain of the
+        repository does not declare, on the base of the branch, before the first step (#7983). No
+        rule keeps such a check green on the default branch, and a check that fails there can fail
+        after each change, so its failure stops the item before a model request. A check that
+        passes runs again in its step, with its repair rounds. The base holds no work of the item,
+        also after an earlier Job pushed some, and the checkout goes back to its branch after the
+        run. Raises `_StopError`."""
+        commands = undeclared_docs_checks(
+            self.profile.preset,
+            (
+                command
+                for group in groups
+                if not all(task.ticked for task in group.tasks)
+                for command in group.verification_commands
+            ),
+        )
+        if not commands:
+            return
+        ran: list[VerifiedCommand] = []
+        self._git("checkout", "--quiet", "--detach", self.onto or f"origin/{self.default}")
+        try:
+            failure = commands_failure(self.path, commands, self.trace, ran)
+        finally:
+            # A file that a check wrote must reach neither the branch nor the first step.
+            self._git("reset", "--quiet", "--hard")
+            self._git("clean", "--quiet", "-fd")
+            self._git("checkout", "--quiet", "-")
+        if failure is None:
+            return
+        # Only exit 1 says that the check judged the files. Any other end, such as a signal or a
+        # time limit, keeps the class that its status and its text give.
+        status = ran[-1].status if ran else None
+        raise _StopError(
+            self.step,
+            MESSAGES.roadmap.implement_stop_base_check_failed.format(failure=failure),
+            push=False,
+            status=status,
+            failure_class=FailureClass.PLAN_DEFECT if status == CONST_EXIT_FAILURE else None,
+        )
+
     def _return_to_new(self, template: str, evidence: str) -> None:
         """End the run with a return of the item to New, with a comment of the template `template`
         and `evidence`: `publish` returns the item (#5881)."""
@@ -1105,6 +1148,7 @@ class _ItemRun:
                 premise_checked = True
                 if self._check_premise(tasks):
                     return
+                self._prove_docs_checks(tasks)
             try:
                 outcome = run_step(
                     self.store,

@@ -5,6 +5,7 @@ A preset holds the checks and the commands of one toolchain.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Final
 
@@ -18,7 +19,11 @@ from devops_cli.config.commands import (
 )
 from devops_cli.config.constants import CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.verification_command import VERIFICATION_FIRST_WORDS
+from devops_cli.roadmap.verification_command import (
+    VERIFICATION_FIRST_WORDS,
+    Verification,
+    read_verification,
+)
 
 
 @dataclass(frozen=True)
@@ -138,6 +143,19 @@ PRESETS: Final[dict[str, ToolchainPreset]] = {
     "shell": SHELL_PRESET,
 }
 
+
+def undeclared_docs_checks(preset: ToolchainPreset, commands: Iterable[str]) -> tuple[str, ...]:
+    """The verification `commands` that run the documents check of a preset, where `preset` does
+    not declare that check, each one once (#7983)."""
+    others = {other.docs_verification for other in PRESETS.values()} - {preset.docs_verification}
+    return tuple(
+        command
+        for command in dict.fromkeys(commands)
+        if isinstance(found := read_verification(command), Verification)
+        and tuple(found.argv) in others
+    )
+
+
 __all__ = [
     "DEVOPS_CLI_PRESET",
     "NEUTRAL_PRESET",
@@ -145,4 +163,5 @@ __all__ = [
     "PYTHON_PRESET",
     "SHELL_PRESET",
     "ToolchainPreset",
+    "undeclared_docs_checks",
 ]

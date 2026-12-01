@@ -119,6 +119,7 @@ from devops_cli.roadmap.failure import (
     classify_failure,
 )
 from devops_cli.roadmap.fence import code_fence
+from devops_cli.roadmap.implement.implement_amend import parse_request
 from devops_cli.roadmap.implement.implement_base_replay import (
     BaseReplay,
     BaseStatus,
@@ -2100,6 +2101,19 @@ def _extra_ask(
     return _Ask(message, failure.repair_paths, texts.implement_stop_repair_turn_changed)
 
 
+def _asks_to_amend(failure: _Failure | None, run: _Run, inputs: StepInputs) -> bool:
+    """Whether the turn `run` of a group step left a verification command failing and asked to
+    amend the plan (#7983). The job judges the request when the step stops, so a repair round
+    before that spends tokens on a command that the agent says its work cannot pass. The job
+    judges no request of a fix step."""
+    return (
+        inputs.fix is None
+        and failure is not None
+        and failure.verification
+        and parse_request(run.last_message) is not None
+    )
+
+
 def _extra_turn(
     agent: Agent[None, str],
     model: Any,
@@ -2199,7 +2213,11 @@ def _repair_rounds(
     run, failure, used, number = start.run, start.failure, start.used, start.number
     while True:
         following = strategy_for(number + 1, moves_tier=_moves_tier(run))
-        ask = _extra_ask(failure, log, source=source, inputs=inputs, strategy=following)
+        ask = (
+            None
+            if _asks_to_amend(failure, run, inputs)
+            else _extra_ask(failure, log, source=source, inputs=inputs, strategy=following)
+        )
         repair = ask is not None and used < start.allowed
         _trace_attempt(trace, number, tier, failure, repair=repair, strategy=strategy)
         if ask is None or not repair:
