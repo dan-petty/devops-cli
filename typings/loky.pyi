@@ -1,0 +1,3 @@
+"""The part of loky that devops-cli calls. loky ships no type information."""
+
+def cpu_count(only_physical_cores: bool = False) -> int: ...

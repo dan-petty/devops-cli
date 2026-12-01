@@ -86,6 +86,31 @@ def test_each_path_source_is_built_into_a_file_named_for_its_application_and_pla
     ) == ([("web-1.yaml", "built: web\n"), ("web-2.yaml", "built: other\n")], False)
 
 
+def test_the_pool_of_the_builds_follows_the_render_worker_count(
+    tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The builds run in a pool that `render_worker_count()` sizes (#8002)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from devops_cli.k8s import app_render
+
+    sizes: list[int] = []
+
+    class RecordingPool(ThreadPoolExecutor):
+        """A real pool that records the size it was asked for."""
+
+        def __init__(self, max_workers: int | None = None) -> None:
+            sizes.append(max_workers or 0)
+            super().__init__(max_workers=max_workers)
+
+    monkeypatch.setattr(app_render, "render_worker_count", lambda: 2)
+    monkeypatch.setattr(app_render, "ThreadPoolExecutor", RecordingPool)
+
+    app_render.write_path_renders(_tree(tmp_path / "repo"), tmp_path / "work")
+
+    assert sizes == [2]
+
+
 def test_the_folder_of_the_builds_holds_no_file_of_a_fetched_source(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:

@@ -730,6 +730,32 @@ def test_catalog_reads_a_chart_render_that_holds_a_plain_equals(
     ]
 
 
+def test_catalog_pool_follows_the_render_worker_count(
+    tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The catalog build sizes its thread pool with `render_worker_count()` (#8002)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from devops_cli.k8s import catalog as catalog_module
+
+    sizes: list[int] = []
+
+    class RecordingPool(ThreadPoolExecutor):
+        """A real pool that records the size it was asked for."""
+
+        def __init__(self, max_workers: int | None = None) -> None:
+            sizes.append(max_workers or 0)
+            super().__init__(max_workers=max_workers)
+
+    monkeypatch.setattr(catalog_module, "render_worker_count", lambda: 2)
+    monkeypatch.setattr(catalog_module, "ThreadPoolExecutor", RecordingPool)
+    k8s_dir = _seed_base_fixture(tmp_path, process_fake)
+
+    build_catalog(EnvironmentTree(root=k8s_dir, repo=tmp_path), origin_url=_ORIGIN)
+
+    assert sizes == [2]
+
+
 def test_catalog_dry_run_prints_exact_render_command_for_http_and_oci_charts(
     tmp_path: Path, process_fake: ProcessFake, cli: Callable[..., Any]
 ) -> None:

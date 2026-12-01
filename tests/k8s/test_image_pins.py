@@ -639,6 +639,39 @@ def test_an_image_with_a_tag_and_a_digest_is_a_pin_that_resolves_by_its_digest(
     )
 
 
+def test_the_render_pools_of_the_image_pins_follow_the_render_worker_count(
+    tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The renders of the collect and of the write run in pools that `render_worker_count()` sizes.
+    The resolve waits on the registries, so its pool keeps 8 workers on any CPU count (#8002)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from devops_cli.k8s import image_pins as image_pins_module
+
+    sizes: list[int] = []
+
+    class RecordingPool(ThreadPoolExecutor):
+        """A real pool that records the size it was asked for."""
+
+        def __init__(self, max_workers: int | None = None) -> None:
+            sizes.append(max_workers or 0)
+            super().__init__(max_workers=max_workers)
+
+    monkeypatch.setattr(image_pins_module, "render_worker_count", lambda: 2)
+    monkeypatch.setattr(image_pins_module, "ThreadPoolExecutor", RecordingPool)
+    _chart_answers(process_fake)
+    env = _env(_tree(tmp_path / "repo", _PRODUCT_PIN))
+
+    collect_image_pins(env)
+    image_pins_module.write_application_renders(env, tmp_path / "work")
+    with http_client(EgressLevel.PUBLIC) as client:
+        image_pins_module.resolve_image_pins(
+            ImagePins(pinned={}, managed=(), local={}, latest={}), client, timeout=5.0
+        )
+
+    assert sizes == [2, 2, 8]
+
+
 def test_an_image_with_a_registry_host_a_date_tag_and_a_digest_resolves_by_its_digest(
     tmp_path: Path, process_fake: ProcessFake, web: WebFake
 ) -> None:

@@ -68,6 +68,7 @@ from devops_cli.k8s.app_sources import (
 from devops_cli.k8s.argocd_gate import discover_argocd_applications
 from devops_cli.k8s.environment import EnvironmentTree
 from devops_cli.k8s.template import build_manifest_path, is_kustomization
+from devops_cli.k8s.workers import render_worker_count
 from devops_cli.lang import MESSAGES
 
 # The tag of a reference that names none.
@@ -83,9 +84,8 @@ _UPDATER_KIND = "ImageUpdater"
 _PLAN = ("upgrade.cattle.io/v1", "Plan")
 _PLAN_CONTAINERS = ("prepare", "upgrade")
 _KUSTOMIZE = ("kubectl", "kustomize")
-# Applications rendered, and images resolved, at the same time: each render or resolve waits on
-# the network for most of its time.
-_WORKERS = 8
+# Images resolved at the same time: each resolve waits on its registry, so the CPUs set no bound.
+_RESOLVE_WORKERS = 8
 
 
 @dataclass(frozen=True)
@@ -491,7 +491,7 @@ def write_application_renders(
     builds.mkdir(parents=True)
     applications = sorted(discover_argocd_applications(env.application_dirs).items())
 
-    with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+    with ThreadPoolExecutor(max_workers=render_worker_count()) as pool:
         list(
             pool.map(
                 lambda item: _write_application_sources(
@@ -581,7 +581,7 @@ def collect_image_pins(
     origin = normalize_git_url(origin_url or repository_origin(env.repo))
     with tempfile.TemporaryDirectory(prefix="image-pins-") as tmp:
         trees = SourceTrees(env.repo, origin, Path(tmp) / "sources")
-        with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+        with ThreadPoolExecutor(max_workers=render_worker_count()) as pool:
             renders = list(
                 pool.map(
                     lambda item: _render_application(trees, item[0], item[1], Path(tmp)),
@@ -694,5 +694,5 @@ def resolve_image_pins(
     def resolve(item: tuple[str, tuple[str, ...]]) -> PinResolution:
         return resolve_image(item[0], item[1], client, timeout=timeout)
 
-    with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+    with ThreadPoolExecutor(max_workers=_RESOLVE_WORKERS) as pool:
         return list(pool.map(resolve, pins.pinned.items()))
