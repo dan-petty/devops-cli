@@ -40,8 +40,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_CLAUDE_GROUP_NAME_PREFIX = "openai-chat:claude-"
-
 
 def _gateway_prefix(model_str: str) -> str | None:
     """The gateway (`litellm`) a model name's prefix names, or None."""
@@ -97,6 +95,17 @@ def _resolve_remote_provider_endpoint(
     )
     name = f"{prefix}:{target}" if prefix else target
     return name, ai_cfg.api_base_url or copilot_base or typesafe_base
+
+
+def _is_claude_group_name(name: str) -> bool:
+    """Whether the prefixed `name` names a Claude group of a gateway (#7910).
+
+    The last segment of the route names the model, so the alias (`claude-sonnet-5-5`), the
+    provider-prefixed name (`anthropic/claude-sonnet-5-5`) and the gateway-prefixed name
+    (`litellm:claude-sonnet-5-5`) all match.
+    """
+    _, _, route = name.partition(":")
+    return route.rpartition("/")[2].startswith("claude-")
 
 
 def _claude_group_model(name: str, provider_factory: Any, effort: str | None) -> Any:
@@ -183,7 +192,7 @@ def _resolve_remote_inferred_model(model_str: str, active_settings: Settings) ->
     try:
         if _is_jev_decision_name(name):
             model_obj = _jev_decision_model(name, _provider_factory)
-        elif to_gateway and name.startswith(_CLAUDE_GROUP_NAME_PREFIX):
+        elif to_gateway and _is_claude_group_name(name):
             model_obj = _claude_group_model(
                 name, _provider_factory, active_settings.ai.reasoning_effort
             )
