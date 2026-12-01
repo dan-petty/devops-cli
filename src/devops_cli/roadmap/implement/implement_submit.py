@@ -19,6 +19,14 @@ round sets the item to Blocked and records `implement.stopped` as `job`, or the 
 create the same Job again. A clear rule of the Service takes the item out of Blocked
 (`stop_clear.py`), as it does for the stop of the job.
 
+**Left out** (#8001). A Job judges its item again at its start, with the rules of the round. When
+its own selection leaves the item out, it runs no step and records `implement.result` as
+`skipped`. The report of that Job counts no attempt: it writes no stop, no comment and no result
+line, spends no continuation, and sets an item that is In Progress back to Planned or Ready, so a
+later round can take it. `implement.skips` counts such Jobs of an item in a row. After
+`CONST_ROADMAP_IMPLEMENT_FREE_SKIPS` of them, the next one is a stop as above: the round and the
+Job then do not agree, and each new Job would end the same way.
+
 **Deadline.** A Job that has not ended gets a deadline that follows its progress: the Service
 extends it while the log of the Job changes, and ends a Job whose log stays the same for the stall
 time (`implement_deadline.py`, #3063).
@@ -31,8 +39,11 @@ is not seen. A hard lock needs an object on the server, such as a Lease. The rou
 the model Jobs of the cluster leave no place for a new Job (`job_launcher.model_slots`, #5027): a
 fix-checks Job that waits suspended holds its place, so the fix goes first.
 
-**Submit.** Else the round plans the Staged and Planned items that the default filter names and
-creates one Job for the first of them, from CronJob `devops-cli-runner` through the launcher seam
+**Submit.** Else the round plans the Staged and Planned items that the default filter names. The
+walk over the items can take minutes, and in that time the row `watch` can mark a plan ready or a
+stage Job can check an item out. So the round judges each selected item again right before its
+create, and creates no Job for an item that this judge leaves out (#8001). It
+creates one Job for the first of the rest, from CronJob `devops-cli-runner` through the launcher seam
 (`job_launcher.launch`), with the item's arguments and a token for the one repository
 (`service.github_app.token_repository`). The record
 of the item then names the Job. The Job has the CPU and the memory of the row of the size table
@@ -70,6 +81,7 @@ round: the failures come back in `SubmitResult.status_failed` for the row to rai
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -81,6 +93,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED,
     CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
+    CONST_ROADMAP_IMPLEMENT_FREE_SKIPS,
     CONST_ROADMAP_IMPLEMENT_JOB_LABEL,
     CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES,
     CONST_ROADMAP_IMPLEMENT_JOB_STEP,
@@ -137,6 +150,7 @@ from devops_cli.roadmap.stage.stage import StageFailure
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
     clear_closed_issues,
+    plan_merged,
     sync_statuses,
     write_status,
 )
@@ -146,11 +160,14 @@ from devops_cli.roadmap.stores.store import (
     ImplementRecordKey,
     ImplementResult,
     Item,
+    ItemField,
     RoadmapStore,
     StageRecordKey,
 )
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+
+logger = logging.getLogger(__name__)
 
 _GONE = "gone"
 # The results of a run that ended on purpose and is no stop.
@@ -232,6 +249,21 @@ def _settles_as_stop(item: Item) -> bool:
     stopped = _record(item, ImplementRecordKey.STOPPED)
     return item.status == CONST_ROADMAP_STATUS_IN_PROGRESS or (
         item.status in {CONST_ROADMAP_STATUS_READY, CONST_ROADMAP_STATUS_PLANNED} and not stopped
+    )
+
+
+def _skips(item: Item) -> int:
+    """The Jobs of `item` in a row that left it out: `implement.skips`, or none."""
+    recorded = _record(item, ImplementRecordKey.SKIPS) or ""
+    return int(recorded) if recorded.isdecimal() else 0
+
+
+def _free_skip(item: Item) -> bool:
+    """Whether the Job left its item out and the report counts no attempt (#8001): its runner
+    recorded `skipped`, and the item had fewer than `CONST_ROADMAP_IMPLEMENT_FREE_SKIPS` such Jobs
+    in a row, or no stop can hold it."""
+    return _record(item, ImplementRecordKey.RESULT) == ImplementResult.SKIPPED.value and (
+        _skips(item) < CONST_ROADMAP_IMPLEMENT_FREE_SKIPS or not _settles_as_stop(item)
     )
 
 
@@ -338,6 +370,32 @@ def _pod_end_of(jobs: ClusterJobs, name: str) -> PodEnd:
         return PodEnd()
 
 
+def _report_skip(
+    store: RoadmapStore, repo: str, item: Item, name: str, state: str, planned: PlannedChanges
+) -> None:
+    """Report Job `name`, which left its item out, and count no attempt (#8001). An item that is
+    In Progress for that Job alone goes back to the Status that its plan gives. The Status comes
+    first, so a write that fails is reported again."""
+    in_progress = CONST_ROADMAP_STATUS_IN_PROGRESS
+    if (
+        _settles_as_stop(item)
+        and item.status == in_progress
+        and item.job_record.get(ItemField.STATUS) == in_progress
+    ):
+        write_status(store, item, StatusFacts(plan_merged=plan_merged(item, planned)))
+    count = _skips(item) + 1
+    service_release(
+        store,
+        item.number,
+        {ImplementRecordKey.JOB_STATE: state, ImplementRecordKey.SKIPS: str(count)},
+    )
+    logger.info(
+        MESSAGES.roadmap.implement_job_skipped.format(
+            name=name, number=item.number, repo=repo, count=count
+        )
+    )
+
+
 def _report(
     store: RoadmapStore,
     jobs: ClusterJobs,
@@ -345,6 +403,7 @@ def _report(
     item: Item,
     name: str,
     ended: ClusterJob | None,
+    planned: PlannedChanges,
 ) -> None:
     """Record the state of the Job of the item, comment on the item what became of a Job that
     left no result, and stop the item when the Job left it eligible. A Job whose runner wrote its
@@ -359,6 +418,9 @@ def _report(
     pod = _pod_end_of(jobs, name) if ended else PodEnd()
     item = _fresh(store, item.number, repo=repo)
     if _record(item, ImplementRecordKey.JOB_STATE):
+        return
+    if _free_skip(item):
+        _report_skip(store, repo, item, name, state, planned)
         return
     stops = _settles_as_stop(item)
     stall = ended.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED) if ended else None
@@ -392,6 +454,9 @@ def _report(
         marks[ImplementRecordKey.SPEND_COUNTED] = None
     elif spend > 0:
         marks[ImplementRecordKey.SPEND_COUNTED] = str(spend)
+    left_out = _record(item, ImplementRecordKey.RESULT) == ImplementResult.SKIPPED.value
+    if not left_out and _record(item, ImplementRecordKey.SKIPS) is not None:
+        marks[ImplementRecordKey.SKIPS] = None
     service_release(store, item.number, marks)
     if stops and failure is not None:
         item = _fresh(store, item.number, repo=repo)
@@ -443,9 +508,10 @@ def _report(
 def _attempt_result(item: Item) -> str:
     """The result of the attempt of a Job, as its runner recorded it: `drafted`, `yielded`,
     `returned` or `stopped`. A Job that recorded no result, such as a pod that the kernel killed,
-    stopped (#4845)."""
+    stopped (#4845). So did a Job that left its item out and is an attempt, after the free ones
+    (#8001)."""
     recorded = _record(item, ImplementRecordKey.RESULT)
-    results = {result.value for result in ImplementResult}
+    results = {result.value for result in ImplementResult} - {ImplementResult.SKIPPED.value}
     return recorded if recorded in results else ImplementResult.STOPPED.value
 
 
@@ -526,7 +592,11 @@ def _emit_implement_metrics(
 
 
 def _report_ended(
-    store: RoadmapStore, jobs: ClusterJobs, held: Mapping[str, ClusterJob], repo: str
+    store: RoadmapStore,
+    jobs: ClusterJobs,
+    held: Mapping[str, ClusterJob],
+    repo: str,
+    planned: PlannedChanges,
 ) -> tuple[str, ...]:
     """Report each ended Job of an item that has not been reported, as the module says. A held Job
     whose item label does not name the item is not the Job of that item: the round leaves it and the
@@ -539,7 +609,7 @@ def _report_ended(
         if job is not None and job.state is JobState.RUNNING:
             continue
         try:
-            _report(store, jobs, repo, item, name, job)
+            _report(store, jobs, repo, item, name, job, planned)
         except GitHubNotAnIssueError as gone:
             gone.require_issue(item.number)
             continue
@@ -736,6 +806,44 @@ def _select_disjoint_targets(
     return selected_targets, left_number
 
 
+def _create_if_taken(
+    store: RoadmapStore,
+    api: ClusterJobs,
+    repo: str,
+    number: int,
+    label: str,
+    source: Path | str,
+    planned: PlannedChanges,
+) -> tuple[str | None, bool]:
+    """Create the Job of item `number` when the selection still takes it, as the facts of the item
+    are now (#8001). The Job judges the item with the same rules, so an item that this plan leaves
+    out gets no Job. The name of the Job, or None; and whether an agent or a person claimed the
+    item since the walk of the round."""
+    now = plan_implement(
+        store,
+        repo=repo,
+        source=source,
+        filters=parse_implement_filters(()),
+        item_number=number,
+        planned=planned,
+    )
+    if now.selected:
+        (target,) = now.selected
+        size = _size_of(source, planned, target)
+        name = _create(store, api, repo, target, label, size)
+        return name, name is None
+    held = store.item(number)
+    if held is not None and claimed_by(held) is not None:
+        return None, True
+    for left in now.left_out:
+        logger.info(
+            MESSAGES.roadmap.implement_round_changed.format(
+                number=number, repo=repo, reason=mask_secrets(left.reason)
+            )
+        )
+    return None, False
+
+
 def _submit_selected_targets(
     store: RoadmapStore,
     api: ClusterJobs,
@@ -748,16 +856,18 @@ def _submit_selected_targets(
 ) -> tuple[list[str], int | None]:
     created_jobs: list[str] = []
     for target in selected_targets:
+        number = target.item.number
         try:
-            size = _size_of(source, planned, target)
-            created_name = _create(store, api, repo, target, label, size)
+            created_name, claimed = _create_if_taken(
+                store, api, repo, number, label, source, planned
+            )
         except GitHubNotAnIssueError as gone:
-            gone.require_issue(target.item.number)
+            gone.require_issue(number)
             continue
         if created_name is not None:
             created_jobs.append(created_name)
-        elif left_number is None:
-            left_number = target.item.number
+        elif claimed and left_number is None:
+            left_number = number
     return created_jobs, left_number
 
 
@@ -779,9 +889,9 @@ def run_implement_round(
     api = jobs or ClusterJobs()
     label = repository_label(repo)
     held = {job.name: job for job in api.list_jobs({CONST_ROADMAP_IMPLEMENT_JOB_LABEL: label})}
-    reported = _report_ended(store, api, held, repo)
-    manage_deadlines(api, held.values())
     planned = read_planned_changes(Path(source), operation=GIT_OPERATION)
+    reported = _report_ended(store, api, held, repo, planned)
+    manage_deadlines(api, held.values())
     swept = sync_statuses(store, repo=repo, planned=planned).failed
     closed = clear_closed_issues(store, repo=repo).failed
     stops = clear_stops(

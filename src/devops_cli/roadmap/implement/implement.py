@@ -22,7 +22,8 @@ time: low effort first, then medium effort when no low-effort item is selectable
 Service sets `status/planned` once the plan is on the default branch (`status_sync.py`, #2920). An
 item that the filter names, and that the job leaves out, is in the plan with its reason: its Status
 is neither Ready nor Planned (an item In Progress stays while its record names a runner Job that no
-round reported: that Job plans its own item), an agent or a person claimed it (#2910), it is
+round reported: that Job plans its own item), an agent or a person claimed it (#2910), a stage
+Job holds its check-out and still revises its plan (#8001), it is
 neither Staged nor Planned, a step stopped it
 and no person cleared the stop,
 its author is not the owner, a member or a collaborator, its branch is gone from `origin` or holds
@@ -345,6 +346,8 @@ class _Judge:
             return texts.implement_left_not_ready.format(status=item.status or "none")
         if (owner := claimed_by(item)) is not None:
             return texts.item_left_claimed.format(owner=owner)
+        if (stage_job := item.job_record.get(StageRecordKey.JOB)) is not None:
+            return texts.stage_left_stage_job.format(job=stage_job)
         if (dependency := self._dependency(item)) is not None:
             return dependency
         route = self._route(item)
@@ -575,8 +578,10 @@ ImplementPlanPart = tuple[tuple[ImplementTarget, ...], tuple[LeftOut, ...]]
 
 
 def _named(judge: _Judge, store: RoadmapStore, number: int) -> ImplementPlanPart:
-    """The selection of `--item`: the item when the job may take it, else why not."""
-    item = store.item(number)
+    """The selection of `--item`: the item when the job may take it, else why not. The item is
+    read from GitHub, not from a cache: the round judges it again before it creates a Job
+    (#8001)."""
+    item = store.item(number, fresh=True)
     if item is None:
         return (), (LeftOut(number, MESSAGES.roadmap.item_left_not_item),)
     if item.state is not GitHubState.OPEN:

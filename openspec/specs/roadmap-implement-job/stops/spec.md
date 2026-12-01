@@ -281,7 +281,7 @@ The stage job, the refine context and the implement job SHALL use `definition_li
 - **THEN** `definition_lines` gives None, not an empty list
 
 ### Requirement: The job writes how its run ended
-`publish` SHALL write `implement.result` as the last mark of the write that ends each run of an item. The value SHALL be `drafted` for a run that ended at the draft pull request, `stopped` for a stop, `yielded` for a claim, and `returned` for a return to New. `prepare` SHALL clear the key. A `publish` that finds a result in the record SHALL write nothing and give that result, because an earlier `publish` of the same run wrote it.
+`publish` SHALL write `implement.result` as the last mark of the write that ends each run of an item: `drafted` at the draft pull request, `stopped` for a stop, `yielded` for a claim, `returned` for a return to New, and `skipped` for a left-out item. `prepare` SHALL clear the key. A later `publish` of a run that ran its steps SHALL write nothing and give the result.
 
 #### Scenario: A run that a claim ended
 - **WHEN** a person claims the item while group 1 runs
@@ -298,6 +298,14 @@ The stage job, the refine context and the implement job SHALL use `definition_li
 #### Scenario: A second publish of a stopped run
 - **WHEN** `publish` of a Planned item opened the draft and stopped, and `publish` runs again on the same run folder
 - **THEN** the second `publish` gives `stopped`, pushes nothing, opens no draft and posts no comment
+
+#### Scenario: A Job of the Service that left its item out
+- **WHEN** `prepare` left the item out, and the record names a Job that no round reported and holds no `implement.result`
+- **THEN** `publish` records `implement.result` equal to `skipped` and posts no comment
+
+#### Scenario: A left-out run that the record does not name
+- **WHEN** `prepare` left the item out, and the record names no unreported Job or holds a result
+- **THEN** `publish` changes nothing in the record
 
 ### Requirement: The first step of a run gets the stop of the earlier Job
 The job SHALL read `implement.check_log` and `implement.conflict` before its first record write of a run. It SHALL give both to the first step of the run in a section `# The stop of the earlier Job` of the step message, and to no later step. The section SHALL be left out when both are empty. The prompt `roadmap_implement_step.md` SHALL state what the section holds.

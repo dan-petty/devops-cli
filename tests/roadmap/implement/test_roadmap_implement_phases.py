@@ -17,15 +17,18 @@ import pytest
 from devops_cli.exceptions.roadmap import PhaseOutputError
 from devops_cli.github.client import GitHubClient
 from devops_cli.roadmap.implement import implement_report
+from devops_cli.roadmap.implement.implement import ImplementPlan
 from devops_cli.roadmap.implement.implement_phases import (
     AgentTools,
     ImplementState,
     agent_implement,
     prepare_implement,
+    prepare_left_out,
     publish_phase,
 )
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.phases.rebase import skips_archive_commit
+from devops_cli.roadmap.stage.stage import LeftOut
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult, ItemField
 from tests.support.fakes.github import github_json
 from tests.support.fakes.process import ProcessAnswer
@@ -838,3 +841,65 @@ def test_prepare_and_publish_mint_phase_permissions_for_plain_and_workflow_plans
             pub_perms["contents"],
             pub_perms["pull_requests"],
         ) == (False, "write", "write")
+
+
+def _leave_out(folders: RunFolders) -> None:
+    """`prepare` of item 1, which the plan leaves out."""
+    plan = ImplementPlan(STAGE_REPO, left_out=(LeftOut(1, "A check still runs.", "Item one"),))
+    prepare_left_out(plan, 1, folders)
+
+
+def test_publish_records_that_the_job_of_the_service_left_its_item_out(
+    job_world: JobWorld, tmp_path: Path
+) -> None:
+    """The result is the last mark of the end, so the Service reads no stop of a Job that no
+    runner wrote (#8001)."""
+    item = job_world.store.item(1)
+    assert item is not None
+    job_world.store.set_marks(item, {ImplementRecordKey.JOB: "devops-cli-implement-x"})
+    folders = RunFolders(tmp_path / "run")
+    _leave_out(folders)
+
+    result = publish_phase(job_world.store, folders, repo=STAGE_REPO, item=1)
+
+    assert (result, _record(job_world)["implement.result"]) == (
+        ImplementResult.SKIPPED,
+        "skipped",
+    )
+    assert job_world.issue_comments() == []
+
+
+@pytest.mark.parametrize(
+    "marks",
+    [
+        pytest.param({}, id="no-job-on-record"),
+        pytest.param(
+            {
+                ImplementRecordKey.JOB: "devops-cli-implement-x",
+                ImplementRecordKey.JOB_STATE: "succeeded",
+            },
+            id="a-reported-job",
+        ),
+        pytest.param(
+            {
+                ImplementRecordKey.JOB: "devops-cli-implement-x",
+                ImplementRecordKey.RESULT: ImplementResult.DRAFTED,
+            },
+            id="a-result-on-record",
+        ),
+    ],
+)
+def test_publish_of_a_left_out_item_keeps_the_record_that_is_not_of_its_job(
+    job_world: JobWorld, tmp_path: Path, marks: dict[ImplementRecordKey, str]
+) -> None:
+    """A Job that a person starts has no record of its own, so it writes over no result."""
+    item = job_world.store.item(1)
+    assert item is not None
+    job_world.store.set_marks(item, marks)
+    before = _record(job_world)
+    folders = RunFolders(tmp_path / "run")
+    _leave_out(folders)
+
+    result = publish_phase(job_world.store, folders, repo=STAGE_REPO, item=1)
+
+    assert (result, _record(job_world)) == (None, before)

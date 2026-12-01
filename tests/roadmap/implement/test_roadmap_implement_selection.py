@@ -22,7 +22,12 @@ from devops_cli.roadmap.implement.implement import (
     render_implement_plan,
 )
 from devops_cli.roadmap.refine.refine import DependencyGraph
-from devops_cli.roadmap.stores.store import GitHubState, ImplementRecordKey, RefineRecordKey
+from devops_cli.roadmap.stores.store import (
+    GitHubState,
+    ImplementRecordKey,
+    RefineRecordKey,
+    StageRecordKey,
+)
 from tests.support.call_counts import calls_of
 from tests.support.fakes.github import GitHubApiFake
 from tests.support.fakes.process import ProcessFake
@@ -604,6 +609,24 @@ def test_an_open_plan_pull_request_ready_for_review_names_its_merge_wait(
     assert _reasons(plan) == {
         number: f"Its plan pull request #{PULL} is ready for review and awaiting merge."
     }
+
+
+def test_an_item_that_a_stage_job_checked_out_is_left_out(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake
+) -> None:
+    """A stage Job revises the plan and pushes a new head, so the draft of the item is not the
+    plan that the implement job runs (#8001)."""
+    number = seed_staged(store)
+    item = store.item(number)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.JOB: "devops-cli-stage-project-1-0a1b2c"})
+
+    plan = _plan(store, staged_repo)
+
+    assert (plan.selected, _reasons(plan)) == (
+        (),
+        {number: "Stage Job devops-cli-stage-project-1-0a1b2c works on the item."},
+    )
 
 
 def test_an_item_whose_draft_holds_the_label_plan_needs_fix_is_left_out_with_the_label_as_reason(

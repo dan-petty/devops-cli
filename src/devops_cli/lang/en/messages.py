@@ -4083,6 +4083,14 @@ class RoadmapMessages:
     )
     implement_job_yielded: str = "Left {yielded} item(s) to the owner that claimed them."
     implement_round_left: str = "Left #{number}: an agent or a person claimed it since the plan."
+    implement_round_changed: str = (
+        "The round creates no Job for #{number} of {repo}, because the selection no longer takes "
+        "it: {reason}"
+    )
+    implement_job_skipped: str = (
+        "Implement Job {name} left #{number} of {repo} out, so the round counts no attempt. Jobs "
+        "in a row that left the item out: {count}."
+    )
     implement_round_needs_fix: str = (
         "Left #{number}: its pull request #{pull} holds the label `{label}`. The row takes the item "
         "again when the label is gone."
