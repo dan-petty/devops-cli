@@ -375,6 +375,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "a schedule: the longest wait before the next attempt of a fix unit (#5027)",
     ),
+    "CONST_ROADMAP_IMPLEMENT_FREE_SKIPS": (
+        "kept",
+        "the implement Jobs of one item in a row that leave it out and stop nothing; the next one stops the item, so a lasting disagreement makes no Job without end (#8001)",
+    ),
     "CONST_ROADMAP_STAGE_FREE_EVICTIONS": (
         "kept",
         "the evicted stage Jobs on one body that cost no failure wait; a later eviction counts toward the split of the item (#4559)",

@@ -133,7 +133,7 @@ from devops_cli.roadmap.stage.stage_change import (
     plan_summary,
     safe_text,
 )
-from devops_cli.roadmap.status_sync import StatusFacts, write_status
+from devops_cli.roadmap.status_sync import StatusFacts, job_holds, write_status
 from devops_cli.roadmap.step_metrics import observe_implement
 from devops_cli.roadmap.steps.fix_checks_repair import merged_workflows
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult, Item, RoadmapStore
@@ -1024,6 +1024,18 @@ def _read_state(folders: RunFolders) -> ImplementState:
         ) from None
 
 
+def _record_skip(store: RoadmapStore, number: int) -> ImplementResult | None:
+    """Record `skipped`, the end of a Job whose own selection left its item out, so the Service
+    counts no stop (#8001). Only the Job that the record names and that no round reported writes
+    it, and only on a record with no result: a Job that a person starts has no record of its
+    own."""
+    held = store.item(number, fresh=True)
+    if held is None or not job_holds(held) or held.job_record.get(ImplementRecordKey.RESULT):
+        return None
+    store.set_marks(held, {ImplementRecordKey.RESULT: ImplementResult.SKIPPED})
+    return ImplementResult.SKIPPED
+
+
 def publish_phase(
     store: RoadmapStore, folders: RunFolders, *, repo: str, item: int
 ) -> ImplementResult | None:
@@ -1034,14 +1046,13 @@ def publish_phase(
         if (state.repo, state.item) != (repo, item):
             raise PhaseOutputError("The state file of the run names another item")
         if state.ended:
-            if state.reason:
-                # The Service reads the log of `publish`, so the reason is masked as each line of the
-                # log of the runner is.
-                line = MESSAGES.roadmap.implement_phase_left_out.format(
-                    item=item, reason=state.reason
-                )
-                print_info(mask_secrets(line), safe=True)
-            return None
+            if not state.reason:
+                return None
+            # The Service reads the log of `publish`, so the reason is masked as each line of the
+            # log of the runner is.
+            line = MESSAGES.roadmap.implement_phase_left_out.format(item=item, reason=state.reason)
+            print_info(mask_secrets(line), safe=True)
+            return _record_skip(store, item)
         recorded = _fresh(store, item).job_record.get(ImplementRecordKey.BRANCH)
         if recorded != state.branch:
             raise PhaseOutputError("The state file of the run names another branch")

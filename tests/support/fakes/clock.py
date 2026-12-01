@@ -5,16 +5,19 @@ test or a wait advances it. Waiting through `devops_cli.core.clock.sleep` or thr
 fallback `time.sleep` shifts `time-machine`'s wall clock and the seam's monotonic reading by the
 requested duration, returns at once, and appends `float(seconds)` to `waits`. `asyncio.sleep` is
 never replaced, so event loops and libraries that call `asyncio.sleep` to yield keep their
-scheduling.
+scheduling. `subprocess` keeps a real wait too: `Popen.wait(timeout=)` polls for its child with
+`time.sleep`, and a faked poll moves the clock by hours while a real child exits (#8001).
 """
 
 from __future__ import annotations
 
+import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 import time_machine
@@ -94,7 +97,9 @@ class ClockFake:
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[ClockFake]:
     """Start `time-machine` without ticking, route the clock seam and `time.sleep` through
-    `ClockFake`, and leave `asyncio.sleep` untouched."""
+    `ClockFake`, and leave `asyncio.sleep` and the waits of `subprocess` untouched."""
+    # A wait on an event that nothing sets is a real wait, for the poll of `subprocess` only.
+    monkeypatch.setattr(subprocess, "time", SimpleNamespace(sleep=threading.Event().wait))
     travel = time_machine.travel(time.time(), tick=False)
     traveller = travel.start()
     try:

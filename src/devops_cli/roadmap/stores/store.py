@@ -421,12 +421,14 @@ class FixChecksResult(StrEnum):
 class ImplementResult(StrEnum):
     """How the run of an implement Job ended (#4071). The runner records the word in
     `implement.result`, and the Service compares with it. `drafted` is the end of a run that opened
-    or updated the draft pull request with the final title and body (#6559)."""
+    or updated the draft pull request with the final title and body (#6559). `skipped` is the end
+    of a Job whose own selection left its item out, so it ran no step (#8001)."""
 
     DRAFTED = "drafted"
     STOPPED = "stopped"
     YIELDED = "yielded"
     RETURNED = "returned"
+    SKIPPED = "skipped"
 
 
 class ImplementRecordKey(StrEnum):
@@ -457,7 +459,10 @@ class ImplementRecordKey(StrEnum):
     spend. A return to New keeps the spend, and the report of that Job counts it and then clears
     the spend and its count (#5881). `implement.needs_fix` holds the draft that the Service logged
     as left out for the label `verdict/fix-plan`, so it logs the item once (#4477); a round that
-    judges the item and does not leave it out for the label clears the mark. `implement.left_action`
+    judges the item and does not leave it out for the label clears the mark. `implement.skips`
+    counts the Jobs of the item in a row that ended `skipped`: the Service writes it when it
+    reports such a Job, and clears it at the report of a Job with another end (#8001).
+    `implement.left_action`
     holds the action left with the stop (#3648), as a value of `FailureAction`, so a person reads it
     in `devops roadmap explain` and `devops roadmap inbox`; a retry and each clear rule of the
     Service remove it with the stop."""
@@ -488,6 +493,7 @@ class ImplementRecordKey(StrEnum):
     CONTINUATIONS = "implement.continuations"
     REPAIR_ROUNDS = "implement.repair_rounds"
     NEEDS_FIX = "implement.needs_fix"
+    SKIPS = "implement.skips"
     TOOLS = "implement.tools"
 
 

@@ -253,7 +253,7 @@ def test_implement_row_skips_item_that_left_and_continues(
         )
         store.leave(gone2)
         jobs = ClusterJobs()
-        reported = implement_submit._report_ended(store, jobs, {}, REPO)
+        reported = implement_submit._report_ended(store, jobs, {}, REPO, planned)
         cronjob = cronjob_template(RUNNER_TEMPLATE)
         cluster.custom_objects.objects[CRONJOBS] = [cronjob]
         orig_set_field = store.set_field

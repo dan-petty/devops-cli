@@ -6,6 +6,8 @@ Each contract case runs against both the fake (`clock` fixture) and the real sea
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 
@@ -97,3 +99,15 @@ def test_a_sync_wait_advances_the_monotonic_clock_by_at_least_its_duration(
         after_mono - before_mono >= duration - _TOLERANCE,
         fake.waits if fake is not None else [duration],
     ) == (True, [duration])
+
+
+@pytest.mark.live("python")
+def test_a_wait_for_a_child_process_moves_no_faked_clock(clock: ClockFake) -> None:
+    """`Popen.wait(timeout=)` polls with `time.sleep`. A faked poll returns at once, so a real
+    child moved the wall clock by hours while it exited, and a quota or a deadline of the test
+    ran out under load (#8001)."""
+    started = time.time()
+
+    subprocess.run([sys.executable, "-c", "pass"], check=True, timeout=30)
+
+    assert (time.time() - started, clock.waits) == (0.0, [])

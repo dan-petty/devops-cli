@@ -16,6 +16,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Final
 
+import httpx2
 import pytest
 
 from devops_cli.config.constants import (
@@ -935,6 +936,61 @@ def test_watch_row_marks_ready_bot_plan_draft(
     updated_item = store.item(issue_num)
     assert updated_item is not None
     assert updated_item.job_record.get(StageRecordKey.READY) == str(pr_num)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [ImplementRecordKey.JOB, StageRecordKey.JOB],
+    ids=["implement-job", "stage-job"],
+)
+def test_watch_row_leaves_a_plan_draft_that_a_job_took_after_the_row_read_the_items(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+    key: ImplementRecordKey | StageRecordKey,
+) -> None:
+    """The row reads the items before it judges the drafts. A row of another lane can create a Job
+    for the item in that time, and a plan that is ready for review leaves that Job nothing to do,
+    so the row reads the item again before it marks the draft (#8001)."""
+    issue = store.seed_issue("Plan Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue}-test"
+    pull = store.seed_pull("plan: my plan", head_ref=branch, draft=True)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pull), StageRecordKey.BRANCH: branch})
+    node = _graphql_pr_node(
+        number=pull,
+        head=HEAD_PASS,
+        head_ref=branch,
+        is_draft=True,
+        author="devops-cli-service[bot]",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+    )
+    _route_graphql(github_api, [node])
+    _route_draft(github_api, pull, branch)
+
+    def job_takes_the_item(request: httpx2.Request) -> None:
+        """The Job takes the item when the row reads the files of the draft."""
+        if "/compare/" in request.url.path:
+            held = store.item(issue)
+            assert held is not None
+            store.set_marks(held, {key: "devops-cli-job-x"})
+
+    github_api.before_answer = job_takes_the_item
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    result = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+
+    _, gh = github_api_and_gh
+    updated = store.item(issue)
+    assert updated is not None
+    assert (
+        result.marked_ready,
+        [call.argv for call in gh.calls if call.argv[1:3] == ("pr", "ready")],
+        updated.job_record.get(StageRecordKey.READY),
+    ) == ((), [], None)
 
 
 def test_watch_row_leaves_an_implement_draft_with_an_unticked_task_group_a_draft(

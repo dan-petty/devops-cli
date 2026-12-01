@@ -4183,6 +4183,9 @@ CONST_ROADMAP_STOP_CLEAR_COMMENT_WINDOW_HOURS: Final[int] = 24
 CONST_ROADMAP_IMPLEMENT_JOB_LABEL: Final[str] = "implement-repo"
 CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES: Final[int] = 40
 CONST_ROADMAP_IMPLEMENT_JOB_STEP: Final[str] = "job"
+# The Jobs of one item in a row that may leave it out and count no attempt (#8001). The next one
+# stops the item: the selection of the Service and that of the Job do not agree.
+CONST_ROADMAP_IMPLEMENT_FREE_SKIPS: Final[int] = 3
 # The deadline of a runner Job follows its progress (#3063). The most that a deadline may be, the
 # value in the admission policy `roadmap-service-jobs`; the lines of the log whose digest shows
 # progress; and the annotations of the Job that hold the state: the digest of that tail, the time

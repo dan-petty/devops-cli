@@ -17,6 +17,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from kubernetes.client.rest import ApiException
 from markdown_it import MarkdownIt
@@ -39,6 +40,7 @@ from devops_cli.roadmap.failure import FailureClass, failure_lines
 from devops_cli.roadmap.implement.implement import parse_implement_filters, plan_implement
 from devops_cli.roadmap.implement.implement_submit import run_implement_round
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
+from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.run import MODEL_LANE_ROWS, STATUS_LANE_ROWS, TRIAGE_LANE_ROWS, JobOutcome
 from devops_cli.roadmap.stores.store import (
     CloseReason,
@@ -46,9 +48,10 @@ from devops_cli.roadmap.stores.store import (
     ImplementResult,
     Item,
     ItemField,
+    StageRecordKey,
 )
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
-from tests.support.fakes.github import GitHubApiFake
+from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.kubernetes import (
     FakeCluster,
     pod,
@@ -60,7 +63,9 @@ from tests.support.fakes.kubernetes import (
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
 from tests.support.roadmap_implement import (
+    BRANCH,
     NEEDS_FIX_DRAFT,
+    OPEN_DRAFT,
     PULL,
     TASKS,
     branch_of,
@@ -78,6 +83,7 @@ JOBS = ("batch", "v1", "jobs")
 CRONJOBS = ("batch", "v1", "cronjobs")
 MARKER = "<!-- devops roadmap implement -->"
 SECOND_PULL = 6
+NO_PLANS = PlannedChanges("main", {}, {})
 A_TOKEN = "ghs_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"  # a fake token for the masking test
 
 
@@ -2660,6 +2666,7 @@ def test_report_reads_live_issue_when_brain_cache_holds_stale_in_progress(
         stale_item,
         "runner-job-1",
         ClusterJob(name="runner-job-1", state=JobState.SUCCEEDED),
+        NO_PLANS,
     )
 
     live_labels = {lbl["name"] for lbl in github.issues[1]["labels"]}
@@ -2707,6 +2714,7 @@ def test_report_skips_stop_write_when_service_release_sees_non_stop_status(
         held,
         "runner-job-1",
         ClusterJob(name="runner-job-1", state=JobState.SUCCEEDED),
+        NO_PLANS,
     )
 
     final_item = _held(store, number)
@@ -2753,10 +2761,22 @@ def test_report_writes_job_state_before_result_line_and_no_second_line_on_repeat
 
     with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
         implement_submit._report(
-            store, ClusterJobs(), STAGE_REPO, _held(store, number), "runner-job-5476", ended
+            store,
+            ClusterJobs(),
+            STAGE_REPO,
+            _held(store, number),
+            "runner-job-5476",
+            ended,
+            NO_PLANS,
         )
         implement_submit._report(
-            store, ClusterJobs(), STAGE_REPO, _held(store, number), "runner-job-5476", ended
+            store,
+            ClusterJobs(),
+            STAGE_REPO,
+            _held(store, number),
+            "runner-job-5476",
+            ended,
+            NO_PLANS,
         )
 
     result_lines = [
@@ -2826,6 +2846,7 @@ def test_stopped_job_without_spend_logs_zero_tokens_and_failure_class(
             _held(store, number),
             "runner-job-5476-stopped",
             ClusterJob(name="runner-job-5476-stopped", state=JobState.FAILED),
+            NO_PLANS,
         )
 
     [line] = [r.getMessage() for r in caplog.records if "roadmap job result:" in r.getMessage()]
@@ -2834,3 +2855,226 @@ def test_stopped_job_without_spend_logs_zero_tokens_and_failure_class(
         "class=types" in line,
         "tokens=0" in line,
     ) == (True, True, True)
+
+
+def _marked_ready_after_the_walk(api: GitHubApiFake) -> None:
+    """GitHub answers the walk of the round with the open draft, and each later read with the plan
+    that the row `watch` marked ready (#8001)."""
+    head = {"ref": BRANCH, "sha": ""}
+    api.route(
+        "GET",
+        f"/repos/{STAGE_REPO}/pulls/{PULL}",
+        github_json({**OPEN_DRAFT, "head": head}),
+        github_json({"state": "open", "draft": False, "merged": False, "head": head}),
+    )
+
+
+def _stage_job_takes_the_item_after_the_walk(
+    api: GitHubApiFake, store: InMemoryRoadmapStore, number: int
+) -> None:
+    """A stage Job checks the item out when the walk of the round reads its draft, after the walk
+    judged the record of the item (#8001)."""
+
+    def check_out(request: httpx2.Request) -> None:
+        if request.url.path.endswith(f"/pulls/{PULL}"):
+            store.set_marks(
+                _held(store, number), {StageRecordKey.JOB: "devops-cli-stage-project-1-0a1b2c"}
+            )
+
+    api.before_answer = check_out
+
+
+@pytest.mark.parametrize(
+    "changed",
+    ["marked-ready", "stage-job"],
+    ids=["the-watch-row-marked-the-plan-ready", "a-stage-job-checked-the-item-out"],
+)
+def test_a_round_creates_no_job_for_an_item_that_changed_after_its_walk(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+    changed: str,
+) -> None:
+    number = seed_staged(store)
+    if changed == "marked-ready":
+        _marked_ready_after_the_walk(api)
+    else:
+        _stage_job_takes_the_item_after_the_walk(api, store, number)
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
+        _round(store, staged_repo)
+
+    assert (_creates(kube), _owner(store, number), _record(store, number).get("implement.job")) == (
+        [],
+        (None, []),
+        None,
+    )
+    assert [line for line in caplog.messages if line.startswith("The round creates no Job")] == [
+        f"The round creates no Job for #{number} of {STAGE_REPO}, because the selection no "
+        f"longer takes it. `devops roadmap explain {number}` gives the reason."
+    ]
+
+
+def _job_leaves_the_item_out(
+    store: InMemoryRoadmapStore, repo: StageRepo, kube: FakeCluster, number: int, index: int = 0
+) -> None:
+    """The runner of Job `index` records that it left the item out, its Job completes, and a
+    round reports it."""
+    store.set_marks(_held(store, number), {ImplementRecordKey.RESULT: ImplementResult.SKIPPED})
+    _end(kube, "Complete", index)
+    _round(store, repo)
+
+
+def _ready_item(store: InMemoryRoadmapStore) -> int:
+    """A Staged item whose Status the Service wrote, so the sweep of a round may set it."""
+    number = seed_staged(store)
+    store.set_field(_held(store, number), ItemField.STATUS, "Ready")
+    return number
+
+
+def _attempts(item_class: str = "chore") -> tuple[float, ...]:
+    """The attempts that the Service counted, each result and each failure class."""
+    return (
+        *(_implement_jobs(item_class, result) for result in ("succeeded", "failed", "skipped")),
+        *(_failures(klass.value) for klass in FailureClass),
+    )
+
+
+@pytest.mark.parametrize(
+    ("merged", "status"), [(False, "Ready"), (True, "Planned")], ids=["staged", "planned"]
+)
+def test_a_job_that_left_its_item_out_records_no_stop_and_counts_no_attempt(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    app_slug: None,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+    merged: bool,
+    status: str,
+) -> None:
+    """The item goes back to the Status that its plan gives, so a later round can take it."""
+    push_staged_branch(stage_repo)
+    number = _ready_item(store)
+    _round(store, stage_repo)
+    # A stage Job holds the item, so the round of the report creates no new Job.
+    store.set_marks(_held(store, number), {StageRecordKey.JOB: "devops-cli-stage-x"})
+    if merged:
+        merge_plan(stage_repo, number)
+    before = _attempts()
+    working = _held(store, number).status
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
+        _job_leaves_the_item_out(store, stage_repo, kube, number)
+
+    record = _record(store, number)
+    held = _held(store, number)
+    assert (
+        working,
+        held.status,
+        _owner(store, number),
+        record["implement.job_state"],
+        record.get("implement.stopped"),
+        record.get("implement.failure"),
+        record.get("implement.continuations"),
+        record["implement.skips"],
+        _comments(store, number),
+        len(_creates(kube)),
+        _attempts(),
+        [line for line in caplog.messages if line.startswith("roadmap job result:")],
+    ) == (
+        "In Progress",
+        status,
+        (None, []),
+        "succeeded",
+        None,
+        None,
+        None,
+        "1",
+        [],
+        1,
+        before,
+        [],
+    )
+    assert (
+        f"Implement Job {record['implement.job']} left #{number} of {STAGE_REPO} out, so the "
+        "round counts no attempt. Jobs in a row that left the item out: 1."
+    ) in caplog.messages
+
+
+def test_an_item_that_a_job_left_out_gets_a_job_again_when_the_selection_takes_it(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    number = _ready_item(store)
+    _round(store, staged_repo)
+
+    _job_leaves_the_item_out(store, staged_repo, kube, number)
+
+    assert (
+        len(_creates(kube)),
+        _held(store, number).status,
+        _record(store, number).get("implement.continuations"),
+    ) == (2, "In Progress", None)
+
+
+@pytest.mark.usefixtures("no_continuation")
+def test_the_fourth_job_in_a_row_that_leaves_an_item_out_stops_it(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """The selection of the Service takes the item and the Job leaves it out, again and again:
+    the two do not agree, so the item stops and a person sees it."""
+    number = _ready_item(store)
+    _round(store, staged_repo)
+    for index in range(3):
+        _job_leaves_the_item_out(store, staged_repo, kube, number, index)
+    free = (_record(store, number).get("implement.stopped"), len(_creates(kube)))
+    before = _failures("ci_infra")
+
+    _job_leaves_the_item_out(store, staged_repo, kube, number, 3)
+
+    record = _record(store, number)
+    assert (
+        free,
+        _held(store, number).status,
+        record["implement.stopped"],
+        record["implement.failure"],
+        _failures("ci_infra") - before,
+        len(_creates(kube)),
+        len(_comments(store, number)),
+    ) == ((None, 4), "Blocked", "job", "ci_infra", 1, 4, 1)
+
+
+def test_a_job_with_another_end_starts_the_count_of_the_left_out_jobs_again(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    number = _ready_item(store)
+    _round(store, staged_repo)
+    _job_leaves_the_item_out(store, staged_repo, kube, number)
+    counted = _record(store, number)["implement.skips"]
+    store.set_field(_held(store, number), ItemField.STATUS, "In Review")
+    store.set_marks(_held(store, number), {ImplementRecordKey.RESULT: ImplementResult.DRAFTED})
+    _end(kube, "Complete", 1)
+
+    _round(store, staged_repo)
+
+    assert (counted, _record(store, number).get("implement.skips")) == ("1", None)
+
+
+def test_a_job_that_left_out_a_claimed_item_keeps_the_claim_and_the_status(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    number = _ready_item(store)
+    _round(store, staged_repo)
+    store.as_actor("alice").add_label(number, "owner/human")
+
+    _job_leaves_the_item_out(store, staged_repo, kube, number)
+
+    record = _record(store, number)
+    assert (
+        _held(store, number).status,
+        _owner(store, number),
+        record["implement.job_state"],
+        record.get("implement.stopped"),
+    ) == ("In Progress", ("Human", ["owner/human"]), "succeeded", None)

@@ -438,6 +438,12 @@ def _failed_head_in_backoff(
     return False
 
 
+def _has_live_unit(item: Item) -> bool:
+    """Whether a Job holds the pull requests of `item`: a runner Job that no round reported
+    (`job_holds`), or the check-out of a stage Job."""
+    return job_holds(item) or bool(item.job_record.get(StageRecordKey.JOB))
+
+
 def _evaluate_pull(
     ctx: _WatchContext,
     *,
@@ -460,7 +466,7 @@ def _evaluate_pull(
         return
 
     ctx.watched_count += 1
-    has_live_unit = job_holds(item) or bool(item.job_record.get(StageRecordKey.JOB))
+    has_live_unit = _has_live_unit(item)
     entry = ctx.recorded_pulls.get(pr_number)
 
     if mergeable is False and not is_draft and not is_plan:
@@ -702,6 +708,10 @@ def _ready_plan(
         )
         return False
     if _jev_holds(ctx.store, ctx.repo, item, pull, head, base_ref):
+        return False
+    held = ctx.store.item(item.number, fresh=True)
+    if held is None or _has_live_unit(held):
+        # A row of another lane created a Job for the item after this row read it (#8001).
         return False
     mark_ready(ctx.repo, pull, expected_head=head, draft=draft)
     ctx.store.set_marks(item, {StageRecordKey.READY: str(pull)})
