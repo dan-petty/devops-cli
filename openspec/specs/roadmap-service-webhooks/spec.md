@@ -283,7 +283,7 @@ The `redeliver` row SHALL keep the per-guid attempt count when it replaces the p
 
 #### Scenario: A newer failed entry of a guid with three attempts
 - **WHEN** GitHub lists a newer failed delivery of a guid that holds 3 attempts
-- **THEN** The row keeps the 3 attempts and records the attempt for the newer delivery as the fourth
+- **THEN** The row keeps the count at 3 attempts
 
 ### Requirement: A redeliver row counts the age limit of a guid from its first failed entry
 The `redeliver` row SHALL count the 3-day age limit of a `guid` from its first failed entry, and SHALL NOT move that time when GitHub lists a newer failed delivery of the `guid`.

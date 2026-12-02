@@ -26,8 +26,6 @@ Kind: other. Reads: `docs/SERVICE_PATTERNS.md`, `src/devops_cli/github/hook_rede
 
 - [x] 3.1 Edit row `IN6` of `docs/SERVICE_PATTERNS.md`. Say that the row sends at most 5 attempts for one guid across its newer failed deliveries, that it counts the 3-day age of a guid from its first failed entry, and that it clears a page cursor that GitHub answers with 404 and reads the list again in the same round
   - Verification: `$ uv run devops ci docs` passes
-- [x] 3.2 Edit `docs/SERVICE_PATTERNS.md`
-  - Verification: `$ uv run devops ci docs` passes
 
 ## Criteria
 
