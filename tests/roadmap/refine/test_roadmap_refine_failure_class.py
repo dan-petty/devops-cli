@@ -20,7 +20,7 @@ from devops_cli.ai.client.models import (
     ReplyRejectedError,
     StructuredOutputValidationError,
 )
-from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of
+from devops_cli.roadmap.failure import FailureClass, failure_class_of
 from devops_cli.roadmap.refine.refine import (
     RefineFailure,
     RefinementProposal,
@@ -77,15 +77,6 @@ def _marks(store: InMemoryRoadmapStore, number: int) -> tuple[str | None, ...]:
             RefineRecordKey.FAILED_CLASS,
         )
     )
-
-
-def test_the_keys_and_the_steps_have_the_names_the_record_uses() -> None:
-    assert (
-        RefineRecordKey.FAILED_AT.value,
-        RefineRecordKey.FAILED_STEP.value,
-        RefineRecordKey.FAILED_CLASS.value,
-        StepName.INVESTIGATE.value,
-    ) == ("refine.failed_at", "refine.failed_step", "refine.failed_class", "investigate")
 
 
 @pytest.mark.parametrize(

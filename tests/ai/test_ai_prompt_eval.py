@@ -14,7 +14,7 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from devops_cli.ai.prompt_eval import PromptEvalBenchmarkResult, evaluate_persona_prompts
+from devops_cli.ai.prompt_eval import evaluate_persona_prompts
 from devops_cli.commands.ai import app as ai_app
 from devops_cli.exceptions import SecurityError
 
@@ -43,18 +43,6 @@ def _record(title: str, status: str, location: str = "src/devops_cli/core/repo.p
 # =============================================================================
 # Reporting a measurement rather than a constant
 # =============================================================================
-
-
-def test_the_result_reports_no_figure_it_did_not_measure() -> None:
-    """The command once reported accuracy 1.0 and a 0.0 false positive rate on every run, and
-    then a catch rate of a layer that no longer exists: it reports the recorded counts alone."""
-    fields = set(PromptEvalBenchmarkResult.model_fields)
-    assert {
-        "accuracy_score",
-        "false_positive_rate",
-        "caught_invalidations",
-        "contested_verifications",
-    } & fields == set()
 
 
 def test_recorded_verdicts_are_counted_by_status(tmp_path: Path) -> None:

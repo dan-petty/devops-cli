@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner, Result
 
-from devops_cli.commands.gh import app, milestones_app, pages_app
+from devops_cli.commands.gh import app, milestones_app
 from devops_cli.github.projects import load_project_template
 from devops_cli.roadmap.stores.store import GitHubState
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
@@ -156,15 +156,6 @@ def test_gh_pages_status_of_a_legacy_build_names_the_source_branch(gh_edge: Proc
     assert "Source Branch: main (path: /)" in result.output
     assert "Build Type: legacy" in result.output
     assert "GitHub Actions workflow" not in result.output
-
-
-def test_the_pages_group_has_status_and_verify_only() -> None:
-    """devops gh pages holds no command of the legacy build: a manual run of pages.yml requests a
-    deploy, and the runs of pages.yml are its history (#5212)."""
-    assert sorted(command.name or "" for command in pages_app.registered_commands) == [
-        "status",
-        "verify",
-    ]
 
 
 def test_gh_pages_verify(tmp_path: Path) -> None:

@@ -49,12 +49,8 @@ def _stage_job(item: int = 42, plan_key: str = "body-hash") -> dict[str, Any]:
     )
 
 
-def test_the_stage_template_is_the_cronjob_roadmap_stage_and_its_container_stage() -> None:
-    assert (
-        TemplateName.STAGE.template,
-        STAGE_TEMPLATE.cronjob,
-        STAGE_TEMPLATE.container,
-    ) == (STAGE_TEMPLATE, "roadmap-stage", "stage")
+def test_the_stage_name_reads_the_stage_template() -> None:
+    assert TemplateName.STAGE.template == STAGE_TEMPLATE
 
 
 def test_the_args_go_to_the_container_stage() -> None:

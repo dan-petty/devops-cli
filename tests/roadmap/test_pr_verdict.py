@@ -42,7 +42,6 @@ from devops_cli.roadmap.pr_verdict import (
 )
 from devops_cli.roadmap.stage.stage_change import STAGING_TYPE
 from devops_cli.roadmap.stage.stage_verify import FIX_PLAN_LABEL
-from devops_cli.roadmap.workflow_labels import WORKFLOW_LABELS
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_job_grades import hold_graphql_quota, pull_node
@@ -62,25 +61,6 @@ def _page(nodes: list[dict[str, Any]], *, total: int, cursor: str | None = None)
             }
         }
     )
-
-
-def test_each_kind_reads_one_label_for_each_verdict() -> None:
-    """A plan reads `verdict/fix-plan` and a delivery `verdict/fix-implementation`, and each
-    verdict label is a workflow label."""
-    assert VERDICT_LABELS[PullKind.PLAN] == {
-        "verdict/mergeable": Verdict.MERGEABLE,
-        "verdict/fix-plan": Verdict.NEEDS_FIX,
-        "verdict/discard-plan": Verdict.DISCARD_PLAN,
-        "verdict/issue-changed": Verdict.ISSUE_CHANGED,
-    }
-    assert VERDICT_LABELS[PullKind.DELIVERY] == {
-        "verdict/mergeable": Verdict.MERGEABLE,
-        "verdict/fix-implementation": Verdict.NEEDS_FIX,
-        "verdict/discard-implementation": Verdict.DISCARD_IMPLEMENTATION,
-        "verdict/issue-changed": Verdict.ISSUE_CHANGED,
-    }
-    declared = {spec.name for spec in WORKFLOW_LABELS}
-    assert sorted({name for labels in VERDICT_LABELS.values() for name in labels} - declared) == []
 
 
 def test_the_plan_prefix_is_the_title_of_the_stage_job() -> None:

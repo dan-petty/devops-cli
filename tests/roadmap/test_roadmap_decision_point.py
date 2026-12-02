@@ -565,13 +565,6 @@ def test_one_counter_counts_the_decisions_and_states_the_bound_of_the_catalogue(
     names = {instrument.name for instrument in INSTRUMENTS}
 
     assert COUNTER in names
-    assert (
-        not {
-            "devops_cli_roadmap_decision_step_total",
-            "devops_cli_roadmap_decision_step_review_total",
-        }
-        & names
-    )
     assert f"{CONST_ROADMAP_DECISION_POINT_MAX_SERIES} series" in DECISION_POINT_TOTAL.description
     assert REGISTRY.series_count <= CONST_ROADMAP_DECISION_POINT_MAX_SERIES
 

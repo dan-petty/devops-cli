@@ -69,6 +69,7 @@ OPENED = github_json({"number": 5, "html_url": "https://example.com/pull/5"}, st
 PLAN_SECONDS = 3.0
 REVIEW_SECONDS = 2.0
 STAGE_STEPS = {"select", "plan", "gate", "review", "apply"}
+STEP_RESULTS = {"ok", "error"}
 NOW = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
 
 Sample = tuple[dict[str, Any], int, float]
@@ -341,10 +342,6 @@ def test_step_names_the_step_values_are_members_of_step_name_and_no_other_value_
     assert (sent <= members, STAGE_STEPS <= members, sent >= STAGE_STEPS) == (True, True, True)
 
 
-def test_step_names_the_stage_steps_come_after_the_steps_that_exist() -> None:
-    assert [step.value for step in StepName][4:7] == ["select", "gate", "review"]
-
-
 # ── The gate refusals ─────────────────────────────────────────────────────────
 
 
@@ -445,7 +442,7 @@ def test_step_label_the_step_seconds_instrument_is_a_histogram_of_seconds_and_do
     )
     for label in ("repo", "row", "step", "result"):
         assert label in instrument.description
-    assert re.search(r"\b10 series\b", instrument.description)
+    assert re.search(rf"\b{len(STAGE_STEPS) * len(STEP_RESULTS)} series\b", instrument.description)
 
 
 def test_gate_refusal_the_counter_is_declared_with_its_series_count_and_documented() -> None:
@@ -492,18 +489,6 @@ def test_gate_problems_the_histogram_is_declared_with_its_series_count_and_docum
         + 1
     )
     assert re.search(rf"\bat most {replies} series\b", instrument.description)
-
-
-def test_step_label_the_series_of_the_stage_row_are_five_steps_and_two_results() -> None:
-    """The stage row sends 5 steps and 2 results, so one repository adds at most 10 series. The
-    series count of the instrument text is this product."""
-    stage_steps = {"select", "plan", "gate", "review", "apply"}
-    results = {"ok", "error"}
-
-    assert (stage_steps <= {step.value for step in StepName}, len(stage_steps) * len(results)) == (
-        True,
-        10,
-    )
 
 
 # ── The rollout ───────────────────────────────────────────────────────────────

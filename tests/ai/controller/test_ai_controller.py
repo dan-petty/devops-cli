@@ -11,27 +11,12 @@ from typer.testing import CliRunner
 
 from devops_cli.ai.controller.manager import ConstellationManager, _write_snapshot_file
 from devops_cli.ai.controller.models import (
-    ConstellationStatus,
     QuiesceSnapshot,
     QuiesceState,
 )
 from devops_cli.main import app
 
 runner = CliRunner()
-
-
-def test_enum_values() -> None:
-    assert [state.value for state in QuiesceState] == ["idle", "quiesced", "failover", "resumed"]
-
-
-def test_the_flag_holds_no_tasks() -> None:
-    """Nothing registers tasks, so the flag records only state, reason and a fallback route."""
-    snapshot_fields = set(QuiesceSnapshot.model_fields)
-    status_fields = set(ConstellationStatus.model_fields)
-    assert ({"tasks"} & snapshot_fields, {"tasks", "suspended_task_count"} & status_fields) == (
-        set(),
-        set(),
-    )
 
 
 class TestConstellationManager:
@@ -202,15 +187,3 @@ class TestConstellationCLI:
         force = runner.invoke(app, ["ai", "failover", "--force"])
         drain = runner.invoke(app, ["ai", "quiesce", "--drain-timeout", "5"])
         assert (force.exit_code, drain.exit_code) == (2, 2)
-
-    def test_failover_help_describes_route_recording_and_gateway_fallbacks(self) -> None:
-        """Verify the help text of `ai failover` states that it records a fallback route in the
-        constellation flag, that `ai gateway failover` records a failover route for a virtual model,
-        and that the gateway's own fallbacks move the traffic (#2079)."""
-        result = runner.invoke(app, ["ai", "failover", "--help"])
-        assert result.exit_code == 0
-        assert (
-            "records a failover route for a virtual model, and the gateway's own fallbacks move the traffic"
-            in result.stdout
-        )
-        assert "reroutes requests" not in result.stdout

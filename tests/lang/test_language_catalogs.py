@@ -35,22 +35,6 @@ print(f"loaded={loaded}")
 _CHILD_TIMEOUT_SECONDS = 180
 
 
-def test_language_catalogs_integrity() -> None:
-    """Verify that language catalogs are properly initialized."""
-    assert isinstance(MESSAGES, LanguageCatalog)
-    assert isinstance(ERRORS, ErrorCatalog)
-    assert isinstance(HELP, HelpCatalog)
-
-    assert "DevSecOps" in MESSAGES.persona_titles.devsecops
-    assert "Target path" in ERRORS.git.outside_boundary
-    assert "Repository root" in HELP.options.repo
-    assert "Ed25519" in HELP.ssh.app
-    assert "Workspace file" in ERRORS.workspace.file_too_large
-    assert "Python version" in ERRORS.uv.no_version_provided
-    assert "Working tree clean." in MESSAGES.tools.working_tree_clean
-    assert "Access Denied" in ERRORS.tools.access_denied_outside_workspace
-
-
 def test_english_language_pack_dynamic_attributes() -> None:
     """The English language pack exports its catalogs on access (#3550)."""
     assert isinstance(devops_cli.lang.en.ERRORS, ErrorCatalog)

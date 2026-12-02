@@ -39,6 +39,18 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 _WAIT = "Next step: the alternatives check records a verdict."
 
 
+def test_each_step_map_has_a_key_for_each_step_that_reads_it() -> None:
+    """The left line and the report heading read their text by the value of any step, and the
+    event comment reads it by the value of the step of the wait. A step with no key raises a
+    KeyError in a round, and the wait on the alternatives check reaches all three (#2951)."""
+    texts = MESSAGES.roadmap
+    steps = {step.value for step in NextStep}
+
+    assert (set(texts.refine_left_waits), set(texts.refine_step_headings)) == (steps, steps)
+    assert set(texts.refine_event_steps) <= steps
+    assert NextStep.ALTERNATIVES.value in texts.refine_event_steps
+
+
 def _record_check(store: InMemoryRoadmapStore, number: int, verdict: str) -> None:
     """Record the check of item `number`, with a tool for the covering verdicts."""
     tool = "https://github.com/example/scanner" if verdict in {"covers", "partly"} else None
@@ -71,18 +83,6 @@ def test_an_item_with_no_verdict_stays_new_and_waits_for_the_check(
         model_fake.call_count - calls,
     ) == ([(number, NextStep.ALTERNATIVES)], [], 0)
     assert "## Waiting for the alternatives check" in render_refine_plan(again)
-
-
-def test_each_step_map_holds_the_alternatives_key() -> None:
-    """The comment, the left line and the report heading of the wait have the key of the step
-    (#2951)."""
-    texts = MESSAGES.roadmap
-
-    assert (
-        "alternatives" in texts.refine_event_steps,
-        "alternatives" in texts.refine_left_waits,
-        "alternatives" in texts.refine_step_headings,
-    ) == (True, True, True)
 
 
 @pytest.mark.parametrize(

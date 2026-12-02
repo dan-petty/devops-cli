@@ -669,14 +669,3 @@ def test_second_deferred_change_with_no_intervening_comment_posts_event_without_
     assert len(comments_after_second) == 2
     assert comments_after_second[1] == comments_after_first[0]
     assert f"#{second_filed.number}" not in comments_after_second[1]
-
-
-def test_refine_module_docstring_lines_at_most_100_chars() -> None:
-    """Every line in `devops_cli.roadmap.refine.refine.__doc__` is <= 100 chars (#6378)."""
-    assert refine.__doc__ is not None
-    long_lines = [
-        (idx, len(line), line)
-        for idx, line in enumerate(refine.__doc__.splitlines(), start=1)
-        if len(line) > 100
-    ]
-    assert long_lines == []

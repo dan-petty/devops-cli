@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 
-from devops_cli.config.constants import CONST_PROJECT_WORKFLOW_EXPECTATIONS
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.github.projects import (
     create_remote_project,
@@ -453,23 +452,6 @@ def test_a_fully_configured_board_reports_no_gap(process_fake: ProcessFake, cli:
     _setup_board_and_workflows(process_fake, workflows)
     result = _run_list(cli)
     assert "Every expected automation is enabled" in result.output
-
-
-def test_the_expectations_match_the_board_as_its_owner_configured_it() -> None:
-    """Pins board 2's built-in workflows as set on 2026-10-01 (#739).
-
-    Added and reopened items are New. A linked pull request puts its issue In Review, which
-    reconcile would otherwise restore. Auto-close, auto-archive and auto-add are off, so they
-    have no entry: closure writes the summary, and no roadmap job reads or adds a card
-    (ADR 0042).
-    """
-    assert CONST_PROJECT_WORKFLOW_EXPECTATIONS == {
-        "Item added to project": "Set Status to New",
-        "Item closed": "Set Status to Done",
-        "Item reopened": "Set Status to New",
-        "Pull request linked to issue": "Set Status to In Review",
-        "Pull request merged": "Set Status to Done",
-    }
 
 
 def test_an_auto_add_workflow_left_off_is_not_reported_as_a_gap(

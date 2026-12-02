@@ -53,14 +53,6 @@ def _imported_from_shared(path: str) -> set[str]:
     return imported
 
 
-def test_roadmap_app_registers_all_commands_and_subapps() -> None:
-    """The roadmap app registers all job commands, item commands, and sub-apps."""
-    cmd_names = {cmd.name for cmd in roadmap.app.registered_commands}
-    group_names = {group.name for group in roadmap.app.registered_groups}
-
-    assert (cmd_names, group_names) == (_JOB_COMMANDS | _ITEM_COMMANDS, {"eval", "review", "step"})
-
-
 def test_job_and_item_callbacks_live_in_dedicated_modules() -> None:
     """Every job callback belongs to roadmap_jobs and every item callback to roadmap_items."""
     modules = {

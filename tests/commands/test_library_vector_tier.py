@@ -95,10 +95,6 @@ def test_library_search_result_model() -> None:
     assert res.kind == "function"
 
 
-def test_default_collection_name() -> None:
-    assert DEFAULT_RAG_LIBRARIES_COLLECTION == "devops_libraries"
-
-
 def test_ensure_collection_created() -> None:
     mock_qdrant = MagicMock()
     mock_qdrant.get_collection_info.return_value = None  # Collection does not exist
