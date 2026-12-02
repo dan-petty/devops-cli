@@ -1409,3 +1409,258 @@ def test_k8s_lint_retries_a_chart_render_after_a_temporary_download_failure(
 
     helm = [call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "template")]
     assert (result.exit_code, len(helm), len(clock.waits)) == (0, 2, 1)
+
+
+def _write_chart_app(root: Path, helm_spec: dict[str, Any], *, name: str = "demo") -> Path:
+    """Write an Application `name` with a single chart source using `helm_spec`."""
+    apps = root / "k8s" / "argocd" / "apps"
+    apps.mkdir(parents=True, exist_ok=True)
+    values_file = root / "k8s" / "example" / "values.yaml"
+    values_file.parent.mkdir(parents=True, exist_ok=True)
+    values_file.write_text("replicas: 1\n", encoding="utf-8")
+    app = {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "metadata": {"name": name, "namespace": "argocd"},
+        "spec": {
+            "project": "default",
+            "source": {
+                "repoURL": "https://charts.example.com",
+                "chart": "example",
+                "targetRevision": "1.2.3",
+                "helm": helm_spec,
+            },
+            "destination": {"namespace": "demo"},
+        },
+    }
+    (apps / f"{name}.yaml").write_text(yaml.safe_dump(app, sort_keys=False), encoding="utf-8")
+    return root
+
+
+def test_chart_command_writes_values_object_and_parameters_in_argocd_order(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """`helm.valuesObject` writes an inline values file after `valueFiles` and `helm.parameters`
+    follow with `--set-string` for `forceString: true` and `--set` otherwise (#7969)."""
+    from devops_cli.k8s.app_sources import SourceTrees
+    from devops_cli.k8s.image_pins import application_renders
+
+    root = _write_chart_app(
+        tmp_path,
+        {
+            "valueFiles": ["$values/k8s/example/values.yaml"],
+            "valuesObject": {"replicaCount": 2},
+            "parameters": [
+                {"name": "image.tag", "value": "1.2.3", "forceString": True},
+                {"name": "replicaCount", "value": "2"},
+            ],
+        },
+    )
+    app_path = root / "k8s" / "argocd" / "apps" / "demo.yaml"
+    app_doc = yaml.safe_load(app_path.read_text(encoding="utf-8"))
+    chart_source = app_doc["spec"].pop("source")
+    app_doc["spec"]["sources"] = [
+        chart_source,
+        {"repoURL": _ORIGIN, "ref": "values"},
+    ]
+    app_path.write_text(yaml.safe_dump(app_doc, sort_keys=False), encoding="utf-8")
+    _chart_answers(process_fake)
+
+    trees = SourceTrees(root, _ORIGIN, tmp_path / "sources", dry_run=True)
+    set_dry_run(True)
+    try:
+        (_, cmd) = next(application_renders(trees, "demo", app_doc, tmp_path / "renders"))
+    finally:
+        set_dry_run(False)
+
+    assert cmd is not None
+    value_indices = [i for i, token in enumerate(cmd) if token == "--values"]
+    assert len(value_indices) == 2
+    file_values = cmd[value_indices[0] + 1]
+    inline_values = Path(cmd[value_indices[1] + 1])
+    assert Path(file_values) == root / "k8s" / "example" / "values.yaml"
+    assert inline_values == tmp_path / "renders" / "demo-0" / "values.yaml"
+    assert yaml.safe_load(inline_values.read_text(encoding="utf-8")) == {"replicaCount": 2}
+    tail = list(cmd[value_indices[1] + 2 :])
+    assert tail == ["--set-string", "image.tag=1.2.3", "--set", "replicaCount=2"]
+
+
+def test_chart_command_writes_inline_values_text_after_value_files(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """`helm.values` writes raw YAML text to an inline values file passed with `--values`
+    after `valueFiles` (#7969)."""
+    from devops_cli.k8s.app_sources import SourceTrees
+    from devops_cli.k8s.image_pins import application_renders
+
+    root = _write_chart_app(
+        tmp_path,
+        {
+            "values": "replicaCount: 3\n",
+        },
+    )
+    app_doc = yaml.safe_load(
+        (root / "k8s" / "argocd" / "apps" / "demo.yaml").read_text(encoding="utf-8")
+    )
+    _chart_answers(process_fake)
+
+    trees = SourceTrees(root, _ORIGIN, tmp_path / "sources", dry_run=True)
+    set_dry_run(True)
+    try:
+        (_, cmd) = next(application_renders(trees, "demo", app_doc, tmp_path / "renders"))
+    finally:
+        set_dry_run(False)
+
+    assert cmd is not None
+    idx = cmd.index("--values")
+    inline_values = Path(cmd[idx + 1])
+    assert inline_values == tmp_path / "renders" / "demo-0" / "values.yaml"
+    assert inline_values.read_text(encoding="utf-8") == "replicaCount: 3\n"
+
+
+def test_chart_command_rejects_both_helm_values_and_values_object(tmp_path: Path) -> None:
+    """Setting both `helm.values` and `helm.valuesObject` on a chart source raises
+    `ImagePinError` naming the Application and `valuesObject` (#7969)."""
+    root = _write_chart_app(
+        tmp_path,
+        {"values": "replicaCount: 3\n", "valuesObject": {"replicaCount": 2}},
+        name="demo",
+    )
+
+    with pytest.raises(ImagePinError) as caught:
+        collect_image_pins(_env(root))
+
+    assert "demo" in caught.value.message
+    assert "valuesObject" in caught.value.message
+
+
+def test_inline_values_object_tag_counts_as_named_and_renders_cleanly(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """An image tag named only in `helm.valuesObject` is returned by `_value_file_texts`, makes
+    `_names_tag` return True, marks the image unpinned, and renders via `write_application_renders`
+    without colliding on the source render directory (#7969)."""
+    from devops_cli.k8s import image_pins as image_pins_module
+
+    tag_image = "quay.io/example/app:1.2.3"
+    root = _write_chart_app(tmp_path, {"valuesObject": {"image": {"tag": "1.2.3"}}})
+    _chart_answers(process_fake, alertmanager=tag_image)
+
+    pins = collect_image_pins(_env(root))
+    renders_dir = image_pins_module.write_application_renders(
+        _env(root), tmp_path / "work", origin_url=_ORIGIN
+    )
+
+    helm_calls = [c for c in process_fake.calls if c.argv[:2] == ("helm", "template")]
+    values_paths = [
+        Path(path)
+        for flag, path in zip(helm_calls[-1].argv, helm_calls[-1].argv[1:], strict=False)
+        if flag == "--values"
+    ]
+    assert len(values_paths) == 1
+    texts = image_pins_module._value_file_texts(
+        ["helm", "template", "--values", str(values_paths[0])]
+    )
+    assert "1.2.3" in texts
+    assert image_pins_module._names_tag(texts, tag_image) is True
+    assert (pins.unpinned, pins.chart_versioned) == ({tag_image: ("demo",)}, {})
+    assert (renders_dir / "demo-0.yaml").is_file()
+
+
+def test_helm_parameters_tag_and_boolean_empty_values_and_chart_commands(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """`helm.parameters` formats booleans and None cleanly, counts as a named image tag, and
+    works through `application_chart_commands` (#7969)."""
+    from devops_cli.k8s import image_pins as image_pins_module
+    from devops_cli.k8s.app_sources import SourceTrees
+
+    tag_image = "quay.io/example/app:1.2.3"
+    root = _write_chart_app(
+        tmp_path,
+        {
+            "valuesObject": {"enabled": True},
+            "parameters": [
+                {"name": "image.tag", "value": "1.2.3", "forceString": True},
+                {"name": "flag", "value": True},
+                {"name": "off", "value": False},
+                {"name": "empty"},
+            ],
+        },
+    )
+    app_doc = yaml.safe_load(
+        (root / "k8s" / "argocd" / "apps" / "demo.yaml").read_text(encoding="utf-8")
+    )
+    trees = SourceTrees(root, _ORIGIN, tmp_path / "sources", dry_run=True)
+    (cmd,) = list(image_pins_module.application_chart_commands(trees, "demo", app_doc))
+    texts = image_pins_module._value_file_texts(cmd)
+    _chart_answers(process_fake, alertmanager=tag_image)
+    pins = collect_image_pins(_env(root))
+
+    inline_values = Path(cmd[cmd.index("--values") + 1])
+    assert (
+        "--set-string" in cmd,
+        "flag=true" in cmd,
+        "off=false" in cmd,
+        "empty=" in cmd,
+        inline_values == tmp_path / "sources" / "charts" / "demo-0" / "values.yaml",
+        "1.2.3" in texts,
+        image_pins_module._names_tag(texts, tag_image),
+        pins.unpinned,
+    ) == (True, True, True, True, True, True, True, {tag_image: ("demo",)})
+
+
+@pytest.mark.parametrize(
+    "helm_spec",
+    [{"valuesObject": {}}, {"values": ""}, {"values": "   \n"}],
+    ids=["empty-values-object", "empty-values", "whitespace-values"],
+)
+def test_empty_inline_helm_values_write_no_values_file(
+    tmp_path: Path, helm_spec: dict[str, Any]
+) -> None:
+    """Empty `helm.values` or `helm.valuesObject` adds no inline `--values` file (#7969)."""
+    from devops_cli.k8s.app_sources import SourceTrees
+    from devops_cli.k8s.image_pins import application_chart_commands
+
+    root = _write_chart_app(tmp_path, helm_spec)
+    app_doc = yaml.safe_load(
+        (root / "k8s" / "argocd" / "apps" / "demo.yaml").read_text(encoding="utf-8")
+    )
+    trees = SourceTrees(root, _ORIGIN, tmp_path / "sources", dry_run=True)
+    (cmd,) = list(application_chart_commands(trees, "demo", app_doc))
+
+    assert "--values" not in cmd
+    assert not (tmp_path / "sources" / "charts" / "demo-0" / "values.yaml").exists()
+
+
+@pytest.mark.parametrize(
+    ("helm_spec", "expected_fragment"),
+    [
+        ({"valuesObject": ["not-a-mapping"]}, "valuesObject"),
+        ({"values": {"not": "a-string"}}, "helm.values"),
+        ({"parameters": "not-a-list"}, "helm.parameters"),
+        ({"parameters": [{"value": "x"}]}, "helm.parameters"),
+        ({"parameters": [{"name": 123, "value": "x"}]}, "helm.parameters"),
+        ({"parameters": [{"name": "  ", "value": "x"}]}, "helm.parameters"),
+    ],
+    ids=[
+        "values-object-type",
+        "values-type",
+        "parameters-type",
+        "parameter-missing-name",
+        "parameter-non-string-name",
+        "parameter-blank-name",
+    ],
+)
+def test_malformed_inline_helm_fields_raise_image_pin_error(
+    tmp_path: Path, helm_spec: dict[str, Any], expected_fragment: str
+) -> None:
+    """Malformed inline Helm fields raise `ImagePinError` naming the Application and field
+    (#7969)."""
+    root = _write_chart_app(tmp_path, helm_spec, name="demo")
+
+    with pytest.raises(ImagePinError) as caught:
+        collect_image_pins(_env(root))
+
+    assert "demo" in caught.value.message
+    assert expected_fragment in caught.value.message

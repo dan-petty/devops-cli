@@ -297,16 +297,24 @@ def _scalar_texts(node: yaml.Node) -> Iterator[str]:
 
 
 def _value_file_texts(command: Sequence[str]) -> frozenset[str]:
-    """Each value that the value files of the `helm template` command `command` hold."""
+    """Each value that the value files and parameters of the `helm template` command `command`
+    hold."""
     paths = (Path(path) for flag, path in itertools.pairwise(command) if flag == "--values")
-    return frozenset(
+    file_texts = [
         text
         for path in paths
         for document in yaml.compose_all(path.read_text(encoding="utf-8"), Loader=YAML_SAFE_LOADER)
         if document is not None
         for text in _scalar_texts(document)
         if text
-    )
+    ]
+    param_texts = [
+        value
+        for flag, arg in itertools.pairwise(command)
+        if flag in ("--set", "--set-string")
+        if (value := arg.partition("=")[2])
+    ]
+    return frozenset([*file_texts, *param_texts])
 
 
 def _names_tag(values: frozenset[str], image: str) -> bool:
@@ -354,12 +362,80 @@ def _chart_reference(repo: str, chart: str) -> list[str]:
     return [chart, "--repo", repo]
 
 
+def _append_inline_values(
+    command: list[str],
+    name: str,
+    helm: Mapping[str, Any],
+    render_dir: Path,
+) -> None:
+    """Write `helm.values` or `helm.valuesObject` to `<render_dir>/values.yaml` and append it with
+    `--values` after `valueFiles`, or raise `ImagePinError` when both or malformed (#7969)."""
+    values_text = helm.get("values")
+    values_object = helm.get("valuesObject")
+    if values_text is not None and values_object is not None:
+        raise ImagePinError(
+            f"Application {name} sets both helm.values and helm.valuesObject; set only one."
+        )
+    if values_object is not None:
+        if not isinstance(values_object, Mapping):
+            raise ImagePinError(f"Application {name} helm.valuesObject must be a mapping.")
+        if not values_object:
+            return
+        content = yaml.safe_dump(dict(values_object), sort_keys=False)
+    elif values_text is not None:
+        if not isinstance(values_text, str):
+            raise ImagePinError(f"Application {name} helm.values must be a string.")
+        if not values_text.strip():
+            return
+        content = values_text
+    else:
+        return
+    render_dir.mkdir(parents=True, exist_ok=True)
+    values_path = render_dir / "values.yaml"
+    values_path.write_text(content, encoding="utf-8")
+    command += ["--values", str(values_path)]
+
+
+def _parameter_value(raw: Any) -> str:
+    if raw is None:
+        return ""
+    if isinstance(raw, bool):
+        return "true" if raw else "false"
+    return str(raw)
+
+
+def _append_helm_parameters(
+    command: list[str],
+    name: str,
+    helm: Mapping[str, Any],
+) -> None:
+    """Append each `helm.parameters` entry after inline values using `--set-string` or `--set`
+    (#7969)."""
+    parameters = helm.get("parameters")
+    if parameters is None:
+        return
+    if not isinstance(parameters, Sequence) or isinstance(parameters, (str, bytes)):
+        raise ImagePinError(f"Application {name} helm.parameters must be a list.")
+    for entry in parameters:
+        if (
+            not isinstance(entry, Mapping)
+            or not isinstance((param_name := entry.get("name")), str)
+            or not param_name.strip()
+        ):
+            raise ImagePinError(
+                f"Application {name} helm.parameters entries must name a parameter."
+            )
+        flag = "--set-string" if entry.get("forceString") else "--set"
+        command += [flag, f"{param_name}={_parameter_value(entry.get('value'))}"]
+
+
 def _chart_command(
     trees: SourceTrees,
     name: str,
     source: dict[str, Any],
     namespace: str,
     refs: dict[str, Any],
+    render_dir: Path,
 ) -> list[str]:
     helm = source.get("helm") or {}
     command = ["helm", "template", str(helm.get("releaseName") or name)]
@@ -374,6 +450,8 @@ def _chart_command(
     ]
     for value_file in helm.get("valueFiles") or []:
         command += ["--values", str(trees.value_file(str(value_file), refs))]
+    _append_inline_values(command, name, helm, render_dir)
+    _append_helm_parameters(command, name, helm)
     return command
 
 
@@ -398,7 +476,7 @@ def _kustomize_stream(stream: str, workdir: Path, namespace: str | None = None) 
             "fieldSpecs": [{"path": "metadata/namespace", "create": True}],
         }
         kustomization["transformers"] = [yaml.safe_dump(transformer)]
-    workdir.mkdir(parents=True)
+    workdir.mkdir(parents=True, exist_ok=True)
     (workdir / "chart.yaml").write_text(stream, encoding="utf-8")
     (workdir / "kustomization.yaml").write_text(yaml.safe_dump(kustomization), encoding="utf-8")
     return build_manifest_path(workdir)
@@ -465,9 +543,12 @@ def application_chart_commands(
     """Each `helm template` command of the chart sources of an Application, built once for both
     the dry-run plan and the render (#7371)."""
     namespace, sources, refs = _application_context(doc)
-    for source in sources:
+    render_root = trees.workdir / "charts"
+    for index, source in enumerate(sources):
         if "chart" in source:
-            yield _chart_command(trees, name, source, namespace, refs)
+            yield _chart_command(
+                trees, name, source, namespace, refs, render_root / f"{name}-{index}"
+            )
 
 
 def _has_kubernetes_object(rendered: str) -> bool:
@@ -498,8 +579,9 @@ def _write_application_sources(
         if "chart" in source:
             if not charts:
                 continue
-            command = _chart_command(trees, name, source, namespace, refs)
-            rendered = _render_chart(command, builds / f"{name}-{index}", destination)
+            render_dir = builds / f"{name}-{index}"
+            command = _chart_command(trees, name, source, namespace, refs, render_dir)
+            rendered = _render_chart(command, render_dir, destination)
             if require_chart_objects and not _has_kubernetes_object(rendered):
                 raise ImagePinError(
                     MESSAGES.k8s.kube_linter_empty_chart.format(
@@ -571,8 +653,9 @@ def application_renders(
     namespace, sources, refs = _application_context(doc)
     for index, source in enumerate(sources):
         if "chart" in source:
-            command = _chart_command(trees, name, source, namespace, refs)
-            yield _render_chart(command, workdir / f"{name}-{index}"), command
+            render_dir = workdir / f"{name}-{index}"
+            command = _chart_command(trees, name, source, namespace, refs, render_dir)
+            yield _render_chart(command, render_dir), command
         elif "path" in source:
             rendered = render_path_source(trees, source)
             if rendered is not None:
