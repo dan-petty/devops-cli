@@ -378,11 +378,11 @@ def test_a_why_with_a_closing_keyword_gives_way_to_the_title_of_the_issue(
     assert "#9" not in patched["body"]
 
 
-def test_a_body_that_the_form_check_refuses_stops_the_item_before_the_job_writes_it(
+def test_a_body_that_would_close_another_issue_stops_the_item_before_the_job_writes_it(
     job_world: JobWorld,
 ) -> None:
-    """The why holds a closing keyword, and the title of the issue is a placeholder."""
-    job_world.store.rename_by_hand(1, "fix(roadmap): x")
+    """The why holds a closing keyword, and the title of the issue holds one too."""
+    job_world.store.rename_by_hand(1, "fix(roadmap): the job closes #9")
 
     applied = job_world.run(_delivers_with_why(job_world, "This work closes #9."))
 

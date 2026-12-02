@@ -47,8 +47,8 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import GitOperationError
 from devops_cli.exceptions.roadmap import PublishRefusedError
 from devops_cli.git.worktree_inventory import git_message
-from devops_cli.roadmap.commit_title import fitted_message
 from devops_cli.github.session import get_github_session
+from devops_cli.roadmap.commit_title import fitted_message
 from devops_cli.roadmap.step_files import document_code_spans
 from devops_cli.security.sanitizer import mask_secrets
 
