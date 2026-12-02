@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
 import pytest
 
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.refine.refine import (
     NextStep,
     plan_refine,
@@ -36,6 +37,18 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 
 
 _WAIT = "Next step: the alternatives check records a verdict."
+
+
+def test_each_step_map_has_a_key_for_each_step_that_reads_it() -> None:
+    """The left line and the report heading read their text by the value of any step, and the
+    event comment reads it by the value of the step of the wait. A step with no key raises a
+    KeyError in a round, and the wait on the alternatives check reaches all three (#2951)."""
+    texts = MESSAGES.roadmap
+    steps = {step.value for step in NextStep}
+
+    assert (set(texts.refine_left_waits), set(texts.refine_step_headings)) == (steps, steps)
+    assert set(texts.refine_event_steps) <= steps
+    assert NextStep.ALTERNATIVES.value in texts.refine_event_steps
 
 
 def _record_check(store: InMemoryRoadmapStore, number: int, verdict: str) -> None:

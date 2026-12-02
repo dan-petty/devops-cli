@@ -42,9 +42,11 @@ from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_stage import (
     STAGE_REPO,
+    VALID_REPORT,
     StageRepo,
     apply_stage,
     seed_stageable,
+    validate_args,
 )
 from tests.support.scripted_model import Script
 
@@ -53,6 +55,7 @@ if TYPE_CHECKING:
     from devops_cli.roadmap.stage.stage import StageClient
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.model import ModelFake
+    from tests.support.fakes.openspec import OpenSpecFake
     from tests.support.fakes.otlp import FakeCollector
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -62,9 +65,11 @@ GATE_REFUSALS = "devops_cli_roadmap_stage_gate_refusals_total"
 GATE_PROBLEMS = "devops_cli_roadmap_stage_gate_problems"
 BRANCH = "fix/1-the-job-drops-a-comment"
 PULLS = f"/repos/{STAGE_REPO}/pulls"
+OPENED = github_json({"number": 5, "html_url": "https://example.com/pull/5"}, status=201)
 PLAN_SECONDS = 3.0
 REVIEW_SECONDS = 2.0
 STAGE_STEPS = {"select", "plan", "gate", "review", "apply"}
+STEP_RESULTS = {"ok", "error"}
 NOW = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
 
 Sample = tuple[dict[str, Any], int, float]
@@ -82,6 +87,26 @@ def store() -> InMemoryRoadmapStore:
         store.seed_issue(f"placeholder {i}")
     store.seed_pull("staging PR", head_ref=BRANCH, draft=True)
     return store
+
+
+@pytest.fixture(autouse=True)
+def valid_openspec(openspec_fake: OpenSpecFake) -> OpenSpecFake:
+    """OpenSpec, found, and valid about the change of #1 for every run of a test."""
+    openspec_fake.script_sequence(
+        validate_args("1-the-job-drops-a-comment"), *[(0, VALID_REPORT)] * 6
+    )
+    return openspec_fake
+
+
+@pytest.fixture(autouse=True)
+def opened_pull(github_api: Any) -> None:
+    """The draft pull request that the writer opens."""
+    cast("GitHubApiFake", github_api).route("POST", PULLS, OPENED)
+    cast("GitHubApiFake", github_api).route(
+        "POST",
+        f"{PULLS}/5/requested_reviewers",
+        github_json({"requested_reviewers": []}),
+    )
 
 
 class StepClock:
@@ -417,7 +442,7 @@ def test_step_label_the_step_seconds_instrument_is_a_histogram_of_seconds_and_do
     )
     for label in ("repo", "row", "step", "result"):
         assert label in instrument.description
-    assert re.search(r"\b10 series\b", instrument.description)
+    assert re.search(rf"\b{len(STAGE_STEPS) * len(STEP_RESULTS)} series\b", instrument.description)
 
 
 def test_gate_refusal_the_counter_is_declared_with_its_series_count_and_documented() -> None:

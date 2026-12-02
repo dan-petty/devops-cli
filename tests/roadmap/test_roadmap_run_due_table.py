@@ -23,6 +23,9 @@ from devops_cli.exceptions import (
 )
 from devops_cli.roadmap.run import (
     DEFAULT_DUE_TABLE,
+    MODEL_LANE_ROWS,
+    STATUS_LANE_ROWS,
+    TRIAGE_LANE_ROWS,
     JobOutcome,
     JobRow,
     build_stub_table,
@@ -94,6 +97,10 @@ def _stamp_the_default_table(
 
 
 # ── The due table ─────────────────────────────────────────────────────────────
+
+
+def test_the_default_table_is_the_three_lanes_in_order() -> None:
+    assert DEFAULT_DUE_TABLE == (*STATUS_LANE_ROWS, *TRIAGE_LANE_ROWS, *MODEL_LANE_ROWS)
 
 
 def test_due_table_scenarios(seeded_store: InMemoryRoadmapStore, tmp_path: Path) -> None:

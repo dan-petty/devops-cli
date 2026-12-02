@@ -16,6 +16,7 @@ from devops_cli.k8s.cluster_job import (
     PLANNER_TEMPLATE,
     RUNNER_TEMPLATE,
     STAGE_TEMPLATE,
+    TemplateName,
     build_job,
     image_digest,
     runner_job_labels,
@@ -46,6 +47,10 @@ def _stage_job(item: int = 42, plan_key: str = "body-hash") -> dict[str, Any]:
         env=stage_job_env(REPO, name, DEADLINE),
         labels=stage_job_labels(REPO, item),
     )
+
+
+def test_the_stage_name_reads_the_stage_template() -> None:
+    assert TemplateName.STAGE.template == STAGE_TEMPLATE
 
 
 def test_the_args_go_to_the_container_stage() -> None:

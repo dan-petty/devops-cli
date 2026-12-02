@@ -12,10 +12,14 @@ import pytest
 
 import devops_cli.roadmap.resolve as resolve_mod
 from devops_cli.config.constants import (
+    CONST_ROADMAP_JOB_COMMENT_MARKERS,
     CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
 )
+from devops_cli.github.repo_ref import ServiceRow
 from devops_cli.roadmap.consolidate_apply import CONSOLIDATE_SECTION_START
 from devops_cli.roadmap.resolve import (
+    ALLOWED_OWNER_CLASS_SOURCES,
+    OWNER_ONLY_CLASSES,
     QuestionClass,
     classify_question,
     extract_questions,
@@ -24,6 +28,7 @@ from devops_cli.roadmap.resolve import (
     run_resolve,
     select_resolve_candidates,
 )
+from devops_cli.roadmap.stores.comment_repeat import COMMENT_JOBS
 from devops_cli.roadmap.stores.store import (
     Item,
     JudgeVerdict,
@@ -378,6 +383,17 @@ def test_rule_chain_classes_in_order_with_wake_at_and_answerable_examples() -> N
     assert q_owner.question_class is QuestionClass.OWNER
     assert q_hosts.question_class is QuestionClass.ANSWERABLE
     assert q_velero.question_class is QuestionClass.ANSWERABLE
+
+
+def test_each_owner_only_class_names_an_allowed_source_and_a_quote() -> None:
+    assert OWNER_ONLY_CLASSES
+    assert all(entry.source_path in ALLOWED_OWNER_CLASS_SOURCES for entry in OWNER_ONLY_CLASSES)
+    assert all(entry.quote.strip() for entry in OWNER_ONLY_CLASSES)
+
+
+def test_the_resolve_marker_is_a_job_comment_marker_of_the_resolve_row() -> None:
+    assert CONST_ROADMAP_RESOLVE_COMMENT_MARKER in CONST_ROADMAP_JOB_COMMENT_MARKERS
+    assert (CONST_ROADMAP_RESOLVE_COMMENT_MARKER, ServiceRow.RESOLVE.value) in COMMENT_JOBS
 
 
 def test_owner_decision_index_reads_adr_0038_then_dated_comments_ignoring_bare_owner() -> None:

@@ -568,3 +568,8 @@ def test_removed_intel_result_models_are_not_exported() -> None:
     with pytest.raises(ImportError) as package_import:
         from devops_cli.models import PackageIntelResult  # noqa: F401
     assert "PackageIntelResult" in str(package_import.value)
+
+
+def test_each_name_of_the_models_package_resolves_to_an_attribute() -> None:
+    """`models.__all__` lists only names that the package holds."""
+    assert [name for name in models.__all__ if not hasattr(models, name)] == []

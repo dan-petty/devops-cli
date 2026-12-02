@@ -20,6 +20,13 @@ from devops_cli.core.tool_short_flags import (
 Cli = Callable[..., Any]
 
 
+def test_each_tool_spec_is_keyed_by_its_tool_and_holds_a_version_and_short_flags() -> None:
+    for tool_name, spec in TOOL_SHORT_FLAGS.items():
+        assert spec.tool == tool_name
+        assert spec.version
+        assert spec.short_flags
+
+
 def _click_param_opts(module_path: str, subcommand: str, param_name: str) -> tuple[str, ...]:
     group = module_click_command(module_path)
     assert group is not None
