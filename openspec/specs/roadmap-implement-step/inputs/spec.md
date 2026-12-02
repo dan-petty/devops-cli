@@ -334,3 +334,10 @@ The implement prompt SHALL render the hook IDs parsed from the trusted `.pre-com
 #### Scenario: Trusted hook IDs rendered and missing binaries or checkout edits excluded
 - **WHEN** `build_step_inputs` or `step_instructions` renders with a trusted base-commit config holding `ruff-check` while checkout `.pre-commit-config.yaml` differs or a hook in `HOOK_PROGRAMS` lacks its binary
 - **THEN** the prompt lists `ruff-check`, omits checkout-only and missing-program hook IDs, and states there are no hooks with neither `ruff` nor `ast-grep` when empty under `NEUTRAL_PRESET`
+
+### Requirement: Test form collection skips lock sync
+`_form_failure` SHALL pass `--no-sync` (and MUST NOT pass `--frozen`) to `uv run` when invoking `pytest --collect-only -q` so checkouts lacking `uv.lock` do not create an untracked lockfile.
+
+#### Scenario: Collecting test form in a checkout without a lockfile
+- **WHEN** `_form_failure` runs against a checkout directory containing no `uv.lock`
+- **THEN** the command invokes `uv run --no-sync pytest --collect-only -q -- <path>` without `--frozen` and returns the collected test result

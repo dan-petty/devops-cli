@@ -33,7 +33,7 @@ from tests.support.model_script import ModelScript, say, tool_calls
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
-COLLECT = "uv run pytest --collect-only -q"
+COLLECT = "uv run --no-sync pytest --collect-only -q"
 COMMAND = f"{COLLECT} -- tests/test_sample.py"
 PARAMETRIZED_TASKS = """\
 # Tasks
@@ -239,3 +239,27 @@ def test_a_group_that_names_no_parametrized_test_runs_no_collection(
             "uv run mypy --python-version 3.14 --strict -- src/sample.py",
         ],
     )
+
+
+def test_the_collection_runs_uv_with_no_sync_and_no_frozen_in_a_checkout_without_uv_lock(
+    store: InMemoryRoadmapStore,
+    programs: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """The test form check passes `--no-sync` (and never `--frozen`) so checkouts without
+    `uv.lock` do not write an untracked lockfile (#7999)."""
+    checkout = make_checkout(tmp_path, PARAMETRIZED_TASKS)
+    subprocess.run(["git", "-C", str(checkout), "rm", "-q", "uv.lock"], check=True)
+    subprocess.run(["git", "-C", str(checkout), "commit", "-q", "-m", "drop uv.lock"], check=True)
+    _collects_with(programs, _collects(6))
+
+    outcome = _step(store, checkout)
+
+    collect_calls = [command_text(call) for call in programs.calls if "--collect-only" in call.argv]
+    assert (outcome.status, collect_calls, (checkout / "uv.lock").exists()) == (
+        StepStatus.DONE,
+        [COMMAND],
+        False,
+    )
+    assert "run --no-sync pytest --collect-only -q" in collect_calls[0]
+    assert "--frozen" not in collect_calls[0]
