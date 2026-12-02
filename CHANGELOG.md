@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.270.7](https://github.com/dan-petty/devops-cli/compare/v0.270.6...v0.270.7) (2026-12-02)
+
+
+### Bug Fixes
+
+* **roadmap:** forward step-shell usage errors to job telemetry ([#8086](https://github.com/dan-petty/devops-cli/issues/8086)) ([fd9b330](https://github.com/dan-petty/devops-cli/commit/fd9b33013b333fc485a5a70a307602c1816410a2))
+
 ## [0.270.6](https://github.com/dan-petty/devops-cli/compare/v0.270.5...v0.270.6) (2026-12-02)
 
 
