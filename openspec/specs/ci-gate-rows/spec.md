@@ -444,3 +444,10 @@ The default `tooling-cache-paths` of `.github/actions/setup-toolchain/action.yml
 #### Scenario: A warm cache keeps the row within 10 s
 - **WHEN** The Static Analysis job runs a second time and `.github/actions/setup-toolchain/action.yml` restores the tooling cache of the first run
 - **THEN** `uv run devops ci --check --only hooks` in that job exits 0 in at most 10 s
+
+### Requirement: Copilot setup workflow covers every setup input
+The `push.paths` and `pull_request.paths` triggers of `.github/workflows/copilot-setup-steps.yml` SHALL list `.github/workflows/copilot-setup-steps.yml`, `.github/actions/devtools-commands/**`, `.devcontainer/Dockerfile`, `.github/actions/setup-toolchain/**`, `uv.lock`, `pyproject.toml`, `.node-version`, `package.json`, `package-lock.json`, and `.pre-commit-config.yaml`, with a comment directly above each path naming the step that reads it and why a change starts a run.
+
+#### Scenario: Workflow checks verify every setup input
+- **WHEN** `uv run devops ci --check --only actionlint,zizmor,docs` runs on the workflow
+- **THEN** all checks pass on `.github/workflows/copilot-setup-steps.yml`
