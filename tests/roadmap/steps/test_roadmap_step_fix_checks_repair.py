@@ -388,3 +388,17 @@ def test_a_moved_remote_head_at_checkout_skips_with_exit_zero(
         is None
     )
     assert callable(fix_checks_cmd)
+
+
+def test_prepare_forwards_trusted_item_comments_to_the_agent_task(draft: Draft) -> None:
+    """Trusted comments on the item (such as an earlier failure reason) reach the fix-checks
+    agent task in `# Comments on the item` across `prepare` and `agent` (#6189, #8040)."""
+    _repo, store, _head = draft
+    store.seed_comment(1, "Earlier attempt stopped on ruff E501 in shout.py")
+    seen: list[AgentRequest] = []
+
+    result, _ = _run(store, _repair(seen))
+
+    assert result is FixChecksResult.REPAIRED
+    assert "# Comments on the item" in seen[0].task
+    assert "Earlier attempt stopped on ruff E501 in shout.py" in seen[0].task

@@ -369,11 +369,11 @@ The agent phase SHALL record `tokens` in `AgentOutcome.counts`, `FixChecksReport
 - **THEN** `FixChecksReport.to_json()` contains `"tokens": 123` and the result line holds `tokens=123`
 
 ### Requirement: Fix-checks item comments
-The fix-checks model step SHALL receive the trusted comments of the item in the `#6167` `SectionForm` with `read_comment`, carried across `prepare` and `agent` phases, so an earlier failure reason reaches the model within its window or receives the one-line `read_comment` notice when the section does not fit.
+The fix-checks agent phase SHALL receive the trusted comments of the item in `#6167` `SectionForm` within `CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS`, carried across `prepare` and `agent` phases in `AgentInput.comments`, so an earlier failure reason reaches the agent with no GitHub call during the agent phase.
 
 #### Scenario: Failure reason from an earlier attempt reaches fix-checks
-- **WHEN** the fix-checks step builds the model input for an item with a failure reason comment, and also when the comments exceed the available room
-- **THEN** the input holds `# Comments on the item` when the comments fit, or the one-line `read_comment` notice when they do not, and `read_comment` is offered to the step
+- **WHEN** the fix-checks step builds `AgentInput` for an item with a trusted failure reason comment
+- **THEN** `prepare` writes the `# Comments on the item` section into `AgentInput.comments` and the agent task includes that comment text
 
 ### Requirement: Repair step skips a moved head
 When `open_checkout` clones a head branch whose remote tip exists and differs from the judged `status.head_sha`, the repair step SHALL return `skipped` with reason `Head has moved` and exit 0 without raising `RoadmapImplementError`.
