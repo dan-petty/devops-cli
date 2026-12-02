@@ -9,6 +9,7 @@ The IPv6 zone probe test of #8128 installs no HTTP fake, so the network guard re
 - Add the `web: WebFake` and `dns: DnsFake` parameters to `test_collector_endpoint_and_probe_preserve_single_percent_in_ipv6_zone` in `tests/sandbox/test_k8s_ipv6_and_proxy_boundaries.py`, so the probe takes the fake HTTP transport and the fake name lookup.
 - Keep the assertion on `report.results[0].target`, which reads the same on the refused path and on the answered path of the fake.
 - Assert that the fake name lookup read the scoped host `fe80::1%eth0` at port 8080, and assert nothing about the recorded request: that request depends on whether the host holds an `eth0` interface.
+- Deviation from the issue: the issue asks for an assertion on `web.requested`. That list is empty on a host that has an `eth0` interface, because the connect check refuses a scoped answer. This change asserts the probe target and the fake lookup record instead, and the issue text is not met as written.
 - The change carries no spec delta: it changes one test module, and no behavior that a consumer observes changes.
 - The change fits one pull request.
 
@@ -45,7 +46,6 @@ None.
 - The first check of the implementation is `uv run devops ci test tests/sandbox/test_k8s_ipv6_and_proxy_boundaries.py` in a checkout of the staged commit, and a second run gives the same answer.
 - This plan answers the finding: each `tests/support/fakes/dns.py` citation quotes the text of its line in a code span, and the plan gives no symbol citation whose keyword the staged file does not define.
 - The tool `references` for `test_collector_endpoint_and_probe_preserve_single_percent_in_ipv6_zone` listed one file, `tests/sandbox/test_k8s_ipv6_and_proxy_boundaries.py` at line 485, and that file is the one file of the group.
-- The plan leaves `tests/conftest.py` unchanged, so it does not collide with the open pull request #8127 that shares that path.
 
 ## Existing Tool Considered
 
@@ -53,4 +53,4 @@ The `WebFake` class in `tests/support/fakes/http.py` and its `web` fixture cover
 
 ## Dependencies
 
-- Pull request #8127 shares the path `tests/conftest.py` with this issue; this change leaves that file unchanged, so the two changes do not conflict.
+None.
