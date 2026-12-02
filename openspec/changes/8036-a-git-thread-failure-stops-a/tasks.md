@@ -20,7 +20,7 @@ Kind: other. Reads: `docs/ROADMAP_WORKFLOW.md`. Changes: `docs/ROADMAP_WORKFLOW.
 ## Criteria
 
 - Group 1: A stop whose cause is a failed thread or process start of a local command does not take the class `provider`.
-- Pending person: A person confirms from the closing comment of item #8054 that the cause of the limit in the runner Job is found and that git add -A runs there., The cause lives in the live runner host and its manifest. Item #8054 closed on 2026-12-01 with that work
+- Pending person: The cause of the limit in the runner Job is found, and `git add -A` runs there., The cause lives in the live runner host and its manifest, and no tool of this run reads the cluster. The refine block of the issue body moves that work to the item #8054, and a person reads the runner Job.
 
 ## Workflow follow-up
 
