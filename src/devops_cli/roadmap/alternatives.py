@@ -657,6 +657,7 @@ class Check:
     brain_used: tuple[str, ...] = ()
     tool_name: str | None = None
     tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
+    lacks_unverified: bool = False
 
 
 @dataclass(frozen=True)
@@ -1170,10 +1171,15 @@ def _block_of(check: Check) -> str:
         detail,
         *reason,
     ]
+    lacks_section = (
+        [texts.alternatives_block_lacks_unverified]
+        if check.lacks_unverified and not check.lacks
+        else _list_section(texts.alternatives_block_lacks, check.lacks)
+    )
     sections = [
         head,
         _list_section(texts.alternatives_block_covers, check.covers),
-        _list_section(texts.alternatives_block_lacks, check.lacks),
+        lacks_section,
         *_reference_sections(check.references),
     ]
     inside = close_open_block("\n\n".join("\n".join(section) for section in sections if section))
@@ -1315,6 +1321,14 @@ def _verdict_of(
     return reply.verdict, None, False
 
 
+def _has_fetched_source(reply: AlternativesReply, tools: AlternativesTools) -> bool:
+    """Whether at least one URL in `reply.sources` is a page that the run fetched (#8043)."""
+    if tools.pages is None or not tools.pages.fetched:
+        return False
+    fetched = {normalize_url(url) for url in tools.pages.fetched}
+    return any(normalize_url(url) in fetched for url in reply.sources)
+
+
 def validate_reply(
     item: Item,
     reply: AlternativesReply,
@@ -1376,6 +1390,9 @@ def validate_reply(
     allowed = tools.allowed_urls
     tool = _checked_tool(reply, tools, now)
     verdict, adr, in_repository = _verdict_of(item, reply, tool, adrs, inventory, repo=repo)
+    unverified_lacks = bool(
+        reply.lacks and reply.verdict in _TOOL_VERDICTS and not _has_fetched_source(reply, tools)
+    )
     return _completed(
         Check(
             item=item,
@@ -1385,7 +1402,7 @@ def validate_reply(
             in_repository=in_repository,
             tool=tool,
             covers=_clean(reply.covers, allowed),
-            lacks=_clean(reply.lacks, allowed),
+            lacks=() if unverified_lacks else _clean(reply.lacks, allowed),
             searches=tuple(
                 Search(_clean([search.query], allowed)[0], search.results)
                 for search in tools.searches
@@ -1410,6 +1427,7 @@ def validate_reply(
             ),
             brain_used=brain_used,
             tool_name=(reply.tool_name or "").strip() or None,
+            lacks_unverified=unverified_lacks,
         )
     )
 
