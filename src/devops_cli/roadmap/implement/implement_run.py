@@ -129,6 +129,7 @@ from devops_cli.roadmap.verification_command import shown
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.implement.implement_report import StopFacts
+    from devops_cli.roadmap.stage.stage_criteria import StageCriterion
 from devops_cli.roadmap.implement.implement_step import (
     EarlierStop,
     FixRequest,
@@ -151,7 +152,7 @@ from devops_cli.roadmap.implement.implement_trace import (
     ImplementTrace,
 )
 from devops_cli.roadmap.owner_question import OwnerQuestion, QuestionOption
-from devops_cli.roadmap.plan_read import PlanReadError, merged_recorded_tests
+from devops_cli.roadmap.plan_read import PlanReadError, merged_recorded_tests, read_criteria
 from devops_cli.roadmap.premise import false_premises
 from devops_cli.roadmap.project_profile import ProjectProfile, ProjectStep, resolve_profile
 from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, build_body
@@ -164,7 +165,7 @@ from devops_cli.roadmap.stage.stage_change import (
     measure_groups,
     safe_text,
 )
-from devops_cli.roadmap.stage.stage_criteria import StageCriterion, criterion_problems
+from devops_cli.roadmap.stage.stage_criteria import criterion_problems
 from devops_cli.roadmap.stage.stage_form import form_problems
 from devops_cli.roadmap.stage.stage_paths import StagedTree, path_problems
 from devops_cli.roadmap.stage.stage_split import ask_split
@@ -497,33 +498,6 @@ def _step_spend(outcome: StepOutcome) -> dict[str, Any]:
 def _outcome_label(outcome: StepOutcome) -> str:
     """The label of the step that left `outcome`: its group, or the fix of a failed check."""
     return _step_label(outcome.group) if outcome.group else MESSAGES.roadmap.implement_step_fix
-
-
-def _parse_tasks_criteria(tasks_md: str) -> list[StageCriterion]:
-    if "## Criteria" not in tasks_md:
-        return []
-    section = tasks_md.partition("## Criteria\n\n")[2].partition("\n\n## ")[0]
-    criteria: list[StageCriterion] = []
-    for line in section.splitlines():
-        line = line.strip()
-        if not line.startswith("- "):
-            continue
-        content = line[2:].strip()
-        if content.startswith("Group "):
-            num_part, _, text = content[6:].partition(":")
-            if num_part.isdigit():
-                criteria.append(StageCriterion(group=int(num_part), criterion=text.strip()))
-        elif content.startswith("Pending person:"):
-            rest = content[15:].strip()
-            crit, _, reason = rest.partition(",")
-            criteria.append(
-                StageCriterion(
-                    group="pending-person",
-                    criterion=crit.strip(),
-                    reason=reason.strip(),
-                )
-            )
-    return criteria
 
 
 def _replace_criteria_section(tasks_md: str, new_criteria_sec: str) -> str:
@@ -1002,6 +976,17 @@ class _ItemRun:
             ),
         )
 
+    def _read_split_criteria(self, tasks_text: str) -> list[StageCriterion]:
+        try:
+            return read_criteria(tasks_text)
+        except PlanReadError as error:
+            raise _StopError(
+                self.step,
+                error.reason,
+                failure_class=FailureClass.PLAN_DEFECT,
+                action_left=FailureAction.WAIT,
+            ) from error
+
     def _handle_over_window(
         self,
         group: TaskGroup,
@@ -1027,7 +1012,7 @@ class _ItemRun:
                 action_left=FailureAction.WAIT,
             )
 
-        current_criteria = _parse_tasks_criteria(tasks_text)
+        current_criteria = self._read_split_criteria(tasks_text)
         asked = {
             "number": self.number,
             "title": self.target.item.title,

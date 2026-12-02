@@ -202,6 +202,65 @@ def test_the_reader_reads_a_pending_person_criterion_with_commas() -> None:
     assert read_change(_files(original)).criteria == original.criteria
 
 
+def test_read_criteria_reads_a_pending_person_bullet_that_holds_a_comma() -> None:
+    from devops_cli.roadmap.plan_read import read_criteria
+
+    tasks = (
+        "## Criteria\n\n"
+        '- Pending person: {"criterion": "A person runs the steps, and records the output", '
+        '"reason": "It needs the live cluster."}\n'
+        "- Pending person: A person runs the steps., It needs the live cluster.\n"
+        "- Pending person: A person runs the steps, Needs the live cluster.\n"
+    )
+
+    entries = read_criteria(tasks)
+
+    assert [(entry.criterion, entry.reason) for entry in entries] == [
+        ("A person runs the steps, and records the output", "It needs the live cluster."),
+        ("A person runs the steps.", "It needs the live cluster."),
+        ("A person runs the steps", "Needs the live cluster."),
+    ]
+    assert {entry.group for entry in entries} == {PENDING_PERSON}
+
+
+@pytest.mark.parametrize(
+    "bullet",
+    [
+        "- Pending person: [1]",
+        '- Pending person: {"criterion":1,"reason":"x"}',
+        "- Pending person: No comma separator",
+    ],
+)
+def test_read_criteria_rejects_malformed_pending_person_bullets(bullet: str) -> None:
+    from devops_cli.roadmap.plan_read import PlanReadError, read_criteria
+
+    with pytest.raises(PlanReadError) as exc_info:
+        read_criteria(f"## Criteria\n\n{bullet}\n")
+
+    assert bullet.removeprefix("- ") in exc_info.value.reason
+
+
+def test_a_pending_person_criterion_with_a_comma_reads_back() -> None:
+    from devops_cli.roadmap.plan_read import read_back_problems
+
+    for text in (
+        "A person runs the steps, and records the output",
+        "A person checks the node, e.g., the drain check",
+    ):
+        original = make_stage_proposal(
+            criteria=[
+                {
+                    "criterion": text,
+                    "group": PENDING_PERSON,
+                    "reason": "It needs the live cluster.",
+                }
+            ]
+        )
+        files = _files(original)
+        assert read_change(files).criteria == original.criteria
+        assert read_back_problems(files, original) == []
+
+
 def _with_criterion_group(number: int) -> dict[str, str]:
     original = make_stage_proposal(
         criteria=[{"criterion": "The command prints one line for each problem", "group": 1}]

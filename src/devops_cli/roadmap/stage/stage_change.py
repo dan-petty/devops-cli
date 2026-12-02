@@ -16,6 +16,7 @@ reads.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import shlex
@@ -3537,7 +3538,10 @@ def criteria_section(criteria: Sequence[StageCriterion]) -> str:
     texts = MESSAGES.roadmap
     lines = [
         texts.stage_criteria_pending.format(
-            criterion=one_line(c.criterion), reason=one_line(c.reason or "")
+            entry=json.dumps(
+                {"criterion": one_line(c.criterion), "reason": one_line(c.reason or "")},
+                ensure_ascii=False,
+            )
         )
         if c.group == PENDING_PERSON
         else texts.stage_criteria_line.format(criterion=one_line(c.criterion), group=c.group)
