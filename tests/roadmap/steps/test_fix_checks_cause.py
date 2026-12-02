@@ -11,6 +11,8 @@ text of their logs and files: the tests read no live pull request.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from devops_cli.roadmap.implement.implement_fix_scope import RepairScope, repair_scope
@@ -104,8 +106,8 @@ LOG_6041 = (
 )
 
 
-def _scope() -> RepairScope:
-    return repair_scope(parse_task_groups(PLAN), FOLDER)
+def _scope(tmp_path: Path) -> RepairScope:
+    return repair_scope(parse_task_groups(PLAN), FOLDER, tmp_path)
 
 
 def _change(**kwargs: frozenset[str]) -> BranchChange:
@@ -135,10 +137,12 @@ def test_changed_definitions_name_a_changed_signature_and_not_an_unchanged_funct
     assert changed_definitions(REVIEW_BASE, None) == {"review_pr", "_run_pr_review_workflow"}
 
 
-def test_a_test_that_calls_a_changed_function_is_in_scope_with_its_file_named() -> None:
+def test_a_test_that_calls_a_changed_function_is_in_scope_with_its_file_named(
+    tmp_path: Path,
+) -> None:
     """The case of #6114: the log names no path of the plan, and the failed test calls the
     function whose signature the plan changes."""
-    verdict = judge_scope(LOG_6114, _scope(), _change, _files().get)
+    verdict = judge_scope(LOG_6114, _scope(tmp_path), _change, _files().get)
 
     assert verdict.in_scope is True
     assert [cause.path for cause in verdict.caused] == [REGRESSION]
@@ -146,15 +150,15 @@ def test_a_test_that_calls_a_changed_function_is_in_scope_with_its_file_named() 
     assert verdict.outside == ()
 
 
-def test_a_test_of_a_changed_module_is_in_scope() -> None:
-    verdict = judge_scope(LOG_6114, _scope(), _change, _files(regression=IMPORTER).get)
+def test_a_test_of_a_changed_module_is_in_scope(tmp_path: Path) -> None:
+    verdict = judge_scope(LOG_6114, _scope(tmp_path), _change, _files(regression=IMPORTER).get)
 
     assert [cause.path for cause in verdict.caused] == [REGRESSION]
     assert "`devops_cli.commands.review`" in verdict.caused[0].reason
 
 
-def test_a_failure_that_the_change_does_not_cause_stops_and_names_the_file() -> None:
-    verdict = judge_scope(LOG_6114, _scope(), _change, _files(regression=UNRELATED).get)
+def test_a_failure_that_the_change_does_not_cause_stops_and_names_the_file(tmp_path: Path) -> None:
+    verdict = judge_scope(LOG_6114, _scope(tmp_path), _change, _files(regression=UNRELATED).get)
 
     assert verdict.in_scope is False
     assert [cause.path for cause in verdict.outside] == [REGRESSION]
@@ -170,40 +174,46 @@ def test_a_failure_that_the_change_does_not_cause_stops_and_names_the_file() -> 
     ],
     ids=["expired-ignore", "file-not-in-the-checkout"],
 )
-def test_a_log_that_names_no_file_of_the_checkout_stops_with_a_reason(log: str) -> None:
-    verdict = judge_scope(log, _scope(), _change, {}.get)
+def test_a_log_that_names_no_file_of_the_checkout_stops_with_a_reason(
+    log: str, tmp_path: Path
+) -> None:
+    verdict = judge_scope(log, _scope(tmp_path), _change, {}.get)
 
     assert (verdict.in_scope, verdict.caused, verdict.outside) == (False, (), ())
     assert "names no path of the plan" in verdict.stop_reason()
 
 
-def test_a_log_that_names_a_path_of_the_plan_is_in_scope_with_no_extra_file() -> None:
+def test_a_log_that_names_a_path_of_the_plan_is_in_scope_with_no_extra_file(
+    tmp_path: Path,
+) -> None:
     log = f'{REVIEW}:12: error: Missing named argument "in_runner"  [call-arg]\n'
 
-    verdict = judge_scope(log, _scope(), _no_read, {REVIEW: REVIEW_HEAD}.get)
+    verdict = judge_scope(log, _scope(tmp_path), _no_read, {REVIEW: REVIEW_HEAD}.get)
 
     assert (verdict.in_scope, verdict.caused) == (True, ())
 
 
-def test_a_lint_error_in_a_caller_outside_the_plan_is_in_scope() -> None:
+def test_a_lint_error_in_a_caller_outside_the_plan_is_in_scope(tmp_path: Path) -> None:
     """A caller in `src/` that the plan does not list: mypy names it, and it calls the changed
     function."""
     caller = "src/devops_cli/roadmap/review_job.py"
     text = "from devops_cli.commands.review import _run_pr_review_workflow\n"
     log = f'{caller}:1: error: Missing named argument "in_runner"  [call-arg]\n'
 
-    verdict = judge_scope(log, _scope(), _change, {caller: text}.get)
+    verdict = judge_scope(log, _scope(tmp_path), _change, {caller: text}.get)
 
     assert [cause.path for cause in verdict.caused] == [caller]
 
 
-def test_a_snapshot_test_of_a_changed_command_is_in_scope_and_has_a_fixer_of_tier1() -> None:
+def test_a_snapshot_test_of_a_changed_command_is_in_scope_and_has_a_fixer_of_tier1(
+    tmp_path: Path,
+) -> None:
     """The case of #6041: the snapshot of the tool listing differs. Tier 1 writes it again, and
     the scope check takes the snapshot test when the branch changes a source module."""
     listing = "from devops_cli.ai.mcp.server import mcp\n"
     change = BranchChange(paths=frozenset({"src/devops_cli/commands/rag.py"}))
 
-    verdict = judge_scope(LOG_6041, _scope(), lambda: change, {LISTING: listing}.get)
+    verdict = judge_scope(LOG_6041, _scope(tmp_path), lambda: change, {LISTING: listing}.get)
 
     assert snapshot_tests(LOG_6041) == (LISTING,)
     assert tier1_causes("Tests & Coverage (shard 3 of 4)", LOG_6041).snapshots == (LISTING,)
