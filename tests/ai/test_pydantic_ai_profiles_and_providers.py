@@ -586,6 +586,33 @@ def test_a_gateway_route_that_is_not_a_claude_group_keeps_the_profile_of_its_pro
     assert "max_tokens" not in (resolved.settings or {})
 
 
+def test_request_output_limit_and_gateway_task_max_tokens(remote_bridge: Any, web: WebFake) -> None:
+    """`request_output_limit` reports the Claude cap or the task `max_tokens`, and gateway
+    resolution applies `ai.tasks.stage.max_tokens` when configured (#8057)."""
+    settings = _remote_settings("gateway", gateway_url=_EXAMPLE_GATEWAY)
+    stage_unset = settings.ai.for_task("stage")
+    assert remote_bridge.request_output_limit("claude-sonnet-5-5", stage_unset) == (
+        CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS
+    )
+    assert remote_bridge.request_output_limit("deepseek-v4.1-flash-1017", stage_unset) is None
+
+    settings.ai.tasks.stage.max_tokens = 16384
+    stage_set = settings.ai.for_task("stage")
+    assert remote_bridge.request_output_limit("deepseek-v4.1-flash-1017", stage_set) == 16384
+    assert remote_bridge.request_output_limit("claude-sonnet-5-5", stage_set) == (
+        CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS
+    )
+
+    task_settings = settings.model_copy(update={"ai": stage_set})
+    body = _planner_request(remote_bridge, web, "deepseek-v4.1-flash-1017")
+    assert "max_tokens" not in body
+
+    resolved = remote_bridge.resolve_pydantic_ai_model(
+        "deepseek-v4.1-flash-1017", settings=task_settings
+    )
+    assert (resolved.settings or {}).get("max_tokens") == 16384
+
+
 def test_a_claude_name_under_a_direct_provider_takes_no_gateway_settings(
     remote_bridge: Any,
 ) -> None:

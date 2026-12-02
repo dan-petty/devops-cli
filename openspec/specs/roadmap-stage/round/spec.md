@@ -192,15 +192,19 @@ After the job records an item, it SHALL add to its draft pull request the `type/
 - **THEN** the plan lists the read of `.github/labels.yml` and the request that adds a label to the draft, and the run makes no request
 
 ### Requirement: A failed item is recorded in its job record
-When the plan or a write of an item fails, the job SHALL record the time (`stage.failed_at`) and the class of the error (`stage.failed_error`) in the job record of the item. A run that stages the item or stops it on the budget SHALL clear both keys.
+When the plan or a write of an item fails, the job SHALL record the time (`stage.failed_at`), the class of the error (`stage.failed_error`) and the reason of the failure (`stage.failed_detail`) in the job record of the item. The reason SHALL hold the finish reason and the output token count of a reply that the output token limit cut. A run that stages the item or stops it on the budget SHALL clear all three keys.
 
 #### Scenario: A failure is recorded
 - **WHEN** the model call fails for an item with the error class `AIClientError`
 - **THEN** the job record of the item holds the time of the round and `AIClientError`
 
+#### Scenario: A reply cut by the output token limit is recorded
+- **WHEN** a stage plan run ends with the finish reason `length` and an output token count
+- **THEN** the job record of the item holds `length` and that output token count under `stage.failed_detail`
+
 #### Scenario: The item is staged
 - **WHEN** a run stages an item whose job record holds a failure
-- **THEN** the job record of the item holds neither key afterwards
+- **THEN** the job record of the item holds none of the three keys afterwards
 
 ### Requirement: The staged commit is the default branch of origin
 A round SHALL take as the staged commit the commit of `origin/<default branch>` that it fetched, not the HEAD of the clone. Before it plans a selected item, the job SHALL move the clone to the staged commit with a fast-forward merge. A clone that does not hold the staged commit after that merge SHALL fail the run. The premise probe, the path check and the tools SHALL read the staged commit.

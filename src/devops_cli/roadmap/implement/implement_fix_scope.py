@@ -6,9 +6,11 @@ failed check whose cause lies outside the plan gives the turn nothing to fix. Th
 asks the scope first (`fix_checks_cause.judge_scope`): a failed check whose log names no path of the
 scope gets no model fix.
 
-The scope holds the paths that the plan names in the code spans of its groups, and the folder of
-the change. The log of the failed run is the evidence: it names the files that a
-linter, a type check or a test reports, with the same paths as the annotations of the check run.
+The scope holds the file paths that the plan names in the code spans of its groups (a slash, a
+known suffix, or an existing file under the checkout root, excluding commands and bare identifiers
+such as function names), and the folder of the change (#4028, #6122). The log of the failed run is
+the evidence: it names the files that a linter, a type check or a test reports, with the same paths
+as the annotations of the check run.
 """
 
 from __future__ import annotations
@@ -16,7 +18,9 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 
+from devops_cli.roadmap.implement.implement_size import is_plan_path
 from devops_cli.roadmap.implement.implement_strays import plan_paths
 from devops_cli.roadmap.step_files import TaskGroup
 
@@ -38,8 +42,12 @@ class RepairScope:
         )
 
 
-def repair_scope(groups: Iterable[TaskGroup], folder: str) -> RepairScope:
-    """The scope of the plan `groups` and the change folder `folder`, relative to the checkout. A
-    code span with a space is a command and no path."""
-    paths = sorted(path for path in plan_paths(groups) if " " not in path)
+def repair_scope(groups: Iterable[TaskGroup], folder: str, root: Path) -> RepairScope:
+    """The scope of the plan `groups` and the change folder `folder`, relative to the checkout
+    `root`. Keeps spans without spaces that match a plan path or exist as files under `root`."""
+    paths = sorted(
+        path
+        for path in plan_paths(groups)
+        if " " not in path and (is_plan_path(path) or (root / path).is_file())
+    )
     return RepairScope(paths=tuple(paths), folder=folder)

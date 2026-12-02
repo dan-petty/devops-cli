@@ -4679,12 +4679,12 @@ class RoadmapMessages:
     stage_stop_no_tool_call: str = "no tool call"
     # The plan run of the toolbox stopped with no plan; `reason` is the fixed text of its stop.
     stage_run_stopped: str = "The plan run stopped before it gave a plan: {reason}."
-    # The output token limit of the request cut the reply of the plan or review run (#4220). The
-    # reply holds no part, so it is no schema failure. The limit is a Claude group's `max_tokens`.
+    # The output token limit of the request cut the reply of the plan or review run (#4220, #8057).
+    # The reply holds no part, so it is no schema failure. Names the model, limit, and task setting.
     stage_output_limit: str = (
-        "The output token limit (max_tokens) of the request cut the reply of the run before it "
-        "held a plan: {reason}. Raise CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS, or use a model "
-        "that allows a longer reply."
+        "The output token limit of the request ({limit}) cut the reply of {model} before it held "
+        "a plan (finish_reason={finish_reason}, output_tokens={output_tokens}): {reason}. "
+        "Raise {setting}, or use a model that allows a longer reply."
     )
     # A tool call of the last reply held arguments that are not JSON (#4228). The gateway joined the
     # arguments of several calls into one text. The reply broke no schema, so no violation count.
@@ -5630,7 +5630,7 @@ class RoadmapMessages:
     stage_weakened_entry: str = "**{check}**: Stopped: {stopped} Safeguard: {safeguard}"
     # A line starts with a fixed word, so that a criterion cannot start a block (a heading or a task).
     stage_criteria_line: str = "Group {group}: {criterion}"
-    stage_criteria_pending: str = "Pending person: {criterion}, {reason}"
+    stage_criteria_pending: str = "Pending person: {entry}"
     stage_problem_path: str = (
         "Group {group} names `{path}` in {place}. The staged commit has no such file, and no "
         "group up to group {group} creates it. Name a file that exists. In a stage reply, make "

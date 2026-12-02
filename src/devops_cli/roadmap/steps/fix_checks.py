@@ -231,7 +231,7 @@ def check_scope(worktree: Path, item_num: int, log: str, is_stage_plan: bool) ->
         groups = parse_task_groups(tasks_file.read_text(encoding="utf-8"))
     except RoadmapImplementError, OSError, ValueError:
         return ScopeVerdict(in_scope=False)
-    scope = repair_scope(groups, change.relative_to(worktree).as_posix())
+    scope = repair_scope(groups, change.relative_to(worktree).as_posix(), worktree)
     return judge_scope(log, scope, lambda: read_branch_change(worktree), checkout_reader(worktree))
 
 

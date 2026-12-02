@@ -3195,7 +3195,7 @@ def test_rejected_credentials_stop_the_run_at_the_first_item(
 
 
 def test_the_models_text_makes_no_live_link_mention_or_marker(
-    store: InMemoryRoadmapStore, web_key: None, crawl4ai: WebFake
+    store: InMemoryRoadmapStore, web_key: None, browser: BrowserFake
 ) -> None:
     number = _item(store)
     hostile = _covers(

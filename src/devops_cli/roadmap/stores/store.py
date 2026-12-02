@@ -293,6 +293,7 @@ class StageRecordKey(StrEnum):
     JEV = "stage.jev"
     FAILED_AT = "stage.failed_at"
     FAILED_ERROR = "stage.failed_error"
+    FAILED_DETAIL = "stage.failed_detail"
     FAILED_STEP = "stage.failed_step"
     FAILED_CLASS = "stage.failed_class"
     PLAN_DEFECTS = "stage.plan_defects"
@@ -330,6 +331,7 @@ STAGE_LEDGER_KEYS: Final[frozenset[StageRecordKey]] = frozenset(
     {
         StageRecordKey.FAILED_AT,
         StageRecordKey.FAILED_ERROR,
+        StageRecordKey.FAILED_DETAIL,
         StageRecordKey.FAILED_STEP,
         StageRecordKey.FAILED_CLASS,
         StageRecordKey.PLAN_DEFECTS,
