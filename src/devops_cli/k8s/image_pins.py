@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import ipaddress
 import itertools
+import re
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -47,9 +48,11 @@ from urllib.parse import urlsplit
 
 import dns.name
 import httpx2
+import tenacity
 import yaml
 
 from devops_cli.config.defaults import DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
+from devops_cli.core import clock
 from devops_cli.core.process import PlannedProcessResult, run_subprocess
 from devops_cli.core.serialization import YAML_SAFE_LOADER
 from devops_cli.docker.registry import image_reference, tag_digest
@@ -86,6 +89,32 @@ _PLAN_CONTAINERS = ("prepare", "upgrade")
 _KUSTOMIZE = ("kubectl", "kustomize")
 # Images resolved at the same time: each resolve waits on its registry, so the CPUs set no bound.
 _RESOLVE_WORKERS = 8
+# Bounded attempts and transient download patterns when `helm template` downloads a chart (#8046).
+_CHART_RENDER_ATTEMPTS = 3
+_TRANSIENT_CHART_ERROR = re.compile(
+    r"\b(?:429|502|503|504|618)\b"
+    r"|jwt:expired"
+    r"|connection (?:reset|refused|timed out|closed)"
+    r"|i/o timeout"
+    r"|tls handshake timeout"
+    r"|unexpected eof"
+    r"|context deadline exceeded"
+    r"|temporary failure",
+    re.IGNORECASE,
+)
+
+
+class _TransientChartError(Exception):
+    """Temporary `helm template` download failure that merits another attempt (#8046)."""
+
+    def __init__(self, stderr: str) -> None:
+        self.stderr = stderr
+        super().__init__(stderr)
+
+
+def _is_transient_chart_failure(stderr: str) -> bool:
+    """Whether `stderr` from `helm template` names a transient download failure (#8046)."""
+    return bool(_TRANSIENT_CHART_ERROR.search(stderr))
 
 
 @dataclass(frozen=True)
@@ -376,18 +405,43 @@ def _kustomize_stream(stream: str, workdir: Path, namespace: str | None = None) 
 
 
 def _render_chart(command: list[str], workdir: Path, namespace: str | None = None) -> str:
-    """Render a chart with `command`, then build its output in `namespace` (`_kustomize_stream`)."""
-    proc = run_subprocess(
-        command,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+    """Render a chart with `command`, then build its output in `namespace` (`_kustomize_stream`).
+
+    Temporary download failures retry up to `_CHART_RENDER_ATTEMPTS` times via `tenacity` (#8046).
+    """
+
+    def _run_helm_template() -> Any:
+        proc = run_subprocess(
+            command,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+        )
+        if isinstance(proc, PlannedProcessResult):
+            return proc
+        if proc.returncode != 0:
+            stderr = (proc.stderr or "").strip()
+            if _is_transient_chart_failure(stderr):
+                raise _TransientChartError(stderr)
+            raise ImagePinError(f"{' '.join(command[:3])} failed: {stderr}")
+        return proc
+
+    retrying = tenacity.Retrying(
+        stop=tenacity.stop_after_attempt(_CHART_RENDER_ATTEMPTS),
+        retry=tenacity.retry_if_exception_type(_TransientChartError),
+        wait=tenacity.wait_exponential_jitter(initial=1.0, max=4.0, jitter=1.0),
+        sleep=clock.sleep,
+        reraise=True,
     )
+    try:
+        proc = retrying(_run_helm_template)
+    except _TransientChartError as exc:
+        raise ImagePinError(
+            f"{' '.join(command[:4])} failed after {_CHART_RENDER_ATTEMPTS} attempts: {exc.stderr}"
+        ) from exc
     if isinstance(proc, PlannedProcessResult):
         return ""
-    if proc.returncode != 0:
-        raise ImagePinError(f"{' '.join(command[:3])} failed: {(proc.stderr or '').strip()}")
     return _kustomize_stream(proc.stdout or "", workdir, namespace)
 
 
