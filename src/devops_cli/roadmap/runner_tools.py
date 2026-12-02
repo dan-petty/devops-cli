@@ -168,6 +168,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _base("true", "test:live"),
     _base("false", "test:live"),
     _base("test", "test:live"),
+    _base("mkdir", "test:live"),
 )
 
 # The tools of the image, which the smoke test checks on the built image.
