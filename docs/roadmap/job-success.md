@@ -50,6 +50,7 @@ Some attempts write no line:
 - An alternatives check whose body a person changed since the read writes no line. The next round checks the item again.
 - A refine item that a person or another job changed since the read writes no line. Refine does not write the item, the round does not fail, and the next round reads the item again.
 - An intake candidate that another writer changed between the plan and the write writes no line, for example an issue that `devops roadmap intake` in an agent session placed itself. Intake writes nothing for the candidate, the round does not fail, and the next plan decides the candidate again. The candidate still adds 1 to `devops_cli_roadmap_intake_candidates_total` with `result=skipped` (#5166).
+- A `fix_checks` Job that ends with `skipped` and a reason that starts with `Head has moved` writes no line. The watch row still adds 1 to `devops_cli_service_fix_checks_jobs_total` with `result=skipped` (#6359).
 
 A change that adds a cap extension to a job adds the count `extensions` to the line of that job.
 

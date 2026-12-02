@@ -62,7 +62,13 @@ HEAD = "a" * 40
 CHECK = "Static Analysis"
 DUE = FixDue(pull=7, head=HEAD, check=CHECK, item=5)
 PLANNED_LINE = json.dumps(
-    {"job": "fix_checks", "repo": REPO, "pull": 7, "result": "planned", "reason": "Plan: repair"}
+    {
+        "job": "fix_checks",
+        "repo": REPO,
+        "pull": 7,
+        "result": "planned",
+        "reason": "Plan: repair",
+    }
 )
 
 
@@ -86,7 +92,14 @@ def _env(job: dict[str, Any]) -> dict[str, str]:
 
 
 def _round(due: tuple[FixDue, ...] = (DUE,), *, at: Any = NOW) -> Any:
-    return run_fix_checks_round(REPO, due, now=at, jobs=ClusterJobs())
+    by_pull = {item.pull: item.head for item in due}
+    return run_fix_checks_round(
+        REPO,
+        due,
+        now=at,
+        jobs=ClusterJobs(),
+        head_of=lambda pull: by_pull.get(pull, HEAD),
+    )
 
 
 def _end(job: dict[str, Any], condition: str = "Complete", *, at: Any = NOW) -> None:
@@ -214,7 +227,11 @@ def test_launch_creates_the_job_of_runner_job_with_a_memory_limit_equal_to_its_r
 
     (created,) = _jobs(kube)
     resources = _container(created)["resources"]
-    assert (created["spec"], resources["requests"]["memory"], resources["limits"]["memory"]) == (
+    assert (
+        created["spec"],
+        resources["requests"]["memory"],
+        resources["limits"]["memory"],
+    ) == (
         runner_job(cronjob_template(RUNNER_TEMPLATE), unit)["spec"],
         "11Gi",
         "11Gi",
@@ -262,7 +279,9 @@ def test_a_fix_job_with_no_free_place_waits_suspended_and_holds_the_place_of_a_n
     )
 
 
-def test_the_round_resumes_the_waiting_fix_job_when_a_place_frees(kube: FakeCluster) -> None:
+def test_the_round_resumes_the_waiting_fix_job_when_a_place_frees(
+    kube: FakeCluster,
+) -> None:
     kube.custom_objects.objects[JOBS] = [
         _model_job("devops-cli-implement-project-1-abc123", "roadmap-implement"),
         _model_job("devops-cli-stage-project-2-0123456789", "roadmap-stage"),
@@ -402,7 +421,10 @@ def test_the_result_line_of_a_job_on_the_phases_is_read_from_publish_then_prepar
             "devops",
             init_containers=("prepare", "agent"),
             containers=("publish",),
-            init_statuses=[status("prepare", terminated(0)), status("agent", terminated(0))],
+            init_statuses=[
+                status("prepare", terminated(0)),
+                status("agent", terminated(0)),
+            ],
             statuses=[status("publish", terminated(0))],
         )
     ]
@@ -458,7 +480,9 @@ def test_the_attempts_after_the_first_stop_at_the_continuations_of_an_item(
     assert len(_jobs(kube)) == 2
 
 
-def test_a_command_that_exited_1_is_an_error_and_gets_no_next_attempt(kube: FakeCluster) -> None:
+def test_a_command_that_exited_1_is_an_error_and_gets_no_next_attempt(
+    kube: FakeCluster,
+) -> None:
     """A typed stop, such as a refused checkout, exits 1 with no result line: a next attempt would
     stop the same way (#5027)."""
     _round()
@@ -474,7 +498,12 @@ def test_a_command_that_exited_1_is_an_error_and_gets_no_next_attempt(kube: Fake
     first = _round()
     later = _round(at=NOW + timedelta(days=1))
 
-    assert (first.reported, _count("error") - before, later.created, len(_jobs(kube))) == (
+    assert (
+        first.reported,
+        _count("error") - before,
+        later.created,
+        len(_jobs(kube)),
+    ) == (
         {name: "error"},
         1,
         (),
@@ -496,7 +525,10 @@ def test_a_job_with_a_result_line_ends_its_unit(kube: FakeCluster) -> None:
 
 def test_the_result_line_is_the_last_line_of_the_step() -> None:
     other = json.dumps({"job": "other", "result": "x"})
-    assert (result_of(f"{PLANNED_LINE}\n{other}\nnot json {{\n"), result_of("no line\n")) == (
+    assert (
+        result_of(f"{PLANNED_LINE}\n{other}\nnot json {{\n"),
+        result_of("no line\n"),
+    ) == (
         "planned",
         None,
     )
@@ -512,7 +544,9 @@ def _template_implement() -> RoadmapImplementConfig:
 
 
 @pytest.mark.parametrize("implement", [RoadmapImplementConfig(), _template_implement()])
-def test_the_limits_of_a_fix_job_nest_under_the_cap(implement: RoadmapImplementConfig) -> None:
+def test_the_limits_of_a_fix_job_nest_under_the_cap(
+    implement: RoadmapImplementConfig,
+) -> None:
     """request < command < step < unit <= 14400 s, and the unit at least 300 s above the step,
     for the code defaults and for the values of the ConfigMap template."""
     deadline = fix_checks_deadline(implement)
@@ -546,7 +580,13 @@ def test_limits_that_break_the_order_are_refused(values: dict[str, int], named: 
 # ── The queue stays bounded (#6018) ──────────────────────────────────────────────────────
 
 STOPPED_LINE = json.dumps(
-    {"job": "fix_checks", "repo": REPO, "pull": 7, "result": "stopped", "reason": "Out of scope"}
+    {
+        "job": "fix_checks",
+        "repo": REPO,
+        "pull": 7,
+        "result": "stopped",
+        "reason": "Out of scope",
+    }
 )
 
 
@@ -567,7 +607,12 @@ def _stored_due(store: InMemoryRoadmapStore, due: FixDue | None = None) -> FixDu
 
 def _stored_round(store: InMemoryRoadmapStore, due: FixDue, *, at: Any = NOW) -> Any:
     return run_fix_checks_round(
-        REPO, (_stored_due(store, due),), now=at, jobs=ClusterJobs(), store=store
+        REPO,
+        (_stored_due(store, due),),
+        now=at,
+        jobs=ClusterJobs(),
+        store=store,
+        head_of=lambda _pull: due.head,
     )
 
 
@@ -594,7 +639,10 @@ def test_the_item_record_keeps_the_attempt_when_the_ttl_deletes_the_job(
     result = _stored_round(store, due, at=NOW + timedelta(days=1))
 
     (second,) = _jobs(kube)
-    assert (result.created, second["metadata"]["annotations"]["roadmap.devops-cli/attempt"]) == (
+    assert (
+        result.created,
+        second["metadata"]["annotations"]["roadmap.devops-cli/attempt"],
+    ) == (
         (RepoRef(REPO).unit_name(ServiceRow.FIX_CHECKS, f"7:{HEAD}:{CHECK}#2", due.item),),
         "2",
     )
@@ -625,13 +673,18 @@ def test_mode_plan_writes_no_unit_record(kube: FakeCluster, store: InMemoryRoadm
 
     item = store.item(due.item)
     assert item is not None
-    assert (list(reported.reported.values()), item.job_record.get(FixChecksRecordKey.UNITS)) == (
+    assert (
+        list(reported.reported.values()),
+        item.job_record.get(FixChecksRecordKey.UNITS),
+    ) == (
         ["none"],
         None,
     )
 
 
-def test_no_new_unit_while_a_fix_job_of_the_same_pull_request_lives(kube: FakeCluster) -> None:
+def test_no_new_unit_while_a_fix_job_of_the_same_pull_request_lives(
+    kube: FakeCluster,
+) -> None:
     """A test shard that fails while the Job of the lint check of the same head runs gets no
     Job. It gets one after that Job ends with no repair."""
     shard = FixDue(pull=7, head=HEAD, check="Tests & Coverage (shard 1/4)", item=5)
@@ -644,7 +697,12 @@ def test_no_new_unit_while_a_fix_job_of_the_same_pull_request_lives(kube: FakeCl
 
     after = _round((shard,), at=NOW + timedelta(minutes=5))
 
-    assert (held.created, held.queued, len(after.created), len(_jobs(kube))) == ((), (), 1, 2)
+    assert (held.created, held.queued, len(after.created), len(_jobs(kube))) == (
+        (),
+        (),
+        1,
+        2,
+    )
 
 
 def _wait_limit() -> timedelta:
@@ -697,7 +755,10 @@ def test_a_fix_job_within_the_wait_limit_is_kept(kube: FakeCluster) -> None:
 
     result = _round((), at=NOW + _wait_limit())
 
-    assert (result.expired, [job["metadata"]["name"] for job in _jobs(kube)]) == ((), [name])
+    assert (result.expired, [job["metadata"]["name"] for job in _jobs(kube)]) == (
+        (),
+        [name],
+    )
 
 
 def test_a_job_that_its_deadline_ended_has_its_own_outcome_and_no_next_attempt(
@@ -721,9 +782,85 @@ def test_a_job_that_its_deadline_ended_has_its_own_outcome_and_no_next_attempt(
     first = _round()
     later = _round(at=NOW + timedelta(days=1))
 
-    assert (first.reported, _count("deadline") - before, later.created, len(_jobs(kube))) == (
+    assert (
+        first.reported,
+        _count("deadline") - before,
+        later.created,
+        len(_jobs(kube)),
+    ) == (
         {job["metadata"]["name"]: "deadline"},
         1,
         (),
         1,
     )
+
+
+def test_a_moved_head_skip_writes_no_result_line_and_counts_skipped(
+    kube: FakeCluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A Job that ended `skipped` with reason `Head has moved` emits no `roadmap job result:`
+    line and adds one to `devops_cli_service_fix_checks_jobs_total{result=\"skipped\"}` (#6359)."""
+    _round()
+    (job,) = _jobs(kube)
+    _end(job)
+    skipped_line = json.dumps(
+        {
+            "job": "fix_checks",
+            "repo": REPO,
+            "pull": 7,
+            "result": "skipped",
+            "head": HEAD,
+            "reason": "Head has moved",
+        }
+    )
+    kube.core.answers["list_namespaced_pod"] = [pod(f"{job['metadata']['name']}-x1", "devops")]
+    kube.core.answers["read_namespaced_pod_log"] = f"{skipped_line}\n"
+    store = InMemoryRoadmapStore(repo=REPO)
+    item_num = store.seed_issue("Moved head item", fields={ItemField.PRIORITY: "P2-Medium"})
+    job["metadata"]["labels"]["roadmap.devops-cli/item"] = str(item_num)
+    before = _count("skipped")
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        reported = run_fix_checks_round(
+            REPO,
+            (FixDue(pull=7, head=HEAD, check=CHECK, item=item_num),),
+            now=NOW,
+            jobs=ClusterJobs(),
+            store=store,
+        )
+
+    lines = [r.getMessage() for r in caplog.records if "job=fix_checks" in r.getMessage()]
+    (held,) = _jobs(kube)
+    assert (
+        reported.reported,
+        lines,
+        _count("skipped") - before,
+        held["metadata"]["annotations"][OUTCOME_ANNOTATION],
+    ) == ({job["metadata"]["name"]: "skipped"}, [], 1, "skipped")
+
+
+def test_the_round_reads_the_pull_request_head_and_skips_when_moved(
+    kube: FakeCluster, github_api: Any
+) -> None:
+    """`run_fix_checks_round` re-reads the pull request head before creating a fix-checks Job and
+    starts nothing when the pull request moved to another head (#6359)."""
+    from tests.support.fakes.github import github_json
+
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{DUE.pull}",
+        github_json(
+            {
+                "state": "open",
+                "draft": True,
+                "head": {"ref": "feat/5-x", "sha": "b" * 40},
+            }
+        ),
+    )
+
+    result = run_fix_checks_round(REPO, (DUE,), now=NOW, jobs=ClusterJobs())
+
+    assert (result.created, result.queued, _jobs(kube)) == ((), (), [])
+    assert [(r.method, r.url.path) for r in github_api.sent] == [
+        ("GET", f"/repos/{REPO}/pulls/{DUE.pull}")
+    ]

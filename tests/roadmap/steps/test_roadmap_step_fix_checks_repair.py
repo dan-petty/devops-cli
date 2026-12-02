@@ -1187,3 +1187,64 @@ def test_a_skip_that_git_refuses_stops_the_rebase_with_the_error_of_git(
     assert not fixed.done
     assert fixed.reason.startswith("Conflict: ")
     assert "could not discard changes" in fixed.reason
+
+
+def test_a_moved_remote_head_at_checkout_skips_with_exit_zero(
+    failed_draft: tuple[StageRepo, InMemoryRoadmapStore, str],
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+) -> None:
+    """When another commit reaches `origin` on the head branch after GitHub returned `status`,
+    the repair step returns `skipped` (`Head has moved`), runs no fixer, and exits 0 (#6359)."""
+    from devops_cli.commands.roadmap_step_fix_checks import fix_checks_cmd
+    from devops_cli.github.session import get_github_session
+    from devops_cli.roadmap.phases.files import RunFolders
+    from devops_cli.roadmap.steps.fix_checks_phases import prepare_phase, publish_phase
+
+    repo, store, head = failed_draft
+    api, _ = github_api_and_gh
+    tree = repo.git("rev-parse", f"{head}^{{tree}}")
+    moved = repo.git("commit-tree", tree, "-p", head, "-m", "work of another writer")
+    repo.git("push", "-q", "origin", f"{moved}:refs/heads/{BRANCH}")
+    script = ModelScript(*a_fix())
+    factory.set_llm_client_override(script.model())
+
+    report = run_fix_checks(
+        store,
+        STAGE_REPO,
+        PULL,
+        confirm=True,
+        repair=job_repair(STAGE_REPO),
+    )
+
+    assert (report.result, report.reason, report.head) == (
+        FixChecksResult.SKIPPED,
+        "Head has moved",
+        head,
+    )
+    assert (script.seen, repo.origin_git("rev-parse", BRANCH)) == ([], moved)
+
+    folders = RunFolders(tmp_path / "run")
+    client = get_github_session().client
+    prepared = prepare_phase(
+        store,
+        client,
+        STAGE_REPO,
+        PULL,
+        head=head,
+        check=None,
+        repair=job_repair(STAGE_REPO),
+        folders=folders,
+    )
+    assert prepared is not None
+    assert (prepared.result, prepared.reason) == (FixChecksResult.SKIPPED, "Head has moved")
+    state = json.loads((folders.state / "state.json").read_text(encoding="utf-8"))
+    assert state["ended"] is True
+    api.route("GET", f"/repos/{STAGE_REPO}/pulls/{PULL}", github_json(_pull_status(moved)))
+    assert (
+        publish_phase(
+            store, client, folders, job_repair(STAGE_REPO), repo=STAGE_REPO, pull=PULL, head=head
+        )
+        is None
+    )
+    assert callable(fix_checks_cmd)
