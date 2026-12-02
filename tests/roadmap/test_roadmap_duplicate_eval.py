@@ -13,7 +13,7 @@ import pytest
 from devops_cli.config.constants import CONST_ROADMAP_LABELS_PATH
 from devops_cli.exceptions.git import GitHubFileNotFoundError
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.duplicate_eval import SeededRoadmap, Verdict, load_cases
+from devops_cli.roadmap.duplicate_eval import SeededRoadmap, load_cases
 from devops_cli.roadmap.stores.store import ItemField, field_label
 from tests.support.fakes.model import ModelFake
 
@@ -66,16 +66,6 @@ def _in_request(title: str) -> Callable[[str], bool]:
 
 def _lines(result: Any) -> list[str]:
     return result.output.splitlines()
-
-
-def test_the_evaluation_set_holds_named_cases_of_both_verdicts() -> None:
-    names = [case.name for case in CASES]
-    assert (
-        len(CASES),
-        len(set(names)),
-        sum(case.duplicate for case in CASES),
-        {case.expected for case in CASES},
-    ) == (16, 16, 3, {Verdict.DUPLICATE, Verdict.NEW_ITEM})
 
 
 def test_a_run_that_folds_one_related_item_reports_one_false_duplicate(

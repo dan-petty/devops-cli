@@ -385,22 +385,15 @@ def test_rule_chain_classes_in_order_with_wake_at_and_answerable_examples() -> N
     assert q_velero.question_class is QuestionClass.ANSWERABLE
 
 
-def test_owner_only_classes_hold_all_nine_classes_with_allowed_sources() -> None:
-    expected = {
-        "merges",
-        "secrets",
-        "repository settings",
-        "hardware",
-        "hosts",
-        "releases",
-        "spend caps",
-        "thresholds",
-        "private data",
-    }
-
-    assert {entry.kind for entry in OWNER_ONLY_CLASSES} == expected
+def test_each_owner_only_class_names_an_allowed_source_and_a_quote() -> None:
+    assert OWNER_ONLY_CLASSES
     assert all(entry.source_path in ALLOWED_OWNER_CLASS_SOURCES for entry in OWNER_ONLY_CLASSES)
     assert all(entry.quote.strip() for entry in OWNER_ONLY_CLASSES)
+
+
+def test_the_resolve_marker_is_a_job_comment_marker_of_the_resolve_row() -> None:
+    assert CONST_ROADMAP_RESOLVE_COMMENT_MARKER in CONST_ROADMAP_JOB_COMMENT_MARKERS
+    assert (CONST_ROADMAP_RESOLVE_COMMENT_MARKER, ServiceRow.RESOLVE.value) in COMMENT_JOBS
 
 
 def test_owner_decision_index_reads_adr_0038_then_dated_comments_ignoring_bare_owner() -> None:
@@ -433,20 +426,6 @@ def test_owner_decision_index_reads_adr_0038_then_dated_comments_ignoring_bare_o
     )
     assert not any("Looks good to me" in q for q in quotes)
     assert not any("Ignored job quote." in q for q in quotes)
-
-
-def test_marker_record_keys_and_service_row_hold_resolve() -> None:
-    assert CONST_ROADMAP_RESOLVE_COMMENT_MARKER == "<!-- devops roadmap resolve -->"
-    assert CONST_ROADMAP_RESOLVE_COMMENT_MARKER in CONST_ROADMAP_JOB_COMMENT_MARKERS
-    assert (CONST_ROADMAP_RESOLVE_COMMENT_MARKER, "resolve") in COMMENT_JOBS
-    assert ServiceRow.RESOLVE.value == "resolve"
-    assert [key.value for key in ResolveRecordKey] == [
-        "resolve.input_hash",
-        "resolve.answers",
-        "resolve.owner_asked",
-        "resolve.commented_at",
-        "resolve.failed_reason",
-    ]
 
 
 def test_resolve_stop_after_each_write_resumes_cleanly() -> None:

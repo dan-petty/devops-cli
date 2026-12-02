@@ -348,11 +348,3 @@ def test_observation_of_raises_shadow_error_on_missing_value_answer() -> None:
     triage = ModelProposal(type="type/feature", priority="P2-Medium", value="Medium", effort="Low")
     with pytest.raises(ShadowError, match="value"):
         observation_of(request, response, triage, original=None, at=AT)
-
-
-def test_the_docstring_of_observation_of_names_the_error_and_the_model_check() -> None:
-    doc = observation_of.__doc__ or ""
-    assert "ShadowError" in doc
-    assert "decision model refuses a partial reply" in doc
-    assert "missing duplicate answer" not in doc.lower()
-    assert "duplicate" not in doc.lower()

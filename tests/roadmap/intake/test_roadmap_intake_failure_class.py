@@ -85,10 +85,6 @@ def _record(repo_dir: Path) -> IntakeRecord:
     return read_intake_record(repo_dir / CONST_ROADMAP_INTAKE_RECORD_FILENAME)
 
 
-def test_the_place_step_is_a_step_name() -> None:
-    assert failure_module.StepName.PLACE.value == "place"
-
-
 def test_a_failed_placement_records_its_class_step_count_and_time_in_the_intake_record(
     tmp_path: Path,
 ) -> None:

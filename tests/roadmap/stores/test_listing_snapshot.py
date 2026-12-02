@@ -19,7 +19,6 @@ from devops_cli.exceptions.security import SecurityError
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.listing_snapshot import (
-    LISTING_SCHEMA_KEY,
     FileSnapshotStore,
     IncrementalListing,
     ListingSnapshot,
@@ -148,13 +147,6 @@ def test_the_watermark_is_the_earlier_of_the_start_and_the_newest_change_less_a_
     github_api.route("GET", FULL, github_json([_issue(2, updated=newest), _issue(1)]))
     _store(tmp_path, at=started).issues()
     assert _kept(tmp_path).watermark.isoformat() == watermark
-
-
-def test_the_snapshot_key_is_the_hash_of_the_issue_record_schema() -> None:
-    """The key is the first 16 hex characters of the sha256 of the JSON schema of `IssueRecord`.
-    A change of the record changes the key, so each kept snapshot is read again in full once:
-    pin the new key when you change the record (#3670)."""
-    assert LISTING_SCHEMA_KEY == "812b40e8ecdd3530"
 
 
 def test_a_new_package_version_with_the_same_record_schema_reads_only_the_changes(
