@@ -2204,3 +2204,201 @@ def test_onboard_docs_row_13_names_rendered_overrides_configmap() -> None:
     assert "devops-cli-config-overrides" in row13_line
     assert "environment tree" in row13_line
     assert "rendered" in row13_line
+
+
+def test_row_13_reads_plain_folder_overlay_mixed_docs_and_root_kustomization(
+    onboard_github: OnboardHarness, infra_checkout: Path, config: Any
+) -> None:
+    """Row 13 handles plain resource folders, mixed YAML docs, malformed override payloads, path
+    traversal/remote apps, and direct root kustomization trees without `argocd/apps` (#7874)."""
+    config(service={"repos": [REPO]})
+    infra_repo = infra_checkout.parent
+    plain_dir = infra_checkout / "plain-overrides"
+    plain_dir.mkdir(parents=True)
+    (plain_dir / "deployment.yaml").write_text(
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n", encoding="utf-8"
+    )
+    (plain_dir / "configmap-overrides.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "v1",
+                "kind": "ConfigMap",
+                "metadata": {"name": "devops-cli-config-overrides", "namespace": "devops"},
+                "data": {"overrides.yaml": "{}\n"},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    apps_dir = infra_checkout / "argocd" / "apps"
+    other_dir = infra_checkout / "other-dir"
+    other_dir.mkdir()
+    (other_dir / "kustomization.yaml").write_text("resources: []\n", encoding="utf-8")
+    (apps_dir / "a-remote.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "argoproj.io/v1alpha1",
+                "kind": "Application",
+                "metadata": {"name": "a-remote", "namespace": "argocd"},
+                "spec": {
+                    "source": {
+                        "repoURL": "https://github.com/example-org/infra.git",
+                        "path": "missing-remote",
+                    }
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (apps_dir / "b-escape.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "argoproj.io/v1alpha1",
+                "kind": "Application",
+                "metadata": {"name": "b-escape", "namespace": "argocd"},
+                "spec": {"source": {"path": "../../outside"}},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (apps_dir / "c-other.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "argoproj.io/v1alpha1",
+                "kind": "Application",
+                "metadata": {"name": "c-other", "namespace": "argocd"},
+                "spec": {"source": {"path": "k8s/other-dir"}},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    onboard_github.processes.answer(
+        lambda call: "remote.origin.url" in call.argv,
+        ProcessAnswer(stdout="https://github.com/example-org/infra.git\n"),
+    )
+
+    payloads = iter(
+        [
+            yaml.safe_dump(["not-a-mapping"]),
+            yaml.safe_dump({"service": {"repos": "not-a-list"}}),
+            yaml.safe_dump({"service": {"repos": [REPO]}}),
+        ]
+    )
+
+    def _mixed_kustomize(call: Any) -> Any:
+        import subprocess as stdlib_subprocess
+
+        target = Path(call.argv[2])
+        if target.name == "other-dir":
+            return stdlib_subprocess.CompletedProcess(list(call.argv), 0, "", "")
+        docs = [
+            {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "web"}},
+            {"apiVersion": "v1", "kind": "ConfigMap", "metadata": "not-a-mapping"},
+            {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "unrelated"}},
+            {
+                "apiVersion": "v1",
+                "kind": "ConfigMap",
+                "metadata": {"name": "devops-cli-config-overrides-hash", "namespace": "devops"},
+                "data": {"overrides.yaml": next(payloads)},
+            },
+        ]
+        return stdlib_subprocess.CompletedProcess(
+            list(call.argv), 0, yaml.safe_dump_all(docs, sort_keys=False), ""
+        )
+
+    onboard_github.processes.answer(
+        lambda call: Path(call.argv[0]).name == "kubectl" and "kustomize" in call.argv,
+        ProcessAnswer(side_effect=_mixed_kustomize),
+    )
+
+    def _write_devops_app(patch_text: str) -> None:
+        (apps_dir / "devops.yaml").write_text(
+            yaml.safe_dump(
+                {
+                    "apiVersion": "argoproj.io/v1alpha1",
+                    "kind": "Application",
+                    "metadata": {"name": "devops", "namespace": "argocd"},
+                    "spec": {
+                        "source": {
+                            "path": str(plain_dir.relative_to(infra_repo)),
+                            "kustomize": {
+                                "patches": [{"target": {"kind": "ConfigMap"}, "patch": patch_text}]
+                            },
+                        }
+                    },
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+
+    _write_devops_app("patch-1")
+    first = _row(_run(onboard_github, only=frozenset({13})), 13)
+    second = _row(_run(onboard_github, only=frozenset({13})), 13)
+    assert (first.state, second.state) == (RowState.PENDING, RowState.PENDING)
+
+    shutil.rmtree(apps_dir)
+    (infra_checkout / "kustomization.yaml").write_text(
+        "resources:\n  - plain-overrides/configmap-overrides.yaml\n", encoding="utf-8"
+    )
+    root_row = _row(_run(onboard_github, only=frozenset({13})), 13)
+    assert root_row.state is RowState.PRESENT
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_row_13_handles_invalid_k8s_dir_and_kustomize_failure(
+    onboard_github: OnboardHarness, infra_checkout: Path, config: Any, tmp_path: Path, confirm: bool
+) -> None:
+    """Invalid `--k8s-dir` and `kubectl kustomize` errors surface cleanly as PERSON guidance
+    rather than crashing row 13 (#7874)."""
+    config(service={"repos": [REPO]})
+    invalid = onboard_repository(
+        OnboardOptions(
+            repo=RepoRef(REPO),
+            confirm=confirm,
+            workdir=onboard_github.workdir,
+            only=frozenset({13}),
+            k8s_dir=tmp_path / "does-not-exist",
+        ),
+        session=get_github_session(),
+        settings=load_settings(),
+    )
+    assert _row(invalid, 13).state is RowState.PERSON
+
+    shutil.rmtree(infra_checkout / "argocd")
+    (infra_checkout / "kustomization.yaml").write_text("resources: []\n", encoding="utf-8")
+    onboard_github.processes.answer(
+        lambda call: Path(call.argv[0]).name == "kubectl" and "kustomize" in call.argv,
+        ProcessAnswer(returncode=1, stderr="kustomize exploded"),
+    )
+    failed = _row(_run(onboard_github, confirm=confirm, only=frozenset({13})), 13)
+    assert failed.state is RowState.PERSON
+    assert "kustomize exploded" in (failed.reason or "")
+
+
+def test_row_13_confirm_adds_new_repo_and_adds_deploy_step_without_tree(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """Confirming row 13 for a new repo with `deploy=False` updates `service.repos` and appends
+    both the deploy instruction and overrides merge instruction (#7874)."""
+    config(service={"repos": []}, infra={"repos": []})
+
+    report = onboard_repository(
+        OnboardOptions(
+            repo=RepoRef(REPO),
+            confirm=True,
+            deploy=False,
+            workdir=onboard_github.workdir,
+            only=frozenset({13}),
+        ),
+        session=get_github_session(),
+        settings=load_settings(),
+    )
+
+    row = _row(report, 13)
+    assert row.state is RowState.APPLIED
+    assert any("deploy-stack" in step.text for step in row.steps), row.steps
+    assert any("devops-cli-config-overrides" in step.text for step in row.steps), row.steps
