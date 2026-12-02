@@ -82,10 +82,13 @@ def _onboarded(harness: OnboardHarness, config: Any) -> None:
     harness.state.onboard(release_flow=True)
     _store_hook_secret(harness)
     config(service={"repos": [REPO]})
+    infra_repos = load_settings().infra.repos
+    if infra_repos and infra_repos[0].path is not None:
+        _seed_overrides_tree(harness, infra_repos[0].path / "k8s", [REPO])
 
 
 def test_a_second_confirmed_run_on_a_new_repository_writes_nothing(
-    onboard_github: OnboardHarness, config: Any
+    onboard_github: OnboardHarness, infra_checkout: Path, config: Any
 ) -> None:
     harness = onboard_github
 
@@ -123,19 +126,24 @@ def test_a_second_confirmed_run_on_a_new_repository_writes_nothing(
     assert len(harness.calls("push-secrets")) == len(harness.calls("deploy-stack")) == 1
 
     harness.state.merge_template_pull()
+    _seed_overrides_tree(harness, infra_checkout, [REPO])
     harness.api.sent.clear()
     calls = len(harness.processes.calls)
 
     second = _run(harness, confirm=True)
 
     assert harness.writes() == [], render_report(second)
-    assert {row.state for row in second.rows} <= {P, RowState.NOT_AVAILABLE, RowState.SKIPPED}, (
-        render_report(second)
-    )
+    assert {row.state for row in second.rows} <= {
+        P,
+        RowState.NOT_AVAILABLE,
+        RowState.SKIPPED,
+    }, render_report(second)
     assert _row(second, 16).state is P
     assert second.failing is False
     later = [" ".join(call.argv) for call in harness.processes.calls[calls:]]
-    assert not any("PUT" in argv or "k8s" in argv for argv in later), later
+    assert not any(
+        "PUT" in argv or "push-secrets" in argv or "deploy-stack" in argv for argv in later
+    ), later
 
 
 def test_a_plan_of_a_new_repository_sends_only_gets_and_names_each_change(
@@ -223,7 +231,9 @@ def test_a_private_repository_on_the_free_plan_gets_no_release_flow(
     assert any("Free plan" in step.text for step in report.person_steps)
 
 
-def test_an_app_that_is_not_installed_is_a_person_step(onboard_github: OnboardHarness) -> None:
+def test_an_app_that_is_not_installed_is_a_person_step(
+    onboard_github: OnboardHarness,
+) -> None:
     onboard_github.state.installed = False
 
     report = _run(onboard_github, confirm=True)
@@ -244,7 +254,10 @@ def test_a_flag_that_differs_from_the_answers_file_is_refused(
     with pytest.raises(DevOpsCLIError) as raised:
         _run(onboard_github, confirm=True, scopes=("worker",))
 
-    assert (raised.value.error_code, raised.value.exit_code) == ("ONBOARD_ANSWER_DIFFERS", 2)
+    assert (raised.value.error_code, raised.value.exit_code) == (
+        "ONBOARD_ANSWER_DIFFERS",
+        2,
+    )
     assert "--scope" in raised.value.message
     assert onboard_github.writes() == []
 
@@ -316,7 +329,9 @@ def test_a_missing_repository_without_create_skips_the_rest(
     assert {_row(report, n).state for n in range(2, 16)} == {RowState.SKIPPED}
 
 
-def test_create_makes_the_repository_of_the_login(onboard_github: OnboardHarness) -> None:
+def test_create_makes_the_repository_of_the_login(
+    onboard_github: OnboardHarness,
+) -> None:
     onboard_github.state.exists = False
 
     report = _run(onboard_github, confirm=True, create=True, visibility="public")
@@ -400,7 +415,8 @@ def test_a_dirty_checkout_refuses_the_service_row(
     onboard_github: OnboardHarness,
 ) -> None:
     onboard_github.processes.answer(
-        lambda call: call.argv[:2] == ("git", "status"), ProcessAnswer(stdout=" M config.yaml\n")
+        lambda call: call.argv[:2] == ("git", "status"),
+        ProcessAnswer(stdout=" M config.yaml\n"),
     )
 
     report = _run(onboard_github, confirm=True)
@@ -416,7 +432,10 @@ def test_the_deploy_reads_the_tree_that_the_row_checked(
 ) -> None:
     _run(onboard_github, confirm=True)
 
-    deploys = [*onboard_github.calls("push-secrets"), *onboard_github.calls("deploy-stack")]
+    deploys = [
+        *onboard_github.calls("push-secrets"),
+        *onboard_github.calls("deploy-stack"),
+    ]
     assert [call.argv[-2:] for call in deploys] == [("--k8s-dir", str(infra_checkout))] * 2
 
 
@@ -433,10 +452,22 @@ def _in_workdir(harness: OnboardHarness, *prefix: str) -> Any:
 @pytest.mark.parametrize(
     ("command", "answer", "reason"),
     [
-        (("git", "status"), ProcessAnswer(stdout=" M k8s/a.yaml\n"), "has 1 changed files"),
+        (
+            ("git", "status"),
+            ProcessAnswer(stdout=" M k8s/a.yaml\n"),
+            "has 1 changed files",
+        ),
         (("git", "status"), ProcessAnswer(returncode=128), "git status failed"),
-        (("git", "fetch"), ProcessAnswer(returncode=128), "git fetch origin main failed"),
-        (("git", "rev-parse", "HEAD"), ProcessAnswer(stdout="f" * 40), "HEAD is not origin/main"),
+        (
+            ("git", "fetch"),
+            ProcessAnswer(returncode=128),
+            "git fetch origin main failed",
+        ),
+        (
+            ("git", "rev-parse", "HEAD"),
+            ProcessAnswer(stdout="f" * 40),
+            "HEAD is not origin/main",
+        ),
     ],
     ids=["dirty", "broken", "unreachable", "stale"],
 )
@@ -568,7 +599,9 @@ def test_checks_that_do_not_end_leave_the_template_row_waiting(
     )
 
 
-def test_a_pull_request_with_nothing_to_wait_for_merges(onboard_github: OnboardHarness) -> None:
+def test_a_pull_request_with_nothing_to_wait_for_merges(
+    onboard_github: OnboardHarness,
+) -> None:
     onboard_github.state.merge_state = "CLEAN"
 
     _run(onboard_github, confirm=True)
@@ -630,7 +663,9 @@ def test_an_unreadable_store_informs_only(onboard_github: OnboardHarness, config
     assert report.failing is False
 
 
-def test_a_missing_release_key_is_the_last_person_step(onboard_github: OnboardHarness) -> None:
+def test_a_missing_release_key_is_the_last_person_step(
+    onboard_github: OnboardHarness,
+) -> None:
     del onboard_github.keyring.values["github_release_app_private_key"]
 
     report = _run(onboard_github)
@@ -672,7 +707,9 @@ def test_a_drifted_repository_gets_one_write_for_each_difference(
     assert not any("deploy-stack" in step.text for step in report.person_steps)
 
 
-def test_a_stale_template_pull_request_gets_a_new_commit(onboard_github: OnboardHarness) -> None:
+def test_a_stale_template_pull_request_gets_a_new_commit(
+    onboard_github: OnboardHarness,
+) -> None:
     _run(onboard_github, confirm=True, only=frozenset({9}))
     state = onboard_github.state
     first_head = state.refs[TEMPLATE_BRANCH]
@@ -721,7 +758,8 @@ def test_a_confirmed_run_starts_the_pass_of_an_index_that_is_not_current(
     _onboarded(onboard_github, config)
     onboard_github.qdrant.collections.clear()
     onboard_github.processes.answer(
-        lambda call: "ls-remote" in call.argv, ProcessAnswer(returncode=1, stderr="no remote")
+        lambda call: "ls-remote" in call.argv,
+        ProcessAnswer(returncode=1, stderr="no remote"),
     )
 
     report = _run(onboard_github, confirm=True, only=frozenset({15}))
@@ -891,7 +929,9 @@ def _required_checks(harness: OnboardHarness) -> list[str]:
     return [entry["context"] for entry in rule["parameters"]["required_status_checks"]]
 
 
-def test_a_skipped_check_run_is_no_required_check(onboard_github: OnboardHarness) -> None:
+def test_a_skipped_check_run_is_no_required_check(
+    onboard_github: OnboardHarness,
+) -> None:
     # A reusable-workflow job that skips reports its own name: the ruleset must not require it.
     onboard_github.state.check_runs = [
         {"name": "K8s", "status": "completed", "conclusion": "skipped"},
@@ -905,7 +945,9 @@ def test_a_skipped_check_run_is_no_required_check(onboard_github: OnboardHarness
     assert "Lint" in checks
 
 
-def test_an_unexpanded_matrix_name_is_no_required_check(onboard_github: OnboardHarness) -> None:
+def test_an_unexpanded_matrix_name_is_no_required_check(
+    onboard_github: OnboardHarness,
+) -> None:
     # A skipped matrix job reports its name with the expression unexpanded, and no pull request
     # reports such a name.
     onboard_github.state.check_runs = [
@@ -926,7 +968,11 @@ def test_an_unexpanded_matrix_name_is_no_required_check(onboard_github: OnboardH
 def test_a_matrix_leg_gives_way_to_its_job_name(onboard_github: OnboardHarness, leg: str) -> None:
     onboard_github.state.check_runs = [
         {"name": "Tests & Coverage", "status": "completed", "conclusion": "success"},
-        {"name": "Tests & Coverage (shard 1 of 5)", "status": "completed", "conclusion": leg},
+        {
+            "name": "Tests & Coverage (shard 1 of 5)",
+            "status": "completed",
+            "conclusion": leg,
+        },
     ]
 
     _run(onboard_github, confirm=True, only=frozenset({9, 10}))
@@ -1170,7 +1216,10 @@ def test_row_10_names_each_added_rule_type_and_omits_matching_required_checks(
                 "type": "code_scanning",
                 "parameters": {
                     "code_scanning_tools": [
-                        {"tool": "CodeQL", "security_alerts_threshold": "high_or_higher"}
+                        {
+                            "tool": "CodeQL",
+                            "security_alerts_threshold": "high_or_higher",
+                        }
                     ]
                 },
             },
@@ -1244,12 +1293,17 @@ def _open_template_pr_at_baseline(harness: OnboardHarness) -> None:
     state.commits[main_head] = dict(state.commits[branch_head])
 
 
-def test_template_row_removes_dropped_baseline_file(onboard_github: OnboardHarness) -> None:
+def test_template_row_removes_dropped_baseline_file(
+    onboard_github: OnboardHarness,
+) -> None:
     """Row 9 drops a stale template-only file absent from both default branch and new baseline (#7310)."""
     _open_template_pr_at_baseline(onboard_github)
     state = onboard_github.state
     branch_head = state.refs[TEMPLATE_BRANCH]
-    state.commits[branch_head] = {**state.commits[branch_head], "version.txt": "0.0.0\n"}
+    state.commits[branch_head] = {
+        **state.commits[branch_head],
+        "version.txt": "0.0.0\n",
+    }
 
     report = _run(onboard_github, confirm=True, only=frozenset({9}))
 
@@ -1257,12 +1311,17 @@ def test_template_row_removes_dropped_baseline_file(onboard_github: OnboardHarne
     assert "version.txt" not in state.commits[state.refs[TEMPLATE_BRANCH]]
 
 
-def test_template_row_plans_removal_without_write(onboard_github: OnboardHarness) -> None:
+def test_template_row_plans_removal_without_write(
+    onboard_github: OnboardHarness,
+) -> None:
     """A plan lists `remove <path>` for a dropped baseline file and sends no tree write (#7310)."""
     _open_template_pr_at_baseline(onboard_github)
     state = onboard_github.state
     branch_head = state.refs[TEMPLATE_BRANCH]
-    state.commits[branch_head] = {**state.commits[branch_head], "version.txt": "0.0.0\n"}
+    state.commits[branch_head] = {
+        **state.commits[branch_head],
+        "version.txt": "0.0.0\n",
+    }
     onboard_github.api.sent.clear()
 
     report = _run(onboard_github, confirm=False, only=frozenset({9}))
@@ -1291,14 +1350,22 @@ def test_template_row_keeps_default_branch_file(onboard_github: OnboardHarness) 
     assert "version.txt" not in state.commits[state.refs[TEMPLATE_BRANCH]]
 
 
-def test_template_row_restores_default_branch_text(onboard_github: OnboardHarness) -> None:
+def test_template_row_restores_default_branch_text(
+    onboard_github: OnboardHarness,
+) -> None:
     """When the template branch copy of a default-branch file differs outside baseline, row 9 restores default text (#7310)."""
     _open_template_pr_at_baseline(onboard_github)
     state = onboard_github.state
     main_head = state.refs["main"]
     branch_head = state.refs[TEMPLATE_BRANCH]
-    state.commits[main_head] = {**state.commits[main_head], "README.md": "default text\n"}
-    state.commits[branch_head] = {**state.commits[branch_head], "README.md": "stale text\n"}
+    state.commits[main_head] = {
+        **state.commits[main_head],
+        "README.md": "default text\n",
+    }
+    state.commits[branch_head] = {
+        **state.commits[branch_head],
+        "README.md": "stale text\n",
+    }
 
     report = _run(onboard_github, confirm=True, only=frozenset({9}))
 
@@ -1611,7 +1678,10 @@ def test_disabled_vulnerability_alerts_404_still_reports_pending(
     report = _run(onboard_github, only=frozenset({3}))
     row = _row(report, 3)
 
-    assert (row.state, row.changes) == (RowState.PENDING, ("vulnerability_alerts: true",))
+    assert (row.state, row.changes) == (
+        RowState.PENDING,
+        ("vulnerability_alerts: true",),
+    )
 
 
 def test_security_toggle_server_error_makes_row_3_not_readable(
@@ -1627,7 +1697,9 @@ def test_security_toggle_server_error_makes_row_3_not_readable(
     assert _row(report, 3).state is RowState.NOT_READABLE
 
 
-def test_template_row_writes_rendered_text_over_kept_file(onboard_github: OnboardHarness) -> None:
+def test_template_row_writes_rendered_text_over_kept_file(
+    onboard_github: OnboardHarness,
+) -> None:
     """`template_row` writes rendered template text over a differing repository file and returns no kept path (#7411)."""
     state = onboard_github.state
     state.commits["c0"] = {
@@ -1849,7 +1921,10 @@ def _as_repository(harness: OnboardHarness, repo: str) -> None:
     state.onboard(release_flow=True)
     state.merge_state = "CLEAN"
     main = state.refs["main"]
-    state.commits[main] = {**state.commits[main], ".github/labels.yml": "# the source\n"}
+    state.commits[main] = {
+        **state.commits[main],
+        ".github/labels.yml": "# the source\n",
+    }
     state.commits["old"] = {**state.commits[main], ".github/labels.yml": "# a render\n"}
     state.refs[TEMPLATE_BRANCH] = "old"
     state.pulls.append(_open_template_pull("old"))
@@ -1877,7 +1952,12 @@ _RENAMED_TEMPLATE = "example-org/renamed-templates"
         (_RENAMED_TEMPLATE, _RENAMED_TEMPLATE, _RENAMED_TEMPLATE),
         ("example-org/old-templates", TEMPLATE, TEMPLATE),
     ],
-    ids=["configured-name", "another-case", "new-name-after-a-rename", "old-name-of-the-run"],
+    ids=[
+        "configured-name",
+        "another-case",
+        "new-name-after-a-rename",
+        "old-name-of-the-run",
+    ],
 )
 def test_the_template_repository_gets_no_template_pull_request(
     onboard_github: OnboardHarness, repo: str, answered: str, present: str
@@ -1943,3 +2023,184 @@ def test_a_template_repository_that_cannot_be_read_gets_no_write(
 
     assert _row(report, 9).state is RowState.NOT_READABLE, render_report(report)
     assert _pull_row_writes(onboard_github) == []
+
+
+def _fake_kustomize_overrides(harness: OnboardHarness) -> None:
+    """Double `kubectl kustomize` at the process edge without starting a real kubectl (ADR 0007)."""
+
+    def _run_kustomize(call: Any) -> Any:
+        import subprocess as stdlib_subprocess
+
+        target = Path(call.argv[2])
+        kust = yaml.safe_load((target / "kustomization.yaml").read_text(encoding="utf-8"))
+        patches = kust.get("patches") or []
+        if patches:
+            return stdlib_subprocess.CompletedProcess(
+                list(call.argv), 0, str(patches[0]["patch"]), ""
+            )
+        rendered: list[str] = []
+        for res in kust.get("resources") or []:
+            candidate = (target / res).resolve()
+            cm_path = candidate / "configmap-overrides.yaml" if candidate.is_dir() else candidate
+            if cm_path.is_file():
+                rendered.append(cm_path.read_text(encoding="utf-8"))
+        return stdlib_subprocess.CompletedProcess(list(call.argv), 0, "\n---\n".join(rendered), "")
+
+    harness.processes.answer(
+        lambda call: (
+            len(call.argv) > 2
+            and Path(call.argv[0]).name == "kubectl"
+            and call.argv[1] == "kustomize"
+        ),
+        ProcessAnswer(side_effect=_run_kustomize),
+    )
+
+
+def _seed_overrides_tree(harness: OnboardHarness, k8s_dir: Path, repos: list[str]) -> None:
+    """Write a Kustomize-rendered `devops` Application overlay holding `repos` in
+    `devops-cli-config-overrides`, answered at the `kubectl kustomize` process edge (#7874)."""
+    devops_base = k8s_dir / "devops-base"
+    devops_base.mkdir(parents=True, exist_ok=True)
+    (devops_base / "kustomization.yaml").write_text(
+        "resources:\n  - configmap-overrides.yaml\n", encoding="utf-8"
+    )
+    (devops_base / "configmap-overrides.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "v1",
+                "kind": "ConfigMap",
+                "metadata": {
+                    "name": "devops-cli-config-overrides",
+                    "namespace": "devops",
+                },
+                "data": {"overrides.yaml": "{}\n"},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    patch = yaml.safe_dump(
+        {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": "devops-cli-config-overrides", "namespace": "devops"},
+            "data": {"overrides.yaml": yaml.safe_dump({"service": {"repos": repos}})},
+        },
+        sort_keys=False,
+    )
+    app_doc = {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "metadata": {"name": "devops", "namespace": "argocd"},
+        "spec": {
+            "source": {
+                "path": str(devops_base.relative_to(k8s_dir.parent)),
+                "kustomize": {
+                    "patches": [
+                        {
+                            "target": {
+                                "kind": "ConfigMap",
+                                "name": "devops-cli-config-overrides",
+                            },
+                            "patch": patch,
+                        }
+                    ]
+                },
+            }
+        },
+    }
+    (k8s_dir / "argocd" / "apps").mkdir(parents=True, exist_ok=True)
+    (k8s_dir / "argocd" / "apps" / "devops.yaml").write_text(
+        yaml.safe_dump(app_doc, sort_keys=False), encoding="utf-8"
+    )
+    _fake_kustomize_overrides(harness)
+
+
+def test_row_13_returns_pending_when_local_service_repos_holds_repo_but_rendered_overrides_lacks_it(
+    onboard_github: OnboardHarness, infra_checkout: Path, config: Any
+) -> None:
+    """Row 13 is PENDING naming `devops-cli-config-overrides` when local `service.repos` has the
+    repo but the rendered overrides ConfigMap lacks it (#7874)."""
+    config(service={"repos": [REPO]})
+    _seed_overrides_tree(onboard_github, infra_checkout, ["example-org/other"])
+
+    report = _run(onboard_github, only=frozenset({13}))
+
+    row = _row(report, 13)
+    assert row.state is RowState.PENDING
+    assert any("devops-cli-config-overrides" in change for change in row.changes), row.changes
+
+
+def test_row_13_returns_present_only_when_both_local_and_rendered_overrides_hold_repo(
+    onboard_github: OnboardHarness, infra_checkout: Path, config: Any
+) -> None:
+    """Row 13 returns PRESENT with no changes or person steps only when both lists hold REPO
+    (#7874)."""
+    config(service={"repos": [REPO]})
+    _seed_overrides_tree(onboard_github, infra_checkout, [REPO])
+
+    for confirm in (False, True):
+        report = _run(onboard_github, confirm=confirm, only=frozenset({13}))
+        row = _row(report, 13)
+        assert (row.state, row.changes, row.steps) == (RowState.PRESENT, (), ())
+
+
+def test_row_13_confirm_returns_person_step_for_overrides_without_deploying(
+    onboard_github: OnboardHarness, infra_checkout: Path, config: Any
+) -> None:
+    """On `--confirm`, when local `service.repos` holds the repo and rendered overrides lack it,
+    row 13 returns PERSON naming `devops-cli-config-overrides` and runs no deploy (#7874)."""
+    config(service={"repos": [REPO]})
+    _seed_overrides_tree(onboard_github, infra_checkout, [])
+
+    report = _run(onboard_github, confirm=True, only=frozenset({13}))
+
+    row = _row(report, 13)
+    assert row.state is RowState.PERSON
+    assert any("devops-cli-config-overrides" in step.text for step in row.steps), row.steps
+    assert onboard_github.calls("push-secrets") == []
+    assert onboard_github.calls("deploy-stack") == []
+
+
+def test_row_13_without_environment_tree_is_not_present_and_accepts_k8s_dir(
+    onboard_github: OnboardHarness, config: Any, tmp_path: Path
+) -> None:
+    """Without an environment tree holding rendered overrides, row 13 is PERSON naming
+    `infra.repos` or `--k8s-dir`, and passing `k8s_dir` overrides detection (#7874)."""
+    config(service={"repos": [REPO]}, infra={"repos": []})
+
+    missing_tree = _run(onboard_github, only=frozenset({13}))
+
+    row = _row(missing_tree, 13)
+    assert row.state is RowState.PERSON
+    assert any("infra.repos" in step.text and "--k8s-dir" in step.text for step in row.steps), (
+        row.steps
+    )
+
+    alt_repo = tmp_path / "alt-infra"
+    alt_k8s = alt_repo / "k8s"
+    _seed_overrides_tree(onboard_github, alt_k8s, [REPO])
+    with_flag = onboard_repository(
+        OnboardOptions(
+            repo=RepoRef(REPO),
+            confirm=False,
+            workdir=onboard_github.workdir,
+            only=frozenset({13}),
+            k8s_dir=alt_k8s,
+        ),
+        session=get_github_session(),
+        settings=load_settings(),
+    )
+    assert _row(with_flag, 13).state is RowState.PRESENT
+
+
+def test_onboard_docs_row_13_names_rendered_overrides_configmap() -> None:
+    """Row 13 of `docs/repos/onboard.md` names `devops-cli-config-overrides` and the rendered
+    environment tree (#7874)."""
+    from tests.support.paths import REPO_ROOT
+
+    doc = (REPO_ROOT / "docs" / "repos" / "onboard.md").read_text(encoding="utf-8")
+    row13_line = next(line for line in doc.splitlines() if line.startswith("| 13 | Service |"))
+    assert "devops-cli-config-overrides" in row13_line
+    assert "environment tree" in row13_line
+    assert "rendered" in row13_line

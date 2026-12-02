@@ -804,6 +804,10 @@ class ReposCommandHelp:
         "Add the repository to service.repos, but do not run push-secrets and deploy-stack."
     )
     onboard_service: str = "The repository is a service: add the person step of its services entry."
+    onboard_k8s_dir: str = (
+        "Path to the Kubernetes environment directory whose rendered overrides list Service "
+        "repositories."
+    )
     onboard_only: str = "Run only these rows, as numbers separated by commas, such as 2,3,8."
 
 
