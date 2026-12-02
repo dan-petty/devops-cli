@@ -169,19 +169,11 @@ def usage_error_record(error: UsageError, *, hinted: bool = False) -> UsageError
     )
 
 
-def record_usage_error(error: UsageError, *, hinted: bool = False) -> None:
-    """Count `error`, log it, add it to the ledger, and flush buffered metrics before exit (#5220).
-
-    Flushing keeps `devops_cli_usage_error_total` exported even on root-level usage errors that
-    exit with code 2 before a command span opens, without shutting down the meter provider. A ledger
-    that cannot be written gives one warning, and the error goes on to Typer as before.
-    """
-    global _USAGE_ERROR_COUNT
+def emit_usage_record(record: UsageErrorRecord, *, flush: bool = True) -> None:
+    """Emit one usage-error counter point and structured log record (#4839, #5453)."""
     from devops_cli.telemetry.instruments import USAGE_ERROR_TOTAL, emit
     from devops_cli.telemetry.tracer import flush_tracer
 
-    _USAGE_ERROR_COUNT += 1
-    record = usage_error_record(error, hinted=hinted)
     emit(
         USAGE_ERROR_TOTAL,
         1.0,
@@ -193,6 +185,23 @@ def record_usage_error(error: UsageError, *, hinted: bool = False) -> None:
     )
     fields = record.model_dump(mode="json", exclude={"at"})
     _LOGGER.warning(LOG_BODY, extra={f"usage.{key}": value for key, value in fields.items()})
+    if flush:
+        flush_tracer()
+
+
+def record_usage_error(error: UsageError, *, hinted: bool = False) -> None:
+    """Count `error`, log it, add it to the ledger, and flush buffered metrics before exit (#5220).
+
+    Flushing keeps `devops_cli_usage_error_total` exported even on root-level usage errors that
+    exit with code 2 before a command span opens, without shutting down the meter provider. A ledger
+    that cannot be written gives one warning, and the error goes on to Typer as before.
+    """
+    global _USAGE_ERROR_COUNT
+    from devops_cli.telemetry.tracer import flush_tracer
+
+    _USAGE_ERROR_COUNT += 1
+    record = usage_error_record(error, hinted=hinted)
+    emit_usage_record(record, flush=False)
     if _ledger_on():
         _add_to_ledger(record)
     flush_tracer()
@@ -238,6 +247,11 @@ def _command_path(error: UsageError) -> str:
         path = error.ctx.command_path if error.ctx is not None else ""
     words = path.split()
     return " ".join(words[1:] if words[:1] == [_PROGRAM] else words)
+
+
+def sanitize_cli_name(word: str | None) -> str | None:
+    """Return `word` when it has the form of a CLI name and holds no secret, else `<value>`."""
+    return _cli_name(word)
 
 
 def _cli_name(word: str | None) -> str | None:
@@ -335,10 +349,12 @@ __all__ = [
     "UsageErrorKind",
     "UsageErrorRecord",
     "classify_usage_error",
+    "emit_usage_record",
     "ledger_path",
     "record_help_request",
     "record_usage_error",
     "reset_usage_error_sequence",
+    "sanitize_cli_name",
     "tag_parse_error",
     "tag_unknown_command",
     "usage_caller",

@@ -78,11 +78,16 @@ from devops_cli.roadmap.agent_run import ToolOutcome as AgentToolOutcome
 from devops_cli.roadmap.implement.implement_base_replay import BaseReplay, VerifiedCommand
 from devops_cli.roadmap.implement.implement_limits import ProgressDigest
 from devops_cli.roadmap.implement.implement_trace import ImplementTrace, argument_digest
+from devops_cli.roadmap.implement.implement_usage_ledger import (
+    DrainResult,
+    ImplementUsageLedger,
+    home_ledger_path,
+)
 from devops_cli.roadmap.runner_tools import tool_names as runner_tool_names
 from devops_cli.roadmap.tool_metrics import emit_tool_call, error_class_from_exception
 from devops_cli.roadmap.verification_command import without_checkout_prefix
 from devops_cli.security.sanitizer import sanitize_command_args_for_display
-from devops_cli.telemetry.usage_errors import LEDGER_NAME, usage_error_sequence
+from devops_cli.telemetry.usage_errors import usage_error_sequence
 
 # The first words that the log may show. They are fixed in the code, so no text of the model
 # reaches the log, and the count of programs stays small by design.
@@ -356,7 +361,7 @@ def _ledger_size(home: Path | None) -> int:
     """Return byte size of usage-errors ledger under `home` (or 0 if absent)."""
     if home is None:
         return 0
-    candidate = home / ".local" / "share" / "devops-cli" / LEDGER_NAME
+    candidate = home_ledger_path(home)
     try:
         return candidate.stat().st_size if candidate.is_file() else 0
     except OSError:
@@ -440,9 +445,14 @@ class ToolCallLog:
     row: str = "implement"
     toolset: str = "coder"
     home: Path | None = None
+    usage_ledger: ImplementUsageLedger = field(default_factory=ImplementUsageLedger)
     tool_errors: int = 0
     tool_error_counts: Counter[str] = field(default_factory=Counter[str])
     tool_class_counts: dict[str, Counter[str]] = field(default_factory=dict[str, Counter[str]])
+
+    def drain_usage_ledger(self) -> DrainResult:
+        """Forward any complete usage-error ledger records from `self.home` (#5453)."""
+        return self.usage_ledger.drain(self.home)
 
     def __post_init__(self) -> None:
         """Keep only the last calls that the rule of the extension reads (#4394, #5440)."""
@@ -695,6 +705,8 @@ class ToolCallLog:
             usage_hit = (
                 usage_error_sequence() != usage_before or _ledger_size(self.home) > ledger_before
             )
+            if shell:
+                self.drain_usage_ledger()
             note_outcome, metric_outcome, error_class = self._classify_retry_error(
                 error, is_shell=shell, usage_hit=usage_hit
             )
@@ -713,6 +725,8 @@ class ToolCallLog:
             usage_hit = (
                 usage_error_sequence() != usage_before or _ledger_size(self.home) > ledger_before
             )
+            if shell:
+                self.drain_usage_ledger()
             error_class = (
                 ToolErrorClass.CLI_USAGE
                 if usage_hit or isinstance(error, UsageError)
@@ -739,6 +753,8 @@ class ToolCallLog:
         usage_hit = (
             usage_error_sequence() != usage_before or _ledger_size(self.home) > ledger_before
         )
+        if shell:
+            self.drain_usage_ledger()
         metric_outcome, error_class, reason = self._classify_result(
             result, is_shell=shell, status=status, usage_hit=usage_hit
         )
