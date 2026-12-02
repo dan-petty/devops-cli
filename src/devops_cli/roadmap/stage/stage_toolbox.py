@@ -27,7 +27,7 @@ from pydantic_ai.usage import UsageLimits
 
 from devops_cli.ai.client.models import AIClientError, StructuredOutputValidationError
 from devops_cli.ai.models.claude_group import takes_cache_breaks
-from devops_cli.ai.pydantic_ai_bridge import is_claude_group_name, request_output_limit
+from devops_cli.ai.pydantic_ai_bridge import request_output_limit, served_by_claude_group
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_MIN_TOOL_CALLS,
@@ -293,7 +293,7 @@ def output_limit_text(task: str, trace: RunTrace, reason: str = "") -> str:
     ai_cfg = load_settings().ai.for_task(task)
     model = trace.answered or ai_cfg.model or "unknown"
     limit = request_output_limit(model, ai_cfg)
-    if is_claude_group_name(model):
+    if served_by_claude_group(model):
         applied = f"max_tokens={limit}"
         setting = "CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS"
     elif limit is not None:

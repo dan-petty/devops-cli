@@ -38,10 +38,7 @@ from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.ai.web_search import SearchHit
 from devops_cli.config import constants, settings
 from devops_cli.config.constants import CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS
-from devops_cli.config.defaults import (
-    DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS,
-    StageToolset,
-)
+from devops_cli.config.defaults import DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS, StageToolset
 from devops_cli.config.settings import (
     RoadmapConfig,
     RoadmapMcpConfig,
@@ -150,12 +147,7 @@ def _client(
 def _limited_client(checkout: tuple[Path, str], script: Script) -> ToolboxClient:
     source, sha = checkout
     return ToolboxClient(
-        script.model(),
-        _Inner(),
-        source,
-        sha,
-        toolset="base",
-        usage_limits=_SMALL_LIMITS,
+        script.model(), _Inner(), source, sha, toolset="base", usage_limits=_SMALL_LIMITS
     )
 
 
@@ -183,11 +175,7 @@ def test_a_plan_run_offers_the_ten_tools_and_returns_the_plan(
 
     plan = _plan(_client(checkout, script))
 
-    assert (
-        plan,
-        script.tools_offered[0],
-        script.tool_returns()[0].splitlines()[0],
-    ) == (
+    assert (plan, script.tools_offered[0], script.tool_returns()[0].splitlines()[0]) == (
         _PLAN,
         _TOOLS,
         "1: def hello_world():",
@@ -219,32 +207,19 @@ def test_a_return_repeats_the_part_of_the_plan_request_before_the_cache_break(
     part before the break is the same text in both runs and the joined text is the request
     (#7922). A body that quotes the key `previous` does not move the break."""
     monkeypatch.setattr(stage_toolbox, "takes_cache_breaks", lambda model: True)
-    request = {
-        "number": 1,
-        "body": 'say "previous": x,\n "previous": y',
-        "budget": 64000,
-    }
+    request = {"number": 1, "body": 'say "previous": x,\n "previous": y', "budget": 64000}
     first = json.dumps(request, ensure_ascii=False, indent=1)
     returned = json.dumps(
-        {**request, "previous": {"why": "w"}, "problem": "p"},
-        ensure_ascii=False,
-        indent=1,
+        {**request, "previous": {"why": "w"}, "problem": "p"}, ensure_ascii=False, indent=1
     )
 
     head, point, tail = _sent_prompt(checkout, first)
     again, _, rest = _sent_prompt(checkout, returned)
 
-    assert (head + tail, point, again + rest, again) == (
-        first,
-        CachePoint(),
-        returned,
-        head,
-    )
+    assert (head + tail, point, again + rest, again) == (first, CachePoint(), returned, head)
 
 
-def test_the_split_call_goes_to_the_inner_client_with_no_tool(
-    checkout: tuple[Path, str],
-) -> None:
+def test_the_split_call_goes_to_the_inner_client_with_no_tool(checkout: tuple[Path, str]) -> None:
     source, sha = checkout
     script = Script(_PLAN)
     inner = _Inner()
@@ -320,11 +295,7 @@ def test_a_reply_that_breaks_the_schema_twice_raises_with_the_count_of_violation
     with pytest.raises(StructuredOutputValidationError) as caught:
         _plan(client)
 
-    assert (
-        caught.value.violations,
-        len(client.traces),
-        client.traces[0].violations,
-    ) == (1, 1, 1)
+    assert (caught.value.violations, len(client.traces), client.traces[0].violations) == (1, 1, 1)
 
 
 def test_a_reply_cut_by_the_output_token_limit_raises_an_error_that_names_the_limit(
@@ -395,9 +366,7 @@ def test_a_review_run_with_invalid_arguments_raises_the_same_error(
     assert str(raised.value).count("invalid arguments") == 1
 
 
-def test_a_text_reply_that_holds_the_findings_gives_them(
-    checkout: tuple[Path, str],
-) -> None:
+def test_a_text_reply_that_holds_the_findings_gives_them(checkout: tuple[Path, str]) -> None:
     """pydantic-ai parses a text reply that holds the findings as JSON, so a model that answers in
     text in place of the output tool gives its findings (#3717)."""
     client = _client(checkout, Script(ModelResponse(parts=[TextPart('{"findings": []}')])))
@@ -504,9 +473,7 @@ def test_the_tools_prompt_names_exactly_the_tools_of_the_toolbox(
     ) == (_TOOLS, _EXTENDED_TOOLS, [], [], [])
 
 
-def test_a_failed_model_call_raises_the_clients_own_error(
-    checkout: tuple[Path, str],
-) -> None:
+def test_a_failed_model_call_raises_the_clients_own_error(checkout: tuple[Path, str]) -> None:
     """The trace of the run names the failed model call as its stop (#3717)."""
     client = _client(checkout, Script(ModelHTTPError(500, "m")))
 
@@ -604,10 +571,7 @@ def test_a_plan_run_whose_tools_the_window_ends_too_soon_fails_and_names_the_win
         _plan(client)
 
     (trace,) = client.traces
-    assert (
-        trace.limit,
-        len(trace.tool_calls) < constants.CONST_ROADMAP_STAGE_MIN_TOOL_CALLS,
-    ) == (
+    assert (trace.limit, len(trace.tool_calls) < constants.CONST_ROADMAP_STAGE_MIN_TOOL_CALLS) == (
         RunLimit.WINDOW,
         True,
     )
@@ -657,10 +621,7 @@ def test_a_review_run_whose_tools_the_window_ends_too_soon_fails_and_names_the_r
         client.chat_structured("System.", "{}", Verification, max_retries=1)
 
     message = str(raised.value)
-    assert ("12000" in message, "ai.tasks.stage_review.context_window" in message) == (
-        True,
-        True,
-    )
+    assert ("12000" in message, "ai.tasks.stage_review.context_window" in message) == (True, True)
     assert "ai.tasks.stage.context_window" not in message
     # The trace names the window as the stop of the run (#3717).
     (trace,) = client.traces
@@ -725,16 +686,9 @@ def test_the_trace_records_the_tools_offered_for_each_request(
 
 
 def test_the_combined_trace_holds_the_offers_of_every_run() -> None:
-    first, second = (
-        RunTrace(offered=[("read_file",)]),
-        RunTrace(offered=[("read_file",), ()]),
-    )
+    first, second = RunTrace(offered=[("read_file",)]), RunTrace(offered=[("read_file",), ()])
 
-    assert RunTrace.combined([first, second]).offered == [
-        ("read_file",),
-        ("read_file",),
-        (),
-    ]
+    assert RunTrace.combined([first, second]).offered == [("read_file",), ("read_file",), ()]
 
 
 def test_a_run_with_no_window_keeps_the_tools_until_the_budget_takes_them(
@@ -847,11 +801,7 @@ def test_the_refine_alternatives_and_stage_toolsets_hold_the_new_tools_for_the_p
         fetched_at=now,
         truncated=False,
     )
-    setattr(
-        client_expired._tools.research.pages,
-        "page_of",
-        MagicMock(return_value=new_page),
-    )
+    setattr(client_expired._tools.research.pages, "page_of", MagicMock(return_value=new_page))
 
     with patch(
         "devops_cli.roadmap.ask_tools.web_search",
@@ -947,18 +897,12 @@ def test_a_call_records_the_outcome_that_its_tool_gave_and_the_length_of_its_ans
     assert [(c.name, c.outcome, c.chars) for c in trace.tool_calls] == [
         ("read_file", ToolOutcome.OK, len(returns[0])),
         ("search_code", ToolOutcome.EMPTY, len("No match.")),
-        (
-            "read_file",
-            ToolOutcome.ERROR,
-            len("The path ../x is outside the repository."),
-        ),
+        ("read_file", ToolOutcome.ERROR, len("The path ../x is outside the repository.")),
         ("read_file", ToolOutcome.ERROR, None),
     ]
 
 
-def test_the_size_of_an_answer_is_the_length_after_the_cut(
-    checkout: tuple[Path, str],
-) -> None:
+def test_the_size_of_an_answer_is_the_length_after_the_cut(checkout: tuple[Path, str]) -> None:
     source, sha = _big_file_checkout(checkout)
     script = Script(_read("src/big.py"), _PLAN)
     client = ToolboxClient(script.model(), _Inner(), source, sha)
@@ -967,10 +911,7 @@ def test_the_size_of_an_answer_is_the_length_after_the_cut(
 
     (record,) = client.traces[0].tool_calls
     file_size = len((source / "src" / "big.py").read_text(encoding="utf-8"))
-    assert (
-        record.chars == len(script.tool_returns()[0]),
-        0 < (record.chars or 0) < file_size,
-    ) == (
+    assert (record.chars == len(script.tool_returns()[0]), 0 < (record.chars or 0) < file_size) == (
         True,
         True,
     )
@@ -1013,12 +954,7 @@ def test_a_run_counts_one_call_of_each_outcome_with_bounded_labels(
 ) -> None:
     client = _client(
         checkout,
-        Script(
-            _read(),
-            call("search_code", text="zzqq"),
-            call("read_file", path="../x"),
-            _PLAN,
-        ),
+        Script(_read(), call("search_code", text="zzqq"), call("read_file", path="../x"), _PLAN),
     )
 
     _plan(client)
@@ -1072,10 +1008,7 @@ def test_the_extended_toolset_adds_zero_for_its_fifteen_tools(
     _plan(_client(checkout, Script(_PLAN), toolset="extended"))
 
     points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
-    assert (
-        sorted(a["tool"] for a, _ in points),
-        {a["toolset"] for a, _ in points},
-    ) == (
+    assert (sorted(a["tool"] for a, _ in points), {a["toolset"] for a, _ in points}) == (
         sorted(_EXTENDED_TOOLS),
         {"extended"},
     )
@@ -1091,11 +1024,7 @@ def test_the_answer_histogram_observes_the_cut_length_and_not_the_file_length(
 
     file_size = len((source / "src" / "big.py").read_text(encoding="utf-8"))
     ((attributes, observed),) = otlp.points(ROADMAP_TOOL_ANSWER_CHARS.name)
-    assert (
-        attributes,
-        observed == len(script.tool_returns()[0]),
-        observed < file_size,
-    ) == (
+    assert (attributes, observed == len(script.tool_returns()[0]), observed < file_size) == (
         {"tool": "read_file", "row": "stage", "toolset": "base"},
         True,
         True,
@@ -1288,8 +1217,7 @@ def test_a_reply_with_five_violations_keeps_three_texts_and_the_count_of_five(
     checkout: tuple[Path, str],
 ) -> None:
     client = _client(
-        checkout,
-        Script(_broken_plan("summary", "why", "what_changes", "existing_tool")),
+        checkout, Script(_broken_plan("summary", "why", "what_changes", "existing_tool"))
     )
 
     with pytest.raises(StructuredOutputValidationError) as caught:
@@ -1318,11 +1246,7 @@ def test_a_reply_that_calls_no_tool_of_the_run_raises_with_the_stop_reason_no_to
     with pytest.raises(StructuredOutputValidationError) as caught:
         _plan(client)
 
-    assert (
-        caught.value.violations,
-        caught.value.violation_texts,
-        caught.value.stop_reason,
-    ) == (
+    assert (caught.value.violations, caught.value.violation_texts, caught.value.stop_reason) == (
         0,
         (),
         "no tool call",
