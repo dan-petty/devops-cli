@@ -4178,6 +4178,7 @@ def _stage_one(
             StageRecordKey.FILE_CAP: None,
             StageRecordKey.FAILED_AT: None,
             StageRecordKey.FAILED_ERROR: None,
+            StageRecordKey.FAILED_DETAIL: None,
             StageRecordKey.FAILED_STEP: None,
             StageRecordKey.FAILED_CLASS: None,
             StageRecordKey.PLAN_DEFECTS: None,
@@ -4244,6 +4245,7 @@ def _stop_on_budget(store: RoadmapStore, stopped: OverBudget) -> None:
             StageRecordKey.FILE_CAP: str(CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS),
             StageRecordKey.FAILED_AT: None,
             StageRecordKey.FAILED_ERROR: None,
+            StageRecordKey.FAILED_DETAIL: None,
             StageRecordKey.FAILED_STEP: None,
             StageRecordKey.FAILED_CLASS: None,
             StageRecordKey.PENDING: None,
@@ -4456,6 +4458,7 @@ def _record_failures(
         marks: dict[StageRecordKey, str | None] = {
             StageRecordKey.FAILED_AT: now.isoformat(),
             StageRecordKey.FAILED_ERROR: failure.error,
+            StageRecordKey.FAILED_DETAIL: failure.reason or None,
             StageRecordKey.FAILED_STEP: failure.step.value,
             StageRecordKey.FAILED_CLASS: failure.failure_class.value,
         }

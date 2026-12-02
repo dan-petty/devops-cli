@@ -27,6 +27,7 @@ from pydantic_ai.usage import UsageLimits
 
 from devops_cli.ai.client.models import AIClientError, StructuredOutputValidationError
 from devops_cli.ai.models.claude_group import takes_cache_breaks
+from devops_cli.ai.pydantic_ai_bridge import is_claude_group_name, request_output_limit
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_MIN_TOOL_CALLS,
@@ -252,6 +253,7 @@ class ToolboxClient:
             raise
         finally:
             end_run(trace, row=metric_row, toolset=self._toolset, finished=finished)
+        task = self._task or _DEFAULT_TASKS[schema]
         if self._window_starved(trace):
             trace.stop_reason = StopReason.WINDOW_STARVED
             trace.stop_detail = str(self._window)
@@ -265,11 +267,11 @@ class ToolboxClient:
                     window=self._window,
                     calls=len(trace.tool_calls),
                     minimum=CONST_ROADMAP_STAGE_MIN_TOOL_CALLS,
-                    task=self._task or _DEFAULT_TASKS[schema],
+                    task=task,
                 )
             )
         if isinstance(result, InvestigationStopped):
-            raise _stopped(result, trace, schema)
+            raise _stopped(result, trace, schema, task)
         return result
 
     @staticmethod
@@ -284,12 +286,40 @@ class ToolboxClient:
         )
 
 
-def _stopped(result: InvestigationStopped, trace: RunTrace, schema: type[BaseModel]) -> Exception:
+def output_limit_text(task: str, trace: RunTrace, reason: str = "") -> str:
+    """The error message for a reply cut by the output token limit (#8057): names the answered
+    model, the limit sent (or provider default), `CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS` for a
+    Claude group or `ai.tasks.<task>.max_tokens`, and the finish reason and output token count."""
+    ai_cfg = load_settings().ai.for_task(task)
+    model = trace.answered or ai_cfg.model or "unknown"
+    limit = request_output_limit(model, ai_cfg)
+    if is_claude_group_name(model):
+        applied = f"max_tokens={limit}"
+        setting = "CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS"
+    elif limit is not None:
+        applied = str(limit)
+        setting = f"ai.tasks.{task}.max_tokens"
+    else:
+        applied = "provider default (no output limit on request)"
+        setting = f"ai.tasks.{task}.max_tokens"
+    return MESSAGES.roadmap.stage_output_limit.format(
+        limit=applied,
+        model=model,
+        finish_reason=trace.finish_reason or "length",
+        output_tokens=trace.last_output_tokens,
+        reason=reason,
+        setting=setting,
+    )
+
+
+def _stopped(
+    result: InvestigationStopped, trace: RunTrace, schema: type[BaseModel], task: str
+) -> Exception:
     """The error for a run that ended with no reply: a plan run, or a review run of a plan that
     already passed the gates. It reads the typed field of the stop and not the text of its
     message. A review stop names its typed cause, so a person can act on it (#3717)."""
     if result.output_limit:
-        return RoadmapStageError(MESSAGES.roadmap.stage_output_limit.format(reason=result.message))
+        return RoadmapStageError(output_limit_text(task, trace, result.message))
     if result.invalid_arguments:
         return RoadmapStageError(
             MESSAGES.roadmap.stage_invalid_arguments.format(reason=result.message)

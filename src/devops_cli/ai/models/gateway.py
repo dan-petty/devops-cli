@@ -93,6 +93,7 @@ class GatewayCallModel(WrapperModel):
         max_retries: int,
         request_timeout: float,
         first_token_timeout: float | None = None,
+        max_tokens: int | None = None,
     ) -> None:
         super().__init__(wrapped)
         sends = [self.wrapped] * (max_retries + 1)
@@ -101,6 +102,8 @@ class GatewayCallModel(WrapperModel):
         defaults: ModelSettings = {"request_timeout": request_timeout, "max_retries": 0}
         if first_token_timeout is not None:
             defaults["first_event_timeout"] = first_token_timeout
+        if max_tokens is not None:
+            defaults["max_tokens"] = max_tokens
         self._defaults = defaults
         self.served_model: str | None = None
 

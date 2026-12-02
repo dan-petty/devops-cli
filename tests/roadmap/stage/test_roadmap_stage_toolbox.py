@@ -38,7 +38,10 @@ from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.ai.web_search import SearchHit
 from devops_cli.config import constants, settings
 from devops_cli.config.constants import CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS
-from devops_cli.config.defaults import DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS, StageToolset
+from devops_cli.config.defaults import (
+    DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS,
+    StageToolset,
+)
 from devops_cli.config.settings import (
     RoadmapConfig,
     RoadmapMcpConfig,
@@ -147,7 +150,12 @@ def _client(
 def _limited_client(checkout: tuple[Path, str], script: Script) -> ToolboxClient:
     source, sha = checkout
     return ToolboxClient(
-        script.model(), _Inner(), source, sha, toolset="base", usage_limits=_SMALL_LIMITS
+        script.model(),
+        _Inner(),
+        source,
+        sha,
+        toolset="base",
+        usage_limits=_SMALL_LIMITS,
     )
 
 
@@ -175,7 +183,11 @@ def test_a_plan_run_offers_the_ten_tools_and_returns_the_plan(
 
     plan = _plan(_client(checkout, script))
 
-    assert (plan, script.tools_offered[0], script.tool_returns()[0].splitlines()[0]) == (
+    assert (
+        plan,
+        script.tools_offered[0],
+        script.tool_returns()[0].splitlines()[0],
+    ) == (
         _PLAN,
         _TOOLS,
         "1: def hello_world():",
@@ -207,19 +219,32 @@ def test_a_return_repeats_the_part_of_the_plan_request_before_the_cache_break(
     part before the break is the same text in both runs and the joined text is the request
     (#7922). A body that quotes the key `previous` does not move the break."""
     monkeypatch.setattr(stage_toolbox, "takes_cache_breaks", lambda model: True)
-    request = {"number": 1, "body": 'say "previous": x,\n "previous": y', "budget": 64000}
+    request = {
+        "number": 1,
+        "body": 'say "previous": x,\n "previous": y',
+        "budget": 64000,
+    }
     first = json.dumps(request, ensure_ascii=False, indent=1)
     returned = json.dumps(
-        {**request, "previous": {"why": "w"}, "problem": "p"}, ensure_ascii=False, indent=1
+        {**request, "previous": {"why": "w"}, "problem": "p"},
+        ensure_ascii=False,
+        indent=1,
     )
 
     head, point, tail = _sent_prompt(checkout, first)
     again, _, rest = _sent_prompt(checkout, returned)
 
-    assert (head + tail, point, again + rest, again) == (first, CachePoint(), returned, head)
+    assert (head + tail, point, again + rest, again) == (
+        first,
+        CachePoint(),
+        returned,
+        head,
+    )
 
 
-def test_the_split_call_goes_to_the_inner_client_with_no_tool(checkout: tuple[Path, str]) -> None:
+def test_the_split_call_goes_to_the_inner_client_with_no_tool(
+    checkout: tuple[Path, str],
+) -> None:
     source, sha = checkout
     script = Script(_PLAN)
     inner = _Inner()
@@ -295,7 +320,11 @@ def test_a_reply_that_breaks_the_schema_twice_raises_with_the_count_of_violation
     with pytest.raises(StructuredOutputValidationError) as caught:
         _plan(client)
 
-    assert (caught.value.violations, len(client.traces), client.traces[0].violations) == (1, 1, 1)
+    assert (
+        caught.value.violations,
+        len(client.traces),
+        client.traces[0].violations,
+    ) == (1, 1, 1)
 
 
 def test_a_reply_cut_by_the_output_token_limit_raises_an_error_that_names_the_limit(
@@ -366,7 +395,9 @@ def test_a_review_run_with_invalid_arguments_raises_the_same_error(
     assert str(raised.value).count("invalid arguments") == 1
 
 
-def test_a_text_reply_that_holds_the_findings_gives_them(checkout: tuple[Path, str]) -> None:
+def test_a_text_reply_that_holds_the_findings_gives_them(
+    checkout: tuple[Path, str],
+) -> None:
     """pydantic-ai parses a text reply that holds the findings as JSON, so a model that answers in
     text in place of the output tool gives its findings (#3717)."""
     client = _client(checkout, Script(ModelResponse(parts=[TextPart('{"findings": []}')])))
@@ -473,7 +504,9 @@ def test_the_tools_prompt_names_exactly_the_tools_of_the_toolbox(
     ) == (_TOOLS, _EXTENDED_TOOLS, [], [], [])
 
 
-def test_a_failed_model_call_raises_the_clients_own_error(checkout: tuple[Path, str]) -> None:
+def test_a_failed_model_call_raises_the_clients_own_error(
+    checkout: tuple[Path, str],
+) -> None:
     """The trace of the run names the failed model call as its stop (#3717)."""
     client = _client(checkout, Script(ModelHTTPError(500, "m")))
 
@@ -571,7 +604,10 @@ def test_a_plan_run_whose_tools_the_window_ends_too_soon_fails_and_names_the_win
         _plan(client)
 
     (trace,) = client.traces
-    assert (trace.limit, len(trace.tool_calls) < constants.CONST_ROADMAP_STAGE_MIN_TOOL_CALLS) == (
+    assert (
+        trace.limit,
+        len(trace.tool_calls) < constants.CONST_ROADMAP_STAGE_MIN_TOOL_CALLS,
+    ) == (
         RunLimit.WINDOW,
         True,
     )
@@ -621,7 +657,10 @@ def test_a_review_run_whose_tools_the_window_ends_too_soon_fails_and_names_the_r
         client.chat_structured("System.", "{}", Verification, max_retries=1)
 
     message = str(raised.value)
-    assert ("12000" in message, "ai.tasks.stage_review.context_window" in message) == (True, True)
+    assert ("12000" in message, "ai.tasks.stage_review.context_window" in message) == (
+        True,
+        True,
+    )
     assert "ai.tasks.stage.context_window" not in message
     # The trace names the window as the stop of the run (#3717).
     (trace,) = client.traces
@@ -686,9 +725,16 @@ def test_the_trace_records_the_tools_offered_for_each_request(
 
 
 def test_the_combined_trace_holds_the_offers_of_every_run() -> None:
-    first, second = RunTrace(offered=[("read_file",)]), RunTrace(offered=[("read_file",), ()])
+    first, second = (
+        RunTrace(offered=[("read_file",)]),
+        RunTrace(offered=[("read_file",), ()]),
+    )
 
-    assert RunTrace.combined([first, second]).offered == [("read_file",), ("read_file",), ()]
+    assert RunTrace.combined([first, second]).offered == [
+        ("read_file",),
+        ("read_file",),
+        (),
+    ]
 
 
 def test_a_run_with_no_window_keeps_the_tools_until_the_budget_takes_them(
@@ -801,7 +847,11 @@ def test_the_refine_alternatives_and_stage_toolsets_hold_the_new_tools_for_the_p
         fetched_at=now,
         truncated=False,
     )
-    setattr(client_expired._tools.research.pages, "page_of", MagicMock(return_value=new_page))
+    setattr(
+        client_expired._tools.research.pages,
+        "page_of",
+        MagicMock(return_value=new_page),
+    )
 
     with patch(
         "devops_cli.roadmap.ask_tools.web_search",
@@ -897,12 +947,18 @@ def test_a_call_records_the_outcome_that_its_tool_gave_and_the_length_of_its_ans
     assert [(c.name, c.outcome, c.chars) for c in trace.tool_calls] == [
         ("read_file", ToolOutcome.OK, len(returns[0])),
         ("search_code", ToolOutcome.EMPTY, len("No match.")),
-        ("read_file", ToolOutcome.ERROR, len("The path ../x is outside the repository.")),
+        (
+            "read_file",
+            ToolOutcome.ERROR,
+            len("The path ../x is outside the repository."),
+        ),
         ("read_file", ToolOutcome.ERROR, None),
     ]
 
 
-def test_the_size_of_an_answer_is_the_length_after_the_cut(checkout: tuple[Path, str]) -> None:
+def test_the_size_of_an_answer_is_the_length_after_the_cut(
+    checkout: tuple[Path, str],
+) -> None:
     source, sha = _big_file_checkout(checkout)
     script = Script(_read("src/big.py"), _PLAN)
     client = ToolboxClient(script.model(), _Inner(), source, sha)
@@ -911,7 +967,10 @@ def test_the_size_of_an_answer_is_the_length_after_the_cut(checkout: tuple[Path,
 
     (record,) = client.traces[0].tool_calls
     file_size = len((source / "src" / "big.py").read_text(encoding="utf-8"))
-    assert (record.chars == len(script.tool_returns()[0]), 0 < (record.chars or 0) < file_size) == (
+    assert (
+        record.chars == len(script.tool_returns()[0]),
+        0 < (record.chars or 0) < file_size,
+    ) == (
         True,
         True,
     )
@@ -954,7 +1013,12 @@ def test_a_run_counts_one_call_of_each_outcome_with_bounded_labels(
 ) -> None:
     client = _client(
         checkout,
-        Script(_read(), call("search_code", text="zzqq"), call("read_file", path="../x"), _PLAN),
+        Script(
+            _read(),
+            call("search_code", text="zzqq"),
+            call("read_file", path="../x"),
+            _PLAN,
+        ),
     )
 
     _plan(client)
@@ -1008,7 +1072,10 @@ def test_the_extended_toolset_adds_zero_for_its_fifteen_tools(
     _plan(_client(checkout, Script(_PLAN), toolset="extended"))
 
     points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
-    assert (sorted(a["tool"] for a, _ in points), {a["toolset"] for a, _ in points}) == (
+    assert (
+        sorted(a["tool"] for a, _ in points),
+        {a["toolset"] for a, _ in points},
+    ) == (
         sorted(_EXTENDED_TOOLS),
         {"extended"},
     )
@@ -1024,7 +1091,11 @@ def test_the_answer_histogram_observes_the_cut_length_and_not_the_file_length(
 
     file_size = len((source / "src" / "big.py").read_text(encoding="utf-8"))
     ((attributes, observed),) = otlp.points(ROADMAP_TOOL_ANSWER_CHARS.name)
-    assert (attributes, observed == len(script.tool_returns()[0]), observed < file_size) == (
+    assert (
+        attributes,
+        observed == len(script.tool_returns()[0]),
+        observed < file_size,
+    ) == (
         {"tool": "read_file", "row": "stage", "toolset": "base"},
         True,
         True,
@@ -1217,7 +1288,8 @@ def test_a_reply_with_five_violations_keeps_three_texts_and_the_count_of_five(
     checkout: tuple[Path, str],
 ) -> None:
     client = _client(
-        checkout, Script(_broken_plan("summary", "why", "what_changes", "existing_tool"))
+        checkout,
+        Script(_broken_plan("summary", "why", "what_changes", "existing_tool")),
     )
 
     with pytest.raises(StructuredOutputValidationError) as caught:
@@ -1246,7 +1318,11 @@ def test_a_reply_that_calls_no_tool_of_the_run_raises_with_the_stop_reason_no_to
     with pytest.raises(StructuredOutputValidationError) as caught:
         _plan(client)
 
-    assert (caught.value.violations, caught.value.violation_texts, caught.value.stop_reason) == (
+    assert (
+        caught.value.violations,
+        caught.value.violation_texts,
+        caught.value.stop_reason,
+    ) == (
         0,
         (),
         "no tool call",
@@ -1375,3 +1451,107 @@ def test_a_toolbox_run_reads_its_call_limit_from_the_settings(
 
     with pytest.raises(RoadmapStageError, match="tool_calls_limit"):
         _plan(_client(checkout, Script(too_many)))
+
+
+def _cut_stream_model(
+    web: WebFake,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    model: str,
+    output_tokens: int,
+) -> Any:
+    """Resolve a gateway model whose SSE answer cuts at `length` with `output_tokens`."""
+    from collections.abc import AsyncIterator
+
+    import httpx2
+
+    from devops_cli.ai import pydantic_ai_bridge
+    from tests.support.llm_stream_fakes import OPENAI_DONE, SSE, sse_data
+
+    monkeypatch.setattr(pydantic_ai_bridge, "get_ai_api_key", lambda _settings: "sk-test")
+    local_settings = Settings()
+    local_settings.ai.provider = "gateway"
+    local_settings.ai.gateway_url = "http://example.com:4000/v1"
+
+    async def body() -> AsyncIterator[bytes]:
+        yield sse_data(
+            {
+                "id": "chatcmpl-1",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": model,
+                "choices": [
+                    {"index": 0, "delta": {"role": "assistant"}, "finish_reason": "length"}
+                ],
+                "usage": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": output_tokens,
+                    "total_tokens": 10 + output_tokens,
+                },
+            }
+        )
+        yield OPENAI_DONE
+
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if not request.url.path.endswith("/chat/completions"):
+            return None
+        return httpx2.Response(200, headers={"content-type": SSE}, content=body())
+
+    web.serve(serve)
+    return pydantic_ai_bridge.resolve_pydantic_ai_model(model, settings=local_settings)
+
+
+def test_cut_reply_records_last_output_tokens_and_names_task_limit(
+    checkout: tuple[Path, str],
+    web: WebFake,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Path],
+) -> None:
+    """`RunTrace.last_output_tokens` keeps the last reply's output tokens, and cut-reply errors
+    name the model, limit, task setting, finish reason, and output token count (#8057)."""
+    model = _cut_stream_model(
+        web, monkeypatch, model="deepseek-v4.1-flash-1017", output_tokens=2048
+    )
+    source, sha = checkout
+    client = ToolboxClient(model, _Inner(), source, sha)
+
+    with pytest.raises(RoadmapStageError) as raised:
+        _plan(client)
+
+    trace = client.traces[0]
+    assert (trace.finish_reason, trace.last_output_tokens) == ("length", 2048)
+    unset_message = str(raised.value)
+    assert "deepseek-v4.1-flash-1017" in unset_message
+    assert "provider default" in unset_message
+    assert "ai.tasks.stage.max_tokens" in unset_message
+    assert "length" in unset_message
+    assert "2048" in unset_message
+    assert "CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS" not in unset_message
+
+    config(ai={"tasks": {"stage": {"max_tokens": 16384}}})
+    configured_client = ToolboxClient(model, _Inner(), source, sha)
+    with pytest.raises(RoadmapStageError) as configured_raised:
+        _plan(configured_client)
+    configured_message = str(configured_raised.value)
+    assert "16384" in configured_message
+    assert "ai.tasks.stage.max_tokens" in configured_message
+    assert "CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS" not in configured_message
+
+
+def test_cut_reply_names_claude_constant_for_claude_group(
+    checkout: tuple[Path, str],
+    web: WebFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Claude group cut reply names `CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS` and 32000."""
+    claude_model = _cut_stream_model(
+        web, monkeypatch, model="claude-sonnet-5-5", output_tokens=32000
+    )
+    source, sha = checkout
+    claude_client = ToolboxClient(claude_model, _Inner(), source, sha)
+    with pytest.raises(RoadmapStageError) as claude_raised:
+        _plan(claude_client)
+    claude_message = str(claude_raised.value)
+    assert "CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS" in claude_message
+    assert "32000" in claude_message
+    assert "length" in claude_message

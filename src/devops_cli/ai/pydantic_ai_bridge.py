@@ -97,15 +97,31 @@ def _resolve_remote_provider_endpoint(
     return name, ai_cfg.api_base_url or copilot_base or typesafe_base
 
 
-def _is_claude_group_name(name: str) -> bool:
-    """Whether the prefixed `name` names a Claude group of a gateway (#7910).
+def is_claude_group_name(name: str) -> bool:
+    """Whether `name` names a Claude group of a gateway (#7910).
 
     The last segment of the route names the model, so the alias (`claude-sonnet-5-5`), the
     provider-prefixed name (`anthropic/claude-sonnet-5-5`) and the gateway-prefixed name
-    (`litellm:claude-sonnet-5-5`) all match.
+    (`litellm:claude-sonnet-5-5`, or `openai-chat:` after resolution) all match, while a direct
+    provider name (`anthropic:claude-sonnet-5-5`) does not.
     """
-    _, _, route = name.partition(":")
-    return route.rpartition("/")[2].startswith("claude-")
+    prefix, sep, route = name.partition(":")
+    if sep:
+        if prefix not in (*CONST_AI_GATEWAY_URL_SETTINGS, "openai-chat"):
+            return False
+        return route.rpartition("/")[2].startswith("claude-")
+    return name.rpartition("/")[2].startswith("claude-")
+
+
+_is_claude_group_name = is_claude_group_name
+
+
+def request_output_limit(name: str, ai_cfg: AIConfig) -> int | None:
+    """The output token limit sent on a gateway request to `name` under `ai_cfg` (#8057):
+    `CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS` for a Claude group, else `ai_cfg.max_tokens`."""
+    if _is_claude_group_name(name):
+        return CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS
+    return ai_cfg.max_tokens
 
 
 def _claude_group_model(name: str, provider_factory: Any, effort: str | None) -> Any:
@@ -246,6 +262,7 @@ def _gateway_call_model(model_obj: Any, ai_cfg: AIConfig) -> Any:
         max_retries=ai_cfg.max_retries,
         request_timeout=ai_cfg.request_timeout_seconds,
         first_token_timeout=ai_cfg.first_token_timeout_seconds,
+        max_tokens=ai_cfg.max_tokens,
     )
 
 

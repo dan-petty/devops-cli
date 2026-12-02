@@ -66,5 +66,4 @@ No open, maintained tool covers the need. The alternatives check of 2026-12-01 r
 
 ## Dependencies
 
-- #8060: shares `docs/ENV_VARS.md`; this plan changes no file under that path, so no order is needed.
-- #8071: shares `docs/ENV_VARS.md`; this plan changes no file under that path, so no order is needed.
+None.
