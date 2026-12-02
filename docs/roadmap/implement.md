@@ -19,7 +19,7 @@ The Job runs no other check on the work. The checks of the pull request are the 
 
 **The log.** The log holds one line for each tool call, with its number, the tool and the outcome, and no argument and no output. The Service reads the end of the log to see that the Job makes progress.
 
-**The shell.** The shell of the agent is no security boundary. It runs with a scratch home, no git credential and none of the variables of the Job. The pod is the sandbox.
+**The shell.** The shell of the agent is no security boundary. It runs with a scratch home, no git credential and none of the variables of the Job. The pod is the sandbox. When the run ends, it forwards the usage errors that `devops` commands of the agent wrote to the ledger of the scratch home to job telemetry (#5453).
 
 ## The job
 

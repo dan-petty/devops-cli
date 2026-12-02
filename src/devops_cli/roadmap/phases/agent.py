@@ -66,7 +66,6 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import resolve_data_path
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
-from devops_cli.roadmap.implement.implement_usage_ledger import ImplementUsageLedger
 from devops_cli.roadmap.agent_run import (
     ToolErrorClass,
     ToolOutcome,
@@ -77,6 +76,7 @@ from devops_cli.roadmap.agent_run import (
 )
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
+from devops_cli.roadmap.implement.implement_usage_ledger import ImplementUsageLedger
 from devops_cli.security.sanitizer import mask_secrets
 
 _OPERATION: Final[str] = "roadmap.phases.agent"

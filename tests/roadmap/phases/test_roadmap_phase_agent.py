@@ -3,6 +3,7 @@ repository. `pre-commit` is faked at the process edge; git runs for real."""
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolRetu
 from devops_cli.core.process import build_subprocess_env
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, run_agent
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.git_calls import git, git_for_real
 from tests.support.model_script import ModelScript, say, tool_call, tool_calls
@@ -353,3 +355,37 @@ def test_the_job_log_holds_no_argument_of_a_tool_call(
     assert SECRET not in log
     assert "\x1b[31m" not in log
     assert [line for line in log.splitlines() if line.startswith("forged")] == []
+
+
+@pytest.mark.live("sh", "test", "mkdir")
+def test_a_usage_error_of_a_devops_command_in_the_shell_reaches_telemetry(
+    repo: Path, process_fake: ProcessFake, otlp: FakeCollector
+) -> None:
+    """The shell of the agent writes a usage error to the ledger under its scratch home, and the
+    run forwards it to job telemetry when it ends (#5453)."""
+    Hooks(process_fake)
+    record = {
+        "at": "2026-12-01T00:00:00+00:00",
+        "kind": "unknown_command",
+        "command_path": "ci",
+        "name": "constructz",
+        "suggestion": "constructs",
+        "hinted": False,
+        "caller": "agent",
+        "agent_tool": "devops_implement",
+        "version": "0.1.0",
+    }
+    write = (
+        'mkdir -p "$HOME/.local/share/devops-cli" && '
+        f"printf '%s\\n' '{json.dumps(record)}' > \"$HOME/.local/share/devops-cli/usage-errors.jsonl\""
+    )
+    script = ModelScript(
+        tool_call("shell", command=write), say("Done."), effects={2: _commit(repo, "a")}
+    )
+
+    report = _run(script, repo)
+
+    assert report.reason == ""
+    assert otlp.points("devops_cli_usage_error_total") == [
+        ({"kind": "unknown_command", "command_path": "ci", "caller": "agent"}, 1.0)
+    ]
