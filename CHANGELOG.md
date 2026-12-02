@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.271.2](https://github.com/dan-petty/devops-cli/compare/v0.271.1...v0.271.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **k8s:** render inline Helm values and parameters ([#7969](https://github.com/dan-petty/devops-cli/issues/7969)) ([#8105](https://github.com/dan-petty/devops-cli/issues/8105)) ([ec86796](https://github.com/dan-petty/devops-cli/commit/ec86796e3a9938efa8f9783cb1cd7e40a3cd1af0))
+
 ## [0.271.1](https://github.com/dan-petty/devops-cli/compare/v0.271.0...v0.271.1) (2026-12-02)
 
 
