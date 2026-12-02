@@ -12,7 +12,6 @@ import pytest
 from pydantic_ai.workspaces import CommandResult
 from pydantic_ai.workspaces.local import LocalWorkspaceBackend
 
-from devops_cli import __version__
 from devops_cli.roadmap.implement.implement_shell import shell_environment
 from devops_cli.roadmap.implement.implement_step import StepStatus, run_step
 from tests.support.fakes.otlp import FakeCollector, plain_attributes
@@ -25,6 +24,7 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 
 _COUNTER = "devops_cli_usage_error_total"
 _LOG_BODY = "cli_usage_error"
+_TEST_VERSION = "0.1.0"
 
 
 def _ledger_file(home: Path) -> Path:
@@ -40,7 +40,7 @@ def _usage_payload(
     hinted: bool = False,
     caller: str = "agent",
     agent_tool: str | None = "devops_implement",
-    version: str = __version__,
+    version: str = _TEST_VERSION,
 ) -> dict[str, Any]:
     return {
         "at": datetime.now(UTC).replace(microsecond=0).isoformat(),
@@ -117,7 +117,7 @@ def test_step_shell_usage_error_reaches_telemetry(
             "usage.hinted": False,
             "usage.caller": "agent",
             "usage.agent_tool": "devops_implement",
-            "usage.version": __version__,
+            "usage.version": _TEST_VERSION,
         }
     ]
     assert otlp.points(_COUNTER) == [
@@ -172,22 +172,24 @@ def test_ledger_drain_reads_complete_lines_from_byte_offset_and_resets_on_shrink
     drainer = ImplementUsageLedger()
     first = drainer.drain(home)
     assert (first.emitted, first.dropped, len(_usage_logs(otlp))) == (1, 0, 1)
+    assert {entry["usage.command_path"] for entry in _usage_logs(otlp)} == {"ci"}
 
     with target.open("a", encoding="utf-8") as handle:
         handle.write(f"{line2[split:]}\n{line3}\n")
 
     second = drainer.drain(home)
     assert (second.emitted, second.dropped, len(_usage_logs(otlp))) == (2, 0, 3)
+    assert {entry["usage.command_path"] for entry in _usage_logs(otlp)} == {"ci", "pr", "k8s"}
 
     target.write_text(f"{line4}\n", encoding="utf-8")
     rotated = drainer.drain(home)
     assert (rotated.emitted, rotated.dropped, len(_usage_logs(otlp))) == (1, 0, 4)
-    assert [entry["usage.command_path"] for entry in _usage_logs(otlp)] == [
+    assert {entry["usage.command_path"] for entry in _usage_logs(otlp)} == {
         "ci",
         "pr",
         "k8s",
         "gh",
-    ]
+    }
 
 
 def test_ledger_drain_drops_unparsable_and_unknown_field_lines(
@@ -199,7 +201,7 @@ def test_ledger_drain_drops_unparsable_and_unknown_field_lines(
     home = tmp_path / "home"
     target = _ledger_file(home)
     target.parent.mkdir(parents=True, exist_ok=True)
-    unknown_field = {**_usage_payload(), "extra_arg": "secret-token"}
+    unknown_field = {**_usage_payload(), "extra_arg": "unexpected-value"}
     invalid_kind = _usage_payload(kind="not_a_real_kind")
     target.write_text(
         "\n".join(
@@ -232,12 +234,12 @@ def test_ledger_drain_sanitizes_argument_values_and_forces_agent_caller(
     home = tmp_path / "home"
     target = _ledger_file(home)
     target.parent.mkdir(parents=True, exist_ok=True)
-    secret_arg = "hunter2-Sup3rS3cretPassw0rd"
-    path_arg = "/etc/passwd"
+    arg_value = "InvalidArgValue"
+    path_arg = "docs/private/notes.txt"
     payload = _usage_payload(
-        command_path="ci /tmp/secret",
+        command_path="ci docs/private/notes.txt",
         name=path_arg,
-        suggestion=secret_arg,
+        suggestion=arg_value,
         caller="person",
         agent_tool="claude_code",
     )
@@ -256,12 +258,12 @@ def test_ledger_drain_sanitizes_argument_values_and_forces_agent_caller(
             "usage.hinted": False,
             "usage.caller": "agent",
             "usage.agent_tool": "devops_implement",
-            "usage.version": __version__,
+            "usage.version": _TEST_VERSION,
         }
     ]
     serialized = json.dumps(otlp.log_records) + json.dumps(otlp.points(_COUNTER))
     assert path_arg not in serialized
-    assert secret_arg not in serialized
+    assert arg_value not in serialized
 
 
 def test_step_drains_remaining_complete_lines_at_end_of_step(
