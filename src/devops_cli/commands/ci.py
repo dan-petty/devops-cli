@@ -2416,7 +2416,7 @@ def typecheck(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Run mypy static type-checker strictly targeting Python 3.14 over src/."""
+    """Run mypy static type-checker strictly over src/."""
     if dry_run:
         set_dry_run(True)
     spec = get_check_spec("typecheck")

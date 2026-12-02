@@ -115,7 +115,7 @@ devops ci format [OPTIONS]
 
 ## `devops ci typecheck`
 
-**Run mypy static type-checker strictly targeting Python 3.14 over src/.**
+**Run mypy static type-checker strictly over src/.**
 
 ```bash
 devops ci typecheck [OPTIONS]
