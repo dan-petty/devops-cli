@@ -69,7 +69,7 @@ def check_the_stage_cronjob_is_a_suspended_template_of_the_runner_image() -> Non
         "devops-cli",
         False,
         STAGE_TEMPLATE.container,
-        RUNNER_IMAGE,
+        f"{RUNNER_IMAGE}:set-by-environment",
         "IfNotPresent",
         False,
         {"requests": {"cpu": "250m", "memory": "1Gi"}, "limits": {"cpu": "1", "memory": "2Gi"}},

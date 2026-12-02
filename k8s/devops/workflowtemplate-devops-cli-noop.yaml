@@ -61,7 +61,7 @@ spec:
           app.kubernetes.io/name: devops-cli-noop
           app.kubernetes.io/part-of: devops-cli-stack
       container:
-        image: ghcr.io/dan-petty/devops-cli/service
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
         imagePullPolicy: IfNotPresent
         # Without a command the controller looks the image's entrypoint up in the registry over
         # HTTPS.
