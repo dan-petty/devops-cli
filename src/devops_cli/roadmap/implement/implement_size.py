@@ -82,9 +82,14 @@ RUNNER_SIZES: Final[tuple[RunnerSize, ...]] = (
 )
 
 
+def is_plan_path(span: str) -> bool:
+    """Whether `span` matches the path shape of a plan code span: a slash or a known suffix."""
+    return _PATH.fullmatch(span) is not None
+
+
 def plan_file_count(tasks_md: str) -> int:
     """The distinct file paths that the code spans of `tasks_md` name."""
-    return len({span for span in _CODE_SPAN.findall(tasks_md) if _PATH.fullmatch(span)})
+    return len({span for span in _CODE_SPAN.findall(tasks_md) if is_plan_path(span)})
 
 
 def runner_size(files: int) -> RunnerSize:
