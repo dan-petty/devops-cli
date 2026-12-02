@@ -375,6 +375,7 @@ def test_a_failure_writes_the_four_keys_with_one_write_of_marks() -> None:
         {
             StageRecordKey.FAILED_AT.value: NOW.isoformat(),
             StageRecordKey.FAILED_ERROR.value: "AIClientError",
+            StageRecordKey.FAILED_DETAIL.value: None,
             StageRecordKey.FAILED_STEP.value: "plan",
             StageRecordKey.FAILED_CLASS.value: "provider",
         }
