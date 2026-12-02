@@ -135,6 +135,13 @@
       "description": "The grafana-foundation-sdk package stays on releases before 1.0.0 to avoid PyPI epoch versions.",
       "matchPackageNames": ["grafana-foundation-sdk"],
       "allowedVersions": "<1.0.0"
+    },
+    {
+      "description": "The browser server refuses a client of another minor release of Playwright (HTTP 428), so a person merges such an update after the server runs it (docs/CLUSTER.md, Browser server).",
+      "matchDatasources": ["pypi"],
+      "matchPackageNames": ["playwright"],
+      "matchUpdateTypes": ["major", "minor"],
+      "automerge": false
     }
   ]
 }

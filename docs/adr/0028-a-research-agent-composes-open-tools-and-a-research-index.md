@@ -3,6 +3,7 @@ status: accepted
 date: 2026-11-17
 decision-makers: [owner]
 issue: 3877
+amended-by: ["0045"]
 body-hash: "7951ba26f96df3bd243ff6a778eb6c031642ea7450f2064f465a245a745dedb3"
 ---
 
@@ -79,3 +80,5 @@ Each item names this record, `docs/adr/0028-a-research-agent-composes-open-tools
 2026-11-17: Accepted by the owner, item #3877.
 
 2026-11-18: Clarified (#6294): the index keeps one point for each `source_url`. The same hash updates `fetch_date` and `expiry`, and a new hash replaces the text and the `content_hash` of that point.
+
+2026-12-01: Amended by ADR 0045, section 1.

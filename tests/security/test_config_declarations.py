@@ -218,8 +218,6 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_AI_REQUEST_TIMEOUT_SECONDS",  # #5965
         "DEVOPS_CLI_ROADMAP_DECISIONS",  # #4397
         "DEVOPS_CLI_ROADMAP_IMPLEMENT_MCP",  # #3221
-        "DEVOPS_CLI_CRAWL4AI_API_TOKEN",  # #3882
-        "CRAWL4AI_API_TOKEN",  # #3882
         "DEVOPS_CLI_LOKI_URL",  # #2651
         "DEVOPS_CLI_ARGOCD_GITHUB_APP_ID",  # #2000
         "DEVOPS_CLI_ARGOCD_GITHUB_APP_INSTALLATION_ID",  # #2000
@@ -364,7 +362,7 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_GEMINI_API_KEY",  # #3113
         "DEVOPS_CLI_ANTHROPIC_API_KEY",  # #3113
         "DEVOPS_CLI_OPENROUTER_API_KEY",  # #3144
-        "DEVOPS_CLI_CRAWL4AI_URL",  # #3887
+        "DEVOPS_CLI_BROWSER_URL",  # #8050
         "DEVOPS_CLI_ARGOCD_ROOT_APPLICATIONS",  # #5131
         "DEVOPS_CLI_GITEA_APPLICATIONS",  # #5131
         "DEVOPS_CLI_MATTERMOST_TEAM",  # #5131
@@ -451,7 +449,6 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "gemini.api_key": "gemini_api_key",  # #3113
     "anthropic.api_key": "anthropic_api_key",  # #3113
     "openrouter.api_key": "openrouter_api_key",  # #3144
-    "crawl4ai.api_token": "crawl4ai_api_token",  # #3882
     "roadmap_service.llm_key": "roadmap_service_llm_key",  # #3685
     "renovate.github_app_private_key": "renovate_github_app_private_key",  # #4897
     "github.release_app_private_key": "github_release_app_private_key",  # #6773

@@ -156,7 +156,7 @@ class ToolboxClient:
             LaterVerification: settings.roadmap.stage.review_calls_notice,
         }
         chosen = toolset or settings.roadmap.stage.toolset
-        pages = PageFetch(TOOLSET_STAGE) if settings.crawl4ai.url else None
+        pages = PageFetch(TOOLSET_STAGE) if settings.browser.url else None
         research = research_ask(pages, TOOLSET_STAGE) if pages is not None else None
         self._tools = StageTools(
             source=source,

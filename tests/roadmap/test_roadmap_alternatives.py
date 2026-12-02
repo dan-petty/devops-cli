@@ -82,6 +82,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_PAGE_FETCHES_TOTAL,
     WEB_SEARCHES_TOTAL,
 )
+from tests.support.fakes.browser import BrowserFake
 from tests.support.fakes.github import RunnerSession
 from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.http import WebFake
@@ -97,7 +98,7 @@ REPO = "example/roadmap"
 NOW = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
 TOOL_URL = "https://github.com/example/scanner"
 SEARCH_URL = "https://example.com/scanner"
-CRAWL4AI_SERVICE = "http://crawl4ai.devops.svc.cluster.local:11235"
+BROWSER_SERVER = "ws://127.0.0.1:3000/"
 PLACED = {ItemField.PRIORITY: "P2-Medium"}
 REASON = "The tool reads a directory, and the item needs that."
 # The line of the comment of a first check: the result in the block changed, from no check (#6195).
@@ -567,14 +568,11 @@ def test_the_search_stops_at_its_limit_and_remembers_what_it_ran(
 
 
 @pytest.fixture
-def crawl4ai(config: Callable[..., Any], keyring_store: Any, web: WebFake) -> WebFake:
-    """The Crawl4AI service with its token, which gives the text of every page it is asked for."""
-    config(crawl4ai={"url": CRAWL4AI_SERVICE})
-    keyring_store.set_password("devops-cli", "crawl4ai_api_token", "c4a-token")
-    web.respond(
-        "POST", f"{CRAWL4AI_SERVICE}/md", 200, {"success": True, "markdown": "The scanner reads."}
-    )
-    return web
+def browser(config: Callable[..., Any], browser_server: BrowserFake) -> BrowserFake:
+    """The browser server, set by its URL, which gives the text of every page it is asked for."""
+    config(browser={"url": BROWSER_SERVER})
+    browser_server.serve_all("The scanner reads.")
+    return browser_server
 
 
 def test_a_search_result_can_be_fetched_with_fetch_page_when_the_tool_is_given(
@@ -600,8 +598,8 @@ def test_a_search_result_can_be_fetched_with_fetch_page_when_the_tool_is_given(
 
 
 @time_machine.travel(NOW, tick=False)
-def test_a_check_with_a_crawl4ai_url_fetches_a_page_that_its_search_returned(
-    store: InMemoryRoadmapStore, web_key: None, crawl4ai: WebFake, otlp: FakeCollector
+def test_a_check_with_a_browser_url_fetches_a_page_that_its_search_returned(
+    store: InMemoryRoadmapStore, web_key: None, browser: BrowserFake, otlp: FakeCollector
 ) -> None:
     _item(store)
     script = Script(
@@ -617,7 +615,7 @@ def test_a_check_with_a_crawl4ai_url_fetches_a_page_that_its_search_returned(
         script.tools_offered[0],
         _prompt_of(script.seen[0])["search_budget"]["page_fetches"],
         script.tool_returns()[1:],
-        len([r for r in crawl4ai.recorded if r.url.endswith("/md")]),
+        len(browser.visits),
         otlp.points(ROADMAP_PAGE_FETCHES_TOTAL.name),
     ) == (
         [
@@ -648,7 +646,7 @@ def test_a_check_with_a_crawl4ai_url_fetches_a_page_that_its_search_returned(
     )
 
 
-def test_a_check_with_no_crawl4ai_url_offers_no_fetch_page(
+def test_a_check_with_no_browser_url_offers_no_fetch_page(
     store: InMemoryRoadmapStore, web_key: None
 ) -> None:
     _item(store)

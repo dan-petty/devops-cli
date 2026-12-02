@@ -1,6 +1,6 @@
 # The roadmap Service and the pod of a stage Job call SearXNG in namespace research on TCP 8080
-# (#3924, #5483), and the roadmap Service calls Crawl4AI in namespace research on TCP 11235
-# (#3884). These policies add to `devops-default-perimeter-egress`, which gives none of those
+# (#3924, #5483), and the roadmap Service calls the browser server in namespace research on TCP
+# 3000 (#8050). These policies add to `devops-default-perimeter-egress`, which gives none of those
 # ports. A runner Job pod gets neither port.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -49,12 +49,12 @@ spec:
         - protocol: TCP
           port: 8080
 ---
-# The roadmap Service calls Crawl4AI in namespace research on TCP 11235 (#3884). No policy gives a
-# Job pod (`devops-cli-job`) this port, so a Job cannot call the fetch service.
+# The roadmap Service calls the browser server in namespace research on TCP 3000 (#8050). No policy
+# gives a Job pod (`devops-cli-job`) this port, so a Job cannot use the browser.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: roadmap-service-to-crawl4ai
+  name: roadmap-service-to-browser
   namespace: devops
   labels:
     app.kubernetes.io/part-of: devops-cli-stack
@@ -71,4 +71,4 @@ spec:
               kubernetes.io/metadata.name: research
       ports:
         - protocol: TCP
-          port: 11235
+          port: 3000

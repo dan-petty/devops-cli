@@ -427,52 +427,53 @@ serverFiles:
             annotations:
               summary: "Error rate rose for tool {{ $labels.tool }} in row {{ $labels.row }}"
               description: "The 24-hour error ratio of tool {{ $labels.tool }} in row {{ $labels.row }} is at least 2 times its 7-day ratio of the day before across at least 50 calls. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
-      # The Crawl4AI page-text service (#3893). The Service counts each fetch that reaches
-      # Crawl4AI in devops_cli_crawl4ai_fetches_total{result} (ok, an HTTP status, or error), so
-      # the alert reads that counter and not the /metrics of Crawl4AI, which needs the token. The
-      # counter comes over OTLP and starts a series at its first fetch, so each count of the last
-      # hour reads a series that starts in the hour as the group roadmap-service does (#2505). A
-      # fetch from a workstation has job="devops-cli" and never counts. With no crawl4ai.url the
-      # Service sends no fetch, so the counter has no series and the rule stays quiet. One failure
-      # alone does not fire: the rule needs 5 failed fetches and a failed share above one half.
-      - name: crawl4ai
+      # The page text of the browser server (#8050). The Service counts each fetch that reaches the
+      # server in devops_cli_page_text_fetches_total{result} (ok, the HTTP error status of a page,
+      # or error). A page that answers with an error status is not a fault of the server, so only
+      # `error` counts as a failure. The counter comes over OTLP and starts a series at its first
+      # fetch, so each count of the last hour reads a series that starts in the hour as the group
+      # roadmap-service does (#2505). A fetch from a workstation has job="devops-cli" and never
+      # counts. With no browser.url the Service sends no fetch, so the counter has no series and the
+      # rule stays quiet. One failure alone does not fire: the rule needs 5 failed fetches and a
+      # failed share above one half.
+      - name: browser
         rules:
-          - alert: Crawl4AIFetchesFailing
+          - alert: PageTextFetchesFailing
             expr: >-
               sum(
-              (last_over_time(devops_cli_crawl4ai_fetches_total{job="roadmap-service", result!="ok"}[1h])
-              unless last_over_time(devops_cli_crawl4ai_fetches_total{job="roadmap-service", result!="ok"}[1h] offset 1h))
-              or increase(devops_cli_crawl4ai_fetches_total{job="roadmap-service", result!="ok"}[1h])
+              (last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
+              unless last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h] offset 1h))
+              or increase(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
               )
               / sum(
-              (last_over_time(devops_cli_crawl4ai_fetches_total{job="roadmap-service"}[1h])
-              unless last_over_time(devops_cli_crawl4ai_fetches_total{job="roadmap-service"}[1h] offset 1h))
-              or increase(devops_cli_crawl4ai_fetches_total{job="roadmap-service"}[1h])
+              (last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service"}[1h])
+              unless last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service"}[1h] offset 1h))
+              or increase(devops_cli_page_text_fetches_total{job="roadmap-service"}[1h])
               ) > 0.5
               and on () sum(
-              (last_over_time(devops_cli_crawl4ai_fetches_total{job="roadmap-service", result!="ok"}[1h])
-              unless last_over_time(devops_cli_crawl4ai_fetches_total{job="roadmap-service", result!="ok"}[1h] offset 1h))
-              or increase(devops_cli_crawl4ai_fetches_total{job="roadmap-service", result!="ok"}[1h])
+              (last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
+              unless last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h] offset 1h))
+              or increase(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
               ) >= 5
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: 'Crawl4AI failed {{ $value | humanizePercentage }} of the page fetches of the roadmap Service in the last hour'
-              description: "At least 5 page fetches of the roadmap Service through Crawl4AI failed in the last hour, and more than half of its fetches failed. The label `result` of devops_cli_crawl4ai_fetches_total tells why: 401 for a wrong token, 429 at the rate limit of the service, 504 when a page took too long, error when the service gave no answer or no page text. Read the warnings with kubectl -n devops logs deployment/roadmap-service, and the service with kubectl -n research logs deployment/crawl4ai (docs/CLUSTER.md, Crawl4AI)."
+              summary: '{{ $value | humanizePercentage }} of the page fetches of the roadmap Service got no page in the last hour'
+              description: "At least 5 page fetches of the roadmap Service got no page in the last hour, and more than half of its fetches. The browser server gave no browser, or the pages did not load. A page that answers with an HTTP error status does not count. Read the warnings with kubectl -n devops logs deployment/roadmap-service, and the server with kubectl -n research logs deployment/browser. Then run devops k8s browser-check (docs/CLUSTER.md, Browser server)."
           # A Deployment that a person set to 0 replicas wants none, so it stays quiet. A first start
-          # pulls an image of 2.3 GB, which the wait of 15 minutes covers.
-          - alert: Crawl4AIUnavailable
+          # pulls an image of about 1 GB, which the wait of 15 minutes covers.
+          - alert: BrowserUnavailable
             expr: >-
-              max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="research", deployment="crawl4ai"}) < 1
+              max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="research", deployment="browser"}) < 1
               and on (namespace, deployment)
-              max by (namespace, deployment) (kube_deployment_spec_replicas{namespace="research", deployment="crawl4ai"}) > 0
+              max by (namespace, deployment) (kube_deployment_spec_replicas{namespace="research", deployment="browser"}) > 0
             for: 15m
             labels:
               severity: warning
             annotations:
-              summary: "Crawl4AI has no available replica"
-              description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} wants a replica and has had none available for 15 minutes, so the roadmap Service cannot read page text. Read the events with kubectl -n research describe deployment/crawl4ai, and the log with kubectl -n research logs deployment/crawl4ai (docs/CLUSTER.md, Crawl4AI)."
+              summary: "The browser server has no available replica"
+              description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} wants a replica and has had none available for 15 minutes, so the roadmap Service cannot read page text. Read the events with kubectl -n research describe deployment/browser, and the log with kubectl -n research logs deployment/browser (docs/CLUSTER.md, Browser server)."
       # The open findings of `devops research sweep` (#3899). The command sets one value for each
       # severity each time it runs, and runs when a person starts it, so the rule reads the last
       # value of the last 7 days. A sweep that finds no critical finding sets zero, and the rule

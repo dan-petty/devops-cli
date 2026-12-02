@@ -684,22 +684,21 @@ DEFAULT_SEARXNG_CATEGORIES: str = "general,it,science"
 DEFAULT_SEARXNG_TIMEOUT_SECONDS: float = 30.0
 DEFAULT_SEARXNG_MAX_REPLY_BYTES: int = 1024 * 1024  # 1 MiB
 
-# ── AI Page Text Defaults (Crawl4AI service) ────────────────────────────────────
-# Seconds that the Crawl4AI service may take to load and convert one page. Its own wall-clock
-# limit is 300 s; a page that is not ready by then is a failure for the caller too.
-DEFAULT_CRAWL4AI_TIMEOUT_SECONDS: float = 120.0
+# ── AI Page Text Defaults (browser server) ──────────────────────────────────────
+# Seconds that the browser server may take for the connect, and that the browser may take to load a
+# page or to run the script that reads its text.
+DEFAULT_BROWSER_TIMEOUT_SECONDS: float = 60.0
+# Seconds that a load waits, after the `load` event, for the network of the page to become idle.
+DEFAULT_BROWSER_IDLE_SECONDS: float = 5.0
 # Characters of page text that a fetch returns. The rest is cut, and `truncated` is true.
 DEFAULT_PAGE_TEXT_MAX_CHARS: int = 100_000
-# Bytes of one reply that the client reads. A larger reply is refused. Each character of text takes
-# up to 4 bytes of UTF-8, and the JSON frame adds a little.
-DEFAULT_CRAWL4AI_MAX_REPLY_BYTES: int = 2 * 1024 * 1024  # 2 MiB
 
-# ── Crawl4AI Check Defaults (`devops k8s crawl4ai-check`, #3894) ────────────────
-# Local port of the `kubectl port-forward` to Service `crawl4ai`. It differs from the port 11235
-# that docs/CLUSTER.md gives for `devops ai fetch-page`, so the check never meets a forward of a person.
-DEFAULT_CRAWL4AI_CHECK_LOCAL_PORT: int = 11236
-# Seconds that one request of the check may take. A refusal is fast; a slow reply is a failure.
-DEFAULT_CRAWL4AI_CHECK_TIMEOUT_SECONDS: float = 30.0
+# ── Browser Check Defaults (`devops k8s browser-check`, #8050) ──────────────────
+# Local port of the `kubectl port-forward` to Service `browser`. It differs from the port 13000 that
+# docs/CLUSTER.md gives for `devops ai fetch-page`, so the check never meets a forward of a person.
+DEFAULT_BROWSER_CHECK_LOCAL_PORT: int = 13001
+# Seconds that one load of the check may take. A blocked address answers nothing until this ends.
+DEFAULT_BROWSER_CHECK_TIMEOUT_SECONDS: float = 20.0
 
 # ── SearXNG Check Defaults (`devops k8s searxng-check`, #3929) ──────────────────
 # Local port of the `kubectl port-forward` to Service `searxng`. It differs from the port 8080 that a

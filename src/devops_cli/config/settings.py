@@ -22,6 +22,7 @@ import httpx2
 from pydantic import (
     AfterValidator,
     AnyHttpUrl,
+    AnyUrl,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -29,6 +30,7 @@ from pydantic import (
     PrivateAttr,
     StringConstraints,
     TypeAdapter,
+    UrlConstraints,
     ValidationError,
     field_validator,
     model_validator,
@@ -326,6 +328,20 @@ def _validate_service_url(v: str) -> str:
 
 HttpUrlStr = Annotated[
     str, StringConstraints(strip_whitespace=True), AfterValidator(_validate_http_url)
+]
+_WS_URL_ADAPTER = TypeAdapter(
+    Annotated[AnyUrl, UrlConstraints(allowed_schemes=["ws"], host_required=True)]
+)
+
+
+def _validate_ws_url(v: str) -> str:
+    """Validate a `ws://` URL with a host, preserving its exact string."""
+    _WS_URL_ADAPTER.validate_python(v)
+    return v
+
+
+WsUrlStr = Annotated[
+    str, StringConstraints(strip_whitespace=True), AfterValidator(_validate_ws_url)
 ]
 ServiceUrlStr = Annotated[
     str, StringConstraints(strip_whitespace=True), AfterValidator(_validate_service_url)
@@ -2642,13 +2658,14 @@ class FirecrawlConfig(BaseModel):
     api_key: str | None = None
 
 
-class Crawl4AIConfig(BaseModel):
+class BrowserConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
-    url: Annotated[HttpUrlStr | None, Variable()] = Field(
+    url: Annotated[WsUrlStr | None, Variable()] = Field(
         default=None,
-        description="Address of the Crawl4AI service that returns the text of a web page, such "
-        "as `http://crawl4ai.research.svc.cluster.local:11235` in the cluster. It has no default",
+        description="WebSocket address of the Playwright browser server that loads a web page "
+        "for its text, such as `ws://browser.research.svc.cluster.local:3000/` in the cluster. "
+        "The server has no login, so the network controls who connects. It has no default",
     )
 
 
@@ -2973,7 +2990,7 @@ class Settings(BaseSettings):
     roadmap: RoadmapConfig = RoadmapConfig()
     research: ResearchConfig = ResearchConfig()
     firecrawl: FirecrawlConfig = FirecrawlConfig()
-    crawl4ai: Crawl4AIConfig = Crawl4AIConfig()
+    browser: BrowserConfig = BrowserConfig()
     search: SearchConfig = SearchConfig()
     infra: InfraConfig = InfraConfig()
     store: StoreConfig = StoreConfig()
@@ -3733,12 +3750,6 @@ def get_openrouter_api_key(settings: Settings | None = None) -> str | None:
     """Resolve the OpenRouter API key."""
     active_settings = settings or load_settings()
     return _resolve("openrouter.api_key", active_settings)
-
-
-def get_crawl4ai_api_token(settings: Settings | None = None) -> str | None:
-    """Resolve the bearer token of the Crawl4AI service."""
-    active_settings = settings or load_settings()
-    return _resolve("crawl4ai.api_token", active_settings)
 
 
 def _canonical_key(key: str) -> str:
