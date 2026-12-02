@@ -3725,6 +3725,7 @@ def revise_plan(
     open_creates: Callable[[], Mapping[str, int]] | None = None,
     screen: ResolverChain[ScreenCase] | None = None,
     time_budget: TimeBudget | None = None,
+    comments_on: Callable[[int], Sequence[IssueComment]] | None = None,
     task: str = STAGE_TASK,
     review_task: str = STAGE_REVIEW_TASK,
 ) -> PlanRevision:
@@ -3766,6 +3767,7 @@ def revise_plan(
             open_creates=open_creates,
             gate_returns=settings.roadmap.stage.gate_returns,
             time_budget=time_budget,
+            comments_on=comments_on,
             task=task,
             review_task=review_task,
         )

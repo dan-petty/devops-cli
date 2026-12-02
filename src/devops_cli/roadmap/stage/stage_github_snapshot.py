@@ -21,12 +21,11 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_GITHUB_INDEX_BODY_CHARS,
     CONST_ROADMAP_STAGE_GITHUB_INDEX_MAX_ISSUES,
     CONST_ROADMAP_STAGE_ISSUE_BODY_CHARS,
-    CONST_ROADMAP_STAGE_ISSUE_COMMENT_CHARS,
     CONST_ROADMAP_STAGE_ISSUE_TITLE_CHARS,
     CONST_ROADMAP_STAGE_PULL_FILE_PATCH_CHARS,
 )
 from devops_cli.exceptions.git import GitHubOperationError
-from devops_cli.roadmap.stage.stage_github import ITEM_TEXT_LEFT_OUT, last_trusted_comments
+from devops_cli.roadmap.stage.stage_github import ITEM_TEXT_LEFT_OUT, trusted_issue_comments
 from devops_cli.roadmap.stage.stage_overlap import open_pulls
 from devops_cli.roadmap.stage.stage_pull_files import named_pull_requests
 from devops_cli.roadmap.stores.store import Item
@@ -87,7 +86,7 @@ def _read_issue_payload(
     null, the comments are not read, and `note` says that the text is left out."""
     issue: IssueView = client.get_issue(repo, number)
     trusted = is_trusted(issue)
-    comments = last_trusted_comments(client, repo, issue) if trusted else []
+    comments = trusted_issue_comments(client, repo, issue) if trusted else []
     closing_pull: int | None = None
     if not issue.is_pull_request and issue.state != "open":
         closing_pull = client.get_closing_pull(repo, number)
@@ -104,10 +103,7 @@ def _read_issue_payload(
             if trusted
             else None
         ),
-        "comments": [
-            mask_secrets(comment.body)[:CONST_ROADMAP_STAGE_ISSUE_COMMENT_CHARS]
-            for comment in comments
-        ],
+        "comments": [mask_secrets(comment.body) for comment in comments],
         "is_pull_request": issue.is_pull_request,
         "merged_at": issue.merged_at,
         "closing_pull": closing_pull,

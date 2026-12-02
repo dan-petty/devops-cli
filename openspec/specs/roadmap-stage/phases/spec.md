@@ -181,7 +181,7 @@ For one plan and one commit time, the separate phases SHALL push the same commit
 - **THEN** it exits with the status of its class and writes no check-in on the item
 
 ### Requirement: Prepare writes named issues with comments
-The `prepare` phase SHALL write each issue that the item body names to `work/github/issues/<number>.json` before the agent phase starts. Only for an item whose author `trust.is_trusted` accepts, the file SHALL hold the title, the body and the last 3 comments that `trust.trusted_replies` keeps. For another item the file SHALL hold a null `title`, a null `body`, no comment and a `note` with one fixed line, and `prepare` SHALL NOT read the comments of that item.
+The `prepare` phase SHALL write each issue that the item body names to `work/github/issues/<number>.json` before the agent phase starts. Only for an item whose author `trust.is_trusted` accepts, the file SHALL hold the title, the body and all comments that `trust.trusted_replies` keeps without cutting or limiting their count. For another item the file SHALL hold a null `title`, a null `body`, no comment and a `note` with one fixed line, and `prepare` SHALL NOT read the comments of that item.
 
 #### Scenario: Two named issues
 - **WHEN** a test runs `prepare` for an item whose body names #12 and #34, both of a person with write access, with a fake GitHub client that returns one comment of that person on #12

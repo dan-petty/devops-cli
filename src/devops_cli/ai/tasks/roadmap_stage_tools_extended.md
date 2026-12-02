@@ -1,7 +1,7 @@
 Five more tools are on for this run:
 
 - `references`: lists every file of the commit that holds a text, with the number of lines in each file. It has no cap for a file, and it lists the specs, the tests, the fixtures and the generated documents too.
-- `read_issue`: reads one issue or pull request of the repository on GitHub. It gives the state, the title, the labels, the start of the body and the last comments. For a closed item it says if a merged pull request closed it.
+- `read_issue`: reads one issue or pull request of the repository on GitHub. It gives the state, the title, the labels, the start of the body and the trusted comments (newest whole within budget, older ones indexed by number; pass `comment` and `start_line` to read any comment whole page by page). For a closed item it says if a merged pull request closed it.
 - `find_issues`: lists the open issues and pull requests of the repository on GitHub that name some words, each as `#N state title`.
 - `research_lookup`: answers a question from the research index first, or searches and fetches when the answer is missing or stale.
 - `research_grep`: matches an exact term or a regular expression pattern over stored pages in the research index.

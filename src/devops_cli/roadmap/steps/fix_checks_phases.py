@@ -41,12 +41,13 @@ from __future__ import annotations
 
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from contextlib import suppress
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
@@ -68,12 +69,15 @@ from devops_cli.exceptions import GitOperationError
 from devops_cli.exceptions.roadmap import (
     PhaseOutputError,
     PublishRefusedError,
+    RoadmapImplementError,
 )
 from devops_cli.git.branch_form import parse_branch
 from devops_cli.github.check_verdict import CheckBucket, read_check_runs
 from devops_cli.github.client import PullStatus
 from devops_cli.roadmap.clone_git import git
+from devops_cli.roadmap.implement.implement_comments import StepComments, plan_merged_at
 from devops_cli.roadmap.implement.implement_pull import DraftKind, failed_log, kind_of
+from devops_cli.roadmap.implement.implement_step import find_change
 from devops_cli.roadmap.phases.files import (
     AgentOutcome,
     AgentSummary,
@@ -124,7 +128,8 @@ _BRANCH_PATCHES = (
 )
 # The message of a commit of the work of a rebased branch, from the title of the item.
 _WORK_MESSAGE = "{title} (#{number})"
-# The results that an outcome of the agent phase may give.
+# The commit hashes verified against `AgentInput.onto` before reuse.
+_COMMENTS: TypeAdapter[StepComments] = TypeAdapter(StepComments)
 _AGENT_RESULTS = frozenset(
     {
         FixChecksResult.REPAIRED,
@@ -196,13 +201,16 @@ class AgentInput(_Model):
     check: str
     log: str
     is_plan: bool
+    comments: dict[str, Any] = Field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class _OneItem:
-    """The item of the inputs, as the model fix reads it: the agent phase reads no store."""
+    """The item and its comments of the inputs, as the model fix reads them: the agent phase reads
+    no store."""
 
     held: Item | None
+    comments: StepComments = field(default_factory=StepComments)
 
     def item(self, number: int) -> Item | None:
         return self.held if self.held is not None and number == self.held.number else None
@@ -267,6 +275,13 @@ def prepare_round(
             check=facts.check,
             onto=onto,
         )
+        plan_at = None
+        if not is_plan:
+            with suppress(RoadmapImplementError):
+                plan_at = plan_merged_at(
+                    checkout.path, find_change(checkout.path, facts.item_num, archived=True)
+                )
+        step_comments = StepComments(facts.comments, plan_at)
         write_json(folders.state / CONST_ROADMAP_PHASE_STATE_FILE, state)
         inputs = AgentInput(
             checkout=str(checkout.path),
@@ -277,6 +292,7 @@ def prepare_round(
             check=facts.check,
             log=facts.log,
             is_plan=is_plan,
+            comments=_COMMENTS.dump_python(step_comments, mode="json"),
         )
         write_json(folders.work / CONST_ROADMAP_PHASE_INPUT_FILE, inputs)
         return checkout, JudgedRound(
@@ -356,7 +372,8 @@ def _fixers(path: Path, inputs: AgentInput, item: Item | None, repair: Repair) -
         return AgentOutcome(
             kind=OutcomeKind.STOPPED, result=FixChecksResult.STOPPED, reason=verdict.stop_reason()
         )
-    model = repair.model(_OneItem(item))(
+    comments = _COMMENTS.validate_python(inputs.comments) if inputs.comments else StepComments()
+    model = repair.model(_OneItem(item, comments))(
         path, number, inputs.check, inputs.log, verdict.extra_paths
     )
     counts = {"tokens": model.tokens} if model.tokens is not None else {}

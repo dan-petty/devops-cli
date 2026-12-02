@@ -368,14 +368,16 @@ class AlternativesJobForm:
 
 @dataclass(frozen=True)
 class SectionForm:
-    """The comments as a section of the message of an implement step. With `plan_at`, the time at
-    which the plan merged, the section says so, and each comment says whether it came before or
-    after that time."""
+    """The comments as a section of a prompt message. With `plan_at`, the time at which the plan
+    merged, the section says so, and each comment says whether it came before or after that time."""
 
     plan_at: datetime | None = None
+    note: str = _SECTION_NOTE
+    index_header: str = _SECTION_INDEX
+    unlisted_note: str = _SECTION_UNLISTED
 
     def frame(self) -> str:
-        return f"{self._frame(unlisted=True)}\n\n{_SECTION_INDEX}"
+        return f"{self._frame(unlisted=True)}\n\n{self.index_header}"
 
     def whole(self, comment: HeldComment) -> str:
         when = ""
@@ -391,16 +393,16 @@ class SectionForm:
             return ""
         parts = [self._frame(unlisted=fitted.unlisted > 0)]
         if fitted.index:
-            parts.append("\n".join([_SECTION_INDEX, *(self.listed(c) for c in fitted.index)]))
+            parts.append("\n".join([self.index_header, *(self.listed(c) for c in fitted.index)]))
         parts.extend(self.whole(comment) for comment in fitted.whole)
         return "\n\n".join(parts)
 
     def _frame(self, *, unlisted: bool) -> str:
-        lines = [_SECTION_NOTE]
+        lines = [self.note]
         if self.plan_at is not None:
             lines.append(_SECTION_MERGED.format(at=_time(self.plan_at)))
         if unlisted:
-            lines.append(_SECTION_UNLISTED)
+            lines.append(self.unlisted_note)
         return f"{_SECTION_HEADING}\n\n" + " ".join(lines)
 
 
@@ -439,6 +441,7 @@ class CommentReader:
 
     comments: Sequence[HeldComment] = ()
     max_chars: int = CONST_ROADMAP_COMMENT_LINE_CHARS * 8
+    next_call: str = "read_comment(number={number}, start_line={start_line})"
     _numbers: dict[int, HeldComment] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -480,10 +483,8 @@ class CommentReader:
             size += len(line) + 1
             shown += 1
         if shown < len(lines):
-            kept.append(
-                f"Lines {shown + 1} to {len(lines)} follow: call "
-                f"read_comment(number={number}, start_line={shown + 1})."
-            )
+            next_page = self.next_call.format(number=number, start_line=shown + 1)
+            kept.append(f"Lines {shown + 1} to {len(lines)} follow: call {next_page}.")
             return cut_answer("\n".join(kept), "page")
         return ok_answer("\n".join(kept))
 

@@ -58,6 +58,7 @@ from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import default_branch, git
 from devops_cli.roadmap.commit_title import fitted_message
+from devops_cli.roadmap.implement.implement_comments import StepComments
 from devops_cli.roadmap.implement.implement_hooks import install_hook_environments, trusted_config
 from devops_cli.roadmap.implement.implement_limits import TokenCap
 from devops_cli.roadmap.implement.implement_step import (
@@ -353,6 +354,8 @@ def model_fix(store: ItemReader) -> ModelFixer:
             return Fixed(done=False, reason=reason)
         settings = load_settings()
         cap = TokenCap(setting=_CAP_SETTING, value=settings.roadmap.fix_checks.token_budget)
+        held = getattr(store, "comments", None)
+        step_comments: StepComments | None = held if isinstance(held, StepComments) else None
         try:
             outcome = run_fix_step(
                 store,
@@ -366,6 +369,7 @@ def model_fix(store: ItemReader) -> ModelFixer:
                 ladder=(),
                 recorded_tests=recorded,
                 token_cap=cap,
+                comments=step_comments,
                 row="fix_checks",
             )
         except RoadmapImplementError as exc:

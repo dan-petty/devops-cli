@@ -1339,7 +1339,8 @@ def _attempt(
     listed: tuple[Finding, ...] = ()
     try:
         sha = _git(source, "rev-parse", f"origin/{attempt.base}")
-        plan_source = _PlanSource.of(trusted_replies(store.comments_on(number)), target.pull)
+        item_comments = tuple(store.comments_on(number))
+        plan_source = _PlanSource.of(trusted_replies(item_comments), target.pull)
         comment_findings = comment_open_findings(plan_source.body)
         if comment_findings.unreadable:
             done = _unreadable_findings(attempt, comment_findings)
@@ -1359,6 +1360,7 @@ def _attempt(
             open_creates=_open_creates(store, source, attempt.base),
             screen=screen,
             time_budget=attempt.budget,
+            comments_on=lambda _number: item_comments,
             task=_TASK,
             review_task=_REVIEW_TASK,
         )

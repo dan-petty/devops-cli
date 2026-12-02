@@ -3927,15 +3927,13 @@ CONST_ROADMAP_STAGE_COMMENTS_MAX_TOKENS: Final[int] = 6_144
 CONST_ROADMAP_STAGE_MIN_TOOL_CALLS: Final[int] = 8
 # The three extra tools of the planner (#3238). `references` names a text of at most 100
 # characters and lists at most 60 files, with the count of matches of each (the count is exact: the
-# search has no cap for a file). `read_issue` shows the first 1500 characters of a body, the last
-# 3 comments cut to 600 characters each, and a title cut to 160. `find_issues` lists at most 10
-# open items. These are the answers of tools; the window of the model bounds a run.
+# search has no cap for a file). `read_issue` shows the first 1500 characters of a body, the trusted
+# comments in the `#6167` form (#6189), and a title cut to 160. `find_issues` lists at most 10 open
+# items. These are the answers of tools; the window of the model bounds a run.
 CONST_ROADMAP_STAGE_REFERENCE_NAME_MAX_CHARS: Final[int] = 100
 CONST_ROADMAP_STAGE_REFERENCE_MAX_FILES: Final[int] = 60
 CONST_ROADMAP_STAGE_REFERENCE_LINES_PER_FILE: Final[int] = 5
 CONST_ROADMAP_STAGE_ISSUE_BODY_CHARS: Final[int] = 1500
-CONST_ROADMAP_STAGE_ISSUE_COMMENTS: Final[int] = 3
-CONST_ROADMAP_STAGE_ISSUE_COMMENT_CHARS: Final[int] = 600
 CONST_ROADMAP_STAGE_ISSUE_TITLE_CHARS: Final[int] = 160
 CONST_ROADMAP_STAGE_FIND_MAX_RESULTS: Final[int] = 10
 CONST_ROADMAP_STAGE_FIND_TERMS_MAX_CHARS: Final[int] = 100
