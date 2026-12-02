@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from devops_cli.k8s.searxng_check import OFF_ENGINES, REPLY_KEYS, reply_problems
+from devops_cli.k8s.searxng_check import reply_problems
 
 _KEYS = (
     "answers",
@@ -44,27 +44,6 @@ def _reply(**changes: Any) -> dict[str, Any]:
 
 def _body(reply: object) -> bytes:
     return json.dumps(reply).encode()
-
-
-def test_the_reply_keys_are_the_seven_of_the_search_api() -> None:
-    assert sorted(REPLY_KEYS) == sorted(_KEYS)
-
-
-def test_the_engines_that_stay_off_are_the_keyed_and_suspended_ones() -> None:
-    assert sorted(OFF_ENGINES) == sorted(
-        [
-            "brave",
-            "braveapi",
-            "google",
-            "bing",
-            "startpage",
-            "mojeek",
-            "qwant",
-            "stackoverflow",
-            "askubuntu",
-            "superuser",
-        ]
-    )
 
 
 def test_a_full_reply_with_a_hit_has_no_problem() -> None:

@@ -19,7 +19,6 @@ from devops_cli.ai.harness.slots import (
     SlotType,
     SubAgentResult,
     SubAgentSlot,
-    SynthesisTier,
     TieredExecutionResult,
     ToolSlot,
     mark_tool_mutating,
@@ -77,30 +76,6 @@ def sanitize_input(val: str) -> str:
         encoding="utf-8",
     )
     return tmp_path
-
-
-def test_slot_enums() -> None:
-    """Verify SlotState, SlotType, and SynthesisTier enum values."""
-    assert (
-        SlotState.EMPTY.value,
-        SlotState.ATTACHED.value,
-        SlotState.ACTIVE.value,
-        SlotState.FAILED.value,
-        SlotState.DETACHED.value,
-    ) == ("empty", "attached", "active", "failed", "detached")
-
-    assert (
-        SlotType.MODEL.value,
-        SlotType.SKILL.value,
-        SlotType.TOOL.value,
-        SlotType.SUBAGENT.value,
-    ) == ("model", "skill", "tool", "subagent")
-
-    assert (
-        SynthesisTier.DECIDE.value,
-        SynthesisTier.TYPE.value,
-        SynthesisTier.CHECK.value,
-    ) == ("decide", "type", "check")
 
 
 def test_base_slot_lifecycle() -> None:

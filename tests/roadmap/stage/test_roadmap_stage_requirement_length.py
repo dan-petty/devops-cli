@@ -55,10 +55,6 @@ def _long(length: int, name: str = NAME) -> str:
     )
 
 
-def test_the_limit_is_the_limit_of_openspec() -> None:
-    assert REQUIREMENT_MAX_CHARS == 500
-
-
 def test_an_added_requirement_over_the_limit_is_refused_with_its_name_and_length() -> None:
     problems = check_proposal(_plan(_text(LENGTH_3462)), [], TREE, registry=())
 

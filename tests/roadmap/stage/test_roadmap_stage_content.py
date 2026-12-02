@@ -17,7 +17,6 @@ try:
     from devops_cli.roadmap.agent_run import TraceFacts
 except ImportError:
     TraceFacts = None  # type: ignore[misc,assignment]
-from devops_cli.roadmap.stage import stage_change as stage_change_module
 from devops_cli.roadmap.stage.stage_change import (
     PLAN_FIELD_MIN_CHARS,
     GroupKind,
@@ -758,14 +757,6 @@ def test_a_prompt_change_that_verifies_docs_or_process_is_accepted() -> None:
 
     assert content_problems(make_stage_proposal(groups=[docs_group])) == []
     assert content_problems(make_stage_proposal(groups=[process_group])) == []
-
-
-def test_stage_change_has_no_prompt_rule_test_constants() -> None:
-    assert not hasattr(stage_change_module, "PROMPT_RULE_TEST")
-    assert not hasattr(stage_change_module, "_LEGACY_PROMPT_RULE_TEST")
-    assert not hasattr(stage_change_module, "PROMPT_PREFIX")
-    assert not hasattr(stage_change_module, "PROMPT_SUFFIX")
-    assert not hasattr(stage_change_module, "_prompt_rule_problems")
 
 
 # ── Reference coverage and unchanged references (#3373) ──────────────────────

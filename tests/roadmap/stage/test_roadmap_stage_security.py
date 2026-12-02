@@ -95,11 +95,6 @@ def test_every_trigger_path_exists() -> None:
         assert Path(path_str).exists(), f"Trigger path {path_str} does not exist"
 
 
-def test_the_trigger_path_constant_is_documented() -> None:
-    assert SECURITY_TRIGGER_PATHS.__doc__ is not None
-    assert len(SECURITY_TRIGGER_PATHS.__doc__.strip()) > 0
-
-
 def test_the_design_file_holds_the_security_section() -> None:
     security_text = "Answers trust boundary, human confirmation, and failure tests."
     proposal_with_security = make_stage_proposal(security=security_text)

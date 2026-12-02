@@ -271,7 +271,7 @@ def test_parse_prometheus_exposition_braces_in_labels_untyped_and_non_finite() -
 def test_scrape_prometheus_metrics_decodes_ipv6_zone_escape() -> None:
     """`collect_sandbox_metrics` decodes `%25` in an IPv6 zone instead of double-encoding it
     into `%2525` in the scrape target URL (#8035)."""
-    snapshot = collect_sandbox_metrics("[fe80::1%25eth0]:9100", timeout=0.5)
+    snapshot = collect_sandbox_metrics("[fe80::1%25lo]:9100", timeout=0.5)
 
     assert snapshot.scrape_error is not None
     assert "%2525" not in snapshot.scrape_error

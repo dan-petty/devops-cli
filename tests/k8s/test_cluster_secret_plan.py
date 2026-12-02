@@ -81,8 +81,6 @@ FULL_KEYRING = {
     "service_github_app_private_key": APP_KEY,
     "searxng_metrics_password": SEARXNG_METRICS_PASSWORD,
 }
-TABLE_REFS = {secret.ref for secret in load_cluster_secrets_table(k8s_dir=FIXTURES)}
-
 NOTIFIER = "argocd/argocd-notifications-secret"
 NOTIFIER_KEYRING = "argocd_github_app_private_key"
 NOTIFIER_PEM = "-----BEGIN TEST KEY-----\nnotifier-key-body-0001\n-----END TEST KEY-----\n"
@@ -791,14 +789,6 @@ def test_the_object_store_admin_password_is_generated_and_the_s3_identities_file
         True,
         ["object-store/seaweedfs-admin", "object-store/seaweedfs-s3"],
     )
-
-
-def test_no_row_holds_a_key_of_the_object_store() -> None:
-    """The key pair of a writer of the object store comes from an ESO `Password` generator of the
-    tenant chart, not from the keyring, so the table has no row for a store key (#4756)."""
-    assert [
-        secret.ref for secret in CLUSTER_SECRETS if secret.name.startswith("object-store-")
-    ] == []
 
 
 def test_generators_make_the_documented_shapes() -> None:

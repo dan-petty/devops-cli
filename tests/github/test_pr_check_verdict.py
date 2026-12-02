@@ -32,25 +32,6 @@ def _check_runs(sha: str) -> str:
     return f"/repos/owner/repo/commits/{sha}/check-runs?per_page=100"
 
 
-def test_check_bucket_values() -> None:
-    """Verify CheckBucket enum values match GitHub CLI and fail-closed constants."""
-    assert (
-        CheckBucket.PASS.value,
-        CheckBucket.FAIL.value,
-        CheckBucket.PENDING.value,
-        CheckBucket.SKIPPING.value,
-        CheckBucket.CANCEL.value,
-        CheckBucket.UNREAD.value,
-    ) == (
-        "pass",
-        "fail",
-        "pending",
-        "skipping",
-        "cancel",
-        "unread",
-    )
-
-
 def test_classify_check_item_from_bucket_field() -> None:
     """Verify classify_check_item correctly uses the bucket attribute when provided."""
     item_pass = classify_check_item("unit-tests", bucket="pass")

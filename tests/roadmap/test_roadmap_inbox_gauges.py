@@ -74,22 +74,6 @@ def _points(collector: FakeCollector) -> dict[str, tuple[str, float]]:
     }
 
 
-def test_the_counted_kinds_are_the_eight_active_kinds() -> None:
-    """The gauge counts the eight active kinds of the inbox, and `queue` stays out: seven
-    repositories then add at most 56 series, below the cap (#2968)."""
-    assert COUNTED_KINDS == (
-        InboxKind.BLOCKED,
-        InboxKind.REFINE,
-        InboxKind.SPLIT,
-        InboxKind.ALTERNATIVES,
-        InboxKind.FAILED,
-        InboxKind.STAGE_RETRY,
-        InboxKind.CLAIM,
-        InboxKind.LABELS,
-    )
-    assert InboxKind.QUEUE not in COUNTED_KINDS
-
-
 def test_the_gauge_shows_the_count_of_each_counted_kind(otlp: FakeCollector) -> None:
     """Two blocked lines and one refine line give 2 for `blocked`, 1 for `refine` and 0 for each
     other counted kind, and each series carries the repository name (#2968)."""

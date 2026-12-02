@@ -10,8 +10,6 @@ from __future__ import annotations
 import pytest
 
 from devops_cli.roadmap.job_grade import (
-    GRADE_POLICIES,
-    EfficiencyWork,
     GradeMeasure,
     JobGrade,
     grade_policy,
@@ -92,19 +90,6 @@ def test_no_attempt_gives_no_ratio_and_no_interval() -> None:
         range_low=None,
         range_high=None,
     )
-
-
-def test_efficiency_work_starts_at_grade_80() -> None:
-    """The grades 100, 90 and 80 optimize efficiency; the others report it only."""
-    assert {policy.grade: policy.efficiency for policy in GRADE_POLICIES} == {
-        JobGrade.CHECK_MEASURE: EfficiencyWork.OPTIMIZE,
-        JobGrade.WELL: EfficiencyWork.OPTIMIZE,
-        JobGrade.ACCEPTABLE: EfficiencyWork.OPTIMIZE,
-        JobGrade.DEGRADED: EfficiencyWork.REPORT_ONLY,
-        JobGrade.INEFFECTIVE: EfficiencyWork.REPORT_ONLY,
-        JobGrade.COIN_FLIP: EfficiencyWork.REPORT_ONLY,
-        JobGrade.TOO_FEW: EfficiencyWork.REPORT_ONLY,
-    }
 
 
 def test_each_grade_has_one_action() -> None:

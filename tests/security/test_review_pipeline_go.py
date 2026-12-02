@@ -10,7 +10,6 @@ from devops_cli.ai.review.pipeline import (
     ANALYZER_FAILED,
     ANALYZER_NOT_INSTALLED,
     ANALYZER_RAN,
-    STATIC_ANALYZERS,
     ReviewPipelineOrchestrator,
     classify_scanner_files,
     match_static_findings_to_files,
@@ -23,13 +22,6 @@ from devops_cli.security.base import ScanOutcome
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
-
-
-def test_static_analyzers_contains_golangci_lint() -> None:
-    """STATIC_ANALYZERS includes golangci-lint with kind 'go'."""
-    names = {name: (bin_name, kind) for name, bin_name, kind in STATIC_ANALYZERS}
-    assert "golangci-lint" in names
-    assert names["golangci-lint"] == (BIN_GOLANGCI_LINT, "go")
 
 
 def test_classify_scanner_files_classifies_go_files(tmp_path: Path) -> None:

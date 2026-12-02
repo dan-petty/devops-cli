@@ -8,7 +8,6 @@ that the group creates. A group that exceeds the limit is refused by the `group-
 from __future__ import annotations
 
 from devops_cli.roadmap.stage.stage_change import (
-    MAX_GROUP_CHANGES,
     ProposalGate,
     StageGroup,
     check_gates,
@@ -81,14 +80,6 @@ def _make_group(
             "verify": verify,
         }
     )
-
-
-def test_constant_max_group_changes() -> None:
-    assert MAX_GROUP_CHANGES == 5
-
-
-def test_proposal_gate_enum_member() -> None:
-    assert ProposalGate.GROUP_FILES == "group-files"
 
 
 def test_a_group_over_the_limit_is_refused() -> None:

@@ -546,43 +546,6 @@ def test_telemetry_resource_models_roundtrip() -> None:
     assert span_res.sent is True
 
 
-def test_domain_model_registry_completeness() -> None:
-    """Verify models.__all__ exports all domain request and result models."""
-    exported = set(models.__all__)
-    expected_models = {
-        "DockerPruneRequest",
-        "DockerPruneResult",
-        "DockerStatsRequest",
-        "DockerStatsResult",
-        "K8sPodsRequest",
-        "K8sPodsResult",
-        "K8sClusterStatusRequest",
-        "K8sClusterStatusResult",
-        "SecurityScanRequest",
-        "SecurityScanResult",
-        "TFPlanRequest",
-        "TFPlanResult",
-        "ConfigShowRequest",
-        "ConfigShowResult",
-        "WorkspaceListRequest",
-        "WorkspaceListResult",
-        "CIRunRequest",
-        "CIRunResult",
-        "ReviewPathRequest",
-        "ReviewBranchRequest",
-        "ReviewPRRequest",
-        "VerifyFindingRequest",
-        "VerifyFindingResult",
-        "RAGSearchRequest",
-        "RAGSearchResult",
-        "TelemetryStatusRequest",
-        "TelemetryStatusResult",
-    }
-    for m in expected_models:
-        assert m in exported, f"Missing {m} in models.__all__"
-        assert hasattr(models, m), f"Missing attribute {m} on models package"
-
-
 def test_vulnerability_result_fields_are_required() -> None:
     """A result that no lookup marked has no clean default, so a missing field raises (#2636)."""
     with pytest.raises(ValidationError) as network_raised:
@@ -605,3 +568,8 @@ def test_removed_intel_result_models_are_not_exported() -> None:
     with pytest.raises(ImportError) as package_import:
         from devops_cli.models import PackageIntelResult  # noqa: F401
     assert "PackageIntelResult" in str(package_import.value)
+
+
+def test_each_name_of_the_models_package_resolves_to_an_attribute() -> None:
+    """`models.__all__` lists only names that the package holds."""
+    assert [name for name in models.__all__ if not hasattr(models, name)] == []

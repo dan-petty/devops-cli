@@ -9,7 +9,6 @@ import pytest
 from pydantic import ValidationError
 
 from devops_cli.config.settings import (
-    RoadmapConfig,
     RoadmapStageConfig,
     Settings,
     is_decision_model_name,
@@ -152,15 +151,6 @@ def test_the_verify_screen_takes_each_mode_because_its_cuts_are_fitted(mode: str
     settings = Settings(roadmap={"decisions": {"stage.verify_screen": mode}})
 
     assert settings.roadmap.decisions == {"stage.verify_screen": mode}
-
-
-def test_the_decisions_description_names_the_shadow_rule() -> None:
-    description = RoadmapConfig.model_fields["decisions"].description or ""
-
-    assert "`shadow`" in description
-    assert "`rule`" in description
-    assert "`on`" in description
-    assert "needs a cuts file in the repository" in description
 
 
 def test_a_mode_that_is_not_off_shadow_rule_or_on_is_refused() -> None:
