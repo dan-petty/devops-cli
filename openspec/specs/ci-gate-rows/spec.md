@@ -181,7 +181,7 @@ The table of `devops ci` SHALL hold a row `hadolint` whose command runs `uv run 
 - **THEN** the plan shows `uv run pre-commit run hadolint --all-files`
 
 ### Requirement: The kube-linter row lints the product base
-The check registry of `devops ci` SHALL hold a row `kube-linter` whose command is `uv run devops k8s lint k8s/devops`, so that the row lints the build of the product base with the checks of `.kube-linter.yaml`. The row SHALL come before the rows of `tests/gate`.
+The check registry of `devops ci` SHALL hold a row `kube-linter` whose command is `uv run devops k8s lint k8s/devops`, so that the row lints the build of the product base with the checks of `.kube-linter.yaml`.
 
 #### Scenario: The row runs the lint of the product base
 - **WHEN** a test reads the check spec of the row `kube-linter`
