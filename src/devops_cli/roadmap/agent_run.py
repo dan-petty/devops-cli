@@ -445,6 +445,7 @@ class RunTrace:
     limit: RunLimit | None = None
     tool_answers: list[str] = field(default_factory=list)
     last_input_tokens: int = 0
+    last_output_tokens: int = 0
     finish_reason: str = ""
     answered: str = ""
     row: str = ""
@@ -484,6 +485,7 @@ class RunTrace:
             total.violations = trace.violations or total.violations
             total.violation_texts = trace.violation_texts or total.violation_texts
             total.last_input_tokens = trace.last_input_tokens or total.last_input_tokens
+            total.last_output_tokens = trace.last_output_tokens or total.last_output_tokens
             total.finish_reason = trace.finish_reason or total.finish_reason
             total.answered = trace.answered or total.answered
             total.limit = trace.limit or total.limit
@@ -543,6 +545,7 @@ class RunTrace:
             )
         self.requests += 1
         self.last_input_tokens = reply.usage.input_tokens
+        self.last_output_tokens = reply.usage.output_tokens
         self.finish_reason = reply.finish_reason or ""
         self.answered = reply.model_name or ""
         self.input_tokens += reply.usage.input_tokens

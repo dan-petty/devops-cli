@@ -1375,3 +1375,107 @@ def test_a_toolbox_run_reads_its_call_limit_from_the_settings(
 
     with pytest.raises(RoadmapStageError, match="tool_calls_limit"):
         _plan(_client(checkout, Script(too_many)))
+
+
+def _cut_stream_model(
+    web: WebFake,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    model: str,
+    output_tokens: int,
+) -> Any:
+    """Resolve a gateway model whose SSE answer cuts at `length` with `output_tokens`."""
+    from collections.abc import AsyncIterator
+
+    import httpx2
+
+    from devops_cli.ai import pydantic_ai_bridge
+    from tests.support.llm_stream_fakes import OPENAI_DONE, SSE, sse_data
+
+    monkeypatch.setattr(pydantic_ai_bridge, "get_ai_api_key", lambda _settings: "sk-test")
+    local_settings = Settings()
+    local_settings.ai.provider = "gateway"
+    local_settings.ai.gateway_url = "http://example.com:4000/v1"
+
+    async def body() -> AsyncIterator[bytes]:
+        yield sse_data(
+            {
+                "id": "chatcmpl-1",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": model,
+                "choices": [
+                    {"index": 0, "delta": {"role": "assistant"}, "finish_reason": "length"}
+                ],
+                "usage": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": output_tokens,
+                    "total_tokens": 10 + output_tokens,
+                },
+            }
+        )
+        yield OPENAI_DONE
+
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if not request.url.path.endswith("/chat/completions"):
+            return None
+        return httpx2.Response(200, headers={"content-type": SSE}, content=body())
+
+    web.serve(serve)
+    return pydantic_ai_bridge.resolve_pydantic_ai_model(model, settings=local_settings)
+
+
+def test_cut_reply_records_last_output_tokens_and_names_task_limit(
+    checkout: tuple[Path, str],
+    web: WebFake,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Path],
+) -> None:
+    """`RunTrace.last_output_tokens` keeps the last reply's output tokens, and cut-reply errors
+    name the model, limit, task setting, finish reason, and output token count (#8057)."""
+    model = _cut_stream_model(
+        web, monkeypatch, model="deepseek-v4.1-flash-1017", output_tokens=2048
+    )
+    source, sha = checkout
+    client = ToolboxClient(model, _Inner(), source, sha)
+
+    with pytest.raises(RoadmapStageError) as raised:
+        _plan(client)
+
+    trace = client.traces[0]
+    assert (trace.finish_reason, trace.last_output_tokens) == ("length", 2048)
+    unset_message = str(raised.value)
+    assert "deepseek-v4.1-flash-1017" in unset_message
+    assert "provider default" in unset_message
+    assert "ai.tasks.stage.max_tokens" in unset_message
+    assert "length" in unset_message
+    assert "2048" in unset_message
+    assert "CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS" not in unset_message
+
+    config(ai={"tasks": {"stage": {"max_tokens": 16384}}})
+    configured_client = ToolboxClient(model, _Inner(), source, sha)
+    with pytest.raises(RoadmapStageError) as configured_raised:
+        _plan(configured_client)
+    configured_message = str(configured_raised.value)
+    assert "16384" in configured_message
+    assert "ai.tasks.stage.max_tokens" in configured_message
+    assert "CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS" not in configured_message
+
+
+def test_cut_reply_names_claude_constant_for_claude_group(
+    checkout: tuple[Path, str],
+    web: WebFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Claude group cut reply names `CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS` and 32000."""
+    claude_model = _cut_stream_model(
+        web, monkeypatch, model="claude-sonnet-5-5", output_tokens=32000
+    )
+    source, sha = checkout
+    claude_client = ToolboxClient(claude_model, _Inner(), source, sha)
+    with pytest.raises(RoadmapStageError) as claude_raised:
+        _plan(claude_client)
+    claude_message = str(claude_raised.value)
+    assert "CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS" in claude_message
+    assert "32000" in claude_message
+    assert "length" in claude_message

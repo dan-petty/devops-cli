@@ -547,3 +547,35 @@ def test_a_false_premise_returns_the_item_to_new_with_no_branch_and_no_pr(
     comments = store.comments_on(number)
     assert len(comments) == 1
     assert "PullStatus" in comments[0].body
+
+
+def test_a_cut_reply_failure_records_failed_detail_and_staging_clears_it(
+    stage_repo: StageRepo,
+    model_fake: ModelFake,
+    github_api: GitHubApiFake,
+    openspec_fake: OpenSpecFake,
+) -> None:
+    """A stage failure writes `stage.failed_detail` with finish reason and output tokens, and
+    staging an item clears `stage.failed_detail` (#8057)."""
+    store = _roadmap(2, openspec_fake, github_api)
+    no_findings(model_fake)
+    item1 = store.item(1)
+    assert item1 is not None
+    store.set_marks(item1, {StageRecordKey.FAILED_DETAIL: "previous failure"})
+
+    def plan(prompt: str) -> Any:
+        if _number_of(prompt) == 2:
+            raise RoadmapStageError(
+                "The output token limit of the request (provider default) cut the reply "
+                "(finish_reason=length, output_tokens=8192)."
+            )
+        return make_stage_proposal()
+
+    model_fake.answer(plan)
+
+    _round(store, stage_repo)
+
+    assert StageRecordKey.FAILED_DETAIL.value not in _record(store, 1)
+    detail = _record(store, 2).get(StageRecordKey.FAILED_DETAIL.value) or ""
+    assert "length" in detail
+    assert "8192" in detail

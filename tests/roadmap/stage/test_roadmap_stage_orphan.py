@@ -209,6 +209,7 @@ def test_a_round_after_the_marks_write_fails_removes_the_orphan_and_plans_the_it
     assert sorted(_record(staging)) == [
         "stage.failed_at",
         "stage.failed_class",
+        "stage.failed_detail",
         "stage.failed_error",
         "stage.failed_step",
     ]

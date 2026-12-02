@@ -40,6 +40,7 @@ value 1, so a plan that the stage job wrote before that line still reads.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -631,22 +632,49 @@ def _criterion(
         raise PlanReadError(_TASKS, reason) from exc
 
 
-def _criteria(text: str) -> list[StageCriterion]:
+def _written_entry(text: str) -> tuple[str, str] | None:
+    """The criterion and the reason that `text` holds as one JSON object with the keys `criterion`
+    and `reason`, or None when `text` is no such object (#5956)."""
+    try:
+        entry = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(entry, dict):
+        return None
+    criterion, reason = entry.get("criterion"), entry.get("reason")
+    if not isinstance(criterion, str) or not isinstance(reason, str):
+        return None
+    return criterion, reason
+
+
+def _pending_criterion(line: str) -> StageCriterion:
+    """The `pending-person` criterion of a line of the criteria section. The text after
+    `Pending person: ` is one JSON object, and a line of an older plan holds the plain
+    `{criterion}, {reason}` form, which has no single split (#5956)."""
+    rest = line.removeprefix(_PENDING_PREFIX)
+    written = _written_entry(rest)
+    if written is not None:
+        criterion, reason = written
+    elif "., " in rest:
+        criterion, _, reason = rest.partition("., ")
+        criterion = f"{criterion}."
+    else:
+        criterion, _, reason = rest.partition(", ")
+    if not criterion or not reason:
+        raise PlanReadError(_TASKS, MESSAGES.roadmap.plan_read_bad_criterion.format(text=line))
+    return _criterion(line, criterion.strip(), "pending-person", reason.strip())
+
+
+def read_criteria(text: str) -> list[StageCriterion]:
+    """The criteria of the `## Criteria` section of `tasks.md` (#3201). Each line of the section
+    is one entry: a `Group <n>:` line, or a `Pending person: ` line that `_pending_criterion`
+    reads. The implement step reads the criteria of a plan with this reader, so both steps split a
+    line in one way (#5956)."""
     section = _section(text, _CRITERIA_TITLE)
     found: list[StageCriterion] = []
     for line in _bullets(section):
         if line.startswith(_PENDING_PREFIX):
-            rest = line.removeprefix(_PENDING_PREFIX)
-            if "., " in rest:
-                criterion, _, reason = rest.partition("., ")
-                criterion = f"{criterion}."
-            else:
-                criterion, _, reason = rest.partition(", ")
-            if not criterion or not reason:
-                raise PlanReadError(
-                    _TASKS, MESSAGES.roadmap.plan_read_bad_criterion.format(text=line)
-                )
-            found.append(_criterion(line, criterion.strip(), "pending-person", reason.strip()))
+            found.append(_pending_criterion(line))
             continue
         group, separator, criterion = line.partition(": ")
         if (
@@ -695,7 +723,7 @@ def read_change(files: Mapping[str, str]) -> StageProposal:
         for path, text in sorted(files.items())
         if _SPEC.match(path) and path.startswith(f"{root}/specs/")
     ]
-    criteria = _criteria(files[f"{root}/{_TASKS}"])
+    criteria = read_criteria(files[f"{root}/{_TASKS}"])
     try:
         return StageProposal(
             summary=_READ_SUMMARY,

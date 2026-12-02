@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -35,7 +35,7 @@ from devops_cli.server.service import RequestBudget
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.clock import ClockFake
-from tests.support.fakes.github import GitHubApiFake, github_json, next_page
+from tests.support.fakes.github import API, GitHubApiFake, github_json, next_page
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import NOW, POLL_KEY, REPO
@@ -716,3 +716,152 @@ def test_the_ledger_holds_no_success_record_after_the_scan_ends(
 
     saved = _saved(ledger)
     assert (saved["resolved"], saved["page_cursor"], saved["cursor"]) == ({}, None, 301)
+
+
+def test_a_list_request_with_a_refused_page_cursor_clears_it_and_reads_the_list_again(
+    redeliver_api: _RedeliverFake,
+    tmp_path: Path,
+) -> None:
+    """GitHub answers 404 for the stored page cursor: the row clears it and reads the list again
+    from the delivery cursor, so the next round starts with no cursor (#8033)."""
+    redeliver_api.seed((102, "guid-a", 5.0, 502), (101, "guid-a", 10.0, 502))
+    ledger = tmp_path / CONST_ROADMAP_REDELIVER_LEDGER_FILENAME
+    stale = f"{API}/app/hook/deliveries?per_page={_PAGE_SIZE}&page=13"
+    _write_cursor(ledger, 101, page_cursor=stale, scan_newest=150)
+    redeliver_api.refusal = lambda request: (
+        github_json({"message": "Not Found"}, status=404) if str(request.url) == stale else None
+    )
+
+    redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
+
+    saved = _saved(ledger)
+    assert (saved["page_cursor"], saved["scan_newest"], _unresolved_gauge()) == (None, None, 1.0)
+    assert _list_requests(redeliver_api) == [
+        f"/app/hook/deliveries?per_page={_PAGE_SIZE}&page=13",
+        f"/app/hook/deliveries?per_page={_PAGE_SIZE}",
+    ]
+
+    redeliver_api.requests.clear()
+    redeliver_failed_deliveries(ledger_path=ledger, now=NOW + timedelta(minutes=7))
+
+    assert _list_requests(redeliver_api) == [f"/app/hook/deliveries?per_page={_PAGE_SIZE}"]
+
+
+def test_a_guid_at_the_attempt_cap_with_a_newer_failed_entry_gets_no_attempt(
+    redeliver_api: _RedeliverFake,
+    tmp_path: Path,
+) -> None:
+    """Five attempts of one guid fill the cap, and a newer failed delivery of that guid starts no
+    further attempt (#8033)."""
+    redeliver_api.seed((101, "guid-a", 10.0, 502))
+    redeliver_api.attempt_response = httpx2.Response(500, json={})
+    ledger = tmp_path / CONST_ROADMAP_REDELIVER_LEDGER_FILENAME
+
+    for minute in range(5):
+        with pytest.raises(GitHubOperationError) as raised:
+            redeliver_failed_deliveries(ledger_path=ledger, now=NOW + timedelta(minutes=minute))
+        assert raised.value.details.get("status") == 500
+    assert _saved_pending(ledger)["guid-a"]["attempts"] == 5
+
+    redeliver_api.attempt_ids.clear()
+    redeliver_api.attempt_response = None
+    redeliver_api.seed((102, "guid-a", 5.0, 502), (101, "guid-a", 10.0, 502))
+    redeliver_failed_deliveries(ledger_path=ledger, now=NOW + timedelta(minutes=5))
+
+    entry = _saved_pending(ledger)["guid-a"]
+    assert (redeliver_api.attempt_ids, entry["id"], entry["attempts"]) == ([], 102, 5)
+
+
+def test_a_restart_after_the_row_reached_the_cap_sends_no_attempt_for_the_guid(
+    redeliver_api: _RedeliverFake,
+    tmp_path: Path,
+) -> None:
+    """A restart reads the count from redeliver.json: a guid at 5 attempts gets no request, and a
+    newer failed delivery of it keeps the count (#8033)."""
+    redeliver_api.seed((102, "guid-a", 5.0, 502))
+    ledger = tmp_path / CONST_ROADMAP_REDELIVER_LEDGER_FILENAME
+    delivered_at = (NOW - timedelta(minutes=10)).isoformat()
+    _write_cursor(
+        ledger,
+        101,
+        pending={
+            "guid-a": {
+                "id": 101,
+                "delivered_at": delivered_at,
+                "status_code": 502,
+                "last_attempt_at": delivered_at,
+                "attempts": 5,
+                "first_failed_at": delivered_at,
+            }
+        },
+    )
+
+    redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
+
+    entry = _saved_pending(ledger)["guid-a"]
+    assert (redeliver_api.attempt_ids, entry["id"], entry["attempts"]) == ([], 102, 5)
+
+
+def test_a_newer_failed_entry_of_a_guid_with_three_attempts_keeps_the_count(
+    redeliver_api: _RedeliverFake,
+    tmp_path: Path,
+) -> None:
+    """GitHub lists a newer failed delivery of a guid that holds 3 attempts. The 40 attempts of the
+    round go to the other guids, whose delivery ids are older, so the ledger holds the newer
+    delivery of the guid with its 3 attempts, not 0 (#8033)."""
+    redeliver_api.seed((300, "guid-a", 5.0, 502), *_failed_entries(200, 239))
+    ledger = tmp_path / CONST_ROADMAP_REDELIVER_LEDGER_FILENAME
+    _write_cursor(
+        ledger,
+        99,
+        pending={
+            "guid-a": {
+                "id": 100,
+                "delivered_at": (NOW - timedelta(minutes=10)).isoformat(),
+                "status_code": 502,
+                "attempts": 3,
+            }
+        },
+    )
+
+    redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
+
+    entry = _saved_pending(ledger)["guid-a"]
+    assert (entry["id"], entry["attempts"], redeliver_api.attempt_ids) == (
+        300,
+        3,
+        list(range(200, 240)),
+    )
+
+
+def test_a_newer_failed_entry_of_an_old_guid_keeps_the_first_failed_time(
+    redeliver_api: _RedeliverFake,
+    tmp_path: Path,
+) -> None:
+    """GitHub lists a newer failed delivery of a guid whose first failed entry is 2 days old: the
+    ledger keeps the first failed time, so the guid ages out on its first entry (#8033)."""
+    first_failed_at = NOW - timedelta(days=2)
+    redeliver_api.seed((102, "guid-a", 5.0, 502), (101, "guid-a", 10.0, 502))
+    ledger = tmp_path / CONST_ROADMAP_REDELIVER_LEDGER_FILENAME
+    _write_cursor(
+        ledger,
+        101,
+        pending={
+            "guid-a": {
+                "id": 101,
+                "delivered_at": (NOW - timedelta(minutes=10)).isoformat(),
+                "status_code": 502,
+                "attempts": 1,
+                "first_failed_at": first_failed_at.isoformat(),
+            }
+        },
+    )
+
+    redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
+
+    entry = _saved_pending(ledger)["guid-a"]
+    assert (
+        entry["id"],
+        datetime.fromisoformat(entry["first_failed_at"]),
+        redeliver_api.attempt_ids,
+    ) == (102, first_failed_at, [102])
