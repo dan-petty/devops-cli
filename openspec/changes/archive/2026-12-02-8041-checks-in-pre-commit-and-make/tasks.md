@@ -15,8 +15,8 @@ Kind: other. Configuration.
 
 Kind: other. A Makefile and a workflow.
 
-- [x] 2.1 Add the targets `install`, `lint`, `test`, `test-bwrap` and `build`, and the shard list module
-  - Verification: `$ make -n test SHARD=2 SHARDS=6`
+- [x] 2.1 Add the targets `install`, `lint`, `test`, `test-bwrap` and `build`, and the shard list module with tests
+  - Verification: `$ make -n test SHARD=2 SHARDS=6 && uv run pytest tests/core/test_test_shards.py`
 - [x] 2.2 Point the jobs `Static Analysis`, `Tests & Coverage` and `Changed-Test Independence` at `make` and `pytest`
   - Verification: `$ actionlint .github/workflows/ci.yml .github/workflows/fail-to-pass.yml`
 
@@ -29,7 +29,7 @@ Kind: other. A deletion.
 - [x] 3.2 Keep the git transcripts, the test settings, the Ruff caps and the ConfigMaps as plain tests
   - Verification: `$ uv run pytest tests/core/test_git_recording.py tests/invariants/test_test_settings.py tests/commands/test_ruff_complexity_cap.py tests/k8s/test_k8s_configmap.py`
 - [x] 3.3 List each dropped rule in `design.md`
-  - Verification: `$ grep -c "Needs a decision" openspec/changes/8041-checks-in-pre-commit-and-make/design.md`
+  - Verification: `$ grep -c "Needs a decision" openspec/changes/archive/2026-12-02-8041-checks-in-pre-commit-and-make/design.md`
 
 ## 4. Documents
 

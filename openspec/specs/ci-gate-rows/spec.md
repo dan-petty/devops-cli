@@ -47,7 +47,7 @@ The `test` row of a shard run SHALL stop at `DEFAULT_CI_TEST_SHARD_TIMEOUT_SECON
 Each row of `get_check_specs()` SHALL be a subcommand of `devops ci` named after the row, and a row with no hand-written command SHALL get a generated command that runs the same path as `devops ci --only <row>`: the same gate slot, the same telemetry and the same request plan of a narrowed run. The list of commands SHALL come from a static tuple of row names, and the module SHALL NOT call `get_check_specs()` while it imports.
 
 #### Scenario: A row with no hand-written command
-- **WHEN** The test runs the row constructs and the row test-tree, each with `--dry-run`.
+- **WHEN** The test runs the row constructs and the row hadolint, each with `--dry-run`.
 - **THEN** Each run exits 0, and its request plan holds one request for each command of that row's check spec and no request of another row.
 
 #### Scenario: A row with a hand-written command
@@ -62,7 +62,7 @@ The static tuple of row names in `src/devops_cli/commands/ci.py` SHALL hold the 
 - **THEN** The two lists are equal, and the test names the first name that differs.
 
 ### Requirement: `--only` and `--skip` select a set of rows
-`--only` and `--skip` SHALL accept a comma-separated list and a repeated option, and SHALL select exactly the named rows, so that the form `--only lint,format,domain` of `.pre-commit-config.yaml` keeps working.
+`--only` and `--skip` SHALL accept a comma-separated list and a repeated option, and SHALL select exactly the named rows.
 
 #### Scenario: A comma-separated list of two rows
 - **WHEN** The test runs the `ci` group with `--only constructs,openspec --dry-run`.
@@ -185,7 +185,7 @@ The check registry of `devops ci` SHALL hold a row `kube-linter` whose command i
 
 #### Scenario: The row runs the lint of the product base
 - **WHEN** a test reads the check spec of the row `kube-linter`
-- **THEN** its command is `uv run devops k8s lint k8s/devops`, it has no other command, and it comes before the row `k8s` in the registry
+- **THEN** its command is `uv run devops k8s lint k8s/devops`, and it has no other command
 
 ### Requirement: Each check over the budget is named
 The gate SHALL print one over-budget finding that names each check whose duration is more than 300 s and states the 300 s budget.
@@ -223,13 +223,13 @@ The gate MUST print no over-budget finding when every check takes 300 s or less.
 - **THEN** `ast-grep-scan` runs only on staged paths under `src/` and `tests/`, and `ast-grep-test` is skipped.
 
 ### Requirement: Local Ruff hooks run from the project environment
-`.pre-commit-config.yaml` SHALL use `language: unsupported` for local hooks, omit redundant `stages: [pre-commit]` entries, and run `ruff-check` (`--config pyproject.toml --fix`) and `ruff-format` locally via `uv run --no-sync ruff`.
+`.pre-commit-config.yaml` SHALL use `language: unsupported` for local hooks and run `ruff-check` (`--config pyproject.toml --fix`) and `ruff-format` locally via `uv run --no-sync ruff` in `[pre-commit, pre-push, manual]`.
 
 #### Scenario: Local Ruff hooks validate cleanly
 - **WHEN** `uv run pre-commit validate-config` checks `.pre-commit-config.yaml`
 - **THEN** configuration validation passes.
 
-### Requirement: The table holds a hooks row that runs the manual stage
+### Requirement: The hooks row runs the manual stage
 The `hooks` row of `devops ci` SHALL run `uv run pre-commit run --all-files --hook-stage manual --show-diff-on-failure` and SHALL sit after the `hadolint` row in `get_check_specs()` and in `CONST_CI_CHECK_ROW_NAMES`. The help text of the row SHALL state that a local run changes files. The help of `devops ci --check` SHALL state that the `hooks` row still changes files.
 
 #### Scenario: The registry holds the hooks row
@@ -244,23 +244,23 @@ The `hooks` row of `devops ci` SHALL run `uv run pre-commit run --all-files --ho
 - **WHEN** A test reads the help that `_row_command` gives the `hooks` row through the `_ROW_HELP` map in `src/devops_cli/commands/ci.py`
 - **THEN** The help states that a local run changes files
 
-### Requirement: The manual stage runs the nine hygiene hooks
-The file `.pre-commit-config.yaml` SHALL give `trailing-whitespace`, `end-of-file-fixer`, `mixed-line-ending`, `check-yaml`, `detect-private-key`, `check-merge-conflict`, `check-toml`, `check-json` and `ruff-format` the stages `[pre-commit, manual]`, and `check-added-large-files` the stages `[pre-commit]`. The `manual` stage MUST NOT run `ruff-check` or `check-added-large-files`, and the `pre-push` stage MUST NOT run a hook before `branch-current`.
+### Requirement: Large-file checks stay out of manual and branch-current stays first in pre-push
+The file `.pre-commit-config.yaml` SHALL keep `check-added-large-files` in `[pre-commit]` only, and the `pre-push` stage MUST NOT run a hook before `branch-current`.
 
-#### Scenario: The manual stage names the nine hooks and neither unsafe hook
-- **WHEN** `uv run devops ci --check --only hooks` runs on the default branch
-- **THEN** The row exits 0, its output names each of the nine hooks, and it names neither `ruff check` nor `check for added large files`
+#### Scenario: Large-file hook stays out of manual and branch-current stays first
+- **WHEN** `uv run pre-commit run --all-files --hook-stage manual` runs on the default branch
+- **THEN** `check for added large files` does not run, and in `pre-push` `branch-current` runs first
 
 ### Requirement: The tooling cache restores the pre-commit hook environments
-The default `tooling-cache-paths` of `.github/actions/setup-toolchain/action.yml` SHALL hold `~/.cache/pre-commit`, and the key of that cache SHALL include the content of `.pre-commit-config.yaml`. A Static Analysis run that restores the cache SHALL keep the `hooks` row within 10 s.
+The default `tooling-cache-paths` of `.github/actions/setup-toolchain/action.yml` SHALL hold `~/.cache/pre-commit`, and the key of that cache SHALL include the content of `.pre-commit-config.yaml`. A Static Analysis run that restores the cache SHALL keep `make lint` fast.
 
 #### Scenario: The workflow and the action validate
-- **WHEN** `uv run devops ci --check --only actionlint,zizmor` validates `.github/workflows/ci.yml` and `.github/actions/setup-toolchain/action.yml`
-- **THEN** The command exits 0
+- **WHEN** `actionlint` and `zizmor` validate `.github/workflows/ci.yml` and `.github/actions/setup-toolchain/action.yml`
+- **THEN** Both commands exit 0
 
-#### Scenario: A warm cache keeps the row within 10 s
+#### Scenario: A warm cache keeps make lint within budget
 - **WHEN** The Static Analysis job runs a second time and `.github/actions/setup-toolchain/action.yml` restores the tooling cache of the first run
-- **THEN** `uv run devops ci --check --only hooks` in that job exits 0 in at most 10 s
+- **THEN** `make lint` in that job exits 0 within the 5 minute job limit
 
 ### Requirement: Copilot setup workflow covers every setup input
 The `push.paths` and `pull_request.paths` triggers of `.github/workflows/copilot-setup-steps.yml` SHALL list `.github/workflows/copilot-setup-steps.yml`, `.github/actions/devtools-commands/**`, `.devcontainer/Dockerfile`, `.github/actions/setup-toolchain/**`, `uv.lock`, `pyproject.toml`, `.node-version`, `package.json`, `package-lock.json`, and `.pre-commit-config.yaml`, with a comment directly above each path naming the step that reads it and why a change starts a run.

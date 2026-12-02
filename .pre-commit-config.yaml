@@ -91,7 +91,7 @@ repos:
       # blocks (PLR1702). Running via `uv run --no-sync` keeps `uv.lock` as the single Ruff pin (#4776).
       - id: ruff-check
         name: ruff check
-        entry: timeout 10 uv run --no-sync ruff check --config pyproject.toml --fix
+        entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync ruff check --config pyproject.toml --fix
         language: unsupported
         types_or: [python, pyi, jupyter]
         require_serial: true
@@ -99,7 +99,7 @@ repos:
 
       - id: ruff-format
         name: ruff format
-        entry: timeout 6 uv run --no-sync ruff format
+        entry: timeout 6 env UV_MALWARE_CHECK=0 uv run --no-sync ruff format
         language: unsupported
         types_or: [python, pyi, jupyter]
         require_serial: true
@@ -115,8 +115,8 @@ repos:
         name: ast-grep scan (network constructs and working-directory reads in src, elapsed-time bounds in tests)
         # The hook installs no package, so uv's malware check is off: a short DNS failure of
         # api.osv.dev must not stop a commit. pre-commit has no hook `env`, so the switch is set
-        # through the `env` program in the entry (#4881). Commit runs scan staged Python files only;
-        # `devops-ci-pre-push` scans the whole tree via `constructs` (#4776).
+        # through the `env` program in the entry (#4881). Commit and push runs scan changed Python
+        # files; manual runs scan all tracked Python files (#4776, #8041).
         entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync ast-grep scan --error=unused-suppression --error=no-suppress-all
         language: unsupported
         files: ^(src|tests)/
@@ -310,7 +310,7 @@ repos:
 
       - id: zizmor
         name: zizmor (workflows and actions)
-        entry: timeout 10 uv run --no-sync zizmor --offline .github
+        entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync zizmor --offline .github
         language: unsupported
         files: ^\.github/(workflows|actions)/
         pass_filenames: false

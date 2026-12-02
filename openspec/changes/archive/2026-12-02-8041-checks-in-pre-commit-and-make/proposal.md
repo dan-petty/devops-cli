@@ -21,7 +21,7 @@ Three places defined the checks of this repository in different ways: the hooks 
 
 ### Modified Capabilities
 
-- `ci-gate-rows`, `ci-fail-to-pass`, `invariant-test-execution`, `rumdl-link-check`, `test-ratchets`, `gateway-caller-telemetry`, `k8s-network-policies`, `product-monitoring-content`: the requirements of the deleted gate checks go.
+- `ci-gate-rows`, `ci-fail-to-pass`, `invariant-test-execution`, `rumdl-link-check`, `test-ratchets`, `gateway-caller-telemetry`, `k8s-network-policies`, `product-monitoring-content`, `argo-workflow-templates`, `docs-code-span-paths`, `k8s-job-policy-sizelimit`, `roadmap-eval-implement`, `roadmap-fix-checks`, `roadmap-implement-runner`, `roadmap-stage-eval`, `uv-malware-check`: the requirements of the deleted gate checks go, and remaining hook and workflow references match the pre-commit and Makefile layout.
 
 ## Impact
 
