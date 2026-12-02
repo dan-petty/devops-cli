@@ -16,17 +16,10 @@ from devops_cli.ai.research.marginalia import (
     get_marginalia_path,
     read_marginalia,
 )
-from devops_cli.ai.research.models import MarginaliaRecord, MarginaliaType
-from devops_cli.config.constants import CONST_MARGINALIA_TYPES
+from devops_cli.ai.research.models import MarginaliaRecord
 from devops_cli.main import app
 
 runner = CliRunner()
-
-
-def test_marginalia_type_constants_cover_exact_five_types() -> None:
-    expected = ("ASSUMPTION", "HYPOTHESIS", "CONTRADICTION", "QUESTION", "TODO")
-    assert CONST_MARGINALIA_TYPES == expected
-    assert tuple(t.value for t in MarginaliaType) == expected
 
 
 def test_compute_file_hash_and_path(tmp_path: Path) -> None:

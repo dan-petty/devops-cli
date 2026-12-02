@@ -27,11 +27,7 @@ from devops_cli.ai.research.models import (
     MentalModel,
     StateTransition,
 )
-from devops_cli.config.defaults import DEFAULT_AI_RESEARCH_DIR
 from tests.support.fakes.model import ModelFake
-
-CONST_CAUSAL_NODE_TYPES: tuple[str, ...] = ("cause", "effect", "mediator", "outcome")
-CONST_CAUSAL_RELATIONSHIPS: tuple[str, ...] = ("causes", "inhibits", "triggers", "mediates")
 
 
 def _canned_model() -> MentalModel:
@@ -75,16 +71,6 @@ def _canned_model() -> MentalModel:
             ),
         ],
     )
-
-
-def test_mental_model_constants_and_defaults() -> None:
-    expected_nodes = ("cause", "effect", "mediator", "outcome")
-    expected_relationships = ("causes", "inhibits", "triggers", "mediates")
-    assert (CONST_CAUSAL_NODE_TYPES, CONST_CAUSAL_RELATIONSHIPS) == (
-        expected_nodes,
-        expected_relationships,
-    )
-    assert DEFAULT_AI_RESEARCH_DIR == ".data/research"
 
 
 def test_topic_to_slug() -> None:

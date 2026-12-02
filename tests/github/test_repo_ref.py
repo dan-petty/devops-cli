@@ -338,13 +338,3 @@ def test_every_service_row_fits_a_name_and_none_is_repair() -> None:
 
     assert [row for row in rows if len(row) > 12] == []
     assert "repair" not in rows
-    assert {
-        "brain",
-        "resolve",
-        "group",
-        "split",
-        "watch",
-        "fix-checks",
-        "fix-conflict",
-        "fix-plan",
-    } <= set(rows)

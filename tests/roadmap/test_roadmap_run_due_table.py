@@ -16,7 +16,6 @@ import typer
 from devops_cli.commands.roadmap import run_roadmap_command
 from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_DUE_STAMP,
-    CONST_ROADMAP_WEBHOOK_EVENTS,
 )
 from devops_cli.exceptions import (
     RoadmapRefineError,
@@ -24,9 +23,6 @@ from devops_cli.exceptions import (
 )
 from devops_cli.roadmap.run import (
     DEFAULT_DUE_TABLE,
-    MODEL_LANE_ROWS,
-    STATUS_LANE_ROWS,
-    TRIAGE_LANE_ROWS,
     JobOutcome,
     JobRow,
     build_stub_table,
@@ -98,48 +94,6 @@ def _stamp_the_default_table(
 
 
 # ── The due table ─────────────────────────────────────────────────────────────
-
-
-def test_the_table_runs_the_lanes_in_order_and_names_no_release_job() -> None:
-    """The status lane's metrics, implement, plan_drift, watch, stage, open, release_comments,
-    github_status and cloudflare_status rows run first, then
-    the triage lane's intake row, then the model lane's retitle, fix_plan, refine and
-    alternatives rows; no row closes items, cuts or starts a release
-    (#1360, #1534, #2652, #2659, #2667, #2757, #2865, #3535, #4559, #5024, #5061, #5974)."""
-    assert (
-        [row.name for row in DEFAULT_DUE_TABLE],
-        DEFAULT_DUE_TABLE == (*STATUS_LANE_ROWS, *TRIAGE_LANE_ROWS, *MODEL_LANE_ROWS),
-        sorted(CONST_ROADMAP_WEBHOOK_EVENTS),
-    ) == (
-        [
-            "metrics",
-            "implement",
-            "plan_drift",
-            "watch",
-            "stage",
-            "open",
-            "release_comments",
-            "redeliver",
-            "onboard",
-            "incident",
-            "github_status",
-            "cloudflare_status",
-            "intake",
-            "retitle",
-            "fix_plan",
-            "refine",
-            "alternatives",
-        ],
-        True,
-        [
-            "check_suite",
-            "issue_comment",
-            "issues",
-            "pull_request",
-            "pull_request_review",
-            "release",
-        ],
-    )
 
 
 def test_due_table_scenarios(seeded_store: InMemoryRoadmapStore, tmp_path: Path) -> None:

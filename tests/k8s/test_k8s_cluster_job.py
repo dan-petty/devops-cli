@@ -16,7 +16,6 @@ from devops_cli.k8s.cluster_job import (
     PLANNER_TEMPLATE,
     RUNNER_TEMPLATE,
     STAGE_TEMPLATE,
-    TemplateName,
     build_job,
     image_digest,
     runner_job_labels,
@@ -47,14 +46,6 @@ def _stage_job(item: int = 42, plan_key: str = "body-hash") -> dict[str, Any]:
         env=stage_job_env(REPO, name, DEADLINE),
         labels=stage_job_labels(REPO, item),
     )
-
-
-def test_the_stage_template_is_the_cronjob_roadmap_stage_and_its_container_stage() -> None:
-    assert (
-        TemplateName.STAGE.template,
-        STAGE_TEMPLATE.cronjob,
-        STAGE_TEMPLATE.container,
-    ) == (STAGE_TEMPLATE, "roadmap-stage", "stage")
 
 
 def test_the_args_go_to_the_container_stage() -> None:

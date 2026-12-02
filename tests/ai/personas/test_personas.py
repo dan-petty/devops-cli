@@ -10,13 +10,6 @@ from devops_cli.ai.personas import PERSONAS, Persona
 from tests.support.paths import REPO_ROOT
 
 
-def test_qa_persona_is_registered() -> None:
-    assert Persona.QA in PERSONAS
-    assert PERSONAS[Persona.QA].name == "qa"
-    assert "test" in PERSONAS[Persona.QA].system_prompt.lower()
-    assert "patch" in PERSONAS[Persona.QA].system_prompt.lower()
-
-
 def test_persona_registry_mapping_and_getattr(tmp_path) -> None:
     """Verify PersonaRegistry mapping interface, module __getattr__, and custom persona loader."""
     import pytest

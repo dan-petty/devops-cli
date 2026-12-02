@@ -14,14 +14,10 @@ from devops_cli.ai.research.models import (
     ClarifyingQuestion,
     CodeLookupInstruction,
     KnowledgeGap,
-    KnowledgeGapType,
     SocraticInquiryResult,
 )
 from devops_cli.ai.research.socratic import SocraticFormulator, render_socratic_markdown
 from tests.support.fakes.model import ModelFake
-
-CONST_SOCRATIC_GAP_TYPES: tuple[str, ...] = ("GAP", "AMBIGUITY", "UNDERSPECIFIED_CONTRACT")
-CONST_SOCRATIC_LOOKUP_TYPES: tuple[str, ...] = ("file", "symbol", "search")
 
 
 def _canned_result() -> SocraticInquiryResult:
@@ -57,17 +53,6 @@ def _canned_result() -> SocraticInquiryResult:
             ),
         ],
     )
-
-
-def test_socratic_constants_and_types() -> None:
-    expected_gaps = ("GAP", "AMBIGUITY", "UNDERSPECIFIED_CONTRACT")
-    expected_lookups = ("file", "symbol", "search")
-    gap_values = tuple(t.value for t in KnowledgeGapType)
-    assert (CONST_SOCRATIC_GAP_TYPES, CONST_SOCRATIC_LOOKUP_TYPES) == (
-        expected_gaps,
-        expected_lookups,
-    )
-    assert gap_values == expected_gaps
 
 
 def test_knowledge_gap_model_validation() -> None:

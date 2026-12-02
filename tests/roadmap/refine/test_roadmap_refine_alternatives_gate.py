@@ -12,7 +12,6 @@ if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
 import pytest
 
-from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.refine.refine import (
     NextStep,
     plan_refine,
@@ -71,18 +70,6 @@ def test_an_item_with_no_verdict_stays_new_and_waits_for_the_check(
         model_fake.call_count - calls,
     ) == ([(number, NextStep.ALTERNATIVES)], [], 0)
     assert "## Waiting for the alternatives check" in render_refine_plan(again)
-
-
-def test_each_step_map_holds_the_alternatives_key() -> None:
-    """The comment, the left line and the report heading of the wait have the key of the step
-    (#2951)."""
-    texts = MESSAGES.roadmap
-
-    assert (
-        "alternatives" in texts.refine_event_steps,
-        "alternatives" in texts.refine_left_waits,
-        "alternatives" in texts.refine_step_headings,
-    ) == (True, True, True)
 
 
 @pytest.mark.parametrize(

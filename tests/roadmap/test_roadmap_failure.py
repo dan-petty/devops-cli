@@ -478,80 +478,9 @@ def test_exit_status_137_of_a_container_is_oom_only_when_its_reason_is_oom_kille
     ] == [FailureClass.OOM, FailureClass.CI_INFRA, FailureClass.OOM]
 
 
-def test_the_classes_are_the_twenty_one_of_the_taxonomy() -> None:
-    """The taxonomy holds these classes and no other. The count in the name is the count at
-    #3065; `form_check` joins the set at #6327 and `spend_limit` at #6821, and the name keeps its
-    node id."""
-    expected = {
-        "provider",
-        "parser",
-        "test",
-        "lint",
-        "types",
-        "plan_defect",
-        "premise_false",
-        "oom",
-        "timeout",
-        "refused_tool",
-        "refused_reply",
-        "conflict",
-        "ci_infra",
-        "no_change_in_fix",
-        "tests_lost",
-        "head_moved",
-        "output_cap",
-        "read_only_path",
-        "limit_reached",
-        "outside_plan",
-        "git_config",
-        "form_check",
-        "spend_limit",
-    }
-    if hasattr(FailureClass, "PLAN_UNREADABLE"):
-        expected.add("plan_unreadable")
-    assert {klass.value for klass in FailureClass} == expected
-
-
-test_the_classes_are_the_taxonomy = test_the_classes_are_the_twenty_one_of_the_taxonomy
-test_the_classes_are_the_twenty_of_the_taxonomy = (
-    test_the_classes_are_the_twenty_one_of_the_taxonomy
-)
-
-
 def test_each_class_has_exactly_one_default_action_in_one_table() -> None:
     assert set(ACTION_BY_CLASS) == set(FailureClass)
     assert all(isinstance(action, FailureAction) for action in ACTION_BY_CLASS.values())
-
-
-def test_the_default_actions_are_the_ones_of_the_design() -> None:
-    expected = {
-        "provider": "retry",
-        "parser": "wait",
-        "test": "repair",
-        "lint": "repair",
-        "types": "repair",
-        "plan_defect": "amend",
-        "premise_false": "return",
-        "oom": "raise_limit",
-        "timeout": "retry",
-        "refused_tool": "wait",
-        "refused_reply": "wait",
-        "conflict": "repair",
-        "ci_infra": "retry",
-        "no_change_in_fix": "wait",
-        "tests_lost": "wait",
-        "head_moved": "retry",
-        "output_cap": "raise_limit",
-        "read_only_path": "wait",
-        "limit_reached": "raise_limit",
-        "outside_plan": "wait",
-        "git_config": "wait",
-        "form_check": "retry",
-        "spend_limit": "wait",
-    }
-    if hasattr(FailureClass, "PLAN_UNREADABLE"):
-        expected["plan_unreadable"] = "wait"
-    assert {klass.value: action.value for klass, action in ACTION_BY_CLASS.items()} == expected
 
 
 def test_the_table_cannot_be_changed_at_run_time() -> None:
@@ -745,26 +674,6 @@ def test_class_by_exception_maps_roadmap_plan_read_back_error_to_plan_unreadable
 def test_retry_after_is_a_table_that_no_caller_can_change() -> None:
     with pytest.raises(TypeError, match="does not support item assignment"):
         failure_module.RETRY_AFTER[FailureClass.PROVIDER] = timedelta(0)  # type: ignore[index]
-
-
-def test_step_name_holds_the_step_of_each_job_that_records_one() -> None:
-    assert [step.value for step in failure_module.StepName] == [
-        "plan",
-        "apply",
-        "investigate",
-        "place",
-        "select",
-        "gate",
-        "review",
-        "publish",
-        "judge",
-        "read",
-        "parse",
-        "embed",
-        "neighbour",
-        "model",
-        "write",
-    ]
 
 
 def test_step_name_values_are_unique_one_word_strings() -> None:

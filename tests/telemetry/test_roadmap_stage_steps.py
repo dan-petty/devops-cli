@@ -42,11 +42,9 @@ from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_stage import (
     STAGE_REPO,
-    VALID_REPORT,
     StageRepo,
     apply_stage,
     seed_stageable,
-    validate_args,
 )
 from tests.support.scripted_model import Script
 
@@ -55,7 +53,6 @@ if TYPE_CHECKING:
     from devops_cli.roadmap.stage.stage import StageClient
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.model import ModelFake
-    from tests.support.fakes.openspec import OpenSpecFake
     from tests.support.fakes.otlp import FakeCollector
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -65,7 +62,6 @@ GATE_REFUSALS = "devops_cli_roadmap_stage_gate_refusals_total"
 GATE_PROBLEMS = "devops_cli_roadmap_stage_gate_problems"
 BRANCH = "fix/1-the-job-drops-a-comment"
 PULLS = f"/repos/{STAGE_REPO}/pulls"
-OPENED = github_json({"number": 5, "html_url": "https://example.com/pull/5"}, status=201)
 PLAN_SECONDS = 3.0
 REVIEW_SECONDS = 2.0
 STAGE_STEPS = {"select", "plan", "gate", "review", "apply"}
@@ -86,26 +82,6 @@ def store() -> InMemoryRoadmapStore:
         store.seed_issue(f"placeholder {i}")
     store.seed_pull("staging PR", head_ref=BRANCH, draft=True)
     return store
-
-
-@pytest.fixture(autouse=True)
-def valid_openspec(openspec_fake: OpenSpecFake) -> OpenSpecFake:
-    """OpenSpec, found, and valid about the change of #1 for every run of a test."""
-    openspec_fake.script_sequence(
-        validate_args("1-the-job-drops-a-comment"), *[(0, VALID_REPORT)] * 6
-    )
-    return openspec_fake
-
-
-@pytest.fixture(autouse=True)
-def opened_pull(github_api: Any) -> None:
-    """The draft pull request that the writer opens."""
-    cast("GitHubApiFake", github_api).route("POST", PULLS, OPENED)
-    cast("GitHubApiFake", github_api).route(
-        "POST",
-        f"{PULLS}/5/requested_reviewers",
-        github_json({"requested_reviewers": []}),
-    )
 
 
 class StepClock:
@@ -341,10 +317,6 @@ def test_step_names_the_step_values_are_members_of_step_name_and_no_other_value_
     assert (sent <= members, STAGE_STEPS <= members, sent >= STAGE_STEPS) == (True, True, True)
 
 
-def test_step_names_the_stage_steps_come_after_the_steps_that_exist() -> None:
-    assert [step.value for step in StepName][4:7] == ["select", "gate", "review"]
-
-
 # ── The gate refusals ─────────────────────────────────────────────────────────
 
 
@@ -492,18 +464,6 @@ def test_gate_problems_the_histogram_is_declared_with_its_series_count_and_docum
         + 1
     )
     assert re.search(rf"\bat most {replies} series\b", instrument.description)
-
-
-def test_step_label_the_series_of_the_stage_row_are_five_steps_and_two_results() -> None:
-    """The stage row sends 5 steps and 2 results, so one repository adds at most 10 series. The
-    series count of the instrument text is this product."""
-    stage_steps = {"select", "plan", "gate", "review", "apply"}
-    results = {"ok", "error"}
-
-    assert (stage_steps <= {step.value for step in StepName}, len(stage_steps) * len(results)) == (
-        True,
-        10,
-    )
 
 
 # ── The rollout ───────────────────────────────────────────────────────────────

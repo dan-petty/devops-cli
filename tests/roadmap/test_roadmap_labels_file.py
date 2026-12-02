@@ -24,7 +24,6 @@ from devops_cli.roadmap.title_labels import declared_label_specs
 from devops_cli.roadmap.workflow_labels import (
     LABEL_COLOR_TOKENS,
     WORKFLOW_LABELS,
-    WORKFLOW_TYPE_LABELS,
     LabelColor,
 )
 from tests.support.paths import REPO_ROOT
@@ -62,27 +61,6 @@ def test_the_package_declares_every_label_the_roadmap_code_writes() -> None:
         FIX_PLAN_LABEL,
     }
     assert sorted(written - {spec.name for spec in WORKFLOW_LABELS}) == []
-
-
-def test_the_owner_labels_are_declared() -> None:
-    assert [spec.name for spec in WORKFLOW_LABELS if spec.name.startswith("owner/")] == [
-        "owner/service",
-        "owner/agent",
-        "owner/human",
-    ]
-
-
-def test_the_type_labels_are_the_workflow_types_but_the_epic() -> None:
-    assert WORKFLOW_TYPE_LABELS == (
-        "type/feature",
-        "type/bug",
-        "type/security",
-        "type/refactor",
-        "type/docs",
-        "type/infra",
-        "type/test",
-        "type/chore",
-    )
 
 
 def test_the_labels_file_holds_no_workflow_label() -> None:

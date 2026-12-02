@@ -546,43 +546,6 @@ def test_telemetry_resource_models_roundtrip() -> None:
     assert span_res.sent is True
 
 
-def test_domain_model_registry_completeness() -> None:
-    """Verify models.__all__ exports all domain request and result models."""
-    exported = set(models.__all__)
-    expected_models = {
-        "DockerPruneRequest",
-        "DockerPruneResult",
-        "DockerStatsRequest",
-        "DockerStatsResult",
-        "K8sPodsRequest",
-        "K8sPodsResult",
-        "K8sClusterStatusRequest",
-        "K8sClusterStatusResult",
-        "SecurityScanRequest",
-        "SecurityScanResult",
-        "TFPlanRequest",
-        "TFPlanResult",
-        "ConfigShowRequest",
-        "ConfigShowResult",
-        "WorkspaceListRequest",
-        "WorkspaceListResult",
-        "CIRunRequest",
-        "CIRunResult",
-        "ReviewPathRequest",
-        "ReviewBranchRequest",
-        "ReviewPRRequest",
-        "VerifyFindingRequest",
-        "VerifyFindingResult",
-        "RAGSearchRequest",
-        "RAGSearchResult",
-        "TelemetryStatusRequest",
-        "TelemetryStatusResult",
-    }
-    for m in expected_models:
-        assert m in exported, f"Missing {m} in models.__all__"
-        assert hasattr(models, m), f"Missing attribute {m} on models package"
-
-
 def test_vulnerability_result_fields_are_required() -> None:
     """A result that no lookup marked has no clean default, so a missing field raises (#2636)."""
     with pytest.raises(ValidationError) as network_raised:

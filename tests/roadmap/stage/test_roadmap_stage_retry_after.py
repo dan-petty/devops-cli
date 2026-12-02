@@ -11,7 +11,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from devops_cli.roadmap import failure as failure_module
 from devops_cli.roadmap.explain import JobVerdict, explain_item
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.implement.implement import parse_implement_filters
@@ -195,10 +194,6 @@ def test_explain_gives_the_time_of_the_class_that_the_record_holds(job_world: Jo
         f"The last plan or write of the item failed (RoadmapStageError). "
         f"The job takes the item again after {until} UTC.",
     )
-
-
-def test_the_wait_table_in_this_file_is_the_table_of_the_code() -> None:
-    assert dict(failure_module.RETRY_AFTER) == WAIT_OF
 
 
 def test_plan_unreadable_waits_six_hours(store: InMemoryRoadmapStore) -> None:

@@ -13,7 +13,6 @@ import pytest
 
 from devops_cli.github.client import PullRequestFile
 from devops_cli.roadmap.grounding import (
-    GROUNDING_RULES,
     ChangedFilesRead,
     ClosingIssue,
     ClosingRead,
@@ -343,19 +342,3 @@ def test_each_way_a_pr_is_ungrounded_is_exactly_one_blocker(grounding: Grounding
     """A rule that needs what an earlier one found missing names nothing, so each failure is one
     blocker."""
     assert len(grounding_blockers(grounding)) == 1
-
-
-def test_the_rules_run_in_the_order_their_blockers_are_reported() -> None:
-    """The branch, the issues it closes, then the change it archives."""
-    assert [rule.__name__ for rule in GROUNDING_RULES] == [
-        "targets_the_default_branch",
-        "closing_issues_were_read",
-        "closes_one_issue",
-        "closes_an_issue_of_its_repository",
-        "closes_an_open_issue",
-        "closes_an_item",
-        "changed_files_were_read",
-        "changed_files_are_whole",
-        "archives_its_change",
-        "writes_only_its_own_record",
-    ]

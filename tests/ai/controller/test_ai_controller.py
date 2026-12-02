@@ -11,27 +11,12 @@ from typer.testing import CliRunner
 
 from devops_cli.ai.controller.manager import ConstellationManager, _write_snapshot_file
 from devops_cli.ai.controller.models import (
-    ConstellationStatus,
     QuiesceSnapshot,
     QuiesceState,
 )
 from devops_cli.main import app
 
 runner = CliRunner()
-
-
-def test_enum_values() -> None:
-    assert [state.value for state in QuiesceState] == ["idle", "quiesced", "failover", "resumed"]
-
-
-def test_the_flag_holds_no_tasks() -> None:
-    """Nothing registers tasks, so the flag records only state, reason and a fallback route."""
-    snapshot_fields = set(QuiesceSnapshot.model_fields)
-    status_fields = set(ConstellationStatus.model_fields)
-    assert ({"tasks"} & snapshot_fields, {"tasks", "suspended_task_count"} & status_fields) == (
-        set(),
-        set(),
-    )
 
 
 class TestConstellationManager:

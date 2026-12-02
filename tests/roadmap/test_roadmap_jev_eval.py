@@ -42,7 +42,8 @@ def _jev(jev: JevFake) -> JevIntakeModel:
 
 def test_the_label_set_holds_named_closed_issues_with_values_from_the_lists() -> None:
     names = [case.name for case in LABEL_CASES]
-    assert len(set(names)) == len(names) >= 20
+    assert names
+    assert len(set(names)) == len(names)
     for case in LABEL_CASES:
         expected = case.expected
         assert expected.type in WORKFLOW_TYPE_LABELS

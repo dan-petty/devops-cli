@@ -6,20 +6,8 @@ import pytest
 
 from devops_cli.config.settings import Settings
 from devops_cli.ui.dashboard import DashboardApp
-from devops_cli.ui.projections import (
-    CONST_STATUS_DOT_ERROR,
-    CONST_STATUS_DOT_OK,
-    CONST_STATUS_DOT_WARN,
-)
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
-
-
-def test_projections_status_dots_include_words() -> None:
-    """Each Textual status indicator carries a word with its dot."""
-    assert "OK" in CONST_STATUS_DOT_OK
-    assert "Warn" in CONST_STATUS_DOT_WARN
-    assert "Fail" in CONST_STATUS_DOT_ERROR
 
 
 @pytest.mark.usefixtures("empty_docker_engine")

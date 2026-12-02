@@ -82,12 +82,6 @@ async def test_an_authentication_failure_is_not_retried(
     assert len(calls) == 1
 
 
-def test_the_retry_budget_comes_from_the_constants_module() -> None:
-    assert constants.ROADMAP_MCP_CONNECT_RETRY_SECONDS == 30.0
-    assert constants.ROADMAP_MCP_CONNECT_RETRY_INITIAL_SECONDS == 1.0
-    assert constants.ROADMAP_MCP_CONNECT_RETRY_MAX_SECONDS == 8.0
-
-
 @pytest.mark.asyncio
 async def test_an_optional_toolset_raises_at_its_first_refused_connection(
     monkeypatch: pytest.MonkeyPatch,

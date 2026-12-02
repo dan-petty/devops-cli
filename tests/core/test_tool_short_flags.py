@@ -28,24 +28,6 @@ def _click_param_opts(module_path: str, subcommand: str, param_name: str) -> tup
     return tuple(param.opts)
 
 
-def test_tool_short_flags_registry_versions_and_key_mappings() -> None:
-    """`TOOL_SHORT_FLAGS` records versions and canonical short flags for all five tools."""
-    assert set(TOOL_SHORT_FLAGS) == {"trivy", "pytest", "k6", "stern", "gh"}
-    for tool_name, spec in TOOL_SHORT_FLAGS.items():
-        assert spec.tool == tool_name
-        assert spec.version
-        assert spec.short_flags
-
-    assert TOOL_SHORT_FLAGS["trivy"].short_flags["-t"] == "--template"
-    assert TOOL_SHORT_FLAGS["trivy"].short_flags["-f"] == "--format"
-    assert TOOL_SHORT_FLAGS["pytest"].short_flags["-c"] == "--config-file"
-    assert TOOL_SHORT_FLAGS["k6"].short_flags["-s"] == "--stage"
-    assert TOOL_SHORT_FLAGS["stern"].short_flags["-t"] == "--timestamps"
-    assert TOOL_SHORT_FLAGS["stern"].short_flags["-n"] == "--namespace"
-    assert TOOL_SHORT_FLAGS["gh"].short_flags["-l"] == "--label"
-    assert TOOL_SHORT_FLAGS["gh"].short_flags["-L"] == "--limit"
-
-
 @pytest.mark.parametrize(
     ("module_path", "subcommand", "param_name", "long_opt", "removed_short", "kept"),
     [

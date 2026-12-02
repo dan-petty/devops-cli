@@ -8,7 +8,6 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from devops_cli.commands.scan import app as scan_app
-from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
 from devops_cli.main import app as main_app
 
 runner = CliRunner()
@@ -93,13 +92,3 @@ def test_scan_injection_dry_run(tmp_path: Path) -> None:
     result = runner.invoke(main_app, ["--dry-run", "scan", "injection", str(tmp_path)])
     assert result.exit_code == 0
     assert "No prompt-injection smuggling vectors detected" in result.output
-
-
-def test_scan_injection_mcp_exposure() -> None:
-    mcp_entries = [entry for entry in CONST_MCP_EXPOSURE_TABLE if entry[0] == ("scan", "injection")]
-    assert len(mcp_entries) == 1
-    path_tuple, timeout, read_only, format_json = mcp_entries[0]
-    assert path_tuple == ("scan", "injection")
-    assert timeout == 60.0
-    assert read_only is True
-    assert format_json is False

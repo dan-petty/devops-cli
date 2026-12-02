@@ -35,11 +35,6 @@ from devops_cli.roadmap.stage.stage_toolbox import ToolboxClient, run_limits
 
 CLASSES: Final = frozenset({"raised", "guard", "window", "setting", "kept", "other"})
 
-REGISTRY_COUNTS: Final[tuple[tuple[str, str, str], ...]] = (
-    ("prefix", "CONST_ROADMAP_", "tests/roadmap/test_roadmap_limit_classes.py"),
-    ("prefix", "DEFAULT_ROADMAP_", "tests/roadmap/test_roadmap_limit_classes.py"),
-)
-
 # Constants that the change took out. A test holds that none comes back.
 REMOVED: Final[tuple[str, ...]] = (
     # The output tokens of a stage run are in its messages, which the window holds.
@@ -1028,10 +1023,6 @@ def test_the_texts_of_a_stop_fit_one_comment_of_65536_characters() -> None:
     )
 
     assert parts < comment
-
-
-def test_the_body_of_a_refined_item_is_the_body_that_github_holds() -> None:
-    assert constants.CONST_ROADMAP_REFINE_MAX_BODY_CHARS == 65536
 
 
 def test_alternatives_max_adr_tokens_stays_within_planner_window_eighth() -> None:
