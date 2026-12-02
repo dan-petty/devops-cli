@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Final, Protocol
@@ -240,7 +240,37 @@ def _run_time(run: dict[str, Any]) -> datetime | None:
     return datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
 
 
-def latest_run_of_each_check(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _is_named_run(run: dict[str, Any], keep_passed: Collection[str]) -> bool:
+    """Whether `run` is a run of a check that the caller named in `keep_passed`."""
+    return _run_check(run)[0] in keep_passed
+
+
+def _passed_checks(
+    runs: list[dict[str, Any]], keep_passed: Collection[str]
+) -> set[tuple[str, object]]:
+    """The named checks that hold a passed run, as the name and app of each run."""
+    return {
+        _run_check(run)
+        for run in runs
+        if _is_named_run(run, keep_passed)
+        and _check_run_dict_to_item(run).bucket is CheckBucket.PASS
+    }
+
+
+def _replaced_by_a_passed_run(
+    run: dict[str, Any], keep_passed: Collection[str], passed: set[tuple[str, object]]
+) -> bool:
+    """Whether `run` is a skipped run of a named check that also holds a passed run."""
+    return (
+        _is_named_run(run, keep_passed)
+        and _check_run_dict_to_item(run).bucket is CheckBucket.SKIPPING
+        and _run_check(run) in passed
+    )
+
+
+def latest_run_of_each_check(
+    runs: list[dict[str, Any]], *, keep_passed: Collection[str] = ()
+) -> list[dict[str, Any]]:
     """Keep the latest run of each check, whatever its conclusion (#5383).
 
     Each event of a pull request starts its workflows in a new check suite. The REST API lists
@@ -250,14 +280,23 @@ def latest_run_of_each_check(runs: list[dict[str, Any]]) -> list[dict[str, Any]]
     fails the check. A check is a name and an app, and the time of a run is its `started_at`,
     else its `completed_at`. A run with no time stays, and each run at the latest time of its
     check stays, because nothing shows that a newer run replaced it.
+
+    A check that `keep_passed` names is the one exception (#7887). An edit of the pull request
+    body starts the replay workflow, and its job condition skips the job, so a skipped run of the
+    check replaces the passed run that judged the head commit. That skipped run judges no commit,
+    so the filter drops it when the same name and app hold a passed run, and the passed run
+    counts. Each other run of a named check, a newer failure included, keeps the latest-time
+    rule.
     """
+    passed = _passed_checks(runs, keep_passed)
+    kept = [run for run in runs if not _replaced_by_a_passed_run(run, keep_passed, passed)]
     latest: dict[tuple[str, object], datetime] = {}
-    for run in runs:
+    for run in kept:
         if (when := _run_time(run)) is not None:
             check = _run_check(run)
             latest[check] = max(latest.get(check, when), when)
     return [
-        run for run in runs if (when := _run_time(run)) is None or when >= latest[_run_check(run)]
+        run for run in kept if (when := _run_time(run)) is None or when >= latest[_run_check(run)]
     ]
 
 
@@ -268,11 +307,17 @@ class PaginatingSession(Protocol):
 
 
 def _fetch_check_runs_from_rest(
-    owner: str, repo_name: str, head_sha: str, session: PaginatingSession | None
+    owner: str,
+    repo_name: str,
+    head_sha: str,
+    session: PaginatingSession | None,
+    *,
+    keep_passed: Collection[str] = (),
 ) -> tuple[list[PRCheckItem], str]:
     """Read every page of a commit's check runs through the GitHub session, the process's own
     unless `session` is given, returning (items, unread_reason). A page that can't be read, or
-    holds no list of runs, leaves no items and the reason, never a shorter list."""
+    holds no list of runs, leaves no items and the reason, never a shorter list. `keep_passed`
+    names the checks whose passed run a newer skipped run must not replace (#7887)."""
     check_runs = (
         f"/repos/{owner}/{repo_name}/commits/{head_sha}/check-runs?per_page="
         f"{DEFAULT_GH_REST_PER_PAGE}"
@@ -283,7 +328,8 @@ def _fetch_check_runs_from_rest(
     except GitHubOperationError as err:
         return [], f"GitHub check-runs API error: {str(err)[:CONST_MAX_ERROR_DETAIL_LENGTH]}"
     readable = [run for run in runs if isinstance(run, dict)]
-    return [_check_run_dict_to_item(cr) for cr in latest_run_of_each_check(readable)], ""
+    kept = latest_run_of_each_check(readable, keep_passed=keep_passed)
+    return [_check_run_dict_to_item(cr) for cr in kept], ""
 
 
 def read_check_runs(
@@ -292,16 +338,20 @@ def read_check_runs(
     head_sha: str,
     *,
     session: PaginatingSession | None = None,
+    keep_passed: Collection[str] = (),
 ) -> CheckVerdictSummary:
     """Read and classify the check runs of a commit, failing closed, with no commit status.
 
     The roadmap Service acts as a GitHub App whose token holds `checks: read` and no `statuses`
     permission, which the commit status endpoint needs (#2865). A commit with no check run reads
-    as one pending check, as in `read_pr_checks`.
+    as one pending check, as in `read_pr_checks`. `keep_passed` names the checks whose passed run
+    a newer skipped run must not replace (#7887).
     """
     if not head_sha:
         return CheckVerdictSummary(unread_reason="PR head commit SHA is missing for checks query")
-    check_items, check_err = _fetch_check_runs_from_rest(owner, repo_name, head_sha, session)
+    check_items, check_err = _fetch_check_runs_from_rest(
+        owner, repo_name, head_sha, session, keep_passed=keep_passed
+    )
     if check_err:
         return CheckVerdictSummary(unread_reason=check_err)
     return CheckVerdictSummary(items=check_items or [no_checks_reported()])

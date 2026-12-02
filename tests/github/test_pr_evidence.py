@@ -148,11 +148,14 @@ def test_comment_has_no_attribution_by_default() -> None:
 # ── Posting: one comment per pull request ──────────────────────────────────────
 
 
-def _check_run(name: str, conclusion: str, number: int = 1) -> dict[str, Any]:
+def _check_run(
+    name: str, conclusion: str, number: int = 1, *, started_at: str | None = None
+) -> dict[str, Any]:
     return {
         "name": name,
         "status": "completed",
         "conclusion": conclusion,
+        "started_at": started_at,
         "html_url": f"https://example.com/run/{number}",
     }
 
@@ -294,3 +297,55 @@ def test_publish_posts_nothing_when_the_connection_fails(
         publish_pr_evidence(get_github_session(), _REPO, 42)
 
     assert (failure.value.error_code, pull.writes()) == ("GITHUB_UNREAD", [])
+
+
+# ── The run that judged the head commit ────────────────────────────────────────
+
+
+def test_a_fix_keeps_the_fail_to_pass_line_after_a_body_edit_skips_the_check(
+    github_api: GitHubApiFake,
+) -> None:
+    """An edit of the pull request body starts the replay workflow, and its job condition skips
+    the job. A newer skipped run of the check then replaces the passed run that judged the head
+    commit, and the evidence still links the passed run (#7887)."""
+    pull = _Pull(github_api, title="fix(pr): repair a thing")
+    pull.checks(
+        _check_run("Fail-to-Pass Check", "success", started_at="2026-11-13T04:32:51Z"),
+        _check_run("Fail-to-Pass Check", "skipped", 2, started_at="2026-11-13T06:41:35Z"),
+    )
+
+    outcome = publish_pr_evidence(get_github_session(), _REPO, 42)
+
+    lines = outcome.body.splitlines()
+    assert "Fail-to-pass run: https://example.com/run/1" in lines
+    assert "Skipped check: Fail-to-Pass Check" not in lines
+
+
+def test_a_newer_failed_run_hides_the_passed_run(github_api: GitHubApiFake) -> None:
+    """A newer failed run of the check judges the head commit, so the passed run of the same head
+    gives no link, and the row holds the failure (#7887)."""
+    pull = _Pull(github_api, title="fix(pr): repair a thing")
+    pull.checks(
+        _check_run("Fail-to-Pass Check", "success", started_at="2026-11-13T04:32:51Z"),
+        _check_run("Fail-to-Pass Check", "failure", 2, started_at="2026-11-13T06:41:35Z"),
+    )
+
+    outcome = publish_pr_evidence(get_github_session(), _REPO, 42)
+
+    assert "Fail-to-pass run" not in outcome.body
+    assert "| Fail-to-Pass Check | failure |" in outcome.body
+
+
+def test_an_unnamed_check_keeps_its_newer_skipped_run(github_api: GitHubApiFake) -> None:
+    """A check that the evidence does not name keeps the newest-run rule of #5383, so a newer
+    skipped run of `Lint` replaces its passed run (#7887)."""
+    pull = _Pull(github_api)
+    pull.checks(
+        _check_run("Lint", "success", started_at="2026-11-13T04:32:51Z"),
+        _check_run("Lint", "skipped", 2, started_at="2026-11-13T06:41:35Z"),
+    )
+
+    outcome = publish_pr_evidence(get_github_session(), _REPO, 42)
+
+    assert "| Lint | skipped |" in outcome.body
+    assert "Skipped check: Lint" in outcome.body.splitlines()

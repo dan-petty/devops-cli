@@ -110,7 +110,9 @@ def publish_pr_evidence(
     pull = client.get_pull(repo, number)
     sha = head or pull.head.sha
     owner, name = repo.split("/", 1)
-    summary = read_check_runs(owner, name, sha, session=session)
+    summary = read_check_runs(
+        owner, name, sha, session=session, keep_passed=(CONST_FAIL_TO_PASS_CHECK_NAME,)
+    )
     if summary.unread_reason:
         raise GitHubUnreadError(summary.unread_reason, details={"repo": repo, "pull": number})
     body = build_pr_evidence_comment(
