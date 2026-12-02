@@ -81,6 +81,7 @@ from devops_cli.exceptions import ConfigurationError, SSRFBlockedError
 from devops_cli.exceptions.k8s import DoctorCheckError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
+from devops_cli.k8s.node_port import decode_host_zone
 from devops_cli.models.k8s import DoctorCheck
 from devops_cli.security.sanitizer import mask_secrets
 
@@ -441,8 +442,8 @@ def _ssh_host(ssh_url: str) -> str:
     The scp-like form parses as a network-path reference (RFC 3986, section 4.2)."""
     parts = urlsplit(ssh_url)
     if parts.scheme == CONST_URL_SCHEME_SSH:
-        return parts.hostname or ""
-    return urlsplit(f"//{ssh_url}").hostname or ""
+        return decode_host_zone(parts.hostname or "")
+    return decode_host_zone(urlsplit(f"//{ssh_url}").hostname or "")
 
 
 @dataclass

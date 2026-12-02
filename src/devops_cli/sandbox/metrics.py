@@ -7,7 +7,7 @@ import math
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import httpx2
 from prometheus_client.parser import text_string_to_metric_families
@@ -604,7 +604,7 @@ def _build_scrape_url(target: str, prom_endpoint: str) -> str:
     ep = prom_endpoint.lstrip("/")
     full_path = f"{target_path}/{ep}" if target_path else f"/{ep}"
 
-    return str(httpx2.URL(scheme=scheme, host=parsed.hostname, port=port, path=full_path))
+    return str(httpx2.URL(scheme=scheme, host=unquote(parsed.hostname), port=port, path=full_path))
 
 
 __all__ = [
