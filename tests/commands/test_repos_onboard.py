@@ -7,6 +7,7 @@ import shutil
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -61,16 +62,80 @@ def test_all_refuses_confirm(cli: Callable[..., Any], onboard_github: OnboardHar
 
 
 def test_an_onboarded_repository_exits_0_with_no_person_step(
-    cli: Callable[..., Any], onboard_github: OnboardHarness, config: Callable[..., Any]
+    cli: Callable[..., Any],
+    onboard_github: OnboardHarness,
+    config: Callable[..., Any],
+    tmp_path: Path,
 ) -> None:
+    import subprocess as stdlib_subprocess
+
+    import yaml
+
+    from tests.support.fakes.process import ProcessAnswer
+
     _onboarded(onboard_github, onboard_github.state)
-    config(service={"repos": [REPO]})
+    infra = tmp_path / "infra"
+    (infra / ".git").mkdir(parents=True)
+    (infra / ".devops").mkdir()
+    (infra / ".devops" / "project.toml").write_text('[kubernetes]\ndir = "k8s"\n', encoding="utf-8")
+    (infra / "k8s" / "argocd" / "apps").mkdir(parents=True)
+    (infra / "k8s" / "devops").mkdir(parents=True)
+    (infra / "k8s" / "devops" / "kustomization.yaml").write_text(
+        "resources:\n  - configmap-overrides.yaml\n", encoding="utf-8"
+    )
+    (infra / "k8s" / "devops" / "configmap-overrides.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "v1",
+                "kind": "ConfigMap",
+                "metadata": {"name": "devops-cli-config-overrides", "namespace": "devops"},
+                "data": {"overrides.yaml": yaml.safe_dump({"service": {"repos": [REPO]}})},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (infra / "k8s" / "argocd" / "apps" / "devops.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "argoproj.io/v1alpha1",
+                "kind": "Application",
+                "metadata": {"name": "devops", "namespace": "argocd"},
+                "spec": {"source": {"path": "k8s/devops"}},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    onboard_github.processes.answer(
+        lambda call: (
+            len(call.argv) > 2
+            and Path(call.argv[0]).name == "kubectl"
+            and call.argv[1] == "kustomize"
+        ),
+        ProcessAnswer(
+            side_effect=lambda call: stdlib_subprocess.CompletedProcess(
+                list(call.argv),
+                0,
+                (infra / "k8s" / "devops" / "configmap-overrides.yaml").read_text(encoding="utf-8"),
+                "",
+            )
+        ),
+    )
+    config(
+        service={"repos": [REPO]},
+        infra={"repos": [{"repo": "example-org/infra", "path": str(infra)}]},
+    )
 
     result = cli("repos", "onboard", REPO)
 
     assert result.exit_code == 0, result.output
     assert result.stdout.splitlines()[0] == f"# Onboarding of {REPO} at v0.3.0"
     assert result.stdout.rstrip().endswith("Person steps: none.")
+
+    with_flag = cli("repos", "onboard", REPO, "--k8s-dir", str(infra / "k8s"), "--only", "13")
+    assert with_flag.exit_code == 0, with_flag.output
+    assert "13. Service: present" in with_flag.stdout
 
 
 def test_only_one_row(cli: Callable[..., Any], onboard_github: OnboardHarness) -> None:

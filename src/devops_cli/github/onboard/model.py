@@ -120,6 +120,7 @@ class OnboardOptions:
     service: bool = False
     only: frozenset[int] | None = None
     wait_for_checks: bool = True
+    k8s_dir: Path | None = None
 
 
 @dataclass(frozen=True)

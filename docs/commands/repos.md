@@ -181,6 +181,7 @@ devops repos onboard [OPTIONS] <repo>
 | `--rotate-release-key` | `boolean` | - | Seal the release key again when the environment holds it. |
 | `--no-deploy` | `boolean` | - | Add the repository to service.repos, but do not run push-secrets and deploy-stack. |
 | `--service` | `boolean` | - | The repository is a service: add the person step of its services entry. |
+| `--k8s-dir` | `path` | - | Path to the Kubernetes environment directory whose rendered overrides list Service repositories. |
 | `--only` | `string` | - | Run only these rows, as numbers separated by commas, such as 2,3,8. |
 
 ---
