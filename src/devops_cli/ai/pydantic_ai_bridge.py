@@ -108,6 +108,22 @@ def _is_claude_group_name(name: str) -> bool:
     return route.rpartition("/")[2].startswith("claude-")
 
 
+def served_by_claude_group(name: str) -> bool:
+    """Whether `name`, the model that answered, names a Claude group (#8057). The answered name
+    can hold no gateway prefix, so a name with no colon is read by its last segment."""
+    if ":" in name:
+        return _is_claude_group_name(name)
+    return name.rpartition("/")[2].startswith("claude-")
+
+
+def request_output_limit(name: str, ai_cfg: AIConfig) -> int | None:
+    """The output token limit sent on a gateway request to `name` under `ai_cfg` (#8057):
+    `CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS` for a Claude group, else `ai_cfg.max_tokens`."""
+    if served_by_claude_group(name):
+        return CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS
+    return ai_cfg.max_tokens
+
+
 def _claude_group_model(name: str, provider_factory: Any, effort: str | None) -> Any:
     """The chat model of a Claude group on a gateway, with the profile that forbids a forced tool
     choice. A Claude model answers 400 to `tool_choice` `required`, which an agent with a tool
@@ -246,6 +262,7 @@ def _gateway_call_model(model_obj: Any, ai_cfg: AIConfig) -> Any:
         max_retries=ai_cfg.max_retries,
         request_timeout=ai_cfg.request_timeout_seconds,
         first_token_timeout=ai_cfg.first_token_timeout_seconds,
+        max_tokens=ai_cfg.max_tokens,
     )
 
 

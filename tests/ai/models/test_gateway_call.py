@@ -371,3 +371,30 @@ def test_gateway_first_token_timeout_setting_default_bridge_and_nesting() -> Non
     with pytest.raises(ValidationError, match=r"ai\.first_token_timeout_seconds") as exc_info:
         AIConfig(first_token_timeout_seconds=120, request_timeout_seconds=90)
     assert "ai.request_timeout_seconds" in str(exc_info.value)
+
+
+def test_gateway_call_model_merges_task_max_tokens_under_wrapped_settings() -> None:
+    """`GatewayCallModel` accepts `max_tokens`, sends it when unset on wrapped model, and yields
+    to a Claude group's wrapped cap (#8057)."""
+    from devops_cli.ai.models.gateway import GatewayCallModel
+    from devops_cli.config.constants import CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS
+
+    settings = _settings()
+    base_other = pydantic_ai_bridge.resolve_pydantic_ai_model(
+        "deepseek-v4.1-flash-1017", settings=settings
+    ).wrapped
+    base_claude = pydantic_ai_bridge.resolve_pydantic_ai_model(
+        "claude-sonnet-5-5", settings=settings
+    ).wrapped
+
+    with_limit = GatewayCallModel(base_other, max_retries=1, request_timeout=5.0, max_tokens=16384)
+    without_limit = GatewayCallModel(base_other, max_retries=1, request_timeout=5.0)
+    claude_with_limit = GatewayCallModel(
+        base_claude, max_retries=1, request_timeout=5.0, max_tokens=16384
+    )
+
+    assert (with_limit.settings or {}).get("max_tokens") == 16384
+    assert (without_limit.settings or {}).get("max_tokens") is None
+    assert (claude_with_limit.settings or {}).get("max_tokens") == (
+        CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS
+    )
