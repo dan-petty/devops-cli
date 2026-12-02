@@ -1106,6 +1106,24 @@ def isolate_ssh_agent(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def drop_actions_runner_variables() -> Iterator[None]:
+    """Keep the environment of a GitHub Actions step out of the tests. A step exports the files of
+    the runner (`GITHUB_EVENT_PATH`, `GITHUB_STEP_SUMMARY`, `GITHUB_OUTPUT`, `GITHUB_ENV`,
+    `GITHUB_PATH`) and its context (`GITHUB_*`, `RUNNER_*`, `ACTIONS_*`). Code under test reads
+    them, and the host path guard then fails the test. `devops ci` gave pytest an environment
+    with none of them; `make test` runs pytest directly (#8041). A test that needs one sets it.
+    The fixture asks for no `monkeypatch`: a fixture that asks for it early makes it end after
+    `tmp_path`, so a test that patches `os.scandir` meets the cleanup of its folder."""
+    removed = {
+        key: os.environ.pop(key)
+        for key in list(os.environ)
+        if key.startswith(("GITHUB_", "RUNNER_", "ACTIONS_"))
+    }
+    yield
+    os.environ.update(removed)
+
+
+@pytest.fixture(autouse=True)
 def isolate_git_config_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep the `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` of the
     devcontainer out of the tests: `build_subprocess_env` gives them to each child of a person
