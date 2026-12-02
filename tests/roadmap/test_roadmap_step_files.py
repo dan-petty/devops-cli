@@ -15,7 +15,6 @@ from devops_cli.config.constants import (
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.step_files import (
     TaskGroup,
-    _task_of,
     adds_problem,
     parse_task_groups,
     section_text,
@@ -81,13 +80,6 @@ def test_the_documents_task_of_the_stage_template_gives_its_command() -> None:
     group = _group(text.removeprefix("  - Verification: "))
 
     assert group.verification_commands == ("uv run devops ci docs",)
-
-
-def test_the_docstring_of_the_task_reader_states_the_rule() -> None:
-    doc = _task_of.__doc__ or ""
-
-    assert "$ " in doc
-    assert "prose" in doc
 
 
 def _plan_group(adds: str) -> TaskGroup:

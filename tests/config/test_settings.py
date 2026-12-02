@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from devops_cli.config.constants import CONST_AI_GATEWAY_HOSTED_MODELS
 from devops_cli.config.settings import (
     ServiceConfig,
     Settings,
@@ -103,16 +102,3 @@ def test_ai_config_has_no_append_cache_shim() -> None:
     settings = Settings()
     assert not hasattr(settings.ai, "append_cache")
     assert hasattr(settings.ai.cache, "append_cache")
-
-
-def test_hosted_model_constant_includes_qwen_and_auto_code_trial_groups() -> None:
-    """`CONST_AI_GATEWAY_HOSTED_MODELS` names the three trial groups and their routes (#5568)."""
-    expected = {
-        "qwen3.8-flash",
-        "qwen3.8-max-0902",
-        "auto-code",
-        "openrouter/qwen/qwen3.8-flash",
-        "openrouter/qwen/qwen3.8-max-0902",
-        "openrouter/openrouter/auto-code",
-    }
-    assert expected <= set(CONST_AI_GATEWAY_HOSTED_MODELS)

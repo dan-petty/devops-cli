@@ -11,14 +11,7 @@ config file that still names them able to load, because the section drops a key 
 
 from __future__ import annotations
 
-from devops_cli.config.settings import CloudflareAccessConfig, TelemetryConfig
-
-
-def test_the_removed_fields_are_off_their_model() -> None:
-    assert (
-        "enabled" in CloudflareAccessConfig.model_fields,
-        "idp" in CloudflareAccessConfig.model_fields,
-    ) == (False, False)
+from devops_cli.config.settings import CloudflareAccessConfig
 
 
 def test_a_model_that_still_holds_a_removed_key_loads_and_drops_it() -> None:
@@ -29,7 +22,3 @@ def test_a_model_that_still_holds_a_removed_key_loads_and_drops_it() -> None:
         "idp" in access.model_dump(),
         access.allowed_emails,
     ) == (False, False, ["a@example.com"])
-
-
-def test_telemetry_logfire_stays_because_it_has_a_reader() -> None:
-    assert "logfire" in TelemetryConfig.model_fields

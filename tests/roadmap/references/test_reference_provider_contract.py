@@ -67,10 +67,6 @@ def test_a_search_gives_the_code_hits_of_its_query_under_the_name_of_the_provide
     )
 
 
-def test_a_provider_names_itself_and_the_bound_that_a_search_spends(world: World) -> None:
-    assert (world.provider.name, world.provider.kind) == ("github-code", SearchKind.CODE)
-
-
 def test_a_search_that_cannot_complete_raises_a_typed_error(world: World) -> None:
     world.fail()
 

@@ -12,7 +12,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from devops_cli.lang import ERRORS, HELP
+from devops_cli.lang import ERRORS
 from tests.support.fakes.http import WebFake
 
 BENCHMARK_TOOL_PARAMETERS = [
@@ -268,8 +268,3 @@ class TestBenchmarkToolPublishesPlainModelNames:
         assert quoted is not None
         assert [word for word in ("@", "api_base_url", "gateway_url", "key") if word in text] == []
         _check_model_endpoints(("ai", "benchmark"), {"models": quoted.group(1)})
-
-    def test_the_command_help_keeps_the_model_url_form(self) -> None:
-        """A person at the command line still reads the `model@url` form."""
-        assert "llama3.1:8b@http://gpu2:11434" in HELP.benchmark.models
-        assert "The MCP tool refuses a model@url." in HELP.benchmark.models

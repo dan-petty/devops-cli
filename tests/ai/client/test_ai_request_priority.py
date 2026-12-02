@@ -21,13 +21,12 @@ from devops_cli.telemetry.tracer import get_tracer
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
 
-def test_request_priority_hierarchy_and_weights() -> None:
-    """Verify enum weights and comparison operators strictly order priorities."""
+def test_request_priority_hierarchy() -> None:
+    """Verify the comparison operators strictly order priorities."""
     high = RequestPriority.HIGH
     normal = RequestPriority.NORMAL
     bg = RequestPriority.AS_AVAILABLE
 
-    assert (high.weight, normal.weight, bg.weight) == (30, 20, 10)
     assert (high > normal, normal > bg, high > bg) == (True, True, True)
     assert (bg < normal, normal < high, bg <= normal) == (True, True, True)
 

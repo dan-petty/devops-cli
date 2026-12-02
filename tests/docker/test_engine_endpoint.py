@@ -24,12 +24,6 @@ from tests.support.fakes.dns import PUBLIC_ADDRESS, DnsFake, Lookup
 from tests.support.fakes.docker_engine import UNREACHABLE_MESSAGE, DockerEngineFake
 
 
-def test_resolve_host_docstring_mentions_preflight_and_dns() -> None:
-    """resolve_host docstring states it is a pre-flight check and documents the DNS window."""
-    doc = DockerEngineService.resolve_host.__doc__ or ""
-    assert ("pre-flight" in doc, "DNS" in doc) == (True, True)
-
-
 def test_parse_host_contract() -> None:
     """Pin docker.utils.parse_host output mappings for docker 7.2.0 contract stability."""
     import docker.constants

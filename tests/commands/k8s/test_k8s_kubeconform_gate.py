@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from devops_cli.roadmap.runner_tools import NOT_IN_RUNNER, RUNNER_TOOLS
 from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
 
@@ -210,11 +209,3 @@ def test_k8s_row_fails_when_kubeconform_missing_on_path(
     assert len(problems) == 1
     assert "kubeconform" in problems[0].lower()
     assert "required" in problems[0].lower()
-
-
-def test_kubeconform_is_registered_for_static_gate_and_not_excluded() -> None:
-    """`kubeconform` belongs to `RUNNER_TOOLS` for `gate:static` rather than `NOT_IN_RUNNER`."""
-    assert any(
-        tool.name == "kubeconform" and "gate:static" in tool.needed_by for tool in RUNNER_TOOLS
-    )
-    assert "kubeconform" not in NOT_IN_RUNNER

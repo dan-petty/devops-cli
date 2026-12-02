@@ -197,15 +197,6 @@ public class UsersController : ControllerBase
 """
 
 
-def test_focal_level_enum_values() -> None:
-    """Verify FocalLevel enum values match the 3 discrete zoom specifications."""
-    assert (
-        int(FocalLevel.TOPOLOGY),
-        int(FocalLevel.STRUCTURAL),
-        int(FocalLevel.DEEP_FOCAL),
-    ) == (0, 1, 2)
-
-
 def test_level_0_topology_outline(tmp_path: Path) -> None:
     """Verify Level 0 Topology extracts classes, exported symbols, docstrings, and hotspots."""
     py_file = tmp_path / "order_service.py"

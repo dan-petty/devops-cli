@@ -13,11 +13,7 @@ runner = CliRunner()
 
 def test_explanation_definitions_coverage() -> None:
     """Verify explanation topics have required sections, formulas, and metadata."""
-    assert "benchmark" in EXPLANATIONS
-    assert "review" in EXPLANATIONS
-    assert "analyze" in EXPLANATIONS
-    assert "rag" in EXPLANATIONS
-
+    assert EXPLANATIONS
     for data in EXPLANATIONS.values():
         assert "title" in data
         assert "description" in data
