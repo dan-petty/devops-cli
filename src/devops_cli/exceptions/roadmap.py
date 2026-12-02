@@ -84,7 +84,6 @@ class HeadMovedError(RoadmapImplementError):
     (#6359)."""
 
 
-
 class RoadmapItemChangedError(GitHubOperationError):
     """Raised before a job's field write that would revert a change made since it read the Item.
 

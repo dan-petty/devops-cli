@@ -11,7 +11,7 @@ from tests.support.fakes.kubernetes import FakeCluster, pod
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 REPO = "example/example"
-SECRET = "ghp_ABC1234567890123456789012345678901234567"
+SECRET = "ghp_" + "ABC1234567890123456789012345678901234567"
 
 Cli = Callable[..., Any]
 

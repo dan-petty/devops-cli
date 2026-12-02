@@ -4,7 +4,7 @@
 
 - One run, one module. `run_agent` serves implement and fix-checks. Each job builds only the text of its task.
 - The agent commits. `publish` writes one commit of the bot from one patch, so the job builds no commit logic and validates no commit message. A `commit-msg` hook of the repository runs when the agent commits.
-- The hooks come from the default branch. The final run uses `--config` with that copy, so an edit of the agent turns no hook off. The install passes no `-t`, so `default_install_hook_types` of the repository applies.
+- The hooks come from the default branch. The final run uses `--config` with a copy in the scratch home of the agent, so an edit in the checkout turns no hook off; the check is advisory because the agent shell runs as the same user, and the pull request checks are the authority. The install passes no `-t`, so `default_install_hook_types` of the repository applies.
 - Only the agent container installs hooks. git gives its token to a hook that it starts, so a process with the App key installs none.
 - Plans are checked with `openspec validate` on a `git archive` export of the OpenSpec folder of the revision, and `## Dependencies` is read from `proposal.md`.
 - A run with no commit, a failed hook or a conflict publishes nothing. A later run starts from the pushed branch.

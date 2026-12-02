@@ -22,9 +22,9 @@ With `--confirm`, `devops roadmap step fix-checks` SHALL refuse to run outside a
 - **WHEN** another writer moves the head branch on `origin` after the judgment and before the push
 - **THEN** the push fails, the commit of the other writer stays, and the step records no repair
 
-#### Scenario: The checkout refuses another branch or another head
-- **WHEN** `origin` holds no head branch of the pull request, or its tip is not the judged head
-- **THEN** the checkout raises an error before any agent runs
+#### Scenario: The checkout refuses a missing head branch or another judged head
+- **WHEN** `origin` holds no head branch of the pull request, or `open_checkout` is called with a judged head other than the branch tip
+- **THEN** `open_checkout` raises `RoadmapImplementError` before any agent runs (and `prepare_round` skips a moved remote tip via `Repair step skips a moved head`)
 
 #### Scenario: A branch behind main
 - **WHEN** main gets a new commit after the branch point, and the agent commits a change

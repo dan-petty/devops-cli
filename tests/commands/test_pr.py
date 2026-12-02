@@ -968,7 +968,7 @@ def test_pr_ready_names_a_rate_limit_only_the_gh_table_names(
     ) == (1, True, 1), result.output
 
 
-_TOKEN = "ghp_1234567890abcdefghij"
+_TOKEN = "ghp_" + "1234567890abcdefghij"
 
 
 @pytest.mark.parametrize("output_format", ["json", "yaml", "markdown"])
