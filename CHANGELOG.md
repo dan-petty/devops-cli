@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.271.1](https://github.com/dan-petty/devops-cli/compare/v0.271.0...v0.271.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **roadmap:** a plan run dies at the model output limit ([#8078](https://github.com/dan-petty/devops-cli/issues/8078)) ([ea6accd](https://github.com/dan-petty/devops-cli/commit/ea6accd1785ec3931feb951404cfd0bc42e0e772))
+* **roadmap:** keep only path spans in repair scope ([#8094](https://github.com/dan-petty/devops-cli/issues/8094)) ([b2cb6a7](https://github.com/dan-petty/devops-cli/commit/b2cb6a753ddf3da7b333ab3a18910add3d468787))
+* **roadmap:** pass full comments to read_issue and fix jobs ([#8098](https://github.com/dan-petty/devops-cli/issues/8098)) ([f913cd6](https://github.com/dan-petty/devops-cli/commit/f913cd6294243599fa33470d954365946db33031))
+* **service:** bound redelivery and clear a refused cursor ([#8079](https://github.com/dan-petty/devops-cli/issues/8079)) ([1e52e5a](https://github.com/dan-petty/devops-cli/commit/1e52e5a8c082ccddd685cf33f80de4e72c955b2c))
+
+
+### Code Refactoring
+
+* **roadmap:** run implement from a neutral prompt ([#8071](https://github.com/dan-petty/devops-cli/issues/8071)) ([44767c1](https://github.com/dan-petty/devops-cli/commit/44767c1eb012fdde1483bb0fd6ea7b58d89d1daa))
+
 ## [0.271.0](https://github.com/dan-petty/devops-cli/compare/v0.270.9...v0.271.0) (2026-12-02)
 
 
