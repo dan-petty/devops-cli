@@ -76,9 +76,15 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
 )
 from devops_cli.config.settings import load_settings
-from devops_cli.exceptions import ConfigurationError
+from devops_cli.exceptions import (
+    ConfigurationError,
+    GitHubNotFoundError,
+    GitHubOperationError,
+    GitHubRateLimitError,
+)
 from devops_cli.exceptions.k8s import ClusterJobError, ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
+from devops_cli.github.session import get_github_session
 from devops_cli.k8s.cluster_job import (
     ATTEMPT_ANNOTATION,
     COMPONENT_LABEL,
@@ -108,6 +114,7 @@ from devops_cli.roadmap.job_launcher import (
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
+    FixChecksResult,
     FixConflictRecordKey,
     JobRecord,
 )
@@ -127,6 +134,7 @@ OUTCOME_DEADLINE: Final[str] = "deadline"
 # The count of a round that a Kubernetes or a configuration error stopped (#6018).
 ROUND_ERROR: Final[str] = "round_error"
 _ERROR_EXIT: Final[int] = 1
+_MOVED_HEAD_REASON: Final[str] = "Head has moved"
 # The reason of the condition Failed of a Job that its `activeDeadlineSeconds` ended.
 _DEADLINE_REASON: Final[str] = "DeadlineExceeded"
 # The containers of a Job on the phases that print the result line, in the order that it is read.
@@ -373,8 +381,16 @@ def conflict_unit_ended(record: JobRecord, pull: int, base: str, head: str, extr
     return unit.outcome not in _CONFLICT_RESOLVED_RESULTS
 
 
-def _result_entry(log: str, step_job: str = _STEP_JOB) -> tuple[str, int | None] | None:
-    """The `(result, tokens)` pair of the last result line of `step_job` in `log`, or None."""
+@dataclass(frozen=True)
+class _OutcomeEntry:
+    outcome: str
+    tokens: int | None = None
+    reason: str = ""
+
+
+def _result_entry(log: str, step_job: str = _STEP_JOB) -> _OutcomeEntry | None:
+    """The result, optional tokens, and optional reason of the last result line of `step_job` in
+    `log`, or None."""
     for line in reversed(log.splitlines()):
         text = line.strip()
         if not text.startswith("{"):
@@ -390,14 +406,15 @@ def _result_entry(log: str, step_job: str = _STEP_JOB) -> tuple[str, int | None]
                 if isinstance(raw_tokens, int) and not isinstance(raw_tokens, bool)
                 else None
             )
-            return str(data["result"]), tokens
+            reason = str(data.get("reason") or "")
+            return _OutcomeEntry(str(data["result"]), tokens, reason)
     return None
 
 
 def result_of(log: str, step_job: str = _STEP_JOB) -> str | None:
     """The `result` of the last result line of `step_job` in `log`, or None."""
     entry = _result_entry(log, step_job=step_job)
-    return entry[0] if entry is not None else None
+    return entry.outcome if entry is not None else None
 
 
 def _count(
@@ -449,13 +466,14 @@ class _FixSpec:
     wait_setting: str
     max_wait_minutes: int
     metric: str | None = None
+    check_head: bool = False
 
 
 def _result_entry_of_job(
     api: ClusterJobs, name: str, step_job: str = _STEP_JOB
-) -> tuple[str, int | None] | None:
-    """The `(result, tokens)` of the result line of Job `name`. On the phases (#3700), `publish`
-    prints it, and `prepare` prints it when it ended the round itself."""
+) -> _OutcomeEntry | None:
+    """The parsed result entry of Job `name`. On the phases (#3700), `publish` prints it, and
+    `prepare` prints it when it ended the round itself."""
     for container in _RESULT_CONTAINERS:
         found = _result_entry(_log_tail(api, name, container), step_job=step_job)
         if found is not None:
@@ -465,20 +483,47 @@ def _result_entry_of_job(
 
 def _outcome_with_tokens(
     api: ClusterJobs, job: ClusterJob, step_job: str = _STEP_JOB
-) -> tuple[str, int | None]:
-    """The outcome and optional token count of ended Job `job`: the result of its result line, else
-    `deadline` when its deadline ended it, else `error` for a command that exited 1, else `none`
-    (#7151)."""
+) -> _OutcomeEntry:
+    """The outcome, optional token count, and reason of ended Job `job`: the result of its result
+    line, else `deadline` when its deadline ended it, else `error` for a command that exited 1,
+    else `none` (#7151, #6359)."""
     found = _result_entry_of_job(api, job.name, step_job=step_job)
     if found is not None:
         return found
     if job.reason == _DEADLINE_REASON:
-        return OUTCOME_DEADLINE, None
+        return _OutcomeEntry(OUTCOME_DEADLINE)
     try:
         exit_status = api.pod_end(job.name).exit_status
     except ClusterJobError:
         exit_status = None
-    return (OUTCOME_ERROR if exit_status == _ERROR_EXIT else OUTCOME_NONE), None
+    return _OutcomeEntry(OUTCOME_ERROR if exit_status == _ERROR_EXIT else OUTCOME_NONE)
+
+
+def _is_moved_head_skip(outcome: str, reason: str) -> bool:
+    """Whether `outcome` and `reason` record a moved-head skip, which writes no job result line
+    (#6359)."""
+    return outcome == FixChecksResult.SKIPPED.value and reason.startswith(_MOVED_HEAD_REASON)
+
+
+def _log_reported_job(
+    job: ClusterJob, repo: str, job_kind: RoadmapJob, entry: _OutcomeEntry
+) -> None:
+    """Write the `roadmap job result:` line for a reported Job unless it was a moved-head skip."""
+    if _is_moved_head_skip(entry.outcome, entry.reason):
+        return
+    item = job.labels.get(ITEM_LABEL, "")
+    seconds = round((job.ended - job.started).total_seconds()) if job.ended and job.started else 0
+    counts: dict[str, int] = {"attempt": _attempt(job), "seconds": seconds}
+    if entry.tokens is not None:
+        counts["tokens"] = entry.tokens
+    log_job_result(
+        job_kind,
+        repo,
+        int(item) if item.isdecimal() else None,
+        entry.outcome,
+        counts=counts,
+        names={"end": job.reason or job.state.value},
+    )
 
 
 def _record_unit(
@@ -528,25 +573,12 @@ def _report(
     for job in held:
         if job.state is JobState.RUNNING or OUTCOME_ANNOTATION in job.annotations:
             continue
-        outcome, tokens = _outcome_with_tokens(api, job, step_job=step_job)
+        entry = _outcome_with_tokens(api, job, step_job=step_job)
+        outcome = entry.outcome
         if store is not None:
             _record_unit(store, job, outcome, record_key=record_key, head_index=head_index)
         api.patch_job(job.name, annotations={OUTCOME_ANNOTATION: outcome})
-        item = job.labels.get(ITEM_LABEL, "")
-        seconds = (
-            round((job.ended - job.started).total_seconds()) if job.ended and job.started else 0
-        )
-        counts: dict[str, int] = {"attempt": _attempt(job), "seconds": seconds}
-        if tokens is not None:
-            counts["tokens"] = tokens
-        log_job_result(
-            job_kind,
-            repo,
-            int(item) if item.isdecimal() else None,
-            outcome,
-            counts=counts,
-            names={"end": job.reason or job.state.value},
-        )
+        _log_reported_job(job, repo, job_kind, entry)
         _count(repo, outcome, metric=metric)
         reported[job.name] = outcome
     return reported
@@ -665,6 +697,17 @@ def _starts(
     return starts
 
 
+def _current_pull_head(repo: str, pull: int) -> str | None:
+    """The current head SHA of open pull request `pull` in `repo`, or None when unreadable or
+    not open (#6359)."""
+    try:
+        status = get_github_session().client.get_pull_status(repo, pull)
+    except (GitHubOperationError, GitHubRateLimitError, GitHubNotFoundError, OSError) as exc:
+        logger.warning("Could not read pull request #%d head for %s: %s", pull, repo, exc)
+        return None
+    return status.head_sha if status.state == "open" else None
+
+
 def _run_fix_round(
     repo: str,
     due: Sequence[FixDue] | Sequence[FixConflictDue],
@@ -674,6 +717,7 @@ def _run_fix_round(
     now: datetime,
     jobs: ClusterJobs | None = None,
     store: RoadmapStore | None = None,
+    head_of: Callable[[int], str | None] | None = None,
 ) -> FixChecksRound:
     """Execute one watch-row round of fix units described by `spec`."""
     if mode == "off":
@@ -689,9 +733,21 @@ def _run_fix_round(
     waiting = oldest_first(job for job in held if waits(job) and not stale(job, now))
     if not starts and not waiting:
         return _logged(spec.label, repo, mode, FixChecksRound(expired=expired, reported=reported))
+    read_head = (
+        head_of or (lambda pull: _current_pull_head(repo, pull)) if spec.check_head else None
+    )
     queue = _Queue(api, repo, model_slots(api, now=now), metric=spec.metric)
     resumed = queue.resume(waiting)
     for unit_due, attempt in starts:
+        if read_head is not None and read_head(unit_due.pull) != unit_due.head:
+            logger.info(
+                "Skipping %s unit %s: pull request #%d head moved from %s",
+                spec.label,
+                unit_due.key,
+                unit_due.pull,
+                unit_due.head,
+            )
+            continue
         unit = spec.unit_builder(
             repo, unit_due, attempt=attempt, confirm=mode == "on", suspend=queue.full, now=now
         )
@@ -718,6 +774,7 @@ def run_fix_checks_round(
     now: datetime,
     jobs: ClusterJobs | None = None,
     store: RoadmapStore | None = None,
+    head_of: Callable[[int], str | None] | None = None,
 ) -> FixChecksRound:
     """One round of the fix-checks units of `repo`, after a tick of the watch row that found the
     units `due`, as the module says. In mode `on` the round writes the unit record of each Job
@@ -738,9 +795,17 @@ def run_fix_checks_round(
         wait_setting="roadmap.fix_checks.max_wait_minutes",
         max_wait_minutes=settings.fix_checks.max_wait_minutes,
         metric=CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
+        check_head=True,
     )
     return _run_fix_round(
-        repo, due, mode=settings.fix_checks.mode, spec=spec, now=now, jobs=jobs, store=store
+        repo,
+        due,
+        mode=settings.fix_checks.mode,
+        spec=spec,
+        now=now,
+        jobs=jobs,
+        store=store,
+        head_of=head_of,
     )
 
 

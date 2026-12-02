@@ -76,6 +76,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `GiteaError` | `GITEA_ERROR` | `1` | Gitea | Base exception for Gitea forge operations. |
 | `HTTPTimeoutTypeError` | `VALIDATION_ERROR` | `1` | Http | Raised when an invalid timeout parameter type is provided. |
 | `HarnessValidationError` | `HARNESS_VALIDATION_ERROR` | `1` | Ai | Raised when an AI evaluation or harness schema validation fails. |
+| `HeadMovedError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when `open_checkout` finds a remote head branch whose tip differs from `status.head_sha` (#6359). |
 | `ImagePinError` | `K8S_IMAGE_PIN_ERROR` | `1` | K8s | Raised when an image that an Argo CD Application pins does not resolve in its registry, or an Application does not render (#1994). |
 | `ImplementEvalError` | `ROADMAP_EVAL_REFUSED` | `1` | Roadmap | Raised when `devops roadmap eval implement` cannot read or use a fixture, or is asked for one that does not exist (#3030). |
 | `InfraAccessRefusedError` | `INFRA_ACCESS_REFUSED` | `1` | Infra | An agent gave an agent access level above `none` for an infra repo. Only a person sets it. |
