@@ -11,7 +11,7 @@ import base64
 import binascii
 import json
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from devops_cli.config.commands import BIN_KUBECTL
 from devops_cli.core.process import run_subprocess
@@ -63,6 +63,12 @@ def _node_port(service: dict[str, object], spec: NodePortSpec) -> int:
     )
 
 
+def decode_host_zone(host: str) -> str:
+    """Decode percent-encoded characters such as `%25` in an IPv6 zone ID from a URL host
+    returned by `urllib.parse` (#8035)."""
+    return unquote(host)
+
+
 def cluster_host(context: str | None) -> str:
     """The host of the context's API server, where every NodePort answers."""
     server = kubectl(
@@ -71,7 +77,7 @@ def cluster_host(context: str | None) -> str:
     host = urlparse(server).hostname
     if not host:
         raise ServiceNotReachableError(f"cannot tell the cluster's host from {server!r}")
-    return host
+    return decode_host_zone(host)
 
 
 def node_port_address(
@@ -102,6 +108,7 @@ __all__ = [
     "NodePortSpec",
     "ServiceNotReachableError",
     "cluster_host",
+    "decode_host_zone",
     "kubectl",
     "node_port_address",
     "secret_value",

@@ -453,7 +453,9 @@ def _parse_target_endpoint(target_str: str) -> httpx2.Origin:
         return origin
 
     port = port or 80
-    return httpx2.Origin(httpx2.URL(scheme="http", host=parsed.hostname, port=port))
+    return httpx2.Origin(
+        httpx2.URL(scheme="http", host=urllib.parse.unquote(parsed.hostname), port=port)
+    )
 
 
 def _dispatch_probes_for_port(
