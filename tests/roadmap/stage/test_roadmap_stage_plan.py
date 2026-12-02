@@ -2748,12 +2748,47 @@ def test_tasks_md_lists_each_criterion_with_its_group_before_the_follow_up() -> 
     files = render_change("1-x", proposal, ["comment-thread"], created=TODAY.date())
 
     tasks = files["openspec/changes/1-x/tasks.md"]
+    expected_entry = json.dumps({"criterion": "Second criterion.", "reason": "A person decides."})
     assert tasks.endswith(
         "\n## Criteria\n\n- Group 1: First criterion.\n"
-        "- Pending person: Second criterion., A person decides.\n\n"
+        f"- Pending person: {expected_entry}\n\n"
         "## Workflow follow-up\n\n- Pending a person: review the diff in tuicr "
         "(tuicr -r <base>..HEAD).\n"
     )
+
+
+def test_the_plan_of_this_change_passes_the_content_check() -> None:
+    from devops_cli.roadmap.stage.stage_change import content_problems
+
+    group = (
+        make_stage_proposal()
+        .groups[0]
+        .model_copy(
+            update={
+                "title": "Write the pending-person criterion as JSON",
+                "test": (
+                    "Build its own `StageProposal` and assert `content_problems` returns "
+                    "no problem; add `test_a_pending_person_criterion_with_a_comma_reads_back`, "
+                    "which fails on the base (`Pending person: {criterion}, {reason}`)"
+                ),
+                "changes": [
+                    "src/devops_cli/lang/en/messages.py",
+                    "src/devops_cli/roadmap/stage/stage_change.py",
+                ],
+                "creates": [],
+                "creates_lines": {},
+            }
+        )
+    )
+    plan = make_stage_proposal(
+        summary="Read a pending-person criterion with a comma",
+        feasibility=[
+            "`src/devops_cli/lang/en/messages.py:5641:stage_criteria_pending` holds `Pending person: {criterion}, {reason}`."
+        ],
+        groups=[group],
+    )
+
+    assert content_problems(plan) == []
 
 
 def test_tasks_md_has_no_criteria_section_for_a_plan_with_no_criterion() -> None:

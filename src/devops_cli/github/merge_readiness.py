@@ -548,12 +548,12 @@ def _default_branch(pr_data: dict[str, Any]) -> str:
 STAGE_CHANGE_TRIGGER_PATHS: frozenset[str] = frozenset(
     {
         "src/devops_cli/ai/tasks/roadmap_stage_change.md",
-        "src/devops_cli/roadmap/stage_change.py",
-        "src/devops_cli/roadmap/stage_form.py",
-        "src/devops_cli/roadmap/stage_paths.py",
-        "src/devops_cli/roadmap/stage_criteria.py",
-        "src/devops_cli/roadmap/stage_eval_gates.py",
-        "src/devops_cli/roadmap/stage_move.py",
+        "src/devops_cli/roadmap/stage/stage_change.py",
+        "src/devops_cli/roadmap/stage/stage_form.py",
+        "src/devops_cli/roadmap/stage/stage_paths.py",
+        "src/devops_cli/roadmap/stage/stage_criteria.py",
+        "src/devops_cli/roadmap/stage/stage_eval_gates.py",
+        "src/devops_cli/roadmap/stage/stage_move.py",
     }
 )
 _REPLAY_COMMAND: Final[re.Pattern[str]] = re.compile(r"uv run devops roadmap eval stage\b[^\n`]*")

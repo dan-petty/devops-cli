@@ -109,7 +109,15 @@ def set_staged_tasks(repo: StageRepo, tasks: str, number: int = 1) -> None:
     repo.git("rebase", "main")
     write_change(repo.clone, tasks, number)
     repo.git("add", "-A")
-    repo.git("-c", f"user.name={STAGE_NAME}", "commit", "-q", "--amend", "-m", "fix(roadmap): plan")
+    repo.git(
+        "-c",
+        f"user.name={STAGE_NAME}",
+        "commit",
+        "-q",
+        "--amend",
+        "-m",
+        "fix(roadmap): plan",
+    )
     repo.git("push", "-q", "--force", "origin", branch)
     repo.git("switch", "-q", "main")
     repo.git("branch", "-q", "-D", branch)
@@ -206,24 +214,36 @@ def test_a_group_over_the_limit_is_split_once_with_groups_and_criteria_renumbere
     script = ModelScript(
         # Group 1
         tool_calls(
-            ("edit_file", {"path": TASKS_PATH, "old_text": "- [ ] 1.1", "new_text": "- [x] 1.1"}),
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 1.1", "new_text": "- [x] 1.1"},
+            ),
             ("write_file", {"path": "src/devops_cli/shout.py", "content": SHOUT}),
         ),
         say("Group 1 is done."),
         say("Group 1 is done."),
         # Group 2 (new)
         tool_calls(
-            ("edit_file", {"path": TASKS_PATH, "old_text": "- [ ] 2.1", "new_text": "- [x] 2.1"}),
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 2.1", "new_text": "- [x] 2.1"},
+            ),
         ),
         say("Group 2 is done."),
         # Group 3 (new)
         tool_calls(
-            ("edit_file", {"path": TASKS_PATH, "old_text": "- [ ] 3.1", "new_text": "- [x] 3.1"}),
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 3.1", "new_text": "- [x] 3.1"},
+            ),
         ),
         say("Group 3 is done."),
         # Group 4 (old 3)
         tool_calls(
-            ("edit_file", {"path": TASKS_PATH, "old_text": "- [ ] 4.1", "new_text": "- [x] 4.1"}),
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 4.1", "new_text": "- [x] 4.1"},
+            ),
             ("write_file", {"path": "CONTEXT.md", "content": "# Context\n"}),
         ),
         say("Group 4 is done."),
@@ -304,7 +324,10 @@ def test_a_split_reply_with_a_group_over_the_limit_stops_the_item_as_plan_defect
 
     script = ModelScript(
         tool_calls(
-            ("edit_file", {"path": TASKS_PATH, "old_text": "- [ ] 1.1", "new_text": "- [x] 1.1"}),
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 1.1", "new_text": "- [x] 1.1"},
+            ),
             ("write_file", {"path": "src/devops_cli/shout.py", "content": SHOUT}),
         ),
         say("Group 1 is done."),
@@ -368,18 +391,27 @@ Reads: `src/devops_cli/heavy_0.py`, `src/devops_cli/heavy_1.py`, `src/devops_cli
     script = ModelScript(
         # Group 1
         tool_calls(
-            ("edit_file", {"path": TASKS_PATH, "old_text": "- [ ] 1.1", "new_text": "- [x] 1.1"}),
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 1.1", "new_text": "- [x] 1.1"},
+            ),
             ("write_file", {"path": "src/devops_cli/shout.py", "content": SHOUT}),
         ),
         say("Group 1 is done."),
         # Group 2
         tool_calls(
-            ("edit_file", {"path": TASKS_PATH, "old_text": "- [ ] 2.1", "new_text": "- [x] 2.1"}),
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 2.1", "new_text": "- [x] 2.1"},
+            ),
         ),
         say("Group 2 is done."),
         # Group 3
         tool_calls(
-            ("edit_file", {"path": TASKS_PATH, "old_text": "- [ ] 3.1", "new_text": "- [x] 3.1"}),
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 3.1", "new_text": "- [x] 3.1"},
+            ),
         ),
         say("Group 3 is done."),
     )
@@ -403,7 +435,10 @@ def test_a_missing_splitter_stops_the_item_as_plan_defect(
 
     script = ModelScript(
         tool_calls(
-            ("edit_file", {"path": TASKS_PATH, "old_text": "- [ ] 1.1", "new_text": "- [x] 1.1"}),
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 1.1", "new_text": "- [x] 1.1"},
+            ),
             ("write_file", {"path": "src/devops_cli/shout.py", "content": SHOUT}),
         ),
         say("Group 1 is done."),
@@ -412,6 +447,129 @@ def test_a_missing_splitter_stops_the_item_as_plan_defect(
     applied = job_world.run(script, splitter=None, window=WINDOW)
 
     assert applied.stopped == (1,)
+    status, record = _item(job_world)
+    assert status == "Blocked"
+    assert record.get("implement.failure") == "plan_defect"
+
+
+def test_the_split_reads_the_criteria_with_read_criteria(job_world: JobWorld) -> None:
+    """Split input reads `## Criteria` via `read_criteria`, keeping commas in pending-person
+    entries (#5956)."""
+    import json
+
+    from devops_cli.roadmap.plan_read import read_criteria
+
+    job_world.store.write_issue_body(
+        1,
+        THREE_CRITERIA_BODY.replace(
+            "- Third criterion.", "- A person runs the steps, and records the output"
+        ),
+    )
+    make_heavy_files(job_world.repo, count=6)
+    job_world.repo.track({"tests/test_shout.py": "# test shout\n"})
+    tasks_with_comma = THREE_GROUPS_TASKS.replace(
+        "- Group 3: Third criterion.",
+        '- Pending person: {"criterion": "A person runs the steps, and records the output", '
+        '"reason": "It needs the live cluster."}',
+    )
+    set_staged_tasks(job_world.repo, tasks_with_comma)
+
+    splitter = _SplitClientFake(
+        StageSplit(
+            groups=_make_split_reply().groups,
+            criteria=[
+                StageCriterion(group=1, criterion="First criterion."),
+                StageCriterion(group=2, criterion="Second criterion."),
+                StageCriterion(
+                    group="pending-person",
+                    criterion="A person runs the steps, and records the output",
+                    reason="It needs the live cluster.",
+                ),
+            ],
+        )
+    )
+    script = ModelScript(
+        # Group 1
+        tool_calls(
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 1.1", "new_text": "- [x] 1.1"},
+            ),
+            ("write_file", {"path": "src/devops_cli/shout.py", "content": SHOUT}),
+        ),
+        say("Group 1 is done."),
+        say("Group 1 is done."),
+        # Group 2 (new)
+        tool_calls(
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 2.1", "new_text": "- [x] 2.1"},
+            ),
+        ),
+        say("Group 2 is done."),
+        # Group 3 (new)
+        tool_calls(
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 3.1", "new_text": "- [x] 3.1"},
+            ),
+        ),
+        say("Group 3 is done."),
+        # Group 4 (old 3)
+        tool_calls(
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 4.1", "new_text": "- [x] 4.1"},
+            ),
+            ("write_file", {"path": "CONTEXT.md", "content": "# Context\n"}),
+        ),
+        say("Group 4 is done."),
+    )
+
+    job_world.run(script, splitter=splitter, window=WINDOW)
+
+    assert len(splitter.calls) == 1
+    asked = json.loads(splitter.calls[0][1])
+    assert asked["criteria"] == [c.model_dump() for c in read_criteria(tasks_with_comma)]
+
+
+def test_a_malformed_criteria_section_stops_the_split_as_plan_defect(
+    job_world: JobWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `PlanReadError` raised by `read_criteria` stops the split with `plan_defect` (#5956)."""
+    from devops_cli.roadmap.implement import implement_run
+    from devops_cli.roadmap.plan_read import PlanReadError
+
+    job_world.store.write_issue_body(1, THREE_CRITERIA_BODY)
+    make_heavy_files(job_world.repo, count=6)
+    job_world.repo.track({"tests/test_shout.py": "# test shout\n"})
+    set_staged_tasks(job_world.repo, THREE_GROUPS_TASKS)
+
+    def _raise_plan_read_error(_text: str) -> list[StageCriterion]:
+        raise PlanReadError("tasks.md", "malformed criteria")
+
+    monkeypatch.setattr(implement_run, "read_criteria", _raise_plan_read_error)
+
+    splitter = _SplitClientFake()
+    script = ModelScript(
+        tool_calls(
+            (
+                "edit_file",
+                {"path": TASKS_PATH, "old_text": "- [ ] 1.1", "new_text": "- [x] 1.1"},
+            ),
+            ("write_file", {"path": "src/devops_cli/shout.py", "content": SHOUT}),
+        ),
+        say("Group 1 is done."),
+        say("Group 1 is done."),
+    )
+
+    applied = job_world.run(script, splitter=splitter, window=WINDOW)
+
+    assert applied.stopped == (1,)
+    status, record = _item(job_world)
+    assert status == "Blocked"
+    assert record.get("implement.failure") == "plan_defect"
+    assert len(splitter.calls) == 0
     status, record = _item(job_world)
     assert status == "Blocked"
     assert record.get("implement.failure") == "plan_defect"
