@@ -3549,6 +3549,9 @@ class RoadmapMessages:
     alternatives_block_reason: str = "Reason: {reason}"
     alternatives_block_covers: str = "Covers:"
     alternatives_block_lacks: str = "Lacks:"
+    alternatives_block_lacks_unverified: str = (
+        "Lacks: the check did not verify the function on a fetched page."
+    )
     alternatives_maintained: str = "maintained"
     alternatives_not_maintained: str = "not maintained"
     # `devops roadmap implement` (#2664): the refusals of a step, and why a step stops.
