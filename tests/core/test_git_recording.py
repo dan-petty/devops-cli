@@ -85,3 +85,12 @@ def test_two_recordings_of_one_scenario_are_the_same() -> None:
     second = render(record_scenario("review_window"))
 
     assert first == second
+
+
+@pytest.mark.live("git")
+def test_each_committed_git_transcript_matches_the_real_git() -> None:
+    """The transcripts of the git fake are what the real git prints, on the git of this host
+    (#2146). The check ran as the `git` row of the quality gate."""
+    from tests.support.git_recording import main
+
+    assert main(["--check"]) == 0

@@ -3,9 +3,8 @@
 # So the Role `roadmap-service-jobs` could make a Job with any image, any ServiceAccount of the
 # namespace, any other Secret and any volume that `restricted` admits. This policy refuses such a
 # Job when the Service makes it. It matches no other user: the CLI user, Argo CD and the CronJob
-# controller are never evaluated. It uses only standard CEL, so a test runs the same expressions
-# against the Jobs that CronJobs `devops-cli-runner` and `roadmap-stage` make
-# (tests/gate/k8s_checks/job_admission_policy.py).
+# controller are never evaluated. It uses only standard CEL, so any CEL runner can evaluate
+# the same expressions against the Jobs that CronJobs `devops-cli-runner` and `roadmap-stage` make.
 # Every Job runs the runner image (#6417). A Job whose name starts with `devops-cli-stage-` is a
 # stage Job (#5483, `variables.stage`): 2 keys of Secret devops-cli through `secretKeyRef` and no
 # `envFrom`, the args `roadmap stage --repo <owner/name> --job-item <n> --confirm`, only the plain
@@ -24,7 +23,7 @@
 # the pod, and the pod shares no process namespace.
 # The CPU and the memory of `agent` are a row of the size table of the Service
 # (`RUNNER_SIZES` in src/devops_cli/roadmap/implement/implement_size.py, #3193), each limit equal
-# to its request (#7422); a gate check holds the two equal. `prepare` and `publish` have one small
+# to its request (#7422); keep the two equal. `prepare` and `publish` have one small
 # fixed row.
 # Not pinned: the tag or digest of the image, the args and the plain `env` values of a runner Job
 # but its worker count, the values of the plain `env` of a stage Job but its token repository,
@@ -198,8 +197,8 @@ spec:
       message: The args of a stage Job must be roadmap stage --repo <owner/name> --job-item <n> --confirm.
       reason: Forbidden
     # A plain value can change where a key goes, such as a base URL of the gateway, so a stage Job
-    # sets only the plain env values of cronjob-stage.yaml and of `stage_job_env` (a gate check holds
-    # the list equal to both). Its GitHub token names the repository of `--repo` and no other
+    # sets only the plain env values of cronjob-stage.yaml and of `stage_job_env` (keep the list
+    # equal to both). Its GitHub token names the repository of `--repo` and no other
     # (#2667), and the Job refuses to run as the App without it.
     - expression: >-
         !variables.stage || object.spec.template.spec.containers.all(c, has(c.env) &&

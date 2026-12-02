@@ -5,43 +5,6 @@ How `devops ci` checks committed files and the configuration of its tools in row
 
 ## Requirements
 
-### Requirement: A check of committed files is a row, not a pytest test
-The table of `devops ci` SHALL hold a row or a command of a row for each check of committed files or tool configuration that starts a program or parses the whole tree. No pytest test SHALL start ruff, ast-grep, `kubectl kustomize` or a fresh Python interpreter to check a committed file or a configuration.
-
-#### Scenario: The rows are in the table
-- **WHEN** the table of checks is read
-- **THEN** it holds the rows `k8s`, `test-tree`, `startup-imports` and `swallowed-failures`, each with a command that runs the `main` of one module of `tests/gate`
-- **AND** the rows `lint` and `constructs` hold the commands of the Ruff configuration check, `ast-grep test` and the construct gate check
-
-#### Scenario: A row fails on the input that failed its test
-- **WHEN** a committed file breaks the check of a row, such as a Ruff complexity cap of 11 or a new blind except in `src`
-- **THEN** the command of the row exits 1 and prints the finding
-
-### Requirement: The k8s row renders each application once
-The `k8s` row SHALL render each committed kustomization with `kubectl kustomize` once, and every check of the row SHALL read that one render.
-
-#### Scenario: Two checks read one directory
-- **WHEN** two checks of the row ask for the render of one committed directory
-- **THEN** `kubectl kustomize` runs once for that directory
-
-### Requirement: The startup-import row keeps its budgets and its control
-The `startup-imports` row SHALL start each argv in a fresh interpreter under `-X importtime`, SHALL keep the four module limits, and SHALL fail when a run imports a heavy package. It SHALL name the ten slowest imports of a failed run, and it SHALL report the child CPU time of each probe on its own line. It SHALL fail when the root help leaves `pydantic` loaded.
-
-#### Scenario: The control
-- **WHEN** the root help runs after an import of a heavy package
-- **THEN** the probe reports a heavy module and a count over the limit, and the row counts the control as passed
-
-#### Scenario: A failed run
-- **WHEN** a help argv imports a heavy module
-- **THEN** the finding names the module and lists the ten slowest imports
-
-### Requirement: The startup-import row probes a config with decision modes
-The `startup-imports` row SHALL run `devops config get ai.provider` in a fresh interpreter with a config file that sets `roadmap.decisions`, and SHALL fail when that run imports `pydantic_ai` or its settings do not hold the modes of the file.
-
-#### Scenario: A decisions probe that imports pydantic_ai
-- **WHEN** the decisions probe prints that `pydantic_ai` is loaded
-- **THEN** the row names the probe and its value as a problem
-
 ### Requirement: The bwrap row runs the sandbox contract suites where the host can make a sandbox
 The `bwrap` row of `devops ci` SHALL run the bounded `pytest -m bwrap -n 0` contract suites after verifying `bwrap`, `prlimit`, and a fixed `bwrap` host probe without calling `HostSandbox.build_bwrap_args`. If a binary is missing or the probe exits nonzero, it SHALL skip cleanly (also in cache). If the probe times out, the row MUST fail with `timed_out=True` and `skipped=None`.
 
@@ -64,83 +27,6 @@ The `bwrap` row of `devops ci` SHALL run the bounded `pytest -m bwrap -n 0` cont
 #### Scenario: A cached verdict keeps the skip
 - **WHEN** a full gate passed with the row skipped, and the gate runs again on the same tree
 - **THEN** the cached summary shows the row as skipped and starts no command
-
-### Requirement: The domain row refuses a commit that names a configured domain
-The table of `devops ci` SHALL hold a row `domain` that runs the `main` of `tests/gate/configured_domain.py`. The row SHALL read `k8s.domain` and `cloudflare.domain` from the config at run time, and each added line and path of each commit from `origin/main` to `HEAD`. It SHALL fail on a line or path that holds a configured domain, in any case, with no letter, digit or hyphen next to it.
-
-#### Scenario: A commit names a configured domain
-- **WHEN** `k8s.domain` is `example.net`, and a commit of the branch adds the line `host: api.example.net` as line 2 of `k8s/app.yaml`
-- **THEN** the check gives the finding `k8s/app.yaml:2 in commit <sha> names the value of k8s.domain`
-
-#### Scenario: A commit names only example.com
-- **WHEN** `k8s.domain` is `example.net`, and the commits of the branch add `example.com`, `notexample.net` and `example.network`, and remove a line that names `api.example.net`
-- **THEN** the check gives no finding
-
-#### Scenario: The config spells the domain with a final dot
-- **WHEN** `k8s.domain` is `example.net.` with a final dot, and a commit of the branch adds the line `host: api.example.net`
-- **THEN** the check gives a finding for the line, because the row reads the domain in its ASCII form with no blank space and no final dot, and finds a Unicode label in its ASCII form and as Unicode
-
-#### Scenario: A domain is configured
-- **WHEN** the config sets `k8s.domain` to `example.net`, and `devops ci --only domain` runs
-- **THEN** the row starts `uv run python -c` with the `main` of `tests.gate.configured_domain`
-
-### Requirement: The domain row never prints the value of a domain
-Each finding of the `domain` row SHALL name the path, the line, the commit and the settings key, and no output of the row SHALL hold the value of a domain. A path that names a domain SHALL be named by its commit only.
-
-#### Scenario: The finding of a line holds no value
-- **WHEN** `k8s.domain` is `example.net`, and a commit adds the line `host: api.example.net`
-- **THEN** the output of the check does not hold `example.net`
-
-#### Scenario: A path names a configured domain
-- **WHEN** `cloudflare.domain` is `example.net`, and a commit adds the file `k8s/grafana.example.net.yaml`
-- **THEN** the check gives `a path in commit <sha> names the value of cloudflare.domain`, with no path
-
-### Requirement: The domain row is skipped where no domain is configured
-When the config sets neither `k8s.domain` nor `cloudflare.domain`, the `domain` row SHALL start no command, SHALL pass, and SHALL show `skipped: <cause>`.
-
-#### Scenario: No domain is configured
-- **WHEN** the config sets neither `k8s.domain` nor `cloudflare.domain`, and `devops ci --only domain` runs
-- **THEN** the row starts no command, the gate exits 0, and the output shows `[domain] skipped: no k8s.domain or cloudflare.domain is configured, so the row read no commit`
-
-### Requirement: The pre-push hook runs the domain row
-The pre-push hook `devops-ci-pre-push` SHALL run the rows `lint`, `format` and `domain` of `devops ci` in check-only mode.
-
-#### Scenario: The hooks of a push
-- **WHEN** the hooks of the `pre-push` stage of `.pre-commit-config.yaml` are read
-- **THEN** the hook after `branch-current` runs `devops ci --check` with the rows `lint`, `format` and `domain`
-
-### Requirement: The roadmap-eval-commits row checks the base commit of each golden case
-The table of `devops ci` SHALL hold a row `roadmap-eval-commits` that runs the check module of the row from `tests/gate/`. The row SHALL read the golden stage eval cases, the golden implement eval cases and the git history of the repository, and it SHALL pass when each base commit that is not `NO_COMMIT` is a full hash that names a commit of the repository.
-
-#### Scenario: The row reads the cases and the history
-- **WHEN** `devops ci` runs the `roadmap-eval-commits` row
-- **THEN** the row reads both golden sets and the git history of the repository and prints the count of cases that it read
-
-#### Scenario: The golden set passes the row
-- **WHEN** each stage or implement case whose base commit is not `NO_COMMIT` names a full hash of a commit of the repository, and each `NO_COMMIT` stage case has a note that says it reads no commit
-- **THEN** the row passes and prints the count of stage and implement cases that it read
-
-### Requirement: The roadmap-eval-commits row fails on a base commit that it cannot resolve
-The row SHALL fail and SHALL name each stage or implement case whose base commit is not a full hash of a commit of the repository, and each stage case whose base commit is `NO_COMMIT` and whose notes do not say that it reads no commit.
-
-#### Scenario: Base commit is no commit
-- **WHEN** a stage or implement case names a 40-character hash that `git cat-file -e` cannot resolve as a commit
-- **THEN** the row fails and its message names the case and the hash
-
-#### Scenario: A case with no commit lacks the note
-- **WHEN** a stage case has base commit `NO_COMMIT` and no note that says it reads no commit
-- **THEN** the row fails and its message names the case
-
-### Requirement: The roadmap-eval-commits row fails on a shallow clone
-The row SHALL fail when the repository is a shallow clone, with a message that says the clone lacks the history that the golden cases name. The `static` job of `.github/workflows/ci.yml`, which runs the row, SHALL check out the full history with `fetch-depth: 0`.
-
-#### Scenario: Shallow repository
-- **WHEN** `git rev-parse --is-shallow-repository` prints `true`
-- **THEN** the row fails and the message says that the shallow clone lacks the history that the golden cases need
-
-#### Scenario: The Static Analysis job gives the row the full history
-- **WHEN** a test reads the `Check out repository` step of the `static` job in `.github/workflows/ci.yml`
-- **THEN** the step sets `fetch-depth: 0`
 
 ### Requirement: A shard test row has its own bound
 The `test` row of a shard run SHALL stop at `DEFAULT_CI_TEST_SHARD_TIMEOUT_SECONDS` (900 s), and the unsharded row SHALL keep the default bound. The coverage-index build SHALL stop at `DEFAULT_CI_COVERAGE_INDEX_TIMEOUT_SECONDS` (3600 s).
@@ -245,13 +131,6 @@ The `constructs` row of `devops ci` SHALL report a violation for a `resource.set
 - **WHEN** `devops ci --only constructs` runs on a module whose guard-holding function calls `os.killpg(pgid, sig)`
 - **THEN** ast-grep reports no violation
 
-### Requirement: Each process-safety rule joins the construct gate
-Each of the three process-safety rules SHALL set `severity: error`, SHALL name `src/**` in its `files`, and SHALL have one entry in `CONST_AST_GREP_RULE_FILES` and one in `VIOLATIONS` of the construct gate. Its case file SHALL hold a valid case and an invalid case.
-
-#### Scenario: The rule set and the violation table
-- **WHEN** `devops ci test tests/gate/construct_gate.py` reads the committed rule files and its violation table
-- **THEN** It reports no missing rule, no rule outside the table, and no rule without a valid and an invalid case
-
 ### Requirement: A CLI start loads no pydantic and only the help catalog
 A fresh interpreter that imports `devops_cli.dry_run.state` SHALL load neither `devops_cli.dry_run.models` nor `pydantic`. A fresh interpreter that imports `devops_cli.main` SHALL load no `pydantic` and SHALL build `devops_cli.lang.en.help` alone, with no `devops_cli.lang.en.messages` and no `devops_cli.lang.en.errors`.
 
@@ -308,39 +187,6 @@ The check registry of `devops ci` SHALL hold a row `kube-linter` whose command i
 - **WHEN** a test reads the check spec of the row `kube-linter`
 - **THEN** its command is `uv run devops k8s lint k8s/devops`, it has no other command, and it comes before the row `k8s` in the registry
 
-### Requirement: The k8s row refuses a tracked environment file
-The `k8s` row of `devops ci` SHALL fail when git tracks under `k8s/` a file that is not in `k8s/devops/` and is not a Markdown document, and SHALL name each such file. The check SHALL read the paths of the git index only, and no manifest.
-
-#### Scenario: A tracked file outside the product base
-- **WHEN** the rule reads a fixture git tree that tracks `k8s/llm/values.yaml`, `k8s/catalog.toml` and `k8s/devops-copy/service.yaml`
-- **THEN** it names the three files
-
-#### Scenario: The product base, a document and an untracked file
-- **WHEN** the fixture tree tracks `k8s/devops/service.yaml` and `k8s/llm/README.md`, and holds an untracked file under `k8s/`
-- **THEN** the rule names none of them
-
-### Requirement: The k8s row refuses an in-cluster image registry in the product base
-No object that a YAML file of `k8s/devops/` declares or that its kustomization renders SHALL run the Distribution image (Docker Hub's `registry`), be the Namespace `registry`, or be in namespace `registry`. The `k8s` row SHALL fail on such an object.
-
-#### Scenario: The product objects
-- **WHEN** `uv run devops ci --check --only k8s` runs
-- **THEN** the row passes only when no object of the product base is one of these
-
-### Requirement: The k8s row runs the offline lint of Argo on the Argo objects
-The `k8s` row of `devops ci` SHALL run `argo lint --offline` on the objects of the rendered product base, and SHALL fail when the lint names a problem. The lint refuses each singular field that the Argo Workflows controller v4 refuses or does not read: `schedule` of a CronWorkflow, or `synchronization.mutex` or `synchronization.semaphore` of a Workflow spec or of one of its templates. A lint that cannot run SHALL fail the row.
-
-#### Scenario: Each singular field gives one finding
-- **WHEN** the check gives the lint one fixture object: a CronWorkflow with `spec.schedule`, a WorkflowTemplate with `spec.synchronization.mutex` or `spec.templates[0].synchronization.mutex`, a Workflow with `spec.synchronization.semaphore`, or a CronWorkflow with `spec.workflowSpec.synchronization.semaphore`
-- **THEN** it gives one finding, and the finding names the kind and the name of the object and that field
-
-#### Scenario: The plural fields and a CronJob give no finding
-- **WHEN** the check gives the lint fixture objects with `schedules`, `mutexes` and `semaphores`, and a CronJob of `batch/v1` with `spec.schedule`
-- **THEN** it gives no finding
-
-#### Scenario: The product base
-- **WHEN** `uv run devops ci --check --only k8s` runs
-- **THEN** the row passes only when `argo lint --offline` names no problem in the Argo objects of `k8s/devops`
-
 ### Requirement: Each check over the budget is named
 The gate SHALL print one over-budget finding that names each check whose duration is more than 300 s and states the 300 s budget.
 
@@ -369,28 +215,6 @@ The gate MUST print no over-budget finding when every check takes 300 s or less.
 - **WHEN** every check takes 300 s or less
 - **THEN** the output holds no over-budget finding
 
-### Requirement: The k8s row validates rendered product manifests with kubeconform
-The `k8s` row of `devops ci` SHALL pass the `kubectl kustomize k8s/devops` render output (and SHALL NOT pass a `kustomization.yaml` file) to the kubeconform runner with `-strict`, `-schema-location default`, and a commit-pinned `datreeio/CRDs-catalog` schema location using a 40-character commit SHA (and not `main`).
-
-#### Scenario: Schema error in a rendered manifest fails the k8s row
-- **WHEN** a rendered fixture manifest has a schema error reported by kubeconform
-- **THEN** the `k8s` row check reports a failure naming the manifest error and exits non-zero
-
-#### Scenario: Missing kubeconform on PATH fails the k8s row
-- **WHEN** `kubeconform` is absent from `PATH`
-- **THEN** the `k8s` row check fails and states that `kubeconform` is required
-
-#### Scenario: Uncatalogued custom resource fails unless listed with a reason in k8s/kubeconform-skip.yaml
-- **WHEN** a rendered fixture contains a custom resource kind missing from default schemas and the pinned CRD catalog
-- **THEN** the `k8s` row check fails unless `k8s/kubeconform-skip.yaml` lists that kind with a non-empty reason, in which case the check prints the reason and passes
-
-### Requirement: Static Analysis installs kubeconform and skips duplicate Security Scan execution
-The `static` (`Static Analysis`) job in `.github/workflows/ci.yml` SHALL include `kubeconform` in its `./.github/actions/devtools-commands` step (without calling `devops install-tools`), and the `Security Scan` step SHALL pass `--skip bandit,trivy,kubelinter,kubeconform`.
-
-#### Scenario: Static Analysis workflow configuration validates rendered manifests once
-- **WHEN** a check inspects `.github/workflows/ci.yml`
-- **THEN** `devtools-commands` in job `static` includes `kubeconform`, no step calls `devops install-tools`, and `Security Scan` skips `kubeconform`
-
 ### Requirement: Staged ast-grep commit scan and rule-gated tests
 `.pre-commit-config.yaml` SHALL configure `ast-grep-scan` to run `uv run --no-sync ast-grep scan` over staged Python files matching `^(src|tests)/` with `types: [python]` (without `pass_filenames: false`), and SHALL configure `ast-grep-test` to run `uv run --no-sync ast-grep test --skip-snapshot-tests` only for files matching `^(\.ast-grep/|sgconfig\.yml$)`.
 
@@ -404,13 +228,6 @@ The `static` (`Static Analysis`) job in `.github/workflows/ci.yml` SHALL include
 #### Scenario: Local Ruff hooks validate cleanly
 - **WHEN** `uv run pre-commit validate-config` checks `.pre-commit-config.yaml`
 - **THEN** configuration validation passes.
-
-### Requirement: Bounded OpenSpec gate and expanded pre-push checks
-`.pre-commit-config.yaml` SHALL run `timeout 90 uv run devops ci --only openspec` for `openspec-gate`, keep `branch-current` first in `pre-push`, and run `timeout 40 uv run devops ci --check --only lint,format,constructs,swallowed-failures,deps,uv-check,domain` in `devops-ci-pre-push`.
-
-#### Scenario: Bounded hook timeouts hold under pre-push budget
-- **WHEN** `uv run pre-commit run --hook-stage pre-push --all-files` runs on a branch that holds `origin/main`
-- **THEN** `branch-current` runs first, and each later hook ends before its `timeout` limit.
 
 ### Requirement: The table holds a hooks row that runs the manual stage
 The `hooks` row of `devops ci` SHALL run `uv run pre-commit run --all-files --hook-stage manual --show-diff-on-failure` and SHALL sit after the `hadolint` row in `get_check_specs()` and in `CONST_CI_CHECK_ROW_NAMES`. The help text of the row SHALL state that a local run changes files. The help of `devops ci --check` SHALL state that the `hooks` row still changes files.

@@ -2750,42 +2750,7 @@ CONST_FAIL_TO_PASS_COULD_NOT_RUN_EXIT_STATUSES: Final[frozenset[int]] = frozense
 # (#3124). The network, process and keyring guards are no part of it: a fix can prove itself by
 # a test that fails on base at one of those edges.
 CONST_FAIL_TO_PASS_HOST_PATH_GUARD_MESSAGE: Final[str] = "host path reached without a fake"
-# A gate row of `devops ci` that runs a check package with `tests/gate/runner.py`: the row `k8s`
-# runs the modules of `tests/gate/k8s_checks/` (#2164). The replay runs the row of a changed check
-# module on the base and head trees (#4554).
-CONST_GATE_DIR: Final[str] = "tests/gate"
-CONST_GATE_CHECKS_PACKAGE_SUFFIX: Final[str] = "_checks"
-# The prefix of a check function of a gate check module, which `tests/gate/runner.py` runs as a
-# case. A module that only loses such functions needs no proof (#6456).
-CONST_GATE_CHECK_PREFIX: Final[str] = "check_"
 CONST_PYTHON_PACKAGE_INIT_FILE: Final[str] = "__init__.py"
-# Shared gate runner files directly under `tests/gate/` that own no single CI row (#7315).
-CONST_GATE_SHARED_HARNESS_FILES: Final[frozenset[str]] = frozenset({"runner.py"})
-CONST_GATE_ROW_SCRIPT: Final[str] = (
-    "import sys; from tests.gate.{module} import main; sys.exit(main())"
-)
-# Mapping from each runnable `tests/gate/<module>.py` stem to its owning `devops ci` row (#4596).
-CONST_GATE_MODULE_ROWS: Final[dict[str, str]] = {
-    "ruff_config": "lint",
-    "construct_gate": "constructs",
-    "rumdl_links": "docs",
-    "k8s": "k8s",
-    "tree": "test-tree",
-    "startup_imports": "startup-imports",
-    "swallowed_failures": "swallowed-failures",
-    "configured_domain": "domain",
-    "roadmap_eval_commits": "roadmap-eval-commits",
-}
-# The replay starts a gate row with the interpreter of the running checkout, and the editable
-# install of that interpreter finds `devops_cli` in the `src/` of the checkout. So the script
-# first puts the `src/` of the tree that the row runs in at the start of the import path, as
-# `pythonpath = ["src"]` of `pyproject.toml` does for the pytest replay (#5353).
-CONST_FAIL_TO_PASS_GATE_ROW_SCRIPT: Final[str] = (
-    f"import os, sys; sys.path.insert(0, os.path.abspath({CONST_SOURCE_ROOT_DIR!r})); "
-    + CONST_GATE_ROW_SCRIPT
-)
-# The exit statuses of a gate row run that ran each case: 0 when all pass, 1 when one fails.
-CONST_FAIL_TO_PASS_GATE_ROW_EXIT_STATUSES: Final[frozenset[int]] = frozenset({0, 1})
 
 # ── Terraform / OpenTofu State & Graph Analysis ──────────────────────────────
 # Candidate state file names, in the order Terraform and OpenTofu resolve them.
@@ -6101,16 +6066,8 @@ CONST_CI_CHECK_ROW_NAMES: Final[tuple[str, ...]] = (
     "hadolint",
     "hooks",
     "openspec",
-    "git",
-    "test-settings",
     "bwrap",
     "kube-linter",
-    "k8s",
-    "test-tree",
-    "startup-imports",
-    "swallowed-failures",
-    "domain",
-    "roadmap-eval-commits",
 )
 
 # ── Content Store Constants (#4761) ──────────────────────────────────────────

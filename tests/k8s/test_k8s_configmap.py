@@ -730,3 +730,33 @@ def test_render_devops_configmap_content_replaces_template_infra_repos(
     inner_without = yaml.safe_load(yaml.safe_load(without_infra)["data"]["devops-cli.yaml"])
     assert "infra" not in inner_without
     assert Settings.model_validate(inner_without).infra.repos == []
+
+
+def _committed_config(name: str) -> dict[str, Any]:
+    """The `devops-cli.yaml` of the committed ConfigMap file `name`, as the Service reads it."""
+    from devops_cli.config.yaml_errors import parse_config_yaml
+    from tests.support.paths import REPO_ROOT
+
+    document = yaml.safe_load((REPO_ROOT / "k8s" / "devops" / name).read_text(encoding="utf-8"))
+    return dict(parse_config_yaml(document["data"]["devops-cli.yaml"]))
+
+
+def test_each_committed_config_map_loads_into_settings() -> None:
+    """A setting that the code no longer declares fails here, before an image that does not
+    know it crash-loops the Service (#4036, #8041). The two files hold no credential."""
+    loaded = [
+        Settings.model_validate(_committed_config(name))
+        for name in ("configmap.yaml", "configmap-sandbox.yaml")
+    ]
+
+    assert [type(settings) for settings in loaded] == [Settings, Settings]
+
+
+def test_the_sandbox_config_is_the_base_config_without_its_credentials() -> None:
+    """The planner Jobs read the sandbox ConfigMap, which holds the settings of the base ConfigMap
+    with every credential key dropped (#4147)."""
+    from devops_cli.security.sanitizer import drop_credential_keys
+
+    assert _committed_config("configmap-sandbox.yaml") == drop_credential_keys(
+        _committed_config("configmap.yaml")
+    )

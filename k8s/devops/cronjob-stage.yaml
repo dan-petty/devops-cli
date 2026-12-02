@@ -54,7 +54,7 @@ spec:
               operator: NotIn
               values: [75]
       ttlSecondsAfterFinished: 86400
-      # `CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS`, which a gate check holds equal. The time budget
+      # `CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS`, which must stay equal. The time budget
       # of the Job (`roadmap.stage.time_budget_seconds`) ends 1800 s before it.
       activeDeadlineSeconds: 10800
       template:

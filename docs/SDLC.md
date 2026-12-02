@@ -48,7 +48,7 @@ sequenceDiagram
     Dev->>Plan: Plan the change as an OpenSpec change & file candidates via devops roadmap intake
     Dev->>Test: Author unit/integration tests (tests/test_*.py)
     Dev->>Code: Implement domain logic meeting architectural invariants
-    Dev->>Gate: Run the targeted tests (devops ci test), and the full devops ci by hand if wanted
+    Dev->>Gate: Run the targeted tests (pytest), and make lint and make test by hand if wanted
     Dev->>Review: Run automated review & verify findings
     Dev->>Git: Push topic branch through the fast static checks & open draft PR targeting main
     Git->>CI: Trigger CI workflows and the required checks (Static Analysis, Tests & Coverage, Semantic PR title)
@@ -123,7 +123,7 @@ graph TD
 1. **Cyclomatic Complexity $\le 10$ & At Most 4 Nested Blocks**:
    - Every function and method must keep cyclomatic complexity $\le 10$ and at most 4 nested blocks.
    - Decompose multi-step branching into pure predicate helpers, table-driven dispatch dictionaries, or functional pipelines (`functools`, `itertools`, `pathlib`).
-   - Complexity is Ruff `C901` (standard McCabe) at 10, set in `pyproject.toml`. `uv run devops ci` and the pre-commit `ruff-check` hook run it with `--config pyproject.toml`, and the `lint` row checks the resolved settings of Ruff and the walk of Ruff against the files that git tracks (`tests/gate/ruff_config.py`), while `tests/commands/test_ruff_complexity_cap.py` checks every `ruff check` command. Functions over the cap when it was turned on carry `# noqa: C901`, and `tests/invariants/test_architectural_invariants.py` keeps their count from growing. Nesting is Ruff `PLR1702` at `max-nested-blocks = 4`, a preview rule that `pyproject.toml` turns on with `explicit-preview-rules`; the same `ruff check` runs it. `devops scan complexity` reports Ruff `C901`'s McCabe count and does not gate.
+   - Complexity is Ruff `C901` (standard McCabe) at 10, set in `pyproject.toml`. The pre-commit `ruff-check` hook, which `make lint` and CI run, runs it with `--config pyproject.toml`, and `tests/commands/test_ruff_complexity_cap.py` checks that the caps stay and that the hook pins that file. Functions over the cap when it was turned on carry `# noqa: C901`. Nesting is Ruff `PLR1702` at `max-nested-blocks = 4`, a preview rule that `pyproject.toml` turns on with `explicit-preview-rules`; the same `ruff check` runs it. `devops scan complexity` reports Ruff `C901`'s McCabe count and does not gate.
 2. **Standardized Domain Exception Taxonomy**:
    - Raising bare Python built-ins (`ValueError`, `RuntimeError`, `TypeError`, `Exception`) in domain logic is strictly prohibited.
    - All domain errors must inherit from `DevOpsCLIError` under `src/devops_cli/exceptions/`, and declare their codes as [CONTRIBUTING.md](../CONTRIBUTING.md) says.
@@ -169,7 +169,7 @@ flowchart TD
         P4[zizmor]
     end
 
-    subgraph CIQualityGate["Primary Quality Gate (required checks of CI, or uv run devops ci by hand)"]
+    subgraph CIQualityGate["Primary Quality Gate (required checks of CI, or make lint and make test by hand)"]
         G1[python_version]
         G2[pytest test suite]
         G3[coverage floor and changed-line coverage]
@@ -198,29 +198,26 @@ The `.pre-commit-config.yaml` suite intercepts flawed commits before they enter 
 - `ruff`: Enforces lint rules, among them the complexity cap (`C901`) and the nesting cap of 4 blocks (`PLR1702`), and code formatting.
 - `rumdl-check`: Runs `rumdl check` (`MD038`, `MD051`, and `MD057`) over staged Markdown files using `.rumdl.toml` to catch padded or broken code spans, broken relative links, and same-file heading anchors.
 - `ast-grep-scan` and `ast-grep-test`: Run the ast-grep rules over staged Python files under `src/` and `tests/`, and run rule tests when `.ast-grep/` or `sgconfig.yml` changes.
-- `openspec-gate`: Runs `devops ci --only openspec` (within 90 s) when a commit changes `openspec/`.
+- `openspec-validate`: Runs `openspec validate --all --strict` when a commit changes `openspec/` (under a second, #7928).
 - The nine hygiene hooks also run in the `manual` stage, which no git hook starts: `trailing-whitespace`, `end-of-file-fixer`, `mixed-line-ending`, `check-yaml`, `detect-private-key`, `check-merge-conflict`, `check-toml`, `check-json` and `ruff-format`. The `hooks` row of `devops ci` runs that stage over every tracked file, so CI finds a bad file that no local hook saw. `ruff-check` stays out, because the `lint` row runs Ruff and the `--fix` of the hook changes code. `check-added-large-files` stays out, because with `--all-files` it reads only added files. No hygiene hook runs at a push.
-- A commit runs no tests. The `Tests & Coverage` check of CI runs the full suite, and so does `uv run devops ci` by hand (#2086). The one exception is a pull request that only adds a plan: it runs `tests/invariants` (see [The Plan-Only Test Run](#the-plan-only-test-run-ciyml-test-shard-and-test)).
-- `devops-ci-pre-push` and `devops-ci-workflows-pre-push`: the fast static checks (`lint,format,constructs,swallowed-failures,deps,uv-check,domain`, plus `actionlint,zizmor` on workflow changes) before a push, which [CONTRIBUTING.md](../CONTRIBUTING.md#3-test-first-development-cycle-inner-loop) lists (step 4). They are in check-only mode, so they change no file: when one reports a lint or format problem, fix it (`uv run devops ci format`, `uv run devops ci lint`), commit, and push again. Each runs under coreutils `timeout` (40 s and 30 s), and with the 20 s fetch of `branch-current` the limits leave the push less than the 120 s default limit of the agent shell. At its limit, `timeout` sends SIGTERM, and `devops ci` stops each row that still runs with its process group and names it (`stopped after`).
+- A commit runs no tests. The `Tests & Coverage` check of CI runs the full suite, and so does `make test` by hand (#2086). The one exception is a pull request that only adds a plan: it runs `tests/invariants` (see [The Plan-Only Test Run](#the-plan-only-test-run-ciyml-test-shard-and-test)).
+- The `pre-push` stage: `ruff-check`, `ruff-format` and `ast-grep-scan` over the files of the push, `deptry` and `uv-lock-check` when `src/` or the lock changes, and `actionlint` and `zizmor` when a workflow changes, which [CONTRIBUTING.md](../CONTRIBUTING.md#3-test-first-development-cycle-inner-loop) lists (step 4). When a hook reports a lint or format problem, fix it, commit, and push again. Each runs under coreutils `timeout` (6 to 10 s), and with the 24 s fetch of `branch-current` the limits leave the push less than the 120 s default limit of the agent shell. At its limit, `timeout` sends SIGTERM and the hook fails with its name.
 
-#### The Primary CI Verification Gate (`devops ci`)
-CI is the authoritative gate ([ADR 0043](adr/0043-required-checks-and-main-ruleset-gate-merges.md)). The required checks of the `main` ruleset, `Static Analysis`, `Tests & Coverage` and `Semantic PR title`, must pass on a pull request before it merges (Phase 6). `Static Analysis` runs `devops ci --check --no-cache --skip test,outdated`, and `Tests & Coverage` runs `devops ci --check --no-cache --only test`, or `tests/invariants` alone for a plan-only pull request. The pre-push hook runs only the fast static checks, so the full `uv run devops ci` is a manual run. Run it by hand when you want every check before a push. The default run auto-applies ruff format and lint fixes and regenerates the docs, so commit what it changes. This command runs every check `devops ci` defines:
-1. `python_version`: Verifies Python runtime compatibility.
-2. `test`: Executes all unit and integration tests via `pytest`.
-3. `coverage`: Enforces the coverage floor of `pyproject.toml` (`fail_under`) on the lines and branches of `src/`, as [CONTRIBUTING.md](../CONTRIBUTING.md) states.
-4. `lint`: Executes `ruff check` across the entire codebase.
-5. `format`: Verifies formatting compliance with `ruff format --check`.
-6. `typecheck`: Enforces strict static type analysis with `mypy --strict`.
-7. `audit`: Validates dependencies against known vulnerabilities via `uv audit`, and the root `package-lock.json` of the Node tools via `osv-scanner scan source --lockfile package-lock.json`, which needs no install. The devtools repository audits the locks of the tools that its image installs (#4363). The Semgrep requirement file and the advisories of those tools belong to that repository, which audits and bumps them. This repository holds no Semgrep requirement file and no osv-scanner ignore entry, so GHSA-qx49-fqc8-xw99 needs no entry here. Both commands run on every `devops ci audit`, and a vulnerable pin fails the row. Each is read by its own signal, so a finding is told from an audit that could not run: uv exits 1 for a finding and 2 for a failure to run, while osv-scanner exits 1 for a finding and any other non-zero code when it could not run.
-8. `security`: Scans `src/` at low severity and above and `tests/` at medium and above, the targets `.bandit` names, for security antipatterns using `bandit`. `.bandit` skips four low rules with their reasons, and a `# nosec` in `src/` names its rules and the reason. Bandit starts under `nice` (`DEFAULT_CI_BANDIT_NICENESS`), so in the full gate it takes the CPU the test row, the gate's critical path, leaves idle.
-9. `actionlint`: Validates `.github/workflows/` against GitHub Actions schema.
-10. `docs`: Regenerates docs (`devops docs generate`) by default; `devops ci --check` verifies freshness with `devops docs check` and runs `rumdl check` (`tests/gate/rumdl_links.py`) over all hand-written, prompt, generated, and tool-generated Markdown files and tracked `openspec/specs` without changing files.
-11. `uv_check`: Verifies project dependencies and Python environment consistency via `uv check`.
-12. `lockfile`: Verifies lockfile synchronization via `uv lock --check`.
-13. `outdated`: Inspects dependency tree for outdated packages via `uv tree --outdated`.
-14. `openspec`: Runs `devops openspec check`, the OpenSpec gate: `openspec validate --all --strict` and `--archived`, the instructions of a probe change with nothing on standard error, and a check that no requirement is rewritten by two active changes. It compares no version of the tool and no generated skill, so an update of OpenSpec needs no other edit (#8053). It needs Node and the `openspec` that `npm ci --ignore-scripts` installs from `package-lock.json` into `node_modules/.bin` of the checkout, which it runs in place of an `openspec` on PATH; with no such install, it runs the `openspec` on PATH. It runs in every `devops ci` and in the `static` job with no path filter and no exemption, and runs alone in a commit hook when a commit touches `openspec/` ([ADR 0010](adr/0010-openspec-is-the-spec-and-change-proposal-layer.md)).
-15. `bwrap`: Runs the tests marked `bwrap` of the two contract suites of the sandbox (`pytest -m bwrap -n 0 --timeout=60`) in the real sandbox. It runs where the host can make the sandbox of a review: in the devcontainer, and in `Static Analysis` on its GitHub-hosted runner, with no install. On a host that cannot, it starts no test and shows as skipped with the cause.
-16. `hooks`: Runs the nine hygiene hooks of the `manual` stage with `uv run pre-commit run --all-files --hook-stage manual --show-diff-on-failure`. These hooks have no check-only mode: the row fixes each file that a hook refuses, also with `--check`, prints the diff and fails. The tooling cache of `Static Analysis` holds `~/.cache/pre-commit`, so a run with a warm cache installs no hook environment.
+#### The Primary CI Verification Gate (`make lint` and `make test`)
+CI is the authoritative gate ([ADR 0043](adr/0043-required-checks-and-main-ruleset-gate-merges.md)). The required checks of the `main` ruleset, `Static Analysis`, `Tests & Coverage` and `Semantic PR title`, must pass on a pull request before it merges (Phase 6). Each static check is one hook of `.pre-commit-config.yaml`, and the Makefile holds the four targets `install`, `lint`, `test` and `build` (#8041). `Static Analysis` runs `make lint`, which is `pre-commit run --all-files --hook-stage manual --show-diff-on-failure`, and `make test-bwrap`. `Tests & Coverage` runs `make test` in six shards (`make test SHARD=<k> SHARDS=6`) and joins their coverage data, or runs `tests/invariants` alone for a plan-only pull request. A person runs the same commands. The stage `pre-commit` runs the fast checks of the files of a commit, and the stage `pre-push` runs the fast checks of the files of a push, each under coreutils `timeout`, so a push stays under the 120 s limit of the agent shell. The stage `manual` holds the checks that only `make lint` and CI run. The hooks:
+1. `ruff-check` and `ruff-format`: `ruff check --config pyproject.toml` and `ruff format`. Ruff holds the caps of complexity and nesting (`C901`, `PLR1702`) and the banned APIs (`TID251`).
+2. `mypy`: strict static type analysis with `mypy --strict src`.
+3. `ast-grep-scan` and `ast-grep-test`: the rules of `.ast-grep/` over `src` and `tests`, and the tests of the rules.
+4. `deptry`: the dependencies that `src` declares and imports.
+5. `uv-lock-check`, `uv-check`: `uv lock --check` and `uv check`.
+6. `uv-audit` and `osv-scanner`: the Python dependencies with `uv audit`, and the root `package-lock.json` of the Node tools with `osv-scanner scan source --lockfile package-lock.json`. uv exits 1 for a finding and 2 for a failure to run, and osv-scanner exits 1 for a finding and another non-zero code when it could not run. The devtools repository audits the locks of the tools that its image installs (#4363).
+7. `bandit-src` and `bandit-tests`: `bandit` over `src/` at low severity and above and over `tests/` at medium and above, the targets `.bandit` names. `.bandit` skips four low rules with their reasons, and a `# nosec` in `src/` names its rules and the reason. Bandit starts under `nice`.
+8. `actionlint` and `zizmor`: the workflows and the local actions.
+9. `docs-check`, `rumdl-check`: `devops docs check` verifies that the generated documents are fresh, and `rumdl check` enforces `MD038`, `MD051` and `MD057` over the Markdown files that people write, outside the plans, the ADR records, the agent archive and the test fixtures.
+10. `openspec-validate` and `openspec-archived`: `openspec validate --all --strict` and `openspec validate --archived`, which `npm ci --ignore-scripts` makes available.
+11. `devcontainer-validate`, `kube-linter`, `hadolint`: the devcontainer files, the product base `k8s/devops` and the Dockerfiles.
+12. The hygiene hooks of `pre-commit-hooks`, `check-jsonschema`, `gitleaks` and `commitizen`.
+`make test-bwrap` runs the tests marked `bwrap` of the two contract suites of the sandbox (`pytest -m bwrap -n 0 --timeout=60`) in the real sandbox. It runs where the host can make the sandbox of a review: in the devcontainer, and in `Static Analysis` on its GitHub-hosted runner, with no install. On a host that cannot, it starts no test and shows as skipped with the cause. The command `devops ci` keeps the rows that duplicate a hook, and #8042 deletes the command. It runs no check of the gate directory, which #8041 deleted.
 
 #### Where a Check Runs
 - A check that does not apply to a change does not run for it: scope its trigger, for example with a path filter, as the jobs below do. Do not add an escape, an exemption or a special case to make a check pass.
@@ -416,7 +413,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **1. Inception** | Planning | The issue and its OpenSpec change | The issue holds a `priority/*` label |
 | **2. Specification** | Test-First Authoring | `uv run devops ci test tests/test_<feature>.py` | Clean initial failure (asserting new behavior) |
-| **3. Implementation**| Invariant Enforcement | Ruff and `tests/invariants/test_architectural_invariants.py` | Complexity $\le 10$, nesting $\le 4$ blocks, zero bare exceptions |
+| **3. Implementation**| Invariant Enforcement | Ruff | Complexity $\le 10$, nesting $\le 4$ blocks, zero bare exceptions |
 | **4. Verification**  | Full CI Suite | `devops ci` (or `uv run devops ci`) | All gated quality checks green, the coverage floor met |
 | **4. Pre-Commit**    | Git Hook Interception | `uv run pre-commit run --all-files` | All pre-commit hooks passing |
 | **5. AI Review**     | Automated Code Review | `devops review branch <branch> --dry-run` | Zero high/critical unmitigated findings |

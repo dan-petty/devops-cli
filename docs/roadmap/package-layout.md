@@ -14,6 +14,6 @@ The package module `src/devops_cli/roadmap/__init__.py` holds a docstring and re
 | `steps/` | The steps of the jobs, one module for each step and one command `devops roadmap step <name>` (ADR 0021, section 8). | `fix_plan` | `tests/roadmap/steps/` |
 | `stores/` | The store interface and its GitHub adapter. A caller opens a store with `get_roadmap_store`. | `github_store`, `store` | `tests/roadmap/stores/` |
 
-Shared top-level modules include `verification_command` (verification command grammar and negative-search parser). The tests of `tests/roadmap/` mirror this layout. A test module of a job or of the stores sits in the directory of its subpackage, with its `__snapshots__` file beside it. A test of a module at the top level of the package stays in `tests/roadmap/`. The invariant tests in `tests/invariants/test_source_tree.py` hold the layout.
+Shared top-level modules include `verification_command` (verification command grammar and negative-search parser). The tests of `tests/roadmap/` mirror this layout. A test module of a job or of the stores sits in the directory of its subpackage, with its `__snapshots__` file beside it. A test of a module at the top level of the package stays in `tests/roadmap/`. No check holds the layout since #8041.
 
 The jobs themselves are in [the roadmap workflow](../ROADMAP_WORKFLOW.md).

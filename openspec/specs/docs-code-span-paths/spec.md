@@ -42,8 +42,8 @@ The rule MUST NOT report a finding for a code span whose package has no tracked 
 The rule SHALL report a finding when a code span holds a glob that matches no tracked file and no tracked directory, and SHALL match trailing-slash directory globs against ancestor directories of tracked files.
 
 #### Scenario: Directory glob passes and missing glob fails
-- **WHEN** a document holds `tests/gate/*_checks/` and `src/devops_cli/docs/*.missing` where git tracks `tests/gate/tree_checks/a.py`
-- **THEN** `tests/gate/*_checks/` passes and `src/devops_cli/docs/*.missing` reports one finding
+- **WHEN** a document holds `tests/docs/*_cases/` and `src/devops_cli/docs/*.missing` where git tracks `tests/docs/one_cases/a.py`
+- **THEN** `tests/docs/*_cases/` passes and `src/devops_cli/docs/*.missing` reports one finding
 
 ### Requirement: Planned, multi-placeholder, non-path, and fenced spans are skipped
 The rule MUST NOT report findings for a code span followed by `*(target...)` emphasis, a span holding more than one `<...>` placeholder, a span holding a non-line colon, a slash token without a known file extension, glob, or trailing slash, a bare file name without `/`, or a span inside a fenced code block. A single `<...>` placeholder SHALL check only the prefix before `<`, and a trailing `:<line>` or `:<start>-<end>` suffix SHALL be stripped before resolution.

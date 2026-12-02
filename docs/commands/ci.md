@@ -16,8 +16,8 @@ devops ci [OPTIONS] COMMAND [ARGS]...
 | `--check` | `boolean` | - | Run in check-only mode without automatically applying formatting or lint fixes. The hooks row still changes the files that a hook fixes. |
 | `--cache` / `--no-cache` | `boolean` | `True` | Reuse a cached verdict when the codebase is unchanged. Results are recorded either way. |
 | `--force`, `-f` | `boolean` | - | Bypass CI execution cache and force re-execution of all quality gates. |
-| `--only` | `string` | - | Run only the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, hooks, openspec, git, test-settings, bwrap, kube-linter, k8s, test-tree, startup-imports, swallowed-failures, domain, roadmap-eval-commits). Comma-separated or repeated. |
-| `--skip` | `string` | - | Skip the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, hooks, openspec, git, test-settings, bwrap, kube-linter, k8s, test-tree, startup-imports, swallowed-failures, domain, roadmap-eval-commits). Comma-separated or repeated. |
+| `--only` | `string` | - | Run only the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, hooks, openspec, bwrap, kube-linter). Comma-separated or repeated. |
+| `--skip` | `string` | - | Skip the specified check names (test, lint, format, typecheck, audit, security, actionlint, zizmor, docs, uv-check, lockfile, build, outdated, deps, constructs, devcontainer, hadolint, hooks, openspec, bwrap, kube-linter). Comma-separated or repeated. |
 | `--shard` | `integer` | `1` | Number of the part of the test suite this run covers, from 1 to --shards. CI runs each part on its own runner. |
 | `--shards` | `integer` | `1` | Number of parts the test suite splits into. Above 1, the run covers one part, checks no coverage floor and leaves no cached verdict. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -308,22 +308,6 @@ devops ci deps [OPTIONS]
 
 ---
 
-## `devops ci test-settings`
-
-**Verify test configuration settings and environment variables.**
-
-```bash
-devops ci test-settings [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
 ## `devops ci maintain`
 
 **Run automated toolchain, dependency freshness, and lockfile maintenance checks.**
@@ -414,7 +398,7 @@ devops ci durations [OPTIONS]
 
 ## `devops ci fail-to-pass`
 
-**Replay added or modified tests against the merge-base tree to prove a defect fix's tests fail unpatched. A changed module under tests/gate/*_checks/ runs its gate row on the base and head trees: a case of that module that fails on base and passes on head proves the fix. A module that only loses checks, and a deleted module, run no gate row. A changed module directly under tests/gate/ runs on the plain base and head trees: a stderr problem line on base that disappears on head proves the fix. A fix that changes no source code and no module under tests/gate/, or only deletes checks, needs no proof.**
+**Replay added or modified tests against the merge-base tree to prove a defect fix's tests fail unpatched. A fix that changes no source code needs no proof.**
 
 ```bash
 devops ci fail-to-pass [OPTIONS]
@@ -425,7 +409,7 @@ devops ci fail-to-pass [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--base`, `-b` | `string` | `main` | Base git branch to diff against (default: main). |
-| `--head` | `string` | `HEAD` | Head git revision supplying the overlaid tests/ tree, the head replay tree and the head tree of a gate row run. |
+| `--head` | `string` | `HEAD` | Head git revision supplying the overlaid tests/ tree and the head replay tree. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -510,22 +494,6 @@ devops ci openspec [OPTIONS]
 
 ---
 
-## `devops ci git`
-
-**Run the git check.**
-
-```bash
-devops ci git [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
 ## `devops ci bwrap`
 
 **Run the bwrap check.**
@@ -548,102 +516,6 @@ devops ci bwrap [OPTIONS]
 
 ```bash
 devops ci kube-linter [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
-## `devops ci k8s`
-
-**Run the k8s check.**
-
-```bash
-devops ci k8s [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
-## `devops ci test-tree`
-
-**Run the test-tree check.**
-
-```bash
-devops ci test-tree [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
-## `devops ci startup-imports`
-
-**Run the startup-imports check.**
-
-```bash
-devops ci startup-imports [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
-## `devops ci swallowed-failures`
-
-**Run the swallowed-failures check.**
-
-```bash
-devops ci swallowed-failures [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
-## `devops ci domain`
-
-**Run the domain check.**
-
-```bash
-devops ci domain [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
-## `devops ci roadmap-eval-commits`
-
-**Run the roadmap-eval-commits check.**
-
-```bash
-devops ci roadmap-eval-commits [OPTIONS]
 ```
 
 **Options:**

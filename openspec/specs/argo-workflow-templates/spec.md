@@ -10,14 +10,14 @@ The WorkflowTemplates of the product base `k8s/devops` run the roadmap jobs as A
 The kustomization `k8s/devops/kustomization.yaml` MUST name the field `spec/templates[]/container/image` of kind `WorkflowTemplate` in a `configurations` entry. So the `images` entry of Application `devops` sets the release digest of each container template of a WorkflowTemplate, as it does for a CronJob or a Deployment.
 
 #### Scenario: Rendered template image digest
-- **WHEN** the `k8s` row of `devops ci` renders `k8s/devops` with an `images` entry that sets the release digest of the service image and of the runner image
+- **WHEN** a person renders `k8s/devops` with `kubectl kustomize` with an `images` entry that sets the release digest of the service image and of the runner image
 - **THEN** the image of each container template of WorkflowTemplates `devops-cli-noop`, `rag-ingest` and `infra-drift` ends with the release digest, and its pull policy is `IfNotPresent`
 
 ### Requirement: The no-op template mounts no token
 WorkflowTemplate `devops-cli-noop` in namespace `devops` MUST set `automountServiceAccountToken: false` and `executor.serviceAccountName: argo-executor` in its spec. It MUST hold the mutex `item-{{workflow.parameters.repo}}-{{workflow.parameters.item}}` in the list `spec.synchronization.mutexes`, and it MUST be a resource of `k8s/devops/kustomization.yaml`.
 
 #### Scenario: Rendered no-op template
-- **WHEN** the `k8s` row of `devops ci` renders `k8s/devops`
+- **WHEN** a person renders `k8s/devops` with `kubectl kustomize`
 - **THEN** the render holds WorkflowTemplate `devops-cli-noop` with `automountServiceAccountToken: false`, `executor.serviceAccountName: argo-executor` and the item mutex, and `argo lint --offline` accepts it
 
 #### Scenario: Pending a person after the merge

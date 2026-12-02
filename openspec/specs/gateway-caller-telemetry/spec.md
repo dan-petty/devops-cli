@@ -110,13 +110,6 @@ The panel Spend by provider and model: USD per hour SHALL name the hosted provid
 - **WHEN** a test reads the targets of the panel
 - **THEN** the legends are `{{api_provider}}: {{model}}` and `{{provider}}: {{model}}`
 
-### Requirement: The label reader checks run in the k8s row
-The check that no query of the spend dashboard names `client_ip` or `user_agent` SHALL run in the `k8s` row of `devops ci`, which the Static Analysis check runs.
-
-#### Scenario: The k8s row reports the checks
-- **WHEN** `uv run devops ci --check --only k8s` runs the `check_*` functions under `tests/gate/k8s_checks/`
-- **THEN** `check_no_dashboard_query_uses_the_dropped_labels` reports a pass
-
 ### Requirement: Hourly request and token panels use gateway counters and follow the step
 `Tokens per hour` and `Requests per hour` in `ai-spend.json` SHALL draw bars of `increase(...[$__interval])` with a Min interval of `1h`, reading gateway traffic from `litellm_total_tokens_metric_total` and `litellm_proxy_total_requests_metric_total` and direct calls with `provider!="gateway"`. Response Cache Hit Share, Gateway Attempts by Status, and Gateway Requests and Tokens by Caller SHALL follow `$__interval`.
 

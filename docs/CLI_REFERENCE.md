@@ -234,26 +234,18 @@ the probe measured nothing. |
 |  | `devops ci freshness [OPTIONS]` | Parse a Renovate JSON file report and export dependency freshness gauges. |
 |  | `devops ci devcontainer [OPTIONS]` | Validate devcontainer manifest configuration syntax. |
 |  | `devops ci deps [OPTIONS]` | Validate dependency hygiene and imports via deptry. |
-|  | `devops ci test-settings [OPTIONS]` | Verify test configuration settings and environment variables. |
 |  | `devops ci maintain [OPTIONS]` | Run automated toolchain, dependency freshness, and lockfile maintenance checks. |
 |  | `devops ci mutate [OPTIONS] <paths>` | Mutation-test functions with mutmut and show each mutant no test killed; never a gate. |
 |  | `devops ci job-time [OPTIONS]` | Fail when the last runs of a CI job average more than the limit. By default, reads the test job of ci.yml over 20 runs, and the jobs Build, Verify and Attest & Tag of the MCP Server and Runner images under the job Publish of release.yml over 10 runs, on main. It also reads the job DevContainer Image of devcontainer-image.yml over 10 pull request runs. Each check has the 360 s limit. An option narrows the run to one check. Reads the job times from GitHub's Actions API: one read serves the checks of one workflow and stops after a fixed count of runs. Fails when any mean is over the limit or a read is short. |
 |  | `devops ci durations [OPTIONS]` | Write the mean seconds of each test module to tests/module_durations.json, from the JUnit reports of the test shards of the last push runs of a workflow on a branch. The split of the test shards weighs each module by these seconds. gh downloads the artifacts of each run. A run whose artifacts GitHub no longer holds is left out. |
-|  | `devops ci fail-to-pass [OPTIONS]` | Replay added or modified tests against the merge-base tree to prove a defect fix's tests fail unpatched. A changed module under tests/gate/*_checks/ runs its gate row on the base and head trees: a case of that module that fails on base and passes on head proves the fix. A module that only loses checks, and a deleted module, run no gate row. A changed module directly under tests/gate/ runs on the plain base and head trees: a stderr problem line on base that disappears on head proves the fix. A fix that changes no source code and no module under tests/gate/, or only deletes checks, needs no proof. |
+|  | `devops ci fail-to-pass [OPTIONS]` | Replay added or modified tests against the merge-base tree to prove a defect fix's tests fail unpatched. A fix that changes no source code needs no proof. |
 |  | `devops ci zizmor [OPTIONS]` | Run the zizmor check. |
 |  | `devops ci constructs [OPTIONS]` | Run the constructs check. |
 |  | `devops ci hadolint [OPTIONS]` | Run the hadolint check. |
 |  | `devops ci hooks [OPTIONS]` | Run the pre-commit hygiene hooks over every tracked file. A local run fixes the files that a hook changes. |
 |  | `devops ci openspec [OPTIONS]` | Run the openspec check. |
-|  | `devops ci git [OPTIONS]` | Run the git check. |
 |  | `devops ci bwrap [OPTIONS]` | Run the bwrap check. |
 |  | `devops ci kube-linter [OPTIONS]` | Run the kube-linter check. |
-|  | `devops ci k8s [OPTIONS]` | Run the k8s check. |
-|  | `devops ci test-tree [OPTIONS]` | Run the test-tree check. |
-|  | `devops ci startup-imports [OPTIONS]` | Run the startup-imports check. |
-|  | `devops ci swallowed-failures [OPTIONS]` | Run the swallowed-failures check. |
-|  | `devops ci domain [OPTIONS]` | Run the domain check. |
-|  | `devops ci roadmap-eval-commits [OPTIONS]` | Run the roadmap-eval-commits check. |
 | [**uv**](commands/uv.md) | `devops uv sync [OPTIONS]` | Sync project dependencies into the virtual environment. |
 |  | `devops uv lock [OPTIONS]` | Regenerate the uv lockfile. |
 |  | `devops uv python-install [OPTIONS]` | Install project Python version with uv. |

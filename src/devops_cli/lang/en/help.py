@@ -1180,16 +1180,10 @@ class CICommandHelp:
     )
     fail_to_pass: str = (
         "Replay added or modified tests against the merge-base tree to prove a defect fix's "
-        "tests fail unpatched. A changed module under tests/gate/*_checks/ runs its gate row on "
-        "the base and head trees: a case of that module that fails on base and passes on head "
-        "proves the fix. A module that only loses checks, and a deleted module, run no gate row. "
-        "A changed module directly under tests/gate/ runs on the plain base and head trees: a "
-        "stderr problem line on base that disappears on head proves the fix. A fix that changes "
-        "no source code and no module under tests/gate/, or only deletes checks, needs no proof."
+        "tests fail unpatched. A fix that changes no source code needs no proof."
     )
     fail_to_pass_head: str = (
-        "Head git revision supplying the overlaid tests/ tree, the head replay tree and the head "
-        "tree of a gate row run."
+        "Head git revision supplying the overlaid tests/ tree and the head replay tree."
     )
     job_time: str = (
         "Fail when the last runs of a CI job average more than the limit. By default, reads the "

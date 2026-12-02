@@ -65,17 +65,6 @@ The promtool test file of `roadmap-service-recording` SHALL hold a `promql_expr_
 - **WHEN** `uv run devops ci test tests/prometheus/test_k8s_monitoring_alerting.py` runs
 - **THEN** the command exits 0, each record value has a case, and a case that evaluates more rounds than `MAX_PROMTOOL_ROUNDS` fails the check
 
-### Requirement: The SLO rule groups are the output of the renderer
-The four `slo-` groups of the product rule file SHALL equal the render of the specs, the `k8s` row MUST fail when a spec changes and the groups are not rendered again, and `SERVED_SERIES` SHALL hold each record name of the four groups.
-
-#### Scenario: A changed spec with no new render fails
-- **WHEN** a spec changes with no new render and `uv run devops ci --check --only k8s` runs
-- **THEN** the command exits 1 and prints the difference between the four `slo-` groups and the render of the specs
-
-#### Scenario: Each SLO has its recording rules
-- **WHEN** `uv run devops ci test tests/prometheus/test_k8s_monitoring_alerting.py` runs
-- **THEN** the command exits 0, and each of the four groups holds its seven error-ratio rules, its objective rule, its error-budget rule and its window rule
-
 ### Requirement: Each burn-rate alert needs 20 events in its long window
 Each burn-rate alert of the four SLOs SHALL require at least 20 events in its long window, and SHALL hold the long window, the short window, the burn rate and the severity of its row of Table 2 of the SRE guideline.
 
@@ -129,17 +118,6 @@ The product SHALL hold one Sloth `prometheus/v1` spec under `k8s/devops/monitori
 #### Scenario: Each SLO has one spec
 - **WHEN** `uv run devops ci --check --only k8s` runs
 - **THEN** the command exits 0, and the four specs of the folder load and render
-
-### Requirement: The k8s row builds the product dashboards
-The `k8s` row SHALL build `k8s/devops/dashboards`, and SHALL refuse a build whose ConfigMap does not hold each JSON file of the folder, and dashboards that the dashboard linter refuses together, such as two with one uid.
-
-#### Scenario: The committed folder
-- **WHEN** `uv run devops ci --check --only k8s` runs
-- **THEN** the checks of the dashboards folder report a pass
-
-#### Scenario: A dashboard file that the kustomization does not list
-- **WHEN** `uv run devops ci --check --only k8s` runs on a folder that holds a JSON file that its kustomization does not list
-- **THEN** it exits non-zero and names the check of the folder
 
 ### Requirement: Duplicate Job series collapse before the duration join and total count
 The `slo-runner-jobs-duration` spec SHALL collapse duplicate time series per `job_name` with `max by (job_name)` on each side of the `error_query` subtraction and on the completion metric inside `total_query`.
