@@ -115,7 +115,7 @@ The setting `roadmap.stage.toolset` SHALL be `base`, `extended` or `research`, w
 - **THEN** the answer lists the spec file before the source file
 
 ### Requirement: The tool read_issue answers the state of an item
-`read_issue(number)` SHALL answer the state and the labels of an item. For a closed issue it SHALL name the merged pull request that closed it, or say that none did. For a closed pull request it SHALL say whether it merged. Only for an item whose author `trust.is_trusted` accepts, it SHALL answer the title, the first 1500 characters of the body and the last 3 comments that `trust.trusted_replies` keeps, cut to 600 characters each. For another item one fixed line SHALL stand in their place.
+`read_issue(number, comment=0, start_line=1)` SHALL answer the state and the labels of an item, and for a closed item name the closing merged pull request or merge status. Only for an item whose author `trust.is_trusted` accepts, it SHALL answer the title, the first 1500 characters of the body, and the comments that `trust.trusted_replies` keeps in the `#6167` form without fixed count or length caps. For another item one fixed line SHALL stand in their place.
 
 #### Scenario: An issue closed by a merged pull request
 - **WHEN** `read_issue` reads a closed issue of a person with write access whose last closing commit is in a merged pull request
@@ -124,6 +124,10 @@ The setting `roadmap.stage.toolset` SHALL be `base`, `extended` or `research`, w
 #### Scenario: A closed pull request
 - **WHEN** `read_issue` reads a closed pull request that did not merge
 - **THEN** the answer says that the pull request closed with no merge
+
+#### Scenario: Read an issue with five long comments
+- **WHEN** `read_issue` reads an issue with five 5,000-character comments and a comment token budget that holds only the two newest comments
+- **THEN** the answer holds the two newest comments whole, one index line for each of the other three with its number and first line, and no comment is cut to 600 characters
 
 #### Scenario: A comment of an account with no write access
 - **WHEN** `read_issue` reads an issue of a person with write access that holds one comment of a collaborator and one comment of an account with the association `NONE`
@@ -364,3 +368,10 @@ Each `ToolCallRecord` SHALL store `run_index` (default `1`) and `row` (default `
 #### Scenario: First response with cache tokens
 - **WHEN** the first reply reports `input_tokens=100`, `cache_read_tokens=40`, and `cache_write_tokens=10` and a second reply follows
 - **THEN** `first_request_input_tokens` equals `150` and is unchanged by later replies
+
+### Requirement: Paged full comment read in read_issue
+`read_issue(number, comment, start_line)` SHALL return one comment of another issue whole in pages when `comment` is greater than zero, naming the call that reads the next page until the last line.
+
+#### Scenario: Read one long comment in pages
+- **WHEN** `read_issue` reads a 5,000-character comment by its number with a page size of 1,000 characters from line 1 across subsequent `start_line` pages
+- **THEN** each page holds the next part of that comment, and the pages join to the whole comment without missing characters

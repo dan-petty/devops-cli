@@ -340,6 +340,9 @@ class CommentView(BaseModel):
     body: str = ""
     author_association: str | None = None
     author_login: str | None = Field(default=None, validation_alias=AliasPath("user", "login"))
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    html_url: str | None = None
 
 
 class IssueComment(BaseModel):
@@ -990,6 +993,25 @@ class GitHubClient:
             comments = [_read_as(CommentView, item, path=path) for item in listing] + comments
             if len(comments) >= count:
                 break
+        return comments
+
+    def get_issue_comments(
+        self, repo: str, number: int, *, total: int | None = None
+    ) -> list[CommentView]:
+        """Every comment of the issue, oldest first, each with its author."""
+        if total == 0:
+            return []
+        per_page = DEFAULT_GH_REST_PER_PAGE
+        comments: list[CommentView] = []
+        page = 1
+        while True:
+            path = _repo_path(repo, f"issues/{number}/comments?per_page={per_page}&page={page}")
+            listing = self._session.rest("GET", path)
+            batch = [_read_as(CommentView, item, path=path) for item in listing]
+            comments.extend(batch)
+            if len(batch) < per_page or (total is not None and len(comments) >= total):
+                break
+            page += 1
         return comments
 
     def get_closing_pull(self, repo: str, number: int) -> int | None:

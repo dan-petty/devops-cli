@@ -481,6 +481,13 @@ The agent phase SHALL record `tokens` in `AgentOutcome.counts` when `model` retu
 - **WHEN** a model repair ends with 123 tokens across `agent_phase`, `publish_phase`, and `fix_checks_row._report`
 - **THEN** `FixChecksReport.to_json()` contains `"tokens": 123`, `log_job_result` logs `tokens=123` (and omits `tokens=` when `tokens` is `None`), and `grade_report` reports non-null `efficiency.tokens_p50` for `fix_checks`
 
+### Requirement: Fix-checks item comments
+The fix-checks model step SHALL receive the trusted comments of the item in the `#6167` `SectionForm` with `read_comment`, carried across `prepare` and `agent` phases, so an earlier failure reason reaches the model within its window or receives the one-line `read_comment` notice when the section does not fit.
+
+#### Scenario: Failure reason from an earlier attempt reaches fix-checks
+- **WHEN** the fix-checks step builds the model input for an item with a failure reason comment, and also when the comments exceed the available room
+- **THEN** the input holds `# Comments on the item` when the comments fit, or the one-line `read_comment` notice when they do not, and `read_comment` is offered to the step
+
 ### Requirement: Repair step skips a moved head
 When `open_checkout` clones a head branch whose remote tip exists and differs from the judged `status.head_sha`, the repair step SHALL return `skipped` with reason `Head has moved` and exit 0 without raising `RoadmapImplementError`.
 

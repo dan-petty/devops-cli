@@ -94,6 +94,9 @@ REMOVED: Final[tuple[str, ...]] = (
     "DEFAULT_ROADMAP_IMPLEMENT_MAX_REFUSALS",
     "DEFAULT_ROADMAP_IMPLEMENT_MAX_CONSECUTIVE_REFUSALS",
     "DEFAULT_ROADMAP_IMPLEMENT_EXTENSION_MAX_REFUSED",
+    # `read_issue` uses `#6167` window-fit and paged full comment reads (#6189).
+    "CONST_ROADMAP_STAGE_ISSUE_COMMENTS",
+    "CONST_ROADMAP_STAGE_ISSUE_COMMENT_CHARS",
 )
 
 LIMITS: Final[dict[str, tuple[str, str]]] = {
@@ -294,11 +297,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_STAGE_ISSUE_BODY_CHARS": (
         "kept",
         "GitHub text in one `read_issue` answer; the tool cuts data it did not write",
-    ),
-    "CONST_ROADMAP_STAGE_ISSUE_COMMENTS": ("kept", "comments of one `read_issue` answer"),
-    "CONST_ROADMAP_STAGE_ISSUE_COMMENT_CHARS": (
-        "kept",
-        "GitHub text in one comment of a `read_issue` answer",
     ),
     "CONST_ROADMAP_STAGE_ISSUE_TITLE_CHARS": (
         "kept",

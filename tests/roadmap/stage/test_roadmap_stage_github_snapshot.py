@@ -212,6 +212,23 @@ def test_prepare_writes_named_issues_with_comments(
     assert issue_12["comments"] == ["Keep the API small."]
 
 
+def test_prepare_writes_all_trusted_comments_without_cut_or_count(
+    stage_repo: StageRepo, fake_github: GitHubApiFake, tmp_path: Path
+) -> None:
+    long_comments = [f"Comment {n}: " + ("c" * 1000) for n in range(1, 6)]
+    _route_issue(fake_github, 12, comments=len(long_comments))
+    _route_comments(
+        fake_github,
+        12,
+        [{"body": body, **_OWNER} for body in long_comments],
+    )
+
+    store = InMemoryRoadmapStore(repo=STAGE_REPO)
+    folders, _ = _prepare(store, stage_repo, tmp_path, body="Follows #12.")
+
+    assert _issue_file(folders, 12)["comments"] == long_comments
+
+
 def test_prepare_writes_open_pull_requests_with_paths(
     stage_repo: StageRepo, fake_github: GitHubApiFake, tmp_path: Path
 ) -> None:

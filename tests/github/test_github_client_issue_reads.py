@@ -271,6 +271,27 @@ def test_an_issue_with_no_comment_makes_no_request(github_api: GitHubApiFake) ->
     assert (found, github_api.requested) == ([], [])
 
 
+def test_get_issue_comments_paginates_all_pages(github_api: GitHubApiFake) -> None:
+    github_api.route("GET", _comments_path(1), _comments(range(1, 101)))
+    github_api.route("GET", _comments_path(2), _comments(range(101, 106)))
+
+    found = _client().get_issue_comments(_REPO, 7, total=105)
+
+    assert ([comment.body for comment in found], github_api.requested) == (
+        [f"comment {n}" for n in range(1, 106)],
+        [
+            f"GET https://api.github.com{_comments_path(1)}",
+            f"GET https://api.github.com{_comments_path(2)}",
+        ],
+    )
+
+
+def test_get_issue_comments_with_zero_total_makes_no_request(github_api: GitHubApiFake) -> None:
+    found = _client().get_issue_comments(_REPO, 7, total=0)
+
+    assert (found, github_api.requested) == ([], [])
+
+
 def _events_path() -> str:
     return f"{_ISSUE}/events?per_page=100"
 

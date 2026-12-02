@@ -76,6 +76,7 @@ from devops_cli.roadmap.implement.implement_pull import (
     read_draft,
 )
 from devops_cli.roadmap.implement.implement_step import ItemReader, find_change
+from devops_cli.roadmap.item_comments import HeldComment, held_comments
 from devops_cli.roadmap.phases.publish import NewTree, Published, PublishTarget
 from devops_cli.roadmap.refine.refine import sanitize_text
 from devops_cli.roadmap.status_sync import job_holds
@@ -310,6 +311,7 @@ class FixRound:
     log: str = ""
     rounds: int = 0
     errors: int = 0
+    comments: tuple[HeldComment, ...] = ()
 
     def report(
         self,
@@ -692,7 +694,19 @@ def judge_round(
         )
         end_round(store, facts, FixChecksResult.WAIT)
         return facts.report(FixChecksResult.WAIT, "CI infrastructure failure; waiting")
-    return facts
+    return FixRound(
+        repo,
+        pull,
+        status,
+        item_num,
+        item,
+        heads,
+        failed_check.name,
+        log,
+        current_rounds,
+        errors,
+        held_comments(store.comments_on(item_num)),
+    )
 
 
 def run_fix_checks(
