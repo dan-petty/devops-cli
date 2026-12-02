@@ -145,7 +145,7 @@ def test_globs_placeholders_filters_fences_and_single_git_call(
     _write(
         tmp_path,
         "docs/ONE.md",
-        "Valid dir glob `tests/gate/*_checks/`.\n"
+        "Valid dir glob `tests/docs/*_cases/`.\n"
         "Bad file glob `src/devops_cli/docs/*.missing`.\n"
         "Target `docs/NEW_GUIDE.md` *(target)*.\n"
         "Target note `docs/FUTURE.md` _(target: later)_.\n"
@@ -160,14 +160,14 @@ def test_globs_placeholders_filters_fences_and_single_git_call(
         "```\n`docs/IN_FENCE.md`\n```\n",
     )
     for i in range(10):
-        _write(tmp_path, f"docs/PAGE_{i}.md", f"Page {i} `tests/gate/*_checks/`.\n")
+        _write(tmp_path, f"docs/PAGE_{i}.md", f"Page {i} `tests/docs/*_cases/`.\n")
 
     tracked = [
         "pyproject.toml",
         "AGENTS.md",
         "docs/ONE.md",
         *[f"docs/PAGE_{i}.md" for i in range(10)],
-        "tests/gate/tree_checks/a.py",
+        "tests/docs/one_cases/a.py",
         "tests/support/fakes/clock.py",
         "src/devops_cli/docs/inventory.py",
         "src/devops_cli/roadmap/run.py",
