@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.271.6](https://github.com/dan-petty/devops-cli/compare/v0.271.5...v0.271.6) (2026-12-02)
+
+
+### Code Refactoring
+
+* **ci:** define each check in pre-commit and make targets ([#8127](https://github.com/dan-petty/devops-cli/issues/8127)) ([983353b](https://github.com/dan-petty/devops-cli/commit/983353be6319ee7c87373688b5090ea101998522))
+
 ## [0.271.5](https://github.com/dan-petty/devops-cli/compare/v0.271.4...v0.271.5) (2026-12-02)
 
 
