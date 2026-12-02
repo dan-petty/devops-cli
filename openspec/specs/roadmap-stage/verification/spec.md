@@ -470,3 +470,14 @@ The test suite MUST hold the #3410 claim, the literal `! git grep -n -F devops_c
 #### Scenario: The #3410 claim is checked
 - **WHEN** The test builds the verification input for the #3410 issue body with the recorded #3378 plan and its files, and a `false_premise` finding quotes the literal from a file that the #3378 pull request changed.
 - **THEN** The input holds the #3378 file with the literal, the recorded #3378 plan holds no move group, and the finding is open.
+
+### Requirement: The review prompt states the configured repair rounds
+The stage review prompt (`roadmap_stage_verify_tools.md`) SHALL render the base repair-round count from `roadmap.stage.verify_repair_rounds` and the conditional extra-round ceiling from `roadmap.stage.verify_repair_rounds_ceiling`, leaving no unreplaced placeholder or hardcoded count.
+
+#### Scenario: Default settings
+- **WHEN** `agent_instructions` renders the stage review prompt with default settings
+- **THEN** the rendered prompt contains `up to 2 repair rounds` and `up to 4 repair rounds in total`, and contains no unreplaced placeholder
+
+#### Scenario: Configured base and ceiling counts
+- **WHEN** `agent_instructions` renders the stage review prompt with `roadmap.stage.verify_repair_rounds` set to 4 and `roadmap.stage.verify_repair_rounds_ceiling` set to 5
+- **THEN** the rendered prompt contains `up to 4 repair rounds`, `One more round can follow while a review fixes more findings than it adds`, and `up to 5 repair rounds in total`, and contains no `up to two repair rounds`

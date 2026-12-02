@@ -105,6 +105,8 @@ _CALL_BUDGET_PLACEHOLDERS: Final[tuple[str, ...]] = (
     "plan_calls_notice",
     "review_calls_advised",
     "review_calls_notice",
+    "verify_repair_rounds",
+    "verify_repair_rounds_ceiling",
 )
 
 

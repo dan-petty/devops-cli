@@ -52,6 +52,8 @@ from tests.support.roadmap_fix_plan import head_files, place
 from tests.support.scripted_model import Script, call
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from devops_cli.roadmap.stage.stage import StageClient
     from devops_cli.roadmap.stage.stage_verify import Locator
 
@@ -1362,3 +1364,30 @@ def test_a_quote_from_a_named_pull_request_file_is_evidence_for_the_3410_claim()
     assert STAGE_3410_LITERAL in given.pull_requests[3378].files[STAGE_3378_FILE]
     assert "src/devops_cli/roadmap/stage/" not in plan["tasks.md"]
     assert open_findings([finding], given) == [finding]
+
+
+def test_agent_instructions_render_repair_rounds_from_settings(
+    config: Callable[..., Path],
+) -> None:
+    """`agent_instructions` renders `verify_repair_rounds` and `verify_repair_rounds_ceiling`
+    with default and configured values and leaves no unresolved placeholders (#5491)."""
+    default_prompt = agent_instructions("System.")
+    assert "up to two repair rounds" not in default_prompt
+    assert "up to 2 repair rounds" in default_prompt
+    assert (
+        "One more round can follow while a review fixes more findings than it adds, "
+        "up to 4 repair rounds in total." in default_prompt
+    )
+    assert "{{verify_repair_rounds}}" not in default_prompt
+    assert "{{verify_repair_rounds_ceiling}}" not in default_prompt
+
+    config(roadmap={"stage": {"verify_repair_rounds": 4, "verify_repair_rounds_ceiling": 5}})
+    configured_prompt = agent_instructions("System.")
+    assert "up to two repair rounds" not in configured_prompt
+    assert "up to 4 repair rounds" in configured_prompt
+    assert (
+        "One more round can follow while a review fixes more findings than it adds, "
+        "up to 5 repair rounds in total." in configured_prompt
+    )
+    assert "{{verify_repair_rounds}}" not in configured_prompt
+    assert "{{verify_repair_rounds_ceiling}}" not in configured_prompt
