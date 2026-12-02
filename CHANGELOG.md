@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.271.3](https://github.com/dan-petty/devops-cli/compare/v0.271.2...v0.271.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **tests:** use the interface lo in the IPv6 zone scrape test ([#8133](https://github.com/dan-petty/devops-cli/issues/8133)) ([c1adabb](https://github.com/dan-petty/devops-cli/commit/c1adabbbbc9bd879b67113bf3cb49e18e25c0bfd)), closes [#8131](https://github.com/dan-petty/devops-cli/issues/8131)
+
 ## [0.271.2](https://github.com/dan-petty/devops-cli/compare/v0.271.1...v0.271.2) (2026-12-02)
 
 
