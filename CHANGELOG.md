@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.271.0](https://github.com/dan-petty/devops-cli/compare/v0.270.9...v0.271.0) (2026-12-02)
+
+
+### Features
+
+* **ai:** read page text through the Playwright browser ([#8060](https://github.com/dan-petty/devops-cli/issues/8060)) ([5a756f7](https://github.com/dan-petty/devops-cli/commit/5a756f764588cb42e3e306ee6e9df205d69c08b6)), closes [#8050](https://github.com/dan-petty/devops-cli/issues/8050)
+
+
+### Bug Fixes
+
+* **adr:** exclude ADR records from rumdl-check hook ([#8113](https://github.com/dan-petty/devops-cli/issues/8113)) ([8c0b3bb](https://github.com/dan-petty/devops-cli/commit/8c0b3bbb69d205bfa9541db8a335067ffce298e8))
+* **ci:** trigger copilot setup steps on all input files ([#7972](https://github.com/dan-petty/devops-cli/issues/7972)) ([#8106](https://github.com/dan-petty/devops-cli/issues/8106)) ([51a6144](https://github.com/dan-petty/devops-cli/commit/51a6144669c9b8a6f5ca0c6f5380455a74d2a55f))
+* **deps:** update node to v24.23.0 ([#8101](https://github.com/dan-petty/devops-cli/issues/8101)) ([df2b456](https://github.com/dan-petty/devops-cli/commit/df2b456da536acfe38304f8e703711db34686bd8))
+* **k8s:** decode %25 IPv6 zone escapes on urllib hosts ([#8035](https://github.com/dan-petty/devops-cli/issues/8035)) ([#8108](https://github.com/dan-petty/devops-cli/issues/8108)) ([3af9c94](https://github.com/dan-petty/devops-cli/commit/3af9c94d1fe52efa0571ddf6962c3f4fe997305b))
+* **k8s:** retry chart render on transient download errors ([#8114](https://github.com/dan-petty/devops-cli/issues/8114)) ([dc6c00b](https://github.com/dan-petty/devops-cli/commit/dc6c00b608aa2fc0ab02033528e71342c93a2098))
+* **k8s:** tag base devops-cli images with set-by-environment ([#7893](https://github.com/dan-petty/devops-cli/issues/7893)) ([#8103](https://github.com/dan-petty/devops-cli/issues/8103)) ([aac9cc4](https://github.com/dan-petty/devops-cli/commit/aac9cc4d617015d8e2536820ef3e30b0780ad8f3))
+* **repos:** onboard row 13 ignores the deployed Service list ([#8100](https://github.com/dan-petty/devops-cli/issues/8100)) ([a5ee436](https://github.com/dan-petty/devops-cli/commit/a5ee43635a3213541281d5b9173cdff359fb0ebc))
+* **roadmap:** count no moved head as a fix_checks failure ([#8099](https://github.com/dan-petty/devops-cli/issues/8099)) ([8a41ea6](https://github.com/dan-petty/devops-cli/commit/8a41ea6aa2cb9633cea2f4d5737f0b8265f10de5))
+* **roadmap:** name moved stage modules in trigger set ([#8082](https://github.com/dan-petty/devops-cli/issues/8082)) ([7704a1d](https://github.com/dan-petty/devops-cli/commit/7704a1d32c8ab668974b9b23cf252bef486dff5f))
+* **roadmap:** pass --no-sync in test form collection ([#7999](https://github.com/dan-petty/devops-cli/issues/7999)) ([#8107](https://github.com/dan-petty/devops-cli/issues/8107)) ([c865604](https://github.com/dan-petty/devops-cli/commit/c865604bd31f72507177872c7103a78ff2bc1861))
+* **roadmap:** plan files keep the cost mark and line estimates ([#8047](https://github.com/dan-petty/devops-cli/issues/8047)) ([b6a0523](https://github.com/dan-petty/devops-cli/commit/b6a05233dc0f50eedb34a6582545d02bb1174ddc))
+* **roadmap:** preserve commas in pending-person criteria ([#8061](https://github.com/dan-petty/devops-cli/issues/8061)) ([2ffcc77](https://github.com/dan-petty/devops-cli/commit/2ffcc77ad2b47888caa924cc78f9c61dd17d8fab))
+* **roadmap:** replace removed crawl4ai fixture in test ([#8120](https://github.com/dan-petty/devops-cli/issues/8120)) ([003e7cc](https://github.com/dan-petty/devops-cli/commit/003e7cc128d21703ef69cce5c2733ffef2ffb664)), closes [#8117](https://github.com/dan-petty/devops-cli/issues/8117)
+* **roadmap:** require a fetched page before accepting lacks ([#8110](https://github.com/dan-petty/devops-cli/issues/8110)) ([c426d3f](https://github.com/dan-petty/devops-cli/commit/c426d3fbd0b8cc9a3e0543f2aac24acc1e461fc0))
+
 ## [0.270.9](https://github.com/dan-petty/devops-cli/compare/v0.270.8...v0.270.9) (2026-12-02)
 
 
