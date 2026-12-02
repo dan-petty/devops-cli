@@ -5638,7 +5638,7 @@ class RoadmapMessages:
     stage_weakened_entry: str = "**{check}**: Stopped: {stopped} Safeguard: {safeguard}"
     # A line starts with a fixed word, so that a criterion cannot start a block (a heading or a task).
     stage_criteria_line: str = "Group {group}: {criterion}"
-    stage_criteria_pending: str = "Pending person: {criterion}, {reason}"
+    stage_criteria_pending: str = "Pending person: {entry}"
     stage_problem_path: str = (
         "Group {group} names `{path}` in {place}. The staged commit has no such file, and no "
         "group up to group {group} creates it. Name a file that exists. In a stage reply, make "
