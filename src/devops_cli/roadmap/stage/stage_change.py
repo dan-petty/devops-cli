@@ -3372,6 +3372,15 @@ def _capabilities(specs: Sequence[StageSpec], known: Collection[str]) -> str:
     )
 
 
+def _existing_tool(proposal: StageProposal) -> str:
+    """The body of `## Existing Tool Considered`: the text of the plan, and the builds-own sentence
+    as its last line when the plan builds its own tool (#5217)."""
+    text = proposal.existing_tool.strip()
+    if proposal.builds_own:
+        return f"{text}\n\n{MESSAGES.roadmap.stage_builds_own}"
+    return text
+
+
 def _proposal_file(proposal: StageProposal, known: Collection[str]) -> str:
     texts = MESSAGES.roadmap
     changes = [*proposal.what_changes, texts.stage_fits_one_pr]
@@ -3383,7 +3392,7 @@ def _proposal_file(proposal: StageProposal, known: Collection[str]) -> str:
         f"## Capabilities\n\n{_capabilities(proposal.specs, known)}\n\n"
         f"## Impact\n\n{impact}\n\n"
         f"## Feasibility\n\n{_bullets(proposal.feasibility)}\n\n"
-        f"## Existing Tool Considered\n\n{proposal.existing_tool.strip()}\n\n"
+        f"## Existing Tool Considered\n\n{_existing_tool(proposal)}\n\n"
         f"## Dependencies\n\n{dependencies}\n"
     )
 
@@ -3415,6 +3424,12 @@ def _paths(paths: Sequence[str], created: Collection[str] = ()) -> str:
     """The names as code spans, a created path with its mark."""
     mark = MESSAGES.roadmap.stage_group_new
     return ", ".join(f"`{p}`{mark if p in created else ''}" for p in paths)
+
+
+def _line_estimates(group: StageGroup) -> str:
+    """The created paths of `group` with their line estimates, each in a code span, in the order of
+    its created paths (#5217)."""
+    return ", ".join(f"`{path}` {group.creates_lines[path]}" for path in group.creates)
 
 
 def _task_texts(group: StageGroup) -> list[str]:
@@ -3487,9 +3502,10 @@ def regenerates_documents(changes: Sequence[str]) -> bool:
 
 def group_text(index: int, group: StageGroup) -> str:
     """The group as `tasks.md` holds it, numbered `index`: its kind and its files on one line, the
-    `Adds:` line of the identifiers that it adds, and the tasks of its kind. The plan reader reads
-    the kind from that line, because a `manifest` group has the tasks of a `behavior` group
-    (#5205), and the added identifiers from the line under it (#3453). `group` is a validated
+    line estimate of each created path under it, the `Adds:` line of the identifiers that it adds,
+    and the tasks of its kind. The plan reader reads the kind from that line, because a `manifest`
+    group has the tasks of a `behavior` group (#5205), the added identifiers from the line under it
+    (#3453), and the line estimates from the `New lines:` line (#5217). `group` is a validated
     group: its texts are on one line (`one_line`), and `verify` holds no backtick (`form_problems`).
     A group built with `model_construct` skips that check, and no caller renders one."""
     texts = MESSAGES.roadmap
@@ -3498,12 +3514,17 @@ def group_text(index: int, group: StageGroup) -> str:
         reads=_paths(group.reads) or texts.stage_group_no_reads,
         changes=_paths(group.changes, group.creates),
     )
+    estimates = (
+        "\n" + texts.stage_group_new_lines.format(lines=_line_estimates(group))
+        if group.creates
+        else ""
+    )
     adds = "\n" + texts.stage_group_adds.format(adds=_paths(group.adds)) if group.adds else ""
     tasks = "".join(
         f"- [ ] {index}.{number} {task}\n"
         for number, task in enumerate(_task_texts(group), start=1)
     )
-    return f"## {index}. {group.title}\n\n{files}{adds}\n\n{tasks}"
+    return f"## {index}. {group.title}\n\n{files}{estimates}{adds}\n\n{tasks}"
 
 
 def criteria_section(criteria: Sequence[StageCriterion]) -> str:

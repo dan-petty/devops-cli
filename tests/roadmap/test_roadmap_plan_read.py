@@ -48,12 +48,6 @@ def _files(proposal: StageProposal, known: set[str] | None = None) -> dict[str, 
     return render_change(CHANGE, proposal, known or {"comment-thread"}, created=CREATED)
 
 
-def _same_group(dropped: StageGroup) -> StageGroup:
-    """The original group with one estimated line for each created path, as the writer drops the
-    estimate of a created file and the reader gives it one."""
-    return dropped.model_copy(update={"creates_lines": dict.fromkeys(dropped.creates, 1)})
-
-
 def test_a_rendered_change_reads_back() -> None:
     original = make_stage_proposal()
 
@@ -64,7 +58,7 @@ def test_a_rendered_change_reads_back() -> None:
         original.skip_specs,
         original.criteria,
     )
-    assert read.groups == [_same_group(group) for group in original.groups]
+    assert read.groups == original.groups
 
 
 def test_a_change_with_a_nested_capability_reads_back() -> None:
@@ -157,7 +151,7 @@ def test_the_reader_reads_a_process_group_and_a_documented_group() -> None:
 
     read = read_change(files)
 
-    assert read.groups == [_same_group(group) for group in original.groups]
+    assert read.groups == original.groups
 
 
 def test_a_documents_task_without_the_regeneration_step_reads_back_with_its_verb() -> None:
@@ -526,7 +520,7 @@ def test_each_group_kind_reads_back(kind: str) -> None:
 
     read = read_change(_files(original, known=set()))
 
-    assert read.groups == [_same_group(group) for group in original.groups]
+    assert read.groups == original.groups
     assert [group.kind.value for group in read.groups] == [kind]
 
 
@@ -687,12 +681,43 @@ def test_a_changed_reference_is_no_fact_of_the_files() -> None:
 def test_the_fields_that_no_file_holds() -> None:
     from devops_cli.roadmap.plan_read import FIELDS_NOT_IN_FILES
 
-    assert (
-        frozenset(
-            {"summary", "pull_request_body", "builds_own", "creates_lines", "weakened_checks"}
-        )
-        == FIELDS_NOT_IN_FILES
+    assert frozenset({"summary", "pull_request_body", "weakened_checks"}) == FIELDS_NOT_IN_FILES
+
+
+def test_builds_own_reads_back() -> None:
+    from devops_cli.roadmap.plan_read import file_facts
+
+    built = make_stage_proposal(builds_own=True)
+    adopted = make_stage_proposal(builds_own=False)
+
+    read_built = read_change(_files(built))
+    read_adopted = read_change(_files(adopted))
+
+    assert read_built.builds_own is True
+    assert read_built.existing_tool == built.existing_tool
+    assert read_built == file_facts(built)
+    assert read_adopted.builds_own is False
+    assert read_adopted == file_facts(adopted)
+
+
+def test_created_line_estimates_read_back() -> None:
+    from devops_cli.roadmap.plan_read import file_facts
+
+    original = make_stage_proposal()
+
+    read = read_change(_files(original))
+
+    assert read.groups[0].creates_lines == {"tests/test_sample.py": 40}
+    assert read == file_facts(original)
+
+    files = _files(original)
+    files[f"openspec/changes/{CHANGE}/tasks.md"] = "\n".join(
+        line
+        for line in files[f"openspec/changes/{CHANGE}/tasks.md"].splitlines()
+        if not line.startswith("New lines:")
     )
+    legacy = read_change(files)
+    assert legacy.groups[0].creates_lines == {"tests/test_sample.py": 1}
 
 
 def _golden_plans() -> list[str]:
@@ -714,7 +739,11 @@ def test_each_golden_plan_reads_back(case: str) -> None:
     plan = json.loads((GOLDEN / case / "plan.json").read_text(encoding="utf-8"))
     original = StageProposal.model_validate(plan)
 
-    assert read_change(_files(original, known=set())) == file_facts(original)
+    read = read_change(_files(original, known=set()))
+
+    assert read == file_facts(original)
+    if case.startswith("3247-"):
+        assert read.builds_own is True
 
 
 def _head_files(head: str) -> dict[str, str]:
@@ -727,13 +756,17 @@ def _head_files(head: str) -> dict[str, str]:
     }
 
 
-# The change folders of three plan pull requests that the stage job wrote, at their heads: #4963
+# The change folders of plan pull requests that the stage job wrote, at their heads: #4963
 # and #5032 hold `manifest` groups that the job wrote with no `Kind:` line, and #5182 holds two
 # `other` groups.
 PLAN_HEAD_KINDS: dict[str, list[str]] = {
+    "4917-ba8cc66fd2f4": ["behavior", "behavior", "other", "other"],
     "4963-9c4b2cf75c64": ["behavior", "behavior", "manifest", "other"],
     "5032-7fd165f69611": ["behavior", "behavior", "manifest", "manifest", "other"],
     "5182-5209df86045d": ["other", "other"],
+    "5350-ccfbab2e9586": ["behavior", "behavior", "other"],
+    "5390-8d08977ffff4": ["behavior"] * 9 + ["other", "other", "other"],
+    "5407-ecc08320bf60": ["manifest", "other", "other"],
 }
 
 
@@ -742,6 +775,10 @@ def test_a_plan_head_reads_with_its_kinds(head: str) -> None:
     read = read_change(_head_files(head))
 
     assert [group.kind.value for group in read.groups] == PLAN_HEAD_KINDS[head]
+    assert read.builds_own is False
+    assert [group.creates_lines for group in read.groups] == [
+        dict.fromkeys(group.creates, 1) for group in read.groups
+    ]
 
 
 # ── The property: write, then read, keeps each fact that the files hold ───────────────────

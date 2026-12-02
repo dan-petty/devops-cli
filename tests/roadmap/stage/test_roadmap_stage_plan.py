@@ -58,6 +58,7 @@ from devops_cli.roadmap.stage.stage_change import (
     check_proposal,
     closing_keyword_in,
     content_problems,
+    group_text,
     measure_groups,
     moved_modules,
     render_change,
@@ -748,12 +749,14 @@ def test_a_created_file_adds_32_tokens_for_each_estimated_line(stage_repo: Stage
         .groups[0]
         .model_copy(update={"creates_lines": {"tests/test_sample.py": 1500}})
     )
-    small = group.model_copy(update={"creates_lines": {"tests/test_sample.py": 1}})
+    # Both estimates hold the same count of tokens as digits in the `New lines:` line, so the
+    # difference is the 32 tokens of each estimated line.
+    small = group.model_copy(update={"creates_lines": {"tests/test_sample.py": 1000}})
 
     (big,) = measure_groups(stage_repo.clone, [group], shared=[])
     (one,) = measure_groups(stage_repo.clone, [small], shared=[])
 
-    assert big.tokens - one.tokens == (1500 - 1) * CREATED_LINE_TOKENS
+    assert big.tokens - one.tokens == (1500 - 1000) * CREATED_LINE_TOKENS
 
 
 def _half(heavy: StageGroup, title: str) -> StageGroup:
@@ -1195,6 +1198,48 @@ def test_a_group_with_no_reads_is_valid_and_its_line_says_none() -> None:
     assert (
         "Reads: none. Changes: `src/devops_cli/sample.py`, `tests/test_sample.py` (new).\n" in tasks
     )
+
+
+def test_a_group_writes_the_line_estimate_of_each_created_path() -> None:
+    group = StageGroup.model_validate(
+        _group(
+            changes=["src/devops_cli/sample.py", "tests/test_sample.py", "tests/test_other.py"],
+            creates=["tests/test_sample.py", "tests/test_other.py"],
+            creates_lines={"tests/test_sample.py": 40, "tests/test_other.py": 12},
+        )
+    )
+
+    text = group_text(1, group)
+
+    assert (
+        "Changes: `src/devops_cli/sample.py`, `tests/test_sample.py` (new), "
+        "`tests/test_other.py` (new).\n"
+        "New lines: `tests/test_sample.py` 40, `tests/test_other.py` 12\n"
+    ) in text
+    plain = StageGroup.model_validate(_group(creates=[], creates_lines={}))
+    assert "New lines:" not in group_text(1, plain)
+    for builds_own, holds in ((True, True), (False, False)):
+        files = render_change(
+            "1-x",
+            make_stage_proposal(builds_own=builds_own),
+            ["comment-thread"],
+            created=TODAY.date(),
+        )
+        proposal = files["openspec/changes/1-x/proposal.md"]
+        assert ("This change builds its own tool." in proposal) is holds
+
+
+def test_a_true_builds_own_ends_the_existing_tool_section() -> None:
+    files = render_change(
+        "1-x", make_stage_proposal(builds_own=True), ["comment-thread"], created=TODAY.date()
+    )
+    proposal = files["openspec/changes/1-x/proposal.md"]
+    section = proposal.partition("## Existing Tool Considered\n\n")[2].partition(
+        "\n\n## Dependencies"
+    )[0]
+
+    assert section.splitlines()[-1] == "This change builds its own tool."
+    assert make_stage_proposal().existing_tool in section
 
 
 _DOCUMENTS_ONLY: dict[str, Any] = {
