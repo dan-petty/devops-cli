@@ -14,14 +14,48 @@ on:
     # `branches` filter keeps each release tag from starting a run.
     branches: [main]
     paths:
+      # Re-run setup when the workflow definition itself changes (#7972).
       - .github/workflows/copilot-setup-steps.yml
+      # Step "Copy the agent tools of the devtools image" invokes this composite action.
       - .github/actions/devtools-commands/**
+      # Step "Copy the agent tools of the devtools image" pulls binaries from devtools-bin built here.
       - .devcontainer/Dockerfile
+      # Step "Set up uv toolchain" invokes this composite action to install uv, Python, and dependencies.
+      - .github/actions/setup-toolchain/**
+      # Step "Set up uv toolchain" runs `uv sync --locked` against `uv.lock`; broken locks fail setup.
+      - uv.lock
+      # Step "Set up uv toolchain" reads dependency groups and project metadata from `pyproject.toml`.
+      - pyproject.toml
+      # Step "Set up Node.js" reads `node-version-file: .node-version` to select the Node.js runtime.
+      - .node-version
+      # Step "Install OpenSpec" reads Node tool declarations and version constraints from `package.json`.
+      - package.json
+      # Step "Install OpenSpec" runs `npm ci --ignore-scripts` against `package-lock.json`.
+      - package-lock.json
+      # Step "Install the git hooks" runs `uv run pre-commit install --install-hooks` using `.pre-commit-config.yaml`.
+      - .pre-commit-config.yaml
   pull_request:
     paths:
+      # Re-run setup before merge when the workflow definition itself changes (#7972).
       - .github/workflows/copilot-setup-steps.yml
+      # Step "Copy the agent tools of the devtools image" invokes this composite action.
       - .github/actions/devtools-commands/**
+      # Step "Copy the agent tools of the devtools image" pulls binaries from devtools-bin built here.
       - .devcontainer/Dockerfile
+      # Step "Set up uv toolchain" invokes this composite action to install uv, Python, and dependencies.
+      - .github/actions/setup-toolchain/**
+      # Step "Set up uv toolchain" runs `uv sync --locked` against `uv.lock`; broken locks fail setup.
+      - uv.lock
+      # Step "Set up uv toolchain" reads dependency groups and project metadata from `pyproject.toml`.
+      - pyproject.toml
+      # Step "Set up Node.js" reads `node-version-file: .node-version` to select the Node.js runtime.
+      - .node-version
+      # Step "Install OpenSpec" reads Node tool declarations and version constraints from `package.json`.
+      - package.json
+      # Step "Install OpenSpec" runs `npm ci --ignore-scripts` against `package-lock.json`.
+      - package-lock.json
+      # Step "Install the git hooks" runs `uv run pre-commit install --install-hooks` using `.pre-commit-config.yaml`.
+      - .pre-commit-config.yaml
 
 permissions: {}
 

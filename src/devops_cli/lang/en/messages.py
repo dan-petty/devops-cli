@@ -845,25 +845,16 @@ class K8sMessages:
         "The renders of {source} name no image, so the check resolved nothing and did not pass."
     )
     image_pins_dry_run: str = "Each image that the renders name is then resolved with this request: HEAD https://<registry>/v2/<repository>/manifests/<reference>"
-    crawl4ai_check_token_missing: str = (
-        "The keyring holds no entry crawl4ai_api_token. Store the token once with 'devops config "
-        "set crawl4ai.api_token'. The check sent no request."
+    browser_check_passed: str = (
+        "All {count} checks of the browser server passed: it loads a public page, it reaches no "
+        "internal address, and no public page opens a connection to it on loopback."
     )
-    crawl4ai_check_passed: str = (
-        "Crawl4AI refused all {internal} requests for internal targets and all {open} requests "
-        "without the token, and a pod with its label opens no connection to the {destinations} "
-        "destinations."
+    browser_check_failed: str = (
+        "{count} check(s) of the browser server failed: {detail}. Do not fix this in the client: "
+        "file the evidence as an issue, and correct the NetworkPolicy or the release of the server."
     )
-    crawl4ai_check_failed: str = (
-        "{count} check(s) of the Crawl4AI service failed: {detail}. The service serves a target "
-        "that it must refuse, or a control is missing. Do not fix this in code: file the "
-        "evidence upstream and as a comment on issue #3884."
-    )
-    crawl4ai_check_failed_requests: str = "{count} request(s) with the token were not refused"
-    crawl4ai_check_failed_open: str = "{count} request(s) without the token were not refused"
-    crawl4ai_check_failed_pod: str = "the pod opened a connection to {roles}"
-    crawl4ai_check_dry_run: str = (
-        "A dry run sends no request and starts no process. The calls above run in this order."
+    browser_check_dry_run: str = (
+        "A dry run connects to nothing and starts no process. The calls above run in this order."
     )
     searxng_check_passed: str = (
         "All {rows} search rows of SearXNG passed, and the pods open no connection to the "
@@ -1025,9 +1016,7 @@ class K8sMessages:
     table_title_kube_linter: str = "Kube-Linter Manifest Security Checks"
     table_title_polaris: str = "Polaris Cluster Audit"
     table_title_pluto: str = "Pluto Deprecated Kubernetes API Version Audit"
-    table_title_crawl4ai_internal: str = "Crawl4AI: requests with the token for internal targets"
-    table_title_crawl4ai_open: str = "Crawl4AI: requests without the token"
-    table_title_crawl4ai_pod: str = "Pod with the label of the service: connects"
+    table_title_browser_check: str = "Browser server checks"
     table_title_searxng_search: str = "SearXNG: search requests with format=json"
     table_title_searxng_pod: str = "SearXNG: connects from throwaway pods"
     table_title_image_pins: str = "Image Pins of the Argo CD Applications"
@@ -3549,6 +3538,9 @@ class RoadmapMessages:
     alternatives_block_reason: str = "Reason: {reason}"
     alternatives_block_covers: str = "Covers:"
     alternatives_block_lacks: str = "Lacks:"
+    alternatives_block_lacks_unverified: str = (
+        "Lacks: the check did not verify the function on a fetched page."
+    )
     alternatives_maintained: str = "maintained"
     alternatives_not_maintained: str = "not maintained"
     # `devops roadmap implement` (#2664): the refusals of a step, and why a step stops.
@@ -5853,6 +5845,12 @@ class RoadmapMessages:
     # The empty value of `reads` ends in no stop of its own: `stage_group_files` ends the sentence.
     stage_group_no_reads: str = "none"
     stage_group_new: str = " (new)"
+    # The line under the files line of a group that creates a path: each created path in a code span
+    # and its estimated number of lines. The plan reader reads them from this line (#5217).
+    stage_group_new_lines: str = "New lines: {lines}"
+    # The last line of `## Existing Tool Considered` of the proposal when the plan builds its own
+    # tool instead of adopting one. The plan reader reads the cost mark from it (#5217).
+    stage_builds_own: str = "This change builds its own tool."
     # The line under the kind and the files of a group: the identifiers that a behavior group adds,
     # each in a code span. The plan reader reads them from this line (#3453).
     stage_group_adds: str = "Adds: {adds}"

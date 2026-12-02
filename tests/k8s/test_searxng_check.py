@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 
-from devops_cli.k8s import searxng_check, service_probe
 from devops_cli.k8s.searxng_check import OFF_ENGINES, REPLY_KEYS, reply_problems
 
 _KEYS = (
@@ -161,11 +160,3 @@ def test_an_engine_that_the_caller_names_is_a_problem_in_the_hits() -> None:
         reply_problems(200, body),
         [("pypi" in problem) for problem in reply_problems(200, body, also_off=("pypi",))],
     ) == ([], [True])
-
-
-def test_the_check_uses_the_probe_code_that_crawl4ai_check_uses() -> None:
-    assert (
-        searxng_check.probe_from_pod is service_probe.probe_from_pod,
-        searxng_check.plan_probe_from_pod is service_probe.plan_probe_from_pod,
-        searxng_check.service_cluster_ip is service_probe.service_cluster_ip,
-    ) == (True, True, True)

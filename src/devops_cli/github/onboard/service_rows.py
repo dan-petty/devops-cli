@@ -5,9 +5,12 @@ onboard` (#1359, #3771, #3772), which this command replaces.
 
 from __future__ import annotations
 
+import os
 import sys
-from collections.abc import Callable
+import tempfile
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import yaml
@@ -23,6 +26,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import ConfigurationError, DevOpsCLIError
+from devops_cli.exceptions.k8s import ApplicationSourceError, KubernetesError
 from devops_cli.github.labels import LabelSpec, diff_labels
 from devops_cli.github.onboard.baseline import LABELS_FILE
 from devops_cli.github.onboard.model import (
@@ -39,14 +43,13 @@ from devops_cli.roadmap.title_labels import declared_label_specs
 from devops_cli.roadmap.workflow_labels import WORKFLOW_LABELS
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from devops_cli.ai.rag.qdrant import QdrantClient
     from devops_cli.config.settings import Settings
     from devops_cli.github.app_installation import GitHubApp
     from devops_cli.github.onboard.baseline import Baseline
     from devops_cli.github.onboard.routes import RouteWriter
     from devops_cli.github.session import GitHubSession
+    from devops_cli.k8s.app_sources import SourceTrees
     from devops_cli.k8s.environment import EnvironmentTree
 
 _WEBHOOK_SECRET: Final[str] = "service.github_app.webhook_secret"
@@ -283,14 +286,15 @@ def clean_main_reason(workdir: Path) -> str | None:
     return _stale_reason(workdir)
 
 
-def _deploy_tree(settings: Settings, workdir: Path) -> tuple[EnvironmentTree | None, str | None]:
-    """The environment tree that the deploy from `workdir` reads, or why the deploy must not read
-    it: no tree, a tree with no Application or Secret table, or one whose checkout is not clean at
-    `origin/main`. The deploy writes the live cluster, so a stale tree must not reach it."""
+def _deploy_tree(settings: Settings, ctx: RowContext) -> tuple[EnvironmentTree | None, str | None]:
+    """The environment tree that the deploy from `ctx.options.workdir` reads, or why the deploy
+    must not read it: no tree, a tree with no Application or Secret table, or one whose checkout is
+    not clean at `origin/main`. The deploy writes the live cluster, so a stale tree must not reach
+    it."""
     from devops_cli.k8s.environment import find_repository, resolve_environment
 
     try:
-        env = resolve_environment(settings=settings, start=workdir)
+        env = resolve_environment(ctx.options.k8s_dir, settings=settings, start=ctx.options.workdir)
         env.require_applications()
         env.require(env.cluster_secrets)
     except ConfigurationError as exc:
@@ -332,7 +336,7 @@ def _read_deploy_plan(
     reason = clean_main_reason(ctx.options.workdir)
     if reason is not None:
         return DeployPlan(reason=reason, withheld=reason)
-    tree, tree_reason = _deploy_tree(settings, ctx.options.workdir)
+    tree, tree_reason = _deploy_tree(settings, ctx)
     if tree_reason is not None:
         return DeployPlan(reason=tree_reason, withheld=tree_reason)
     return DeployPlan(tree=tree, deploy=True)
@@ -380,6 +384,216 @@ _DEPLOY_STEP: Final[str] = (
     "of origin/main of the infra repo, run "
     f"`devops {' '.join(_PUSH_ARGS)}` and `devops {' '.join(_DEPLOY_ARGS)}`."
 )
+_OVERRIDES_CONFIGMAP: Final[str] = "devops-cli-config-overrides"
+_OVERRIDES_DATA_KEY: Final[str] = "overrides.yaml"
+_KUSTOMIZE_OVERLAY_KEYS: Final[tuple[str, ...]] = (
+    "patches",
+    "patchesStrategicMerge",
+    "patchesJson6902",
+    "configMapGenerator",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _OverridesRead:
+    """What reading the rendered `devops-cli-config-overrides` ConfigMap gave (#7874)."""
+
+    repos: frozenset[str] | None
+    source: str
+    reason: str = ""
+
+
+def _parse_overrides_repos(rendered: str) -> frozenset[str] | None:
+    """The `service.repos` list inside rendered ConfigMap `devops-cli-config-overrides`, or
+    None when no matching ConfigMap exists in `rendered`."""
+    for doc in yaml.safe_load_all(rendered):
+        if not isinstance(doc, Mapping) or doc.get("kind") != "ConfigMap":
+            continue
+        meta = doc.get("metadata")
+        if not isinstance(meta, Mapping):
+            continue
+        cm_name = str(meta.get("name") or "")
+        if cm_name != _OVERRIDES_CONFIGMAP and not cm_name.startswith(f"{_OVERRIDES_CONFIGMAP}-"):
+            continue
+        data = doc.get("data")
+        raw = str(data.get(_OVERRIDES_DATA_KEY) or "") if isinstance(data, Mapping) else ""
+        parsed = yaml.safe_load(raw) if raw.strip() else {}
+        if not isinstance(parsed, Mapping):
+            return frozenset()
+        service_cfg = parsed.get("service")
+        repos = service_cfg.get("repos") if isinstance(service_cfg, Mapping) else None
+        if not isinstance(repos, list):
+            return frozenset()
+        return frozenset(item.strip() for item in repos if isinstance(item, str) and item.strip())
+    return None
+
+
+def _overlay_resources(folder: Path, tmpdir: Path) -> list[str]:
+    from devops_cli.k8s.template import is_kustomization
+
+    if is_kustomization(folder):
+        return [os.path.relpath(folder, tmpdir)]
+    return [
+        os.path.relpath(path, tmpdir)
+        for path in sorted(folder.iterdir())
+        if path.is_file() and path.suffix.lower() in (".yaml", ".yml")
+    ]
+
+
+def _render_kustomize_source(folder: Path, source: Mapping[str, Any]) -> str:
+    """Render Application path `folder`, applying inline `source.kustomize` patches when
+    present (#7874)."""
+    from devops_cli.k8s.template import build_manifest_path
+
+    kustomize = source.get("kustomize")
+    if isinstance(kustomize, Mapping) and any(key in kustomize for key in _KUSTOMIZE_OVERLAY_KEYS):
+        with tempfile.TemporaryDirectory(prefix="devops-onboard-overrides-") as root:
+            tmpdir = Path(root)
+            overlay: dict[str, Any] = {
+                "apiVersion": "kustomize.config.k8s.io/v1beta1",
+                "kind": "Kustomization",
+                "resources": _overlay_resources(folder, tmpdir),
+            }
+            for key in _KUSTOMIZE_OVERLAY_KEYS:
+                if key in kustomize:
+                    overlay[key] = kustomize[key]
+            (tmpdir / "kustomization.yaml").write_text(
+                yaml.safe_dump(overlay, sort_keys=False), encoding="utf-8"
+            )
+            return build_manifest_path(tmpdir, local_read=True)
+    return build_manifest_path(folder, local_read=True)
+
+
+def _source_priority(app_name: str, source: Mapping[str, Any]) -> tuple[int, str]:
+    path_text = str(source.get("path") or "")
+    kustomize_text = yaml.safe_dump(source.get("kustomize")) if source.get("kustomize") else ""
+    if app_name == "devops" or _OVERRIDES_CONFIGMAP in kustomize_text or "devops" in path_text:
+        return (0, app_name)
+    if not source.get("repoURL"):
+        return (1, app_name)
+    return (2, app_name)
+
+
+def _prioritized_app_sources(env: EnvironmentTree) -> list[tuple[str, Mapping[str, Any]]]:
+    from devops_cli.k8s.app_sources import application_sources
+    from devops_cli.k8s.argocd_gate import discover_argocd_applications
+
+    dirs = [folder for folder in env.application_dirs if folder.is_dir()]
+    if not dirs:
+        return []
+    candidates = [
+        (app_name, source)
+        for app_name, doc in sorted(discover_argocd_applications(dirs).items())
+        for source in application_sources(doc)
+        if "path" in source
+    ]
+    return sorted(candidates, key=lambda entry: _source_priority(entry[0], entry[1]))
+
+
+def _resolve_source_folder(
+    source: Mapping[str, Any],
+    env: EnvironmentTree,
+    trees_holder: list[SourceTrees],
+    tmpdir: Path,
+) -> Path | None:
+    """Resolve local or fetched path folder for an Application `source`, avoiding `git` calls
+    when `source` has no `repoURL` (#7874)."""
+    if not source.get("repoURL"):
+        folder = (env.repo / str(source["path"])).resolve()
+        if not folder.is_relative_to(env.repo.resolve()):
+            return None
+        return folder if folder.exists() else None
+    from devops_cli.k8s.app_render import path_source_folder
+    from devops_cli.k8s.app_sources import SourceTrees, normalize_git_url, repository_origin
+
+    if not trees_holder:
+        trees_holder.append(
+            SourceTrees(env.repo, normalize_git_url(repository_origin(env.repo)), tmpdir)
+        )
+    resolved = path_source_folder(trees_holder[0], source)
+    return resolved if resolved is not None and resolved.exists() else None
+
+
+def _render_overrides_from_env(env: EnvironmentTree) -> _OverridesRead:
+    """Render `env` with Kustomize to find `devops-cli-config-overrides` (#7874)."""
+    from devops_cli.k8s.template import build_manifest_path, is_kustomization
+
+    candidates = _prioritized_app_sources(env)
+    trees_holder: list[SourceTrees] = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="devops-onboard-sources-") as fetch_root:
+            fetch_dir = Path(fetch_root)
+            for app_name, source in candidates:
+                folder = _resolve_source_folder(source, env, trees_holder, fetch_dir)
+                if folder is None:
+                    continue
+                rendered = _render_kustomize_source(folder, source)
+                repos = _parse_overrides_repos(rendered)
+                if repos is not None:
+                    return _OverridesRead(repos, f"{_OVERRIDES_CONFIGMAP} ({app_name})")
+        if is_kustomization(env.root):
+            rendered = build_manifest_path(env.root, local_read=True)
+            repos = _parse_overrides_repos(rendered)
+            if repos is not None:
+                return _OverridesRead(repos, _OVERRIDES_CONFIGMAP)
+    except (KubernetesError, ApplicationSourceError, OSError, yaml.YAMLError) as exc:
+        detail = exc.message if isinstance(exc, DevOpsCLIError) else str(exc)
+        return _OverridesRead(None, _OVERRIDES_CONFIGMAP, f"could not render {env.root}: {detail}")
+    return _OverridesRead(
+        None,
+        _OVERRIDES_CONFIGMAP,
+        f"environment tree {env.root} renders no ConfigMap {_OVERRIDES_CONFIGMAP}",
+    )
+
+
+def _read_deployed_overrides(ctx: RowContext, settings: Settings) -> _OverridesRead:
+    """Read `devops-cli-config-overrides` from the resolved environment tree (#7874)."""
+    from devops_cli.k8s.environment import find_environment
+
+    try:
+        env = find_environment(ctx.options.k8s_dir, settings=settings, start=ctx.options.workdir)
+    except ConfigurationError as exc:
+        return _OverridesRead(None, _OVERRIDES_CONFIGMAP, exc.message)
+    if env is None:
+        return _OverridesRead(
+            None,
+            _OVERRIDES_CONFIGMAP,
+            "no environment tree found (set infra.repos or pass --k8s-dir)",
+        )
+    return _render_overrides_from_env(env)
+
+
+def _service_row_when_listed(
+    writer: RouteWriter, ctx: RowContext, overrides: _OverridesRead
+) -> Row:
+    name = "Service"
+    if overrides.repos is None:
+        step = PersonStep(
+            f"Configure `infra.repos` or pass `--k8s-dir` to read rendered `{_OVERRIDES_CONFIGMAP}` "
+            f"({overrides.reason}).",
+            DOC_DEPLOY,
+        )
+        return Row(13, name, RowState.PERSON, reason=overrides.reason, steps=(step,))
+    if ctx.repo in overrides.repos:
+        return Row(13, name, RowState.PRESENT)
+    if not writer.confirm:
+        return Row(
+            13,
+            name,
+            RowState.PENDING,
+            changes=(f"add {ctx.repo} to {overrides.source}",),
+        )
+    step = PersonStep(
+        f"Add {ctx.repo} to `{overrides.source}` in the environment tree and merge the change.",
+        DOC_DEPLOY,
+    )
+    return Row(
+        13,
+        name,
+        RowState.PERSON,
+        reason=f"{ctx.repo} is not in {overrides.source}",
+        steps=(step,),
+    )
 
 
 def service_row(
@@ -389,18 +603,28 @@ def service_row(
     *,
     deploy: Callable[[], DeployPlan],
 ) -> Row:
-    """Row 13 (D4): the repository in `service.repos`, then push-secrets and deploy-stack, only
-    from a clean checkout of `origin/main` of devops-cli, with an environment tree whose checkout
-    is clean at its `origin/main` (#7290). The plan of the deploy comes from `deploy`, which row 12
-    shares."""
+    """Row 13 (D4): the repository in `service.repos` and rendered `devops-cli-config-overrides`,
+    then push-secrets and deploy-stack only from a clean checkout of `origin/main` of devops-cli,
+    with an environment tree whose checkout is clean at its `origin/main` (#7290, #7874). The plan
+    of the deploy comes from `deploy`, which row 12 shares."""
     name = "Service"
     listed = ctx.repo in settings.service.repos
+    overrides = _read_deployed_overrides(ctx, settings)
     if listed:
-        return Row(13, name, RowState.PRESENT)
-    changes = ([] if listed else [f"add {ctx.repo} to service.repos"]) + (
-        [f"devops {' '.join(_PUSH_ARGS)}", f"devops {' '.join(_DEPLOY_ARGS)}"]
-        if ctx.options.deploy
+        return _service_row_when_listed(writer, ctx, overrides)
+    override_change = (
+        [f"add {ctx.repo} to {overrides.source}"]
+        if overrides.repos is None or ctx.repo not in overrides.repos
         else []
+    )
+    changes = (
+        [f"add {ctx.repo} to service.repos"]
+        + override_change
+        + (
+            [f"devops {' '.join(_PUSH_ARGS)}", f"devops {' '.join(_DEPLOY_ARGS)}"]
+            if ctx.options.deploy
+            else []
+        )
     )
     deploy_step = PersonStep(_DEPLOY_STEP, DOC_DEPLOY)
     if not writer.confirm:
@@ -413,15 +637,23 @@ def service_row(
             DOC_DEPLOY,
         )
         return Row(13, name, RowState.REFUSED, reason=plan.reason, steps=(step,))
-    if not listed:
-        writer.run("service-repos", lambda: _add_to_service_repos(settings, ctx.repo))
+    writer.run("service-repos", lambda: _add_to_service_repos(settings, ctx.repo))
+    extra_steps: list[PersonStep] = []
     if plan.tree is None:
-        return Row(13, name, RowState.APPLIED, changes=tuple(changes), steps=(deploy_step,))
-    # The child commands read the tree that the check read.
-    tree = ("--k8s-dir", str(plan.tree.root))
-    writer.run("push-secrets", lambda: _run_devops(ctx.options.workdir, *_PUSH_ARGS, *tree))
-    writer.run("deploy-stack", lambda: _run_devops(ctx.options.workdir, *_DEPLOY_ARGS, *tree))
-    return Row(13, name, RowState.APPLIED, changes=tuple(changes))
+        extra_steps.append(deploy_step)
+    else:
+        # The child commands read the tree that the check read.
+        tree = ("--k8s-dir", str(plan.tree.root))
+        writer.run("push-secrets", lambda: _run_devops(ctx.options.workdir, *_PUSH_ARGS, *tree))
+        writer.run("deploy-stack", lambda: _run_devops(ctx.options.workdir, *_DEPLOY_ARGS, *tree))
+    if overrides.repos is None or ctx.repo not in overrides.repos:
+        extra_steps.append(
+            PersonStep(
+                f"Add {ctx.repo} to `{overrides.source}` in the environment tree and merge the change.",
+                DOC_DEPLOY,
+            )
+        )
+    return Row(13, name, RowState.APPLIED, changes=tuple(changes), steps=tuple(extra_steps))
 
 
 def cluster_row(ctx: RowContext) -> Row:

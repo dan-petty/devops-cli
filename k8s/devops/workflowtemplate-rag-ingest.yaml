@@ -46,7 +46,7 @@ spec:
         limit: "3"
         expression: "asInt(lastRetry.exitCode) == 75"
       container:
-        image: ghcr.io/dan-petty/devops-cli/service
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
         imagePullPolicy: IfNotPresent
         command: [devops]
         args: ["ai", "rag", "ingest"]

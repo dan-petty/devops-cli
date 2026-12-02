@@ -175,15 +175,15 @@ The plan reader SHALL return the document work of a group from a documentation t
 - **THEN** the document work of the group is present in the built proposal and reads `Edit `SECURITY.md``.
 
 ### Requirement: Plan-check measures each task group
-`devops roadmap plan-check` SHALL measure each task group of the plan with `measure_groups`, the function of the stage job, on the tracked files of the pull request head, with the body of the issue as the store reads it for the stage job, with no record block. The plan holds no estimate of the lines of a created file, so the measure SHALL count one estimated line for each created file.
+`devops roadmap plan-check` SHALL measure each task group of the plan with `measure_groups`, the function of the stage job, on the tracked files of the pull request head, with the body of the issue as the store reads it for the stage job, with no record block. The measure SHALL count the line estimate that the reader gives each created path, so its figure equals the figure of the stage job for the same group.
 
 #### Scenario: The figure equals the figure of the stage job
 - **WHEN** a plan has a group that estimates one line for each file that it creates, and the budget is one token below the figure that `measure_groups` gives the stage job for that group
-- **THEN** the `group-over-budget` problem holds that figure.
+- **THEN** the `group-over-budget` problem holds that figure
 
 #### Scenario: The record block of the issue is not in the figure
 - **WHEN** the body of the issue ends with the record block of the jobs, and the budget is one token below the figure that the stage job gives for the same text with no block
-- **THEN** the `group-over-budget` problem holds the figure of the stage job, and a budget equal to that figure gives no problem.
+- **THEN** the `group-over-budget` problem holds the figure of the stage job, and a budget equal to that figure gives no problem
 
 ### Requirement: Plan-check reports a group over the budget
 The command SHALL read the budget from the setting `roadmap.stage.step_tokens`, and SHALL report a `group-over-budget` problem for each group whose figure is above it.
@@ -283,7 +283,7 @@ The plan reader SHALL raise `PlanReadError` for `tasks.md` when `StageCriterion`
 - **THEN** the check reports no `issue-dependency` problem
 
 ### Requirement: Write, then read, keeps each fact of the files
-For each valid proposal `p` whose texts hold no mark of the reader, `read_change(render_change(p))` SHALL equal `file_facts(p)`, and a read plan SHALL read back to itself. `FIELDS_NOT_IN_FILES` SHALL name the fields that no file holds: `summary`, `pull_request_body`, `builds_own`, `creates_lines` and `weakened_checks`. A changed reference is no fact of the files, because the writer writes only the unchanged references.
+For each valid proposal `p` whose texts hold no mark of the reader, `read_change(render_change(p))` SHALL equal `file_facts(p)`, and a read plan SHALL read back to itself. `FIELDS_NOT_IN_FILES` SHALL name the fields that no file holds: `summary`, `pull_request_body` and `weakened_checks`. A changed reference is no fact of the files, because the writer writes only the unchanged references.
 
 #### Scenario: A changed reference is no fact of the files
 - **WHEN** `render_change` writes a proposal with one changed and one unchanged reference
@@ -292,6 +292,10 @@ For each valid proposal `p` whose texts hold no mark of the reader, `read_change
 #### Scenario: Each kind reads back
 - **WHEN** `render_change` writes a proposal with one `behavior`, `manifest` or `other` group
 - **THEN** the reader gives the group with the same kind
+
+#### Scenario: The cost mark and the line estimate read back
+- **WHEN** `render_change` writes a proposal whose `builds_own` is true and whose group creates a path with an estimate of 40 lines
+- **THEN** the reader gives `builds_own` true and the value 40 for that path, and `file_facts` gives the same
 
 ### Requirement: The documents command is no mark of the reader
 The command of the documents step (`uv run devops docs generate`) SHALL be no mark of the reader in the work of a group or in its documents work. The reader SHALL cut the step only from the end of a documents task of a group that changes a command, an option or a message.

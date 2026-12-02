@@ -459,3 +459,72 @@ def test_probe_ipv6_target_url_construction(web: WebFake) -> None:
         "http://[2001:db8::1]:8080/health",
         "http://[2001:db8::1]:8080/openapi.json",
     ]
+
+
+@pytest.mark.parametrize(
+    ("server", "expected_host"),
+    [
+        ("https://[fe80::1%25eth0]:6443", "fe80::1%eth0"),
+        ("https://[2001:db8::1]:6443", "2001:db8::1"),
+        ("https://api.example.com:6443", "api.example.com"),
+    ],
+    ids=["ipv6-zone", "ipv6-no-zone", "hostname"],
+)
+def test_cluster_host_decodes_ipv6_zone_and_keeps_other_hosts_unchanged(
+    process_fake: ProcessFake, server: str, expected_host: str
+) -> None:
+    """`cluster_host` decodes `%25` in an IPv6 zone while leaving bare IPv6 and names intact
+    (#8035)."""
+    from devops_cli.k8s.node_port import cluster_host
+
+    process_fake.answer(lambda call: "config" in call.argv, ProcessAnswer(stdout=server))
+
+    assert cluster_host(None) == expected_host
+
+
+def test_collector_endpoint_and_probe_preserve_single_percent_in_ipv6_zone(
+    process_fake: ProcessFake,
+) -> None:
+    """`collector_endpoint` and `run_sandbox_probes` keep single-encoded `%25` without turning it
+    into `%2525` when `urllib` parses `[fe80::1%25eth0]` (#8035)."""
+    svc = {"spec": {"type": "NodePort", "ports": [{"port": 4318, "nodePort": 30080}]}}
+    process_fake.answer(lambda call: "service" in call.argv, ProcessAnswer(stdout=json.dumps(svc)))
+    process_fake.answer(
+        lambda call: "config" in call.argv, ProcessAnswer(stdout="https://[fe80::1%25eth0]:6443")
+    )
+
+    endpoint = collector_endpoint(None, "otel", "collector")
+    report = run_sandbox_probes(
+        "[fe80::1%25eth0]:8080",
+        protocols=[ProbeProtocol.HTTP],
+        http_paths=["health"],
+        timeout=5.0,
+    )
+
+    assert (endpoint, report.results[0].target) == (
+        "http://[fe80::1%25eth0]:30080",
+        "http://[fe80::1%25eth0]:8080/health",
+    )
+
+
+def test_k8s_dial_hostname_reads_decode_ipv6_zone() -> None:
+    """Source scan of `src/devops_cli/k8s` verifies every `.hostname` read feeding a dial passes
+    through `decode_host_zone` (#8035)."""
+    import ast
+
+    from tests.support.paths import REPO_ROOT
+
+    k8s_dir = REPO_ROOT / "src" / "devops_cli" / "k8s"
+    targets = [k8s_dir / "node_port.py", k8s_dir / "gitea_doctor.py"]
+    undecoded: list[str] = []
+    for path in targets:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for ast_node in ast.walk(tree):
+            if not isinstance(ast_node, ast.Call):
+                continue
+            func = ast_node.func
+            if isinstance(func, ast.Name) and func.id == "decode_host_zone":
+                break
+        else:
+            undecoded.append(path.name)
+    assert undecoded == []

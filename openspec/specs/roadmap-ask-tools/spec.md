@@ -45,7 +45,7 @@ The ask-mode tools SHALL register through the toolset path that refine's investi
 
 #### Scenario: The refine, alternatives and stage toolsets hold the new tools
 - **WHEN** refine's round and the alternatives check build their tools with a page fetch, and the stage planner runs the `extended` toolset
-- **THEN** each toolset holds `research_lookup` and `research_grep`, a refine or alternatives run with no page fetch holds neither, and the stage tools answer that the index is off when `crawl4ai.url` is unset
+- **THEN** each toolset holds `research_lookup` and `research_grep`, a refine or alternatives run with no page fetch holds neither, and the stage tools answer that the index is off when `browser.url` is unset
 
 ### Requirement: The per-run limit is a setting
 The ask-mode tools MUST stop after the number of calls that the setting `roadmap.research.max_calls_per_run` names, and the setting SHALL have a default.

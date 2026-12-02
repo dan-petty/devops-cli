@@ -757,14 +757,14 @@ def test_the_refine_alternatives_and_stage_toolsets_hold_the_new_tools_for_the_p
     checkout: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source, sha = checkout
-    monkeypatch.delenv("DEVOPS_CLI_CRAWL4AI_URL", raising=False)
+    monkeypatch.delenv("DEVOPS_CLI_BROWSER_URL", raising=False)
     settings.reset_settings_cache()
     script_off = Script(call("research_lookup", question="What is caching?"), _PLAN)
     client_off = ToolboxClient(script_off.model(), _Inner(), source, sha)
     _plan(client_off)
     assert "The research index is off" in script_off.tool_returns()[0]
 
-    monkeypatch.setenv("DEVOPS_CLI_CRAWL4AI_URL", "http://crawl4ai.example.com")
+    monkeypatch.setenv("DEVOPS_CLI_BROWSER_URL", "ws://browser.example.com:3000/")
     settings.reset_settings_cache()
 
     script_fresh = Script(call("research_lookup", question="What is caching?"), _PLAN)

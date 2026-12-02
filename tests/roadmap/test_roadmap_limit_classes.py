@@ -177,7 +177,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "CONST_ROADMAP_PAGE_FETCH_MAX": (
         "kept",
-        "page fetches of one item; each one loads a page in the browser of the Crawl4AI service",
+        "page fetches of one item; each one loads a page in the browser server",
     ),
     "DEFAULT_ROADMAP_RESEARCH_MAX_CALLS_PER_RUN": (
         "setting",

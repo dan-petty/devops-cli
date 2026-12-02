@@ -80,7 +80,7 @@ def check_the_runner_cronjob_is_a_suspended_template_that_never_retries() -> Non
         "Never",
         "devops-cli",
         (CONST_RUNNER_PHASE_PREPARE, CONST_RUNNER_PHASE_AGENT, CONST_RUNNER_PHASE_PUBLISH),
-        {(RUNNER_IMAGE, "IfNotPresent")},
+        {(f"{RUNNER_IMAGE}:set-by-environment", "IfNotPresent")},
     )
 
 

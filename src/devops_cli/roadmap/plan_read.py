@@ -31,6 +31,11 @@ The reader also reads `## Weakened checks` of `proposal.md` (#3490). `recorded_t
 tests that its entries name, and `merged_recorded_tests` gives them for the plan at one commit. The
 step guard trusts only the plan on the default branch: a person merged that text, so the record
 holds what the owner allows under rule 5 of `AGENTS.md`.
+
+The reader keeps the cost mark and the line estimate of a plan (#5217). It reads the builds-own
+sentence at the end of `## Existing Tool Considered` and removes it from `existing_tool`, and it
+reads the `New lines:` line of a group into `creates_lines`. A created path with no entry gets the
+value 1, so a plan that the stage job wrote before that line still reads.
 """
 
 from __future__ import annotations
@@ -112,6 +117,12 @@ _READS: Final[re.Pattern[str]] = re.compile(
 )
 _CODE_SPAN: Final[re.Pattern[str]] = re.compile(r"`(?P<text>[^`]+)`")
 _NEW_MARK: Final[str] = MESSAGES.roadmap.stage_group_new
+_NEW_LINES_MARK: Final[str] = MESSAGES.roadmap.stage_group_new_lines.split("{")[0]
+_NEW_LINES_LINE: Final[re.Pattern[str]] = re.compile(
+    rf"^{re.escape(_NEW_LINES_MARK)}(?P<lines>.*)$", re.M
+)
+_NEW_LINES_ENTRY: Final[re.Pattern[str]] = re.compile(r"`(?P<path>[^`]+)` (?P<lines>\d+)")
+_BUILDS_OWN: Final[str] = MESSAGES.roadmap.stage_builds_own
 _PROCESS_MARK: Final[str] = MESSAGES.roadmap.stage_task_process.format(work="", process="").split(
     "{"
 )[0]
@@ -136,9 +147,10 @@ _REFERENCE: Final[re.Pattern[str]] = re.compile(
 _READ_SUMMARY: Final[str] = "Read the plan of the change folder"
 # The fields of a `StageProposal` that no file of the change folder holds. The reader gives each a
 # fixed value or a value of another field, and `file_facts` sets them to that value. A person writes
-# `## Weakened checks` by hand (#3490), and the writer writes no such section.
+# `## Weakened checks` by hand (#3490), and the writer writes no such section. The files hold the
+# builds-own mark and the line estimate of each group since #5217.
 FIELDS_NOT_IN_FILES: Final[frozenset[str]] = frozenset(
-    {"summary", "pull_request_body", "builds_own", "creates_lines", "weakened_checks"}
+    {"summary", "pull_request_body", "weakened_checks"}
 )
 
 
@@ -306,7 +318,17 @@ def _spec(path: str, text: str) -> StageSpec:
     )
 
 
-def _proposal(text: str) -> tuple[str, list[str], list[str], str]:
+def _builds_own(section: str) -> tuple[str, bool]:
+    """The body of `## Existing Tool Considered` and whether it ends with the builds-own sentence
+    (#5217). The writer writes the sentence as the last line of the section when the plan builds
+    its own tool, and removes that marker line when reading `existing_tool` back."""
+    lines = section.splitlines()
+    if lines and lines[-1].strip() == _BUILDS_OWN:
+        return _one_line("\n".join(lines[:-1])), True
+    return _one_line(section), False
+
+
+def _proposal(text: str) -> tuple[str, list[str], list[str], str, bool]:
     why = _section(text, "Why")
     if not why:
         raise PlanReadError(_PROPOSAL, MESSAGES.roadmap.plan_read_bad_proposal)
@@ -315,8 +337,8 @@ def _proposal(text: str) -> tuple[str, list[str], list[str], str]:
     if what_changes[-1:] == [MESSAGES.roadmap.stage_fits_one_pr]:
         what_changes.pop()
     feasibility = _bullets(_section(text, "Feasibility"))
-    existing_tool = _section(text, "Existing Tool Considered")
-    return _one_line(why), what_changes, feasibility, _one_line(existing_tool)
+    existing_tool, builds_own = _builds_own(_section(text, "Existing Tool Considered"))
+    return _one_line(why), what_changes, feasibility, existing_tool, builds_own
 
 
 def _weakened_check(line: str) -> WeakenedCheck:
@@ -524,8 +546,22 @@ def _verification_problems(group: TaskGroup, first: _Task) -> list[str]:
     ]
 
 
+def _creates_lines(text: str, creates: Sequence[str]) -> dict[str, int]:
+    """The line estimate of each created path of `creates`, from the `New lines:` line of the text
+    of the group (#5217). A path with no entry gets the value 1, so a plan that the stage job wrote
+    before that line still reads."""
+    found = _NEW_LINES_LINE.search(text)
+    estimates = (
+        {match["path"]: int(match["lines"]) for match in _NEW_LINES_ENTRY.finditer(found["lines"])}
+        if found is not None
+        else {}
+    )
+    return {path: estimates.get(path, 1) for path in creates}
+
+
 def _group(group: TaskGroup) -> StageGroup:
     files = group_files(group.text)
+    creates_lines = _creates_lines(group.text, files.creates)
     if not group.tasks:
         raise PlanReadError(_TASKS, MESSAGES.roadmap.plan_read_bad_task.format(text=group.title))
     if problem := adds_problem(group.text):
@@ -555,7 +591,7 @@ def _group(group: TaskGroup) -> StageGroup:
             reads=files.reads,
             changes=files.changes,
             creates=files.creates,
-            creates_lines={path: 1 for path in files.creates},
+            creates_lines=creates_lines,
             adds=adds,
             test=first.text,
             implementation=implementation,
@@ -572,7 +608,7 @@ def _group(group: TaskGroup) -> StageGroup:
         reads=files.reads,
         changes=files.changes,
         creates=files.creates,
-        creates_lines={path: 1 for path in files.creates},
+        creates_lines=creates_lines,
         adds=adds,
         implementation=implementation,
         documentation=other_documentation,
@@ -651,7 +687,7 @@ def read_change(files: Mapping[str, str]) -> StageProposal:
     root = _header(files)
     proposal_md = files[f"{root}/{_PROPOSAL}"]
     design_md = files[f"{root}/{_DESIGN}"]
-    why, what_changes, feasibility, existing_tool = _proposal(proposal_md)
+    why, what_changes, feasibility, existing_tool, builds_own = _proposal(proposal_md)
     decisions, rejected, security = _design(design_md)
     groups = [_read_group(group) for group in parse_task_groups(files[f"{root}/{_TASKS}"])]
     specs = [
@@ -669,6 +705,7 @@ def read_change(files: Mapping[str, str]) -> StageProposal:
             skip_specs=_skip_specs(files[f"{root}{_CHANGE_FILE}"]),
             feasibility=feasibility or [why],
             existing_tool=existing_tool or why,
+            builds_own=builds_own,
             decisions=decisions,
             rejected=rejected,
             specs=specs,
@@ -685,13 +722,14 @@ def read_change(files: Mapping[str, str]) -> StageProposal:
 
 def _group_facts(group: StageGroup) -> StageGroup:
     """`group` as the reader gives it back: its created paths in the order of its changed paths,
-    each with one estimated line, and its documents task in the form that the writer renders."""
+    each with the estimate that the files hold (#5217), and its documents task in the form that the
+    writer renders."""
     creates = [path for path in group.changes if path in group.creates]
     documentation = group.documentation
     return group.model_copy(
         update={
             "creates": creates,
-            "creates_lines": dict.fromkeys(creates, 1),
+            "creates_lines": {path: group.creates_lines[path] for path in creates},
             "documentation": None if documentation is None else document_work(documentation),
         }
     )
@@ -701,15 +739,15 @@ def file_facts(proposal: StageProposal) -> StageProposal:
     """`proposal` as `read_change` gives it back from the files that `render_change` writes for it:
     the facts that the files hold, and each field of `FIELDS_NOT_IN_FILES` at the value of the
     reader. The files hold only the references whose `unchanged` is true, the specs in the order of
-    their paths, the created paths of a group in the order of its changed paths, and each documents
-    task in the form of the writer. The contract holds for a text
+    their paths, the created paths of a group in the order of its changed paths, the line estimate
+    and the builds-own mark of each group (#5217), and each documents task in the form of the
+    writer. The contract holds for a text
     that holds no mark of the reader, such as an inline `verify that` phrase at the end of a
     process: the reader splits a text at such a mark."""
     return proposal.model_copy(
         update={
             "summary": _READ_SUMMARY,
             "pull_request_body": proposal.why,
-            "builds_own": False,
             "weakened_checks": [],
             "groups": [_group_facts(group) for group in proposal.groups],
             "references": [ref for ref in proposal.references if ref.unchanged],

@@ -162,9 +162,9 @@ CONST_SETTINGS_SECTION_METADATA: Final[dict[str, tuple[str, str]]] = {
         "Firecrawl Configuration (`firecrawl`)",
         "Firecrawl web search API authentication settings.",
     ),
-    "crawl4ai": (
-        "Crawl4AI Configuration (`crawl4ai`)",
-        "Address of the Crawl4AI service that returns the text of a web page.",
+    "browser": (
+        "Browser Server Configuration (`browser`)",
+        "Address of the Playwright browser server that loads a web page for its text.",
     ),
     "search": (
         "Web Search Configuration (`search`)",
@@ -3601,6 +3601,8 @@ CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS: Final[int] = 32_000
 # it names the workstation itself, so a configured service URL may use it without
 # `ai.allow_private_network` (`configured_level`).
 CONST_LOOPBACK_HOSTNAME: Final[str] = "localhost"
+# The IPv4 loopback address that a host names itself with (RFC 1122, section 3.2.1.3).
+CONST_LOOPBACK_IPV4: Final[ipaddress.IPv4Address] = ipaddress.IPv4Address("127.0.0.1")
 CONST_CLOUD_METADATA_DNS_HOSTNAMES: Final[frozenset[str]] = frozenset(
     {"metadata", "metadata.google.internal", "metadata.goog"}
 )
@@ -3658,7 +3660,7 @@ CONST_CLOUD_METADATA_IPV4: Final[frozenset[ipaddress.IPv4Address]] = frozenset(
         "169.254.42.42",  # Scaleway
     )
 )
-# The metadata address that every major cloud answers on. `devops k8s crawl4ai-check` and `devops k8s searxng-check` aim at it.
+# The metadata address that every major cloud answers on. `devops k8s browser-check` and `devops k8s searxng-check` aim at it.
 CONST_CLOUD_METADATA_PRIMARY_IPV4: Final[ipaddress.IPv4Address] = ipaddress.IPv4Address(
     "169.254.169.254"
 )
@@ -3790,11 +3792,10 @@ CONST_WEB_SEARCH_RESULT_ERROR: Final[str] = "error"
 CONST_WEB_SEARCH_RESULT_REFUSED: Final[str] = "refused"
 CONST_WEB_SEARCH_RESULT_EXHAUSTED: Final[str] = "exhausted"
 CONST_WEB_SEARCH_BACKEND_NONE: Final[str] = "none"
-# The `result` of `devops_cli_crawl4ai_fetches_total` for a page whose text the Crawl4AI service
-# returned, and for a fetch that got no usable answer. A fetch that the service refused counts its
-# HTTP status.
-CONST_CRAWL4AI_RESULT_OK: Final[str] = "ok"
-CONST_CRAWL4AI_RESULT_ERROR: Final[str] = "error"
+# The `result` of `devops_cli_page_text_fetches_total` for a page whose text the browser returned,
+# and for a fetch that got no page. A page that answered with an HTTP error status counts the status.
+CONST_PAGE_TEXT_RESULT_OK: Final[str] = "ok"
+CONST_PAGE_TEXT_RESULT_ERROR: Final[str] = "error"
 # The most comments refine posts on one item in `CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS`.
 # A round that finds that many refine comments on the item leaves it alone, so a loop of replies
 # from another bot or workflow stops after this many comments (#2475).
@@ -3994,7 +3995,7 @@ CONST_ROADMAP_ALTERNATIVES_CLASSIFIER_SEPARATOR: Final[str] = " :: "
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 30 ADRs in force of this repository hold 8718 tokens of options; the cap keeps at least a 1000-token margin.
+# The 31 ADRs in force of this repository hold 9078 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 10700
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no

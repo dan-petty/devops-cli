@@ -26,9 +26,11 @@ from devops_cli.k8s.image_pins import (
     names_latest,
     resolve_image,
 )
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.oci_registry import ANONYMOUS_TOKEN, RegistryFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+from tests.support.fakes.scanners import ScannerFake, ToolAnswer
 
 _CHART_RENDER = files("tests").joinpath("fixtures", "image_pins", "chart_render.yaml")
 _DIGESTS = yaml.safe_load(
@@ -1282,3 +1284,128 @@ def test_the_command_names_a_cluster_only_registry_image_without_digest_and_exit
         "Only the cluster or this host reaches the registry of these images" in joined,
         _LOCAL in joined,
     ) == (0, True, True)
+
+
+def _chart_script(
+    process_fake: ProcessFake, *failures: str, succeed_after_failures: bool = True
+) -> None:
+    """Answer each `helm template` call with `failures` in order, then a rendered chart."""
+    normalized = _CHART_RENDER.read_text(encoding="utf-8").replace(
+        _CHART_ALERTMANAGER_TAG, _ALERTMANAGER
+    )
+    rendered = normalized.replace("- apiVersion: v1\n", "- apiVersion: v1\t\n", 1).replace(
+        '- "="\n', "- =\n", 1
+    )
+    remaining = list(failures)
+
+    def _answer(_call: ProcessCall) -> ProcessAnswer:
+        if remaining:
+            return ProcessAnswer(returncode=1, stderr=remaining.pop(0))
+        if succeed_after_failures:
+            return ProcessAnswer(returncode=0, stdout=rendered)
+        return ProcessAnswer(returncode=1, stderr=failures[-1])
+
+    process_fake.answer(("helm", "template"), _answer)
+    process_fake.answer(
+        lambda call: (
+            call.argv[:2] == ("kubectl", "kustomize")
+            and (Path(call.argv[2]) / "chart.yaml").is_file()
+        ),
+        ProcessAnswer(stdout=normalized),
+    )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "618 jwt:expired\n",
+        "Error: 429 Too Many Requests\n",
+        "Error: 503 Service Unavailable\n",
+        "Error: read tcp 192.0.2.1:443: connection reset by peer\n",
+    ],
+    ids=["618", "429", "503", "connection-reset"],
+)
+def test_a_chart_render_retries_after_a_temporary_download_failure(
+    tmp_path: Path,
+    web: WebFake,
+    process_fake: ProcessFake,
+    clock: ClockFake,
+    cli: Callable[..., Any],
+    error: str,
+) -> None:
+    """A chart download that fails with a temporary HTTP or transport error retries and succeeds (#8046)."""
+    root = _tree(tmp_path, _LOCAL)
+    _chart_script(process_fake, error)
+    alertmanager_digest = _digest("alertmanager")
+    web.serve(
+        RegistryFake(
+            {f"quay.io/example/alertmanager:{alertmanager_digest}": alertmanager_digest},
+            host="quay.io",
+        )
+    )
+
+    result = cli("k8s", "image-pins", "--k8s-dir", str(root / "k8s"))
+
+    helm = [call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "template")]
+    assert (result.exit_code, len(helm), len(clock.waits)) == (0, 2, 1)
+
+
+def test_a_chart_render_stops_after_three_attempts_and_names_the_chart_and_status(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    clock: ClockFake,
+    cli: Callable[..., Any],
+) -> None:
+    """A chart download that fails on all 3 attempts stops and names the chart and status (#8046)."""
+    root = _tree(tmp_path, _LOCAL)
+    _chart_script(process_fake, "618 jwt:expired\n", succeed_after_failures=False)
+
+    result = cli("k8s", "image-pins", "--k8s-dir", str(root / "k8s"))
+
+    helm = [call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "template")]
+    output = f"{result.output}\n{getattr(result.exception, 'message', '')}"
+    assert (
+        result.exit_code != 0,
+        len(helm),
+        len(clock.waits),
+        "example" in output,
+        "618" in output,
+    ) == (True, 3, 2, True, True)
+
+
+def test_a_chart_render_does_not_retry_a_permanent_failure(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    clock: ClockFake,
+    cli: Callable[..., Any],
+) -> None:
+    """A permanent `helm template` failure makes one attempt with no retry (#8046)."""
+    root = _tree(tmp_path, _LOCAL)
+    _chart_script(
+        process_fake, "Error: chart example 1.2.3 not found\n", succeed_after_failures=False
+    )
+
+    result = cli("k8s", "image-pins", "--k8s-dir", str(root / "k8s"))
+
+    helm = [call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "template")]
+    assert (result.exit_code != 0, len(helm), clock.waits) == (True, 1, [])
+
+
+def test_k8s_lint_retries_a_chart_render_after_a_temporary_download_failure(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    scanner_fake: ScannerFake,
+    clock: ClockFake,
+    cli: Callable[..., Any],
+) -> None:
+    """`devops k8s lint` retries a transient `helm template` download failure through `_render_chart` (#8046)."""
+    root = _tree(tmp_path, _LOCAL)
+    _chart_script(process_fake, "618 jwt:expired\n")
+    scanner_fake.answer_with(
+        "kube-linter", lambda _req: ToolAnswer(exit_code=0, stdout='{"Reports":[]}')
+    )
+
+    result = cli("k8s", "lint", "--k8s-dir", str(root / "k8s"))
+
+    helm = [call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "template")]
+    assert (result.exit_code, len(helm), len(clock.waits)) == (0, 2, 1)

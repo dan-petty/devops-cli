@@ -75,6 +75,10 @@ repos:
     hooks:
       - id: rumdl-check
         types: [markdown]
+        # Accepted ADR bodies are frozen and hash-checked (docs/adr/README.md,
+        # tests/invariants/test_adr_records.py), so status-history edits cannot repair findings
+        # in the body; exclude record files like the `docs` CI row does (#8058).
+        exclude: ^docs/adr/\d{4}-
 
   - repo: local
     hooks:

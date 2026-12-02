@@ -3,7 +3,7 @@
 The Service log of 2026-11-21 holds 14 WARNING lines of `url` refusals (#6346). In 10 of them the
 reply cites a link from the text of the page that `fetch_page` read, such as the link of a README
 to the documentation of its tool. In 3 the reply cites a URL that the item body names and that no
-tool read. These tests replay such a run offline: Firecrawl and the Crawl4AI service answer at the
+tool read. These tests replay such a run offline: Firecrawl and the browser server answer at the
 HTTP edge by `web`, and a scripted model answers each request. The fetch answer tells the model
 that a link in the text is not a source, and the check still refuses a reply that cites one.
 """
@@ -26,6 +26,7 @@ from devops_cli.roadmap.alternatives import (
     plan_alternatives,
 )
 from devops_cli.roadmap.stores.store import ItemField
+from tests.support.fakes.browser import BrowserFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.scripted_model import Script, call
@@ -34,7 +35,7 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 
 REPO = "example/roadmap"
 NOW = datetime(2026, 11, 21, 12, 0, tzinfo=UTC)
-CRAWL4AI_SERVICE = "http://crawl4ai.devops.svc.cluster.local:11235"
+BROWSER_SERVER = "ws://127.0.0.1:3000/"
 REPOSITORY_PAGE = "https://github.com/example/scanner"
 NOTES_PAGE = "https://scanner.example.com/notes"
 DOCS_LINK = "https://scanner.example.com/docs/setup/"
@@ -46,26 +47,25 @@ SEARCH = call("search_web", query="scanner for a directory")
 @pytest.fixture
 def services(
     config: Callable[..., Any],
-    keyring_store: Any,
     monkeypatch: pytest.MonkeyPatch,
     web: WebFake,
+    browser_server: BrowserFake,
 ) -> WebFake:
-    """Firecrawl, which answers each search with the repository page, and the Crawl4AI service,
+    """Firecrawl, which answers each search with the repository page, and the browser server,
     which gives the text of each page it is asked for: a README with a link to its docs."""
     for name in ("DEVOPS_CLI_FIRECRAWL_API_KEY", "FIRECRAWL_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     config(
         search={"providers": ["firecrawl"]},
         firecrawl={"api_key": "fc-test"},
-        crawl4ai={"url": CRAWL4AI_SERVICE},
+        browser={"url": BROWSER_SERVER},
     )
-    keyring_store.set_password("devops-cli", "crawl4ai_api_token", "c4a-token")
     results = [{"title": "scanner", "url": REPOSITORY_PAGE, "description": "A scanner."}]
     web.content(
         DEFAULT_FIRECRAWL_SEARCH_URL,
         json.dumps({"success": True, "data": {"web": results}}).encode(),
     )
-    web.respond("POST", f"{CRAWL4AI_SERVICE}/md", 200, {"success": True, "markdown": PAGE_TEXT})
+    browser_server.serve_all(PAGE_TEXT)
     return web
 
 

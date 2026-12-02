@@ -1664,7 +1664,7 @@ def _form_failure(source: Path, form: TestForm, trace: ImplementTrace | None) ->
     test and a parametrized test give different counts. A collection that runs out of time is a
     `timeout`. Every other stop is a `test`, and the named test file is the one path that its repair
     round may change."""
-    argv = [BIN_UV, "run", BIN_PYTEST, "--collect-only", "-q", "--", form.path]
+    argv = [BIN_UV, "run", "--no-sync", BIN_PYTEST, "--collect-only", "-q", "--", form.path]
     limit = load_settings().roadmap.implement.command_timeout_seconds
     try:
         done = run_subprocess(

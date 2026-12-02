@@ -362,13 +362,13 @@ Firecrawl web search API authentication settings.
 |---|---|---|---|---|
 | `api_key` | `Union` | - | `DEVOPS_CLI_FIRECRAWL_API_KEY` | - |
 
-## Crawl4AI Configuration (`crawl4ai`)
+## Browser Server Configuration (`browser`)
 
-Address of the Crawl4AI service that returns the text of a web page.
+Address of the Playwright browser server that loads a web page for its text.
 
 | Option | Type | Default | Environment Variable | Description |
 |---|---|---|---|---|
-| `url` | `Union` | - | `DEVOPS_CLI_CRAWL4AI_URL` | Address of the Crawl4AI service that returns the text of a web page, such as `http://crawl4ai.research.svc.cluster.local:11235` in the cluster. It has no default |
+| `url` | `Union` | - | `DEVOPS_CLI_BROWSER_URL` | WebSocket address of the Playwright browser server that loads a web page for its text, such as `ws://browser.research.svc.cluster.local:3000/` in the cluster. The server has no login, so the network controls who connects. It has no default |
 
 ## Web Search Configuration (`search`)
 

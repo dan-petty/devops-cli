@@ -33,9 +33,6 @@ metadata:
     ignore-check.kube-linter.io/job-ttl-seconds-after-finished: >-
       A Job made with kubectl create job --from=cronjob/repos-drift keeps the TTL that
       docs/guidelines/kubernetes.md (Bounded) asks for each Job (#6068).
-    ignore-check.kube-linter.io/latest-tag: >-
-      Argo CD Image Updater sets the digest of the image in Application devops
-      (argocd/image-updater-values.yaml of dan-petty/homelab, #6068).
     ignore-check.kube-linter.io/no-liveness-probe: >-
       A Job runs to its end, and activeDeadlineSeconds stops a Job that hangs (#6068).
     ignore-check.kube-linter.io/no-readiness-probe: A Job serves no traffic (#6068).
@@ -77,7 +74,7 @@ spec:
           containers:
             - name: repos-drift
               # The runner image is FROM the devtools image, which gives it the program copier.
-              image: ghcr.io/dan-petty/devops-cli/runner
+              image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
               imagePullPolicy: IfNotPresent
               # Rows 12 (it needs the webhook secrets, and #4417 deletes it), 13 (with --all it
               # reads no live state), 14 (only with --service) and 15 (it informs only, and it needs

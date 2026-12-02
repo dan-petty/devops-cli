@@ -1155,6 +1155,13 @@ def onboard(
         bool, typer.Option("--no-deploy", help=HELP.repos.onboard_no_deploy)
     ] = False,
     service: Annotated[bool, typer.Option("--service", help=HELP.repos.onboard_service)] = False,
+    k8s_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--k8s-dir",
+            help=HELP.repos.onboard_k8s_dir,
+        ),
+    ] = None,
     only: Annotated[str | None, typer.Option("--only", help=HELP.repos.onboard_only)] = None,
 ) -> None:
     """Onboard one repository, or check the drift of each repository of service.repos.
@@ -1189,6 +1196,7 @@ def onboard(
             deploy=not no_deploy,
             service=service,
             only=rows,
+            k8s_dir=k8s_dir,
         )
 
     if dry_run or is_dry_run():

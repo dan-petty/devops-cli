@@ -22,6 +22,7 @@ from typer.testing import CliRunner
 
 from devops_cli.ai.client.models import AICredentialsError
 from devops_cli.ai.context_budget import count_tokens
+from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.commands.roadmap import app as roadmap_app
 from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER,
@@ -81,6 +82,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_PAGE_FETCHES_TOTAL,
     WEB_SEARCHES_TOTAL,
 )
+from tests.support.fakes.browser import BrowserFake
 from tests.support.fakes.github import RunnerSession
 from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.http import WebFake
@@ -96,7 +98,7 @@ REPO = "example/roadmap"
 NOW = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
 TOOL_URL = "https://github.com/example/scanner"
 SEARCH_URL = "https://example.com/scanner"
-CRAWL4AI_SERVICE = "http://crawl4ai.devops.svc.cluster.local:11235"
+BROWSER_SERVER = "ws://127.0.0.1:3000/"
 PLACED = {ItemField.PRIORITY: "P2-Medium"}
 REASON = "The tool reads a directory, and the item needs that."
 # The line of the comment of a first check: the result in the block changed, from no check (#6195).
@@ -566,14 +568,11 @@ def test_the_search_stops_at_its_limit_and_remembers_what_it_ran(
 
 
 @pytest.fixture
-def crawl4ai(config: Callable[..., Any], keyring_store: Any, web: WebFake) -> WebFake:
-    """The Crawl4AI service with its token, which gives the text of every page it is asked for."""
-    config(crawl4ai={"url": CRAWL4AI_SERVICE})
-    keyring_store.set_password("devops-cli", "crawl4ai_api_token", "c4a-token")
-    web.respond(
-        "POST", f"{CRAWL4AI_SERVICE}/md", 200, {"success": True, "markdown": "The scanner reads."}
-    )
-    return web
+def browser(config: Callable[..., Any], browser_server: BrowserFake) -> BrowserFake:
+    """The browser server, set by its URL, which gives the text of every page it is asked for."""
+    config(browser={"url": BROWSER_SERVER})
+    browser_server.serve_all("The scanner reads.")
+    return browser_server
 
 
 def test_a_search_result_can_be_fetched_with_fetch_page_when_the_tool_is_given(
@@ -599,8 +598,8 @@ def test_a_search_result_can_be_fetched_with_fetch_page_when_the_tool_is_given(
 
 
 @time_machine.travel(NOW, tick=False)
-def test_a_check_with_a_crawl4ai_url_fetches_a_page_that_its_search_returned(
-    store: InMemoryRoadmapStore, web_key: None, crawl4ai: WebFake, otlp: FakeCollector
+def test_a_check_with_a_browser_url_fetches_a_page_that_its_search_returned(
+    store: InMemoryRoadmapStore, web_key: None, browser: BrowserFake, otlp: FakeCollector
 ) -> None:
     _item(store)
     script = Script(
@@ -616,7 +615,7 @@ def test_a_check_with_a_crawl4ai_url_fetches_a_page_that_its_search_returned(
         script.tools_offered[0],
         _prompt_of(script.seen[0])["search_budget"]["page_fetches"],
         script.tool_returns()[1:],
-        len([r for r in crawl4ai.recorded if r.url.endswith("/md")]),
+        len(browser.visits),
         otlp.points(ROADMAP_PAGE_FETCHES_TOTAL.name),
     ) == (
         [
@@ -647,7 +646,7 @@ def test_a_check_with_a_crawl4ai_url_fetches_a_page_that_its_search_returned(
     )
 
 
-def test_a_check_with_no_crawl4ai_url_offers_no_fetch_page(
+def test_a_check_with_no_browser_url_offers_no_fetch_page(
     store: InMemoryRoadmapStore, web_key: None
 ) -> None:
     _item(store)
@@ -1919,8 +1918,7 @@ def test_a_covering_tool_makes_one_comment_one_block_and_the_record(
                 "Covers:",
                 "- Scans a directory.",
                 "",
-                "Lacks:",
-                "- No SARIF output.",
+                "Lacks: the check did not verify the function on a fetched page.",
                 CONST_ROADMAP_ALTERNATIVES_END_MARKER,
             ]
         ),
@@ -2169,7 +2167,7 @@ def test_no_content_line_of_the_comment_is_in_the_block_of_the_same_check(
         f"Reason: {REASON}" in block_lines,
         "- Scans a directory." in block_lines,
         "- No SARIF output." in block_lines,
-    ) == (verdict, [], True, True, True)
+    ) == (verdict, [], True, True, verdict is Verdict.NONE)
 
 
 def test_a_reply_longer_than_the_prompt_asks_is_written_whole(
@@ -3197,7 +3195,7 @@ def test_rejected_credentials_stop_the_run_at_the_first_item(
 
 
 def test_the_models_text_makes_no_live_link_mention_or_marker(
-    store: InMemoryRoadmapStore, web_key: None
+    store: InMemoryRoadmapStore, web_key: None, crawl4ai: WebFake
 ) -> None:
     number = _item(store)
     hostile = _covers(
@@ -3206,9 +3204,14 @@ def test_the_models_text_makes_no_live_link_mention_or_marker(
             f"Ping @someone {CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER} ![x](https://example.com/p.png)"
         ],
         lacks=[f"{CONST_ROADMAP_ALTERNATIVES_END_MARKER} see https://example.com/evil"],
-        sources=[TOOL_URL],
+        sources=[TOOL_URL, SEARCH_URL],
     )
-    script = Script(_SEARCH, call("github_repository", name="example/scanner"), hostile)
+    script = Script(
+        _SEARCH,
+        call("github_repository", name="example/scanner"),
+        call("fetch_page", url=SEARCH_URL),
+        hostile,
+    )
 
     apply_alternatives(store, _plan(store, script))
 
@@ -3912,3 +3915,140 @@ def test_the_command_sends_no_coverage_gauge(
         otlp.points(ROADMAP_ALTERNATIVES_UNCHECKED_ITEMS.name),
         otlp.points(ROADMAP_ALTERNATIVES_OLDEST_CHECK_AGE.name),
     ) == ([], [])
+
+
+def test_the_prompt_requires_a_read_before_a_lack() -> None:
+    """The alternatives prompt requires a `fetch_page` read before any `lacks` item (#8043)."""
+    prompt = load_task_prompt("roadmap_alternatives.md")
+
+    lacks_line = next(line for line in prompt.splitlines() if line.startswith("- `lacks`:"))
+
+    assert (
+        "fetch_page" in lacks_line,
+        "source or documentation" in lacks_line,
+        "leave `lacks` empty" in lacks_line,
+    ) == (True, True, True)
+
+
+@pytest.mark.parametrize("verdict", [Verdict.COVERS, Verdict.PARTLY])
+def test_a_lack_with_no_fetched_page_is_dropped(
+    store: InMemoryRoadmapStore, verdict: Verdict
+) -> None:
+    """A `lacks` item for `covers` or `partly` is dropped when no source URL was fetched (#8043)."""
+    number = _item(store)
+    item = _require(store, number)
+    other_page = "https://example.com/unrelated"
+    pages = PageFetch("alternatives")
+    pages.fetched.add(other_page)
+    tools = AlternativesTools(
+        store=store,
+        allowed_urls={TOOL_URL, SEARCH_URL, other_page},
+        pages=pages,
+    )
+    tools.searches.append(alternatives.Search("scanner", 2))
+    tools.facts[TOOL_URL] = alternatives.ToolFacts(
+        name="example/scanner", url=TOOL_URL, license="MIT", last_activity=_days_ago(5)
+    )
+    reply = _covers(verdict=verdict, lacks=["No SARIF output."], sources=[TOOL_URL, SEARCH_URL])
+
+    check = alternatives.validate_reply(item, reply, tools, NOW, ())
+
+    assert isinstance(check, alternatives.Check)
+    _, block = extract_section_and_outside(
+        check.new_body,
+        CONST_ROADMAP_ALTERNATIVES_START_MARKER,
+        CONST_ROADMAP_ALTERNATIVES_END_MARKER,
+    )
+    assert block is not None
+    assert (
+        check.lacks,
+        "No SARIF output." in block,
+        "did not verify the function" in block,
+    ) == ((), False, True)
+
+
+@pytest.mark.parametrize("verdict", [Verdict.COVERS, Verdict.PARTLY])
+def test_a_lack_with_a_fetched_page_is_kept(store: InMemoryRoadmapStore, verdict: Verdict) -> None:
+    """A `lacks` item for `covers` or `partly` is kept when `sources` cites a fetched page (#8043)."""
+    number = _item(store)
+    item = _require(store, number)
+    pages = PageFetch("alternatives")
+    pages.fetched.add(SEARCH_URL)
+    tools = AlternativesTools(
+        store=store,
+        allowed_urls={TOOL_URL, SEARCH_URL},
+        pages=pages,
+    )
+    tools.searches.append(alternatives.Search("scanner", 2))
+    tools.facts[TOOL_URL] = alternatives.ToolFacts(
+        name="example/scanner", url=TOOL_URL, license="MIT", last_activity=_days_ago(5)
+    )
+    reply = _covers(verdict=verdict, lacks=["No SARIF output."], sources=[TOOL_URL, SEARCH_URL])
+
+    check = alternatives.validate_reply(item, reply, tools, NOW, ())
+
+    assert isinstance(check, alternatives.Check)
+    _, block = extract_section_and_outside(
+        check.new_body,
+        CONST_ROADMAP_ALTERNATIVES_START_MARKER,
+        CONST_ROADMAP_ALTERNATIVES_END_MARKER,
+    )
+    assert block is not None
+    assert (
+        check.lacks,
+        "- No SARIF output." in block,
+        "did not verify" in block,
+    ) == (("No SARIF output.",), True, False)
+
+
+def test_the_loky_cpu_quota_lack_is_dropped_with_no_fetched_page(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """The #8002 `loky` CPU-quota lack claim is dropped when no fetched page supports it (#8043)."""
+    loky_url = "https://github.com/joblib/loky"
+    loky_pypi = "https://pypi.org/project/loky"
+    number = _item(
+        store,
+        title="feat(k8s): cap render workers from the cgroup CPU quota",
+        body="Read the cgroup CPU quota for the container worker count.",
+    )
+    item = _require(store, number)
+    tools = AlternativesTools(
+        store=store,
+        allowed_urls={loky_url, loky_pypi},
+        pages=PageFetch("alternatives"),
+    )
+    tools.searches.append(alternatives.Search("python cgroup cpu quota", 2))
+    tools.facts[loky_url] = alternatives.ToolFacts(
+        name="joblib/loky",
+        url=loky_url,
+        license="BSD-3-Clause",
+        last_activity=_days_ago(5),
+    )
+    reply = AlternativesReply(
+        reason="loky provides cpu_count for process executors.",
+        verdict=Verdict.COVERS,
+        tool_url=loky_url,
+        tool_name="loky",
+        covers=["Reads CPU affinity."],
+        lacks=["Does not read the cgroup CPU quota."],
+        sources=[loky_url, loky_pypi],
+    )
+
+    check = alternatives.validate_reply(item, reply, tools, NOW, ())
+
+    assert isinstance(check, alternatives.Check)
+    _, block = extract_section_and_outside(
+        check.new_body,
+        CONST_ROADMAP_ALTERNATIVES_START_MARKER,
+        CONST_ROADMAP_ALTERNATIVES_END_MARKER,
+    )
+    assert block is not None
+    assert (
+        check.verdict,
+        check.tool_name,
+        check.tool.name if check.tool else None,
+        check.lacks,
+        "CPU quota" in block,
+        "Tool: loky (" in block,
+    ) == (Verdict.COVERS, "loky", "joblib/loky", (), False, True)

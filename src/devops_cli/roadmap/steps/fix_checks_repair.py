@@ -52,7 +52,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import resolve_data_path
 from devops_cli.exceptions import DevOpsCLIError, ToolExecutionError
-from devops_cli.exceptions.roadmap import RoadmapImplementError
+from devops_cli.exceptions.roadmap import HeadMovedError, RoadmapImplementError
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
@@ -114,10 +114,13 @@ def open_checkout(repo: str, status: PullStatus, item: int, work: Path) -> PullC
         work, url=CONST_GITHUB_CLONE_URL.format(repo=repo), issue=item, branch=status.head_ref
     )
     if clone.lease != status.head_sha:
-        raise RoadmapImplementError(
+        message = (
             f"The head branch `{clone.branch}` is at {clone.lease[:12]}, not at the judged head "
             f"{status.head_sha[:12]}."
         )
+        if clone.lease:
+            raise HeadMovedError(message)
+        raise RoadmapImplementError(message)
     (clone.path / ".data" / "agent" / "scratch").mkdir(parents=True, exist_ok=True)
     return PullCheckout(clone.path, clone.base)
 

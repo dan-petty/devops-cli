@@ -11,10 +11,6 @@ metadata:
   labels:
     app.kubernetes.io/name: mcp-server
     app.kubernetes.io/part-of: devops-cli-stack
-  annotations:
-    ignore-check.kube-linter.io/latest-tag: >-
-      Argo CD Image Updater sets the digest of the image in Application devops
-      (argocd/image-updater-values.yaml of dan-petty/homelab, #6068).
 spec:
   replicas: 1
   # The server keeps no state: each endpoint is stateless and the pod holds no volume. So a
@@ -52,7 +48,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp-server
-          image: ghcr.io/dan-petty/devops-cli/mcp-server
+          image: ghcr.io/dan-petty/devops-cli/mcp-server:set-by-environment
           imagePullPolicy: IfNotPresent
           args:
             - mcp

@@ -680,13 +680,10 @@ def _budget(monkeypatch: pytest.MonkeyPatch, tokens: int) -> None:
 
 
 def _counted(group: StageGroup | None = None) -> StageProposal:
-    """The sample plan with one line estimated for the file that it creates. The plan holds no
-    estimate, and the reader gives each created path one line, so the figure of the stage job for
-    such a plan is the figure that the command can reproduce."""
-    held = group or make_stage_proposal().groups[0]
-    return make_stage_proposal(
-        groups=[held.model_copy(update={"creates_lines": {"tests/test_sample.py": 1}})]
-    )
+    """The sample plan with the line estimate that the group holds for the file that it creates.
+    The reader keeps that estimate (#5217), so the figure of the stage job for such a plan is the
+    figure that the command can reproduce."""
+    return make_stage_proposal(groups=[group or make_stage_proposal().groups[0]])
 
 
 def _stage_figure(

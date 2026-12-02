@@ -6,10 +6,6 @@ metadata:
   labels:
     app.kubernetes.io/name: roadmap-service
     app.kubernetes.io/part-of: devops-cli-stack
-  annotations:
-    ignore-check.kube-linter.io/latest-tag: >-
-      Argo CD Image Updater sets the digest of the image in Application devops
-      (argocd/image-updater-values.yaml of dan-petty/homelab, #6068).
 spec:
   # One replica. The Service acts as GitHub App devops-cli-service (ADR 0015) on each repository
   # in service.repos. Argo CD self-heals this value, so a scale by hand does not stay. To stop
@@ -37,6 +33,9 @@ spec:
         # The policy valkey-ingress-roadmap admits only a pod with this label to valkey-roadmap
         # (#4676; docs/CLUSTER.md, valkey-roadmap).
         valkey-client: "true"
+        # The ingress policies of the browser server admit only a pod with this label (#8050;
+        # docs/CLUSTER.md, Browser server).
+        browser-client: "true"
       annotations:
         prometheus.io/scrape: "true"
         # CONST_SERVICE_METRICS_PORT: the metrics server of the Service, which serves the counters
@@ -69,7 +68,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: service
-          image: ghcr.io/dan-petty/devops-cli/service
+          image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
           imagePullPolicy: IfNotPresent
           args:
             - serve
@@ -134,12 +133,6 @@ spec:
                 secretKeyRef:
                   name: valkey-roadmap-auth
                   key: brain
-                  optional: true
-            - name: DEVOPS_CLI_CRAWL4AI_API_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: devops-cli
-                  key: DEVOPS_CLI_CRAWL4AI_API_TOKEN
                   optional: true
             - name: DEVOPS_CLI_CONFIG
               value: /config/devops-cli.yaml

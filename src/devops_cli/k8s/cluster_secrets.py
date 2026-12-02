@@ -269,8 +269,6 @@ class ClusterSecret:
         return {**self.labels, MANAGED_BY_LABEL: MANAGED_BY_VALUE}
 
 
-CRAWL4AI_ENV_NAME = "CRAWL4AI_API_TOKEN"
-_CRAWL4AI_TOKEN = KeyringSource.for_credential("crawl4ai.api_token")
 MCP_SERVER_ENV_NAME = "DEVOPS_CLI_MCP_TOKEN"
 _MCP_TOKEN = KeyringSource.for_credential("mcp.token")
 _LLM_GATEWAY_KEY = KeyringSource(LLM_GATEWAY_MASTER_KEY)
@@ -711,13 +709,6 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 _DEVOPS_CACHE_VALKEY_AUTH,
                 generator=_DEVOPS_CACHE_VALKEY_GENERATOR,
                 adopt_from=SecretKeyRef("llm", "valkey-devops-auth", "password"),
-            ),
-            # The client of the roadmap Service sends the token of Secret research/crawl4ai.
-            SecretEntry(
-                "DEVOPS_CLI_CRAWL4AI_API_TOKEN",
-                _CRAWL4AI_TOKEN,
-                required=False,
-                adopt_from=SecretKeyRef("research", "crawl4ai", CRAWL4AI_ENV_NAME),
             ),
             # The stage and implement jobs send the token of Secret devops/mcp-server to the role
             # endpoints of the MCP server.

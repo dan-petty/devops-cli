@@ -79,6 +79,11 @@ class PublishRefusedError(RoadmapImplementError):
     not name (#6601). The message names the reason and each path, masked."""
 
 
+class HeadMovedError(RoadmapImplementError):
+    """Raised when `open_checkout` finds a remote head branch whose tip differs from `status.head_sha`
+    (#6359)."""
+
+
 class OverWindowError(RoadmapImplementError):
     """Raised when the inputs of an implement step measure more than the window allows (#3057)."""
 

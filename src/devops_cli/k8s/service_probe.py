@@ -12,7 +12,8 @@ Two methods test what a NetworkPolicy and a service allow, and both are independ
   HTTP request from it, and deletes the pod. It sends the request again while the connection is
   refused, because kube-router programs the policy of a new pod a few seconds after the pod starts.
 
-The module knows no service name. `devops k8s crawl4ai-check` and `devops k8s searxng-check` (#3929) use it.
+The module knows no service name. `devops k8s searxng-check` (#3929) uses it, and `devops k8s
+browser-check` (#8050) uses its port-forward.
 
 The pod must pass two checks of the cluster:
 

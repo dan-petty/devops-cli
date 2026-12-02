@@ -33,12 +33,6 @@
 
 [[watch]]
 ecosystem = "docker"
-name = "unclecode/crawl4ai"
-repo = "unclecode/crawl4ai"
-package = "crawl4ai"
-
-[[watch]]
-ecosystem = "docker"
 name = "ghcr.io/astral-sh/uv"
 repo = "astral-sh/uv"
 package = "uv"

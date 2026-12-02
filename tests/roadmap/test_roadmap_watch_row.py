@@ -267,6 +267,17 @@ def test_a_bot_pull_request_with_a_failed_test_check_gets_one_fix_job_and_no_git
         author="devops-cli-service",
     )
     _route_graphql(github_api, [node])
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pr_num}",
+        github_json(
+            {
+                "state": "open",
+                "draft": True,
+                "head": {"ref": f"feat/{issue}-deliv", "sha": HEAD_FAIL},
+            }
+        ),
+    )
 
     result = watch_round(
         store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
@@ -279,7 +290,10 @@ def test_a_bot_pull_request_with_a_failed_test_check_gets_one_fix_job_and_no_git
         ["--check", "Tests & Coverage"],
         False,
     )
-    assert [(r.method, r.url.path) for r in github_api.sent] == [("POST", "/graphql")]
+    assert [(r.method, r.url.path) for r in github_api.sent] == [
+        ("POST", "/graphql"),
+        ("GET", f"/repos/{REPO}/pulls/{pr_num}"),
+    ]
 
 
 @pytest.mark.parametrize("broken", ["cronjob", "limits"])
@@ -315,6 +329,17 @@ def test_a_kubernetes_or_configuration_error_of_the_fix_round_does_not_fail_the_
         number=pr_num, head=HEAD_FAIL, body=f"Closes #{issue}", author="devops-cli-service"
     )
     _route_graphql(github_api, [node])
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pr_num}",
+        github_json(
+            {
+                "state": "open",
+                "draft": True,
+                "head": {"ref": f"feat/{issue}-deliv", "sha": HEAD_FAIL},
+            }
+        ),
+    )
     ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
     labels = {"repo": REPO, "result": "round_error"}
     before = GLOBAL_METRICS.get_counter_value(CONST_SERVICE_METRIC_FIX_CHECKS_JOBS, labels=labels)
@@ -1788,3 +1813,55 @@ def test_watch_round_excludes_reviewed_or_labeled_pull_from_review_due(
         store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
     )
     assert res.review_due == ()
+
+
+def test_watch_row_skips_fix_checks_job_when_pull_head_moved_after_verdict(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    cluster: FakeCluster,
+    tmp_path: Path,
+) -> None:
+    """When the watch verdict holds head A and a fresh pull request read returns head B, the watch
+    row creates no fix-checks Job for the unit at head A (#6359)."""
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE)
+    ]
+    issue = store.seed_issue("Moved head before job start", fields={ItemField.PRIORITY: "P1-High"})
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(
+        held,
+        {
+            ImplementRecordKey.JOB: f"devops-cli-implement-project-{issue}-abc123",
+            ImplementRecordKey.JOB_STATE: "succeeded",
+        },
+    )
+    pr_num = store.seed_pull("feat: moved head", head_ref=f"feat/{issue}-moved")
+    node = _graphql_pr_node(
+        number=pr_num,
+        head=HEAD_FAIL,
+        body=f"Closes #{issue}",
+        author="devops-cli-service",
+    )
+    _route_graphql(github_api, [node])
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pr_num}",
+        github_json(
+            {
+                "state": "open",
+                "draft": True,
+                "head": {"ref": f"feat/{issue}-moved", "sha": HEAD_NEW},
+            }
+        ),
+    )
+
+    result = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    assert (
+        result.fix_checks.created,
+        result.fix_checks.queued,
+        cluster.custom_objects.objects.get(("batch", "v1", "jobs"), []),
+    ) == ((), (), [])

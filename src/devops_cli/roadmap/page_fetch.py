@@ -1,9 +1,9 @@
 """The tool `fetch_page` of refine's investigation and of the alternatives check (#3890).
 
 A job lets the model read the text of a page, not only its search snippet. The text comes from the
-Crawl4AI client (`fetch_page_text`, #3887). A model chooses the URL, so this module is a boundary:
+page text client (`fetch_page_text`, #8050). A model chooses the URL, so this module is a boundary:
 
-- The tool is on only when the round has web search and `crawl4ai.url` is set
+- The tool is on only when the round has web search and `browser.url` is set
   (`page_fetch_configured`).
 - It fetches an https URL only, and only a URL that a `search_web` result of the same run returned
   or that the item text names. Any other URL is refused with a message, and no request is sent.
@@ -51,9 +51,9 @@ TOOLSET_STAGE: Final[str] = "stage"
 
 
 def page_fetch_configured() -> bool:
-    """Whether `crawl4ai.url` is set. A round offers `fetch_page` when it has web search (a public
+    """Whether `browser.url` is set. A round offers `fetch_page` when it has web search (a public
     repository and a search provider) and this is true."""
-    return bool(load_settings().crawl4ai.url)
+    return bool(load_settings().browser.url)
 
 
 def _is_web_url(url: str) -> bool:
@@ -115,7 +115,7 @@ class PageFetch:
         except InvalidURLError, SSRFBlockedError:
             return self._refused(texts.page_fetch_not_public)
         except DevOpsCLIError as exc:
-            # `fetch_page_text` logged the failure. The reason holds no token and no URL.
+            # `fetch_page_text` logged the failure. The reason holds no URL.
             reason = exc.reason if isinstance(exc, PageTextError) else type(exc).__name__
             return self._answer(
                 CONST_ROADMAP_PAGE_FETCH_RESULT_ERROR,

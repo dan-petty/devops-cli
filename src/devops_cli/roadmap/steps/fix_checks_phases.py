@@ -67,6 +67,7 @@ from devops_cli.config.constants import (
 from devops_cli.core.process import token_permissions_scope
 from devops_cli.exceptions import GitOperationError
 from devops_cli.exceptions.roadmap import (
+    HeadMovedError,
     PhaseOutputError,
     PublishRefusedError,
     RoadmapImplementError,
@@ -255,12 +256,16 @@ def _is_plan(item: Item | None, pull: int, status: PullStatus) -> bool:
 
 def prepare_round(
     facts: FixRound, repair: Repair, folders: RunFolders
-) -> tuple[PullCheckout, JudgedRound]:
+) -> tuple[PullCheckout, JudgedRound] | FixChecksReport:
     """The part of `prepare` after the judgment: the checkout, the state file and the inputs of
-    the agent. Gives the checkout and the judged round, which `--phase all` keeps in memory."""
+    the agent. Gives the checkout and the judged round, which `--phase all` keeps in memory, or
+    a skipped report when the remote head branch moved past `facts.status.head_sha` (#6359)."""
     with token_permissions_scope(CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS):
         folders.make()
-        checkout = repair.checkout(facts.status, facts.item_num, folders.work)
+        try:
+            checkout = repair.checkout(facts.status, facts.item_num, folders.work)
+        except HeadMovedError:
+            return facts.report(FixChecksResult.SKIPPED, "Head has moved")
         is_plan = _is_plan(facts.item, facts.pull, facts.status)
         head = facts.status.head_sha
         behind = checkout.base and not holds(
@@ -329,7 +334,14 @@ def prepare_phase(
                 FixState(repo=repo, pull=pull, ended=True),
             )
             return judged
-        prepare_round(judged, repair, folders)
+        prepared = prepare_round(judged, repair, folders)
+        if isinstance(prepared, FixChecksReport):
+            folders.make()
+            write_json(
+                folders.state / CONST_ROADMAP_PHASE_STATE_FILE,
+                FixState(repo=repo, pull=pull, ended=True),
+            )
+            return prepared
         return None
 
 
@@ -747,7 +759,10 @@ def repair_round(
     clone, goes when the round ends."""
     with tempfile.TemporaryDirectory(prefix="devops-fix-checks-", dir=repair.scratch) as root:
         folders = RunFolders(Path(root))
-        _checkout, judged = prepare_round(facts, repair, folders)
+        prepared = prepare_round(facts, repair, folders)
+        if isinstance(prepared, FixChecksReport):
+            return prepared
+        _checkout, judged = prepared
         agent_phase(folders, repair)
         return publish_round(store, client, judged, folders, repair)
 

@@ -35,7 +35,7 @@ Reply with these keys:
 - `in_use`: `true` or `false`. Give `true` for a `covers` or `partly` verdict when the issue already names the tool of `tool_url` as its proposed solution or as a tool that the project uses. The `title` or the `body` must name it. The job drops `true` when the text does not name the tool.
 - `reason`: the reason of the verdict in one sentence, of about 30 words. Say what the searches found and why it does cover, partly cover or not cover the need. For `none`, say what the searches found and why it does not cover the need.
 - `covers`: a few items, about 3, of what the tool covers.
-- `lacks`: a few items, about 3, of what the tool does not cover, or what the issue needs that it lacks.
+- `lacks`: a few items, about 3, of what the tool does not cover, or what the issue needs that it lacks. For `covers` or `partly`, a `lacks` item needs a `fetch_page` read of the candidate's source or documentation, cited in `sources`; with no such read, leave `lacks` empty.
 - `sources`: a few URLs, about 3, that support your statements. Each one is a source.
 - `reference_queries`: at most 3 queries for a code search that finds reference implementations of the need in public repositories. Write each query as a few plain words that such code holds, such as an import, a function name or a package name: `from pydantic_ai import Agent`. Write no search operator, no quote and no colon. The job sends them after your reply and you do not see their results. Leave the list empty when the issue asks for no code.
 

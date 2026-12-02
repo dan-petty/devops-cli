@@ -373,15 +373,6 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             ("deployment/seaweedfs-s3",),
         ),
         (
-            "research/crawl4ai",
-            "CRAWL4AI_API_TOKEN",
-            "research",
-            True,
-            SecretGenerator(encoding="urlsafe", nbytes=32, prefix=""),
-            None,
-            ("deployment/crawl4ai",),
-        ),
-        (
             "research/searxng",
             "SEARXNG_SECRET",
             "research",
@@ -597,15 +588,6 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             True,
             SecretGenerator(encoding="hex", nbytes=32, prefix=""),
             "llm/valkey-devops-auth password",
-            ("deployment/roadmap-service",),
-        ),
-        (
-            "devops/devops-cli",
-            "DEVOPS_CLI_CRAWL4AI_API_TOKEN",
-            "devops",
-            False,
-            None,
-            "research/crawl4ai CRAWL4AI_API_TOKEN",
             ("deployment/roadmap-service",),
         ),
         (
@@ -876,51 +858,23 @@ def test_the_gitea_admin_password_is_a_typed_managed_credential_and_its_user_a_l
     )
 
 
-def test_the_crawl4ai_token_is_one_managed_credential_for_two_secrets() -> None:
-    from devops_cli.config.env import credential, get_all_env_var_specs
-    from devops_cli.security.secrets import build_secret_registry
-
-    table = load_cluster_secrets_table(k8s_dir=FIXTURES)
-    service = next(s for s in table if s.ref == "research/crawl4ai")
-    devops = next(s for s in CLUSTER_SECRETS if s.ref == "devops/devops-cli")
-    (token,) = service.entries
-    (mirror,) = (e for e in devops.entries if e.key == "DEVOPS_CLI_CRAWL4AI_API_TOKEN")
-    specs = {spec.option_key for spec in get_all_env_var_specs() if spec.is_secret}
-    assert (
-        token.source,
-        mirror.source,
-        credential("crawl4ai.api_token").env_vars,
-        "crawl4ai.api_token" in specs,
-        build_secret_registry()["crawl4ai.api_token"].env_vars,
-        option_env_vars()["crawl4ai.api_token"],
-    ) == (
-        KeyringSource("crawl4ai_api_token", "crawl4ai.api_token"),
-        KeyringSource("crawl4ai_api_token", "crawl4ai.api_token"),
-        ("DEVOPS_CLI_CRAWL4AI_API_TOKEN", "CRAWL4AI_API_TOKEN"),
-        True,
-        ("DEVOPS_CLI_CRAWL4AI_API_TOKEN", "CRAWL4AI_API_TOKEN"),
-        "DEVOPS_CLI_CRAWL4AI_API_TOKEN",
-    )
-
-
 def test_the_command_and_the_push_read_one_row() -> None:
     """The generate flag of `devops config set` takes the generator that the push reads (#3998)."""
     from devops_cli.k8s.cluster_secrets import generator_for_option, generator_option_names
 
     table = load_cluster_secrets_table(k8s_dir=FIXTURES)
-    (service,) = [secret for secret in table if secret.ref == "research/crawl4ai"]
+    (service,) = [secret for secret in table if secret.ref == "llm/valkey-auth"]
     (token,) = service.entries
     assert (
-        generator_for_option("crawl4ai.api_token", table=table) is token.generator,
-        generator_for_option("crawl4ai.api_token", table=table),
+        generator_for_option("valkey.password", table=table) is token.generator,
+        generator_for_option("valkey.password", table=table),
         generator_for_option("gemini.api_key", table=table),
         generator_option_names(table=table),
     ) == (
         True,
-        SecretGenerator("urlsafe", 32),
+        SecretGenerator("hex", 32),
         None,
         (
-            "crawl4ai.api_token",
             "grafana.password",
             "mcp.token",
             "qdrant.api_key",
@@ -1199,7 +1153,6 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
     planned = [r for r in requests if not r.condition or r.condition in holds]
     stub_keyring.values["service_github_app_webhook_secret"] = "service-secrets-value-0001"
     stub_keyring.values["firecrawl_api_key"] = "firecrawl-secrets-value-0001"
-    stub_keyring.values["crawl4ai_api_token"] = "crawl4ai-secrets-value-0001"
     stub_keyring.values["mcp_token"] = "mcp-secrets-value-0001"
     result = _push("--only", "llm/qdrant-api-key", "--only", "devops/devops-cli")
     planned_apply = json.loads(next(r.stdin for r in planned if r.stdin) or "{}")
@@ -1214,7 +1167,7 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
         [call.argv for call in cluster.calls],
         [f"devops-cli/{key}" for key in stub_keyring.reads],
         [{**i, "data": sorted(i["data"])} for i in applied],
-        ["<>"] * 11,
+        ["<>"] * 10,
     )
 
 

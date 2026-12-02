@@ -51,10 +51,10 @@ from devops_cli.telemetry import instruments as _instruments
 from devops_cli.telemetry.instruments import (
     AI_REQUESTS_TOTAL,
     AI_SPEND_USD_TOTAL,
-    CRAWL4AI_FETCHES_TOTAL,
     DECISION_POINT_TOTAL,
     GITHUB_REQUESTS_TOTAL,
     GITHUB_THROTTLE_WAIT,
+    PAGE_TEXT_FETCHES_TOTAL,
     RAG_INGEST_LAST_SUCCESS_TIMESTAMP,
     RESEARCH_OPEN_FINDINGS,
     ROADMAP_ALTERNATIVES_UNCHECKED_ITEMS,
@@ -96,7 +96,7 @@ ROADMAP_SERVICE_TOOLS_RULE_TESTS = (
 ROADMAP_SERVICE_OUTCOMES_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "roadmap_service_outcomes_tests.yaml"
 )
-CRAWL4AI_RULE_TESTS = FIXTURES / "prometheus_rules" / "crawl4ai_tests.yaml"
+BROWSER_RULE_TESTS = FIXTURES / "prometheus_rules" / "browser_tests.yaml"
 RESEARCH_RULE_TESTS = FIXTURES / "prometheus_rules" / "research_tests.yaml"
 REPOS_DRIFT_RULE_TESTS = FIXTURES / "prometheus_rules" / "repos_drift_tests.yaml"
 AI_SPEND_RULE_TESTS = FIXTURES / "prometheus_rules" / "ai_spend_tests.yaml"
@@ -144,8 +144,8 @@ ROADMAP_SERVICE_GROUP_TESTS = (
     (ROADMAP_SERVICE_TOOLS_GROUP, ROADMAP_SERVICE_TOOLS_RULE_TESTS),
     (ROADMAP_SERVICE_OUTCOMES_GROUP, ROADMAP_SERVICE_OUTCOMES_RULE_TESTS),
 )
-# The page fetches of the Crawl4AI service and its Deployment (#3893).
-CRAWL4AI_GROUP = "crawl4ai"
+# The page fetches of the browser server and its Deployment (#8050).
+BROWSER_GROUP = "browser"
 # The rule over the open findings of `devops research sweep` (#3899).
 RESEARCH_GROUP = "research"
 # The rules over the nightly drift check of the repository settings (#6783).
@@ -168,7 +168,7 @@ SLO_LLM_GATEWAY_LATENCY_GROUP = "slo-llm-gateway-latency"
 # Each group whose rules have promtool unit tests, with a file of its tests.
 RULE_GROUP_TESTS = (
     *ROADMAP_SERVICE_GROUP_TESTS,
-    (CRAWL4AI_GROUP, CRAWL4AI_RULE_TESTS),
+    (BROWSER_GROUP, BROWSER_RULE_TESTS),
     (RESEARCH_GROUP, RESEARCH_RULE_TESTS),
     (REPOS_DRIFT_GROUP, REPOS_DRIFT_RULE_TESTS),
     (AI_SPEND_GROUP, AI_SPEND_RULE_TESTS),
@@ -326,8 +326,8 @@ SERVED_SERIES = frozenset(
         AI_REQUESTS_TOTAL.name,
         # The USD spend of the model calls, priced by the model that the client asked for (#4222).
         AI_SPEND_USD_TOTAL.name,
-        # The page fetches of the Service through Crawl4AI (#3893).
-        CRAWL4AI_FETCHES_TOTAL.name,
+        # The page fetches of the Service through the browser server (#8050).
+        PAGE_TEXT_FETCHES_TOTAL.name,
         WEB_SEARCHES_TOTAL.name,
         GITHUB_REQUESTS_TOTAL.name,
         GITHUB_THROTTLE_WAIT.name,

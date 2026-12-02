@@ -1,12 +1,13 @@
-"""The page-text client of the Crawl4AI service (#3887).
+"""The page text that the Playwright browser server gives (#8050).
 
-`POST /md` of the service gives the text of a page. The reply shape is fixed in
-`tests/fixtures/crawl4ai/md_response.json`; it is the dict that `get_markdown` returns in
-`deploy/docker/server.py` of Crawl4AI v0.9.5, lines 616 to 651.
+`fetch_page_text` loads a page in a browser of the server and returns the text of its body.
+`BrowserFake` stands in for the Playwright driver, and `DnsFake` for the resolver that vets the
+address of the server.
 
-The page URL comes from a model, so the client refuses it before any request. The guard is
-`is_loopback_or_private_host` of `devops_cli.core.validation`, which holds `is_non_public_ip` and
-`is_cloud_metadata_name`: the test owns no IP or name list of its own.
+The page URL comes from a model, so the client refuses it before it connects, and it refuses the
+text of a page that ends on another kind of address. The guard is `is_loopback_or_private_host` of
+`devops_cli.core.validation`, which holds `is_non_public_ip` and `is_cloud_metadata_name`: the
+test owns no IP or name list of its own.
 """
 
 from __future__ import annotations
@@ -19,42 +20,37 @@ from pathlib import Path
 
 import pytest
 import time_machine
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from devops_cli.ai.page_text import PageText, fetch_page_text
-from devops_cli.config.defaults import (
-    DEFAULT_CRAWL4AI_MAX_REPLY_BYTES,
-    DEFAULT_CRAWL4AI_TIMEOUT_SECONDS,
-)
+from devops_cli.config.defaults import DEFAULT_BROWSER_TIMEOUT_SECONDS
 from devops_cli.exceptions.ai import PageTextError
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.security import SSRFBlockedError
 from devops_cli.exceptions.validation import InvalidURLError
-from devops_cli.telemetry.instruments import CRAWL4AI_FETCHES_TOTAL
-from tests.support.fakes.http import WebFake
-from tests.support.fakes.keyring import FakeKeyring
+from devops_cli.telemetry.instruments import PAGE_TEXT_FETCHES_TOTAL
+from tests.support.fakes.browser import BrowserFake
+from tests.support.fakes.dns import DnsFake
 from tests.support.fakes.otlp import FakeCollector
-from tests.support.paths import FIXTURES
 
-_SERVICE = "http://crawl4ai.devops.svc.cluster.local:11235"
-_MD_URL = f"{_SERVICE}/md"
-_TOKEN = "c4a-secret-token"
+_SERVER_HOST = "browser.research.svc.cluster.local"
+_SERVER = f"ws://{_SERVER_HOST}:3000/"
+_SERVER_ADDRESS = "10.0.0.7"
 _PAGE = "https://example.com/docs/page"
 _PAGE_WITH_QUERY = "https://example.com/docs/page?session=private-query-value"
-_REPLY = json.loads((FIXTURES / "crawl4ai" / "md_response.json").read_text())
+_TEXT = "Install\n\n    uv add example"
 _NOW = datetime(2026, 11, 7, 12, 30, tzinfo=UTC)
+_NOT_PUBLIC = "the page ended on an address that is not a public web page"
 
 
 @pytest.fixture
-def service(config: Callable[..., Path], keyring_store: FakeKeyring, web: WebFake) -> WebFake:
-    """The Crawl4AI service as the cluster addresses it, with its token in the credential store,
-    and the HTTP fake that answers it."""
-    config(crawl4ai={"url": _SERVICE})
-    keyring_store.set_password("devops-cli", "crawl4ai_api_token", _TOKEN)
-    return web
-
-
-def _serve(web: WebFake, reply: object, status: int = 200) -> None:
-    web.respond("POST", _MD_URL, status, reply)
+def server(config: Callable[..., Path], dns: DnsFake, browser_server: BrowserFake) -> BrowserFake:
+    """The browser server as the cluster addresses it, at a private address, with the fake
+    browser behind it."""
+    config(browser={"url": _SERVER})
+    dns.add(_SERVER_HOST, _SERVER_ADDRESS)
+    return browser_server
 
 
 def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -66,38 +62,51 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 @time_machine.travel(_NOW, tick=False)
-def test_a_fetch_posts_the_page_with_the_bearer_token_and_returns_the_text(
-    service: WebFake,
+def test_a_fetch_loads_the_page_in_a_fresh_context_and_returns_the_text_of_its_body(
+    server: BrowserFake,
 ) -> None:
-    _serve(service, _REPLY)
+    server.serve(_PAGE, _TEXT)
 
     page = fetch_page_text(_PAGE)
 
-    request = service.recorded[0]
-    assert (page, request.method, request.url, request.headers["authorization"], request.json) == (
-        PageText(source_url=_PAGE, text=_REPLY["markdown"], fetched_at=_NOW, truncated=False),
-        "POST",
-        _MD_URL,
-        f"Bearer {_TOKEN}",
-        {"url": _PAGE, "f": "fit"},
+    assert (page, server.connects, server.visits, server.contexts, server.closed) == (
+        PageText(source_url=_PAGE, text=_TEXT, fetched_at=_NOW, truncated=False),
+        [f"ws://{_SERVER_ADDRESS}:3000/"],
+        [_PAGE],
+        [
+            {
+                "accept_downloads": False,
+                "bypass_csp": True,
+                "ignore_https_errors": False,
+                "service_workers": "block",
+            }
+        ],
+        1,
     )
-    assert len(service.recorded) == 1
 
 
-def test_a_fetch_waits_for_the_service_as_long_as_the_default_timeout(service: WebFake) -> None:
-    _serve(service, _REPLY)
+def test_a_fetch_waits_for_the_browser_as_long_as_the_default_timeout(server: BrowserFake) -> None:
+    server.serve(_PAGE, _TEXT)
 
     fetch_page_text(_PAGE)
 
-    assert service.sent[0].extensions["timeout"]["read"] == DEFAULT_CRAWL4AI_TIMEOUT_SECONDS
+    assert server.timeouts == [DEFAULT_BROWSER_TIMEOUT_SECONDS * 1000] * 2
 
 
-def test_the_source_url_is_the_url_that_the_caller_asked_for_not_the_one_the_reply_names(
-    service: WebFake,
+def test_the_source_url_is_the_url_that_the_caller_asked_for_when_the_page_redirects(
+    server: BrowserFake,
 ) -> None:
-    _serve(service, {**_REPLY, "url": "https://attacker.example.com/"})
+    server.redirect(_PAGE, "https://www.example.com/new", _TEXT)
 
-    assert fetch_page_text(_PAGE).source_url == _PAGE
+    page = fetch_page_text(_PAGE)
+
+    assert (page.source_url, page.text) == (_PAGE, _TEXT)
+
+
+def test_a_page_that_never_stops_loading_is_read_as_it_is(server: BrowserFake) -> None:
+    server.serve(_PAGE, _TEXT, idle=False)
+
+    assert fetch_page_text(_PAGE).text == _TEXT
 
 
 @pytest.mark.parametrize(
@@ -106,13 +115,28 @@ def test_the_source_url_is_the_url_that_the_caller_asked_for_not_the_one_the_rep
         ("0123456789", 4, "0123", True),
         ("0123456789", 10, "0123456789", False),
         ("0123456789", 11, "0123456789", False),
+        ("", 4, "", False),
+        # A browser counts each of these characters as two.
+        ("\U0001f6000123456789", 4, "\U0001f600012", True),
+        ("\U0001f600" * 6, 4, "\U0001f600" * 4, True),
+        ("a" + "\U0001f600" * 6, 4, "a" + "\U0001f600" * 3, True),
+        ("\U0001f600" * 4, 4, "\U0001f600" * 4, False),
     ],
-    ids=["over-the-cap", "at-the-cap", "under-the-cap"],
+    ids=[
+        "over-the-cap",
+        "at-the-cap",
+        "under-the-cap",
+        "no-text",
+        "wide-character-over-the-cap",
+        "only-wide-characters-over-the-cap",
+        "wide-character-at-the-cut-of-the-browser",
+        "only-wide-characters-at-the-cap",
+    ],
 )
 def test_the_text_is_cut_at_the_cap_and_says_so(
-    service: WebFake, text: str, max_chars: int, expected: str, truncated: bool
+    server: BrowserFake, text: str, max_chars: int, expected: str, truncated: bool
 ) -> None:
-    _serve(service, {**_REPLY, "markdown": text})
+    server.serve(_PAGE, text)
 
     page = fetch_page_text(_PAGE, max_chars=max_chars)
 
@@ -136,71 +160,124 @@ def test_the_text_is_cut_at_the_cap_and_says_so(
         ("http://169.254.169.254/latest/meta-data", SSRFBlockedError),
         ("http://metadata.google.internal/", SSRFBlockedError),
         ("http://kubernetes.default.svc/", SSRFBlockedError),
-        ("http://crawl4ai.devops.svc.cluster.local:11235/token", SSRFBlockedError),
+        (f"http://{_SERVER_HOST}:3000/json", SSRFBlockedError),
     ],
     ids=lambda value: value if isinstance(value, str) else value.__name__,
 )
-def test_a_page_url_that_is_not_a_public_web_page_is_refused_before_any_request(
-    service: WebFake, otlp: FakeCollector, page_url: str, error: type[Exception]
+def test_a_page_url_that_is_not_a_public_web_page_is_refused_before_any_connect(
+    server: BrowserFake, otlp: FakeCollector, page_url: str, error: type[Exception]
 ) -> None:
     with pytest.raises(error) as raised:
         fetch_page_text(page_url)
 
-    assert (raised.type, service.sent, otlp.points(CRAWL4AI_FETCHES_TOTAL.name)) == (
+    assert (raised.type, server.started, otlp.points(PAGE_TEXT_FETCHES_TOTAL.name)) == (
         error,
-        [],
+        0,
         [],
     )
 
 
-def test_an_empty_service_url_raises_an_error_that_names_the_setting(
-    config: Callable[..., Path], keyring_store: FakeKeyring, web: WebFake
+@pytest.mark.parametrize(
+    "final_url",
+    [
+        "http://localhost:3000/json",
+        "http://127.0.0.1:3000/json",
+        "http://169.254.169.254/latest/meta-data",
+        "chrome-error://chromewebdata/",
+        "about:blank",
+    ],
+)
+def test_the_text_of_a_page_that_ends_on_another_kind_of_address_is_refused(
+    server: BrowserFake, otlp: FakeCollector, final_url: str
 ) -> None:
-    keyring_store.set_password("devops-cli", "crawl4ai_api_token", _TOKEN)
-    config(crawl4ai={"url": None})
+    server.redirect(_PAGE, final_url, "inside-text")
+
+    with pytest.raises(PageTextError) as raised:
+        fetch_page_text(_PAGE)
+
+    assert (
+        raised.value.reason,
+        "inside-text" in str(raised.value),
+        otlp.points(PAGE_TEXT_FETCHES_TOTAL.name),
+    ) == (_NOT_PUBLIC, False, [({"result": "error"}, 1.0)])
+
+
+def test_an_unset_server_url_raises_an_error_that_names_the_setting(
+    config: Callable[..., Path], browser_server: BrowserFake
+) -> None:
+    config(browser={"url": None})
 
     with pytest.raises(ConfigurationError) as raised:
         fetch_page_text(_PAGE)
 
-    assert (raised.value.key, "crawl4ai.url" in str(raised.value), web.sent) == (
-        "crawl4ai.url",
+    assert (raised.value.key, "browser.url" in str(raised.value), browser_server.started) == (
+        "browser.url",
         True,
-        [],
+        0,
     )
 
 
-def test_a_missing_token_raises_an_error_that_names_the_credential(
-    config: Callable[..., Path], keyring_store: FakeKeyring, web: WebFake
+@pytest.mark.parametrize(
+    "url", ["http://browser.example.com:3000/", "wss://browser.example.com/", "browser:3000"]
+)
+def test_a_server_url_that_is_not_a_ws_url_is_refused_when_the_settings_load(
+    config: Callable[..., Path], browser_server: BrowserFake, url: str
 ) -> None:
-    config(crawl4ai={"url": _SERVICE})
+    config(browser={"url": url})
 
     with pytest.raises(ConfigurationError) as raised:
         fetch_page_text(_PAGE)
 
-    assert (raised.value.key, web.sent) == ("crawl4ai.api_token", [])
+    assert ("browser.url" in str(raised.value), browser_server.started) == (True, 0)
+
+
+def test_a_server_name_that_gives_a_metadata_address_is_refused_before_any_connect(
+    config: Callable[..., Path], dns: DnsFake, browser_server: BrowserFake
+) -> None:
+    config(browser={"url": _SERVER})
+    dns.add(_SERVER_HOST, "169.254.169.254")
+
+    with pytest.raises(SSRFBlockedError) as raised:
+        fetch_page_text(_PAGE)
+
+    assert (raised.type, browser_server.started) == (SSRFBlockedError, 0)
+
+
+def test_a_server_name_that_does_not_resolve_fails_the_fetch(
+    config: Callable[..., Path], dns: DnsFake, browser_server: BrowserFake
+) -> None:
+    config(browser={"url": _SERVER})
+
+    with pytest.raises(PageTextError) as raised:
+        fetch_page_text(_PAGE)
+
+    assert (raised.value.reason, browser_server.started) == (
+        "the name of the browser server does not resolve",
+        0,
+    )
 
 
 def test_a_fetch_counts_ok_and_logs_nothing(
-    service: WebFake, otlp: FakeCollector, caplog: pytest.LogCaptureFixture
+    server: BrowserFake, otlp: FakeCollector, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _serve(service, _REPLY)
+    server.serve(_PAGE, _TEXT)
 
     fetch_page_text(_PAGE)
 
-    assert (otlp.points(CRAWL4AI_FETCHES_TOTAL.name), _warnings(caplog)) == (
+    assert (otlp.points(PAGE_TEXT_FETCHES_TOTAL.name), _warnings(caplog)) == (
         [({"result": "ok"}, 1.0)],
         [],
     )
 
 
-@pytest.mark.parametrize("status", [401, 403, 429, 500, 504])
-def test_a_fetch_the_service_refuses_counts_its_status_and_logs_it_without_the_token_or_query(
-    service: WebFake,
+@pytest.mark.parametrize("status", [401, 403, 404, 429, 500])
+def test_a_page_that_answers_an_error_status_gives_no_text_and_counts_the_status(
+    server: BrowserFake,
     otlp: FakeCollector,
     caplog: pytest.LogCaptureFixture,
     status: int,
 ) -> None:
-    _serve(service, {"detail": _PAGE_WITH_QUERY}, status)
+    server.serve(_PAGE_WITH_QUERY, "error page text", status=status)
 
     with pytest.raises(PageTextError) as raised:
         fetch_page_text(_PAGE_WITH_QUERY)
@@ -209,86 +286,81 @@ def test_a_fetch_the_service_refuses_counts_its_status_and_logs_it_without_the_t
     leaks = [
         text
         for text in (*logged, str(raised.value), json.dumps(raised.value.details))
-        if _TOKEN in text or "private-query-value" in text
+        if "private-query-value" in text or "error page text" in text
     ]
-    assert (raised.value.status, otlp.points(CRAWL4AI_FETCHES_TOTAL.name), logged, leaks) == (
+    assert (raised.value.status, otlp.points(PAGE_TEXT_FETCHES_TOTAL.name), logged, leaks) == (
         status,
         [({"result": str(status)}, 1.0)],
-        [f"A Crawl4AI page fetch failed: the service answered with HTTP {status}."],
+        [f"A page fetch failed: the page answered with HTTP {status}."],
         [],
     )
 
 
-def test_a_redirect_from_the_service_is_not_followed(service: WebFake, otlp: FakeCollector) -> None:
-    service.redirect(_MD_URL, "http://attacker.example.com/md", 307)
+def _connect_error(message: str) -> Callable[[BrowserFake], None]:
+    def script(server: BrowserFake) -> None:
+        server.connect_error = PlaywrightError(message)
 
-    with pytest.raises(PageTextError) as raised:
-        fetch_page_text(_PAGE)
+    return script
 
-    assert (raised.value.status, service.requested, otlp.points(CRAWL4AI_FETCHES_TOTAL.name)) == (
-        307,
-        [_MD_URL],
-        [({"result": "307"}, 1.0)],
-    )
+
+def _page_error(error: Exception) -> Callable[[BrowserFake], None]:
+    return lambda server: server.fail(_PAGE_WITH_QUERY, error)
 
 
 @pytest.mark.parametrize(
-    ("serve", "kind"),
+    ("script", "reason"),
     [
-        (lambda web: web.time_out(_MD_URL), "ReadTimeout"),
-        (lambda web: web.refuse(_MD_URL), "ConnectError"),
-        (lambda web: web.content(_MD_URL, b"<html>not json</html>"), "JSONDecodeError"),
-        (lambda web: _serve(web, ["not", "an", "object"]), "the reply is not page text"),
-        (lambda web: _serve(web, {"success": True}), "the reply is not page text"),
-        (lambda web: _serve(web, {"success": True, "markdown": 7}), "the reply is not page text"),
         (
-            lambda web: _serve(web, {**_REPLY, "success": False}),
-            "the reply is not page text",
+            _connect_error("BrowserType.connect: WebSocket error: connect ECONNREFUSED"),
+            "no browser from the server",
+        ),
+        (
+            _connect_error(
+                "BrowserType.connect: WebSocket error: ws://10.0.0.7:3000/ 428 Precondition "
+                "Required\nPlaywright version mismatch:"
+            ),
+            "no browser from the server: the client and the server have different Playwright "
+            "releases (HTTP 428)",
+        ),
+        (
+            _page_error(
+                PlaywrightError(
+                    f"Page.goto: net::ERR_NAME_NOT_RESOLVED at {_PAGE_WITH_QUERY}\nCall log:"
+                )
+            ),
+            "net::ERR_NAME_NOT_RESOLVED",
+        ),
+        (
+            _page_error(PlaywrightTimeoutError("Page.goto: Timeout 60000ms exceeded.")),
+            "TimeoutError",
+        ),
+        (
+            _page_error(PlaywrightError(f"Page.goto: Download is starting {_PAGE_WITH_QUERY}")),
+            "the browser failed",
         ),
     ],
-    ids=[
-        "timeout",
-        "refused",
-        "not-json",
-        "not-an-object",
-        "no-markdown",
-        "markdown-not-text",
-        "success-false",
-    ],
+    ids=["refused", "other-release", "no-name", "timeout", "other"],
 )
-def test_a_fetch_with_no_answer_or_no_page_text_counts_error_and_logs_the_class(
-    service: WebFake,
+def test_a_browser_failure_counts_error_and_logs_a_reason_without_the_url(
+    server: BrowserFake,
     otlp: FakeCollector,
     caplog: pytest.LogCaptureFixture,
-    serve: Callable[[WebFake], None],
-    kind: str,
+    script: Callable[[BrowserFake], None],
+    reason: str,
 ) -> None:
-    serve(service)
+    script(server)
 
     with pytest.raises(PageTextError) as raised:
         fetch_page_text(_PAGE_WITH_QUERY)
 
     assert (
         raised.value.status,
-        otlp.points(CRAWL4AI_FETCHES_TOTAL.name),
+        otlp.points(PAGE_TEXT_FETCHES_TOTAL.name),
         _warnings(caplog),
+        server.closed,
     ) == (
         None,
         [({"result": "error"}, 1.0)],
-        [f"A Crawl4AI page fetch failed: {kind}."],
-    )
-
-
-def test_a_reply_over_the_byte_cap_is_refused_and_counted_as_an_error(
-    service: WebFake, otlp: FakeCollector
-) -> None:
-    filler = "x" * DEFAULT_CRAWL4AI_MAX_REPLY_BYTES
-    _serve(service, {**_REPLY, "markdown": filler})
-
-    with pytest.raises(PageTextError) as raised:
-        fetch_page_text(_PAGE)
-
-    assert (raised.value.status, otlp.points(CRAWL4AI_FETCHES_TOTAL.name)) == (
-        None,
-        [({"result": "error"}, 1.0)],
+        [f"A page fetch failed: {reason}."],
+        0 if server.connect_error else 1,
     )
