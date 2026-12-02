@@ -29,17 +29,6 @@ The shared preset `github>dan-petty/infra//renovate/base` SHALL label each updat
 - **THEN** Renovate has opened the pull request of the patch, or the Dependency Dashboard issue lists the patch as held by the hourly or the concurrent limit, or by the schedule or the Dashboard approval that a package rule sets (the Renovate and SearXNG images)
 - **AND** no Renovate pull request or Dashboard line holds the update for a release age
 
-### Requirement: Renovate updates on a fixed schedule within the CI cap
-The shared preset `github>dan-petty/infra//renovate/base` SHALL use the time zone UTC and the schedule Monday, give a patch update the schedule `at any time` in its own branch, group the non-major updates of each ecosystem, open at most 2 pull requests an hour and keep at most 8 open, not push an open branch again only because `main` moved (`rebaseWhen: conflicted`), push an open branch only in the schedule of that branch (`updateNotScheduled: false`), and run lock file maintenance on Monday.
-
-#### Scenario: A minor release outside the schedule
-- **WHEN** a dependency of an ecosystem group of devops-cli publishes a minor release on a day that is not Monday (UTC), and a person reads the Dependency Dashboard issue of devops-cli after the next run of CronJob `renovate`
-- **THEN** the Dashboard lists the group as awaiting its schedule, and no open Renovate pull request holds the minor release
-
-#### Scenario: The schedule and the limits are read
-- **WHEN** a person runs `devops gh api 'repos/dan-petty/devops-cli/pulls?state=open&per_page=100' --jq '[.[] | select(.user.login == "dan-petty-renovate[bot]" and ([.labels[].name] | index("type/security") | not))] | length'`
-- **THEN** the number is at most 8
-
 ### Requirement: Renovate proposes a security fix at once
 The shared preset `github>dan-petty/infra//renovate/base` SHALL turn on OSV alerts and give an alert pull request the labels `type/security` and `scope/deps`, the prefix `fix(deps):`, at most 4 open, and the newest fixed release. The Dependency Dashboard SHALL list unresolved CVEs and abandoned packages. A Python minor or major, and a major of Node, PostgreSQL or Mattermost, SHALL wait for an approval on the Dashboard.
 
@@ -111,3 +100,14 @@ The job `Release / Release Please`, which `.github/workflows/release.yml` calls 
 #### Scenario: The workflows pass their checks
 - **WHEN** a person runs `uv run devops ci --check --only actionlint,zizmor`
 - **THEN** both commands exit 0
+
+### Requirement: Renovate groups ecosystem and multi-manager updates without duplicate pull requests
+The shared preset `github>dan-petty/infra//renovate/base` SHALL use time zone UTC, group non-major updates by ecosystem (`separateMinorPatch: true`), group multi-manager tools (`uv`, `ruff`, `rumdl`, `actionlint`), keep `dan-petty/github-workflows` callers on one minor/patch branch, and schedule `copier`, lock file maintenance, and high-churn images weekly on Monday (UTC).
+
+#### Scenario: The preset and repository Renovate config pass strict validation
+- **WHEN** `renovate-config-validator --strict --no-global .github/renovate.json` and `uv run devops openspec check` run
+- **THEN** both commands exit 0
+
+#### Scenario: Multi-manager updates open a single pull request per release
+- **WHEN** `uv` updates across `.github/workflows/*.yml` and `Dockerfile`, or `dan-petty/github-workflows` updates across reusable workflow callers and the Copier template outside the Monday `copier` window
+- **THEN** Renovate groups the cross-manager `uv` updates into one `uv` pull request and keeps `dan-petty/github-workflows` workflow callers on one branch without opening a mid-week duplicate `copier` pull request
