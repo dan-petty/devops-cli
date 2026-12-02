@@ -18,6 +18,7 @@ from devops_cli.config.constants import CONST_GITHUB_COMPARE_FILES_LIMIT
 from devops_cli.github.check_verdict import CheckBucket
 from devops_cli.github.client import PullRequestFile
 from devops_cli.github.merge_readiness import (
+    STAGE_CHANGE_TRIGGER_PATHS,
     Advisory,
     AdvisoryLevel,
     BlockerKind,
@@ -33,6 +34,7 @@ from tests.support.fakes.github import (
     route_compare_files,
 )
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from tests.support.paths import REPO_ROOT
 
 _OWNER, _NAME, _PR = "dan-petty", "devops-cli", 335
 _REPO = f"{_OWNER}/{_NAME}"
@@ -213,7 +215,7 @@ _EVIDENCE = f"{_REPLAY}\nbefore: 12/20\nafter: 15/20"
 
 def test_a_stage_change_without_eval_evidence_is_not_ready(github: _GitHub, tmp_path: Path) -> None:
     """A pull request that changes a stage check names the evidence of its stage eval (#3398)."""
-    github.files({"filename": "src/devops_cli/roadmap/stage_change.py", "status": "modified"})
+    github.files({"filename": "src/devops_cli/roadmap/stage/stage_change.py", "status": "modified"})
 
     verdict = _assess(tmp_path, _pr(body=_BODY))
 
@@ -222,10 +224,31 @@ def test_a_stage_change_without_eval_evidence_is_not_ready(github: _GitHub, tmp_
     assert ("stage_change.py" in found[0].text, "eval stage" in found[0].text) == (True, True)
 
 
+def test_stage_eval_blocker_for_a_change_of_only_stage_paths(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A change to only the stage paths module triggers the stage eval blocker (#6094)."""
+    github.files({"filename": "src/devops_cli/roadmap/stage/stage_paths.py", "status": "modified"})
+
+    verdict = _assess(tmp_path, _pr(body=_BODY))
+
+    found = [blocker for blocker in verdict.blocking if blocker.kind is BlockerKind.STAGE_EVAL]
+    assert (len(found), verdict.is_ready) == (1, False)
+    assert "stage_paths.py" in found[0].text
+
+
+def test_each_stage_change_trigger_path_names_a_file() -> None:
+    """Every trigger path in STAGE_CHANGE_TRIGGER_PATHS exists in the checkout (#6094)."""
+    missing = [
+        path for path in sorted(STAGE_CHANGE_TRIGGER_PATHS) if not (REPO_ROOT / path).is_file()
+    ]
+    assert missing == []
+
+
 def test_a_stage_change_with_replay_evidence_is_ready(github: _GitHub, tmp_path: Path) -> None:
     github.files(
         _ARCHIVE_704,
-        {"filename": "src/devops_cli/roadmap/stage_eval_gates.py", "status": "modified"},
+        {"filename": "src/devops_cli/roadmap/stage/stage_eval_gates.py", "status": "modified"},
     )
 
     verdict = _assess(tmp_path, _pr(body=f"{_BODY}\n\n{_EVIDENCE}"))
@@ -235,7 +258,8 @@ def test_a_stage_change_with_replay_evidence_is_ready(github: _GitHub, tmp_path:
 
 def test_a_stage_change_with_live_evidence_is_ready(github: _GitHub, tmp_path: Path) -> None:
     github.files(
-        _ARCHIVE_704, {"filename": "src/devops_cli/roadmap/stage_move.py", "status": "modified"}
+        _ARCHIVE_704,
+        {"filename": "src/devops_cli/roadmap/stage/stage_move.py", "status": "modified"},
     )
     live = "uv run devops roadmap eval stage --model gpt-5\nbefore: 60%\nafter: 70%"
 
