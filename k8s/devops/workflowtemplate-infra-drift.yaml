@@ -44,7 +44,7 @@ spec:
           app.kubernetes.io/component: infra
           app.kubernetes.io/part-of: devops-cli-stack
       container:
-        image: ghcr.io/dan-petty/devops-cli/runner
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
         imagePullPolicy: IfNotPresent
         command: [devops]
         args: ["infra", "drift", "--all"]

@@ -6,10 +6,6 @@ metadata:
   labels:
     app.kubernetes.io/name: roadmap-service
     app.kubernetes.io/part-of: devops-cli-stack
-  annotations:
-    ignore-check.kube-linter.io/latest-tag: >-
-      Argo CD Image Updater sets the digest of the image in Application devops
-      (argocd/image-updater-values.yaml of dan-petty/homelab, #6068).
 spec:
   # One replica. The Service acts as GitHub App devops-cli-service (ADR 0015) on each repository
   # in service.repos. Argo CD self-heals this value, so a scale by hand does not stay. To stop
@@ -69,7 +65,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: service
-          image: ghcr.io/dan-petty/devops-cli/service
+          image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
           imagePullPolicy: IfNotPresent
           args:
             - serve

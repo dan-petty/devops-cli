@@ -24,25 +24,28 @@ def check_each_workload_runs_the_digest_image_updater_sets_and_pulls_it_only_whe
     tmp_path: Path,
 ) -> None:
     """Application devops renders each CronJob, Deployment and WorkflowTemplate of the devops-cli
-    images on Image Updater's digest (#1485, #4566).
+    images on Image Updater's digest (#1485, #4566, #7893).
 
-    Git names the image untagged, and Argo CD adds the Application's `spec.source.kustomize.images`
-    entry, which sets the digest, to the kustomization it builds, as the kustomization that this
-    check writes does. The image field of a WorkflowTemplate is not a field that kustomize knows,
-    so the `configurations` entry of `k8s/devops/kustomization.yaml` names it. A tag of `latest`
-    would default the pull policy to Always, so each container sets IfNotPresent.
+    Git names each image with the tag `set-by-environment` and no digest (#7893), and Argo CD
+    adds the Application's `spec.source.kustomize.images` entry, which sets `newTag: latest` and
+    the digest, to the kustomization it builds, as the kustomization that this check writes does.
+    The image field of a WorkflowTemplate is not a field that kustomize knows, so the
+    `configurations` entry of `k8s/devops/kustomization.yaml` names it. A tag of `latest` would
+    default the pull policy to Always, so each container sets IfNotPresent.
     """
     service = "ghcr.io/dan-petty/devops-cli/service"
     runner = "ghcr.io/dan-petty/devops-cli/runner"
+    mcp_server = "ghcr.io/dan-petty/devops-cli/mcp-server"
     digest = f"sha256:{'0' * 64}"
     (tmp_path / "kustomization.yaml").write_text(
         yaml.safe_dump(
             {
                 "resources": [os.path.relpath(DEVOPS_DIR, tmp_path)],
-                # Image Updater writes the entry of the runner in the Application (#2667).
+                # Image Updater writes the entry of each image in the Application (#2667, #7893).
                 "images": [
                     {"name": service, "newTag": "latest", "digest": digest},
                     {"name": runner, "newTag": "latest", "digest": digest},
+                    {"name": mcp_server, "newTag": "latest", "digest": digest},
                 ],
             }
         ),
@@ -88,11 +91,31 @@ def check_each_workload_runs_the_digest_image_updater_sets_and_pulls_it_only_whe
     ) == ({(f"{runner}:latest@{digest}", "IfNotPresent")}, True)
     assert containers == {
         ("CronJob", "devops-cli", f"{service}:latest@{digest}", "IfNotPresent"),
-        ("Deployment", "mcp-server", "ghcr.io/dan-petty/devops-cli/mcp-server", "IfNotPresent"),
+        ("Deployment", "mcp-server", f"{mcp_server}:latest@{digest}", "IfNotPresent"),
         ("Deployment", "service", f"{service}:latest@{digest}", "IfNotPresent"),
         ("WorkflowTemplate", "ingest", f"{service}:latest@{digest}", "IfNotPresent"),
         ("WorkflowTemplate", "version", f"{service}:latest@{digest}", "IfNotPresent"),
     }
+
+
+def check_base_images_name_set_by_environment_with_no_latest_tag_override() -> None:
+    """Every devops-cli image in the un-overlaid product base names tag `set-by-environment` with
+    no digest, and no object carries a `latest-tag` kube-linter exception (#7893)."""
+    docs = applied_documents(DEVOPS_DIR)
+    latest_ignores = [
+        (d["kind"], d.get("metadata", {}).get("name"))
+        for d in docs
+        if "ignore-check.kube-linter.io/latest-tag"
+        in (d.get("metadata", {}).get("annotations") or {})
+    ]
+    untagged_or_pinned = [
+        (d["kind"], d.get("metadata", {}).get("name"), name, container["image"])
+        for d in docs
+        for name, container in pod_containers(d)
+        if container["image"].startswith("ghcr.io/dan-petty/devops-cli/")
+        and ("@" in container["image"] or not container["image"].endswith(":set-by-environment"))
+    ]
+    assert (latest_ignores, untagged_or_pinned) == ([], [])
 
 
 def check_application_devops_checks_in_parameterized_configmaps() -> None:

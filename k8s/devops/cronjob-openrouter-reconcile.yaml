@@ -16,8 +16,6 @@ metadata:
     ignore-check.kube-linter.io/job-ttl-seconds-after-finished: >-
       A Job made with kubectl create job --from=cronjob/openrouter-reconcile keeps the TTL
       requested by docs/guidelines/kubernetes.md (#6068).
-    ignore-check.kube-linter.io/latest-tag: >-
-      Argo CD Image Updater sets the digest of the image in Application devops (#6068).
     ignore-check.kube-linter.io/no-liveness-probe: >-
       A Job runs to its end, and activeDeadlineSeconds stops a Job that hangs (#6068).
     ignore-check.kube-linter.io/no-readiness-probe: A Job serves no traffic (#6068).
@@ -55,7 +53,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: openrouter-reconcile
-              image: ghcr.io/dan-petty/devops-cli/runner
+              image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
               imagePullPolicy: IfNotPresent
               args:
                 - ai
