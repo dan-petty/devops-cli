@@ -966,27 +966,6 @@ def _run_pytest_replay(
     )
 
 
-def replay_on_base(
-    root: Path,
-    merge_base: str,
-    head: str,
-    test_files: Sequence[str],
-    *,
-    python: str = sys.executable,
-) -> BaseReplayRun:
-    """Replay `test_files` on `merge_base`, with the tests of `head` overlaid, and report the
-    outcome of each test with the pytest of `python`. The base tree is removed after the run
-    (#3042)."""
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_path = Path(tmp)
-        tree_dir = tmp_path / "tree"
-        try:
-            materialise_base_with_head_tests(root, merge_base, head, tree_dir)
-            return _run_pytest_replay(tree_dir, tmp_path / "junit.xml", test_files, python=python)
-        finally:
-            remove_materialised_base(root, tree_dir)
-
-
 def _test_location(
     outcome: TestCaseOutcome, files: Sequence[str]
 ) -> tuple[str, tuple[str, ...], str] | None:

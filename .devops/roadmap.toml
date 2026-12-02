@@ -1,4 +1,4 @@
-# The toolchain preset of this repository (#4635). The implement job reads this file from the default branch.
+# The tag pattern of the project review of this repository (#4730).
 
-[project]
-toolchain = "devops-cli"
+[review]
+tag_pattern = "v*"

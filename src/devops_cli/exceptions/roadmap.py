@@ -84,39 +84,6 @@ class HeadMovedError(RoadmapImplementError):
     (#6359)."""
 
 
-class OverWindowError(RoadmapImplementError):
-    """Raised when the inputs of an implement step measure more than the window allows (#3057)."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        measured: int,
-        limit: int,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        self.measured = measured
-        self.limit = limit
-        super().__init__(
-            message,
-            details={
-                "measured": measured,
-                "limit": limit,
-                **(details or {}),
-            },
-        )
-
-
-class ImplementEvalError(DevOpsCLIError):
-    """Raised when `devops roadmap eval implement` cannot read or use a fixture, or is asked for
-    one that does not exist (#3030).
-
-    The command has made no model request and cloned nothing.
-    """
-
-    error_code = "ROADMAP_EVAL_REFUSED"
-
-
 class RoadmapItemChangedError(GitHubOperationError):
     """Raised before a job's field write that would revert a change made since it read the Item.
 
@@ -407,14 +374,3 @@ class RoadmapOpenRefusedError(DevOpsCLIError):
     """Raised when devops roadmap step open refuses to open or update a pull request (#5020)."""
 
     error_code = "ROADMAP_OPEN_REFUSED"
-
-
-class RefusedPullReply(DevOpsCLIError):
-    """The pull request text broke form rules after one retry (#3599)."""
-
-    error_code = "REFUSED_PULL_REPLY"
-
-    def __init__(self, problems: Sequence[str] | None = None) -> None:
-        self.problems: tuple[str, ...] = tuple(problems or ())
-        msg = "; ".join(self.problems) if self.problems else "Refused pull request body"
-        super().__init__(msg)

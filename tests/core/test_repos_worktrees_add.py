@@ -19,7 +19,7 @@ from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.roadmap.stores.store import ItemField
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 
 # The command claims the issue on the roadmap of the repository of `origin` (#2910). The roadmap
 # is in memory: it reaches no GitHub.

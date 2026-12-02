@@ -11,7 +11,6 @@ import pytest
 
 from devops_cli.roadmap.commit_title import fitted_message
 from devops_cli.roadmap.stage.stage_change import delivery_title
-from devops_cli.roadmap.step_commit import step_commit_title
 
 # The limit that `.pre-commit-config.yaml` and the job `Semantic PR title` give `cz check`.
 FIRST_LINE = 72
@@ -37,14 +36,6 @@ def test_a_delivery_title_fits_the_first_line(
 
     assert built == title
     assert len(built) <= FIRST_LINE
-
-
-def test_a_long_step_title_goes_into_the_body_of_the_step_commit() -> None:
-    step = "Correct " + "the Valkey paragraph " * 5
-
-    message = step_commit_title(LONG_ISSUE, step, 2670)
-
-    assert message == f"{SHORT_SUBJECT}\n\nrefactor(devcontainer): {step} (#2670)"
 
 
 @pytest.mark.parametrize(

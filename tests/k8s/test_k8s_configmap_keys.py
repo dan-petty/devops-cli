@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
 
 from devops_cli.config.setting_keys import unknown_setting_keys
 from devops_cli.config.settings import Settings
@@ -63,12 +62,3 @@ def test_a_key_of_a_price_is_checked_and_a_model_name_is_not() -> None:
     assert unknown_setting_keys(config) == [
         "ai.price_overrides.example-model.prompt_usd_per_milion"
     ]
-
-
-def test_an_unknown_ladder_step_class_fails_to_load() -> None:
-    """The ladder refuses a step class that no step has: the load catches this one already."""
-    config = _config()
-    config["roadmap"]["implement"]["ladder"] = {"plan": ["devops-coder"]}
-
-    with pytest.raises(ValidationError, match="the ladder names no step class"):
-        Settings.model_validate(config)

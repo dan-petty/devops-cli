@@ -203,7 +203,7 @@ devops roadmap run [OPTIONS]
 
 ## `devops roadmap implement`
 
-**Implement a Staged or Planned item in bounded steps: with --group, run one task group in a checkout; without it, run the job, which takes items, runs their steps, and opens or updates the draft pull request. Details: docs/roadmap/implement.md.**
+**Implement a Staged or Planned item: the job takes items, runs one agent on the change of each item, and opens or updates its draft pull request. Details: docs/roadmap/implement.md.**
 
 ```bash
 devops roadmap implement [OPTIONS]
@@ -214,21 +214,18 @@ devops roadmap implement [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--source` | `path` | - | Path to a git checkout. For a step it holds the change (default: the current directory). For the job it is a clone of the repository (default: the model clone). |
-| `--item` | `integer` | - | The issue number of an item. With --group, the item whose change holds the group. Without it, the one item the job takes when it is Staged or Planned, ignoring the filter and the limit. |
-| `--group` | `integer` | - | Run this one task group (the number in the tasks.md of the change) as a step, and not the job. |
+| `--source` | `path` | - | Path to a git clone of the repository that the job plans from (default: the model clone). |
+| `--item` | `integer` | - | The issue number of the one item the job takes when it is Staged or Planned, ignoring the filter and the limit. |
 | `--filter` | `string` | - | A label filter for the job, in the form family=value, over the families status, priority, type, value and effort. Repeat the option: the values of one family are alternatives, and the families all apply. |
 | `--limit` | `integer` | `1` | Maximum number of items the job takes in this run (default 1). |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
-| `--json` | `boolean` | - | Output findings or metrics as JSON. |
-| `--dry-run` | `boolean` | - | Make no request and start no run: print the requests a step or a job makes, with placeholders. |
+| `--dry-run` | `boolean` | - | Make no request and start no run: print the requests the job makes, with placeholders. |
 | `--plan` | `boolean` | - | Read GitHub and git, and write nothing: print the items the job takes and those it leaves out. This is the mode when no flag is given. |
-| `--confirm` | `boolean` | - | Plan as --plan does, then run the items. It runs steps only when roadmap.implement.in_runner is true. Outside a runner, with --item, it starts the runner Job for that item instead; without --item it refuses. |
-| `--rebase` / `--no-rebase` | `boolean` | `True` | Rebase the branch onto the tip of the default branch that prepare recorded, before the first step. --no-rebase skips the rebase, and publish puts the work on the old tip. |
+| `--confirm` | `boolean` | - | Plan as --plan does, then run the items. It runs the agent only when roadmap.implement.in_runner is true. Outside a runner, with --item, it starts the runner Job for that item instead; without --item it refuses. |
+| `--rebase` / `--no-rebase` | `boolean` | `True` | Rebase the branch onto the tip of the default branch that prepare recorded, before the agent. --no-rebase skips the rebase, and publish puts the work on the old tip. |
 | `--why` | `boolean` | - | Also list the open items that the filter does not name, each with the family it misses, under 'Matched no filter'. Without it, the plan does not list them. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--wait` / `--no-wait` | `boolean` | `True` | Outside a runner: follow the Job's log and exit with its exit code. --no-wait prints the Job's name. |
-| `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the run, with --confirm and --item: prepare (the claim, the clone and the Status, with no code of the pull request), agent (the steps, with no GitHub call), publish (the patches, the draft and the record), or all (the three in one process). |
+| `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the run, with --confirm and --item: prepare (the claim, the clone and the Status, with no code of the pull request), agent (the agent run, with no GitHub call), publish (the patch, the draft and the record), or all (the three in one process). |
 | `--work` | `path` | - | Run folder of a phase other than all: state/, work/ and out/. |
 
 ---
@@ -304,8 +301,6 @@ devops roadmap explain [OPTIONS] <item>
 | `--source` | `path` | - | Path to a clone of the repository. Without it, the command uses the model clone. |
 | `--filter` | `string` | - | A label filter in the form family=value, for both jobs, over the families status, priority, type, value and effort. Repeat the option. Without it, each job uses its own default filter. |
 | `--limit` | `integer` | - | Items a run takes, for both jobs. Without it, each job uses its own limit: the setting roadmap.stage.limit for stage, and 1 for implement. |
-| `--trace` | `boolean` | - | Print the trace of the last run of the implement job for the issue, oldest event first, and no verdict. The command reads the one issue, and no clone, and writes nothing. |
-| `--json` | `boolean` | - | Print the number and the totals of the last implement run of the issue as a JSON object: the tokens, the seconds, the repair rounds, the outcome counts and the count of dropped events. Each total is null when the record holds no trace of a run. The option cannot be used with --trace. |
 | `--dry-run` | `boolean` | - | Make no request: print the reads that a run makes, in order, with placeholders. |
 
 ---
@@ -560,28 +555,6 @@ devops roadmap eval stage [OPTIONS] <form>
 | `--source` | `path` | - | Repository that holds the staging commits of the cases. Default: this checkout. |
 | `--no-toolbox` | `boolean` | - | Plan each case with one model call and no tool, as the job did before the toolbox. Run the same model with and without this option to compare the two scores. |
 
-### `devops roadmap eval implement`
-
-**Run one step of each fixture of the implement job in a scratch clone of this repository at the base commit of the fixture, with the chosen model, through the same step that the Job runs. Then evaluate six properties of the result: the tests it names pass, no test is deleted or renamed, the diff touches only the paths of the Changes line of the group, the verification commands of the group pass, no scratch file is in the diff, and the tasks of the group are ticked. The report lists the properties, the tokens, the model requests, the tool calls and the wall time of each fixture, and the property that failed first. A run writes a JSON report under eval/implement of the data directory. The command reads no GitHub state, writes none and pushes nothing. A change to the implement prompt or tool set states the score before and after.**
-
-```bash
-devops roadmap eval implement [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--fixture`, `-F` | `string` | - | Run only the fixture with this name. Repeat the option. Without it, run every fixture. |
-| `--fixtures` | `path` | - | Folder of the fixtures. Without it, the command uses tests/fixtures/roadmap_eval/implement of this checkout. |
-| `--source` | `path` | - | Path to the clone of the repository to clone from. It must hold the base commit of each fixture. Without it, the command uses this checkout. |
-| `--model`, `-m` | `string` | - | Model for the step, in place of the model of the task ai.tasks.implement. |
-| `--no-tools` | `boolean` | - | Run the selected fixtures with the remote MCP tools of the step off. Run the same model with and without this option to compare the two scores. |
-| `--json` | `boolean` | - | Print the report as JSON. |
-| `--dry-run` | `boolean` | - | Make no request: list the fixtures and the model requests of the steps. Nothing is cloned and no model runs. |
-| `--check-only` | `boolean` | - | Make no model call: evaluate the four properties that a diff decides on each recorded result of each fixture, and exit 1 when a result fails other properties than its record says. This is the offline mode. |
-| `--run-commands` | `boolean` | - | With --check-only: clone the base, apply each recorded diff and run the two properties that run commands. |
-
 ### `devops roadmap eval intake`
 
 **Run the intake duplicate evaluation set against the model of the task intake and print the score of each case. For each case intake plans the candidate in a roadmap that holds the case's item and nothing else, and writes nothing. The run makes one intake call for each case, one at a time, and no embedding or GitHub request; it reads the type labels from .github/labels.yml of this checkout. It prints whether intake agrees with the person's verdict for each case, and the precision and the recall of the duplicate verdict. It exits 0 when every case ran, and 1 when a case could not run.**
@@ -708,53 +681,6 @@ devops roadmap eval funnel [OPTIONS]
 | `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Send no request: print the planned GitHub REST and Loki LogQL queries. |
-
-### `devops roadmap eval harbor`
-
-**Export an implement eval fixture as a Harbor task, and run the trials of one task with the Harbor command line. Harbor (harbor-framework/harbor) runs one agent on one task in a container N times and reports the reward of each trial, so the numbers compare with those of another harness. Both commands are on demand and no part of `devops ci`, and the harbor program and the Docker engine go through the process seam.**
-
-```bash
-devops roadmap eval harbor COMMAND [ARGS]...
-```
-
-#### `devops roadmap eval harbor export`
-
-**Write one Harbor task folder for each chosen fixture: instruction.md, the environment Dockerfile, tests/test.sh and task.toml. The instruction holds the issue and the plan of the fixture, and the test script writes the reward of a trial. A fixture that lacks its issue text, a plan file or a test command is refused.**
-
-```bash
-devops roadmap eval harbor export [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--fixture`, `-F` | `string` | - | Export only the fixture with this name. Repeat the option. Without it, export every fixture. |
-| `--fixtures` | `path` | - | Folder of the fixtures. Without it, the command uses tests/fixtures/roadmap_eval/implement of this checkout. |
-| `--out` | `path` | - | Folder of the task folders. Without it, the command writes them under eval/harbor/tasks of the data directory. |
-| `--timeout` | `integer` | `600` | Time limit of one trial in seconds, written into the task configuration. The default is 600. |
-| `--json` | `boolean` | - | Print the report as JSON. |
-| `--dry-run` | `boolean` | - | Write no file: list the task folders that an export would write. |
-
-#### `devops roadmap eval harbor run`
-
-**Run N trials of one Harbor task folder with the harbor program, read the reward and the cost of each trial, and write the pass rate, the trial count and the total cost as result.json under eval/harbor of the data directory. A trial with no reward or no cost is refused.**
-
-```bash
-devops roadmap eval harbor run [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--task` | `path` | - | Folder of the Harbor task to run. |
-| `--trials` | `integer` | `1` | Number of trials of the task. The default is 1. |
-| `--agent` | `string` | - | Agent that Harbor runs, by its import path (`module.path:ClassName`). The default is the Coder harness of the Service. |
-| `--model` | `string` | - | Model of the agent. The default is devops-coder. |
-| `--provider` | `string` | - | Sandbox provider of the trial. The default is docker, the Docker engine of the workstation. |
-| `--json` | `boolean` | - | Print the report as JSON. |
-| `--dry-run` | `boolean` | - | Start no program: print the harbor command that a run would start, with a placeholder for the folder of its job. |
 
 ---
 

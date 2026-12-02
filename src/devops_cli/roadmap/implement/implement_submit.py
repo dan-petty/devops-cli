@@ -12,7 +12,7 @@ records `implement.job_state` as `succeeded` or `failed`. It comments the state 
 the log of its pod on the item only when the runner left no result: the finished or stop comment
 of a runner is the report of its run, once (#6194). A Job that no longer exists is recorded as
 `gone`, with a comment. A runner writes `implement.result` as the last mark
-of its end (#4071); a Job with the result `drafted`, `yielded` or `returned` ended on purpose and
+of its end (#4071); a Job with the result `drafted` or `yielded` ended on purpose and
 causes no stop. A Job with no result that leaves its item In Progress, or Ready and
 not stopped, is a stop that the runner could not write, such as a pod killed for its memory: the
 round sets the item to Blocked and records `implement.stopped` as `job`, or the next round would
@@ -171,9 +171,7 @@ logger = logging.getLogger(__name__)
 
 _GONE = "gone"
 # The results of a run that ended on purpose and is no stop.
-_ENDS_WITHOUT_STOP = frozenset(
-    {ImplementResult.DRAFTED.value, ImplementResult.YIELDED.value, ImplementResult.RETURNED.value}
-)
+_ENDS_WITHOUT_STOP = frozenset({ImplementResult.DRAFTED.value, ImplementResult.YIELDED.value})
 # The exit status of a Job that the Job controller ended for its active deadline (SIGTERM).
 _DEADLINE_EXIT_STATUS = 143
 
@@ -239,7 +237,7 @@ def _settles_as_stop(item: Item) -> bool:
     """Whether an item that a Job ended is a stop that nobody wrote: it is In Progress, or Ready or
     Planned and not stopped. Any other Status, In Review and Done included, is the Job's own
     result. An item that an agent or a person claimed is theirs, and the Job ended its run for that
-    claim. A Job whose runner wrote a result that is no stop (`drafted`, `yielded` or `returned`)
+    claim. A Job whose runner wrote a result that is no stop (`drafted` or `yielded`)
     ended its run on purpose, so the Status it left is its own (#4071). A closed item is no stop:
     nothing creates a Job for it again (#4703)."""
     if item.state is not GitHubState.OPEN or claimed_by(item) is not None:
@@ -447,12 +445,7 @@ def _report(
     new_tokens = spend - counted if spend >= counted else spend
     result = _attempt_result(item)
     marks: dict[ImplementRecordKey, str | None] = {ImplementRecordKey.JOB_STATE: state}
-    if result == ImplementResult.RETURNED.value:
-        # A return keeps the spend for this count only: the next plan of the item starts with
-        # none (#5881).
-        marks[ImplementRecordKey.SPEND] = None
-        marks[ImplementRecordKey.SPEND_COUNTED] = None
-    elif spend > 0:
+    if spend > 0:
         marks[ImplementRecordKey.SPEND_COUNTED] = str(spend)
     left_out = _record(item, ImplementRecordKey.RESULT) == ImplementResult.SKIPPED.value
     if not left_out and _record(item, ImplementRecordKey.SKIPS) is not None:

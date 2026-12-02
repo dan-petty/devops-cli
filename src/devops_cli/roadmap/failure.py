@@ -8,11 +8,11 @@ that ended, the status of its pod, and returns one `FailureClass`. It reads no f
 message of the agent, which is a claim that no check verified (#3476). `ACTION_BY_CLASS` is the one
 table of defaults: each class has exactly one `FailureAction`.
 
-**Typed classes.** A stop site that knows its cause passes the class itself: `no_change_in_fix`,
-`tests_lost`, `head_moved`, `output_cap`, `limit_reached` and `outside_plan` come from the step;
-no rule below makes them, except the rule of an evicted pod, which gives `limit_reached` (#5960).
-No stop site gives `git_config` since #3702: the implement job makes its git calls that reach
-`origin` in a clone or a repository that no agent wrote. A record of an earlier Job can hold it. A command of the implement
+**Typed classes.** A stop site that knows its cause passes the class itself: `no_change_in_fix`
+(a run of the agent with no commit) and `limit_reached` (a spent usage limit) come from the
+agent run; no rule below makes them, except the rule of an evicted pod, which gives
+`limit_reached` (#5960). No stop site gives `tests_lost`, `head_moved`, `output_cap`,
+`outside_plan` or `git_config`: a record of an earlier Job can hold one. A command of the implement
 job that the process runner refuses (`SecurityError`) gives `refused_tool`, which a rule below also
 reads from the text. A pull request title or body that breaks a form rule two times gives
 `refused_reply` (#3599). The refine round passes `form_check` for a proposal that fails a form
@@ -39,7 +39,7 @@ most sure to the one that is least sure:
    must not stop the item for good, and the class list is fixed.
 
 **What the job does with a class.** The default action is the action that remains for the item. The
-job takes no action by itself yet, except the fix rounds that it has always run
+job takes no action by itself, except the repair rounds of its agent
 (`roadmap.implement.repair_rounds`): a stop for a class whose default action is `repair`, after
 those rounds, has taken `repair`. `left_action` gives the action that remains after that.
 """
@@ -107,8 +107,8 @@ class StepName(StrEnum):
     intake records `place` (the write of a candidate to the roadmap) (#4061), and consolidate
     records `judge` (the proposal and the refutation of one shortlist) (#3740). `select`, `gate` and
     `review` are labels of the step seconds of the stage job (#4066): a failed gate or review is
-    still recorded with the step `plan`. `checks` and `publish` are labels of the step seconds of
-    the implement job (#4067). A job that records or times a step adds a member here."""
+    still recorded with the step `plan`. `publish` is a label of the step seconds of the implement
+    job (#4067). A job that records or times a step adds a member here."""
 
     PLAN = "plan"
     APPLY = "apply"
@@ -117,7 +117,6 @@ class StepName(StrEnum):
     SELECT = "select"
     GATE = "gate"
     REVIEW = "review"
-    CHECKS = "checks"
     PUBLISH = "publish"
     JUDGE = "judge"
     READ = "read"
@@ -129,11 +128,10 @@ class StepName(StrEnum):
 
 
 class FailureAction(StrEnum):
-    """What can be done with a failure: retry the run, change the model tier, repair the code with
-    a fix step, amend the plan, return the item, raise a limit, or wait for a person."""
+    """What can be done with a failure: retry the run, repair the code, amend the plan, return the
+    item, raise a limit, or wait for a person."""
 
     RETRY = "retry"
-    CHANGE_TIER = "change_tier"
     REPAIR = "repair"
     AMEND = "amend"
     RETURN = "return"
@@ -145,7 +143,7 @@ class FailureAction(StrEnum):
 ACTION_BY_CLASS: Final[Mapping[FailureClass, FailureAction]] = MappingProxyType(
     {
         FailureClass.PROVIDER: FailureAction.RETRY,
-        FailureClass.PARSER: FailureAction.CHANGE_TIER,
+        FailureClass.PARSER: FailureAction.WAIT,
         FailureClass.TEST: FailureAction.REPAIR,
         FailureClass.LINT: FailureAction.REPAIR,
         FailureClass.TYPES: FailureAction.REPAIR,
@@ -279,25 +277,10 @@ def _text_around(template: str, *fields: str) -> str:
     return pattern
 
 
-# A verification command that the step refuses: its message names the command and then the reason.
-# The command can hold the words of any other rule (`timed out`, `rate limit`), and the reason can
-# list `mypy` and `ruff`, so this rule is read first, and only at the start of the text (#3263).
-_REFUSED_COMMAND: Final[str] = _text_around(
-    MESSAGES.roadmap.implement_stop_command_refused, "command", "reason"
-)
-
-
-_REFUSED_AT_START: Final[re.Pattern[str]] = re.compile(rf"\A{_REFUSED_COMMAND}", _FLAGS)
-
 # The error of a provider key that reached its spend limit (#6821), from its message, so the rule
 # cannot drift from it. The raw text of the provider is no rule: the log of an implement Job can
 # hold it in a test or a plan.
 _SPEND_LIMIT: Final[str] = _text_around(ERRORS.ai.provider_key_spend_limit, "status")
-
-# The messages of a behavior group that stops for its test-first checks (#6874).
-_NO_TEST_FILE: Final[str] = re.escape(MESSAGES.roadmap.implement_stop_no_test_file)
-_BASE_PASSES: Final[str] = _text_around(MESSAGES.roadmap.implement_stop_base_passes, "files")
-_BASE_ERRORS: Final[str] = _text_around(MESSAGES.roadmap.implement_stop_base_errors, "files")
 
 
 def _rule(klass: FailureClass, pattern: str) -> tuple[FailureClass, re.Pattern[str]]:
@@ -327,7 +310,7 @@ _CAUSE_RULES: Final[tuple[tuple[FailureClass, re.Pattern[str]], ...]] = (
     _rule(FailureClass.READ_ONLY_PATH, r"Read-only file system|\bEROFS\b"),
     _rule(
         FailureClass.CONFLICT,
-        r"merge conflict|CONFLICT \(|rebase onto origin/\S+ stopped|non-fast-forward",
+        r"merge conflict|CONFLICT \(|rebase onto the default branch stopped|non-fast-forward",
     ),
     _rule(
         FailureClass.PARSER,
@@ -342,11 +325,8 @@ _CAUSE_RULES: Final[tuple[tuple[FailureClass, re.Pattern[str]], ...]] = (
         r"|Bad Gateway|temporarily unavailable|AIClientError|ModelAPIError",
     ),
     # A tool that came back as a retry more often than the bound, or a shell that refused a
-    # command (#2735). "Refused commands: 0" is a count of none.
-    _rule(
-        FailureClass.REFUSED_TOOL,
-        r"exceeded max retries|Refused commands: (?!0\b)|refused by (the )?policy",
-    ),
+    # command (#2735).
+    _rule(FailureClass.REFUSED_TOOL, r"exceeded max retries|refused by (the )?policy"),
 )
 
 # Rules for the checks of the item. The log of a check names its tool.
@@ -371,14 +351,10 @@ _PREMISE = re.compile(
     r"|already (deleted|removed|fixed|implemented)|does not exist in the current codebase",
     _FLAGS,
 )
-# The plan cannot be run as written: a task of an archived change is not ticked, or the inputs of
-# the step do not fit the window. An open finding of the stage keeps the plan in draft for the same
-# class (#3264). The stops of a step that changed no file are typed by the
-# step (#3476).
+# The plan cannot be run as written: a task of the change is not ticked at the end of a run. An
+# open finding of the stage keeps the plan in draft for the same class (#3264).
 _PLAN = re.compile(
-    rf"has a task that is not ticked"
-    rf"|inputs of the step measure|not a file on the default branch|open finding|{re.escape(FIX_PLAN_LABEL)}"
-    rf"|{_NO_TEST_FILE}|{_BASE_PASSES}|{_BASE_ERRORS}",
+    rf"of tasks\.md are not ticked|open finding|{re.escape(FIX_PLAN_LABEL)}",
     _FLAGS,
 )
 
@@ -427,7 +403,7 @@ def classify_failure(evidence: FailureEvidence) -> FailureClass:
     by_pod = _evicted(evidence) or _by_signal(evidence)
     if by_pod is not None:
         return by_pod
-    if evidence.refusal.strip() or _REFUSED_AT_START.search(evidence.text):
+    if evidence.refusal.strip():
         return FailureClass.REFUSED_TOOL
     found = (
         _first(_CAUSE_RULES, evidence.text)
@@ -461,25 +437,17 @@ def failure_lines(
     repair_rounds: int = 0,
     taken: FailureAction | None = None,
     left: FailureAction | None = None,
-    tier_changes: int = 0,
 ) -> str:
     """The three lines of a stop comment: the class, the action taken and the action left. The job
-    has taken `change_tier` when it moved the step to another tier before it stopped, `repair` when
-    it ran `repair_rounds` fix rounds and no tier move, `amend` when it applied an amendment, and
-    no action else."""
+    has taken `repair` when it ran `repair_rounds` repair rounds, `amend` when it applied an
+    amendment, and no action else."""
     texts = MESSAGES.roadmap
-    if taken is None and tier_changes > 0:
-        taken = FailureAction.CHANGE_TIER
     if taken is None and repair_rounds > 0:
         taken = FailureAction.REPAIR
     if left is None:
         left = left_action(klass, taken)
-    if taken is FailureAction.CHANGE_TIER:
-        taken_text = texts.implement_failure_taken_change_tier.format(moves=max(tier_changes, 1))
-    elif taken is FailureAction.REPAIR:
+    if taken is FailureAction.REPAIR:
         taken_text = texts.implement_failure_taken_repair.format(rounds=repair_rounds)
-    elif taken is FailureAction.AMEND:
-        taken_text = texts.implement_failure_taken_amend
     elif taken is not None:
         taken_text = f"`{taken.value}`"
     else:

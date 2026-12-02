@@ -239,10 +239,6 @@ CONST_PRE_COMMIT_COMMIT_STAGE: Final[str] = "pre-commit"
 # directory of the data directory.
 CONST_PRE_COMMIT_HOME_ENV: Final[str] = "PRE_COMMIT_HOME"
 CONST_PRE_COMMIT_HOME_DIR: Final[str] = "pre-commit"
-# The file in the cache directory that holds the configuration of the hooks as the default branch
-# has it. The implement job runs every hook stage with it, so an edit of the agent to
-# `.pre-commit-config.yaml` skips no hook (#3043).
-CONST_PRE_COMMIT_TRUSTED_CONFIG_FILE: Final[str] = "pre-commit-trusted-config.yaml"
 CONST_CHANGELOG_FILENAME = "CHANGELOG.md"
 CONST_CURRENT_DIR = Path(".")
 CONST_ROOT_DIR = Path("/")
@@ -542,15 +538,9 @@ CONST_DOCS_NAME_CHECKED_CLASSES: Final[tuple[str, ...]] = (
     CONST_DOCS_CLASS_PROMPT,
     CONST_DOCS_CLASS_HAND_WRITTEN,
 )
-# Internal runtime variables written and read directly by subprocess boundaries (`gate_slots`,
-# `implement_shell`) rather than user `Settings` or `CREDENTIALS` (#4910).
-CONST_DOCS_RUNTIME_ENV_VARS: Final[frozenset[str]] = frozenset(
-    {
-        "DEVOPS_CLI_GATE_SLOT_HELD",
-        "DEVOPS_CLI_BROKER_URL",
-        "DEVOPS_CLI_BROKER_TOKEN",
-    }
-)
+# Internal runtime variables written and read directly by a subprocess boundary (`gate_slots`)
+# rather than user `Settings` or `CREDENTIALS` (#4910).
+CONST_DOCS_RUNTIME_ENV_VARS: Final[frozenset[str]] = frozenset({"DEVOPS_CLI_GATE_SLOT_HELD"})
 # Dotted identifiers in hand-written docs owned by external tools, OTel attributes, audit records,
 # or review fact catalogs whose prefix matches a top-level `Settings` section (#4910).
 CONST_DOCS_EXTERNAL_DOTTED_KEYS: Final[frozenset[str]] = frozenset(
@@ -2719,10 +2709,6 @@ CONST_MUTMUT_COUNTED_STATUSES: Final[tuple[str, ...]] = (
     "no tests",
 )
 CONST_MUTMUT_SURVIVING_STATUSES: Final[tuple[str, ...]] = ("survived", "no tests")
-# The directory in the working directory of `mutmut run` that holds its copy of the checkout
-# and its results. The strength check and the end of an implement step remove it (#5960, #6076).
-CONST_MUTMUT_TREE_DIR: Final[str] = "mutants"
-
 # ── Fail-to-Pass Test Replay (`devops ci fail-to-pass`, #844) ────────────────
 # A changed test file that imports a module the fix adds cannot be collected on base; without
 # `--continue-on-collection-errors` pytest then runs none of the other changed files (#861).
@@ -4036,37 +4022,6 @@ CONST_ROADMAP_ALTERNATIVES_REFERENCE_DOC_DOMAINS: Final[frozenset[str]] = frozen
         "typer.tiangolo.com",
     }
 )
-# The budget of one step of `devops roadmap implement` (#2664): the characters of one tool result,
-# and the tokens of the window that the inputs leave to the turns of the run. The window is
-# `ai.tasks.implement.context_window`. The model requests and the tool calls of the run are
-# settings (`roadmap.implement.max_requests` and `max_tool_calls`, #5440). A tool result of 40,000
-# characters is about 10,000 tokens, under a twelfth of the default window of 128,000 tokens.
-CONST_ROADMAP_IMPLEMENT_TOOL_MAX_CHARS: Final[int] = 40000
-# The step classes of the model ladder of `roadmap.implement.ladder` (#3060). Each class has one
-# ordered list of tiers, one tier per attempt. A step of a group is `edit`, and a fix step is
-# `repair`.
-CONST_ROADMAP_IMPLEMENT_STEP_CLASSES: Final[tuple[str, ...]] = ("edit", "repair")
-# The rule of the decision point `implement.extension` (ADR 0044, #4394). A step that reaches
-# `roadmap.implement.step_token_budget` gets one extension of this percent of the budget, up to
-# `roadmap.implement.step_token_ceiling`, when its last tool calls
-# (`roadmap.implement.extension_calls`) hold at least these edits and at most
-# `roadmap.implement.extension_max_refused` refused commands. Pilot 3 gave the numbers: the Job
-# logs of 14 days (2026-10-27 to 2026-11-10), 33 labelled checkpoints from 28 items. The rule makes
-# no error on the 16 stops that a person finished later (the 95% upper bound of the error rate is
-# about 19%). One stop needed 3.7% more tokens to finish; half of the budget gives room for a step
-# that is further from its end.
-CONST_ROADMAP_IMPLEMENT_EXTENSION_MIN_EDITS: Final[int] = 1
-CONST_ROADMAP_IMPLEMENT_EXTENSION_PERCENT: Final[int] = 50
-# Outer-limit and loop guard bounds for soft-cap `implement.extension` decisions (#4847).
-CONST_ROADMAP_IMPLEMENT_EXTENSION_WINDOW_MAX_SHARE: Final[float] = 0.75
-CONST_ROADMAP_IMPLEMENT_EXTENSION_TIME_MARGIN_SECONDS: Final[float] = 300.0
-CONST_ROADMAP_IMPLEMENT_EXTENSION_LOOP_IDENTICAL_CALLS: Final[int] = 4
-CONST_ROADMAP_IMPLEMENT_EXTENSION_LOOP_FAILED_CALLS: Final[int] = 3
-# When no config file and no variable sets `roadmap.implement.step_token_ceiling`, the ceiling is
-# this many times the loaded `step_token_budget` (#4505). Twice the budget leaves room for the whole
-# extension of half the budget, whatever budget a person sets.
-CONST_ROADMAP_IMPLEMENT_CEILING_FACTOR: Final[int] = 2
-CONST_ROADMAP_IMPLEMENT_TURN_RESERVE_TOKENS: Final[int] = 40000
 # The output cap of one model reply of a step (#2869) is this share of the window of the task: the
 # window divided by this number, in tokens. It goes to the agent as the model setting `max_tokens`,
 # which the gateway sends to Ollama as `num_predict`. The longest reply of a step in the Job logs is
@@ -4075,6 +4030,9 @@ CONST_ROADMAP_IMPLEMENT_TURN_RESERVE_TOKENS: Final[int] = 40000
 # deadline of one call is the setting `roadmap.implement.request_timeout_seconds`
 # (`DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS`).
 CONST_ROADMAP_IMPLEMENT_OUTPUT_WINDOW_SHARE: Final[int] = 4
+# The `make` targets that the agent of a job looks for. A repository that lacks one gets a
+# warning, never a stop (#8040).
+CONST_ROADMAP_IMPLEMENT_MAKE_TARGETS: Final[tuple[str, ...]] = ("install", "lint", "test", "build")
 # The tokens of one packed file in the inputs of a step. The agent reads more with its tools. It is
 # a sixteenth of the default window of 128,000 tokens (#3206).
 CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS: Final[int] = 8000
@@ -4089,8 +4047,7 @@ CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS: Final[int] = 8000
 # `CONST_ROADMAP_COMMENT_LINE_CHARS` characters, so that a page of a tool answer holds whole lines.
 CONST_ROADMAP_COMMENT_INDEX_CHARS: Final[int] = 120
 CONST_ROADMAP_COMMENT_LINE_CHARS: Final[int] = 1000
-# How many lines of the output of a command a stopped step reports. The time that one verification
-# command or static check may run is the setting `roadmap.implement.command_timeout_seconds`.
+# How many lines of the output of a failed command a job reports.
 CONST_ROADMAP_IMPLEMENT_OUTPUT_TAIL_LINES: Final[int] = 20
 # The job of `devops roadmap implement` (#2665). The longest log of a failed check, in characters
 # from its end, that the fix step reads (20,000 characters are about 5,000 tokens, and the inputs of
@@ -4100,21 +4057,13 @@ CONST_ROADMAP_IMPLEMENT_OUTPUT_TAIL_LINES: Final[int] = 20
 CONST_ROADMAP_IMPLEMENT_LOG_CHARS: Final[int] = 20000
 CONST_ROADMAP_IMPLEMENT_BODY_MAX_CHARS: Final[int] = 1000
 CONST_ROADMAP_IMPLEMENT_LAST_MESSAGE_CHARS: Final[int] = 1500
-# The longest diff, in characters, that a stopped step reports (#2721) and the job posts in the
-# stop comment. A comment holds at most 65,536 characters, and the comment also holds the reason
-# and the last message of the agent.
-CONST_ROADMAP_IMPLEMENT_DIFF_CHARS: Final[int] = 20000
-# The most of a diff, in characters, that a stopped step masks before it cuts to the limit above:
-# the masking of secrets is slower than linear, and a diff has no size limit. The part is a
-# multiple of the limit, so a secret in the shown part is masked whole.
-CONST_ROADMAP_IMPLEMENT_DIFF_READ_CHARS: Final[int] = 4 * CONST_ROADMAP_IMPLEMENT_DIFF_CHARS
 # The most paths that a reason of a stop names, and the most characters of a reason in the stop
 # comment (#2721). A reason may be as long as the tail of a command or a list of files.
 CONST_ROADMAP_IMPLEMENT_REASON_PATHS: Final[int] = 20
-# The most tests of one file that the reason of a stop for a lost test names (#2804). The reason
-# gives the count of the rest.
-CONST_ROADMAP_IMPLEMENT_REASON_TESTS: Final[int] = 10
 CONST_ROADMAP_IMPLEMENT_REASON_CHARS: Final[int] = 4000
+# The most characters of the end of the output of `openspec validate` in the reason that leaves an
+# item out of the implement job (#8040).
+CONST_ROADMAP_IMPLEMENT_PLAN_CHARS: Final[int] = 600
 # The most characters of the end of the log of a failed check that a stop shows in its comment and
 # keeps in the job record (#3476). The end of a log holds the failed lines.
 CONST_ROADMAP_IMPLEMENT_CHECK_LOG_CHARS: Final[int] = 2000
@@ -4127,16 +4076,6 @@ CONST_ROADMAP_REVIEW_TAG_PATTERN: Final[str] = "v*"
 # the message of a repair turn cut a reason to the limit above, so the output leaves room for the
 # line that names the stage. The output keeps its end, where pre-commit prints the failed hooks.
 CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS: Final[int] = 3000
-# The rows of `devops ci` that the scoped checks of the implement job run over the final tree of an
-# item, with `--check`, before its push (#3043, #4776). `constructs` runs in the `pre-push` stage
-# hook instead so it does not run twice.
-CONST_ROADMAP_IMPLEMENT_SCOPED_ROWS: Final[tuple[str, ...]] = ("docs", "openspec")
-# The most test modules that the scoped `tests` check runs (#3043). A change to a module that most
-# tests import, such as the constants or the messages, selects hundreds of modules (333 of 725 for
-# one item). On 2 CPUs, as in a Job, 12 test modules of the roadmap ran in 88 s, about 7 s each: 30
-# modules take about 3.5 minutes, far inside the time limit of a command. Above the limit the check
-# runs only the test modules that the item changed, and the required checks of CI run the rest.
-CONST_ROADMAP_IMPLEMENT_SCOPED_TEST_MODULES: Final[int] = 30
 # The folder of the scratch files of the agent of an implement step, which git ignores (AGENTS.md
 # rule 12). The job makes it before the first step and empties it when a step ends (#6076).
 CONST_ROADMAP_IMPLEMENT_SCRATCH_DIR: Final[str] = ".data/agent/scratch"
@@ -4148,32 +4087,6 @@ CONST_ROADMAP_RUN_ERROR_CHARS: Final[int] = 500
 CONST_ROADMAP_RUN_ERROR_READ_CHARS: Final[int] = 4 * CONST_ROADMAP_RUN_ERROR_CHARS
 # The most characters of the argument of one tool call that the trace of a run keeps (#3037).
 CONST_ROADMAP_RUN_TRACE_ARGUMENT_CHARS: Final[int] = 200
-# The most programs that the reason of a stopped run lists in its count of refused commands
-# (#2773). The programs beyond that join the count of "other".
-CONST_ROADMAP_IMPLEMENT_REFUSED_PROGRAMS: Final[int] = 4
-# The most words and characters of the command that the Job log shows before a shell call runs
-# (#2806). The log holds the program and its first arguments, so that a call the kernel kills
-# leaves its cause. The masking reads `CONST_ROADMAP_IMPLEMENT_LOG_COMMAND_READ_CHARS` first, so
-# that a cut cannot split a secret.
-CONST_ROADMAP_IMPLEMENT_LOG_COMMAND_WORDS: Final[int] = 6
-CONST_ROADMAP_IMPLEMENT_LOG_COMMAND_CHARS: Final[int] = 160
-CONST_ROADMAP_IMPLEMENT_LOG_COMMAND_READ_CHARS: Final[int] = (
-    4 * CONST_ROADMAP_IMPLEMENT_LOG_COMMAND_CHARS
-)
-# The most characters of the reason of a retried tool call that the Job log shows, and the most
-# reasons of one tool that the reason of a stopped run names (#2866). The reason is the message
-# of the retry that the tool returned. The log and the reason of the stop cut it to the same length.
-CONST_ROADMAP_IMPLEMENT_LOG_REASON_CHARS: Final[int] = 240
-CONST_ROADMAP_IMPLEMENT_STOP_REASONS: Final[int] = 3
-# The most characters of the trace of a run that the job record holds (#3032). An event takes about
-# 78 characters, so the bound holds about 105 events, and the record block, which encodes the value
-# at a factor of about 1.3, stays far under the 65,536 characters of an issue body. The job drops
-# the oldest events and counts them, as a run fails at its end.
-CONST_ROADMAP_IMPLEMENT_TRACE_CHARS: Final[int] = 8192
-# The most rows of the table of the steps in a comment of the job (#3032). A row takes about 300
-# characters at most, so 30 rows stay far under the 65,536 characters of a GitHub comment. The
-# table keeps the newest rows.
-CONST_ROADMAP_IMPLEMENT_TABLE_ROWS: Final[int] = 30
 # The comment of a person that clears the stop of an item, and the marker that heads every
 # comment of the job on an item.
 CONST_ROADMAP_IMPLEMENT_RETRY_COMMENT: Final[str] = "implement: retry"
@@ -4221,11 +4134,6 @@ CONST_RUNNER_PHASE_RUN_DIR: Final[str] = "/run/roadmap"
 CONST_ROADMAP_PHASE_STATE_FILE: Final[str] = "state.json"
 CONST_ROADMAP_PHASE_INPUT_FILE: Final[str] = "input.json"
 CONST_ROADMAP_PHASE_PATCH_FILE: Final[str] = "agent.patch"
-# The patches of the implement agent phase (#3702): the work of the run, the archive commit alone,
-# so that a later rebase can skip it, and the commits that follow the archive.
-CONST_ROADMAP_PHASE_WORK_PATCH_FILE: Final[str] = "work.patch"
-CONST_ROADMAP_PHASE_ARCHIVE_PATCH_FILE: Final[str] = "archive.patch"
-CONST_ROADMAP_PHASE_AFTER_PATCH_FILE: Final[str] = "after.patch"
 CONST_ROADMAP_PHASE_SUMMARY_FILE: Final[str] = "summary.json"
 CONST_ROADMAP_PHASE_OUTCOME_FILE: Final[str] = "outcome.json"
 # The most bytes that `publish` reads of the patch and of each JSON output of the agent phase.
@@ -4277,40 +4185,9 @@ CONST_ROADMAP_IMPLEMENT_DEADLINE_LOG_LINES: Final[int] = 20
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS: Final[str] = "roadmap.devops-cli/progress"
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT: Final[str] = "roadmap.devops-cli/progress-at"
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED: Final[str] = "roadmap.devops-cli/stalled"
-# The number of the group of a fix step: a change numbers its groups from 1.
-CONST_ROADMAP_IMPLEMENT_FIX_GROUP: Final[int] = 0
-# The headings, in lower case, of the two sections of an issue that a step gives the model: the
-# problem, as the issue form and refine's proposal word it, and the acceptance criteria.
-CONST_ROADMAP_IMPLEMENT_PROBLEM_HEADINGS: Final[frozenset[str]] = frozenset(
-    {"problem or motivation", "problem statement"}
-)
-CONST_ROADMAP_IMPLEMENT_CRITERIA_HEADINGS: Final[frozenset[str]] = frozenset(
-    {"acceptance criteria"}
-)
 # The characters of all the words of a verification command. A word of 300000 characters made
 # `execve` fail with E2BIG (#3263).
 CONST_ROADMAP_IMPLEMENT_VERIFY_CHARS: Final[int] = 2000
-# The text that starts a second command in a shell command line. The shell tool refuses a command
-# that holds one, because its allowlist reads only the first word. `&` alone is not here, since
-# `2>&1` holds it.
-CONST_ROADMAP_IMPLEMENT_DENIED_OPERATORS: Final[tuple[str, ...]] = (
-    ";",
-    "&&",
-    "||",
-    "|",
-    "& ",
-    " &",
-    "`",
-    "$(",
-    "<(",
-    ">(",
-    "\n",
-)
-# The programs that may stand to the right of a `|` in a shell command of the implement agent. Each
-# one reads its input and writes only its result: no option of these writes a file or runs a
-# program. `sort -o`, `sed -i` and `awk` do, so they are not here (#3520). A test requires each
-# program to have access `read` in `SHELL_PROGRAMS`.
-CONST_ROADMAP_IMPLEMENT_READ_PIPE_PROGRAMS: Final[tuple[str, ...]] = ("head", "tail", "grep", "wc")
 CONST_ROADMAP_RUN_STATE_FILENAME: Final[str] = "schedule.json"
 # The Service's intake record beside schedule.json: what intake decided and left (#1360).
 CONST_ROADMAP_INTAKE_RECORD_FILENAME: Final[str] = "intake.json"
@@ -4571,25 +4448,6 @@ CONST_ROADMAP_CONSOLIDATE_REQUEST_TIMEOUT_SECONDS: Final[float] = 300.0
 CONST_ROADMAP_CONSOLIDATE_MARGIN_SECONDS: Final[float] = 60.0
 CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT: Final[int] = 20
 CONST_ROADMAP_LABELS_PATH: Final[str] = ".github/labels.yml"
-# `devops roadmap eval implement` (#3030). The folder of the fixtures in a checkout, and the folder
-# of the JSON reports under the data directory. The patterns are the files that a scratch file
-# looks like, anywhere in the tree (gitignore syntax); a file at the root is scratch too. A detail
-# of a property names this many paths, tests or tasks, then counts the rest. A task shows its first
-# `CONST_ROADMAP_EVAL_TASK_CHARS` characters, and the reason of a stop in a skipped property its
-# first `CONST_ROADMAP_EVAL_DETAIL_CHARS`.
-CONST_ROADMAP_EVAL_IMPLEMENT_FIXTURES: Final[str] = "tests/fixtures/roadmap_eval/implement"
-CONST_ROADMAP_EVAL_IMPLEMENT_REPORTS: Final[str] = "eval/implement"
-CONST_ROADMAP_EVAL_SCRATCH_PATTERNS: Final[tuple[str, ...]] = (
-    ".data/",
-    "*.bak",
-    "*.bak-*",
-    "*.orig",
-    "*.rej",
-    "*.tmp",
-)
-CONST_ROADMAP_EVAL_DETAIL_NAMES: Final[int] = 10
-CONST_ROADMAP_EVAL_TASK_CHARS: Final[int] = 60
-CONST_ROADMAP_EVAL_DETAIL_CHARS: Final[int] = 120
 # `devops roadmap inbox` (#2915). A claim whose issue and open pull requests have not changed for
 # this many days is old. The head branch of the release pull request starts with the prefix that
 # release-please gives (`release-please--branches--<branch>`). The line of the labels names this
@@ -4643,12 +4501,9 @@ CONST_ROADMAP_JEV_EVAL_MAX_CALLS: Final[int] = 160
 CONST_ROADMAP_DECISION_STEP_CONCURRENCY: Final[int] = 8
 # The most label sets of `devops_cli_decision_point_total` that the registry of decision points
 # may write: the bound of ADR 0044 section 7 (60 series for the first catalogue, 24 for the three
-# `brain.*` points, and 8 for `resolve.question_class`), plus 18 for `implement.extension` (#4847:
-# 7 in `shadow`, 7 in `on`, and 4 in `rule`).
-CONST_ROADMAP_DECISION_POINT_MAX_SERIES: Final[int] = 110
-# The default timeout in seconds for a soft-cap decision point model call, and the fit-bar
-# thresholds required before enabling mode `on` with fitted cuts (#4847).
-CONST_ROADMAP_DECISION_POINT_TIMEOUT_SECONDS: Final[float] = 5.0
+# `brain.*` points, and 8 for `resolve.question_class`).
+CONST_ROADMAP_DECISION_POINT_MAX_SERIES: Final[int] = 92
+# The fit-bar thresholds required before enabling mode `on` with fitted cuts (#4847).
 CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES: Final[int] = 30
 CONST_ROADMAP_DECISION_POINT_FIT_MIN_PER_LABEL: Final[int] = 10
 # The timeout in seconds of the Jev request of the verify screen (#4282).

@@ -92,21 +92,6 @@ The ConfigMap template `k8s/devops/configmap.example.yaml` SHALL set each attemp
 - **WHEN** the template is validated as settings
 - **THEN** `verify_repair_rounds`, `verify_repair_rounds_ceiling`, `gate_returns`, `gate_return_extensions`, `plan_defect_limit`, `max_requests` and `max_tool_calls` of `roadmap.stage` are each two times their `DEFAULT_` constant
 
-### Requirement: The ConfigMap template holds the doubled implement limits
-The ConfigMap template `k8s/devops/configmap.example.yaml` SHALL set each attempt limit of `roadmap.implement` to two times its code default, the two token budgets to four times, and the item time to the ceiling of the Job deadline.
-
-#### Scenario: The implement limits are read
-- **WHEN** the template is validated as settings
-- **THEN** `repair_rounds`, `command_timeout_seconds`, `request_timeout_seconds`, `step_time_limit_seconds`, `deadline_stall_seconds`, `deadline_extension_seconds`, `digest_clears_per_class`, `digest_clears_per_item`, `continuations_per_item`, `max_requests`, `max_tool_calls`, `tool_retries`, `max_refusals`, `max_consecutive_refusals` and `model_resends` of `roadmap.implement` are each two times their `DEFAULT_` constant
-
-#### Scenario: The item time of implement is read
-- **WHEN** the template is validated as settings
-- **THEN** `roadmap.implement.item_time_limit_seconds` equals `DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_CEILING_SECONDS`
-
-#### Scenario: The token budgets of implement are read
-- **WHEN** the template is validated as settings
-- **THEN** `step_token_budget` and `item_token_budget` of `roadmap.implement` are each four times their `DEFAULT_` constant
-
 ### Requirement: The ConfigMap template holds the doubled fix-plan limits
 The ConfigMap template `k8s/devops/configmap.example.yaml` SHALL set `time_budget_seconds`, `head_attempts` and `revisions` of `roadmap.fix_plan` to two times their code defaults.
 
@@ -213,21 +198,6 @@ The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `type=bug` and `ty
 - **WHEN** the template is validated as settings
 - **THEN** both filters name the types `bug` and `security` and no other type
 
-### Requirement: The implement job runs on a hosted gateway group
-The ConfigMap template `k8s/devops/configmap.yaml` SHALL set the model of `ai.tasks.implement` and the one tier of each step class of `roadmap.implement.ladder` to a hosted gateway group. The `context_window` of the task SHALL hold the default step budget with the turn reserve.
-
-#### Scenario: The template is read
-- **WHEN** the template is validated as settings
-- **THEN** the model of the task `implement` and each tier of each step class are a group of `CONST_AI_GATEWAY_HOSTED_MODELS`, and the two step classes have a ladder
-
-#### Scenario: Each step class has the one DeepSeek tier
-- **WHEN** the template is validated as settings
-- **THEN** the ladder of each step class holds the one tier `openrouter/deepseek/deepseek-v4.1-flash-1017`, and a comment above the ladder says that a Sonnet tier is a later trial
-
-#### Scenario: The window fits
-- **WHEN** the window of the task `implement` is compared with the step budget plus the turn reserve
-- **THEN** the window is not below the step budget plus the turn reserve
-
 ### Requirement: The job tasks of the Service template name their windows
 Each job task of `k8s/devops/configmap.yaml` except `intake` and `retitle` SHALL set `context_window` 256000. Comments in the template SHALL give the reason and the end condition of each departure. The template SHALL NOT name `claude-sonnet-5-5` for any chat slot.
 
@@ -238,3 +208,10 @@ Each job task of `k8s/devops/configmap.yaml` except `intake` and `retitle` SHALL
 #### Scenario: The comment of the trial is read
 - **WHEN** the lines above the task `stage` in the template are read
 - **THEN** they name #4369, the date 2026-11-10, 67 USD a week, #3874 and Sonnet as a later trial
+
+### Requirement: The implement task runs on a hosted gateway group
+The ConfigMap template `k8s/devops/configmap.yaml` SHALL set the model of `ai.tasks.implement` to a hosted gateway group.
+
+#### Scenario: The template is read
+- **WHEN** `uv run devops ci --check --only k8s` runs on the template
+- **THEN** the model of the task `implement` is a group of the gateway

@@ -1204,36 +1204,29 @@ def implement_requests(
     rebase: bool = True,
 ) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
     """What `devops roadmap implement` reads, in order, and the writes `--confirm` makes after
-    them (#2665, #2714, #3702). The run updates its clone, reads every issue, the comments of an
-    item with a stop, the branches of `origin` and the change folders of the default branch. For a
-    Staged item it reads the commit authors of the branch and the state of its pull request. For a
-    Planned item it reads the tasks of its change. Then each item goes through three phases.
-    `prepare` clones the repository into the run folder, takes over the staged branch or makes a
-    new one at the default branch, and sets the Status and the record. The agent phase, with no
-    credential, rebases, settles a stop on generated documents or lock files, runs one model step
-    for each task group, the documentation and the archive, and writes three patches: the work,
-    the archive commit and the work after it. `publish` applies the patches in a new repository,
-    pushes with a lease, opens the draft of a new branch, and writes the title, the body, the
-    labels, the Status and the comments. A return to New first takes back what earlier Jobs
-    pushed. `limit` and `item` change no request: they change how many items the run repeats them
-    for."""
+    them (#2665, #2714, #3702, #8040). The run updates its clone, reads every issue, the comments
+    of an item with a stop, the branches of `origin` and the change folders of the default branch.
+    For a Staged item it reads the commit authors of the branch and the state of its pull request.
+    It validates the change of each item with `openspec` on an export of its revision. Then each
+    item goes through three phases. `prepare` clones the repository into the run folder, takes
+    over the staged branch or makes a new one at the default branch, and sets the Status and the
+    record. The agent phase, with no credential, rebases, settles a stop on generated documents or
+    lock files, runs the agent and writes one patch. `publish` applies the patch in a new
+    repository, pushes with a lease, opens the draft of a new branch, and writes the title, the
+    body, the labels, the Status and the comments. `limit` and `item` change no request: they
+    change how many items the run repeats them for."""
     del limit
     store = StoreRequests(repo)
     texts = MESSAGES.roadmap
     req, cond, rep = texts.implement_requests, texts.implement_request_conditions, texts.plan_repeat
     clone, run, fresh = "<model-clone>", _p("run_clone"), _p("git_folder")
     branch, new_branch, tip = _p("branch"), _p("new_branch"), _p("remote_tip")
-    each_item, each_group, each_patch = (
-        rep["implement_item"],
-        rep["implement_group"],
-        rep["implement_patch"],
-    )
+    each_item = rep["implement_item"]
     pulls = f"{CONST_URL_GITHUB_API_BASE}/repos/{repo}/pulls/{_p('pull')}"
     issues = f"{CONST_URL_GITHUB_API_BASE}/repos/{repo}/issues"
     target = f"#{item}" if item is not None else _p("item")
     lease = f"--force-with-lease=refs/heads/{branch}:{tip}"
     owner = repo.split("/", 1)[0]
-    withdrawn = (cond["withdraw"], cond["withdraw_new"])
 
     def git(
         key: str, cwd: str, *args: str, when: str = "", repeat: str = each_item
@@ -1284,6 +1277,26 @@ def implement_requests(
             f"origin/main:openspec/changes/{_p('change')}/tasks.md",
             when=cond["planned"],
         ),
+        git(
+            "plan_export",
+            clone,
+            "archive",
+            "--format=tar",
+            f"--output={_p('plan_tar')}",
+            "origin/main",
+            "--",
+            "openspec",
+        ),
+        other(
+            "process",
+            "plan_validate",
+            "openspec",
+            "validate",
+            _p("change"),
+            "--type",
+            "change",
+            "--no-interactive",
+        ),
         git("fetch_branch", clone, "fetch", "-q", "origin", branch, when=cond["staged"]),
         git(
             "authors",
@@ -1322,32 +1335,24 @@ def implement_requests(
         *within(store.write_status(target), repeat=each_item),
         *within(store.set_marks(target), cond["clear_stop"], repeat=each_item),
         *within(store.set_marks(target), cond["plan_summary"], repeat=each_item),
-        # The comments of the item and the time at which its plan merged, for the inputs of each
-        # step (#6167).
-        *within(store.comments_on(target), repeat=each_item),
         git(
-            "plan_time",
+            "plan_subject",
             run,
             "log",
             "-1",
             "--diff-filter=A",
-            "--format=%aI",
+            "--format=%s",
             "HEAD",
             "--",
-            f"openspec/changes/{_p('change')}/tasks.md",
+            f":(glob)openspec/changes/{_p('number')}-*/proposal.md",
         ),
+        # The comments of the item, which the agent reads (#6167).
+        *within(store.comments_on(target), repeat=each_item),
         # The agent phase, with no credential.
         *([git("rebase", run, "rebase", "origin/main")] if rebase else []),
         git("settle", run, "checkout", "--ours", "--", _p("paths"), when=cond["settle"]),
-        other("model", "model_step", "model", repeat=each_group),
-        other("model", "model_split", "model", when=cond["split"], repeat=each_item),
-        git("commit", run, "commit", "-m", _p("title"), repeat=each_group),
-        git("amend", run, "commit", "-m", _p("title"), when=cond["amend"], repeat=each_group),
-        other("process", "docs", "uv", "run", "devops", "docs", "generate"),
-        git("commit", run, "commit", "-m", _p("title"), when=cond["docs_commit"]),
-        other("process", "archive", "uv", "run", "devops", "openspec", "archive", _p("change")),
-        git("commit", run, "commit", "-m", _p("title")),
-        git("patch", run, "diff", "--binary", _p("base"), _p("head"), repeat=each_patch),
+        other("model", "model_run", "model"),
+        git("patch", run, "diff", "--binary", _p("base"), "HEAD"),
         # publish, with the App token: the outputs of the agent are data.
         *new_repo(),
         git(
@@ -1367,8 +1372,8 @@ def implement_requests(
             "GET",
             f"{CONST_URL_GITHUB_API_BASE}/repos/{repo}/contents/openspec/changes?ref=main",
         ),
-        git("apply", fresh, "apply", "--index", "--binary", _p("patch"), repeat=each_patch),
-        git("publish_commit", fresh, "commit", "--quiet", "-m", _p("message"), repeat=each_patch),
+        git("apply", fresh, "apply", "--index", "--binary", _p("patch")),
+        git("publish_commit", fresh, "commit", "--quiet", "-m", _p("message")),
         git("push", fresh, "push", "--quiet", lease, "origin", f"HEAD:refs/heads/{branch}"),
         other(
             "GET",
@@ -1418,49 +1423,19 @@ def implement_requests(
             when=cond["stop"],
         ),
         *within(store.write_status(target), cond["stop"], repeat=each_item),
-        # A return takes back what earlier Jobs pushed, then returns the item (#3677).
-        *[request for when in withdrawn for request in new_repo(when)],
-        git(
-            "fetch_record_base",
-            fresh,
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "origin",
-            _p("record_base"),
-            when=cond["withdraw"],
-        ),
-        git(
-            "withdraw",
-            fresh,
-            "push",
-            "--quiet",
-            lease,
-            "origin",
-            f"{_p('record_base')}:refs/heads/{branch}",
-            when=cond["withdraw"],
-        ),
-        git(
-            "withdraw_new",
-            fresh,
-            "push",
-            "--quiet",
-            lease,
-            "origin",
-            f":refs/heads/{branch}",
-            when=cond["withdraw_new"],
-        ),
-        # The withdraw is recorded before the close of the draft (#6693).
-        *[request for when in withdrawn for request in within(store.set_marks(target), when)],
-        other("REST write", "close_pull", "PATCH", pulls, when=cond["withdraw_new"]),
-        *within(store.comment(target), cond["return"], repeat=each_item),
-        *within(store.write_status(target), cond["return"], repeat=each_item),
     ]
     return tuple(reads), tuple(writes)
 
 
+def follow_requests(
+    repo: str, *, item: int
+) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
+    """What `devops roadmap follow` reads from GitHub: the one issue (#3076)."""
+    return tuple(StoreRequests(repo).issue(f"#{item}")), ()
+
+
 def explain_requests(
-    repo: str, *, item: int, trace: bool = False
+    repo: str, *, item: int
 ) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
     """What `devops roadmap explain` reads, in order (#2911). It makes no write and no model call.
     It reads what the plan of the implement job reads, which covers the clone, the issues, the
@@ -1468,10 +1443,7 @@ def explain_requests(
     (#4629), the open issue that a stage item depends on, and the tracked files of the default
     branch, which keep the files that a wait names (#6444). The command reads the heads of
     `origin` and the plans once and gives them to both jobs, so the list holds each read once.
-    For the phase of a drafted delivery it reads the pull request of `implement.pr` (#6559).
-    With `trace` it reads the one issue and nothing else (#3032)."""
-    if trace:
-        return tuple(StoreRequests(repo).issue(f"#{item}")), ()
+    For the phase of a drafted delivery it reads the pull request of `implement.pr` (#6559)."""
     reads, _ = implement_requests(repo, item=item)
     store = StoreRequests(repo)
     texts = MESSAGES.roadmap

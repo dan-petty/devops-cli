@@ -325,18 +325,6 @@ def test_a_start_with_no_item_names_the_setting_and_the_run_job_command(
     ) == (1, True, True, [], [])
 
 
-def test_a_step_with_confirm_names_the_command_that_starts_the_job(
-    cli: Callable[..., Any], cluster_jobs: FakeJobs
-) -> None:
-    result = cli("roadmap", "implement", "--repo", REPO, "--item", "1", "--group", "1", "--confirm")
-
-    assert (
-        result.exit_code,
-        "devops roadmap implement --item <n> --confirm" in _output(result),
-        cluster_jobs.calls,
-    ) == (1, True, [])
-
-
 # ── The dry run ───────────────────────────────────────────────────────────────────────────
 
 

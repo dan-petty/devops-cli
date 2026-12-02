@@ -35,11 +35,11 @@ A tool argument validation error SHALL add one to `devops_cli_roadmap_tool_calls
 - **THEN** The counter increases for `error_class="invalid_args"`.
 
 ### Requirement: Nonzero exit class
-The implement runner SHALL count an exit status that is not 0 as `outcome="error"` and `error_class="exit_nonzero"`, and SHALL keep the exit status on its `Tool call:` log line.
+The implement runner SHALL count an exit status that is not 0 as `outcome="error"` and `error_class="exit_nonzero"`.
 
 #### Scenario: Nonzero exit
-- **WHEN** A fake `run_command` call exits with status 2
-- **THEN** The counter increases for `error_class="exit_nonzero"` and the log line holds `exit 2`.
+- **WHEN** a fake `run_command` call exits with status 2
+- **THEN** the counter increases for `error_class="exit_nonzero"`
 
 ### Requirement: Usage error class
 A `devops` usage error in a tool call SHALL add one to `devops_cli_roadmap_tool_calls_total` with `outcome="error"` and `error_class="cli_usage"`.

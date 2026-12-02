@@ -58,3 +58,5 @@ The implement agent rebases onto the tip of the default branch that `prepare` re
 ## Status History
 
 2026-11-23: Amended by ADR 0036, section Decision Outcome.
+
+2026-12-01: Fact out of date: section Confirmation. `tests/roadmap/implement/test_roadmap_implement_job.py` replaced `test_roadmap_implement_phases.py` (#8040).

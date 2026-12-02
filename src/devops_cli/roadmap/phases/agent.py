@@ -1,0 +1,520 @@
+"""The agent of the agent phase of implement and fix-checks (#8040): one stock `Coder` run in a
+checkout of the issue branch, then the hooks of the repository.
+
+1. The run names what the repository lacks (`repository_warnings`): a hook configuration, a
+   `Makefile` or a standard target. A warning goes to the log, to the agent and to the pull request,
+   and it stops nothing.
+2. With `install_hooks`, `pre-commit install` puts the git hooks of the checkout in place, of the
+   types that the repository names in `default_install_hook_types`, so a commit of the agent runs
+   them. git gives its token to a hook that it starts, so only a process that holds no GitHub
+   credential asks for this: the agent container of a runner Job.
+3. One agent, stock `Coder` with the repository context and the skills of `.agents/skills`, does
+   the task of the message under the usage limits of `roadmap.implement`. The log holds one line for
+   each tool call, so the Service sees that the Job makes progress.
+4. A change that no commit holds gets one follow-up turn. Then the hooks of the `pre-commit` and
+   `pre-push` stages run from `base` to `HEAD` with the configuration of the default branch. An edit
+   of the file in the checkout turns no hook off. The copy that the run reads is in the scratch home
+   of the agent, and the shell of the agent runs as the same user, so it can write that copy too:
+   this check is advisory, and the checks of the pull request are the authority. A failed hook goes
+   back into the same conversation, at most `roadmap.implement.repair_rounds` times.
+
+These hooks are the only check of the Job on the work. The checks of the pull request are the
+authority. A run that ends with no commit, or with a failed hook, gives its reason and the last
+message of the agent, and its caller publishes nothing of it. The shell is no security boundary:
+the runner pod is the sandbox.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import tempfile
+import time
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any, Final, cast
+
+from platformdirs import user_cache_dir
+from pydantic import BaseModel, ConfigDict
+from pydantic_ai import Agent, capture_run_messages
+from pydantic_ai.capabilities import AbstractCapability, Hooks, LocalWorkspace
+from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UsageLimitExceeded
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.settings import ModelSettings
+from pydantic_ai.usage import RunUsage, UsageLimits
+from pydantic_ai_harness.compaction import ClearToolResults, WarnNearLimits
+
+from devops_cli.ai.client.models import AICredentialsError
+from devops_cli.ai.client.style_request import with_style_request
+from devops_cli.ai.task_loader import load_task_prompt
+from devops_cli.config.commands import BIN_PRE_COMMIT
+from devops_cli.config.constants import (
+    CONST_PRE_COMMIT_COMMIT_STAGE,
+    CONST_PRE_COMMIT_CONFIG_FILENAME,
+    CONST_PRE_COMMIT_HOME_DIR,
+    CONST_PRE_COMMIT_HOME_ENV,
+    CONST_PRE_COMMIT_PRE_PUSH_STAGE,
+    CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS,
+    CONST_ROADMAP_IMPLEMENT_MAKE_TARGETS,
+    CONST_ROADMAP_IMPLEMENT_OUTPUT_WINDOW_SHARE,
+)
+from devops_cli.config.settings import RoadmapImplementConfig, load_settings
+from devops_cli.core.process import run_subprocess
+from devops_cli.core.repo import resolve_data_path
+from devops_cli.lang import MESSAGES
+from devops_cli.output import print_muted
+from devops_cli.roadmap.agent_run import (
+    ToolErrorClass,
+    ToolOutcome,
+    bounded_text,
+    drain_events,
+    model_call_error,
+    record_run_spend,
+)
+from devops_cli.roadmap.clone_git import git
+from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
+from devops_cli.roadmap.implement.implement_usage_ledger import ImplementUsageLedger
+from devops_cli.security.sanitizer import mask_secrets
+
+_OPERATION: Final[str] = "roadmap.phases.agent"
+_PROMPT: Final[str] = "roadmap_implement.md"
+_SKILLS_DIR: Final[str] = ".agents/skills"
+_MAKEFILE: Final[str] = "Makefile"
+# The names before the colon of a rule line of a Makefile. An assignment (`:=`) is no rule.
+_RULE_LINE: Final[re.Pattern[str]] = re.compile(r"^(?P<names>[^\t#=:][^#=:]*)::?(?![:=])", re.M)
+_STAGES: Final[tuple[str, ...]] = (CONST_PRE_COMMIT_COMMIT_STAGE, CONST_PRE_COMMIT_PRE_PUSH_STAGE)
+# The exit status of a command that ran out of time, as the `timeout` program reports it.
+_TIMED_OUT: Final[int] = 124
+# The variable that the pod of the runner sets to its CPU limit, so that a parallel test run of
+# the agent starts no more workers than that (#2806).
+_PASSED_VARIABLES: Final[tuple[str, ...]] = ("PYTEST_XDIST_AUTO_NUM_WORKERS",)
+
+
+@dataclass(frozen=True)
+class AgentRequest:
+    """One run: the checkout on the issue branch, the commit `base` from which the work of the
+    branch counts, the ref of the default branch whose hook configuration checks it, the text of
+    the task, the row of the job for the telemetry, and whether to install the git hooks, which
+    only a process with no GitHub credential does."""
+
+    checkout: Path
+    base: str
+    default_ref: str
+    task: str
+    row: str
+    install_hooks: bool
+
+
+class AgentSpend(BaseModel):
+    """The model requests and the tokens of a run, or of the runs of an item. A record of an
+    earlier version holds more keys, which are left out."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    requests: int = 0
+    input_tokens: int = 0
+    cache_read_tokens: int = 0
+    output_tokens: int = 0
+
+    def __add__(self, other: AgentSpend) -> AgentSpend:
+        return AgentSpend(
+            requests=self.requests + other.requests,
+            input_tokens=self.input_tokens + other.input_tokens,
+            cache_read_tokens=self.cache_read_tokens + other.cache_read_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+        )
+
+
+class ToolStats(BaseModel):
+    """The tool calls of a run: their count, the errors, the tool with the most errors and the
+    class of its most frequent error. The Service puts them in the result line of the Job."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    calls: int = 0
+    errors: int = 0
+    top: str = "none"
+    error_class: str = "none"
+
+
+class AgentReport(BaseModel):
+    """How a run ended. `reason` is empty when the branch holds committed work that passes the
+    hooks. Else it says why not, with the class of the failure, and for a failed hook the name of
+    the check and the end of its output. `added` says that the run added a commit."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    added: bool = False
+    reason: str = ""
+    failure: FailureClass | None = None
+    check: str = ""
+    log: str = ""
+    last_message: str = ""
+    warnings: tuple[str, ...] = ()
+    repair_rounds: int = 0
+    spend: AgentSpend = AgentSpend()
+    tools: ToolStats = ToolStats()
+
+
+@dataclass(frozen=True)
+class _Turn:
+    """One turn of the conversation: why the model run ended early, or empty, and the last text of
+    the model, with each secret masked."""
+
+    reason: str = ""
+    failure: FailureClass | None = None
+    last_message: str = ""
+
+
+@dataclass(frozen=True)
+class _HookFailure:
+    check: str
+    output: str
+
+
+@dataclass
+class _ToolLog:
+    """Writes one line of the Job log for each tool call, and counts the calls. A line holds no
+    argument and no output: either can hold a secret."""
+
+    calls: int = 0
+    errors: Counter[tuple[str, str]] = field(default_factory=Counter[tuple[str, str]])
+
+    def seen(self, tool: str, outcome: ToolOutcome, error_class: ToolErrorClass) -> None:
+        self.calls += 1
+        if error_class is not ToolErrorClass.NONE:
+            self.errors[(tool, error_class.value)] += 1
+        line = MESSAGES.roadmap.agent_tool_call.format(
+            number=self.calls, tool=tool, outcome=outcome.value
+        )
+        print_muted(mask_secrets(line), safe=True)
+
+    def stats(self) -> ToolStats:
+        by_tool: Counter[str] = Counter()
+        for (tool, _), count in self.errors.items():
+            by_tool[tool] += count
+        top = min(by_tool, key=lambda tool: (-by_tool[tool], tool), default="none")
+        classes = [(-count, klass) for (tool, klass), count in self.errors.items() if tool == top]
+        return ToolStats(
+            calls=self.calls,
+            errors=sum(by_tool.values()),
+            top=top,
+            error_class=min(classes, default=(0, "none"))[1],
+        )
+
+
+def windowed(window: int) -> Any:
+    """The visitor that gives the context controls of `Coder` the window of the task, in place of
+    the one of a model registry."""
+
+    def visit(leaf: AbstractCapability[None]) -> AbstractCapability[None]:
+        if isinstance(leaf, ClearToolResults | WarnNearLimits):
+            return replace(leaf, context_window=window)
+        return leaf
+
+    return visit
+
+
+def usage_limits(implement: RoadmapImplementConfig) -> UsageLimits:
+    """The limits of one run: `roadmap.implement.max_requests` and `max_tool_calls`."""
+    return UsageLimits(
+        request_limit=implement.max_requests, tool_calls_limit=implement.max_tool_calls
+    )
+
+
+def repository_warnings(checkout: Path, *, has_hooks: bool) -> tuple[str, ...]:
+    """What the repository of `checkout` lacks of the things that a job works with. `has_hooks`
+    says whether the default branch holds a hook configuration."""
+    texts = MESSAGES.roadmap
+    warnings: list[str] = []
+    if not has_hooks:
+        warnings.append(texts.agent_warning_no_hooks.format(file=CONST_PRE_COMMIT_CONFIG_FILENAME))
+    makefile = checkout / _MAKEFILE
+    if not makefile.is_file():
+        warnings.append(texts.agent_warning_no_makefile.format(file=_MAKEFILE))
+        return tuple(warnings)
+    text = makefile.read_text(encoding="utf-8", errors="replace")
+    held = {name for found in _RULE_LINE.finditer(text) for name in found["names"].split()}
+    if missing := [name for name in CONST_ROADMAP_IMPLEMENT_MAKE_TARGETS if name not in held]:
+        named = ", ".join(f"`{name}`" for name in missing)
+        warnings.append(texts.agent_warning_make_targets.format(file=_MAKEFILE, targets=named))
+    return tuple(warnings)
+
+
+def _environment(checkout: Path, home: Path) -> dict[str, str]:
+    """The variables of the shell of the agent and of the hooks: a scratch `home`, so no git
+    configuration, credential helper or key of the user reaches them, no system git configuration,
+    no prompt for a password, the cache of the hook environments, the cache of `uv` where the user
+    keeps it, and first on PATH the folders in which a setup command puts the tools of the
+    checkout."""
+    cache = resolve_data_path(load_settings().data.cache_dir)
+    tools = (checkout / "node_modules" / ".bin", checkout / ".venv" / "bin")
+    env = {
+        "PATH": os.pathsep.join([*map(str, tools), os.environ.get("PATH", os.defpath)]),
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+        CONST_PRE_COMMIT_HOME_ENV: str(cache / CONST_PRE_COMMIT_HOME_DIR),
+        "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR") or user_cache_dir("uv"),
+        "AI_AGENT": "devops-implement",
+    }
+    env.update({name: os.environ[name] for name in _PASSED_VARIABLES if os.environ.get(name)})
+    return env
+
+
+def _pre_commit(checkout: Path, env: dict[str, str], *args: str) -> tuple[int, str]:
+    """Run `pre-commit <args>` in the checkout: its exit status, and the masked end of its output.
+    The child is no `git` client, so it gets no token."""
+    limit = load_settings().roadmap.implement.command_timeout_seconds
+    try:
+        done = run_subprocess(
+            [BIN_PRE_COMMIT, *args], cwd=checkout, env=env, quiet=True, timeout=limit
+        )
+    except subprocess.TimeoutExpired:
+        command = f"{BIN_PRE_COMMIT} {' '.join(args)}"
+        text = MESSAGES.roadmap.agent_command_timeout.format(command=command, seconds=limit)
+        return _TIMED_OUT, text
+    output = mask_secrets(f"{done.stdout or ''}{done.stderr or ''}").strip()
+    return done.returncode, output[-CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS:]
+
+
+def _trusted_config(checkout: Path, ref: str, folder: Path) -> Path | None:
+    """The hook configuration of commit `ref`, written to `folder`, or None when `ref` holds none.
+    The commit decides: an edit of the file in the checkout turns no hook off."""
+    name = CONST_PRE_COMMIT_CONFIG_FILENAME
+    if not git(checkout, "ls-tree", "--name-only", ref, "--", name, operation=_OPERATION):
+        return None
+    text = git(checkout, "show", f"{ref}:{name}", operation=_OPERATION)
+    target = folder / name
+    target.write_text(f"{text}\n", encoding="utf-8")
+    return target
+
+
+def _hooks_failure(
+    checkout: Path, env: dict[str, str], config: Path | None, base: str
+) -> _HookFailure | None:
+    """The first stage whose hooks fail on the commits from `base` to `HEAD`, or None."""
+    if config is None:
+        return None
+    # A run reads the files of the checkout, so a change that no commit holds goes first.
+    git(checkout, "reset", "--quiet", "--hard", "HEAD", operation=_OPERATION)
+    for stage in _STAGES:
+        span = ("--from-ref", base, "--to-ref", "HEAD")
+        status, output = _pre_commit(
+            checkout, env, "run", "--config", str(config), "--hook-stage", stage, *span
+        )
+        print_muted(MESSAGES.roadmap.agent_hooks_ran.format(stage=stage, status=status))
+        if status != 0:
+            return _HookFailure(f"{BIN_PRE_COMMIT} {stage}", output)
+    return None
+
+
+def _last_text(messages: Sequence[ModelMessage]) -> str:
+    texts = [
+        part.content
+        for message in messages
+        if isinstance(message, ModelResponse)
+        for part in message.parts
+        if isinstance(part, TextPart)
+    ]
+    return mask_secrets(texts[-1]) if texts else ""
+
+
+@dataclass
+class _Conversation:
+    """The agent and its one conversation: the messages and the usage carry over from turn to turn,
+    so the usage limits count the whole run."""
+
+    agent: Agent[None, str]
+    model: Any
+    row: str
+    limits: UsageLimits
+    usage: RunUsage = field(default_factory=RunUsage)
+    history: list[ModelMessage] = field(default_factory=list[ModelMessage])
+
+    def turn(self, message: str) -> _Turn:
+        """One turn. A usage limit or a failed model call ends it with its reason. Raises
+        `AICredentialsError` when the model refuses the key."""
+        started = time.monotonic()
+        sent = len(self.history)
+        refused: AICredentialsError | None = None
+        ended = _Turn()
+        with capture_run_messages() as messages:
+            try:
+                result = self.agent.run_sync(
+                    message,
+                    message_history=self.history or None,
+                    usage=self.usage,
+                    usage_limits=self.limits,
+                    event_stream_handler=drain_events,
+                )
+                self.history = list(result.all_messages())
+                ended = _Turn(last_message=mask_secrets(result.output))
+            except UsageLimitExceeded as exc:
+                ended = _Turn(bounded_text(exc.message), FailureClass.LIMIT_REACHED)
+            except UnexpectedModelBehavior as exc:
+                reason = f"{type(exc).__name__}: {bounded_text(exc.message)}"
+                ended = _Turn(reason, classify_failure(FailureEvidence(text=reason)))
+            except ModelAPIError as exc:
+                error = model_call_error(exc, "The agent's")
+                if isinstance(error, AICredentialsError):
+                    # Raised outside this handler, so a logged traceback holds no reply text.
+                    refused = error
+                ended = _Turn(str(error), FailureClass.PROVIDER)
+            finally:
+                seconds = time.monotonic() - started
+                record_run_spend(self.model, messages[sent:], seconds, stage=self.row)
+        if refused is not None:
+            raise refused
+        if ended.reason:
+            return replace(ended, last_message=_last_text(messages))
+        return ended
+
+    def spend(self) -> AgentSpend:
+        return AgentSpend(
+            requests=self.usage.requests,
+            input_tokens=self.usage.input_tokens,
+            cache_read_tokens=self.usage.cache_read_tokens,
+            output_tokens=self.usage.output_tokens,
+        )
+
+
+def _build_agent(
+    model: Any, checkout: Path, env: dict[str, str], window: int, log: _ToolLog, row: str
+) -> Agent[None, str]:
+    """Stock `Coder` on a local workspace at `checkout`, with the repository context and the skills
+    of the repository. It has no `delegate_task`, so the limits of the run cover all its work."""
+    from pydantic_ai_harness.coder import Coder
+    from pydantic_ai_harness.skills import Skills
+    from pydantic_ai_harness.wrap_up_at_limits import WrapUpAtLimits
+
+    from devops_cli.roadmap.tool_metrics import observe_tool_calls
+
+    instructions = with_style_request(load_task_prompt(_PROMPT))
+    coder = Coder[None](
+        instructions=instructions, autonomy="max", repo_context=True, sub_agents=False
+    )
+    deadline = load_settings().roadmap.implement.request_timeout_seconds
+    return Agent(
+        model,
+        output_type=str,
+        model_settings=ModelSettings(
+            max_tokens=window // CONST_ROADMAP_IMPLEMENT_OUTPUT_WINDOW_SHARE,
+            request_timeout=deadline,
+        ),
+        capabilities=[
+            LocalWorkspace(checkout, env=env),
+            cast("AbstractCapability[None]", coder.visit_and_replace(windowed(window))),
+            Skills[None](_SKILLS_DIR, missing_directories="skip"),
+            WrapUpAtLimits[None](),
+            observe_tool_calls(Hooks[None](), row=row, toolset="coder", seen=log.seen),
+        ],
+    )
+
+
+def _uncommitted(checkout: Path) -> str:
+    return git(checkout, "status", "--porcelain", operation=_OPERATION)
+
+
+def _work(conversation: _Conversation, checkout: Path, message: str) -> _Turn:
+    """One turn, and a follow-up turn when it leaves a change that no commit holds."""
+    ended = conversation.turn(message)
+    if ended.reason or not (changed := _uncommitted(checkout)):
+        return ended
+    return conversation.turn(MESSAGES.roadmap.agent_commit_request.format(changed=changed))
+
+
+def _checked(
+    conversation: _Conversation, request: AgentRequest, env: dict[str, str], config: Path | None
+) -> AgentReport:
+    """The turns of the run and the hooks after them."""
+    texts = MESSAGES.roadmap
+    rounds = load_settings().roadmap.implement.repair_rounds
+    start = git(request.checkout, "rev-parse", "HEAD", operation=_OPERATION)
+    message = request.task
+    used = 0
+    while True:
+        turn = _work(conversation, request.checkout, message)
+        added = git(request.checkout, "rev-parse", "HEAD", operation=_OPERATION) != start
+        report = AgentReport(added=added, last_message=turn.last_message, repair_rounds=used)
+        if turn.reason:
+            return report.model_copy(update={"reason": turn.reason, "failure": turn.failure})
+        span = f"{request.base}..HEAD"
+        if git(request.checkout, "rev-list", "--count", span, operation=_OPERATION) == "0":
+            update = {"reason": texts.agent_no_commit, "failure": FailureClass.NO_CHANGE_IN_FIX}
+            return report.model_copy(update=update)
+        failed = _hooks_failure(request.checkout, env, config, request.base)
+        if failed is None:
+            return report
+        if used == rounds:
+            return report.model_copy(
+                update={
+                    "reason": texts.agent_hooks_failed.format(check=failed.check, rounds=rounds),
+                    "failure": classify_failure(
+                        FailureEvidence(check=failed.check, log=failed.output)
+                    ),
+                    "check": failed.check,
+                    "log": failed.output,
+                }
+            )
+        used += 1
+        message = texts.agent_repair_request.format(check=failed.check, output=failed.output)
+
+
+def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
+    """Run the agent on the task of `request` with `model`, whose context window is `window`, as
+    the module says. Raises `AICredentialsError` when the model refuses the key, and
+    `GitOperationError` when a git command of the run fails."""
+    texts = MESSAGES.roadmap
+    data = resolve_data_path(load_settings().data.dir)
+    data.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="devops-agent-", dir=data) as scratch:
+        home = Path(scratch)
+        env = _environment(request.checkout, home)
+        config = _trusted_config(request.checkout, request.default_ref, home)
+        warnings = repository_warnings(request.checkout, has_hooks=config is not None)
+        for warning in warnings:
+            print_muted(warning, safe=True)
+        if (
+            request.install_hooks
+            and (request.checkout / CONST_PRE_COMMIT_CONFIG_FILENAME).is_file()
+        ):
+            status, output = _pre_commit(request.checkout, env, "install", "--install-hooks")
+            if status != 0:
+                return AgentReport(
+                    reason=texts.agent_hooks_install_failed.format(output=output),
+                    failure=FailureClass.CI_INFRA,
+                    warnings=warnings,
+                )
+        log = _ToolLog()
+        conversation = _Conversation(
+            _build_agent(model, request.checkout, env, window, log, request.row),
+            model,
+            request.row,
+            usage_limits(load_settings().roadmap.implement),
+        )
+        task = "\n\n".join([request.task, *warnings])
+        try:
+            report = _checked(conversation, replace(request, task=task), env, config)
+        finally:
+            # The usage errors of `devops` commands that the agent ran reach job telemetry (#5453).
+            ImplementUsageLedger().drain(home)
+        return report.model_copy(
+            update={"warnings": warnings, "spend": conversation.spend(), "tools": log.stats()}
+        )
+
+
+__all__ = [
+    "AgentReport",
+    "AgentRequest",
+    "AgentSpend",
+    "ToolStats",
+    "repository_warnings",
+    "run_agent",
+    "usage_limits",
+    "windowed",
+]

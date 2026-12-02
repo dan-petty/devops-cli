@@ -126,19 +126,15 @@ data:
         consolidate:
           model: openrouter/deepseek/deepseek-v4.1-flash-1017
           context_window: 256000
-        # The implement job runs every step on the same group (#3573). Its prompts, which hold
-        # the code of the repository, leave the cluster to OpenRouter (SECURITY.md rule 13). The
+        # The agent of the implement job runs on this group (#3573). Its prompts, which hold the
+        # code of the repository, leave the cluster to OpenRouter (SECURITY.md rule 13). The
         # window is 256,000 tokens. No provider limit sets it: on 2026-11-19 each fp8 endpoint of
-        # the group offered 1,000,000 tokens or more, and the group allows 1,048,576. The task
-        # implement_split is the call that splits a task group of the job.
+        # the group offered 1,000,000 tokens or more, and the group allows 1,048,576.
         implement:
           model: openrouter/deepseek/deepseek-v4.1-flash-1017
           context_window: 256000
-        implement_split:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
-          context_window: 256000
-        # The fix-checks Job runs a step of the implement job, so its task gets the window of the
-        # implement task. With no entry, its window is the code default of 128,000 tokens.
+        # The fix-checks Job runs the agent of the implement job, so its task gets the window of
+        # the implement task. With no entry, its window is the code default of 128,000 tokens.
         # fix_checks passed 1 of 8 runs in the 7 days to 2026-11-19, and a limit of a job under
         # 80% goes up. No failure of the 8 is a window stop.
         fix_checks:
@@ -320,11 +316,6 @@ data:
         # writes the verified links to the log and counts them, and changes no issue. The switch
         # to `on` is #6588.
         references: plan
-      # Every step class of the implement job has one tier (#3573), as the cluster ConfigMap has
-      # it: a failure that selects `change_tier` ends the step. The owner decided on 2026-11-10
-      # (#4371) to use DeepSeek first. The code of #4274 supports more tiers for each class, and a
-      # Sonnet tier is a later trial, after a Sonnet investigation. A Sonnet tier sends the prompts
-      # of a step to Anthropic (SECURITY.md rule 13).
       implement:
         # The items that the job takes: bug and security items only (#7975).
         filter:
@@ -337,24 +328,13 @@ data:
         effort:
           - low
           - medium
-        ladder:
-          edit: [openrouter/deepseek/deepseek-v4.1-flash-1017]
-          repair: [openrouter/deepseek/deepseek-v4.1-flash-1017]
-        # The limits that end an implement attempt (#5440) are twice the code defaults, by the
-        # owner decision of 2026-11-13 for the jobs under 80%, and again on 2026-11-16 (#5583).
-        # The token budgets count new tokens: input that the cache does not hold, and output.
-        # The times nest: a command ends before its step, and a step before its item. The item
-        # time is not twice its default of 12600 s: it stops at the 14400 s ceiling of the
-        # deadline of the Job.
+        # The limits that end an agent run (#5440) are twice the code defaults, by the owner
+        # decision of 2026-11-13 for the jobs under 80%, and again on 2026-11-16 (#5583). A command
+        # ends before the time of a fix-checks Job (`step_time_limit_seconds`).
         repair_rounds: 6
-        # The two token budgets are four times the code defaults: the owner rule of 2026-11-16
-        # gives every job generous token limits while the jobs are not yet reliable (#5970).
-        step_token_budget: 32000000
-        item_token_budget: 80000000
         command_timeout_seconds: 3600
         request_timeout_seconds: 2400
         step_time_limit_seconds: 10800
-        item_time_limit_seconds: 14400
         deadline_stall_seconds: 8400
         deadline_extension_seconds: 10800
         digest_clears_per_class: 2
@@ -362,5 +342,3 @@ data:
         continuations_per_item: 4
         max_requests: 1000
         max_tool_calls: 3000
-        tool_retries: 10
-        model_resends: 2

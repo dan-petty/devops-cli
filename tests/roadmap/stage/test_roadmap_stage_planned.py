@@ -17,7 +17,7 @@ from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 from tests.support.roadmap_implement import branch_of, merge_plan
 from tests.support.roadmap_stage import (
     STAGE_NAME,

@@ -119,22 +119,16 @@ def test_a_budget_too_small_for_any_line_gives_no_comment_input() -> None:
     assert (fitted.whole, fitted.index, fitted.unlisted, fitted.tokens) == ((), (), 1, 0)
 
 
-def test_the_section_of_a_step_frames_the_comments_after_the_plan_merged() -> None:
+def test_the_section_of_a_run_gives_the_comments_whole_and_oldest_first() -> None:
     held = held_comments(
         [_comment(1, "An old note."), _comment(5, "Take the next free ADR number.")]
     )
-    form = SectionForm(_START + timedelta(hours=3))
+    form = SectionForm()
 
     section = form.text(fit_comments(held, 10**6, form))
 
-    assert (
-        "Comments of persons on the item after its plan merged; a decision here overrides the "
-        "plan text." in section,
-        "Take the next free ADR number." in section,
-        "An old note." in section,
-        section.index("An old note.") < section.index("Take the next free ADR number."),
-        "after the plan merged" in section.split("Take the next free")[0].rsplit("##", 1)[1],
-    ) == (True, True, True, True, True)
+    assert section.startswith("# Comments on the item")
+    assert section.index("An old note.") < section.index("Take the next free ADR number.")
 
 
 def test_read_comment_reads_a_comment_whole_page_by_page() -> None:

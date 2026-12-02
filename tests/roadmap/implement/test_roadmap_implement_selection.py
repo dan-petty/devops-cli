@@ -47,7 +47,7 @@ from tests.support.roadmap_implement import (
 from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, StageRepo
 from tests.support.roadmap_trust import approve
 
-pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug")
+pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug", "openspec_passes")
 
 
 @pytest.fixture

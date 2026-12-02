@@ -1159,38 +1159,9 @@ DEFAULT_ROADMAP_IMPLEMENT_REPAIR_ROUNDS: int = 3
 # them the Job deadline would be the only stop of a model that loops.
 DEFAULT_ROADMAP_IMPLEMENT_MAX_REQUESTS: int = 500
 DEFAULT_ROADMAP_IMPLEMENT_MAX_TOOL_CALLS: int = 1500
-# The consecutive failures that a tool may answer as a retry, such as an `edit_file` whose text is
-# not found. `Coder` answers the next failure with a failed result and the run goes on; arguments
-# that break the schema of the tool end the run. A successful call of a tool resets its count
-# (`pydantic_ai/tool_manager.py`), so the count is of failures in a row. A failure is the model's
-# to correct, as the harness's own file tools allow five.
-DEFAULT_ROADMAP_IMPLEMENT_TOOL_RETRIES: int = 5
-# The window of the rule `implement.extension` (ADR 0044, #4394), with
-# `CONST_ROADMAP_IMPLEMENT_EXTENSION_MIN_EDITS`. Pilot 3 gave the numbers: the Job logs of 14 days
-# (2026-10-27 to 2026-11-10), 33 labelled checkpoints from 28 items.
-DEFAULT_ROADMAP_IMPLEMENT_EXTENSION_CALLS: int = 20
-# How many times in a row a step sends a model request again when the provider fails it inside an
-# open stream with the status 400 (#2794): a tool call that the model ended early, which the next
-# sample can make whole. The resend adds to the retries of the client (`ai.max_retries`, #2500).
-# The client retries only 5xx, 429 and connection errors, and the step only this 400, so a call
-# gets at most (1 + `ai.max_retries`) * (1 + this value) sends.
-DEFAULT_ROADMAP_IMPLEMENT_MODEL_RESENDS: int = 1
-# The budgets of an implement step and of a run of an item (#3053). The tokens are the new tokens
-# of the replies (#4387): the input tokens that the provider did not read from its cache, and the
-# output tokens, summed over all requests of a step. A route that reports no cache reads, such as
-# the local `devops-coder` group of the default ladder, counts each input token, as every route did
-# before #4387, so its steps keep the room of the measured defaults: done steps used up to 5.9
-# million (#2570), and stopped steps ran on to 10.5 million (#2554). The step budget is above the
-# first and below the second. The largest item that finished its steps used 16.6 million (#2570).
-# On the cached hosted route, a request of a runner Job gave about 1900 new tokens from 2026-10-28
-# to 2026-11-11, so the time limit of the step stops it first. The step may take 90 minutes: one
-# verification command may take 30 (`DEFAULT_ROADMAP_IMPLEMENT_COMMAND_TIMEOUT_SECONDS`). The time
-# of the item is below the ceiling of the Job, so the stop of the budget comes before the deadline
-# of the Job ends the run without a comment.
-DEFAULT_ROADMAP_IMPLEMENT_STEP_TOKEN_BUDGET: int = 8_000_000
-DEFAULT_ROADMAP_IMPLEMENT_ITEM_TOKEN_BUDGET: int = 20_000_000
+# The time of the agent of a fix-checks Job: its deadline is this limit and a margin. One command
+# of the agent may take 30 minutes (`DEFAULT_ROADMAP_IMPLEMENT_COMMAND_TIMEOUT_SECONDS`).
 DEFAULT_ROADMAP_IMPLEMENT_STEP_TIME_LIMIT_SECONDS: int = 5400
-DEFAULT_ROADMAP_IMPLEMENT_ITEM_TIME_LIMIT_SECONDS: int = 12600
 # The most stops of one failure class, and of one item, that a new runner image clears (#3481).
 DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_CLASS: int = 1
 DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_ITEM: int = 3
@@ -1198,10 +1169,6 @@ DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_ITEM: int = 3
 # result (#3721): two Jobs after the first, so a kill, an eviction or a stall costs at most two
 # more runs.
 DEFAULT_ROADMAP_IMPLEMENT_CONTINUATIONS_PER_ITEM: int = 2
-# The tier of each step class of the model ladder (#3060) when no setting names another: the local
-# gateway group of the implement task. One tier keeps every attempt on the same model until a
-# person names a stronger tier, as `devops-reasoning`, after it.
-DEFAULT_ROADMAP_IMPLEMENT_LADDER_TIERS: Final[tuple[str, ...]] = (DEFAULT_AI_IMPLEMENT_MODEL,)
 # The most items one implement run takes (#2665).
 DEFAULT_ROADMAP_IMPLEMENT_LIMIT: int = 1
 # The effort values of the implement job's passes, in order (#3385): the job takes an item of the
@@ -1219,9 +1186,9 @@ DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES: int = 7
 # window (about 90 s) and a reply at the output cap (a quarter of the window, 32,000 tokens) at the
 # average rate of the longest measured call (38 tokens per second, about 840 s), and above the
 # timeout of the router of the gateway config in the environment tree (900 s), so the gateway ends
-# a stuck attempt and can retry it or fall back first (#5965). A command is one
-# verification command, static check or hook of a step. The Job deadline ends a run that these
-# limits do not.
+# a stuck attempt and can retry it or fall back first (#5965). A command is one `pre-commit`
+# command of a run, or the `uv lock` of a rebase. The Job deadline ends a run that these limits do
+# not.
 DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS: int = 1200
 DEFAULT_ROADMAP_IMPLEMENT_COMMAND_TIMEOUT_SECONDS: int = 1800
 # The deadline of a runner Job follows its progress (#3063). The stall is the time without a new
@@ -1258,11 +1225,6 @@ DEFAULT_ROADMAP_FIX_PLAN_TIME_BUDGET_SECONDS: int = 3600
 # by default.
 DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS: int = 2
 DEFAULT_ROADMAP_FIX_PLAN_REVISIONS: int = 3
-# The time limit of one trial of a Harbor task of an implement eval fixture, in seconds (#3104).
-# The export command writes it into the task configuration (`task.toml`) of the task folder, and
-# the task format of the pinned Harbor version reads it as the limit of the run of one trial. The
-# option `--timeout` of `devops roadmap eval harbor export` sets it for one run.
-DEFAULT_ROADMAP_EVAL_HARBOR_TIMEOUT_SECONDS: Final[int] = 600
 # How often the plan_drift row is due on its own, besides its first run (#3968). A round fetches
 # the head of each open plan pull request and runs the plan gates on it, so it is heavier than a
 # stage_ready round.
@@ -1316,9 +1278,6 @@ DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP: int = 4
 DEFAULT_ROADMAP_FIX_CONFLICT_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET: int = 2_000_000
 DEFAULT_ROADMAP_FIX_CONFLICT_MAX_WAIT_MINUTES: int = 360
-# The most new tokens of the model fix of one run of the step fix-checks (#5971), by the owner
-# direction of 2026-11-16 that gives each job a generous token limit.
-DEFAULT_ROADMAP_FIX_CHECKS_TOKEN_BUDGET: int = 16_000_000
 # The mode of the fix-checks unit that the watch row starts (#5027). It starts in `plan`, as each
 # new row does (ADR 0021, section 8, rule 5).
 DEFAULT_ROADMAP_FIX_CHECKS_MODE: RowMode = "plan"

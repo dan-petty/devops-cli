@@ -783,9 +783,9 @@ def test_the_implement_plan_comments_a_stop_on_the_item_before_it_links_it_on_th
 
 
 def test_the_implement_plan_lists_the_git_calls_of_the_three_phases_in_order() -> None:
-    """`prepare` clones, the agent phase writes the patches, and `publish` applies them in a new
-    repository and pushes. A refused draft of a new branch deletes the branch, and a return first
-    takes back the pushes of earlier Jobs, each from a new repository too (#3702)."""
+    """`prepare` clones, the agent phase writes the patch, and `publish` applies it in a new
+    repository and pushes. A refused draft of a new branch deletes the branch from a new repository
+    too (#3702)."""
     from devops_cli.roadmap.request_plan import implement_requests
 
     _, writes = implement_requests(REPO)
@@ -804,10 +804,6 @@ def test_the_implement_plan_lists_the_git_calls_of_the_three_phases_in_order() -
         ("log", run),
         ("rebase", run),
         ("checkout", run),
-        ("commit", run),
-        ("commit", run),
-        ("commit", run),
-        ("commit", run),
         ("diff", run),
         *new,
         ("fetch", fresh),
@@ -816,39 +812,9 @@ def test_the_implement_plan_lists_the_git_calls_of_the_three_phases_in_order() -
         ("push", fresh),
         *new,
         ("push", fresh),
-        *new,
-        *new,
-        ("fetch", fresh),
-        ("push", fresh),
-        ("push", fresh),
     ]
     fetch = next(r for r in writes if r.argv[3:4] == ("fetch",) and not r.condition)
-    assert fetch.argv[-2:] == ("<base of the patches>", "<remote tip>")
-
-
-def test_the_implement_plan_takes_back_the_pushes_of_earlier_jobs_before_a_return() -> None:
-    from devops_cli.roadmap.request_plan import implement_requests
-
-    _, writes = implement_requests(REPO)
-
-    cond = MESSAGES.roadmap.implement_request_conditions
-    withdrawn = (cond["withdraw"], cond["withdraw_new"])
-    withdraws = [
-        (index, " ".join(request.argv[4:]))
-        for index, request in enumerate(writes)
-        if request.condition in withdrawn and request.argv[3:4] == ("push",)
-    ]
-    returned = min(
-        index
-        for index, request in enumerate(writes)
-        if cond["return"] in request.condition and request.condition not in withdrawn
-    )
-    assert [line for _, line in withdraws] == [
-        "--quiet --force-with-lease=refs/heads/<branch>:<remote tip> origin "
-        "<implement.base>:refs/heads/<branch>",
-        "--quiet --force-with-lease=refs/heads/<branch>:<remote tip> origin :refs/heads/<branch>",
-    ]
-    assert max(index for index, _ in withdraws) < returned
+    assert fetch.argv[-2:] == ("<base of the patch>", "<remote tip>")
 
 
 def test_the_implement_plan_with_no_rebase_omits_the_rebase_request() -> None:
@@ -1070,40 +1036,6 @@ def test_the_implement_plan_reads_the_labels_file_and_lists_the_label_writes() -
         == ("gh", "api", "-X", "DELETE", f"repos/{REPO}/issues/<pull request>/labels/<label>")
     )
     assert unlabel.condition != ""
-
-
-def test_the_implement_plan_lists_amendment_commit_split_and_return_with_conditions() -> None:
-    from devops_cli.lang import MESSAGES
-    from devops_cli.roadmap.request_plan import implement_requests
-
-    _, writes = implement_requests(REPO)
-
-    cond = MESSAGES.roadmap.implement_request_conditions
-    amend = next(
-        request
-        for request in writes
-        if request.argv[3:5] == ("commit", "-m") and request.condition == cond["amend"]
-    )
-    split = next(
-        request
-        for request in writes
-        if request.method == "model" and request.condition == cond["split"]
-    )
-    posted = f"{cond['return']} and {MESSAGES.roadmap.plan_conditions['no_repeat']}"
-    return_comment = next(
-        request
-        for request in writes
-        if request.condition == posted and any("comments" in arg for arg in request.argv)
-    )
-    return_status = next(
-        request
-        for request in writes
-        if request.condition == cond["return"] and "Status" in request.target
-    )
-    assert amend.condition != ""
-    assert split.condition != ""
-    assert return_comment.condition != ""
-    assert return_status.condition != ""
 
 
 def test_the_stage_plan_lists_the_reads_and_the_writes_of_a_rejected_plan() -> None:

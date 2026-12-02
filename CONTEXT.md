@@ -127,11 +127,11 @@ The mark that says who works on an item now: one label of `owner/service`, `owne
 _Avoid_: lock, assignment
 
 **Step**:
-The work of one task group of a staged change, sized so that its inputs fit a budget of tokens: the instructions of the group, the `AGENTS.md` of the repository and the routed sections of its documents, the item, the change folder and the packed files of the group. A roadmap step is a different term.
+One task group of a staged change, which the stage job sizes so that its inputs fit a budget of tokens: the instructions of the group, the `AGENTS.md` of the repository and the routed sections of its documents, the item, the change folder and the packed files of the group. The implement job reads no group: one agent run does the whole change. A roadmap step is a different term.
 _Avoid_: chunk, phase
 
 **Draft readiness**:
-The pure function that decides when any draft pull request is ready for review: stage plan, implement, agent or person. Completeness comes first (for an implement pull request, every task group ticked and the change archived), then passing checks, then any extra check. The implement job, the stage row and `devops pr ready` ask it.
+The pure function that decides when any draft pull request is ready for review: stage plan, implement, agent or person. Completeness comes first (for an implement pull request, every task ticked and the change archived), then passing checks, then any extra check. The implement job, the stage row and `devops pr ready` ask it.
 _Avoid_: ready check, draft gate
 
 **Decision point**:
@@ -143,11 +143,11 @@ The measured performance of one roadmap workflow, from the result line of each a
 _Avoid_: band, score, SLO
 
 **Implementing**:
-Taking a Staged or Planned item to a draft pull request with the final title and body: one step for each task group that has an unticked task, the documentation, the archive, the scoped checks, the push, and the body that closes the issue. The job then ends. In mode `on` of `roadmap.fix_checks.mode`, the watch row marks the draft ready when its checks pass, and a fix-checks Job repairs a failed check of the class test, lint or types. In each other case the row stops the item: another failed check, a cancelled check, a conflict, a fix-checks Job that ended with no repair, or another mode (#6559). A step may ask for a bounded change of its plan, or for a split when its inputs exceed the limit. A false premise returns the item to New with its evidence. The job ticks each task of a group whose exit checks pass, so a tick that the agent forgets does not stop the step. A step that stops keeps no work, and `publish` pushes the groups that passed at the end of the run. A stopped item is Blocked, names the work it kept, shows the masked diff of the work it discarded, and waits for the comment `implement: retry`. For a stop whose class a retry can fix, it waits for a continuation or a new runner image, within the limits of the Service. A person merges.
+Taking a Staged or Planned item to a draft pull request with the final title and body: one agent run on the OpenSpec change of the item, in a checkout of its issue branch, and then the hooks of the repository on its commits. The agent reads the documents of the repository, runs the setup commands that they name, ticks the tasks, archives the change and commits its work. The job pushes the commits and writes the body that closes the issue, and then ends. In mode `on` of `roadmap.fix_checks.mode`, the watch row marks the draft ready when its checks pass, and a fix-checks Job repairs a failed check of the class test, lint or types. In each other case the row stops the item: another failed check, a cancelled check, a conflict, a fix-checks Job that ended with no repair, or another mode (#6559). A run that makes no commit, or whose hooks still fail after the repair rounds, pushes nothing. A stopped item is Blocked and waits for the comment `implement: retry`. For a stop whose class a retry can fix, it waits for a continuation or a new runner image, within the limits of the Service. A person merges.
 _Avoid_: building, executing
 
 **Runner**:
-The pod of a cluster Job in which the implement job runs its steps. The Service creates one Job for one item from CronJob `devops-cli-runner`. It may create several Jobs for one repository when their change sets are disjoint, and creates no second Job for an item while one runs. The shell of a step checks only the first word of a command and is no security boundary, so the runner is the sandbox: the pod has no Kubernetes token, the installation token of the job names one repository, the step's shell gets none of the job's variables, and the job process is not dumpable. The setting `roadmap.implement.in_runner` says a process is one.
+The pod of a cluster Job in which the implement job runs its agent. The Service creates one Job for one item from CronJob `devops-cli-runner`. It may create several Jobs for one repository when their change sets are disjoint, and creates no second Job for an item while one runs. The shell of the agent is no security boundary, so the runner is the sandbox: the pod has no Kubernetes token, the container of the agent holds no GitHub credential, the installation token of the job names one repository, and the shell of the agent gets none of the variables of the job. The setting `roadmap.implement.in_runner` says a process is one.
 _Avoid_: agent host, worker
 
 **Unit of work**:
@@ -164,7 +164,7 @@ _Avoid_: trigger, chain, flag
 
 **Roadmap step**:
 One part of a roadmap job that runs the same way each time, such as `push`, `open`, `watch`, `ready`, `fix-checks` and `fix-conflict` (ADR 0021 section 8). Each is one module and one command of the group that ADR 0021 section 8 names, and every caller uses it. It writes one JSON result line, exits 0 (done, or nothing to do), 1 (a typed stop) or 75 (try again later), and sends no request with `--dry-run`. GitHub state is its first marker, so a second run changes nothing.
-_Avoid_: step alone (a step is the work of one task group), action, task
+_Avoid_: step alone (a step is one task group of a plan), action, task
 
 **Step job**:
 A unit of work whose pod runs one roadmap step alone for one pull request: `fix-checks` or `fix-conflict` (ADR 0021 section 8). The watch row creates each unit directly from its due predicate (`due_steps` / `due_jobs`), with no due mark (#5027, #5028, #5482 Phase 3). A short roadmap step, such as `watch` or `ready`, is no step job: it runs in the sweep, because a pod for each tick costs more than the work. `push` and `open` run inside the unit of their producer.

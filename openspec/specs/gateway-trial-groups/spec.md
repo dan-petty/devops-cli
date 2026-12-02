@@ -8,11 +8,11 @@ Defines hosted model constants, spend pricing behavior, and cluster documentatio
 
 ### Requirement: Hosted group constants include the three trial groups
 
-`CONST_AI_GATEWAY_HOSTED_MODELS` SHALL include `qwen3.8-flash`, `qwen3.8-max-0902`, `auto-code`, and their OpenRouter route strings so requests and implement ladders classify them as hosted gateway groups.
+`CONST_AI_GATEWAY_HOSTED_MODELS` SHALL include `qwen3.8-flash`, `qwen3.8-max-0902`, `auto-code`, and their OpenRouter route strings so requests classify them as hosted gateway groups.
 
 #### Scenario: Settings validate hosted trial groups
 
-- **WHEN** tests check `CONST_AI_GATEWAY_HOSTED_MODELS` and `RoadmapImplementConfig` in `tests/config/test_settings.py`
+- **WHEN** tests check `CONST_AI_GATEWAY_HOSTED_MODELS` in `tests/config/test_settings.py`
 - **THEN** all three trial groups are present in `CONST_AI_GATEWAY_HOSTED_MODELS`
 
 ### Requirement: Hosted group prices cover Qwen list rates without fixing auto-code

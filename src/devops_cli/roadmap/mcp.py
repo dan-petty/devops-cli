@@ -1,4 +1,4 @@
-"""The MCP client toolset for roadmap stage and implement jobs (#3221).
+"""The MCP client toolset of the stage job (#3221).
 
 `RoadmapMcpToolset` inherits `pydantic_ai.mcp.MCPToolset`. It connects a roadmap job to role-scoped
 remote tools over streamable HTTP. It bounds each remote tool call with `roadmap.mcp.timeout_seconds`.
@@ -32,7 +32,6 @@ from typer._click.exceptions import UsageError
 from devops_cli.config import constants
 from devops_cli.config.settings import (
     Settings,
-    get_mcp_implement_token,
     get_mcp_stage_token,
     load_settings,
     setting_default,
@@ -52,21 +51,16 @@ def _connection_refused(exc: BaseException) -> bool:
     )
 
 
-ROLE_PLANNING: Final[str] = "planning"
-ROLE_IMPLEMENTATION: Final[str] = "implementation"
+_PLANNING_PATH: Final[str] = "/planning/mcp"
 
 
-def roadmap_mcp_url(base_url: str, role: str) -> str:
-    """Return the MCP endpoint URL for `role`.
-
-    The stage job authenticates to `/planning/mcp`. The implement job authenticates to
-    `/implementation/mcp`.
-    """
-    path = "/planning/mcp" if role == ROLE_PLANNING else "/implementation/mcp"
+def roadmap_mcp_url(base_url: str) -> str:
+    """Return the MCP endpoint URL of the planning role, `/planning/mcp`, which the stage job
+    authenticates to."""
     cleaned = base_url.rstrip("/")
-    if cleaned.endswith(path):
+    if cleaned.endswith(_PLANNING_PATH):
         return cleaned
-    return f"{cleaned}{path}"
+    return f"{cleaned}{_PLANNING_PATH}"
 
 
 class RoadmapMcpToolset(MCPToolset):
@@ -216,20 +210,18 @@ class RoadmapMcpToolset(MCPToolset):
 
 
 def build_roadmap_mcp_toolset(
-    role: str,
     *,
     local_tool_names: Collection[str] = (),
     settings: Settings | None = None,
     client: Any | None = None,
 ) -> RoadmapMcpToolset | None:
-    """Build the MCP toolset for a roadmap job if enabled, or None if disabled.
+    """Build the MCP toolset of the planning role for the stage job if `roadmap.stage.mcp` is
+    on, or None.
 
-    `role` must be ROLE_PLANNING or ROLE_IMPLEMENTATION.
     `client` overrides the transport/client (e.g. for testing with an in-process FastMCP server).
     """
     cfg = settings or load_settings()
-    enabled = cfg.roadmap.stage.mcp if role == ROLE_PLANNING else cfg.roadmap.implement.mcp
-    if not enabled:
+    if not cfg.roadmap.stage.mcp:
         return None
 
     timeout_seconds = cfg.roadmap.mcp.timeout_seconds
@@ -245,8 +237,8 @@ def build_roadmap_mcp_toolset(
     if not base_url:
         raise RoadmapMcpUnavailableError("", message="Roadmap MCP server URL is not configured.")
 
-    target_url = roadmap_mcp_url(base_url, role)
-    token = get_mcp_stage_token() if role == ROLE_PLANNING else get_mcp_implement_token()
+    target_url = roadmap_mcp_url(base_url)
+    token = get_mcp_stage_token()
     auth = token if token else None
 
     return RoadmapMcpToolset(
@@ -259,8 +251,6 @@ def build_roadmap_mcp_toolset(
 
 
 __all__ = [
-    "ROLE_IMPLEMENTATION",
-    "ROLE_PLANNING",
     "RoadmapMcpToolset",
     "build_roadmap_mcp_toolset",
     "roadmap_mcp_url",

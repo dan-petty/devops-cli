@@ -58,7 +58,7 @@ runs:
             size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
             if [ "$size" -gt 7000000000 ]; then echo "The runner image is $size bytes, over the bound of 7000000000."; exit 1; fi
             docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$IMAGE" -c "import getpass, pathlib, subprocess; from devops_cli.config.settings import load_settings; from devops_cli.core.process import run_subprocess; from devops_cli.output.file_writer import write_text_file; write_text_file(load_settings().data.dir / 'probe.txt', 'ok'); repo = pathlib.Path.home() / 'probe'; subprocess.run(['git', 'init', '-q', str(repo)], check=True); assert run_subprocess(['git', 'status', '--porcelain'], cwd=repo).returncode == 0; assert getpass.getuser() == 'devops'"
-            docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777,exec,size=3g -v "$PWD:/checkout:ro" --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "$IMAGE" -c 'mkdir /home/devops/project && tar -C /checkout --exclude=./.git --exclude=./.venv --exclude=./node_modules -cf - . | tar -C /home/devops/project -xf - && cd /home/devops/project && python -m devops_cli.roadmap.runner_tools /home/devops/project && uv run ruff --version && uv run pytest --version && uv run mypy --version'
+            docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777,exec,size=3g -v "$PWD:/checkout:ro" --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "$IMAGE" -c 'mkdir /home/devops/project && tar -C /checkout --exclude=./.git --exclude=./.venv --exclude=./node_modules -cf - . | tar -C /home/devops/project -xf - && cd /home/devops/project && UV_MALWARE_CHECK=1 uv sync --locked --group dev && uv run ruff --version && uv run pytest --version && uv run mypy --version'
             ;;
           mcp-server)
             docker run --rm "$IMAGE" --version
@@ -79,8 +79,9 @@ runs:
                 mkdir /home/devops/project &&
                 tar -C /checkout --exclude=./.git --exclude=./.venv --exclude=./node_modules --exclude=./package-lock.json -cf - . | tar -C /home/devops/project -xf - &&
                 cd /home/devops/project &&
-                python -c "from pathlib import Path; from devops_cli.roadmap.runner_tools import _seed_fits, UV_SEED_DIR; assert _seed_fits(Path.cwd(), UV_SEED_DIR)" &&
-                python -m devops_cli.roadmap.runner_tools /home/devops/project &&
+                mkdir -p "$UV_CACHE_DIR" &&
+                cp -r /opt/uv-seed/cache/. "$UV_CACHE_DIR/" &&
+                UV_MALWARE_CHECK=0 uv sync --locked --group dev --offline &&
                 uv run --offline ruff --version &&
                 uv run --offline pytest --version &&
                 uv run --offline mypy --version

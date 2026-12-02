@@ -324,7 +324,7 @@ gitGraph
 - **Current Branch at Every Push**:
   - Immediately before each push to GitHub, the first push included, fetch `origin` and rebase the branch onto `origin/main`.
   - Do not push a branch that does not hold `origin/main` or that does not merge cleanly into it; the `branch-current` pre-push hook enforces this with `git fetch origin && git rebase origin/main`.
-  - The implement Job installs no git hook: it rebases before each push, aborts on conflict to push with a lease and record conflicting files (#5615), and marks a final conflict as stop class `conflict`.
+  - The implement Job rebases the branch before its agent starts, and `publish` pushes with a lease. A conflict that no rule settles aborts the rebase, names the conflicted files and stops the item with the class `conflict` (#5615).
   - After a rebase, push with `git push --force-with-lease`.
 - **No Catch-Up Updates**:
   - Do not update an open pull request only to catch up with `main`, with a push, the **Update branch** button, or a merge of `main`.

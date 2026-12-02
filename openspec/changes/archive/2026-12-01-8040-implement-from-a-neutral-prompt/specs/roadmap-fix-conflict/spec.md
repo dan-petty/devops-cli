@@ -1,0 +1,108 @@
+## ADDED Requirements
+
+### Requirement: Tier 1 settles generated documents and the lockfile
+In the agent phase, the step SHALL settle each stop of the rebase with the shared rules (`rebase_onto`). It SHALL take the default branch's side for generated documents and `uv.lock` (`git checkout --ours`, or `git rm` when that side has no file) and run `uv lock` for the lock file. It SHALL run no document generator of the repository.
+
+#### Scenario: A generated document that the default branch deleted
+- **WHEN** the default branch deleted a generated document that the pull request changed
+- **THEN** the step runs `git rm` for it, continues, and the pushed result has no such document
+
+#### Scenario: A generated document that both sides renamed
+- **WHEN** the default branch and the pull request rename a generated document to two names
+- **THEN** the pushed result holds only the name of the default branch
+
+#### Scenario: A generated docs and lockfile conflict is resolved
+- **WHEN** a conflict occurs on a generated command reference and on `uv.lock`
+- **THEN** the step takes the base branch version, runs `uv lock`, and no git call of the step sets an environment variable
+
+### Requirement: The plan names what a confirmed round does
+Without `--confirm`, the reason of the plan SHALL sort the conflicted paths with the classification that the round uses. It SHALL name a stop when `roadmap.fix_conflict.tier1_mode` is not `on`, when `release_conflict` holds, or when a path is no generated document and no lockfile.
+
+#### Scenario: The plan of a conflict that tier 1 does not settle
+- **WHEN** the step runs without `--confirm` on a conflict of a source file
+- **THEN** the reason starts `Plan: stop, because tier 1 settles only`
+
+### Requirement: A round counts and gives back the judged head
+`prepare` SHALL add one to the rounds of the record when it gives a round to the agent phase, so a round counts also when the agent phase writes no outcome. `publish` SHALL write the result, a refusal too, and add no round. A round that does not end `resolved`, also on an error, SHALL abort the rebase, reset the clone to the judged head, and push nothing. A failed git call or program of tier 1 is a stop; any other error goes on after the cleanup.
+
+#### Scenario: A git call of the round that fails
+- **WHEN** a git call of tier 1 fails
+- **THEN** the round stops with the error of git, the stop is recorded, and the head branch does not change
+
+#### Scenario: Each round counts
+- **WHEN** a round fails the strict validation, leaves no commit past the default branch, or the remote refuses its push
+- **THEN** the rounds of the record rise by one
+
+#### Scenario: A program of tier 1 that fails
+- **WHEN** `uv lock` exits with a status that is not 0
+- **THEN** the reason of the stop holds the exit status and the last lines of the output of the program, masked
+
+#### Scenario: A program of tier 1 that runs out of time
+- **WHEN** `uv lock` runs out of time, so that the agent phase writes no outcome
+- **THEN** the error goes on, the rounds of the record rise by one, and the head branch does not change
+
+#### Scenario: A head that moves before the push
+- **WHEN** the head of the pull request moves while the agent phase runs
+- **THEN** `publish` refuses the push, records the refusal, and the rounds of the record rise by one
+
+## MODIFIED Requirements
+
+### Requirement: Tier 1 runs only in a runner Job
+Tier 1 runs code of the checkout (`uv lock`), so the step `fix-conflict` SHALL rebase, run tier 1 and push only with `--confirm`. The command SHALL clear the dumpable flag of its process first, and then accept `--confirm` only in a runner Job (`require_runner`), or in the agent phase of one (`require_agent_runner`). Without `--confirm` the step SHALL return `planned`, and SHALL run no code of the checkout, push nothing and write no record.
+
+#### Scenario: Without --confirm the step gives its plan
+- **WHEN** the step runs without `--confirm` on a bot pull request that conflicts with the default branch
+- **THEN** it returns `planned` with the conflicted files, runs no fixer of tier 1, pushes nothing and writes no record
+
+#### Scenario: A plan on a host with no App
+- **WHEN** the step runs without `--confirm` on a host with no `service.github_app.slug`
+- **THEN** it returns `planned`, as its clone makes no check of the authors, which needs the App
+
+#### Scenario: --confirm outside a runner Job runs no step
+- **WHEN** the command runs with `--confirm` outside a runner Job
+- **THEN** it stops with the error of the runner check before the step
+
+#### Scenario: A confirmed round hardens its process first
+- **WHEN** the command runs with `--confirm` in a runner Job
+- **THEN** it calls `deny_environment_reads`, then the runner check, and only then the step
+
+### Requirement: The step runs on the phases prepare, agent and publish
+With `--confirm`, the step SHALL take `--phase prepare|agent|publish|all`, with `all` by default and `--work` for each other phase. `prepare` SHALL admit the round, clone the head branch plainly (`clone_branch`), and record `onto` and the judged head. The agent phase SHALL make no GitHub call. `publish` SHALL push the patch as one commit of the bot on `onto` from a new repository, with a lease on the judged head, and only a result that holds a commit past the default branch.
+
+#### Scenario: A setting that tier 1 writes changes no push
+- **WHEN** in a runner Job, tier 1 writes a `pre-push` hook, `remote.origin.pushurl`, `remote.origin.receivepack`, a `url.<base>.insteadOf` rule, or a `reference-transaction` hook that refuses an update of a remote-tracking ref into the clone
+- **THEN** the round ends `resolved`, the push goes to the repository on GitHub, and no program that tier 1 wrote runs
+
+#### Scenario: No commit past the default branch
+- **WHEN** tier 1 takes the default branch for each change of the pull request
+- **THEN** the round fails with `The rebase left no commit past the tip of the default branch`, and the head branch does not change
+
+#### Scenario: A merge of the default branch is no commit of a person
+- **WHEN** the bot merged the default branch into the head branch
+- **THEN** the authors of the pull request leave out the clean merge (`person_authors`), and the plan names the conflict
+
+#### Scenario: The three phases on one run folder
+- **WHEN** `prepare`, `agent` and `publish` run one after the other on one run folder for a conflict of a generated document
+- **THEN** the agent phase makes no GitHub call, and `publish` returns `resolved` with the pushed head and one round
+
+#### Scenario: A claim after a stop of the agent
+- **WHEN** the agent phase stops on a conflict that no rule settles, and a person then claims the item
+- **THEN** `publish` returns `stopped` with the reason of the agent, in a separate `publish` as with `--phase all`
+
+#### Scenario: A phase with no run folder
+- **WHEN** the command runs `--phase agent` or `--phase publish` with `--confirm` and no `--work`
+- **THEN** the command exits 1
+
+## REMOVED Requirements
+
+### Requirement: Tier 1 resolves deterministic conflicts with no model call
+**Reason**: The requirement `Tier 1 settles generated documents and the lockfile` replaces it (#8040).
+**Migration**: None.
+
+### Requirement: The plan says what a confirmed round does
+**Reason**: The requirement `The plan names what a confirmed round does` replaces it (#8040).
+**Migration**: None.
+
+### Requirement: Each round counts and gives back the judged head when it does not settle
+**Reason**: The requirement `A round counts and gives back the judged head` replaces it (#8040).
+**Migration**: None.

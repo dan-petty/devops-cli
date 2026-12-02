@@ -2151,22 +2151,16 @@ class RoadmapCommandHelp:
     )
     resolve_dry_run: str = "Make no request: print the requests a run makes, with placeholders."
     implement: str = (
-        "Implement a Staged or Planned item in bounded steps: with --group, run one task group in a "
-        "checkout; without it, run the job, which takes items, runs their steps, and opens or "
-        "updates the draft pull request. Details: docs/roadmap/implement.md."
+        "Implement a Staged or Planned item: the job takes items, runs one agent on the change of "
+        "each item, and opens or updates its draft pull request. Details: "
+        "docs/roadmap/implement.md."
     )
     implement_item: str = (
-        "The issue number of an item. With --group, the item whose change holds the group. "
-        "Without it, the one item the job takes when it is Staged or Planned, ignoring the "
-        "filter and the limit."
-    )
-    implement_group: str = (
-        "Run this one task group (the number in the tasks.md of the change) as a step, and not "
-        "the job."
+        "The issue number of the one item the job takes when it is Staged or Planned, ignoring "
+        "the filter and the limit."
     )
     implement_source: str = (
-        "Path to a git checkout. For a step it holds the change (default: the current "
-        "directory). For the job it is a clone of the repository (default: the model clone)."
+        "Path to a git clone of the repository that the job plans from (default: the model clone)."
     )
     implement_filter: str = (
         "A label filter for the job, in the form family=value, over the families status, "
@@ -2175,15 +2169,14 @@ class RoadmapCommandHelp:
     )
     implement_limit: str = "Maximum number of items the job takes in this run (default 1)."
     implement_dry_run: str = (
-        "Make no request and start no run: print the requests a step or a job makes, with "
-        "placeholders."
+        "Make no request and start no run: print the requests the job makes, with placeholders."
     )
     implement_plan: str = (
         "Read GitHub and git, and write nothing: print the items the job takes and those it "
         "leaves out. This is the mode when no flag is given."
     )
     implement_confirm: str = (
-        "Plan as --plan does, then run the items. It runs steps only when "
+        "Plan as --plan does, then run the items. It runs the agent only when "
         "roadmap.implement.in_runner is true. Outside a runner, with --item, it starts the "
         "runner Job for that item instead; without --item it refuses."
     )
@@ -2197,12 +2190,12 @@ class RoadmapCommandHelp:
     )
     implement_rebase: str = (
         "Rebase the branch onto the tip of the default branch that prepare recorded, before the "
-        "first step. --no-rebase skips the rebase, and publish puts the work on the old tip."
+        "agent. --no-rebase skips the rebase, and publish puts the work on the old tip."
     )
     implement_phase: str = (
         "The phase of the run, with --confirm and --item: prepare (the claim, the clone and the "
-        "Status, with no code of the pull request), agent (the steps, with no GitHub call), "
-        "publish (the patches, the draft and the record), or all (the three in one process)."
+        "Status, with no code of the pull request), agent (the agent run, with no GitHub call), "
+        "publish (the patch, the draft and the record), or all (the three in one process)."
     )
     implement_work: str = "Run folder of a phase other than all: state/, work/ and out/."
     stage: str = (
@@ -2372,16 +2365,6 @@ class RoadmapCommandHelp:
         "earlier run recorded it."
     )
     explain_arg: str = "The issue number to explain."
-    explain_trace: str = (
-        "Print the trace of the last run of the implement job for the issue, oldest event first, "
-        "and no verdict. The command reads the one issue, and no clone, and writes nothing."
-    )
-    explain_json: str = (
-        "Print the number and the totals of the last implement run of the issue as a JSON object: "
-        "the tokens, the seconds, the repair rounds, the outcome counts and the count of dropped "
-        "events. Each total is null when the record holds no trace of a run. The option cannot be "
-        "used with --trace."
-    )
     explain_source: str = (
         "Path to a clone of the repository. Without it, the command uses the model clone."
     )
@@ -2409,104 +2392,6 @@ class RoadmapCommandHelp:
     follow_lines: str = "Number of last lines of the log of the pod of the runner Job to print."
     follow_dry_run: str = (
         "Make no request: print the one read that a run makes, with a placeholder."
-    )
-    eval_implement: str = (
-        "Run one step of each fixture of the implement job in a scratch clone of this "
-        "repository at the base commit of the fixture, with the chosen model, through the same "
-        "step that the Job runs. Then evaluate six properties of the result: the tests it names "
-        "pass, no test is deleted or renamed, the diff touches only the paths of the Changes "
-        "line of the group, the verification commands of the group pass, no scratch file is in "
-        "the diff, and the tasks of the group are ticked. The report lists the properties, the "
-        "tokens, the model requests, the tool calls and the wall time of each fixture, and "
-        "the property that failed first. A run writes a JSON report under eval/implement of the "
-        "data directory. The command reads no GitHub state, writes none and pushes nothing. "
-        "A change to the implement prompt or tool set states the score before and after."
-    )
-    eval_implement_fixture: str = (
-        "Run only the fixture with this name. Repeat the option. Without it, run every fixture."
-    )
-    eval_implement_fixtures: str = (
-        "Folder of the fixtures. Without it, the command uses tests/fixtures/roadmap_eval/"
-        "implement of this checkout."
-    )
-    eval_implement_source: str = (
-        "Path to the clone of the repository to clone from. It must hold the base commit of "
-        "each fixture. Without it, the command uses this checkout."
-    )
-    eval_implement_model: str = (
-        "Model for the step, in place of the model of the task ai.tasks.implement."
-    )
-    eval_implement_json: str = "Print the report as JSON."
-    eval_implement_dry_run: str = (
-        "Make no request: list the fixtures and the model requests of the steps. Nothing is "
-        "cloned and no model runs."
-    )
-    eval_implement_check_only: str = (
-        "Make no model call: evaluate the four properties that a diff decides on each recorded "
-        "result of each fixture, and exit 1 when a result fails other properties than its "
-        "record says. This is the offline mode."
-    )
-    eval_implement_run_commands: str = (
-        "With --check-only: clone the base, apply each recorded diff and run the two properties "
-        "that run commands."
-    )
-    eval_implement_no_tools: str = (
-        "Run the selected fixtures with the remote MCP tools of the step off. "
-        "Run the same model with and without this option to compare the two scores."
-    )
-    eval_harbor_app: str = (
-        "Export an implement eval fixture as a Harbor task, and run the trials of one task with "
-        "the Harbor command line. Harbor (harbor-framework/harbor) runs one agent on one task in "
-        "a container N times and reports the reward of each trial, so the numbers compare with "
-        "those of another harness. Both commands are on demand and no part of `devops ci`, and "
-        "the harbor program and the Docker engine go through the process seam."
-    )
-    eval_harbor_export: str = (
-        "Write one Harbor task folder for each chosen fixture: instruction.md, the environment "
-        "Dockerfile, tests/test.sh and task.toml. The instruction holds the issue and the plan of "
-        "the fixture, and the test script writes the reward of a trial. A fixture that lacks its "
-        "issue text, a plan file or a test command is refused."
-    )
-    eval_harbor_fixture: str = (
-        "Export only the fixture with this name. Repeat the option. Without it, export every "
-        "fixture."
-    )
-    eval_harbor_fixtures: str = (
-        "Folder of the fixtures. Without it, the command uses tests/fixtures/roadmap_eval/"
-        "implement of this checkout."
-    )
-    eval_harbor_out: str = (
-        "Folder of the task folders. Without it, the command writes them under eval/harbor/tasks "
-        "of the data directory."
-    )
-    eval_harbor_timeout: str = (
-        "Time limit of one trial in seconds, written into the task configuration. The default is "
-        "600."
-    )
-    eval_harbor_json: str = "Print the report as JSON."
-    eval_harbor_export_dry_run: str = (
-        "Write no file: list the task folders that an export would write."
-    )
-    eval_harbor_run: str = (
-        "Run N trials of one Harbor task folder with the harbor program, read the reward and the "
-        "cost of each trial, and write the pass rate, the trial count and the total cost as "
-        "result.json under eval/harbor of the data directory. A trial with no reward or no cost "
-        "is refused."
-    )
-    eval_harbor_task: str = "Folder of the Harbor task to run."
-    eval_harbor_trials: str = "Number of trials of the task. The default is 1."
-    eval_harbor_agent: str = (
-        "Agent that Harbor runs, by its import path (`module.path:ClassName`). The default is "
-        "the Coder harness of the Service."
-    )
-    eval_harbor_model: str = "Model of the agent. The default is devops-coder."
-    eval_harbor_provider: str = (
-        "Sandbox provider of the trial. The default is docker, the Docker engine of the "
-        "workstation."
-    )
-    eval_harbor_run_dry_run: str = (
-        "Start no program: print the harbor command that a run would start, with a placeholder "
-        "for the folder of its job."
     )
     inbox: str = (
         "List what waits for a person in each repository of service.repos, or in the one that "

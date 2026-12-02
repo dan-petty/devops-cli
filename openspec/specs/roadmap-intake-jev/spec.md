@@ -117,7 +117,7 @@ Mode `shadow` SHALL count in the counter of mode `on`, `devops_cli_roadmap_intak
 - **THEN** the shadow points hold only `agree`, `differ` or `jev_error`, the points of mode `on` hold only `jev` or `fallback`, and no other intake Jev metric is exported
 
 ### Requirement: The report of the shadow records
-`devops roadmap eval jev --from-shadow` SHALL join `intake.jev_shadow` marks with current labels and legacy `priority` marks, score `effort` against merged closing-PR changed lines (`changes` sum), record changed files and `implement.trace` seconds, fit or load Low/Medium/High edges via `effort_signal_edges.json`, state the >=100 closed-item bar before the data, and make no model request or write.
+`devops roadmap eval jev --from-shadow` SHALL join `intake.jev_shadow` marks with current labels and legacy `priority` marks, score `effort` against merged closing-PR changed lines (`changes` sum), record changed files, fit or load Low/Medium/High edges via `effort_signal_edges.json`, state the >=100 closed-item bar before the data, and make no model request or write.
 
 #### Scenario: A person changes a label
 - **WHEN** Jev answered P1-High, the `triage` model answered P2-Medium, and a person set P1-High
@@ -163,17 +163,6 @@ The docstring of `observation_of` SHALL name `ShadowError` as the error of a mis
 - **WHEN** A test reads the docstring of `observation_of`.
 - **THEN** The docstring names `ShadowError` and does not say that a missing duplicate answer raises it.
 
-### Requirement: Merged diff lines, changed files, and trace seconds in shadow report
-The `--from-shadow` report SHALL use `get_closing_pull`, `get_pull`, and `get_compare_files` to compute changed lines (`sum(file.changes)`), `changed_files`, and `implement.trace` model seconds, treating missing merged PRs or truncated compares as no signal.
-
-#### Scenario: Merged PR compare gives primary and additional signals
-- **WHEN** a closed item holds a shadow mark, a merged closing PR with two compared files (`changes` 100 and 50), and `implement.trace` model seconds
-- **THEN** the report records 150 changed lines, 2 changed files, and the trace seconds
-
-#### Scenario: No merged pull request or truncated compare counts as no signal
-- **WHEN** a closed item has no closing PR or a truncated compare result
-- **THEN** the item counts as `no_signal` and is excluded from the match share
-
 ### Requirement: Two-way halves fit, saved effort edges, and 100-item bar
 The report SHALL split signal items with `halves`, fit 33rd and 67th percentile Low/Medium/High edges on each half and evaluate on the other, persist and load edges via `src/devops_cli/roadmap/effort_signal_edges.json`, and state before the data that Jev Effort goes further only if it matches the signal band at least as often as triage on at least 100 closed items with a signal.
 
@@ -187,3 +176,14 @@ The report SHALL split signal items with `halves`, fit 33rd and 67th percentile 
 #### Scenario: Jev request omits priority and degree prefixes
 - **WHEN** intake builds Jev questions and rubric strings
 - **THEN** `priority` is absent from questions and `asked_fields`, no criteria string begins with a degree prefix, and Value High describes one dimension
+
+### Requirement: Merged diff lines and changed files in shadow report
+The `--from-shadow` report SHALL use `get_closing_pull`, `get_pull`, and `get_compare_files` to compute changed lines (`sum(file.changes)`) and `changed_files`, treating missing merged PRs or truncated compares as no signal.
+
+#### Scenario: Merged PR compare gives primary and additional signals
+- **WHEN** a closed item holds a shadow mark and a merged closing PR with two compared files (`changes` 100 and 50)
+- **THEN** the report records 150 changed lines and 2 changed files
+
+#### Scenario: No merged pull request or truncated compare counts as no signal
+- **WHEN** a closed item has no closing PR or a truncated compare result
+- **THEN** the item counts as `no_signal` and is excluded from the match share

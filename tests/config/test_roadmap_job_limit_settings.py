@@ -31,9 +31,6 @@ OLD_VALUES: dict[str, int] = {
     "roadmap.stage.review_calls_notice": 60,
     "roadmap.implement.max_requests": 500,
     "roadmap.implement.max_tool_calls": 1500,
-    "roadmap.implement.tool_retries": 5,
-    "roadmap.implement.model_resends": 1,
-    "roadmap.implement.extension_calls": 20,
     "roadmap.fix_plan.head_attempts": 2,
     "roadmap.fix_plan.revisions": 3,
 }

@@ -2,7 +2,7 @@
 
 `live_lines` reads the log of the pod of the runner Job through the Kubernetes client and masks
 each line with `mask_secrets`, as the runner masks each line of its own log. It reads no GitHub
-data and parses no line: the rows of the console come from the events of the recorded trace.
+data and parses no line.
 """
 
 from __future__ import annotations

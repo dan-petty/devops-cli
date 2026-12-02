@@ -325,9 +325,6 @@ _COUNT_TEMPLATE = SAMPLE_TEMPLATE.replace(
     "        step_tokens: 64000\n"
     "      review:\n"
     "        token_budget: 16000000\n"
-    "      implement:\n"
-    "        step_token_budget: 32000000\n"
-    "        item_token_budget: 80000000\n"
     "    telemetry:\n",
 )
 
@@ -387,8 +384,7 @@ def test_the_sandbox_config_map_keeps_a_number_under_a_credential_like_name(
     tmp_path: Path,
 ) -> None:
     """The same walk over a credential-free template names no key, and a number under a
-    credential-like name stays: the four token budgets reach the planner with their values
-    (#4147)."""
+    credential-like name stays: the token budgets reach the planner with their values (#4147)."""
     from devops_cli.k8s.configmap import render_active_devops_sandbox_configmap
 
     manifest = _sandbox_manifest(tmp_path, _COUNT_TEMPLATE, render_active_devops_sandbox_configmap)
@@ -399,9 +395,7 @@ def test_the_sandbox_config_map_keeps_a_number_under_a_credential_like_name(
         credential_key_paths(inner),
         roadmap["stage"]["step_tokens"],
         roadmap["review"]["token_budget"],
-        roadmap["implement"]["step_token_budget"],
-        roadmap["implement"]["item_token_budget"],
-    ) == ([], 64000, 16000000, 32000000, 80000000)
+    ) == ([], 64000, 16000000)
 
 
 def test_the_configmap_leaves_out_the_drift_setting() -> None:

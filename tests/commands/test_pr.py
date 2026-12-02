@@ -579,7 +579,7 @@ def test_pr_ready_refuses_implement_pull_request_with_unticked_task_group(
     cli: Callable[..., Any], draft: _GitHub, roadmap_store: InMemoryRoadmapStore
 ) -> None:
     """A draft on branch fix/7-x whose item holds implement.pr 335 and whose tasks.md at the
-    head has group 2 unticked: pr ready exits 1, prints group 2, and runs no gh pr ready."""
+    head has an unticked task: pr ready exits 1, prints the count, and runs no gh pr ready."""
     for i in range(1, 7):
         roadmap_store.seed_issue(f"issue {i}")
     roadmap_store.seed_issue(
@@ -601,7 +601,7 @@ def test_pr_ready_refuses_implement_pull_request_with_unticked_task_group(
 
     exit_code, output = _ready(cli)
     assert exit_code == 1, output
-    assert "Task group 2, Group two, has a task that is not ticked." in output
+    assert "1 task(s) of tasks.md are not ticked." in output
     assert not _readied(draft)
 
 
@@ -759,7 +759,7 @@ def test_check_readiness_adds_readiness_blocker_when_draft_readiness_refuses(
 
     exit_code, output = _readiness(cli, "--allow-draft")
     assert exit_code == 1, output
-    assert "PR #335 is not ready: Task group 2, Group two, has a task that is not ticked." in output
+    assert "PR #335 is not ready: 1 task(s) of tasks.md are not ticked." in output
 
 
 def test_check_readiness_adds_readiness_blocker_when_reading_draft_fails(
@@ -968,7 +968,7 @@ def test_pr_ready_names_a_rate_limit_only_the_gh_table_names(
     ) == (1, True, 1), result.output
 
 
-_TOKEN = "ghp_1234567890abcdefghij"
+_TOKEN = "ghp_" + "1234567890abcdefghij"
 
 
 @pytest.mark.parametrize("output_format", ["json", "yaml", "markdown"])

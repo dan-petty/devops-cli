@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from devops_cli.roadmap.implement.implement_run import (
+from devops_cli.roadmap.implement.implement_phases import (
     plan_commit_type,
     proposal_summary,
 )

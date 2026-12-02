@@ -1,7 +1,7 @@
 """`devops roadmap implement` as a job: which Staged and Planned items it takes (#2665, #2714).
 
-The job takes each Staged or Planned item that a label filter names and runs the task groups of
-its change (`implement_run`). This module selects and plans. It makes no write to git or to GitHub.
+The job takes each Staged or Planned item that a label filter names and runs one agent on its
+change (`implement_phases`). This module selects and plans. It makes no write to git or to GitHub.
 
 **Staged.** An item is Staged when its record holds a branch and a draft pull request, the branch
 is on `origin`, and the draft is open. The pair is `implement.branch` and `implement.pr` when the
@@ -28,12 +28,14 @@ neither Staged nor Planned, a step stopped it
 and no person cleared the stop,
 its author is not the owner, a member or a collaborator, its branch is gone from `origin` or holds
 a commit by anyone but the App (a clean merge by a person does not count, #3392), a worktree holds
-the issue, its plan fails the stage gates of `check_proposal` or the reader cannot read it (#3393;
-a branch whose change the job archived already passed them, and a retry takes it, #3645),
+the issue, its change fails `openspec validate` or git cannot read it (#8040; a branch whose change
+the job archived is taken, #3645), an issue that the `## Dependencies` section of its proposal
+names is open,
 its pull request is not an open draft or holds the label `verdict/fix-plan` of a plan with an open
 finding (the job takes the item again when the label is gone, #4477), or, for a Planned item, a
 branch of `origin` holds the issue, its change is archived, it has no branch name, its change has
-no `tasks.md` on the default branch, or every task of its change is ticked. A run takes at most `--limit` items,
+no `tasks.md` on the default branch, or each checkbox of its `tasks.md` is ticked. A run takes at
+most `--limit` items,
 the highest priority first. `--item` takes the one item it names and does not apply the filter or
 the limit.
 
@@ -51,15 +53,19 @@ when its `updated_at` moved since the last listing in the process (`retry_asked_
 
 from __future__ import annotations
 
+import tarfile
+import tempfile
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cached_property
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Final, NamedTuple
 
 from devops_cli.config.constants import (
+    CONST_OPENSPEC_DIR,
     CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
+    CONST_ROADMAP_IMPLEMENT_PLAN_CHARS,
     CONST_ROADMAP_IMPLEMENT_RETRY_COMMENT,
     CONST_ROADMAP_STATUS_IN_PROGRESS,
     CONST_ROADMAP_STATUS_PLANNED,
@@ -83,18 +89,12 @@ from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, re
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
+from devops_cli.openspec.tool import isolated_openspec, output_of
 from devops_cli.roadmap.claim import claimed_by
-from devops_cli.roadmap.clone_git import branch_authors
+from devops_cli.roadmap.clone_git import branch_authors, git
 from devops_cli.roadmap.commit_title import commit_type, unlisted_type_reason
 from devops_cli.roadmap.dependencies import open_dependency, open_issue_dependencies
-from devops_cli.roadmap.plan_read import (
-    PlanReadError,
-    change_root,
-    files_at,
-    read_change,
-    specs_at,
-    tree_files,
-)
+from devops_cli.roadmap.plan_read import change_root, files_at, tree_files
 from devops_cli.roadmap.planned import (
     PlannedChanges,
     planned_changes_at,
@@ -113,12 +113,10 @@ from devops_cli.roadmap.stage.stage import (
     unmatched_items,
     walk_named,
 )
-from devops_cli.roadmap.stage.stage_change import check_proposal, issue_dependencies
-from devops_cli.roadmap.stage.stage_paths import StagedTree
-from devops_cli.roadmap.stage.stage_registry import RegistryCount, registry_table
+from devops_cli.roadmap.stage.stage_change import issue_dependencies
 from devops_cli.roadmap.stage.stage_verify import FIX_PLAN_LABEL
 from devops_cli.roadmap.status_sync import job_holds
-from devops_cli.roadmap.step_files import parse_task_groups
+from devops_cli.roadmap.step_files import section_text, task_boxes
 from devops_cli.roadmap.stores.store import (
     GitHubState,
     ImplementRecordKey,
@@ -130,6 +128,7 @@ from devops_cli.roadmap.stores.store import (
 from devops_cli.roadmap.trust import is_approved, is_trusted
 
 GIT_OPERATION: Final[str] = "roadmap.implement"
+_DEPENDENCIES: Final[frozenset[str]] = frozenset({"dependencies"})
 
 
 def parse_implement_filters(options: Iterable[str]) -> StageFilter:
@@ -379,11 +378,6 @@ class _Judge:
         return self._store.items()
 
     @cached_property
-    def _registry(self) -> tuple[RegistryCount, ...]:
-        """The registry table of the repository, built once from its checkout (#4695)."""
-        return registry_table(self._source)
-
-    @cached_property
     def _graph(self) -> DependencyGraph:
         """The dependency graph of the items, built once for the selection, on the first item that
         has an open dependency (#6516)."""
@@ -430,7 +424,7 @@ class _Judge:
             return texts.implement_left_no_tasks.format(
                 folder=folder, branch=self._planned.default, reason=error
             )
-        if all(task.ticked for group in parse_task_groups(tasks) for task in group.tasks):
+        if all(task_boxes(tasks)):
             return texts.implement_left_all_ticked.format(folder=folder)
         if (problem := self._plan_reason(item, self._default_rev)) is not None:
             return problem
@@ -443,14 +437,6 @@ class _Judge:
         again and gets its own reason."""
         return tuple(tree_files(self._source, self._default_rev, operation=GIT_OPERATION))
 
-    @cached_property
-    def _base_facts(self) -> tuple[frozenset[str], dict[str, tuple[str, ...]]]:
-        """The capabilities and the requirement names of the base specs on the default branch. The
-        judge reads them once for each run, and not once for each item (#3393)."""
-        return specs_at(
-            self._source, self._default_rev, operation=GIT_OPERATION, files=self._default_files
-        )
-
     def _tree(self, rev: str) -> Sequence[str]:
         """The paths that commit `rev` tracks. The default branch is the one tree that every item
         shares. The branch of a Staged item is its own, so its listing is read for each item."""
@@ -459,9 +445,10 @@ class _Judge:
         return tree_files(self._source, rev, operation=GIT_OPERATION)
 
     def _plan_reason(self, item: Item, rev: str) -> str | None:
-        """The first problem that the stage gates find in the plan of `item` at `rev`, or None when
-        the plan passes (#3393). A plan that the reader or git cannot read gives its reason too, so
-        the item is left out and the run goes on with the other items."""
+        """Why the change of `item` at `rev` holds the item back, or None: it fails
+        `openspec validate`, or an issue that its proposal depends on is open. A change that git
+        cannot read gives its reason too, so the item is left out and the run goes on with the
+        other items (#3393)."""
         texts = MESSAGES.roadmap
         try:
             files = self._tree(rev)
@@ -470,38 +457,30 @@ class _Judge:
                 if self._archived_at(rev, item.number):
                     return None
                 return folder_problems[0]
-            changed = [path for path in files if path.startswith(f"{root}/")]
-            proposal = read_change(files_at(self._source, rev, changed, operation=GIT_OPERATION))
-            known, requirements = self._base_facts
-        except PlanReadError as error:
-            return texts.plan_check_read.format(path=error.path, reason=error.reason)
+            if (
+                problem := _invalid_change(self._source, rev, PurePosixPath(root).name)
+            ) is not None:
+                return texts.implement_left_plan.format(problem=problem)
+            proposal = f"{root}/proposal.md"
+            text = (
+                files_at(self._source, rev, [proposal], operation=GIT_OPERATION)[proposal]
+                if proposal in files
+                else ""
+            )
         except GitOperationError as error:
             return texts.implement_left_plan_git.format(reason=error)
+        bullets = [
+            line[2:].strip()
+            for line in section_text(text, _DEPENDENCIES).splitlines()
+            if line.startswith("- ")
+        ]
         open_numbers = {it.number for it in self._items if it.state is GitHubState.OPEN}
-        if (
-            dependency := open_issue_dependencies(
-                item,
-                issue_dependencies(proposal.dependencies),
-                open_numbers,
-                self._items,
-            )
-        ) is not None:
-            return dependency
-        problems = check_proposal(
-            proposal,
-            known,
-            StagedTree(files),
-            requirements=requirements,
-            issue_body=item.body,
-            registry=self._registry,
-        )
-        return texts.implement_left_plan.format(problem=problems[0]) if problems else None
+        return open_issue_dependencies(item, issue_dependencies(bullets), open_numbers, self._items)
 
     def _archived_at(self, rev: str, issue: int) -> bool:
-        """Whether commit `rev` holds the archived change of `issue` and no active one. The job
-        archives a change after the stage gates passed it, so a branch with an archived change
-        has nothing left to check, and a retry after a stop in the scoped checks takes it
-        (#3645)."""
+        """Whether commit `rev` holds the archived change of `issue` and no active one. The agent
+        archives a change when its work is done, so a branch with an archived change has nothing
+        left to check, and a retry takes it (#3645)."""
         held = planned_changes_at(self._source, rev, self._planned.default, operation=GIT_OPERATION)
         return issue in held.archived and issue not in held.active
 
@@ -551,6 +530,32 @@ class _Judge:
             if reason is not None:
                 return reason
         return None
+
+
+def _invalid_change(source: Path, rev: str, change: str) -> str | None:
+    """What `openspec validate` finds wrong in the change `change` at commit `rev` of the clone
+    `source`, or None when it passes. It reads an export of the OpenSpec folder of that commit."""
+    with tempfile.TemporaryDirectory(prefix="devops-implement-plan-") as folder:
+        archive = Path(folder) / "openspec.tar"
+        git(
+            source,
+            "archive",
+            "--format=tar",
+            f"--output={archive}",
+            rev,
+            "--",
+            CONST_OPENSPEC_DIR,
+            operation=GIT_OPERATION,
+        )
+        tree = Path(folder) / "tree"
+        with tarfile.open(archive) as exported:
+            exported.extractall(tree, filter="data")
+        with isolated_openspec() as openspec:
+            args = ("validate", change, "--type", "change", "--no-interactive")
+            run = openspec.run(args, tree)
+    if run.returncode == 0:
+        return None
+    return output_of(run)[-CONST_ROADMAP_IMPLEMENT_PLAN_CHARS:]
 
 
 def _check_reason(checks: CheckVerdictSummary) -> str | None:

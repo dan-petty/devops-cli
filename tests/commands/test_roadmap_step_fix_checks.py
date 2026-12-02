@@ -163,8 +163,7 @@ def test_the_command_without_confirm_plans_a_repair_and_writes_nothing(
         "result": "planned",
         "head": HEAD,
         "errors": 1,
-        "reason": "Plan: repair check `Static Analysis` with tier 1, then the model in the plan "
-        "scope",
+        "reason": "Plan: repair check `Static Analysis` with the agent",
     }
     assert [request.method for request in api.sent] == ["GET", "GET"]
 
@@ -248,12 +247,12 @@ def test_each_confirmed_phase_makes_its_process_unreadable_before_anything_else(
     the App (#6601). The spy replaces the kernel call, which would change the test run."""
     from devops_cli.core import process_hardening
     from devops_cli.roadmap.attempt_kill import AttemptKilled
-    from devops_cli.roadmap.implement import implement_run
+    from devops_cli.roadmap.phases import guard
     from devops_cli.roadmap.steps import fix_checks, fix_checks_phases
 
     seen: list[str] = []
-    monkeypatch.setattr(implement_run, "require_runner", lambda _repo: seen.append("runner"))
-    monkeypatch.setattr(implement_run, "require_agent_runner", lambda: seen.append("agent runner"))
+    monkeypatch.setattr(guard, "require_runner", lambda _repo: seen.append("runner"))
+    monkeypatch.setattr(guard, "require_agent_runner", lambda: seen.append("agent runner"))
     monkeypatch.setattr(
         process_hardening, "deny_environment_reads", lambda: seen.append("unreadable")
     )
@@ -349,7 +348,7 @@ def test_the_agent_phase_runs_only_with_no_app_key_and_no_github_token(
     """The agent phase holds the model key only (#2695): in a runner it starts with no App key and
     no GitHub token in its environment, and refuses to start with either (#6601)."""
     from devops_cli.exceptions.roadmap import RoadmapImplementError
-    from devops_cli.roadmap.implement.implement_run import require_agent_runner
+    from devops_cli.roadmap.phases.guard import require_agent_runner
 
     config(roadmap={"implement": {"in_runner": True}})
     for name in ("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", "GH_TOKEN", "GITHUB_TOKEN"):

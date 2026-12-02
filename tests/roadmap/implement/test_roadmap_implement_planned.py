@@ -20,7 +20,7 @@ from devops_cli.roadmap.stores.store import CloseReason, ImplementRecordKey, Sta
 from tests.support.fakes.github import GitHubApiFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 from tests.support.roadmap_implement import (
     BRANCH,
     PULL,
@@ -33,7 +33,7 @@ from tests.support.roadmap_implement import (
 )
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 
-pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug")
+pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug", "openspec_passes")
 
 SLUG = "an-other-slug-than-the-title"
 

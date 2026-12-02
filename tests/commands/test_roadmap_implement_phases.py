@@ -1,6 +1,6 @@
 """`devops roadmap implement --phase` (#3702): each phase of the run of one item, on a run folder.
 
-The phases are tested end to end in `tests/roadmap/implement/test_roadmap_implement_phases.py`.
+The phases are tested end to end in `tests/roadmap/implement/test_roadmap_implement_job.py`.
 """
 
 from __future__ import annotations
@@ -47,11 +47,12 @@ def test_each_phase_makes_its_process_unreadable_before_anything_else(
     from devops_cli.core import process_hardening
     from devops_cli.exceptions.roadmap import RoadmapImplementError
     from devops_cli.roadmap import run
-    from devops_cli.roadmap.implement import implement, implement_phases, implement_run
+    from devops_cli.roadmap.implement import implement, implement_phases
+    from devops_cli.roadmap.phases import guard
 
     seen: list[str] = []
-    monkeypatch.setattr(implement_run, "require_runner", lambda _repo: seen.append("runner"))
-    monkeypatch.setattr(implement_run, "require_agent_runner", lambda: seen.append("agent runner"))
+    monkeypatch.setattr(guard, "require_runner", lambda _repo: seen.append("runner"))
+    monkeypatch.setattr(guard, "require_agent_runner", lambda: seen.append("agent runner"))
     monkeypatch.setattr(
         process_hardening, "deny_environment_reads", lambda: seen.append("unreadable")
     )
@@ -117,15 +118,16 @@ def test_a_publish_after_a_prepare_that_left_the_item_out_ends_with_its_reason(
     when the pod succeeds, and exits 0, so the pod does not fail (#6743)."""
     from devops_cli.core import process_hardening
     from devops_cli.roadmap import run
-    from devops_cli.roadmap.implement import implement, implement_run
+    from devops_cli.roadmap.implement import implement
     from devops_cli.roadmap.implement.implement import ImplementPlan
+    from devops_cli.roadmap.phases import guard
     from devops_cli.roadmap.stage.stage import LeftOut
 
     plan = ImplementPlan(
         repo="example/project",
         left_out=(LeftOut(number=1, title="Item one", reason=f"the item is not Ready {TOKEN}"),),
     )
-    monkeypatch.setattr(implement_run, "require_runner", lambda _repo: None)
+    monkeypatch.setattr(guard, "require_runner", lambda _repo: None)
     monkeypatch.setattr(process_hardening, "deny_environment_reads", lambda: None)
     monkeypatch.setattr(implement, "plan_implement", lambda *_, **__: plan)
     monkeypatch.setattr(run, "model_clone", lambda _repo: tmp_path)

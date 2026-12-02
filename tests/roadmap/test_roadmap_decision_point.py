@@ -497,7 +497,7 @@ def test_the_decision_instruments_add_at_most_three_and_seven_series_to_a_point(
 def test_the_registry_accepts_a_catalogue_at_the_bound_and_refuses_one_above_it(
     tmp_path: Path,
 ) -> None:
-    """Catalogue bound is 110 series: 92 from ADR 0044 section 7 plus 18 for implement.extension."""
+    """The catalogue bound is the 92 series of ADR 0044 section 7."""
 
     def rule(digest: Mapping[str, Any]) -> Band:
         return Band.CONTINUE
@@ -506,28 +506,9 @@ def test_the_registry_accepts_a_catalogue_at_the_bound_and_refuses_one_above_it(
     at_bound = [
         *(_point(cuts, name=f"demo.model_{index}") for index in range(8)),
         *(_point(cuts, name=f"demo.rule_{index}", rule=rule) for index in range(2)),
-        DecisionPoint(
-            name="demo.soft_cap",
-            questions={"a": NoulQuestion(instructions="a?")},
-            evidence=dict,
-            bands=BANDS,
-            cuts=cuts,
-            rule=rule,
-            supports_rule_mode=True,
-        ),
     ]
-    above_bound = [
-        *(_point(cuts, name=f"demo.model_{index}") for index in range(12)),
-        DecisionPoint(
-            name="demo.soft_cap",
-            questions={"a": NoulQuestion(instructions="a?")},
-            evidence=dict,
-            bands=BANDS,
-            cuts=cuts,
-            rule=rule,
-            supports_rule_mode=True,
-        ),
-    ]
+    above_bound = [*at_bound, _point(cuts, name="demo.model_8")]
+
     count = sum(len(point.series()) for point in at_bound)
     above = sum(len(point.series()) for point in above_bound)
 
@@ -699,14 +680,14 @@ def test_fit_bar_requires_min_cases_min_per_label_and_passing_halves_to_enable_o
     from devops_cli.roadmap.decision_step import Thresholds
     from devops_cli.roadmap.decision_table import FIT_BAR_POINTS, check_modes
 
-    assert "implement.extension" in FIT_BAR_POINTS
+    assert "brain.reference_relevance" in FIT_BAR_POINTS
 
     def write_cuts(name: str, report: dict[str, Any], *, cases: int) -> Path:
         path = tmp_path / f"{name}.json"
         path.write_text(
             json.dumps(
                 {
-                    "step": "implement.extension",
+                    "step": "brain.reference_relevance",
                     "model": CONST_AI_JEV_MODEL,
                     "fitted": "2026-11-25",
                     "cases": cases,
@@ -744,10 +725,12 @@ def test_fit_bar_requires_min_cases_min_per_label_and_passing_halves_to_enable_o
 
     for bad_path in (too_few, skewed, failed_halves):
         assert Thresholds.load(bad_path).fit_bar_problems() != []
-        with pytest.raises(ValueError, match=r"implement\.extension"):
-            check_modes({"implement.extension": "on"}, {"implement.extension": bad_path})
+        with pytest.raises(ValueError, match=r"brain\.reference_relevance"):
+            check_modes(
+                {"brain.reference_relevance": "on"}, {"brain.reference_relevance": bad_path}
+            )
         gated = DecisionPoint(
-            name="implement.extension",
+            name="brain.reference_relevance",
             questions={"a": NoulQuestion(instructions="a?")},
             evidence=dict,
             bands=BANDS,
@@ -760,42 +743,4 @@ def test_fit_bar_requires_min_cases_min_per_label_and_passing_halves_to_enable_o
         assert jev.requests == []
 
     assert Thresholds.load(passing).fit_bar_problems() == []
-    check_modes({"implement.extension": "on"}, {"implement.extension": passing})
-
-
-def test_implement_extension_point_guards_and_async_portal_safety(
-    tmp_path: Path, jev: JevFake
-) -> None:
-    """implement.extension runs guards including service_draining safely inside an active loop."""
-    from devops_cli.roadmap.implement.implement_limits import IMPLEMENT_EXTENSION
-    from devops_cli.roadmap.service_stop import begin_service_stop, reset_service_stop
-
-    assert IMPLEMENT_EXTENSION.name == "implement.extension"
-    assert len(IMPLEMENT_EXTENSION.series()) == 18
-
-    async def call_inside_loop() -> tuple[DecisionRecord, DecisionRecord]:
-        begin_service_stop()
-        try:
-            draining = ResolverChain(
-                IMPLEMENT_EXTENSION, Mode.RULE, model_name=CONST_AI_JEV_MODEL, model=jev.model
-            ).decide({"edits": 2, "calls": 20}, subject=4847)
-        finally:
-            reset_service_stop()
-        healthy = ResolverChain(
-            IMPLEMENT_EXTENSION, Mode.RULE, model_name=CONST_AI_JEV_MODEL, model=jev.model
-        ).decide({"edits": 2, "calls": 20}, subject=4848)
-        return draining, healthy
-
-    draining, healthy = asyncio.run(call_inside_loop())
-
-    assert (draining.resolver, draining.band, draining.guard) == (
-        Resolver.FALLBACK,
-        None,
-        "service_draining",
-    )
-    assert (healthy.resolver, healthy.band, healthy.guard) == (
-        Resolver.RULE,
-        Band.CONTINUE,
-        None,
-    )
-    assert jev.requests == []
+    check_modes({"brain.reference_relevance": "on"}, {"brain.reference_relevance": passing})

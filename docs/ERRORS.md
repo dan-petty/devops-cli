@@ -78,7 +78,6 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `HarnessValidationError` | `HARNESS_VALIDATION_ERROR` | `1` | Ai | Raised when an AI evaluation or harness schema validation fails. |
 | `HeadMovedError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when `open_checkout` finds a remote head branch whose tip differs from `status.head_sha` (#6359). |
 | `ImagePinError` | `K8S_IMAGE_PIN_ERROR` | `1` | K8s | Raised when an image that an Argo CD Application pins does not resolve in its registry, or an Application does not render (#1994). |
-| `ImplementEvalError` | `ROADMAP_EVAL_REFUSED` | `1` | Roadmap | Raised when `devops roadmap eval implement` cannot read or use a fixture, or is asked for one that does not exist (#3030). |
 | `InfraAccessRefusedError` | `INFRA_ACCESS_REFUSED` | `1` | Infra | An agent gave an agent access level above `none` for an infra repo. Only a person sets it. |
 | `InfraApplyRefusedError` | `INFRA_APPLY_REFUSED` | `1` | Infra | A guard of `devops infra apply` refused the apply before it changed a host: the plan, its hash, age or arguments, the commit at origin, the host key checks, or the health of the cluster (#5125). |
 | `InfraError` | `INFRA_ERROR` | `1` | Infra | Base exception of the infra repo commands. |
@@ -97,7 +96,6 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `LLMInferenceError` | `LLM_INFERENCE_ERROR` | `10` | Ai | Base exception for LLM provider invocation failures. |
 | `LibraryIngestionError` | `LIBRARY_INGESTION_ERROR` | `1` | Ai | Base exception for package introspection and library ingestion errors. |
 | `LibraryNotFoundError` | `LIBRARY_NOT_FOUND_ERROR` | `1` | Ai | Raised when target package could not be loaded or found in the environment. |
-| `LimitReached` | `LIMIT_REACHED` | `15` | Ai | A step spent one of its budgets of tokens or time, so it makes no more model requests (#3053). The message names the setting and its value. |
 | `LogfireConfigurationError` | `LOGFIRE_CONFIG_ERROR` | `1` | Telemetry | Raised when the Logfire bridge cannot start. |
 | `MemoryProfilerError` | `PROFILER_ERROR` | `1` | Telemetry | Domain exception raised when memory profiling target resolution or execution fails. |
 | `ModelBundleError` | `MODEL_BUNDLE_ERROR` | `1` | Ai | Raised when an AI model bundle cannot be located, resolved, or loaded. |
@@ -105,15 +103,12 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `ModelRetry` | `MODEL_RETRY_REQUESTED` | `14` | Ai | Raised by tools or output validators to request the model to retry with corrective feedback. |
 | `OtlpExportError` | `TELEMETRY_ERROR` | `1` | Telemetry | Raised when the collector does not take an OTLP export, with the failure as its message. |
 | `OtlpProtocolError` | `TELEMETRY_ERROR` | `1` | Telemetry | Raised when the OTLP protocol or endpoint asks for gRPC, which devops-cli does not send. |
-| `OutputCapReached` | `OUTPUT_CAP_REACHED` | `15` | Ai | A model reply ended with the finish reason `length`: the model did not stop, and the output cap ended the call (#2869). The message names the cap. The run drops a reply that a hook rejects, so the error holds it in `response`, for the spend. |
-| `OverWindowError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when the inputs of an implement step measure more than the window allows (#3057). |
 | `PageTextError` | `PAGE_TEXT_ERROR` | `1` | Ai | Raised when the browser server gives no usable text for a page. |
 | `PhaseOutputError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when `publish` cannot read an output of the agent phase as data: a link in its path, a file that is not a regular file, a file over its size limit, or text that is not the model of the file (#6601). |
 | `PoolLoadError` | `DEVOPS_CLI_ERROR` | `1` | Ai | Prometheus could not answer a pool load query. |
 | `PublishRefusedError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when `publish` refuses the patch of the agent phase before the push: git cannot apply it, or it adds or changes a link, a gitlink, `.gitmodules` or a workflow file that the plan does not name (#6601). The message names the reason and each path, masked. |
 | `QdrantClientError` | `DEVOPS_CLI_ERROR` | `1` | Ai | Raised when an interaction with Qdrant fails. |
 | `RagIngestError` | `RAG_INGEST_FAILED` | `1` | Ai | Raised when one or more repositories fail during RAG ingestion. |
-| `RefusedPullReply` | `REFUSED_PULL_REPLY` | `1` | Roadmap | The pull request text broke form rules after one retry (#3599). |
 | `RegistryReadError` | `DOCKER_REGISTRY_READ_ERROR` | `1` | Docker | Raised when an image registry gives no digest for a tag: no anonymous pull, or a reply with no digest. |
 | `RegistryTagNotFoundError` | `DOCKER_REGISTRY_TAG_NOT_FOUND` | `1` | Docker | Raised when an image registry answers HTTP 404 for a tag: the tag is not there (yet). |
 | `ReplyRejectedError` | `LLM_INFERENCE_ERROR` | `10` | Ai | Raised when the caller's validator refused a reply; it carries the reply, never cached. |

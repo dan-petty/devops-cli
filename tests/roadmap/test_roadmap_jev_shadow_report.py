@@ -183,8 +183,6 @@ def _seed_closed_signal(
     roadmap: Roadmap, client: _CompareFake, changes_per_item: list[int]
 ) -> list[int]:
     from devops_cli.github.client import CommitRef, CompareFiles, PullRequest, PullRequestFile
-    from devops_cli.roadmap.implement.implement_trace import ImplementTrace
-    from devops_cli.roadmap.stores.store import ImplementRecordKey
 
     seeded: list[int] = []
     for idx, chg in enumerate(changes_per_item, start=1):
@@ -192,10 +190,6 @@ def _seed_closed_signal(
         jev_eff = "Low" if chg <= 25 else "High"
         mark = _shadow_effort_mark(jev_eff, 0.85, "Medium")
         roadmap.store.set_marks(roadmap.item(num), {IntakeRecordKey.JEV_SHADOW: mark})
-        if chg == 150:
-            trace = ImplementTrace(step="group 1")
-            trace.model_call("m", 10, 5, 3600.0)
-            roadmap.store.set_marks(roadmap.item(num), {ImplementRecordKey.TRACE: trace.encode()})
         pr_num = 100 + idx
         client.closing[num] = pr_num
         client.pulls[pr_num] = PullRequest(
@@ -219,7 +213,7 @@ def _seed_closed_signal(
     return seeded
 
 
-def test_effort_signal_reads_merged_pr_compare_files_and_trace_seconds(
+def test_effort_signal_reads_the_compare_files_of_merged_prs(
     roadmap: Roadmap,
 ) -> None:
     from devops_cli.github.client import CommitRef, CompareFiles, PullRequest, PullRequestFile
@@ -253,7 +247,7 @@ def test_effort_signal_reads_merged_pr_compare_files_and_trace_seconds(
     assert rep.effort is not None
     assert (rep.effort.signals, rep.effort.no_signal) == (6, 2)
     third = next(e for e in rep.effort.entries if e.number == items[2])
-    assert (third.changed_lines, third.changed_files, third.trace_seconds) == (150, 4, 3600.0)
+    assert (third.changed_lines, third.changed_files) == (150, 4)
     assert ("not met" in text, "100" in text, "- priority: 8 record(s)" in text) == (
         True,
         True,

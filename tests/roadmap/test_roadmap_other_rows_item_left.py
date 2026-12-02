@@ -145,6 +145,7 @@ def test_return_item_raises_github_not_an_issue_for_missing_issue() -> None:
 # ── implement row ─────────────────────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("openspec_passes")
 def test_implement_row_skips_item_that_left_and_continues(
     stage_repo: StageRepo,
     cluster: FakeCluster,

@@ -575,8 +575,7 @@ def record_module_tests(
     """The tests under `tests/` of each existing Python module under `src/` that a behavior group
     changes, keyed by the module path (#3414). A test belongs to a module when it imports the
     module, or a package whose `__init__.py` imports it, at any depth of the test (#4467):
-    `tests/roadmap/implement/test_roadmap_implement_step.py` imports
-    `devops_cli.roadmap.step_files`. A test of another module that the plan changes, and that
+    `tests/roadmap/test_roadmap_plan_rewrite.py` imports `devops_cli.roadmap.step_files`. A test of another module that the plan changes, and that
     imports the module, runs it too: a group that changes `follow.py` and the messages that it shows
     names the test of `follow.py`, and that test comes after each test that imports `follow.py`.
     The tests of a module come nearest first (#4519): the mirror test, a test that imports the

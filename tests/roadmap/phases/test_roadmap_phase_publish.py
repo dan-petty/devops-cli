@@ -1,7 +1,7 @@
-"""`publish` applies the patches of the agent phase as data and pushes commits of the bot (#6601).
+"""`publish` applies the patch of the agent phase as data and pushes one commit of the bot (#6601).
 
-The patches come from code that the agent controls, so `publish` reads them as data: git applies
-each to a new repository, and `publish` writes its own commit with the bot as author. It refuses a
+The patch comes from code that the agent controls, so `publish` reads it as data: git applies
+it to a new repository, and `publish` writes its own commit with the bot as author. It refuses a
 new or changed link, gitlink or `.gitmodules`, and a workflow file that the plan does not name,
 before it pushes with a lease on the old tip (#3702).
 """
@@ -15,9 +15,16 @@ import pytest
 
 from devops_cli.exceptions import GitOperationError
 from devops_cli.exceptions.roadmap import PublishRefusedError
-from devops_cli.roadmap.phases.publish import NewTree, PublishTarget, delete_branch, publish_patch
+from devops_cli.roadmap.phases.publish import (
+    NewTree,
+    PublishTarget,
+    delete_branch,
+    merged_workflows,
+    publish_patch,
+)
+from tests.support.fakes.github import GitHubApiFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 from tests.support.roadmap_stage import StageRepo, run_git
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -86,7 +93,8 @@ def test_publish_pushes_one_commit_of_the_bot_on_the_judged_head(
 
     published = publish_patch(
         _target(stage_repo, branch),
-        [(patch, "fix: make check CI pass (#1)")],
+        patch,
+        "fix: make check CI pass (#1)",
         before_push=lambda _tree: checked.append("claim"),
     )
 
@@ -106,7 +114,7 @@ def test_an_author_line_in_the_patch_does_not_change_the_author(
         stage_repo, branch, _write("a.txt")
     )
 
-    published = publish_patch(_target(stage_repo, branch), [(patch, "fix: x")], before_push=_none)
+    published = publish_patch(_target(stage_repo, branch), patch, "fix: x", before_push=_none)
 
     assert published is not None
     assert stage_repo.origin_git("log", "-1", "--format=%an", published.commit) == BOT
@@ -154,7 +162,7 @@ def test_publish_refuses_a_hostile_patch_and_pushes_nothing(
         patch = _patch(stage_repo, branch, change, add=hostile != "gitlink")
 
     with pytest.raises(PublishRefusedError, match=reason):
-        publish_patch(_target(stage_repo, branch), [(patch, "fix: x")], before_push=_none)
+        publish_patch(_target(stage_repo, branch), patch, "fix: x", before_push=_none)
 
     assert stage_repo.origin_git("rev-parse", BRANCH) == branch
 
@@ -208,7 +216,7 @@ def test_publish_refuses_a_changed_link_and_pushes_nothing(
     patch = _patch(stage_repo, base, change)
 
     with pytest.raises(PublishRefusedError, match=reason):
-        publish_patch(_target(stage_repo, base), [(patch, "fix: x")], before_push=_none)
+        publish_patch(_target(stage_repo, base), patch, "fix: x", before_push=_none)
 
     assert stage_repo.origin_git("rev-parse", BRANCH) == base
 
@@ -219,7 +227,7 @@ def test_a_workflow_file_that_the_plan_names_is_published(
     patch = _patch(stage_repo, branch, _write(WORKFLOW, "on: push\n"))
 
     published = publish_patch(
-        _target(stage_repo, branch, workflows=(WORKFLOW,)), [(patch, "ci: x")], before_push=_none
+        _target(stage_repo, branch, workflows=(WORKFLOW,)), patch, "ci: x", before_push=_none
     )
 
     assert published is not None
@@ -239,7 +247,7 @@ def test_a_branch_that_moved_since_the_judgment_gets_no_push(
     moved = stage_repo.git("rev-parse", "HEAD")
 
     with pytest.raises(GitOperationError, match="push"):
-        publish_patch(_target(stage_repo, branch), [(patch, "fix: x")], before_push=_none)
+        publish_patch(_target(stage_repo, branch), patch, "fix: x", before_push=_none)
 
     assert stage_repo.origin_git("rev-parse", BRANCH) == moved
 
@@ -251,13 +259,13 @@ def test_a_claim_check_that_raises_stops_the_push(stage_repo: StageRepo, branch:
         raise PublishRefusedError("Item holds an owner label")
 
     with pytest.raises(PublishRefusedError, match="owner label"):
-        publish_patch(_target(stage_repo, branch), [(patch, "fix: x")], before_push=claimed)
+        publish_patch(_target(stage_repo, branch), patch, "fix: x", before_push=claimed)
 
     assert stage_repo.origin_git("rev-parse", BRANCH) == branch
 
 
 def test_an_empty_patch_publishes_nothing(stage_repo: StageRepo, branch: str) -> None:
-    assert publish_patch(_target(stage_repo, branch), [(b"", "fix: x")], before_push=_none) is None
+    assert publish_patch(_target(stage_repo, branch), b"", "fix: x", before_push=_none) is None
     assert stage_repo.origin_git("rev-parse", BRANCH) == branch
 
 
@@ -271,27 +279,47 @@ def _main_moves(repo: StageRepo) -> str:
     return repo.git("rev-parse", "HEAD")
 
 
-def test_publish_writes_a_commit_for_each_patch_on_a_base_other_than_the_old_tip(
+def test_publish_writes_the_commit_on_a_base_other_than_the_old_tip(
     stage_repo: StageRepo, branch: str
 ) -> None:
-    """The implement Job rebases onto the main commit that `prepare` recorded, and keeps the
-    archive as its own commit (#3702): `publish` fetches that base, writes one commit of the bot for
-    each patch on it, and the lease on the old tip lets the push replace that tip."""
+    """A Job rebases onto the main commit that `prepare` recorded: `publish` fetches that base,
+    writes one commit of the bot on it, and the lease on the old tip lets the push replace that
+    tip."""
     base = _main_moves(stage_repo)
-    work = _patch(stage_repo, base, _write("src/fixed.py", "fixed = True\n"))
-    archive = _patch(stage_repo, base, _write("openspec/archive.md", "archived\n"))
+    patch = _patch(stage_repo, base, _write("src/fixed.py", "fixed = True\n"))
     target = _target(stage_repo, branch).model_copy(update={"base": base})
 
-    published = publish_patch(
-        target,
-        [(work, "fix(roadmap): the work (#1)"), (b"", "empty"), (archive, "docs: archive (#1)")],
-        before_push=_none,
-    )
+    published = publish_patch(target, patch, "fix(roadmap): the work (#1)", before_push=_none)
 
     assert published is not None
     log = stage_repo.origin_git("log", "--reverse", "--format=%s|%an", f"{base}..{BRANCH}")
-    assert log.splitlines() == [f"fix(roadmap): the work (#1)|{BOT}", f"docs: archive (#1)|{BOT}"]
-    assert published.paths == ("src/fixed.py", "openspec/archive.md")
+    assert log.splitlines() == [f"fix(roadmap): the work (#1)|{BOT}"]
+    assert published.paths == ("src/fixed.py",)
+
+
+def test_the_plan_names_the_workflow_files_that_publish_may_write(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each code span of the merged `tasks.md` that is a workflow path is allowed, wherever the
+    plan names it. A code block names none."""
+    tasks = (
+        "# Tasks\n\n- [ ] Change `.github/workflows/ci.yml` and `src/a.py`\n\n"
+        "```text\n`.github/workflows/other.yml`\n```\n"
+    )
+    client = type(
+        "Client",
+        (),
+        {
+            "folder_names_at": lambda self, *args: ["1-sample"],
+            "get_file_at": lambda self, *args: tasks,
+        },
+    )()
+    monkeypatch.setattr(
+        "devops_cli.roadmap.phases.publish.get_github_session",
+        lambda: type("Session", (), {"client": client})(),
+    )
+
+    assert merged_workflows("example/roadmap", "main", 1) == (WORKFLOW,)
 
 
 @pytest.mark.parametrize("exists", [False, True], ids=["new", "taken"])
@@ -310,10 +338,10 @@ def test_publish_makes_a_new_branch_only_where_none_is(
 
     if exists:
         with pytest.raises(GitOperationError, match="push"):
-            publish_patch(target, [(patch, "feat: x (#1)")], before_push=_none)
+            publish_patch(target, patch, "feat: x (#1)", before_push=_none)
         assert stage_repo.origin_git("rev-parse", BRANCH) == base
     else:
-        published = publish_patch(target, [(patch, "feat: x (#1)")], before_push=_none)
+        published = publish_patch(target, patch, "feat: x (#1)", before_push=_none)
         assert published is not None
         assert stage_repo.origin_git("rev-parse", BRANCH) == published.commit
 
@@ -331,9 +359,7 @@ def test_the_claim_check_reads_the_new_tree_from_its_objects(
         seen.extend([tree.changed, tree.names("docs"), tree.text("docs/a/proposal.md")])
         seen.append(tree.text("docs/b/proposal.md"))
 
-    published = publish_patch(
-        _target(stage_repo, branch), [(patch, "feat: x (#1)")], before_push=read
-    )
+    published = publish_patch(_target(stage_repo, branch), patch, "feat: x (#1)", before_push=read)
 
     assert published is not None
     assert seen == [("docs/a/proposal.md",), ("a",), "## Why\n\nA reason.\n", None]
@@ -345,11 +371,11 @@ def test_a_second_publish_of_the_same_tree_pushes_nothing(
     """A run whose tree the branch holds already gets the commit on the branch back and makes no
     push, so a second run pushes nothing (#3702)."""
     patch = _patch(stage_repo, branch, _write("a.txt"))
-    first = publish_patch(_target(stage_repo, branch), [(patch, "feat: x (#1)")], before_push=_none)
+    first = publish_patch(_target(stage_repo, branch), patch, "feat: x (#1)", before_push=_none)
     assert first is not None
     target = _target(stage_repo, branch).model_copy(update={"lease": first.commit})
 
-    again = publish_patch(target, [(patch, "feat: x (#1)")], before_push=_none)
+    again = publish_patch(target, patch, "feat: x (#1)", before_push=_none)
 
     assert again == first
     assert stage_repo.origin_git("rev-parse", BRANCH) == first.commit
@@ -374,7 +400,7 @@ def test_each_git_call_of_publish_has_its_new_folder_as_home(
     patch = _patch(stage_repo, branch, _write("a.txt"))
     before = len(real_git.calls)
 
-    publish_patch(_target(stage_repo, branch), [(patch, "fix: x")], before_push=_none)
+    publish_patch(_target(stage_repo, branch), patch, "fix: x", before_push=_none)
 
     calls = [call for call in real_git.calls[before:] if call.argv[0] == "git"]
     homes = {(call.env or {}).get("HOME") for call in calls}

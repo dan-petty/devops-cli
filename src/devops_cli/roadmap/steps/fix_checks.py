@@ -16,40 +16,32 @@ else the first failed check (#5027). A named check that does not fail on the hea
 `ready_only`, the watch row runs only the ready path in the Service pod: a head with a failed check
 is skipped with no repair and no comment, and the next round of the row judges it (#6018).
 
-Two tiers of repair:
-- Tier 1 (deterministic, 0 model calls): ruff check --fix and format for a lint failure, devops docs
-  generate for a lint, a docs or a snapshot failure, uv lock for a lockfile failure, and the snapshot
-  update of each test whose snapshot differs (#6116). A docs, a lockfile or a snapshot failure
-  starts tier 1 in a check of any class (#5983).
-- Tier 2 (model): run_fix_step within the plan scope and the files outside the plan whose failure
-  the change of the branch causes (`fix_checks_cause`, #6116). A failure that the change does not
-  cause stops the round with a reason that names each file. A comment names the files of each
-  pushed repair. A branch that is behind the default branch is rebased first (#6639); when only
-  main causes its failure, the round pushes the rebase alone, with the result `rebased`.
+The repair is one run of the agent (`phases/agent.py`) on the failed check and its log, in the
+branch, rebased onto the default branch when it is behind it (#6639). The checks of the Job on the
+fix are the hooks of the repository; the checks of the pull request are the authority. A run that
+adds no commit on a rebased branch pushes the rebase alone, with the result `rebased`, so the new
+head gets new checks. A comment tells of each pushed repair.
 
 The step writes only with `confirm` (#5971). Without it, the step returns `planned` with the action
 that it would take, and writes nothing to GitHub, to the store or to the branch. With it, the
 caller gives a `Repair`, and the round runs on the phases `prepare`, `agent` and `publish`
 (`fix_checks_phases.py`, #6601): `judge_round` judges the bounds, the checks and the caps with no
-agent code; the fixers run in the checkout with no GitHub call; and `publish` writes one commit of
-the bot for each patch that is not empty, on the base, and pushes once with a lease on the judged
-head. The base is the judged head, or the tip of main (`onto`) that `prepare` recorded for a
-rebased branch, whose patches are the work, the archive commit, the later commits and then the fix,
-or no fix for a round that is `rebased`. The step does not wait for the checks after its push: a
-later call that finds the draft that
-it repaired, or a draft that its implement Job left at the draft (#6559), with every check passing
+agent code; the agent works in the checkout with no GitHub call; and `publish` writes one commit of
+the bot for the patch, on the base, and pushes once with a lease on the judged head. The base is
+the judged head, or the tip of main (`onto`) that `prepare` recorded for a rebased branch. The
+step does not wait for the checks after its push: a later call that finds the draft that it
+repaired, or a draft that its implement Job left at the draft (#6559), with every check passing
 marks the draft ready when `draft_readiness` allows it.
 """
 
 from __future__ import annotations
 
 import json
-import logging
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, NamedTuple
+from typing import Any, Final
 
 from devops_cli.config.constants import CONST_ROADMAP_OWNER_SERVICE
 from devops_cli.config.settings import load_settings
@@ -67,7 +59,6 @@ from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.fence import code_fence
 from devops_cli.roadmap.fix_checks_row import OUTCOME_NONE, unit_records
-from devops_cli.roadmap.implement.implement_fix_scope import repair_scope
 from devops_cli.roadmap.implement.implement_pull import (
     Answer,
     DraftKind,
@@ -75,20 +66,12 @@ from devops_cli.roadmap.implement.implement_pull import (
     kind_of,
     read_draft,
 )
-from devops_cli.roadmap.implement.implement_step import ItemReader, find_change
 from devops_cli.roadmap.item_comments import HeldComment, held_comments
+from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest
 from devops_cli.roadmap.phases.publish import NewTree, Published, PublishTarget
 from devops_cli.roadmap.refine.refine import sanitize_text
 from devops_cli.roadmap.status_sync import job_holds
-from devops_cli.roadmap.step_files import parse_task_groups
 from devops_cli.roadmap.steps.comment import Target, post
-from devops_cli.roadmap.steps.fix_checks_cause import (
-    ScopeVerdict,
-    checkout_reader,
-    judge_scope,
-    read_branch_change,
-    snapshot_tests,
-)
 from devops_cli.roadmap.steps.ready import draft_readiness, mark_ready
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
@@ -101,20 +84,11 @@ from devops_cli.roadmap.stores.store import (
 )
 from devops_cli.security.sanitizer import mask_secrets
 
-logger = logging.getLogger(__name__)
-
 _BOT_SUFFIX: Final[str] = "[bot]"
 # The marker of the comment of the step on a pull request (ADR 0021 section 8).
 MARKER: Final[str] = "<!-- devops roadmap fix-checks -->"
 # The distinct heads with a failed check that the step repairs on one pull request.
 _MAX_HEADS: Final[int] = 3
-# The failures that tier 1 fixes in a check of any class (#5983): the report of `devops docs
-# check`, and the refusal of `uv lock --check` or `uv sync --locked` (uv 0.13). `\S*` takes the
-# backtick, and the color codes of a log with color, after the file name.
-_DOCS_FAILURE: Final = re.compile(
-    r"devops docs generate|Documentation is out of date|Missing documentation file"
-)
-_LOCK_FAILURE: Final = re.compile(r"uv\.lock\S*\s+needs to be updated")
 
 
 @dataclass(frozen=True)
@@ -166,32 +140,6 @@ def count_errors(log: str) -> int:
     return lines_with_errors if lines_with_errors > 0 else 1
 
 
-@dataclass(frozen=True)
-class Tier1Causes:
-    """The failures in a failed check that tier 1 has a fixer for (#5983)."""
-
-    lint: bool = False
-    docs: bool = False
-    lock: bool = False
-    snapshots: tuple[str, ...] = ()
-
-    @property
-    def found(self) -> bool:
-        return self.lint or self.docs or self.lock or bool(self.snapshots)
-
-
-def tier1_causes(check: str, log: str) -> Tier1Causes:
-    """The failures of check `check` that tier 1 has a fixer for: the class lint, and a docs, a
-    lockfile or a snapshot failure in the log `log`, whatever the class of the check (#5983). The
-    snapshots are the test files whose snapshot differs (#6116)."""
-    return Tier1Causes(
-        lint=classify_failure(FailureEvidence(check=check, log=log)) is FailureClass.LINT,
-        docs=bool(_DOCS_FAILURE.search(log)),
-        lock=bool(_LOCK_FAILURE.search(log)),
-        snapshots=snapshot_tests(log),
-    )
-
-
 def dry_run_fix_checks(repo: str, pull: int) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
     """Return empty request tuples for dry run (#5023)."""
     return (), ()
@@ -215,37 +163,6 @@ def has_owner_label(labels: Sequence[str]) -> bool:
     return bool(claim_labels(labels))
 
 
-def check_scope(worktree: Path, item_num: int, log: str, is_stage_plan: bool) -> ScopeVerdict:
-    """The scope verdict of the failed log for the item. A plan draft is in scope when the log
-    names its change folder. An implement draft is in scope when the log names a path of the plan,
-    or a file whose failure the change of the branch causes (`judge_scope`, #6116)."""
-    try:
-        if is_stage_plan:
-            change = find_change(worktree, item_num, archived=False)
-            folder = change.relative_to(worktree).as_posix()
-            return ScopeVerdict(bool(re.search(rf"(?<![\w.-]){re.escape(folder)}/", log)))
-        change = find_change(worktree, item_num, archived=True)
-        tasks_file = change / "tasks.md"
-        if not tasks_file.is_file():
-            return ScopeVerdict(in_scope=False)
-        groups = parse_task_groups(tasks_file.read_text(encoding="utf-8"))
-    except RoadmapImplementError, OSError, ValueError:
-        return ScopeVerdict(in_scope=False)
-    scope = repair_scope(groups, change.relative_to(worktree).as_posix(), worktree)
-    return judge_scope(log, scope, lambda: read_branch_change(worktree), checkout_reader(worktree))
-
-
-class Fixed(NamedTuple):
-    """What a fixer did in the checkout (#5971): `done` when it made a commit and its check passes
-    again, else why not. A tier 1 commit whose check still fails stays in the checkout, and the
-    push of a model fix sends it too. `files` names the files of the commit of tier 1 (#6116)."""
-
-    done: bool
-    reason: str = ""
-    files: tuple[str, ...] = ()
-    tokens: int | None = None
-
-
 @dataclass(frozen=True)
 class PullCheckout:
     """The clone on the head branch of a pull request, at the judged head (#5971, #3702): its
@@ -256,14 +173,8 @@ class PullCheckout:
     base: str = ""
 
 
-# A fixer gets the worktree, the item, the name of the failed check and its log.
-Fixer = Callable[[Path, int, str, str], Fixed]
-# The model fix also gets the files outside the plan whose failure the change causes (#6116).
-ModelFixer = Callable[[Path, int, str, str, tuple[str, ...]], Fixed]
-# The push of patches as commits: the target, each patch with its message, and the claim check.
-Publisher = Callable[
-    [PublishTarget, Sequence[tuple[bytes, str]], Callable[[NewTree], None]], Published | None
-]
+# The push of a patch as one commit: the target, the patch, the message and the claim check.
+Publisher = Callable[[PublishTarget, bytes, str, Callable[[NewTree], None]], Published | None]
 
 
 @dataclass(frozen=True)
@@ -272,26 +183,19 @@ class Repair:
 
     - `prepare`: `checkout` clones the repository into the work folder, on the head branch of the
       pull request.
-    - `agent`: `rebase` rebases a branch that is behind the default branch onto the tip that
-      `prepare` read (#6639), then the deterministic fixers of tier 1, the scope check of the log,
-      and `model`, which makes the model fix of tier 2 from the item that `prepare` read. A fixer
-      commits in the checkout and does not push. `patch` writes the patch of the fix.
+    - `agent`: `agent` runs the agent on its request, in the checkout, which makes commits and
+      pushes nothing.
     - `publish`: `author` gives the name and the email of the bot, and `workflows` the workflow
       files that the merged plan of an item names on a branch of GitHub, each read by `publish`
-      itself. `publish` applies the patches as data, writes one commit for each patch that is not
-      empty on the base (the judged head, or the `onto` that `prepare` recorded), calls the claim
-      check and pushes with a lease on the judged head. `scratch` holds the run folder of
-      `--phase all`.
+      itself. `publish` applies the patch as data, writes one commit on the base (the judged head,
+      or the `onto` that `prepare` recorded), calls the claim check and pushes with a lease on the
+      judged head. `scratch` holds the run folder of `--phase all`.
     """
 
     checkout: Callable[[PullStatus, int, Path], PullCheckout]
-    tier1: Fixer
-    model: Callable[[ItemReader], ModelFixer]
-    patch: Callable[[Path, str, Path], None]
+    agent: Callable[[AgentRequest], AgentReport]
     publish: Publisher
     author: Callable[[], tuple[str, str]]
-    rebase: Callable[[Path, str, int], Fixed]
-    scope: Callable[[Path, int, str, bool], ScopeVerdict] = check_scope
     workflows: Callable[[str, str, int], tuple[str, ...]] = lambda repo, ref, item: ()
     scratch: Path | None = None
 
@@ -512,32 +416,17 @@ def shown_check(check: str) -> str:
     return sanitize_text(mask_secrets(" ".join(check.split())), set())
 
 
-def named_files(check: str, *, tier1: bool, files: Sequence[tuple[str, str]]) -> str:
-    """The comment that names the files of a pushed repair (#6116): for tier 1 the files of the
-    commit, and for the model the files outside the plan that the change of the branch causes,
-    each with the reason. The agent phase wrote each path and reason, so the comment masks them
-    and puts them in a fenced block, where no handle pings and no link opens (#6601). Empty when
-    the repair names no file."""
-    if not files:
-        return ""
+def repair_comment(check: str, files: Sequence[str], warnings: Sequence[str]) -> str:
+    """The comment of a pushed repair: the check, the files of the repair and the warnings about
+    the repository. The agent phase wrote each path and warning, so the comment masks them and
+    puts them in a fenced block, where no handle pings and no link opens (#6601)."""
     shown = shown_check(check)
-    if tier1:
-        lead = (
-            f"Tier 1 repaired check {shown} with the project commands and no model request. "
-            "It wrote these files again:"
-        )
-    else:
-        lead = (
-            f"The model repaired check {shown}. The plan does not list these files, but the "
-            "change of the branch causes their failure, so the repair could change them:"
-        )
-    lines = (
-        mask_secrets(" ".join((f"{path}: {reason}" if reason else path).split()))
-        for path, reason in files
-    )
-    block = "\n".join(lines)
-    fence = code_fence(block)
-    return "\n".join([MARKER, shown, "", lead, "", fence, block, fence])
+    lines = [MARKER, shown, "", f"The agent repaired check {shown}."]
+    listed = "\n".join(mask_secrets(" ".join(line.split())) for line in (*warnings, *files))
+    if listed:
+        fence = code_fence(listed)
+        lines += ["", fence, listed, fence]
+    return "\n".join(lines)
 
 
 def takes_ready_path(item: Item) -> bool:
@@ -666,18 +555,13 @@ def judge_round(
     facts = FixRound(
         repo, pull, status, item_num, item, heads, failed_check.name, log, current_rounds, errors
     )
-    # A docs or a lockfile failure has a fixer of tier 1, also in a check whose name the class
-    # reads as infrastructure: a stale `uv.lock` fails every job (#5983).
-    infra = (
-        not tier1_causes(failed_check.name, log).found
-        and classify_failure(FailureEvidence(check=failed_check.name, log=log))
-        == FailureClass.CI_INFRA
-    )
+    klass = classify_failure(FailureEvidence(check=failed_check.name, log=log))
+    infra = klass is FailureClass.CI_INFRA
     if not confirm:
         action = (
             f"comment that check `{failed_check.name}` failed on CI infrastructure, and wait"
             if infra
-            else f"repair check `{failed_check.name}` with tier 1, then the model in the plan scope"
+            else f"repair check `{failed_check.name}` with the agent"
         )
         return facts.report(FixChecksResult.PLANNED, f"Plan: {action}")
 
@@ -734,7 +618,7 @@ def run_fix_checks(
     if repair is None:
         raise RoadmapImplementError(
             "The step fix-checks needs a repair to act: the checkout of the pull request and its "
-            "fixers."
+            "agent."
         )
     from devops_cli.roadmap.steps.fix_checks_phases import repair_round
 

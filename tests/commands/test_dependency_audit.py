@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from devops_cli.commands.ci import get_check_spec
-from devops_cli.config.commands import BIN_NPM, BIN_OSV_SCANNER, BIN_UV
+from devops_cli.config.commands import BIN_OSV_SCANNER, BIN_UV
 from devops_cli.core.dependency_audit import AuditVerdict, audit_verdict
 
 _OSV_AUDIT = [BIN_OSV_SCANNER, "scan", "source", "--lockfile", "package-lock.json"]
@@ -88,7 +88,7 @@ def test_custom_ignore_files_are_absent() -> None:
 def test_audit_row_holds_no_npm_audit_and_audits_root_package_lock_with_osv_scanner() -> None:
     """The audit row runs no npm command and holds osv-scanner over the root package-lock.json."""
     spec = get_check_spec("audit")
-    assert not any(cmd[0] == BIN_NPM for cmd in spec.commands)
+    assert not any(cmd[0] == "npm" for cmd in spec.commands)
     osv_cmds = [cmd for cmd in spec.commands if cmd[0] == BIN_OSV_SCANNER]
     assert len(osv_cmds) == 1
     assert "package-lock.json" in osv_cmds[0]

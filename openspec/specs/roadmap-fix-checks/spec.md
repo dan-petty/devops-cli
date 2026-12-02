@@ -32,51 +32,6 @@ The step `fix-checks` SHALL judge only open bot pull requests. It SHALL stop on 
 - **WHEN** the step runs with `--confirm` on the head that its third repair pushed, every check passes, and `draft_readiness` answers ready
 - **THEN** the step marks the draft ready and returns `ready`
 
-### Requirement: Tier 1 resolves deterministic check failures with zero model calls
-When a check failure is classified as `lint`, the step SHALL run `ruff check --fix` and `ruff format` on the changed files. Whatever the class of the check, a docs failure SHALL get `devops docs generate`, a lockfile failure `uv lock`, and a failed snapshot test the snapshot update of the toolchain and `devops docs generate`. The step SHALL run the check again locally, and when it passes, push the repair with zero model requests.
-
-#### Scenario: Tier 1 fixes a lint failure with 0 model requests
-- **WHEN** a pull request check fails on code formatting or lint errors
-- **THEN** the step runs the lint fixers and pushes the repair with 0 model requests
-
-#### Scenario: Tier 1 fixes a docs failure
-- **WHEN** a pull request check fails because documentation is out of sync
-- **THEN** the step regenerates the documentation and pushes the repair
-
-#### Scenario: Tier 1 fixes a lockfile failure
-- **WHEN** a pull request check fails because uv.lock is not updated
-- **THEN** the step updates the lockfile and pushes the repair
-
-#### Scenario: A lockfile failure in a test check gets uv lock
-- **WHEN** `uv sync --locked` fails in the check `Tests & Coverage`, whose class is test
-- **THEN** tier 1 runs `uv lock` and `uv lock --check`, commits `uv.lock`, and makes no model request
-
-#### Scenario: Tier 1 writes a snapshot and the documents again
-- **WHEN** the log of `Tests & Coverage (shard 3 of 4)` holds `FAILED tests/ai/mcp/test_mcp_tool_listing.py::test_the_tool_listing_matches_the_snapshot - assert [+ received] == [- snapshot]`
-- **THEN** tier 1 runs `uv run pytest -n 0 --snapshot-update tests/ai/mcp/test_mcp_tool_listing.py` and `uv run devops docs generate`, then `uv run devops ci test tests/ai/mcp/test_mcp_tool_listing.py` and `uv run devops ci docs`, commits the snapshot and the document, and makes no model request
-
-### Requirement: Tier 2 repairs failures within plan scope using a model
-When Tier 1 does not resolve the failure, the step SHALL inspect the failed log against the repair scope of the item: the plan paths and the failed files that the change of the branch causes. When the log names no path in the scope, a branch that holds the tip of main SHALL stop with zero model calls and a reason that names each failed file, and a rebased branch SHALL be pushed alone (`rebased`). Else the step SHALL invoke `run_fix_step`, which MAY change the caused files.
-
-#### Scenario: A log outside the plan scope stops with 0 model requests
-- **WHEN** the branch holds the tip of main, and the failed check log names only files outside the plan scope that the change of the branch does not cause
-- **THEN** the step stops with 0 model requests, and the reason names each file
-
-#### Scenario: A log within plan scope runs a fix step
-- **WHEN** the failed check log names a path within the plan scope
-- **THEN** the step invokes `run_fix_step`
-
-### Requirement: CI infrastructure failures post a comment and wait
-When the failure is classified as `ci_infra` and its log shows no docs or lockfile failure, the step SHALL post one comment explaining the infrastructure failure and return status `wait`.
-
-#### Scenario: A CI infrastructure failure waits
-- **WHEN** a check fails due to CI infrastructure issues
-- **THEN** the step posts a comment, records result wait, and stops
-
-#### Scenario: A lockfile failure in a check of the class ci_infra goes to tier 1
-- **WHEN** a stale `uv.lock` fails a check whose name the class reads as infrastructure
-- **THEN** the step posts no comment and runs tier 1
-
 ### Requirement: The dry run makes zero requests
 `devops roadmap step fix-checks --dry-run` SHALL make zero requests and mutate no state.
 
@@ -84,54 +39,12 @@ When the failure is classified as `ci_infra` and its log shows no docs or lockfi
 - **WHEN** `devops roadmap step fix-checks --pull 42 --dry-run` runs
 - **THEN** the command exits 0 and makes zero requests
 
-### Requirement: The command repairs a failed check in a runner Job
-With `--confirm`, `devops roadmap step fix-checks` SHALL refuse to run outside a runner Job. In a runner Job it SHALL give the step a plain clone on the head branch, the rebase onto main, the tier 1 fixers and the model fix of `ai.tasks.fix_checks`. The fix SHALL be one commit on the judged head, or, for a branch that the agent rebased, on the work, archive and later commits that replace the branch. `publish` SHALL push with a lease on the judged head, and return `repaired` with the new head.
-
-#### Scenario: A failed check whose log names a file of the plan ends repaired
-- **WHEN** the command runs with `--confirm` on a bot pull request whose `Static Analysis` check failed with a log that names a file of the plan, and the model fix commits a change
-- **THEN** the step returns `repaired`, and the head branch on `origin` has one new commit
-
-#### Scenario: The command refuses to repair outside a runner Job
-- **WHEN** the command runs with `--confirm` in a process that is not a runner Job
-- **THEN** the command exits 1 and reads no pull request
-
-#### Scenario: A push whose lease breaks is refused
-- **WHEN** another writer moves the head branch on `origin` after the judgment and before the push
-- **THEN** the push fails, the commit of the other writer stays, and the step records no repair
-
-#### Scenario: The checkout refuses another branch or another head
-- **WHEN** `origin` holds no head branch of the pull request, or its tip is not the judged head
-- **THEN** the checkout raises an error before any fixer runs
-
-#### Scenario: A branch behind main is rebased and repaired
-- **WHEN** main gets a new commit after the branch point, and the model fix commits a change
-- **THEN** the step returns `repaired`, the new head holds the tip of main and not the judged head, and two commits follow the tip of main: the work of the branch and the fix
-
-#### Scenario: The archive stays its own commit
-- **WHEN** the branch ends with the archive commit of the item, and main gets a new commit after the branch point
-- **THEN** three commits follow the tip of main: the work of the branch, the archive commit and the fix
-
-#### Scenario: A rebase conflict that no rule settles
-- **WHEN** main changes a source file that the branch also changes
-- **THEN** the step returns `stopped` with a reason that starts with `Conflict:` (followed by a space) and names the file, sends no model request and pushes nothing
-
-#### Scenario: A lease that moved after a rebase
-- **WHEN** another writer moves the head branch after the rebase and before the push, and GitHub then gives the moved head
-- **THEN** the step returns `skipped` with the reason `Head has moved: the lease refused the push`, and the commit of the other writer stays
-
 ### Requirement: The step writes nothing without --confirm
 Without `--confirm`, the step SHALL return `planned` with the action that it would take. It SHALL post no comment, write no mark, make no checkout, run no fixer and push nothing.
 
 #### Scenario: A run without --confirm writes nothing
 - **WHEN** the step runs without `--confirm` on a bot pull request with a failed check
 - **THEN** the step returns `planned`, and GitHub, the store and the branch are unchanged
-
-### Requirement: The model fix of one run has a cap of new tokens
-The model fix of one `fix-checks` run SHALL stop before a model request when its new tokens (input that the provider did not read from its cache, and output) reach `roadmap.fix_checks.token_budget`. The default SHALL be 16,000,000. The stop SHALL name the setting, and the cap SHALL get no extension.
-
-#### Scenario: A fix step at its cap stops and names the setting
-- **WHEN** the new tokens of the step reach the cap
-- **THEN** the step stops before the next request, and the reason names `roadmap.fix_checks.token_budget`
 
 ### Requirement: The step leaves an item to its live implement Job
 When the record of the item names an implement Job with no recorded state (`implement.job` set and `implement.job_state` empty), the step SHALL return `skipped` with no checkout, no comment and no mark. A Job with a recorded state has ended and SHALL NOT stop the step.
@@ -204,12 +117,12 @@ The implement, stage and fix-checks Jobs SHALL run at most `roadmap.model_jobs` 
 The deadline of a fix Job SHALL be `roadmap.implement.step_time_limit_seconds` plus 1800 s. The Service SHALL refuse to build the Job when the order request < command < step < deadline <= 14400 s breaks, or when the deadline is less than 300 s above the step.
 
 #### Scenario: The defaults and the cluster values nest
-- **WHEN** the deadline is computed from the code defaults or from the values of `k8s/devops/configmap.example.yaml`
+- **WHEN** the deadline is computed from the code defaults or from the values of `k8s/devops/configmap.yaml`
 - **THEN** request < command < step < deadline <= 14400, and the deadline is at least 300 s above the step
 
 #### Scenario: A deadline above the cap is refused
 - **WHEN** the step limit gives a deadline above 14400 s, or the command limit is not below the step limit
-- **THEN** the Service raises a configuration error that names the setting, and the admission policy refuses a Job with a deadline of 14401
+- **THEN** the Service raises a configuration error that names the setting
 
 ### Requirement: The watch row reports each ended fix Job once
 The watch row SHALL read the result line of each ended fix Job once, log it as the result line of the job `fix_checks`, count it in `devops_cli_service_fix_checks_jobs_total`, and write it in the Job annotation `roadmap.devops-cli/outcome`. A Job with no result line SHALL have the outcome `deadline` when its deadline ended it, `error` when its command exited 1, and else `none`. The alert `RoadmapFixChecksJobWithoutResult` SHALL fire for each of the three.
@@ -336,17 +249,6 @@ The panel `Service Fix-Checks Jobs by Result` SHALL draw one series for each of 
 - **WHEN** the dashboard `roadmap-service-telemetry` is read
 - **THEN** the panel has the targets Started, Repaired, No result line and Other, and no legend that names a label
 
-### Requirement: A comment names the files of a pushed repair
-After the push of a repair, the step SHALL upsert its marked comment for the check. The comment SHALL name each file of the commit of tier 1, or each failed file outside the plan that the model fix could change, with its reason, masked and in a fenced block.
-
-#### Scenario: Tier 1 names the files that it wrote
-- **WHEN** tier 1 writes `docs/MCP_TOOLS.md` and a snapshot again and pushes the repair
-- **THEN** the comment of the step names both files
-
-#### Scenario: Tier 2 names the files that the change causes
-- **WHEN** the model fix repairs a caller outside the plan and the step pushes the repair
-- **THEN** the comment of the step names the file and the changed name that it uses
-
 ### Requirement: The Job makes its process unreadable before the repair
 With `--confirm` in a runner Job, each phase of `devops roadmap step fix-checks` SHALL clear the dumpable flag of its own process first, before the runner check and before it reads a file of the run. A kernel that refuses the call SHALL stop the command before the step.
 
@@ -389,7 +291,7 @@ With `--confirm`, `devops roadmap step fix-checks` SHALL take `--phase prepare|a
 - **THEN** it starts only git, and gh for the log of the failed run, and its clone holds no token, no credential helper and no extra header
 
 #### Scenario: The workflow files of the plan
-- **WHEN** the merged plan of the item names `.github/workflows/ci.yml`
+- **WHEN** a code span of the merged `tasks.md` of the item names `.github/workflows/ci.yml`
 - **THEN** `publish` reads that file from the merged plan on the default branch, and lets the patch change it and no other workflow file
 
 #### Scenario: A phase of a repair with no run folder
@@ -414,7 +316,7 @@ Without `--confirm`, `--phase prepare` SHALL run the plan round and print its re
 `publish` SHALL check the state of `prepare` against the live pull request: the repository, the pull request, the head branch, the item and the judged head. It SHALL push to the live head branch of the repository on GitHub with a lease on the judged head, as the bot, with the workflow files that it reads from the merged plan. The state file SHALL name no URL. A separate `publish` SHALL take the check from the failed checks of the judged head.
 
 #### Scenario: A fixer that rewrites the state file in one process
-- **WHEN** a fixer of `--phase all` writes another branch, author and workflow rule over the state file of its run
+- **WHEN** an agent of `--phase all` writes another branch, author and workflow rule over the state file of its run
 - **THEN** `publish` pushes to the head branch of the pull request as the bot, with the workflow files of the merged plan
 
 #### Scenario: A state file with another branch between separate phases
@@ -422,7 +324,7 @@ Without `--confirm`, `--phase prepare` SHALL run the plan round and print its re
 - **THEN** `publish` returns `stopped` and pushes nothing
 
 #### Scenario: A fixer that rewrites the origin of the clone
-- **WHEN** a fixer sets `remote.origin.url` of the clone to another repository, with `--phase all` or with separate phases
+- **WHEN** an agent sets `remote.origin.url` of the clone to another repository, with `--phase all` or with separate phases
 - **THEN** `publish` fetches from and pushes to the repository on GitHub, and no git call names the other repository
 
 #### Scenario: A clone with another origin
@@ -453,40 +355,25 @@ With `--confirm`, `--phase agent` SHALL run only when `roadmap.implement.in_runn
 - **THEN** it raises an error that names the variable and runs no step
 
 ### Requirement: Publish takes only the enums of the outcome
-`publish` SHALL take the result and the tier of `outcome.json` from the enums of the step only: `repaired` with a tier, or `rebased`, `failed` or `stopped` with none. Each other outcome SHALL raise `PhaseOutputError` and push nothing. The reason of the agent SHALL reach the report masked and on one line.
+`publish` SHALL take the result of `outcome.json` from the enum of the step only: `repaired` or `rebased` with a patch, and `failed` or `stopped` with none. Each other outcome SHALL raise `PhaseOutputError` and push nothing. The reason of the agent SHALL reach the report masked and on one line.
 
 #### Scenario: An outcome outside the enums
-- **WHEN** `outcome.json` names the result `ready`, names `repaired` with no tier, or holds a key outside the model
+- **WHEN** `outcome.json` names the result `ready`, or holds a key outside the model
 - **THEN** `publish` raises `PhaseOutputError` and pushes nothing
 
-### Requirement: The repair scope takes the failed files that the rebased change causes
-After the rebase, a failed file outside the plan SHALL be in the repair scope when the branch changes it, uses a function, class or method whose definition the branch changes, is a test that imports a changed module, or is a snapshot test whose snapshot differs while the branch changes a source module. With no failed file in the scope, a rebased branch SHALL be pushed alone with the result `rebased`, and a branch that needs no rebase SHALL stop.
-
-#### Scenario: A caller of a changed function outside the plan is repaired
-- **WHEN** the plan adds the keyword-only argument `in_runner` to `_run_pr_review_workflow`, and the log names `FAILED tests/git/test_review_worktree_regression.py::test_run_pr_review_workflow_partial_context - TypeError: _run_pr_review_workflow() missing 1 required keyword-only argument: 'in_runner'`, a file that the plan does not list and that calls the function
-- **THEN** the step gives the file to `run_fix_step`, which may change it, and pushes the repair
-
-#### Scenario: A log that names no file of the checkout stops
-- **WHEN** the log names no failed file that the checkout tracks, such as the end of an ignore of a scanner
-- **THEN** the step stops with 0 model requests, and the reason says that the log names no path of the plan and no file that the change causes
-
-#### Scenario: A failure that only main causes
-- **WHEN** the failed test is a file of main that main fixed after the branch point, and the change of the branch does not cause its failure
-- **THEN** the step returns `rebased`, the new head holds the tip of main, the work of the branch is the one commit after it, and no model request runs
-
 ### Requirement: Fix-checks result line carries repair tokens
-The agent phase SHALL record `tokens` in `AgentOutcome.counts` when `model` returns a token count, `FixChecksReport.to_json` SHALL include `tokens` when set and omit it when `None`, and `fix_checks_row._report` SHALL log `tokens=<n>` on the `roadmap job result:` line when present so `devops roadmap eval grades` reports efficiency for `fix_checks`.
+The agent phase SHALL record `tokens` in `AgentOutcome.counts`, `FixChecksReport.to_json` SHALL include `tokens` when set and omit it when `None`, and `fix_checks_row._report` SHALL log `tokens=<n>` on the `roadmap job result:` line when present so `devops roadmap eval grades` reports efficiency for `fix_checks`.
 
 #### Scenario: Model repair logs tokens through phases, report, and grades
-- **WHEN** a model repair ends with 123 tokens across `agent_phase`, `publish_phase`, and `fix_checks_row._report`
-- **THEN** `FixChecksReport.to_json()` contains `"tokens": 123`, `log_job_result` logs `tokens=123` (and omits `tokens=` when `tokens` is `None`), and `grade_report` reports non-null `efficiency.tokens_p50` for `fix_checks`
+- **WHEN** a run ends with 123 tokens
+- **THEN** `FixChecksReport.to_json()` contains `"tokens": 123` and the result line holds `tokens=123`
 
 ### Requirement: Fix-checks item comments
-The fix-checks model step SHALL receive the trusted comments of the item in the `#6167` `SectionForm` with `read_comment`, carried across `prepare` and `agent` phases, so an earlier failure reason reaches the model within its window or receives the one-line `read_comment` notice when the section does not fit.
+The fix-checks agent phase SHALL receive the trusted comments of the item in `#6167` `SectionForm` within `CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS`, carried across `prepare` and `agent` phases in `AgentInput.comments`, so an earlier failure reason reaches the agent with no GitHub call during the agent phase.
 
 #### Scenario: Failure reason from an earlier attempt reaches fix-checks
-- **WHEN** the fix-checks step builds the model input for an item with a failure reason comment, and also when the comments exceed the available room
-- **THEN** the input holds `# Comments on the item` when the comments fit, or the one-line `read_comment` notice when they do not, and `read_comment` is offered to the step
+- **WHEN** the fix-checks step builds `AgentInput` for an item with a trusted failure reason comment
+- **THEN** `prepare` writes the `# Comments on the item` section into `AgentInput.comments` and the agent task includes that comment text
 
 ### Requirement: Repair step skips a moved head
 When `open_checkout` clones a head branch whose remote tip exists and differs from the judged `status.head_sha`, the repair step SHALL return `skipped` with reason `Head has moved` and exit 0 without raising `RoadmapImplementError`.
@@ -509,37 +396,51 @@ The fix-checks watch row SHALL read the current head of the pull request before 
 - **WHEN** the watch row holds a verdict at head A and the pull request head is now B
 - **THEN** the row creates no fix-checks Job for the unit at head A
 
-### Requirement: The repair scope holds only a plan span that is a path
-The repair scope of a fix turn SHALL hold a code span of the plan only when the span is a path. A span with a space SHALL be a command and no path. A span with no space SHALL be a path when it holds a slash, when its suffix is a known file suffix, or when the checkout root holds a file at that span. The outside-plan check of a fix step SHALL keep its own rule and SHALL NOT use this rule.
+### Requirement: A CI infrastructure failure posts a comment and waits
+When the failure is classified as `ci_infra`, the step SHALL post one comment explaining the infrastructure failure and return status `wait`.
 
-#### Scenario: An identifier span is no scope path
-- **WHEN** `repair_scope` runs on a task group that names `in_runner` and `src/devops_cli/roadmap/step_files.py`, and the checkout root holds that source file
-- **THEN** the scope holds `src/devops_cli/roadmap/step_files.py` and no identifier
+#### Scenario: A CI infrastructure failure waits
+- **WHEN** a check fails due to CI infrastructure issues
+- **THEN** the step posts a comment, records result wait, and stops
 
-#### Scenario: A command span is no scope path
-- **WHEN** `repair_scope` runs on a task group that names `uv run pytest`, and the checkout root holds no such file
-- **THEN** the scope holds no path
+### Requirement: The command repairs a failed check with one agent run
+With `--confirm`, `devops roadmap step fix-checks` SHALL refuse to run outside a runner Job. In a runner Job it SHALL clone the head branch, rebase onto main and run one agent on the model of `ai.tasks.fix_checks` with the failed check. The fix SHALL be one commit of the bot on the judged head, or, for a rebased branch, one commit on main with the work of the branch and the fix. `publish` SHALL push with a lease on the judged head and return `repaired`.
 
-#### Scenario: A document span at the checkout root
-- **WHEN** `repair_scope` runs on a task group that names `CONTEXT.md`, and the checkout root holds no such file
-- **THEN** the scope holds `CONTEXT.md`
+#### Scenario: A failed check ends repaired
+- **WHEN** the command runs with `--confirm` on a bot pull request with a failed check, and the agent commits a change
+- **THEN** the step returns `repaired`, and the head branch on `origin` has one new commit
 
-#### Scenario: A file with no suffix at the checkout root
-- **WHEN** `repair_scope` runs on a task group that names `Makefile`, and the checkout root holds that file
-- **THEN** the scope holds `Makefile`
+#### Scenario: The command refuses to repair outside a runner Job
+- **WHEN** the command runs with `--confirm` in a process that is not a runner Job
+- **THEN** the command exits 1 and reads no pull request
 
-#### Scenario: A dotted name is no scope path
-- **WHEN** `repair_scope` runs on a task group that names `os.path`, and the checkout root holds no file named `os.path`
-- **THEN** the scope holds no path
+#### Scenario: A push whose lease breaks is refused
+- **WHEN** another writer moves the head branch on `origin` after the judgment and before the push
+- **THEN** the push fails, the commit of the other writer stays, and the step records no repair
 
-#### Scenario: A log that names only an identifier is out of scope
-- **WHEN** the scope holds `src/devops_cli/roadmap/step_files.py`, and the log names only the identifier `in_runner`
-- **THEN** `RepairScope.names` returns `False`
+#### Scenario: The checkout refuses a missing head branch or another judged head
+- **WHEN** `origin` holds no head branch of the pull request, or `open_checkout` is called with a judged head other than the branch tip
+- **THEN** `open_checkout` raises `RoadmapImplementError` before any agent runs (and `prepare_round` skips a moved remote tip via `Repair step skips a moved head`)
 
-#### Scenario: A log that names a path of the scope is in scope
-- **WHEN** the log names a path of the scope inside a longer path
-- **THEN** `RepairScope.names` returns `True`
+#### Scenario: A branch behind main
+- **WHEN** main gets a new commit after the branch point, and the agent commits a change
+- **THEN** the step returns `repaired`, and one commit follows the tip of main
 
-#### Scenario: The outside-plan check keeps the plan code spans
-- **WHEN** a fix step checks a changed identifier that a plan group names in a code span
-- **THEN** the check allows the identifier, because the plan names it
+#### Scenario: A branch behind main with no fix
+- **WHEN** the agent of a rebased branch adds no commit
+- **THEN** the step returns `rebased`, and the new head holds the tip of main
+
+#### Scenario: A rebase conflict that no rule settles
+- **WHEN** main changes a source file that the branch also changes
+- **THEN** the step returns `stopped` with a reason that names the file, sends no model request and pushes nothing
+
+#### Scenario: A lease that moved after a rebase
+- **WHEN** another writer moves the head branch after the rebase and before the push, and GitHub then gives the moved head
+- **THEN** the step returns `skipped` with the reason `Head has moved: the lease refused the push`
+
+### Requirement: The comment of a pushed repair names its files
+After the push of a repair, the step SHALL upsert its marked comment for the check. The comment SHALL name the warnings about the repository and each file of the repair, masked and in a fenced block. The commit of a rebased branch holds all its work, so its comment SHALL name no file.
+
+#### Scenario: The files of a repair
+- **WHEN** the step pushes a repair that changes `src/sample.py`
+- **THEN** the comment of the step names the file

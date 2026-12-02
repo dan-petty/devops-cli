@@ -3,8 +3,8 @@ the branch that the stage job pushes, the item and its record, and the draft pul
 GitHub reports for it.
 
 The branch holds one commit by the App, `STAGE_NAME`, with the change folder
-`openspec/changes/1-the-job-drops-a-comment/` and its two task groups. `STAGE_NAME` is also the
-identity the clone commits as, so the commits of the steps are the App's too.
+`openspec/changes/1-the-job-drops-a-comment/` and its two tasks. `STAGE_NAME` is also the
+identity the clone commits as, so the commits of the agent are the App's too.
 """
 
 from __future__ import annotations
@@ -20,13 +20,11 @@ from typing import Any
 from urllib.parse import quote
 
 import pytest
-from pydantic_ai.messages import ModelResponse
 
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.implement import implement_phases
 from devops_cli.roadmap.implement.implement import parse_implement_filters, plan_implement
-from devops_cli.roadmap.implement.implement_run import ImplementApplied, apply_implement
-from devops_cli.roadmap.implement.implement_trace import ImplementTrace
+from devops_cli.roadmap.implement.implement_phases import ImplementApplied, apply_implement
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import (
@@ -36,8 +34,8 @@ from tests.support.fakes.github import (
 )
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.implement_step import WINDOW, command_text, git_for_real
-from tests.support.model_script import ModelScript, say, tool_calls
+from tests.support.git_calls import git, git_for_real
+from tests.support.model_script import ModelScript, say
 from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, StageRepo
 
 BRANCH = "fix/1-the-job-drops-a-comment"
@@ -97,13 +95,8 @@ Reads: `CONTEXT.md`. Changes: `CONTEXT.md`.
 TICKED_FIRST = TASKS.replace("- [ ] 1.1 Add", "- [x] 1.1 Add")
 TICKED_ALL = TICKED_FIRST.replace("- [ ] 2.1 Document", "- [x] 2.1 Document")
 SHOUT = '"""Shout."""\n\n\ndef shout(text: str) -> str:\n    """Shout `text`."""\n    return text.upper()\n'
-SHOUT_DOC = "# Context\nThe shout function upper-cases a text.\n"
+WINDOW = 128_000
 TASKS_PATH = f"{CHANGE_DIR}/tasks.md"
-
-# The declaration of the project profile (#4635) that devops-cli keeps on its default branch. A test
-# world holds it on `main`, as the repository of devops-cli does; `undeclare_steps` takes it off.
-STEPS_FILE = ".devops/roadmap.toml"
-STEPS_DECLARATION = '[project]\ntoolchain = "devops-cli"\n'
 
 OPEN_DRAFT = {
     "state": "open",
@@ -283,6 +276,14 @@ def plan_subject() -> str | None:
 
 
 @pytest.fixture
+def openspec_passes(process_fake: ProcessFake) -> ProcessFake:
+    """git runs for real, and `openspec` accepts every change, as the selection asks it."""
+    process_fake.answer("git", ProcessAnswer(side_effect=git_for_real))
+    process_fake.answer("openspec", ProcessAnswer())
+    return process_fake
+
+
+@pytest.fixture
 def staged_repo(
     stage_repo: StageRepo,
     app_slug: None,
@@ -293,62 +294,6 @@ def staged_repo(
     """`stage_repo` with the staged branch pushed."""
     push_staged_branch(stage_repo, tasks=staged_tasks, files=staged_files, subject=plan_subject)
     return stage_repo
-
-
-# ── The calls of an agent ─────────────────────────────────────────────────────────────────
-
-
-def group_one_calls() -> tuple[tuple[str, dict[str, Any]], ...]:
-    """The calls of an agent that writes the code of group 1 and ticks its task."""
-    return (
-        ("write_file", {"path": "src/devops_cli/shout.py", "content": SHOUT}),
-        ("write_file", {"path": TASKS_PATH, "content": TICKED_FIRST}),
-    )
-
-
-def group_two_calls(tasks: str = TICKED_ALL) -> tuple[tuple[str, dict[str, Any]], ...]:
-    """The calls of an agent that writes the document of group 2 and ticks its task."""
-    return (
-        ("write_file", {"path": "CONTEXT.md", "content": SHOUT_DOC}),
-        ("write_file", {"path": TASKS_PATH, "content": tasks}),
-    )
-
-
-def two_groups(*more: ModelResponse) -> ModelScript:
-    """The replies of a model that completes group 1 and then group 2, then the `more` replies."""
-    return ModelScript(
-        tool_calls(*group_one_calls()),
-        say("Group 1 is done."),
-        say("Group 1 is done."),
-        tool_calls(*group_two_calls()),
-        say("Group 2 is done."),
-        *more,
-    )
-
-
-def a_fix() -> tuple[ModelResponse, ModelResponse]:
-    """The replies of a model that fixes a failed check by changing the code, and says so."""
-    changed = SHOUT + "\n\ndef whisper(text: str) -> str:\n    return text.lower()\n"
-    return (
-        tool_calls(("write_file", {"path": "src/devops_cli/shout.py", "content": changed})),
-        say("Fixed the check."),
-    )
-
-
-def long_run_trace() -> ImplementTrace:
-    """The trace of a long run (#4457): 100 model events of 20,000 input tokens, 300 output
-    tokens and 4 seconds, each followed by one or two shell calls (150 in all), then a failed
-    attempt. Its totals are 2,030,000 tokens and 400.0 seconds, and the bound of the trace drops
-    every model event."""
-    trace = ImplementTrace(step="group 1")
-    calls = 0
-    for number in range(100):
-        trace.model_call("model-a", 20_000, 300, 4.0)
-        for _ in range(1 if number % 2 else 2):
-            trace.tool_call("shell", "git", f"{calls:012x}", "ok", status=0)
-            calls += 1
-    trace.attempt(1, "model-a", "limit_reached", "the step made too many requests", repair=False)
-    return trace
 
 
 # ── Pull request 5, as GitHub answers the job ─────────────────────────────────────────────
@@ -380,10 +325,8 @@ def run_clone() -> Path:
 # The login of the session that the job acts as: the bot of the App, which writes the commits of
 # `publish` (#3702).
 _LOGIN = STAGE_NAME
-# The commits of the bot that `publish` puts on the branch of a drafted run: the work of the run,
-# and the archive (#3702).
+# The commit of the bot that `publish` puts on the branch of a drafted run (#3702).
 WORK_COMMIT = "fix(roadmap): the job drops a comment (#1)"
-ARCHIVE_COMMIT = "docs(spec): archive the change (#1)"
 
 
 class PullFake:
@@ -461,86 +404,6 @@ class PullFake:
 # ── The job, end to end ───────────────────────────────────────────────────────────────────
 
 
-def archive_effect(call: ProcessCall) -> subprocess.CompletedProcess[str]:
-    """What `uv run devops openspec archive <change>` does to the worktree: it moves the change
-    folder under `archive/`, dated."""
-    assert call.cwd is not None
-    words = command_text(call).split()
-    idx = words.index("archive")
-    change = words[idx + 1]
-    source = call.cwd / "openspec" / "changes" / change
-    target = call.cwd / "openspec" / "changes" / "archive" / f"2026-10-29-{change}"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(source, target)
-    return subprocess.CompletedProcess(call.argv, 0, stdout="archived\n")
-
-
-def docs_effect(call: ProcessCall) -> subprocess.CompletedProcess[str]:
-    """What `uv run devops docs generate` does: it writes one generated file."""
-    assert call.cwd is not None
-    (call.cwd / "docs" / "GENERATED.md").parent.mkdir(parents=True, exist_ok=True)
-    (call.cwd / "docs" / "GENERATED.md").write_text("Generated.\n", encoding="utf-8")
-    return subprocess.CompletedProcess(call.argv, 0, stdout="generated\n")
-
-
-STALE_LOCK_COMMANDS = ("uv sync", "uv run", "npm install")
-
-
-def stale_lock_effect(call: ProcessCall) -> subprocess.CompletedProcess[str]:
-    """What a command of `STALE_LOCK_COMMANDS` does on a stale lock (#6557): a `uv sync` or a
-    `uv run` with none of `--frozen`, `--locked` and `--no-sync` locks again and writes `uv.lock`,
-    as uv does, and an `npm install` with no `--no-save` writes `package-lock.json`. The archive
-    and the documents keep the effects of the job world."""
-    text = command_text(call)
-    words = set(text.split())
-    assert call.cwd is not None
-    if text.startswith(("uv sync", "uv run")) and not words & {
-        "--frozen",
-        "--locked",
-        "--no-sync",
-    }:
-        (call.cwd / "uv.lock").write_text("version = 2\n", encoding="utf-8")
-    if text.startswith("npm install") and "--no-save" not in words:
-        (call.cwd / "package-lock.json").write_text('{"lockfileVersion": 3}\n', encoding="utf-8")
-    if text.startswith("uv run devops openspec archive"):
-        return archive_effect(call)
-    if text.startswith("uv run devops docs generate"):
-        return docs_effect(call)
-    return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
-
-
-def move_main_when(
-    world: JobWorld,
-    matches: Callable[[ProcessCall], bool],
-    effect: Callable[[ProcessCall], subprocess.CompletedProcess[str]],
-) -> None:
-    """Make `main` gain a commit that conflicts with the branch, at the first call that `matches`.
-    The call itself has the `effect` that it has without this move."""
-    moved: list[bool] = []
-
-    def move(call: ProcessCall) -> subprocess.CompletedProcess[str]:
-        if not moved:
-            moved.append(True)
-            path = world.repo.clone / "src" / "devops_cli"
-            path.mkdir(parents=True, exist_ok=True)
-            (path / "shout.py").write_text('"""Main shouts."""\n', encoding="utf-8")
-            world.repo.git("add", "-A")
-            world.repo.git("commit", "-q", "-m", "main also adds the shout")
-            world.repo.git("push", "-q", "origin", "main")
-        return effect(call)
-
-    world.programs.answer(matches, ProcessAnswer(side_effect=move))
-
-
-def advance_main(world: JobWorld, name: str = "main-moved.txt", text: str = "Main.\n") -> None:
-    """What a merge does on GitHub: `main` of `origin` gains a commit that writes `name`."""
-    (world.repo.clone / name).parent.mkdir(parents=True, exist_ok=True)
-    (world.repo.clone / name).write_text(text, encoding="utf-8")
-    world.repo.git("add", "-A")
-    world.repo.git("commit", "-q", "-m", f"main adds {name}")
-    world.repo.git("push", "-q", "origin", "main")
-
-
 @dataclass
 class JobWorld:
     """A Staged item, its repository, GitHub and the process edge, ready for a run."""
@@ -574,19 +437,40 @@ class JobWorld:
         limit: int = 1,
         item: int | None = None,
         rebase: bool = True,
-        splitter: Any = None,
-        window: int = WINDOW,
     ) -> ImplementApplied:
         """Plan and apply a run with the scripted model."""
         return apply_implement(
             self.store,
             self.plan(item=item, limit=limit),
-            source=self.repo.clone,
             rebase=rebase,
             model=script.model(),
-            window=window,
-            splitter=splitter,
+            window=WINDOW,
         )
+
+    def delivery(
+        self, number: int = 1, *, archive: bool = True, at: Path | None = None
+    ) -> Callable[[], None]:
+        """What the shell of the agent does for a whole change: write the code, tick each task,
+        archive the change and commit. `at` is the clone of a run whose folder the test made."""
+
+        def effect() -> None:
+            clone = at or run_clone()
+            (clone / "src" / "devops_cli").mkdir(parents=True, exist_ok=True)
+            (clone / "src" / "devops_cli" / "shout.py").write_text(SHOUT, encoding="utf-8")
+            change = next((clone / "openspec" / "changes").glob(f"{number}-*"))
+            (change / "tasks.md").write_text(TICKED_ALL, encoding="utf-8")
+            if archive:
+                target = change.parent / "archive" / f"2026-10-29-{change.name}"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(change, target)
+            git(clone, "add", "-A")
+            git(clone, "commit", "-q", "-m", "fix(roadmap): keep the last comment")
+
+        return effect
+
+    def delivers(self, number: int = 1, **kwargs: Any) -> ModelScript:
+        """The script of a model that delivers the change of item `number` in one turn."""
+        return ModelScript(say("Done."), effects={1: self.delivery(number, **kwargs)})
 
     def issue_comments(self, number: int = 1) -> list[str]:
         """The bodies of the comments on an item."""
@@ -607,14 +491,6 @@ class JobWorld:
         return out.splitlines()
 
 
-def undeclare_steps(repo: StageRepo) -> None:
-    """Take the declaration of the project steps off `main` of `origin`, as a target repository
-    that is not devops-cli has none."""
-    repo.git("rm", "-q", STEPS_FILE)
-    repo.git("commit", "-q", "-m", "Declare no project step")
-    repo.git("push", "-q", "origin", "main")
-
-
 def _world(
     repo: StageRepo,
     github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
@@ -626,15 +502,12 @@ def _world(
     planned: bool,
 ) -> JobWorld:
     """The job in a runner, with pull request 5 as a draft whose checks pass, and the process edge,
-    where git runs for real and the project's own commands are answered. The kernel call that makes
-    the job's process unreadable is answered too: it would change the test run. For a Planned item,
+    where git runs for real, and `openspec` and `pre-commit` pass. The kernel call that makes the
+    job's process unreadable is answered too: it would change the test run. For a Planned item,
     GitHub makes pull request 5 when the job opens it."""
-    repo.track({STEPS_FILE: STEPS_DECLARATION})
     monkeypatch.setattr("devops_cli.core.process_hardening._prctl", lambda *_args: 0)
     # The runner Job acts as the App, with a token for the one repository. The test mints no token.
-    monkeypatch.setattr(
-        "devops_cli.roadmap.implement.implement_run.acts_as_github_app", lambda: True
-    )
+    monkeypatch.setattr("devops_cli.roadmap.phases.guard.acts_as_github_app", lambda: True)
     # The local `origin` stands for the repository on GitHub, which `prepare` clones and `publish`
     # pushes to (#3702).
     monkeypatch.setattr(implement_phases, "CONST_GITHUB_CLONE_URL", str(repo.origin))
@@ -649,27 +522,8 @@ def _world(
         service={"github_app": {"token_repository": STAGE_REPO}},
     )
     programs.answer("git", ProcessAnswer(side_effect=git_for_real))
-    programs.answer(
-        lambda call: (
-            command_text(call).startswith("uv run devops openspec archive")
-            or command_text(call).startswith("openspec archive")
-        ),
-        ProcessAnswer(side_effect=archive_effect),
-    )
-    programs.answer(
-        lambda call: command_text(call).startswith("uv run devops docs generate"),
-        ProcessAnswer(side_effect=docs_effect),
-    )
-    programs.answer(
-        lambda call: (
-            any(
-                tool in command_text(call)
-                for tool in ("ast-grep scan", "mutmut", "diff-cover", "coverage xml")
-            )
-            or ("pytest" in command_text(call) and "--cov" in command_text(call))
-        ),
-        ProcessAnswer(),
-    )
+    programs.answer("openspec", ProcessAnswer())
+    programs.answer("pre-commit", ProcessAnswer())
     route_pull_status(api)
     if planned:
         api.route(

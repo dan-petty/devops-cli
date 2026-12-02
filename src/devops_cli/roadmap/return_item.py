@@ -93,7 +93,8 @@ def apply_return(
     store: RoadmapStore, plan: ReturnPlan, *, clear_implement: bool = True
 ) -> PostedComment:
     """Comment on the issue, then set its Status to New through the one Status writer. Clears the
-    implement run keys unless `clear_implement` is False (used by in-pod runner returns). It gives
+    implement run keys unless `clear_implement` is False, as for the discard of an implementation,
+    whose caller names the keys to clear. It gives
     what the store says of the comment, so a job can link it (#6194, #5251)."""
     item = store.item(plan.item_number)
     if item is None:

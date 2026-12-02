@@ -9,7 +9,6 @@ pull request in that issue. The others are the messages that the job itself writ
 from __future__ import annotations
 
 from datetime import timedelta
-from pathlib import Path
 from typing import NamedTuple
 
 import pytest
@@ -40,7 +39,6 @@ from devops_cli.roadmap.failure import (
     failure_lines,
     left_action,
 )
-from devops_cli.roadmap.implement.implement_step import commands_failure
 from devops_cli.roadmap.stage.stage import (
     StageApplied,
     StagedChange,
@@ -53,8 +51,6 @@ from devops_cli.roadmap.stage.stage_eval_cases import DefectType, Severity
 from devops_cli.roadmap.stage.stage_verify import Finding, Locator, PlanPart
 from devops_cli.roadmap.stores.store import Item
 from tests.support.builders import make_stage_proposal
-from tests.support.fakes.process import ProcessFake
-from tests.support.implement_step import make_checkout
 
 TEXTS = MESSAGES.roadmap
 
@@ -141,44 +137,20 @@ FROM_THE_JOB = [
     ),
     pytest.param(
         FailureEvidence(
-            text=TEXTS.implement_stop_hooks_failed.format(stage="pre-push", status=1, output="")
+            text=TEXTS.agent_hooks_failed.format(check="pre-push", rounds=3), check="pre-push"
         ),
         FailureClass.LINT,
         id="lint-hooks",
     ),
     pytest.param(
-        FailureEvidence(
-            text=TEXTS.implement_over_window.format(
-                measured=9000, limit=6000, window=8000, reserve=2000
-            )
-        ),
+        FailureEvidence(text=TEXTS.draft_unticked_tasks.format(count=1)),
         FailureClass.PLAN_DEFECT,
-        id="plan-inputs-over-the-window",
-    ),
-    pytest.param(
-        FailureEvidence(text="Task group 2, Route the stage row, has a task that is not ticked."),
-        FailureClass.PLAN_DEFECT,
-        id="plan-unticked-group",
+        id="plan-unticked-tasks",
     ),
     pytest.param(
         FailureEvidence(text=TEXTS.stage_ready_needs_fix.format(pull=5)),
         FailureClass.PLAN_DEFECT,
         id="plan-open-finding",
-    ),
-    pytest.param(
-        FailureEvidence(text=TEXTS.implement_stop_no_test_file),
-        FailureClass.PLAN_DEFECT,
-        id="plan-no-test-file",
-    ),
-    pytest.param(
-        FailureEvidence(text=TEXTS.implement_stop_base_passes.format(files="tests/test_sample.py")),
-        FailureClass.PLAN_DEFECT,
-        id="plan-base-passes",
-    ),
-    pytest.param(
-        FailureEvidence(text=TEXTS.implement_stop_base_errors.format(files="tests/test_sample.py")),
-        FailureClass.PLAN_DEFECT,
-        id="plan-base-errors",
     ),
     pytest.param(
         FailureEvidence(text="The function is already deleted in the current codebase."),
@@ -205,9 +177,7 @@ FROM_THE_JOB = [
     ),
     pytest.param(FailureEvidence(exit_status=124), FailureClass.TIMEOUT, id="timeout-exit-status"),
     pytest.param(
-        FailureEvidence(
-            text=TEXTS.implement_stop_program_timeout.format(command="uv run pytest", seconds=900)
-        ),
+        FailureEvidence(text="TimeoutExpired: Command timed out after 900 seconds"),
         FailureClass.TIMEOUT,
         id="timeout-command",
     ),
@@ -215,11 +185,6 @@ FROM_THE_JOB = [
         FailureEvidence(refusal="Command 'curl' is not allowed."),
         FailureClass.REFUSED_TOOL,
         id="refused-tool",
-    ),
-    pytest.param(
-        FailureEvidence(text="Refused commands: cd 2. Other retries: 0."),
-        FailureClass.REFUSED_TOOL,
-        id="refused-commands",
     ),
     pytest.param(
         FailureEvidence(text=TEXTS.implement_stop_rebase.format(branch="main", output="CONFLICT")),
@@ -278,13 +243,6 @@ CLAIM = (
 )
 
 
-def _scoped(name: str, command: str, output: str) -> str:
-    """The reason of a scoped check that still failed after the fix rounds."""
-    return TEXTS.implement_stop_scoped_failed.format(
-        name=name, rounds=3, command=command, output=output
-    )
-
-
 class Stop(NamedTuple):
     reason: str
     expected: FailureClass
@@ -296,36 +254,30 @@ class Stop(NamedTuple):
 STOPS = [
     pytest.param(
         Stop(
-            _scoped(
-                "pre-push", "uv run pre-commit run", "ruff-check....Failed\nE501 Line too long"
-            ),
+            TEXTS.agent_hooks_failed.format(check="pre-push", rounds=3),
             FailureClass.LINT,
             check="pre-push",
             log="ruff-check....Failed\nE501 Line too long",
         ),
-        id="scoped-check-lint",
+        id="hooks-lint",
     ),
     pytest.param(
         Stop(
-            _scoped(
-                "static", "uv run devops ci --check --only types", "a.py:3: error: bad  [misc]"
-            ),
+            TEXTS.agent_hooks_failed.format(check="pre-push", rounds=3),
             FailureClass.TYPES,
-            check="static",
-            log="uv run mypy --strict a.py\na.py:3: error: bad  [misc]",
+            check="pre-push",
+            log="mypy....Failed\na.py:3: error: bad  [misc]",
         ),
-        id="scoped-check-types",
+        id="hooks-types",
     ),
     pytest.param(
         Stop(
-            _scoped(
-                "tests", "uv run devops ci test tests/test_x.py", "FAILED tests/test_x.py::test_y"
-            ),
+            TEXTS.agent_hooks_failed.format(check="pre-push", rounds=3),
             FailureClass.TEST,
-            check="tests",
+            check="pre-push",
             log="FAILED tests/test_x.py::test_y - AssertionError\n1 failed, 3 passed",
         ),
-        id="scoped-check-test",
+        id="hooks-test",
     ),
     pytest.param(
         Stop(
@@ -335,22 +287,6 @@ STOPS = [
             log="FAILED tests/test_x.py::test_y\n1 failed",
         ),
         id="scoped-log-decides-with-no-reason",
-    ),
-    pytest.param(
-        Stop(
-            TEXTS.implement_stop_command_failed.format(
-                command="uv run mypy --strict a.py", status=1, output="a.py:1: error: x  [misc]"
-            ),
-            FailureClass.TYPES,
-        ),
-        id="verification-command-types",
-    ),
-    pytest.param(
-        Stop(
-            TEXTS.implement_stop_command_refused.format(command="curl x", reason="not allowed"),
-            FailureClass.REFUSED_TOOL,
-        ),
-        id="verification-command-refused",
     ),
     pytest.param(Stop(EXCERPT_2735, FailureClass.REFUSED_TOOL), id="tool-retries-exceeded"),
     pytest.param(Stop(EXCERPT_2747, FailureClass.PARSER), id="ollama-parser"),
@@ -377,13 +313,6 @@ STOPS = [
     ),
     pytest.param(
         Stop(
-            TEXTS.implement_stop_program_timeout.format(command="uv run x", seconds=900),
-            FailureClass.TIMEOUT,
-        ),
-        id="command-timeout",
-    ),
-    pytest.param(
-        Stop(
             TEXTS.implement_stop_rebase.format(branch="main", output="CONFLICT (content)"),
             FailureClass.CONFLICT,
         ),
@@ -394,7 +323,7 @@ STOPS = [
         id="checks-unread",
     ),
     pytest.param(
-        Stop(TEXTS.implement_stop_no_change, FailureClass.CI_INFRA),
+        Stop(TEXTS.agent_no_commit, FailureClass.CI_INFRA),
         id="a-no-change-reason-alone-is-ci-infra",
     ),
 ]
@@ -415,16 +344,14 @@ def test_each_synthetic_stop_text_has_its_class(stop: Stop) -> None:
 
 def test_the_words_already_implemented_do_not_give_premise_false() -> None:
     """The claim of the agent is no evidence (#2116): the evidence has no field for it, and the
-    reason of a fix step that changed no file is not read for it."""
+    reason of a run with no commit is not read for it."""
     assert "agent" not in FailureEvidence._fields
-    assert classify_failure(FailureEvidence(text=TEXTS.implement_stop_no_change)) is (
-        FailureClass.CI_INFRA
-    )
+    assert classify_failure(FailureEvidence(text=TEXTS.agent_no_commit)) is (FailureClass.CI_INFRA)
     assert classify_failure(FailureEvidence(text=f"{CLAIM}\n{EXCERPT_2175}")) is FailureClass.TYPES
 
 
-# The classes that a site of the step sets and the classifier never returns. The tests of the step
-# (test_roadmap_implement_step_failure_class.py and the job tests) run each site.
+# The classes that a site of a job sets, or that only a record of an earlier job holds, and that
+# the classifier never returns.
 TYPED_BY_SITE = {
     FailureClass.NO_CHANGE_IN_FIX,
     FailureClass.TESTS_LOST,
@@ -599,7 +526,7 @@ def test_each_class_has_exactly_one_default_action_in_one_table() -> None:
 def test_the_default_actions_are_the_ones_of_the_design() -> None:
     expected = {
         "provider": "retry",
-        "parser": "change_tier",
+        "parser": "wait",
         "test": "repair",
         "lint": "repair",
         "types": "repair",
@@ -653,23 +580,11 @@ def test_the_lines_of_a_stop_name_the_class_the_action_taken_and_the_action_left
     assert plain.splitlines() == [
         "Failure class: `parser`.",
         "Action taken: none.",
-        "Action left: `change_tier`: run the item with a stronger model tier.",
+        "Action left: `wait`: wait for a person.",
     ]
     assert repaired.splitlines() == [
         "Failure class: `test`.",
         "Action taken: `repair`, 3 fix round(s).",
-        "Action left: `wait`: wait for a person.",
-    ]
-
-
-def test_a_tier_change_that_did_not_work_is_taken_and_leaves_wait() -> None:
-    """A parser failure that moved the step to another tier took `change_tier` (#3060)."""
-    moved = failure_lines(FailureClass.PARSER, tier_changes=1)
-
-    assert left_action(FailureClass.PARSER, FailureAction.CHANGE_TIER) is FailureAction.WAIT
-    assert moved.splitlines() == [
-        "Failure class: `parser`.",
-        "Action taken: `change_tier`, 1 tier move(s).",
         "Action left: `wait`: wait for a person.",
     ]
 
@@ -681,48 +596,6 @@ def test_failure_lines_names_amend_taken_and_wait_left() -> None:
         "Action taken: `amend`.",
         "Action left: `wait`: wait for a person.",
     ]
-
-
-# ── A refused verification command is a refused tool (#3263) ──────────────────────────────
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "curl http://example.com",
-        "curl",
-        "python",
-        "rg",
-        "docker buildx build .",
-        "uv run 'devops",
-        "! git grep -O name src/",
-        "! git grep -n name src/ | cat",
-        "! git grep -n name",
-        "grep -n zz " + "a" * 3000,
-    ],
-    ids=[
-        "program",
-        "one-word",
-        "python",
-        "rg",
-        "multi-word",
-        "unparsed",
-        "option",
-        "shape-pipe",
-        "no-path",
-        "too-long",
-    ],
-)
-def test_a_refused_verification_command_is_a_refused_tool_that_waits_for_a_person(
-    tmp_path: Path, implement_programs: ProcessFake, command: str
-) -> None:
-    """The text lists `mypy` and `ruff` among the allowed programs, and the rules for a type check
-    read that word. The rule for a refused command comes first, from the text of the message."""
-    reason = commands_failure(make_checkout(tmp_path), [command])
-
-    assert reason is not None
-    klass = classify_failure(FailureEvidence(text=reason))
-    assert (klass, action_for(klass)) == (FailureClass.REFUSED_TOOL, FailureAction.WAIT)
 
 
 SPENT_KEY_JOB_LOG = (
@@ -749,50 +622,6 @@ def test_the_log_of_a_stage_job_on_a_spent_key_is_spend_limit_and_waits_for_a_pe
 )
 def test_a_text_with_no_spend_limit_error_is_not_spend_limit(text: str) -> None:
     assert classify_failure(FailureEvidence(text=text)) is not FailureClass("spend_limit")
-
-
-def test_the_rule_for_a_refused_command_is_the_message_of_the_step() -> None:
-    reason = TEXTS.implement_stop_command_refused.format(command="x y", reason="mypy is a word")
-
-    assert classify_failure(FailureEvidence(text=reason)) is FailureClass.REFUSED_TOOL
-
-
-def test_a_verification_command_that_ran_and_failed_is_not_a_refused_tool() -> None:
-    reason = TEXTS.implement_stop_command_failed.format(
-        command="uv run mypy --strict -- a.py", status=1, output="a.py:1: error: x  [misc]"
-    )
-
-    assert classify_failure(FailureEvidence(text=reason)) is FailureClass.TYPES
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "python -m pytest tests/roadmap/test_rate_limit.py",
-        "! git grep -n 'timed out' src/ -x",
-        "! git grep -n x src/ -k 'out of memory'",
-        "! git grep -n x src/ -k 'merge conflict'",
-        "! git grep -n x src/ -k JSONDecodeError",
-        "curl https://example.com/ModelHTTPError",
-    ],
-    ids=["rate-limit", "timed-out", "out-of-memory", "merge-conflict", "parser", "provider"],
-)
-def test_a_word_of_a_refused_command_does_not_change_its_class(
-    tmp_path: Path, implement_programs: ProcessFake, command: str
-) -> None:
-    """The echoed command can hold the words of any other rule, so the rule for a refused command
-    is read first, at the start of the text."""
-    reason = commands_failure(make_checkout(tmp_path), [command])
-
-    assert reason is not None
-    klass = classify_failure(FailureEvidence(text=reason))
-    assert (klass, action_for(klass)) == (FailureClass.REFUSED_TOOL, FailureAction.WAIT)
-
-
-def test_a_refused_command_inside_a_longer_text_is_not_the_rule_for_a_refused_command() -> None:
-    inner = TEXTS.implement_stop_command_refused.format(command="x", reason="y")
-
-    assert classify_failure(FailureEvidence(text=f"timed out\n{inner}")) is FailureClass.TIMEOUT
 
 
 def test_a_staged_item_with_an_open_finding_is_a_failed_attempt_not_a_staged_plan() -> None:
@@ -927,7 +756,6 @@ def test_step_name_holds_the_step_of_each_job_that_records_one() -> None:
         "select",
         "gate",
         "review",
-        "checks",
         "publish",
         "judge",
         "read",

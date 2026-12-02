@@ -18,8 +18,6 @@ them: the fail-to-pass replay loads this module against a base tree that does no
 
 from __future__ import annotations
 
-import subprocess
-from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -27,18 +25,10 @@ import pytest
 from devops_cli.exceptions import RoadmapIntakeError
 from devops_cli.exceptions.git import GitHubOperationError, GitHubRateLimitError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
-from devops_cli.roadmap.failure import StepName
 from devops_cli.roadmap.intake.intake import apply_intake, raise_for_failed_placements
-from tests.support.fakes.process import ProcessAnswer, ProcessCall
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.implement_step import command_text, git_for_real
-from tests.support.model_script import say, tool_calls
 from tests.support.paths import REPO_ROOT
-from tests.support.roadmap_implement import (
-    SHOUT,
-    JobWorld,
-    two_groups,
-)
+from tests.support.roadmap_implement import JobWorld
 from tests.support.roadmap_intake import FakeModel, Roadmap
 from tests.support.roadmap_run import (
     NOW,
@@ -61,18 +51,6 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 INTAKE_CANDIDATES = "devops_cli_roadmap_intake_candidates_total"
 STEP_SECONDS = "devops_cli_roadmap_step_seconds"
 INTAKE_RESULTS = {"placed", "duplicate", "skipped", "failed"}
-IMPLEMENT_STEPS = {"checks", "publish"}
-CHECK_SECONDS = 10.0
-PUSH_SECONDS = 2.0
-
-STATIC = "uv run devops ci --check --only docs,openspec"
-PRE_PUSH = (
-    "uv run --frozen pre-commit run --hook-stage pre-push --from-ref origin/main --to-ref HEAD"
-)
-CONFIG = ".pre-commit-config.yaml"
-HOOKS = "repos:\n  - repo: local\n    hooks: []\n"
-TEST_MODULE = "tests/test_shout.py"
-
 Sample = tuple[dict[str, Any], int, float]
 
 
@@ -256,58 +234,6 @@ def test_intake_outcome_the_instrument_is_a_counter_with_its_series_count_and_do
 # ── Implement ─────────────────────────────────────────────────────────────────
 
 
-@pytest.fixture
-def hooked_world(job_world: JobWorld) -> JobWorld:
-    """The job world, with the hook configuration and a test module on `main` of `origin`, so that
-    the scoped checks of the job have commands to run."""
-    repo = job_world.repo
-    (repo.clone / CONFIG).write_text(HOOKS, encoding="utf-8")
-    (repo.clone / TEST_MODULE).parent.mkdir(exist_ok=True)
-    (repo.clone / TEST_MODULE).write_text("from devops_cli.shout import shout\n", encoding="utf-8")
-    repo.git("add", "-A")
-    repo.git("commit", "-q", "-m", "Add the hooks and a test")
-    repo.git("push", "-q", "origin", "main")
-    return job_world
-
-
-def _taking(
-    world: JobWorld,
-    matches: Callable[[ProcessCall], bool],
-    seconds: float,
-    effect: Callable[[ProcessCall], subprocess.CompletedProcess[str]] | None = None,
-) -> None:
-    """Each command that `matches` does its `effect` (it exits 0 by default) and then takes
-    `seconds` on the fake clock."""
-
-    def run(call: ProcessCall) -> subprocess.CompletedProcess[str]:
-        done = effect(call) if effect else subprocess.CompletedProcess(call.argv, 0, stdout="")
-        world.clock.shift(seconds)
-        return done
-
-    world.programs.answer(matches, ProcessAnswer(side_effect=run))
-
-
-def _is_push(call: ProcessCall) -> bool:
-    return call.argv[0] == "git" and "push" in call.argv
-
-
-def _fails(world: JobWorld, command: str) -> None:
-    """`command` exits 1 with a report, each time it runs."""
-    world.programs.answer(
-        lambda call: command_text(call).startswith(command),
-        ProcessAnswer(returncode=1, stdout="ruff-check....Failed\n"),
-    )
-
-
-def _fix(round_number: int) -> tuple[Any, Any]:
-    """A fix that changes the code in a way that no earlier fix did."""
-    changed = SHOUT + "".join(f"\n\nVALUE_{k} = {k}\n" for k in range(round_number))
-    return (
-        tool_calls(("write_file", {"path": "src/devops_cli/shout.py", "content": changed})),
-        say(f"Fixed round {round_number}."),
-    )
-
-
 def _steps(otlp: FakeCollector) -> list[Sample]:
     """Each point of the step seconds histogram, as (attributes, count, sum), in a stable order."""
     found: list[Sample] = []
@@ -320,136 +246,19 @@ def _steps(otlp: FakeCollector) -> list[Sample]:
     return sorted(found, key=lambda sample: sorted(sample[0].items()))
 
 
-def _implement(otlp: FakeCollector) -> dict[tuple[str, str], tuple[int, float]]:
-    """The count and the sum of each (step, result) pair of the row `implement`, after a check
-    that every sample holds the four labels and no other, for the repository of the job."""
-    samples = [sample for sample in _steps(otlp) if sample[0].get("row") == "implement"]
-    assert {tuple(sorted(attrs)) for attrs, _, _ in samples} <= {("repo", "result", "row", "step")}
-    assert {attrs["repo"] for attrs, _, _ in samples} <= {STAGE_REPO}
-    return {(attrs["step"], attrs["result"]): (count, total) for attrs, count, total in samples}
-
-
-def test_implement_step_a_run_emits_one_sample_for_the_checks_and_the_publish(
-    hooked_world: JobWorld, otlp: FakeCollector
+@pytest.mark.parametrize("world", ["job_world", "planned_world"], ids=["staged", "planned"])
+def test_implement_step_a_run_emits_one_sample_for_the_publish(
+    request: pytest.FixtureRequest, otlp: FakeCollector, world: str
 ) -> None:
-    """A Staged item with a draft pull request: the scoped checks run once, and the branch is
-    pushed once. The job watches no check (#6559)."""
-    applied = hooked_world.run(two_groups())
+    """The push of the branch and the draft are the one timed step of the implement row, for a
+    Staged item and for a Planned item with no branch yet (#4067)."""
+    job: JobWorld = request.getfixturevalue(world)
 
-    steps = _implement(otlp)
-    assert (applied.drafted, {step: count for (step, _), (count, _) in steps.items()}) == (
-        (1,),
-        {"checks": 1, "publish": 1},
+    applied = job.run(job.delivers())
+
+    [(attrs, count, _)] = _steps(otlp)
+    assert applied.drafted == (1,)
+    assert (attrs, count) == (
+        {"repo": STAGE_REPO, "row": "implement", "step": "publish", "result": "ok"},
+        1,
     )
-    assert {result for _, result in steps} == {"ok"}
-
-
-def test_implement_step_a_planned_item_publishes_its_branch_in_the_publish_sample(
-    planned_world: JobWorld, otlp: FakeCollector
-) -> None:
-    """A Planned item has no branch yet: its first push publishes it and opens the draft pull
-    request. That is the publish step too."""
-    applied = planned_world.run(two_groups())
-
-    steps = _implement(otlp)
-    assert (applied.drafted, {step: count for (step, _), (count, _) in steps.items()}) == (
-        (1,),
-        {"checks": 1, "publish": 1},
-    )
-
-
-def test_implement_step_publish_excludes_the_seconds_of_the_scoped_checks(
-    hooked_world: JobWorld, otlp: FakeCollector
-) -> None:
-    """The scoped checks take 10 s and the push takes 2 s on the fake clock. `_push` runs the
-    checks first, so a timer around `_push` would put the 10 s in both samples."""
-    _taking(hooked_world, lambda call: command_text(call).startswith(STATIC), CHECK_SECONDS)
-    _taking(hooked_world, _is_push, PUSH_SECONDS, git_for_real)
-
-    hooked_world.run(two_groups())
-
-    steps = _implement(otlp)
-    assert steps[("checks", "ok")][1] >= CHECK_SECONDS
-    assert PUSH_SECONDS <= steps[("publish", "ok")][1] < CHECK_SECONDS
-
-
-def test_implement_step_a_scoped_check_that_no_fix_repairs_sends_one_checks_sample_with_error(
-    hooked_world: JobWorld, otlp: FakeCollector
-) -> None:
-    """One sample covers one call of the scoped checks with its fix rounds, and the stop of the
-    call is an error. The job pushes nothing, so no publish sample follows."""
-    _fails(hooked_world, PRE_PUSH)
-
-    applied = hooked_world.run(two_groups(*_fix(1), *_fix(2), *_fix(3)))
-
-    steps = _implement(otlp)
-    assert (applied.stopped, {step: count for step, (count, _) in steps.items()}) == (
-        (1,),
-        {("checks", "error"): 1},
-    )
-
-
-def test_implement_step_the_stage_samples_and_the_implement_samples_share_the_labels(
-    hooked_world: JobWorld, otlp: FakeCollector
-) -> None:
-    """A run of the implement job sends no sample under another row, and the step values are
-    the two of the implement row."""
-    hooked_world.run(two_groups())
-
-    samples = _steps(otlp)
-    assert {attrs["row"] for attrs, _, _ in samples} == {"implement"}
-    assert {attrs["step"] for attrs, _, _ in samples} == IMPLEMENT_STEPS
-
-
-def test_implement_step_the_instrument_text_states_four_series_for_the_implement_row() -> None:
-    """2 steps and 2 results make 4 series for one repository. The buckets add none. The stage
-    row keeps its 10 series, so one repository holds 14."""
-    from devops_cli.telemetry.instruments import INSTRUMENTS
-
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    documented = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
-
-    description = declared[STEP_SECONDS].description
-    assert "4 series" in description
-    assert "10 series" in description
-    assert "implement" in description
-    assert "4 series" in documented
-
-
-# ── The step names ────────────────────────────────────────────────────────────
-
-
-def test_step_names_checks_and_publish_are_members_of_step_name() -> None:
-    assert (StepName.CHECKS.value, StepName.PUBLISH.value) == ("checks", "publish")
-
-
-def test_step_names_the_step_values_of_a_run_are_members_of_step_name(
-    hooked_world: JobWorld, otlp: FakeCollector
-) -> None:
-    hooked_world.run(two_groups())
-
-    sent = {attrs["step"] for attrs, _, _ in _steps(otlp)}
-    members = {step.value for step in StepName}
-    assert (sent <= members, IMPLEMENT_STEPS <= members, sent >= IMPLEMENT_STEPS) == (
-        True,
-        True,
-        True,
-    )
-
-
-def test_step_names_the_new_steps_are_one_word_and_come_after_the_steps_that_exist() -> None:
-    assert [step.value for step in StepName][7:9] == ["checks", "publish"]
-
-
-def test_step_names_the_tail_of_step_name_does_not_move_a_stored_step() -> None:
-    """The ledger of the jobs stores the value of a step. The members that exist keep their
-    values, and the new members add to them."""
-    assert [step.value for step in StepName][:7] == [
-        "plan",
-        "apply",
-        "investigate",
-        "place",
-        "select",
-        "gate",
-        "review",
-    ]

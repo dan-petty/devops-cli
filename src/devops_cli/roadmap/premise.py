@@ -1,5 +1,4 @@
-"""The definition check that the stage probe, the refine context and the implement job share
-(#3417, #4638).
+"""The definition check that the stage probe and the refine context share (#3417, #4638).
 
 A name is defined at a commit when a source file of that commit defines it. One `git grep` finds
 the lines of the source files that name it as a whole word. A Python line defines it when it holds
@@ -7,9 +6,8 @@ its `def`, `async def` or `class`, or an assignment of it at the start of a line
 line defines it, one more `git grep` reads the files of the other languages that name it, and the
 tree-sitter grammar of the language of each file confirms a definition, as `TreeSitterEngine` reads
 the symbols of a file for the code map. The stage probe asks the staging commit whether an
-identifier that the issue cites is defined (#3011). The implement job asks the branch tip whether a
-name of the `Adds:` line of a behavior group is already there (#3417, #3453). Both ask one
-question, so both call this module.
+identifier that the issue cites is defined (#3011), and the refine context asks the same of its
+commit. Both ask one question, so both call this module.
 
 The check reads the commit, never the working tree: a line that only an uncommitted change holds
 is no definition of the commit.
@@ -25,9 +23,7 @@ from typing import TYPE_CHECKING
 
 from devops_cli.ai.ast.engine import TreeSitterEngine, detect_language
 from devops_cli.config.constants import CONST_ROADMAP_DEFINITION_READ_FILES
-from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.refine.refine import SYMBOL_PATHSPECS, git_result
-from devops_cli.roadmap.step_files import TaskGroup
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -129,27 +125,4 @@ def defines(source: Path, sha: str, name: str, git: GitResult = git_result) -> b
     return bool(definition_lines(source, sha, name, git))
 
 
-def false_premises(
-    source: Path, sha: str, group: TaskGroup, git: GitResult = git_result
-) -> tuple[str, ...]:
-    """The evidence for each name of the `Adds:` line of `group` that commit `sha` already
-    defines: the group, the name and the definition line. Empty when the premise of the group
-    holds. The plan states the names in that line (#3453), so no rule reads the prose of a task: a
-    task that names a guard only as the place of a change, or as the text of a test, adds nothing.
-    A code span of the line that is no identifier, such as `TaskGroup.added_names`, gets no check,
-    because the lookup reads a definition of one identifier. The check reads the commit and writes
-    nothing."""
-    found: list[str] = []
-    for name in group.added_names:
-        if not name.isidentifier():
-            continue
-        if lines := definition_lines(source, sha, name, git):
-            found.append(
-                MESSAGES.roadmap.premise_guard_defined.format(
-                    group=group.number, name=name, line=lines[0]
-                )
-            )
-    return tuple(found)
-
-
-__all__ = ["defines", "definition_lines", "false_premises"]
+__all__ = ["defines", "definition_lines"]

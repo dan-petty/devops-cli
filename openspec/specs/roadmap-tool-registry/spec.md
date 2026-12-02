@@ -16,25 +16,6 @@ The project SHALL keep one tool registry in `src/devops_cli/roadmap/tools.py`, a
 - **WHEN** a test reads the names of the registry
 - **THEN** each name appears once and the table gives one purpose for it
 
-### Requirement: The three jobs have a toolset setting
-The settings `roadmap.stage.toolset`, `roadmap.implement.toolset` and `roadmap.review.toolset` SHALL exist, and the tools of each value SHALL come from the registry.
-
-#### Scenario: The implement and review defaults are base
-- **WHEN** a test reads the default of `roadmap.implement.toolset` and of `roadmap.review.toolset`
-- **THEN** each value is `base`
-
-#### Scenario: The implement base is the six step tools
-- **WHEN** a test reads the names that the `implement` holder gives
-- **THEN** the names are `read_file`, `write_file`, `edit_file`, `list_files`, `grep` and `shell`
-
-#### Scenario: The stage setting keeps its two values
-- **WHEN** a test reads `roadmap.stage.toolset`
-- **THEN** `base` names the nine stage tools, and `extended` names those nine and `references`, `read_issue` and `find_issues`
-
-#### Scenario: A value outside the setting is refused
-- **WHEN** a config file or a variable sets an implement toolset other than `base`
-- **THEN** the settings load fails and the message names the variable
-
 ### Requirement: A table name must be a registry entry
 A test MUST fail when a role table or a toolset names a tool that the registry does not hold.
 
@@ -63,3 +44,18 @@ The registry SHALL name `brain_search` and `brain_show` as read-only tools of th
 #### Scenario: Each job table holds the brain read tools
 - **WHEN** A test asks the tool names of the planning, implementation and review holders.
 - **THEN** Each table holds `brain_search` and `brain_show`, and the registry marks both read-only.
+
+### Requirement: Two jobs have a toolset setting
+The settings `roadmap.stage.toolset` and `roadmap.review.toolset` SHALL exist, and the tools of each value SHALL come from the registry. The agent of the implement job SHALL take the tools of the stock `Coder`, which the registry does not name.
+
+#### Scenario: The review default is base
+- **WHEN** a test reads the default of `roadmap.review.toolset`
+- **THEN** the value is `base`
+
+#### Scenario: The stage setting keeps its two values
+- **WHEN** a test reads `roadmap.stage.toolset`
+- **THEN** `base` names the nine stage tools, and `extended` names those nine and `references`, `read_issue` and `find_issues`
+
+#### Scenario: A value outside the setting is refused
+- **WHEN** a config file or a variable sets a review toolset other than `base`
+- **THEN** the settings load fails and the message names the variable

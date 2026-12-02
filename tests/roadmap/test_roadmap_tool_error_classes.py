@@ -11,12 +11,12 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 from pydantic_ai import Agent, ModelRetry
+from pydantic_ai.capabilities import Hooks
 from typer._click.exceptions import NoSuchOption
 
 from devops_cli import __version__
 from devops_cli.roadmap.agent_run import ToolErrorClass, ToolOutcome
 from devops_cli.roadmap.failure import FailureClass
-from devops_cli.roadmap.implement.implement_tool_log import ToolCallLog
 from devops_cli.roadmap.job_grade import GradeWindow
 from devops_cli.roadmap.job_grade_report import grade_report, render_grade_report
 from devops_cli.roadmap.job_result import (
@@ -30,7 +30,7 @@ from devops_cli.roadmap.refine.refine_investigation import InvestigationTools, i
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
 from devops_cli.roadmap.stage.stage_change import StageProposal
 from devops_cli.roadmap.stage.stage_toolbox import ToolboxClient
-from devops_cli.roadmap.tool_metrics import emit_tool_call, start_run
+from devops_cli.roadmap.tool_metrics import emit_tool_call, observe_tool_calls, start_run
 from devops_cli.server.json_logs import JsonLogFormatter
 from devops_cli.telemetry.instruments import ROADMAP_TOOL_CALLS_TOTAL
 from devops_cli.telemetry.usage_errors import record_usage_error
@@ -58,6 +58,11 @@ def _init_git_repo(root: Path) -> str:
     return subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True
     ).stdout.strip()
+
+
+def _observed(row: str) -> Hooks[None]:
+    """The hooks that count each tool call of an agent of the row."""
+    return observe_tool_calls(Hooks[None](), row=row, toolset="coder")
 
 
 class _Answer(BaseModel):
@@ -99,10 +104,8 @@ def test_counter_label_set_and_closed_error_classes(otlp: FakeCollector) -> None
         assert attrs["error_class"] in expected_classes
 
 
-def test_refused_shell_call_emits_refused_outcome_and_class(
-    tmp_path: Path, otlp: FakeCollector
-) -> None:
-    """A refused shell call in ToolCallLog emits outcome=refused and error_class=refused."""
+def test_refused_shell_call_emits_refused_outcome_and_class(otlp: FakeCollector) -> None:
+    """A refused shell call emits outcome=refused and error_class=refused."""
 
     def run_command(command: str) -> str:
         raise ModelRetry(f"Command refused: {command}") from PermissionError("not allowed")
@@ -111,7 +114,7 @@ def test_refused_shell_call_emits_refused_outcome_and_class(
     Agent(
         script.model(),
         tools=[run_command],
-        capabilities=[ToolCallLog(root=tmp_path, row="implement", toolset="coder").hooks()],
+        capabilities=[_observed("implement")],
     ).run_sync("go")
 
     points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
@@ -129,10 +132,8 @@ def test_refused_shell_call_emits_refused_outcome_and_class(
     )
 
 
-def test_nonzero_exit_emits_exit_nonzero_and_logs_exit_status(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], otlp: FakeCollector
-) -> None:
-    """A fake run_command exiting with 2 logs `exit 2` and emits error_class=exit_nonzero."""
+def test_nonzero_exit_emits_exit_nonzero(otlp: FakeCollector) -> None:
+    """A fake run_command exiting with 2 emits error_class=exit_nonzero."""
 
     def run_command(command: str) -> str:
         return "command failed\n[exit code: 2]"
@@ -141,11 +142,9 @@ def test_nonzero_exit_emits_exit_nonzero_and_logs_exit_status(
     Agent(
         script.model(),
         tools=[run_command],
-        capabilities=[ToolCallLog(root=tmp_path, row="implement", toolset="coder").hooks()],
+        capabilities=[_observed("implement")],
     ).run_sync("go")
 
-    err_lines = capsys.readouterr().err.splitlines()
-    assert any("Tool call: run_command" in line and "exit 2" in line for line in err_lines)
     points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
     assert any(
         attrs
@@ -206,7 +205,7 @@ def test_usage_error_in_tool_call_emits_cli_usage_class(
     Agent(
         script.model(),
         tools=[run_command],
-        capabilities=[ToolCallLog(root=tmp_path, row="implement", toolset="coder").hooks()],
+        capabilities=[_observed("implement")],
     ).run_sync("go")
 
     points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
@@ -357,7 +356,7 @@ def test_workflow_dispatchers_emit_counter_for_refine_fix_plan_and_stage_agent(
     Agent(
         ModelScript(tool_call("read_file", path="src/a.py"), say("Done.")).model(),
         tools=[read_file],
-        capabilities=[ToolCallLog(root=repo, row="fix_checks", toolset="coder").hooks()],
+        capabilities=[_observed("fix_checks")],
     ).run_sync("go")
 
     points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
@@ -371,7 +370,6 @@ def test_tool_error_classification_helpers_and_edge_cases(
     """Cover timeout/output_cap/model_error/cli_usage classification in helpers, runner, and stage_agent."""
     from fastmcp import FastMCP
     from pydantic import ValidationError
-    from pydantic_ai.exceptions import ToolFailedError
     from pydantic_ai.messages import ToolReturnPart
     from typer._click.exceptions import MissingParameter, UsageError
 
@@ -407,29 +405,14 @@ def test_tool_error_classification_helpers_and_edge_cases(
         _Answer.model_validate({})
     assert error_class_from_exception(val_err.value) is ToolErrorClass.INVALID_ARGS
 
-    # Timeout and ledger-file usage error in ToolCallLog
-    home = tmp_path / "home"
-    ledger_dir = home / ".local" / "share" / "devops-cli"
-    ledger_dir.mkdir(parents=True)
-
+    # A timeout of a shell
     def run_command(command: str) -> str:
-        if "timeout" in command:
-            return "[Command timed out after 10 seconds.]"
-        if "ledger" in command:
-            (ledger_dir / "usage-errors.jsonl").write_text('{"kind":"other"}\n', encoding="utf-8")
-            return "[exit code: 2]"
-        raise ToolFailedError("boom")
+        return "[Command timed out after 10 seconds.]"
 
     Agent(
-        ModelScript(
-            tool_call("run_command", command="timeout"),
-            tool_call("run_command", command="ledger"),
-            say("Done."),
-        ).model(),
+        ModelScript(tool_call("run_command", command="timeout"), say("Done.")).model(),
         tools=[run_command],
-        capabilities=[
-            ToolCallLog(root=tmp_path, row="implement", toolset="coder", home=home).hooks()
-        ],
+        capabilities=[_observed("implement")],
     ).run_sync("go")
 
     # Stage agent error branches: nonzero exit, invalid args, and usage error
@@ -526,4 +509,4 @@ def test_tool_error_classification_helpers_and_edge_cases(
 
     points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
     classes_seen = {attrs["error_class"] for attrs, val in points if val > 0}
-    assert {"timeout", "cli_usage", "refused", "invalid_args"}.issubset(classes_seen)
+    assert {"timeout", "refused", "invalid_args"}.issubset(classes_seen)

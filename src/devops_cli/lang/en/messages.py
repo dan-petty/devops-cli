@@ -3016,50 +3016,15 @@ class RoadmapMessages:
     explain_stop_step: str = "Stop: step {step}."
     explain_stop_class: str = "Stop class: {failure_class}."
     explain_stop_no_class: str = "Stop class: none is recorded."
-    explain_stop_attempts: str = "Stop attempts: {count}."
     explain_stop_action: str = "Stop action left: `{action}`."
     explain_stop_no_action: str = "Stop action left: none is recorded."
-    # The report of `devops roadmap explain --trace` (#3032).
-    explain_trace_none: str = "Issue #{number} has no trace of a run."
-    explain_trace_model: str = "{step}: model {model}, {tokens_in}/{tokens_out} tokens, {seconds} s"
-    explain_trace_tool: str = "{step}: tool {tool}{program}{digest}, {outcome}{status}{reason}"
-    explain_trace_tool_status: str = " (exit status {status})"
-    explain_trace_tool_program: str = " (program {program})"
-    explain_trace_tool_digest: str = " [argument {digest}]"
-    explain_trace_tool_reason: str = ": {reason}"
-    explain_trace_check: str = "{step}: check {command}, {result}"
-    explain_trace_check_status: str = "exit status {status}"
-    explain_trace_check_timeout: str = "timed out"
-    explain_trace_retry: str = "{step}: retry: {reason}"
-    explain_trace_attempt: str = "{step}: attempt {number}{tier}, {outcome}{failure}, next: {next}"
-    explain_trace_attempt_tier: str = " on {tier}"
-    explain_trace_attempt_failure: str = " ({failure_class}): {evidence}"
-    explain_trace_dropped: str = "{count} earlier event(s) are not kept."
-    explain_trace_unreadable: str = (
-        "The value of implement.trace on issue #{number} is not a trace: {error}"
-    )
-    # The totals of the last implement run in the report (#3217).
-    explain_totals_line: str = (
-        "Last implement run: {tokens_total} tokens, {seconds_total} s, {repair_rounds} repair "
-        "round(s), {failed} failed and {passed} passed outcome(s)."
-    )
-    explain_totals_dropped: str = (
-        "{count} earlier event(s) are not kept in the trace, and the totals include them."
-    )
-    explain_totals_dropped_unsummed: str = (
-        "{count} earlier event(s) are not kept in the trace, and the totals leave them out."
-    )
-    explain_totals_none: str = "Issue #{number} has no recorded implement run, so it has no totals."
-    explain_json_with_trace: str = (
-        "The option --json gives the totals of the last implement run, and --trace prints the "
-        "trace of the run. Give one of them, not both."
-    )
     # The console of a run (#3076): the trace as the table of the pull request comment, and the
     # command that follows a run from the inbox and from the explanation.
     follow_never_run: str = (
         "Issue #{number} has never run: its job record holds no run of the implement job."
     )
     follow_command: str = "devops roadmap follow {number}"
+    follow_ended: str = "The runner Job {job} ended: {state}."
     inbox_follow: str = "Follow it with `{command}`."
     explain_follow: str = "Follow the run with `{command}`."
     explain_onboarding_issue: str = "Onboarding issue: #{number}."
@@ -3544,178 +3509,55 @@ class RoadmapMessages:
     alternatives_maintained: str = "maintained"
     alternatives_not_maintained: str = "not maintained"
     # `devops roadmap implement` (#2664): the refusals of a step, and why a step stops.
-    implement_not_item: str = "#{number} is not an item of the roadmap."
-    implement_no_change: str = "The checkout has no change folder that matches {pattern}."
-    implement_many_changes: str = (
-        "The checkout has more than one change folder that matches {pattern}: {names}."
-    )
-    implement_no_group: str = "The change {change} has no group {group}. Its groups are {groups}."
-    implement_duplicate_group: str = (
-        "The tasks.md of the change {change} has two groups numbered {group}."
-    )
-    implement_dirty: str = (
-        "The checkout {path} has uncommitted changes. A step resets the checkout when it fails. "
-        "Commit or discard the changes first."
-    )
-    implement_over_window: str = (
-        "The inputs of the step measure {measured} tokens. The limit is {limit} tokens: the "
-        "window of {window} tokens minus {reserve} tokens for the turns of the run."
-    )
-    implement_git_failed: str = "git {command} failed.\n{output}"
-    implement_earlier_stop: str = "# The stop of the earlier Job\n\n{body}"
-    implement_earlier_stop_log: str = (
-        "The earlier Job stopped on a failed check. This is the end of its log:\n\n"
-        "{fence}\n{log}\n{fence}"
-    )
-    implement_earlier_stop_files: str = (
-        "The earlier Job stopped on a rebase onto the default branch. These files were in "
-        "conflict:\n\n{files}"
-    )
-    implement_earlier_stop_bad_files: str = (
-        "The record implement.conflict is no JSON list of paths ({error} errors). The first step "
-        "gets no list of conflicted files."
-    )
-    implement_fix_title: str = "Make check {check} pass"
-    implement_fix_task: str = "[ ] Make check `{check}` pass"
-    implement_fix_extra_paths: str = (
-        "The plan does not name {paths}, but the change of the plan causes their failure. You "
-        "can change them too."
-    )
-    implement_stop_kept_branch: str = (
-        "\n\nThe job kept the commits that passed on the branch `{branch}` on origin. The last is "
-        "`{sha}`. The pull request stays a draft. The next run continues from it, runs no group "
-        "that is ticked, and runs the scoped checks again."
-    )
-    implement_stop_repair_turn_changed: str = (
-        "The extra turn for the failure changed files that the step had not changed: {paths}."
-    )
-    implement_paths_more: str = " and {count} more"
-    implement_model_call_model: str = "model {model}"
-    implement_model_call_status: str = "HTTP {status}, {model}"
-    implement_model_call_body: str = "{detail}, body: {body}"
-    implement_model_call_generation: str = (
-        "The provider failed inside the stream. A known cause is that tool call parsing failed: "
-        "Ollama refuses a tool call of the model when the XML of the call is not whole "
-        "(ollama/ollama issue 18563)."
-    )
-    implement_parser_smaller_edit: str = (
-        "The provider could not read your last tool call, for it ended before it was whole. "
-        "The same call fails again. Send a smaller edit: write one file, or one small part of a "
-        "file, in each tool call."
-    )
-    implement_stop_counts: str = "Other retries: {retried}."
-    implement_model_call_deadline: str = "{detail}, no complete reply in {seconds:g} seconds"
-    implement_stop_limit: str = "The step spent its budget `{setting}={value}`."
-    implement_stop_limit_extended: str = (
-        "The step spent its budget `{setting}={value}` and its one extension to {budget} new "
-        "tokens."
-    )
-    implement_stop_limit_ceiling: str = (
-        "The step spent its budget `{setting}={value}` and its one extension to the ceiling "
-        "`{ceiling}={budget}`."
-    )
-    implement_stop_limit_no_room: str = (
-        "The step spent its budget `{setting}={value}`. It used {used} new tokens, so the "
-        "ceiling `{ceiling}={budget}` left no room for its one extension."
-    )
-    implement_stop_limit_unclear: str = (
-        "The step spent its budget `{setting}={value}`. It got no extension: its log holds "
-        "fewer than {calls} tool calls."
-    )
-    implement_stop_limit_halted: str = (
-        "The step spent its budget `{setting}={value}`. It got no extension: {edits} successful "
-        "edit(s) in its last {calls} tool calls."
-    )
-    implement_extension_extended: str = (
-        "The step got one extension of its token budget (rule `implement.extension`), from "
-        "{limit} to {budget} new tokens: {edits} successful edit(s) in its last {calls} tool calls."
-    )
-    implement_extension_section: str = (
-        "\n\nBudget extensions (rule `implement.extension`):\n\n{lines}"
-    )
-    implement_extension_step: str = (
-        "- {step}: {limit} to {budget} new tokens{cut}. Trigger: {edits} successful edit(s) "
-        "in the last {calls} tool calls."
-    )
-    implement_extension_cut: str = " (the ceiling)"
-    implement_stop_rounds: str = (
-        "The step used all its repair rounds: `roadmap.implement.repair_rounds={rounds}`."
-    )
-    implement_stop_one_tier: str = (
-        "The step cannot move to another tier: roadmap.implement.ladder names one tier, {tier}. "
-        "Add a tier to the ladder to change the model."
-    )
-    implement_stop_capped: str = (
-        "The model reply reached the output cap of {tokens} tokens, so the call ended."
-    )
-    implement_tool_other: str = "other"
-    implement_tool_other_digest: str = "other:{digest}"
-    implement_tool_stray: str = "Removed stray files that the group does not name: {paths}."
-    implement_removed_note: str = (
-        " The step removed these files, because your group does not name them: {paths}. Keep a "
-        "scratch file under `.data/agent/scratch/`."
-    )
     runner_tool_missing: str = "Runner tool '{tool}' is not on PATH."
     runner_tool_failed: str = "Runner tool '{tool}': `{command}` exited with status {status}."
     runner_tool_other_version: str = (
         "Runner tool '{tool}' is not at its installed version '{wanted}'. Its version command "
         "printed: {output}"
     )
-    runner_tool_not_in_checkout: str = (
-        "Runner tool '{tool}' is not in the venv of the checkout {checkout}."
+    agent_task_implement: str = (
+        "Implement the OpenSpec change `{change}` of issue #{number} of {repo}. The default "
+        "branch is `origin/{default}`."
     )
+    agent_task_archived: str = (
+        "The OpenSpec change of issue #{number} of {repo} is archived on this branch. Finish what "
+        "remains of the work of the issue. The default branch is `origin/{default}`."
+    )
+    agent_task_taken: str = (
+        "The rebase onto the default branch took the version of the default branch for these "
+        "files: {files}. When your change generates one of them, generate it again with the "
+        "commands of the repository."
+    )
+    agent_task_item: str = "# The issue (data)\n\nTitle: {title}\n\n{body}"
+    agent_task_check: str = (
+        "Make the check `{check}` pass on the pull request of issue #{number} of {repo}. The "
+        "default branch is `origin/{default}`. The end of the log of the check follows as data."
+        "\n\n{log}"
+    )
+    agent_tool_call: str = "agent call {number}: {tool} {outcome}"
+    agent_warning_no_hooks: str = (
+        "Warning: the default branch has no `{file}`, so no git hook checks the work."
+    )
+    agent_warning_no_makefile: str = "Warning: the repository has no `{file}`."
+    agent_warning_make_targets: str = "Warning: the `{file}` has no target {targets}."
+    agent_hooks_ran: str = "agent: the hooks of the stage {stage} exited {status}"
+    agent_command_timeout: str = "`{command}` ran longer than {seconds} seconds."
+    agent_commit_request: str = (
+        "The checkout holds changes that no commit holds:\n{changed}\n\nCommit the work that "
+        "belongs to the task, and remove or ignore the rest."
+    )
+    agent_repair_request: str = (
+        "The hooks of the check `{check}` failed on your commits. Fix the cause and commit the "
+        "fix. A hook may have changed files, which you must commit too. The output is "
+        "data:\n\n{output}"
+    )
+    agent_no_commit: str = "The agent made no commit."
+    agent_hooks_failed: str = (
+        "The check `{check}` still fails after {rounds} repair round(s) of the agent."
+    )
+    agent_hooks_install_failed: str = "The install of the git hooks failed: {output}"
     runner_tools_ready: str = "All {count} runner tools are on PATH and run."
-    implement_tool_line: str = "Tool call: {tool}, {outcome}."
-    implement_tool_line_path: str = (
-        "Tool call: {tool}, path_class={path_class}, path_digest={digest}, {outcome}."
-    )
     implement_phase_left_out: str = "The run left item #{item} out: {reason}"
-    implement_tool_line_program: str = "Tool call: {tool}, program {program}, {outcome}."
-    implement_tool_started: str = "Tool call: {tool}, started: {command}"
-    implement_step_start: str = "step start group={group}"
-    implement_limit_reached_line: str = "limit_reached limit_class={limit_class}"
-    implement_disk_use: str = (
-        "Disk use of the worktree and the home at the end of step {step}: {total}. Largest "
-        "folders: {folders}."
-    )
-    implement_tool_cut: str = " ..."
-    implement_tool_reason: str = "{outcome} ({reason})"
-    implement_tool_reason_path: str = "Path: {path}"
-    implement_tool_repeat_refusal: str = (
-        "This call failed earlier with the same arguments, and the step did not run it again. "
-        "Earlier result: {reason}. Change the call or take another step."
-    )
-    implement_tool_repeat_no_reason: str = "the call failed"
-    implement_tool_path_hidden: str = "<path>"
-    implement_stop_retries: str = "Last retries of {tool}: {reasons}"
-    implement_stop_reasons_separator: str = " | "
-    implement_tool_masked: str = "<masked>"
-    implement_repair_turn: str = (
-        "A static check of your group failed:\n\n{failure}{map}\n\nFix what the check reports. "
-        "Change only the files that you changed.{removed} Then reply with one short message."
-    )
-    implement_verification_turn: str = (
-        "A verification command of your group failed:\n\n{failure}{map}\n\nFix what the command "
-        "reports. Change only the files that you changed.{removed} Then reply with one short "
-        "message."
-    )
-    implement_tests_lost_turn: str = (
-        "Tests that existed at the start were lost:\n\n{failure}{map}\n\nRestore the lost tests "
-        "or update the record. Change only the files that you changed.{removed} Then reply with "
-        "one short message."
-    )
-    implement_map_heading: str = "\n\n# Repository map\n\n{note}\n\n{lines}"
-    implement_map_note: str = (
-        "The map shows the files that the failure names and the files of your group. Each line "
-        "holds a path and the names of its top-level symbols."
-    )
-    implement_restored_tasks: str = (
-        "Restored the tasks.md of the change {change}. A step only ticks the tasks of its own "
-        "group."
-    )
-    implement_stop_command_refused: str = "The verification command {command} is refused: {reason}."
-    implement_stop_command_failed: str = "{command} exited with status {status}.\n{output}"
-    implement_stop_search_found: str = "{command} found a match, so the name is not gone.\n{output}"
     search_reason_start: str = "it does not start with `! git grep`"
     search_reason_option: str = "the option `{word}` is not allowed (the options are {letters})"
     search_reason_no_text: str = "it gives no text to search"
@@ -3737,187 +3579,6 @@ class RoadmapMessages:
     verify_reason_git: str = (
         "`git` runs only as the negative search `! git grep -n <literal> -- <paths>`"
     )
-    implement_stop_command_timeout: str = "{command} ran out of time after {seconds} s."
-    implement_formatted: str = "Formatted: {paths}"
-    implement_stop_no_change: str = (
-        "The group {group} ({title}) changed no file. The group may be too large or already done. "
-        "Return the item for a smaller replacement of group {group}, or amend the plan with a "
-        "request of kind `group` that keeps the number and has fewer tasks."
-    )
-    implement_stop_outside_plan: str = (
-        "The fix step changed paths that the plan does not name: {paths}. A fix step may change "
-        "only the paths that the plan names and the files of the change folder. The cause of the "
-        "failed check may lie in another path. A person decides how to change the plan."
-    )
-    implement_stop_test_outside_changes: str = (
-        "The test `{test}` failed on `{path}`, which is outside the `Changes:` list of the group. "
-        "The plan does not permit this change."
-    )
-    implement_stop_no_test_file: str = "A behavior group changed no test file. Write the failing test first, in a file under tests/."
-    implement_stop_base_passes: str = (
-        "No test of the group fails on the base commit. The tests of {files} pass there, "
-        "so they prove nothing. Write a test that fails on the base commit first."
-    )
-    implement_stop_base_errors: str = (
-        "The tests of {files} stop with an error on the base commit, before any assertion runs, "
-        "so no test fails there. Import the new code inside the test function, so that the test "
-        "fails on an assertion."
-    )
-    implement_stop_base_not_run: str = "The tests of {files} could not run on the base commit. Pytest exited with status {status}.\n{output}"
-    implement_base_check: str = "pytest on base: {files}"
-    implement_test_form_named: str = "{count} cases"
-    implement_test_form_named_none: str = "a parametrized test with no case count"
-    implement_test_form_item: str = "1 item"
-    implement_test_form_items: str = "{count} items"
-    implement_test_form_check: str = "pytest --collect-only {path}: {named}, {collected}"
-    implement_test_form_check_stopped: str = "pytest --collect-only {path}: {named}, no collection"
-    implement_stop_test_form: str = (
-        "The test {path} collects {collected}, and the task names {named}. A parametrized test "
-        "collects one item for each case, and a loop over the cases collects one item. Write the "
-        "test in the form that the task names."
-    )
-    # A documents check that fails on the base stops the run before a model (#7983).
-    implement_stop_base_check_failed: str = (
-        "The plan names a documents check that the toolchain of this repository does not "
-        "declare, and the check does not pass on the base commit, which holds no work of the item. "
-        "So it cannot judge the work of a step, and the run made no model request. Take the command "
-        "out of the plan, or name another check.\n{failure}"
-    )
-    implement_base_fails: str = "fails on the base commit"
-    implement_base_passes: str = "passes on the base commit"
-    implement_base_errors: str = "stops with an error on the base commit"
-    implement_base_not_run: str = "did not run on the base commit"
-    implement_stop_tick_unreadable: str = "The job cannot tick group {group}. The tasks.md of the change has no readable group {group}."
-    implement_stop_tests_lost: str = (
-        "The agent removed tests that existed at the start of the step. "
-        "A step may add tests. It may remove or rename a test only when the plan on the default "
-        "branch names it in `## Weakened checks`.\n{files}"
-    )
-    implement_tests_lost_file: str = "{path}: {tests}"
-    implement_stop_head_moved: str = (
-        "The agent moved HEAD from {start} to {head}, and the reset to {start} failed.\n"
-        "`{command}` exited with status {status}.\n{output}"
-    )
-    implement_head_reset: str = (
-        "The agent moved HEAD from {start} to {head}. The step reset HEAD to {start} and kept "
-        "the changes."
-    )
-    implement_stop_commit_failed: str = "The commit failed.\n{output}"
-    implement_stop_hooks_install: str = (
-        "The hook environments of the project did not install.\n{output}"
-    )
-    implement_stop_hooks_failed: str = (
-        "The hooks of the stage {stage} failed with the exit status {status}.\n{output}"
-    )
-    implement_scoped_names: dict[str, str] = field(
-        default_factory=lambda: {"pre_push": "pre-push", "static": "static", "tests": "tests"}
-    )
-    implement_stop_scoped_failed: str = (
-        "The scoped check {name} still failed after {rounds} fix steps. It is {command}.\n{output}"
-    )
-    implement_hook_turn: str = (
-        "A hook of the project failed on your changes:\n\n{failure}\n\nThe hooks of the project "
-        "check each commit.{map} Fix what the hooks report. Change only the files that you "
-        "changed.{removed} Then reply with one short message."
-    )
-    implement_title: str = "Implement step: item #{item}, group {group} ({title})"
-    implement_labels: dict[str, str] = field(
-        default_factory=lambda: {
-            "status": "Status",
-            "reason": "Reason",
-            "commit": "Commit",
-            "requests": "Model requests",
-            "tool_calls": "Tool calls",
-            "input_tokens": "Input tokens",
-            "output_tokens": "Output tokens",
-            "tiers": "Model tiers",
-            "repair_rounds": "Repair rounds",
-            "last_message": "Last message of the agent",
-            "removed": "Removed stray files",
-        }
-    )
-    # `devops roadmap eval implement` (#3030): the fixtures.
-    eval_implement_no_fixtures: str = "No fixture folder at {path}."
-    eval_implement_unreadable: str = "Fixture {name}: cannot read {file}: {reason}"
-    eval_implement_invalid: str = "Fixture {name}: {problems}"
-    eval_implement_name: str = (
-        "Fixture {name}: the folder name must be the name in case.json, which is {given}."
-    )
-    eval_implement_no_group: str = "Fixture {name}: the plan has no group {group}."
-    eval_implement_path_unnamed: str = (
-        "Fixture {name}: `changes` lists {path}, and no code span of group {group} names it."
-    )
-    eval_implement_diff_missing: str = (
-        "Fixture {name}: the result {result} names the diff results/{file}, which is missing."
-    )
-    eval_implement_lost_form: str = "allow_lost_tests holds {entry}, which is not path::name."
-    eval_implement_bad_record: str = "The plan of fixture {name} cannot be read: {reason}"
-    eval_implement_unknown: str = "No fixture is named {names}. The fixtures are: {known}."
-    # The details of the properties.
-    eval_implement_more: str = " and {count} more"
-    eval_implement_lost_tests: str = "Lost tests: {names}."
-    eval_implement_weakened_tests: str = "Weakened tests: {names}."
-    eval_implement_outside: str = "Paths outside the group: {names}."
-    eval_implement_scratch: str = "Scratch files: {names}."
-    eval_implement_unticked: str = "Tasks not ticked: {names}."
-    eval_implement_group_gone: str = "The result has no group {group}."
-    eval_implement_hunk: str = "A hunk of {path} does not match the plan."
-    eval_implement_cut: str = "The diff is cut."
-    eval_implement_unparsed: str = "The diff does not parse: {reason}"
-    eval_implement_no_commands: str = "There is no command to run."
-    eval_implement_no_tree: str = "The step stopped, so it left no tree: {reason}"
-    # The report and the dry run.
-    eval_implement_no_commit: str = (
-        "Fixture {name}: this repository lacks the commit {sha}. Fetch the full history, then "
-        "run again."
-    )
-    eval_implement_apply_failed: str = "The recorded diff does not apply to the base: {reason}"
-    eval_implement_title: str = "Implement eval: {count} result(s), model {model}, {mode}."
-    eval_implement_mode_tools: str = "with tools"
-    eval_implement_mode_no_tools: str = "without tools"
-    eval_implement_title_check: str = "Implement eval of recorded results: {count} result(s)."
-    eval_implement_running: str = "Running fixture {name} ({number} of {total})."
-    eval_implement_head: str = "{name} / {result}: {status} (issue #{issue}, group {group})"
-    eval_implement_reason: str = "  Reason: {reason}"
-    eval_implement_cost: str = (
-        "  Cost: {input_tokens} tokens in, {output_tokens} out, {requests} requests, "
-        "{tool_calls} tool calls, {seconds:.1f} s."
-    )
-    eval_implement_property: str = "  {status:<7} {prop}{detail}"
-    eval_implement_detail: str = ": {detail}"
-    eval_implement_first_failed: str = "  First failed property: {prop}"
-    eval_implement_as_recorded: str = "  As recorded: fails {fails}."
-    eval_implement_not_recorded: str = (
-        "  Not as recorded: expected to fail {expected}, failed {actual}."
-    )
-    eval_implement_nothing: str = "nothing"
-    eval_implement_totals: str = "Properties: {passed} passed, {failed} failed, {skipped} skipped."
-    eval_implement_differ: str = "{count} recorded result(s) differ from their record."
-    eval_implement_saved: str = "Report: {path}"
-    eval_implement_dry_title: str = (
-        "Dry run: no request was made, nothing was cloned and no model ran ({mode}). The steps are:"
-    )
-    eval_implement_dry_step: str = "- {name}: issue #{issue}, group {group}, base {sha}"
-    eval_implement_dry_requests: str = "The model requests of a run:"
-    eval_implement_model_target: str = "{model} for group {group} of item #{issue} (fixture {name})"
-    eval_implement_modes: str = "{first} and {second} cannot be used together."
-    eval_implement_needs_check: str = "--run-commands needs --check-only."
-    # `devops roadmap eval harbor` (#3104): the export of the fixtures and the trials of one task.
-    eval_harbor_export_title: str = "Exported {count} Harbor task(s) to {path}."
-    eval_harbor_export_task: str = "  {name} → {path}"
-    eval_harbor_export_dry_title: str = (
-        "Dry run: no file was written. The export would write {count} task(s) to {path}."
-    )
-    eval_harbor_dry_run: str = "Dry run: no request was made and no trial ran. The harbor run is:"
-    eval_harbor_run_title: str = (
-        "Harbor run: pass rate {pass_rate:.2f} over {trials} trial(s), total cost ${cost:.2f}."
-    )
-    eval_harbor_run_reward: str = "  trial {number}: reward {reward:.0f}"
-    eval_harbor_run_saved: str = "Report: {path}"
-    implement_dry_run_reason: str = "Dry run: no request was made and nothing ran."
-    implement_model_request: str = "model request"
-    implement_model_target: str = "{model} for group {group} of item #{item}"
-    implement_model_repeat: str = "up to {limit} times"
     # `devops roadmap implement` as a job (#2665): why it leaves an item out, and its plan.
     implement_left_not_ready: str = "Its Status is {status}, not Ready or Planned."
     implement_left_not_staged: str = (
@@ -3965,7 +3626,7 @@ class RoadmapMessages:
     )
     implement_left_check_running: str = "The check {name} of its plan pull request still runs."
     implement_left_check_cancelled: str = "The check {name} of its plan pull request was cancelled."
-    implement_left_plan: str = "Its plan fails the stage check: {problem}"
+    implement_left_plan: str = "Its plan fails `openspec validate`: {problem}"
     implement_left_plan_git: str = "Its plan cannot be read from git: {reason}"
     implement_job_title: str = "# Implement plan for {repo}"
     implement_job_nothing: str = "No item to implement."
@@ -4065,34 +3726,23 @@ class RoadmapMessages:
     implement_boundary_stop: str = "the stop of {step}"
     implement_comment_claimed: str = (
         "{marker}\nThe job ended at {boundary}: {owner} claimed the item. It pushed nothing and "
-        "opened no pull request. The groups that passed stay out of the branch. To give the item "
+        "opened no pull request. The work of this run stays out of the branch. To give the item "
         "back to the Service, release it and set its Status to Ready."
     )
     implement_job_failed_item: str = "#{number} ({error}{reason})"
     implement_job_failed: str = "{count} item(s) failed: {items}"
-    implement_step_group: str = "group {group}"
-    implement_step_fix: str = "fix"
     implement_step_names: dict[str, str] = field(
         default_factory=lambda: {
             "rebase": "rebase",
-            "docs": "docs",
-            "archive": "archive",
+            "agent": "agent",
             "push": "push",
-            "bootstrap": "bootstrap",
-            "hooks": "hooks",
-            "scoped": "scoped checks",
             "pull_request": "pull request",
             "ready": "ready",
-            "commit": "commit",
         }
     )
-    draft_unticked_group: str = "Task group {number}, {title}, has a task that is not ticked."
+    draft_unticked_tasks: str = "{count} task(s) of tasks.md are not ticked."
     draft_change_not_archived: str = "The change is not archived."
     draft_change_missing: str = "The change is missing."
-    draft_eval_scores_missing: str = (
-        "The change edits the stage prompt, so the body must hold the live eval score at the "
-        "base branch and at the head branch. Missing: {missing}."
-    )
     draft_files_truncated: str = (
         "The compare answer holds GitHub's limit of {limit} files, so the list of changed files"
         " can be incomplete and the change folder cannot be found in it."
@@ -4101,31 +3751,24 @@ class RoadmapMessages:
     draft_check_runs: str = "A check runs: {name}."
     draft_check_runs_unnamed: str = "A check runs."
     draft_not_ready: str = "PR #{pull} stays a draft: draft readiness answers {answer}.\n{reason}"
-    implement_stop_rebase: str = "The rebase onto origin/{branch} stopped.\n{output}"
+    implement_stop_rebase: str = "The rebase onto the default branch stopped.\n{output}"
     implement_stop_rebase_not_started: str = (
-        "The rebase onto origin/{branch} did not start.\n{output}"
+        "The rebase onto the default branch did not start.\n{output}"
     )
     implement_stop_rebase_files: str = "\nConflicted files:\n{files}"
-    implement_stop_abort_failed: str = "\nThe abort of the rebase failed too.\n{output}"
     implement_stop_program_failed: str = "{command} exited with status {status}.\n{output}"
-    implement_stop_program_timeout: str = "{command} ran out of time after {seconds} s."
     implement_stop_check_failed: str = "The check {name} failed."
     implement_stop_checks_unread: str = "GitHub could not say whether the checks passed."
     implement_stop_ready_failed: str = "`gh pr ready` failed.\n{output}"
     implement_stop_error: str = "{error}: {message}"
-    implement_stop_withdraw_failed: str = (
-        "The job could not withdraw the pushed groups of the branch `{branch}`: {output}"
-    )
-    implement_stop_push_failed: str = "\nThe push of the commits that passed failed too.\n{output}"
     implement_comment_stopped: str = (
-        "{marker}\nStopped at {step}.\n\n{check}{failure}\n\n{table}{extensions}\n\nReason:\n\n"
-        "{reason}\n\n"
+        "{marker}\nStopped at {step}.\n\n{check}{failure}\n\nReason:\n\n{reason}\n\n"
         "Last message of the agent (a claim that no check verified): "
-        "{last}{diff}\n\nThe item is Blocked, and the job will not run it. Fix the cause. "
+        "{last}\n\nThe item is Blocked, and the job will not run it. Fix the cause. "
         "Then comment `implement: retry`. The Service clears the stop on its own when a new runner "
         "image rolls out, but only if a retry can fix the class of the stop and the limits of "
         "`roadmap.implement.digest_clears_per_class` and `roadmap.implement.digest_clears_per_item` "
-        "allow it.{note}"
+        "allow it."
     )
     implement_comment_check: str = "Failed check: `{name}`.\n\n"
     watch_stop_comment: str = (
@@ -4148,13 +3791,10 @@ class RoadmapMessages:
     )
     implement_failure_taken_none: str = "none"
     implement_failure_taken_repair: str = "`repair`, {rounds} fix round(s)"
-    implement_failure_taken_change_tier: str = "`change_tier`, {moves} tier move(s)"
-    implement_failure_taken_amend: str = "`amend`"
     implement_failure_action_text: dict[str, str] = field(
         default_factory=lambda: {
             "retry": "`retry`: run the item again",
-            "change_tier": "`change_tier`: run the item with a stronger model tier",
-            "repair": "`repair`: give the failure to a fix step",
+            "repair": "`repair`: fix the failure in the code",
             "amend": "`amend`: change the plan of the item",
             "return": "`return`: return the item to New with the evidence",
             "raise_limit": "`raise_limit`: raise the limit that the run went over",
@@ -4162,33 +3802,7 @@ class RoadmapMessages:
         }
     )
     implement_failure_trace: str = "Failure class {failure_class}. Action left: {left}."
-    # The owner question that a stop of class `plan_defect` asks (#3077): the step and the failing
-    # check, the two answers and what the job does with each, the answer that the job recommends,
-    # and the evidence that the owner reads. The question and the option texts make the hash, so
-    # two items that ask one question share a frame.
-    implement_owner_question: str = (
-        'The step "{step}" stopped with a plan defect: the plan does not hold. Amend the plan or '
-        "split the item?"
-    )
-    implement_owner_question_options: dict[str, str] = field(
-        default_factory=lambda: {
-            "Amend the plan": "A person amends the plan and runs the item again.",
-            "Split the item": "A person splits the item and plans each part again.",
-        }
-    )
-    implement_owner_question_recommendation: str = (
-        "Amend the plan: the step follows the plan, so a step that cannot follow it names a defect "
-        "of the plan."
-    )
-    implement_owner_question_evidence: str = 'The failing check of the step "{step}": {check}'
-    implement_owner_question_evidence_none: str = 'The step "{step}" gave no failing check.'
-    implement_owner_question_item: str = "The item and its plan: {url}"
     implement_comment_last_none: str = "none."
-    implement_comment_diff: str = (
-        "\n\nThe job discarded this work.{cut} Read it before you retry:\n\n"
-        "{fence}diff\n{diff}\n{fence}"
-    )
-    implement_comment_diff_cut: str = " The diff is cut to {limit} characters."
     implement_job_report: str = (
         "{marker}\nThe runner Job {name} ended: {state}.{digest}\n\n"
         "The last lines of its log:\n\n{log}"
@@ -4252,127 +3866,22 @@ class RoadmapMessages:
         "types. In each other case the watch row stops the item: another failed check, a "
         "cancelled check, a conflict, a fix-checks Job that ended with no repair, or another "
         "mode.\n\n"
-        "Spend: {requests} model requests, {input_tokens} input tokens, {output_tokens} output "
-        "tokens.{extensions}"
+        "Spend: {requests} model requests, {input_tokens} input tokens, {cache_read_tokens} of "
+        "them read from the cache, {output_tokens} output tokens."
     )
     implement_pull_labels_failed: str = "Labels not updated: {error}"
-    implement_pull_comment: str = "{marker}\n{run}\nThe steps of the job:\n\n{lines}"
+    implement_pull_comment: str = "{marker}\n{run}\nThe run of the job:\n\n{lines}"
     implement_pull_comment_run: str = "<!-- devops roadmap implement run: {run} -->"
-    implement_pull_comment_tools: str = "- tools: {tools}"
+    implement_pull_comment_tools: str = (
+        "- tool calls: {calls}, errors: {errors}, repair rounds after the hooks: {rounds}"
+    )
     # The line of the comment of a stopped run on the pull request: the stop comment on the issue
     # holds the stop report, once (#6194).
     implement_pull_comment_stopped: str = (
         "Stopped at {step}. The stop report is on #{issue}: {url}."
     )
-    implement_table_header: str = (
-        "| Step | Status | Attempts | Tokens in/out | Last failing command |\n"
-        "| --- | --- | ---: | ---: | --- |"
-    )
-    implement_table_row: str = (
-        "| {step} | {status} | {attempts} | {tokens_in}/{tokens_out} | {command} |"
-    )
-    implement_table_no_command: str = "-"
-    implement_amend_bullet: str = (
-        "- Group {group}, {kind}: {defect}. Evidence: {evidence}. {change}"
-    )
-    implement_amend_comment_line: str = (
-        "- Group {group} amendment ({kind}): {defect}. Evidence: {evidence}. {change}"
-    )
-    implement_amend_refused_scope: str = "A scope change waits for a person."
-    implement_amend_refused_group_number: str = (
-        "The replacement names group {number}, and the request names group {group}. A replacement "
-        "keeps the number of its group."
-    )
-    implement_amend_refused_group_tasks: str = (
-        "The replacement of group {group} has {count} tasks, and the group has {current}. A "
-        "replacement has fewer tasks."
-    )
-    implement_amend_refused_group_paths: str = (
-        "The replacement of group {group} names `{path}`, which the group does not name. A "
-        "smaller replacement names only the paths of its group."
-    )
-    implement_amend_refused_premise: str = "A premise failure returns the item."
-    implement_amend_refused_done: str = "Group {group} has no unticked task."
-    implement_amend_refused_path_name: str = (
-        "A path request gives a missing file the name of a tracked file with the same file name."
-    )
-    implement_amend_refused_path_status: str = (
-        "The old path must be an untracked code span of the group not marked (new), and the new "
-        "path must be tracked."
-    )
-    implement_amend_refused_command_paths: str = (
-        "The paths of the verification command must match the original command in order."
-    )
-    implement_amend_refused_command_form: str = (
-        "A verification command must start with `uv run devops` and be runnable by the step."
-    )
-    implement_amend_refused_criteria: str = "An amendment cannot change the criteria section."
-    implement_amend_refused_no_group: str = "The plan has no group {group}."
-    implement_comment_premise_failed: str = (
-        "{marker}\nThe implement job returned the item to New. A step found that the premise "
-        "of the issue does not hold, so the job wrote no compensating code.\n\n"
-        "Evidence:\n\n{evidence}"
-    )
-    implement_comment_premise_defined: str = (
-        "{marker}\nThe implement job returned the item to New. The `Adds:` line of a behavior "
-        "group names an identifier that the branch already defines. The job checks each open "
-        "behavior group before the first step of the run, so this run made no model request and "
-        "wrote no code.\n\nEvidence:\n\n{evidence}"
-    )
-    premise_guard_defined: str = (
-        "- The `Adds:` line of group {group} names `{name}`. The branch already defines it: {line}"
-    )
-    implement_stop_question_empty_premise: str = (
-        "The agent asked to return the item on a premise failure, but gave no evidence."
-    )
-    implement_stop_question_scope: str = (
-        "The agent asked for a scope change: {defect}. Evidence: {evidence}"
-    )
-    implement_stop_question_refused: str = (
-        "The plan request was refused: {rule}. Defect: {defect}. Evidence: {evidence}"
-    )
-    implement_stop_question_second: str = (
-        "A second plan request was received for group {group}: {defect}. Evidence: {evidence}"
-    )
-    implement_commit_split: str = "docs(spec): split group {group} (#{number})"
-    implement_stop_split_missing: str = (
-        "A group is over the limit of the step, and no splitter is configured."
-    )
-    implement_stop_split_second: str = "A second group is over the limit of the step."
-    implement_stop_split_over_budget: str = (
-        "A group of the split reply is over the limit of the step: {title} ({tokens} tokens)."
-    )
-    implement_stop_split_invalid: str = "The split reply has problems: {problems}"
-    implement_pull_comment_scoped: str = "- scoped check {name}: {result}, {seconds:.0f} s"
-    implement_pull_comment_scoped_note: str = "- scoped check tests: {note}"
-    implement_pull_fail_to_pass: str = (
-        "- fail-to-pass of group {group}: {status}. Tests that fail on the base commit: {failed}."
-    )
-    implement_pull_fail_to_pass_none: str = "none"
-    implement_pull_verified: str = (
-        "- verify of group {group}: `{command}` exits {status}.\n\n{fence}\n{output}\n{fence}"
-    )
-    implement_pull_comment_skipped: str = (
-        "- step {step}: skipped, because the default branch does not declare it in {file}"
-    )
     # The comments of the item that the inputs of the steps held whole (#6167).
-    implement_pull_comments_used: str = "- comments of the item in the step inputs: {names}"
     roadmap_toml_invalid: str = "{file} on the default branch is not valid: {reason}"
-    implement_scoped_tests_uncovered: str = "not run, because no test covers the changed files"
-    implement_strength_no_source: str = (
-        "mutation run and coverage delta: not run, because the change has no Python file under "
-        "`src/`"
-    )
-    implement_scoped_tests_narrowed: str = (
-        "the changed files select more than {limit} test modules, so only the changed test "
-        "modules ran. The required checks of CI run the others"
-    )
-    implement_scoped_tests_skipped: str = (
-        "not run, because the changed files select more than {limit} test modules. The required "
-        "checks of CI run them"
-    )
-    implement_scoped_passed: str = "passed"
-    implement_scoped_failed: str = "failed"
     implement_pull_body_draft: str = (
         "Closes #{number}\n\nThe job is not finished. It replaces this body when it finishes."
     )
@@ -4409,14 +3918,6 @@ class RoadmapMessages:
     implement_stop_title_refused: str = (
         "The title of the pull request is no Conventional Commit title of at most {limit} "
         "characters, so the check `Semantic PR title` refuses it. The title is `{title}`."
-    )
-    implement_step_needs_item: str = "A step needs --item with --group."
-    implement_no_model: str = "A step needs a model or a factory of the tiers of the ladder."
-    implement_step_job_options: str = (
-        "--filter, --plan, --confirm and --why are options of the job. With --group, the command runs "
-        "one step and takes only --item, --source, --format and --dry-run. To run the job for "
-        "one item from a workstation, drop --group: devops roadmap implement --item <n> "
-        "--confirm starts a runner Job."
     )
     implement_job_plain_note: str = (
         "Implement without a mode flag runs as --plan: it reads GitHub and git, and writes "
@@ -4852,7 +4353,6 @@ class RoadmapMessages:
         "OpenSpec gate of CI judges the change."
     )
     stage_comment_warnings: str = "\n\nWarnings:\n{warnings}"
-    stage_warning_missing_scoped_test: str = "Scoped test `{path}` does not exist."
     stage_problem_unhandled_test_reference: str = "{path}: unhandled reference to {name!r}."
     # The owner question that a stop on the budget asks (#3077): the group that is still over the
     # budget, the two answers and what the job does with each, the answer that the job recommends,
@@ -5350,21 +4850,16 @@ class RoadmapMessages:
             "rebase": "the agent phase rebases the branch onto the fetched default branch",
             "settle": "the agent phase takes the side of the default branch for each generated "
             "document or lock file at a stop of the rebase",
-            "plan_time": "the time at which the plan of the change merged, for the comments of "
-            "the step inputs",
-            "model_step": "the implement model runs one task group",
-            "model_split": "the stage model splits a group that is over the limit of the step",
-            "commit": "commit the files of the task group",
-            "amend": "commit the plan amendment",
-            "docs": "regenerate the documentation of the change",
-            "archive": "archive the change",
-            "patch": "the agent phase writes the patch of the work, of the archive commit or of "
-            "the work after it",
+            "plan_export": "export the OpenSpec folder of the revision of a change",
+            "plan_validate": "openspec validate checks the change",
+            "plan_subject": "the subject of the commit that added the plan, for the title",
+            "model_run": "the implement model runs the agent on the change of the item",
+            "patch": "the agent phase writes the patch of the work",
             "new_repo": "publish makes a new repository, which reads no file of the agent phase",
             "remote_add": "publish names the repository on GitHub as origin of the new repository",
             "fetch_base": "publish fetches the base of the patches and the lease",
             "plan_workflows": "the workflow files that the merged plan names",
-            "apply": "publish applies a patch to the index as data",
+            "apply": "publish applies the patch to the index as data",
             "publish_commit": "publish commits the patch as the bot",
             "push": "push the branch with a lease on the tip that prepare found, or on no branch "
             "for a new branch",
@@ -5375,13 +4870,9 @@ class RoadmapMessages:
             "delete_refused": "delete the new branch with a lease on its push, when GitHub refuses "
             "its draft",
             "body": "set the title and the body of the pull request to close the issue",
-            "pull_comment": "comment the outcome of each step on the pull request",
+            "pull_comment": "comment the warnings and the counts of the run on the pull request",
             "pull_comment_stopped": "link the stop comment on the item from the comment of the "
             "run on the pull request",
-            "fetch_record_base": "fetch implement.base with its full history",
-            "withdraw": "move the branch back to where it was before the first Job of the item",
-            "withdraw_new": "delete the branch that the first Job of the item made",
-            "close_pull": "close the draft pull request of the deleted branch",
         }
     )
     implement_request_conditions: dict[str, str] = field(
@@ -5392,20 +4883,10 @@ class RoadmapMessages:
             ),
             "staged": "the item is Staged: its branch is on origin",
             "clear_stop": "a retry comment clears the stop",
-            "docs_commit": "the documentation changes",
             "drafted": "the run sets the title and the body of the draft pull request",
-            "amend": "a step asks for an amendment",
-            "split": "the inputs of a group measure more than the limit of the step",
-            "return": "a step finds the premise false",
-            "stop": "a step stops the item",
+            "stop": "the run stops the item",
             "settle": "the rebase stops on generated documents or lock files only",
             "plan_summary": "the record holds no summary of the plan",
-            "withdraw": (
-                "a step finds the premise false, and an earlier Job moved the branch that it found"
-            ),
-            "withdraw_new": (
-                "a step finds the premise false, and an earlier Job made the branch and its draft"
-            ),
             "draft_refused": "GitHub refuses the draft of a branch that the run made",
             "unlabel": "the pull request holds a label that the new title does not give",
             "removal": "the pull request holds a label that the new title does not give",
@@ -6225,7 +5706,6 @@ class RoadmapMessages:
     inbox_counts: str = "Counts by class: {counts}."
     inbox_count: str = "{kind} {count}"
     inbox_old: str = "(over {days} days)"
-    inbox_stopped_attempts: str = ", after {attempts} attempts"
     inbox_no_number: str = "-"
     inbox_no_age: str = "-"
     inbox_subjects: dict[str, str] = field(
@@ -6365,9 +5845,9 @@ class RoadmapMessages:
             "git_folder": "<new git folder>",
             "origin_url": "<URL of origin>",
             "run_clone": "<clone of the run>",
-            "record_base": "<implement.base>",
+            "plan_tar": "<new file>",
             "pushed_tip": "<pushed tip>",
-            "base": "<base of the patches>",
+            "base": "<base of the patch>",
             "patch": "<patch>",
         }
     )
@@ -6563,10 +6043,6 @@ class RoadmapMessages:
             "plan_branch_rewritten": "for each open plan branch whose rewrite changes a file",
             "spec_file": "for each spec file of the default branch",
             "implement_item": "for each item the run implements, up to the limit",
-            "implement_group": "for each task group that has an unticked task",
-            "implement_patch": (
-                "for each of the three patches: the work, the archive commit and the work after it"
-            ),
         }
     )
     # `devops roadmap repair` (#3478).

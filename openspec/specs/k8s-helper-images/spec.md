@@ -19,10 +19,3 @@ A command that needs a template MUST fail with an error that names the missing C
 #### Scenario: Missing template CronJob
 - **WHEN** the cluster returns an empty body for the template read
 - **THEN** the command raises `ServiceProbeError` naming `devops/service-probe`
-
-### Requirement: Shipped harbor Dockerfile
-The harbor evaluation task SHALL read the base and uv lines from the shipped Dockerfile `src/devops_cli/roadmap/implement/harbor/Dockerfile`.
-
-#### Scenario: Harbor task uses shipped Dockerfile
-- **WHEN** `generate_task` runs for a harbor case
-- **THEN** the task `Dockerfile` starts with the exact lines of the shipped file, including digest pins for Python and uv

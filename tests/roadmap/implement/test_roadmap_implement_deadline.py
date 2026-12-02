@@ -38,7 +38,7 @@ from tests.support.job_templates import cronjob_template
 from tests.support.roadmap_implement import route_pull_status, seed_staged
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 
-pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug")
+pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug", "openspec_passes")
 
 IMPLEMENT_ROW = next(row for row in STATUS_LANE_ROWS if row.name == "implement")
 JOBS = ("batch", "v1", "jobs")

@@ -3,7 +3,7 @@
 The item is staged, its plan merges, a runner Job takes it, its pull request is ready, and its
 issue closes. The rows `stage_ready` and `implement` run for real: git runs on a clone with an
 `origin`, GitHub and the Kubernetes API are faked at their edges. The runner Job writes In Review
-itself (`implement_run`), so the test writes it the same way. When the issue closes, the next round
+itself (`implement_phases`), so the test writes it the same way. When the issue closes, the next round
 of the row `implement` removes the label (#4660).
 """
 
@@ -30,7 +30,7 @@ from tests.support.fakes.github import GitHubApiFake, github_json, route_compare
 from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_implement import BRANCH, PASS, PULL, merge_plan, seed_staged
 from tests.support.roadmap_run import NOW, POLL_KEY, stamp_successes

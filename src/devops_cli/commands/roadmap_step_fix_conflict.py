@@ -99,10 +99,7 @@ def _run(
         process_hardening.deny_environment_reads()
     target = _repository(repo)
     if confirm:
-        from devops_cli.roadmap.implement.implement_run import (
-            require_agent_runner,
-            require_runner,
-        )
+        from devops_cli.roadmap.phases.guard import require_agent_runner, require_runner
 
         # The agent phase holds the model key only; the other phases act as the App.
         if phase is RunPhase.AGENT:

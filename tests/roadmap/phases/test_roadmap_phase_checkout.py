@@ -13,7 +13,7 @@ from devops_cli.exceptions import GitOperationError
 from devops_cli.roadmap.phases.checkout import clone_branch
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 from tests.support.roadmap_stage import STAGE_NAME, StageRepo
 
 pytestmark = pytest.mark.usefixtures("keyring_store")

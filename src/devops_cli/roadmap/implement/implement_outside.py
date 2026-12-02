@@ -1,6 +1,6 @@
 """The start of the implement job from a workstation (#2913).
 
-A step runs only in the pod of a runner Job (`implement_run.require_runner`). A person who wants
+A step runs only in the pod of a runner Job (`phases.guard.require_runner`). A person who wants
 one item implemented does not have that pod, so `devops roadmap implement --item <n> --confirm`
 starts a runner Job for the item. The command makes the Job with `start_job` of `devops k8s
 run-job`, the code that the supported manual path already uses. This module holds what the

@@ -21,7 +21,6 @@ JOB_TASKS = (
     "stage_review",
     "fix_plan",
     "fix_plan_review",
-    "implement_split",
     "fix_checks",
 )
 BASE_MODEL = "base-model"

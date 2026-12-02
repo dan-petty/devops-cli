@@ -17,7 +17,7 @@ from devops_cli.roadmap.stage.stage_change import render_change
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json, pull_request_payload
 from tests.support.fakes.process import ProcessCall, ProcessFake
-from tests.support.implement_step import git_for_real
+from tests.support.git_calls import git_for_real
 from tests.support.roadmap_stage import VALID_REPORT, StageRepo, run_git
 
 REPO = "example/roadmap"

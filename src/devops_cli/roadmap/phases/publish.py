@@ -1,18 +1,18 @@
-"""The publish of a phased step (#3702, #6601): the patches of the agent phase, pushed as commits of
+"""The publish of a phased step (#3702, #6601): the patch of the agent phase, pushed as one commit of
 the bot.
 
 `publish` holds the App token and runs no code of the pull request. It works as `actions/checkout`
-does, in a new repository of its own, and reads each patch as data:
+does, in a new repository of its own, and reads the patch as data:
 
 1. `git init` makes the repository, `origin` is the repository on GitHub, and a fetch at depth 1
    gets the base, and the lease when it is another commit. `git switch --detach` checks out the
    base.
-2. For each patch, in order: `git apply --index` applies it. git refuses a path in `.git`, a path
-   outside the tree and a write through a link. `git diff --cached --raw` lists each change, and
-   `publish` refuses a new or changed link (mode 120000) or gitlink (mode 160000), each change of
-   `.gitmodules`, and each workflow file that the merged plan of the item does not name
-   (`workflow_paths`, #2695). `git commit` writes one commit with the bot as author and committer,
-   so a line of the patch cannot set the author, and a later take-over accepts the commit.
+2. `git apply --index` applies the patch. git refuses a path in `.git`, a path outside the tree
+   and a write through a link. `git diff --cached --raw` lists each change, and `publish` refuses a
+   new or changed link (mode 120000) or gitlink (mode 160000), each change of `.gitmodules`, and
+   each workflow file that the merged plan of the item does not name (`merged_workflows`, #2695).
+   `git commit` writes one commit with the bot as author and committer, so a line of the patch
+   cannot set the author, and a later take-over accepts the commit.
 3. The step reads the new tree from its objects (`NewTree`) and checks the claim (`before_push`).
    A new tree that the lease holds already gets no push, so a second run pushes nothing.
 4. `git push --force-with-lease` pushes `HEAD` to the branch with a lease on the old tip, or, with
@@ -25,6 +25,7 @@ credential helper from `-c` values.
 
 from __future__ import annotations
 
+import posixpath
 import shutil
 import tempfile
 from collections.abc import Callable, Sequence
@@ -40,12 +41,15 @@ from devops_cli.config.constants import (
     CONST_GIT_LINK_MODES,
     CONST_GIT_MODULES_FILE,
     CONST_GITHUB_WORKFLOWS_DIR,
+    CONST_OPENSPEC_CHANGES_DIR,
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import GitOperationError
 from devops_cli.exceptions.roadmap import PublishRefusedError
 from devops_cli.git.worktree_inventory import git_message
+from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.commit_title import fitted_message
+from devops_cli.roadmap.step_files import document_code_spans
 from devops_cli.security.sanitizer import mask_secrets
 
 _OPERATION = "roadmap.phases.publish"
@@ -80,6 +84,27 @@ class Published:
 
     commit: str
     paths: tuple[str, ...]
+
+
+def merged_workflows(repo: str, ref: str, item: int) -> tuple[str, ...]:
+    """The workflow files that the merged plan of `item` names on the branch `ref` of GitHub: each
+    code span of its `tasks.md` that is a path under the workflows folder. `publish` reads them
+    with the App key, where the agent cannot change them (#2695, #6601). A branch with no one
+    active change of the item, or a plan that GitHub cannot give, names none, so the patch writes
+    no workflow file."""
+    client = get_github_session().client
+    names = [
+        name
+        for name in client.folder_names_at(repo, CONST_OPENSPEC_CHANGES_DIR, ref)
+        if name.startswith(f"{item}-")
+    ]
+    if len(names) != 1:
+        return ()
+    text = client.get_file_at(repo, f"{CONST_OPENSPEC_CHANGES_DIR}/{names[0]}/tasks.md", ref)
+    if not text:
+        return ()
+    paths = (posixpath.normpath(span) for span in document_code_spans(text))
+    return tuple(sorted({path for path in paths if path.startswith(CONST_GITHUB_WORKFLOWS_DIR)}))
 
 
 @dataclass(frozen=True)
@@ -189,19 +214,19 @@ def _commit(repo: Path, target: PublishTarget, patch: Path, message: str) -> lis
 
 def publish_patch(
     target: PublishTarget,
-    patches: Sequence[tuple[bytes, str]],
+    patch: bytes,
+    message: str,
     *,
     before_push: Callable[[NewTree], None],
     scratch: Path | None = None,
 ) -> Published | None:
-    """Apply each patch of `patches` to the base of `target` as data, write one commit of the bot
-    for each with its message, give the new tree to `before_push`, and push with a lease on the tip
-    of `target`. The repository is in a new folder of `scratch`, or of the temporary folder. None,
-    with no push, when the patches change nothing; the lease, with no push, when it holds the new
-    tree already. Raises `PublishRefusedError` for a patch that git refuses or that holds a refused
-    change, and `GitOperationError` when the fetch or the push fails, as when the branch moved."""
-    work = [(patch, message) for patch, message in patches if patch.strip()]
-    if not work:
+    """Apply `patch` to the base of `target` as data, write one commit of the bot with `message`,
+    give the new tree to `before_push`, and push with a lease on the tip of `target`. The
+    repository is in a new folder of `scratch`, or of the temporary folder. None, with no push,
+    when the patch changes nothing; the lease, with no push, when it holds the new tree already.
+    Raises `PublishRefusedError` for a patch that git refuses or that holds a refused change, and
+    `GitOperationError` when the fetch or the push fails, as when the branch moved."""
+    if not patch.strip():
         return None
     parent = Path(tempfile.mkdtemp(prefix="devops-publish-", dir=scratch))
     try:
@@ -211,11 +236,9 @@ def publish_patch(
         wanted = [target.base, *([target.lease] if target.lease not in ("", target.base) else [])]
         git_call(repo, "fetch", "--quiet", "--depth=1", "--no-tags", "origin", *wanted, home=parent)
         git_call(repo, "switch", "--quiet", "--detach", target.base, home=parent)
-        paths: list[str] = []
-        for index, (patch, message) in enumerate(work):
-            patch_file = parent / f"{index}.patch"
-            patch_file.write_bytes(patch)
-            paths.extend(_commit(repo, target, patch_file, message))
+        patch_file = parent / "agent.patch"
+        patch_file.write_bytes(patch)
+        paths = _commit(repo, target, patch_file, message)
         if not paths:
             return None
         changed = git_call(
@@ -252,43 +275,20 @@ def publish_patch(
         shutil.rmtree(parent, ignore_errors=True)
 
 
-def _move_branch(target: PublishTarget, tip: str) -> None:
-    """Push `tip`, or a delete when `tip` is empty, to the branch of `target` on `origin`, with a
-    lease on its tip `target.lease`. The fetch of `tip` takes its full history: after a rebase no
-    branch of `origin` holds `tip`, and `origin` refuses a shallow commit that no branch holds."""
+def delete_branch(target: PublishTarget) -> None:
+    """Delete the branch of `target` on `origin`, with a lease on its tip `target.lease`: a branch
+    that `publish` made, whose draft pull request GitHub refused."""
     parent = Path(tempfile.mkdtemp(prefix="devops-publish-"))
     try:
         repo = parent / "repo"
         git_call(parent, "init", "--quiet", str(repo), home=parent)
         git_call(repo, "remote", "add", "origin", target.url, home=parent)
-        if tip:
-            git_call(repo, "fetch", "--quiet", "--no-tags", "origin", tip, home=parent)
         lease = f"--force-with-lease=refs/heads/{target.branch}:{target.lease}"
         git_call(
-            repo,
-            "push",
-            "--quiet",
-            lease,
-            "origin",
-            f"{tip}:refs/heads/{target.branch}",
-            home=parent,
+            repo, "push", "--quiet", lease, "origin", f":refs/heads/{target.branch}", home=parent
         )
     finally:
         shutil.rmtree(parent, ignore_errors=True)
-
-
-def delete_branch(target: PublishTarget) -> None:
-    """Delete the branch of `target` on `origin`, with a lease on its tip `target.lease`: a branch
-    that `publish` made, whose draft pull request GitHub refused, or a branch that an earlier Job
-    made, at a return to New (#3677)."""
-    _move_branch(target, "")
-
-
-def reset_branch(target: PublishTarget) -> None:
-    """Move the branch of `target` on `origin` back to `target.base`, with a lease on its tip
-    `target.lease`: at a return to New, the withdraw of the commits that earlier Jobs pushed
-    (#3677)."""
-    _move_branch(target, target.base)
 
 
 __all__ = [
@@ -297,6 +297,6 @@ __all__ = [
     "Published",
     "delete_branch",
     "git_call",
+    "merged_workflows",
     "publish_patch",
-    "reset_branch",
 ]

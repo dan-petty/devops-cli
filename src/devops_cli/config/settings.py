@@ -38,16 +38,12 @@ from pydantic import (
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from devops_cli.config.constants import (
-    CONST_AI_GATEWAY_HOSTED_MODELS,
     CONST_AI_GATEWAY_PROVIDER,
-    CONST_AI_GATEWAY_VIRTUAL_MODELS,
     CONST_AI_JEV_MODEL,
     CONST_AI_JEV_MODEL_TARGET_RE,
     CONST_AI_JEV_SYSTEM_ONE_PREFIXES,
     CONST_K8S_LABEL_RE,
-    CONST_ROADMAP_IMPLEMENT_CEILING_FACTOR,
     CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS,
-    CONST_ROADMAP_IMPLEMENT_STEP_CLASSES,
     CONST_ROADMAP_LIMIT_CEILING_FACTOR,
     CONST_ROADMAP_SIZE_OPTIONS,
     CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS,
@@ -139,7 +135,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_DIGEST,
     DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES,
     DEFAULT_ROADMAP_FIX_CHECKS_MODE,
-    DEFAULT_ROADMAP_FIX_CHECKS_TOKEN_BUDGET,
     DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP,
     DEFAULT_ROADMAP_FIX_CONFLICT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_FIX_CONFLICT_MAX_WAIT_MINUTES,
@@ -160,20 +155,13 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_CLASS,
     DEFAULT_ROADMAP_IMPLEMENT_DIGEST_CLEARS_PER_ITEM,
     DEFAULT_ROADMAP_IMPLEMENT_EFFORT,
-    DEFAULT_ROADMAP_IMPLEMENT_EXTENSION_CALLS,
     DEFAULT_ROADMAP_IMPLEMENT_FILTER,
-    DEFAULT_ROADMAP_IMPLEMENT_ITEM_TIME_LIMIT_SECONDS,
-    DEFAULT_ROADMAP_IMPLEMENT_ITEM_TOKEN_BUDGET,
-    DEFAULT_ROADMAP_IMPLEMENT_LADDER_TIERS,
     DEFAULT_ROADMAP_IMPLEMENT_MAX_PARALLEL_JOBS,
     DEFAULT_ROADMAP_IMPLEMENT_MAX_REQUESTS,
     DEFAULT_ROADMAP_IMPLEMENT_MAX_TOOL_CALLS,
-    DEFAULT_ROADMAP_IMPLEMENT_MODEL_RESENDS,
     DEFAULT_ROADMAP_IMPLEMENT_REPAIR_ROUNDS,
     DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_IMPLEMENT_STEP_TIME_LIMIT_SECONDS,
-    DEFAULT_ROADMAP_IMPLEMENT_STEP_TOKEN_BUDGET,
-    DEFAULT_ROADMAP_IMPLEMENT_TOOL_RETRIES,
     DEFAULT_ROADMAP_INBOX_DRAFT_DAYS,
     DEFAULT_ROADMAP_INBOX_WAIT_DAYS,
     DEFAULT_ROADMAP_INCIDENT_BUDGET_USED_PERCENT,
@@ -1027,10 +1015,6 @@ class AITasksConfig(BaseModel):
         default_factory=AITaskOverride,
         description="The task of the verification pass of `devops roadmap step fix-plan`",
     )
-    implement_split: _JobTask = Field(
-        default_factory=AITaskOverride,
-        description="The task of the call that splits a task group of the implement job",
-    )
     fix_checks: Annotated[
         AIFixChecksTaskOverride, Variable(fields=(*_TASK_VARIABLES, *_TASK_WINDOW_VARIABLES))
     ] = Field(
@@ -1659,10 +1643,6 @@ class RoadmapStageConfig(RowCadenceConfig):
 class RoadmapImplementConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
-    toolset: Annotated[JobToolset, Variable()] = Field(
-        description="The tools of an implementation step: `base` is the tools that the job holds today",
-        default=DEFAULT_ROADMAP_JOB_TOOLSET,
-    )
     filter: Annotated[list[str], Variable()] = Field(
         description="The labels of the items that the implement job takes, as entries `family=value` over the families status, priority, type, value and effort: the values of one family are alternatives, and the families all apply; the job also takes only Ready and Planned items, and the item in progress of a Job that no round reported. `--filter` replaces the setting for one run",
         default_factory=lambda: list(DEFAULT_ROADMAP_IMPLEMENT_FILTER),
@@ -1674,67 +1654,29 @@ class RoadmapImplementConfig(BaseModel):
         min_length=1,
     )
     in_runner: Annotated[bool, Variable()] = Field(
-        description="Whether this process is the pod of a runner Job. Only then does `devops roadmap implement --confirm` run a step. The step's shell is no security boundary: the runner is the sandbox, with a narrow token and no other credential. The Service pod and a workstation keep this false",
+        description="Whether this process is the pod of a runner Job. Only then does `devops roadmap implement --confirm` run the agent. The shell of the agent is no security boundary: the runner is the sandbox, with a narrow token and no other credential. The Service pod and a workstation keep this false",
         default=False,
     )
     repair_rounds: Annotated[int, Variable()] = Field(
-        description="The most extra turns that one implementation step gives the agent after its first run: one for each failed `ruff`, `mypy` or hook of the project. A missing tick takes no round, because the job ticks the group when its checks pass. The same number bounds the fix steps that the scoped checks before a push cause. When no round is left, the step or the item stops. 0 gives the agent no extra turn",
+        description="The most times that the agent of an implement or fix-checks Job gets the output of a failed hook of the repository back, to fix the cause in the same conversation. When no round is left, the run stops. 0 gives the agent no repair round. It is also the soft cap of the rounds of the step fix-checks",
         default=DEFAULT_ROADMAP_IMPLEMENT_REPAIR_ROUNDS,
         ge=0,
     )
     max_requests: Annotated[int, Variable()] = Field(
-        description="The most model requests of the run of one implementation step, extra turns included: the loop guard of the step. A run that reaches it ends the step as stopped. The settings load refuses a value above 4 times the default",
+        description="The most model requests of one run of the agent of a Job, its repair rounds included: the loop guard of the run. A run that reaches it stops with the class `limit_reached`. The settings load refuses a value above 4 times the default",
         default=DEFAULT_ROADMAP_IMPLEMENT_MAX_REQUESTS,
         ge=1,
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_IMPLEMENT_MAX_REQUESTS,
     )
     max_tool_calls: Annotated[int, Variable()] = Field(
-        description="The most tool calls of the run of one implementation step, extra turns included: the loop guard of the step. A run that passes it ends the step as stopped. The settings load refuses a value above 4 times the default",
+        description="The most tool calls of one run of the agent of a Job, its repair rounds included: the loop guard of the run. A run that passes it stops. The settings load refuses a value above 4 times the default",
         default=DEFAULT_ROADMAP_IMPLEMENT_MAX_TOOL_CALLS,
         ge=1,
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_IMPLEMENT_MAX_TOOL_CALLS,
     )
-    tool_retries: Annotated[int, Variable()] = Field(
-        description="The failures in a row that one tool of an implementation step may answer as a retry, such as an `edit_file` whose text is not found. The next failure comes back to the model as a failed result and the run goes on, but arguments that break the schema of the tool end the run. A successful call resets the count, and a refusal of the shell by policy is no failure. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_IMPLEMENT_TOOL_RETRIES,
-        ge=0,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_IMPLEMENT_TOOL_RETRIES,
-    )
-    model_resends: Annotated[int, Variable()] = Field(
-        description="How many times in a row an implementation step sends a model request again when the provider fails it inside an open stream with the status 400. A send that gets a reply starts the count again. 0 sends no request again. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_IMPLEMENT_MODEL_RESENDS,
-        ge=0,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_IMPLEMENT_MODEL_RESENDS,
-    )
-    extension_calls: Annotated[int, Variable()] = Field(
-        description="The last tool calls of an implementation step that the rule `implement.extension` reads when the step reaches `step_token_budget`. A step with fewer calls gets no extension. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_IMPLEMENT_EXTENSION_CALLS,
-        ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_IMPLEMENT_EXTENSION_CALLS,
-    )
-    step_token_budget: Annotated[int, Variable()] = Field(
-        description="The most new tokens that the replies of one implementation step may report, summed over all its requests, its repair rounds and its tiers. The new tokens of a reply are its input tokens that the provider did not read from its cache, and its output tokens. Before each request the step compares its count with this budget. A step that has spent it gets one extension when its last tool calls show progress (see `step_token_ceiling`). Otherwise, and at the end of the extension, it stops with the class `limit_reached`, and the stop names this setting",
-        default=DEFAULT_ROADMAP_IMPLEMENT_STEP_TOKEN_BUDGET,
-        ge=1,
-    )
-    step_token_ceiling: Annotated[int | None, Variable()] = Field(
-        description="The most new tokens (see `step_token_budget`) that one implementation step may reach with its one extension. A step that reaches `step_token_budget` gets one extension of half the budget when its last `extension_calls` tool calls hold at least one successful edit (the rule `implement.extension`), and the extension stops at this ceiling. It must not be below `step_token_budget`. When no config file and no variable sets it, it is twice `step_token_budget`, also after a change of the budget. The item budget still holds",
-        default=None,
-        ge=1,
-    )
-    item_token_budget: Annotated[int, Variable()] = Field(
-        description="The most new tokens (see `step_token_budget`) that all the steps of one run of an item may use, the fix steps included. A step that starts after the budget is spent makes no request, and the item stops with the class `limit_reached`. A new run after a stop starts a new count",
-        default=DEFAULT_ROADMAP_IMPLEMENT_ITEM_TOKEN_BUDGET,
-        ge=1,
-    )
     step_time_limit_seconds: Annotated[int, Variable()] = Field(
-        description="The most seconds that one implementation step may take, counted from its start. The step compares the time with this limit before each model request, so a command or a model call that is running ends by its own limit first (`command_timeout_seconds`, `request_timeout_seconds`). A step over the limit stops with the class `limit_reached`",
+        description="The seconds that the agent of a fix-checks Job gets: the deadline of the Job is this limit and a margin. It must be above `command_timeout_seconds` and `request_timeout_seconds`",
         default=DEFAULT_ROADMAP_IMPLEMENT_STEP_TIME_LIMIT_SECONDS,
-        ge=1,
-    )
-    item_time_limit_seconds: Annotated[int, Variable()] = Field(
-        description="The most seconds that one run of an item may take for its steps, counted from the start of the run. It must not be above `deadline_ceiling_seconds`, so the stop names this setting before the deadline ends the Job without a comment",
-        default=DEFAULT_ROADMAP_IMPLEMENT_ITEM_TIME_LIMIT_SECONDS,
         ge=1,
     )
     digest_clears_per_class: Annotated[int, Variable()] = Field(
@@ -1752,20 +1694,13 @@ class RoadmapImplementConfig(BaseModel):
         default=DEFAULT_ROADMAP_IMPLEMENT_CONTINUATIONS_PER_ITEM,
         ge=0,
     )
-    ladder: Annotated[dict[str, list[str]], Variable()] = Field(
-        description="The model tiers of each step class (`edit`, `repair`), one tier per attempt, weakest first. A step moves to the next tier when a failure class selects `change_tier`, or when its run ends on a provider error, and the move spends no repair round. The gateway's health is read before a tier is chosen, and an unhealthy tier is skipped. A tier is a local gateway group, a hosted group that this setting names, or an `ollama:<tag>` model. The default names the local `devops-coder` group only",
-        default_factory=lambda: {
-            step_class: list(DEFAULT_ROADMAP_IMPLEMENT_LADDER_TIERS)
-            for step_class in CONST_ROADMAP_IMPLEMENT_STEP_CLASSES
-        },
-    )
     request_timeout_seconds: Annotated[int, Variable()] = Field(
-        description="The seconds that one model call of an implementation step may take: every send of the call and the read of its stream. A call that runs past it ends the step as stopped. Keep it above the router timeout of the LLM gateway (900 s in the stack), so the gateway can retry a stuck attempt or fall back first. It must not be above `step_time_limit_seconds`",
+        description="The seconds that one model call of the agent of a Job may take: every send of the call and the read of its stream. A call that runs past it ends the run as stopped. Keep it above the router timeout of the LLM gateway (900 s in the stack), so the gateway can retry a stuck attempt or fall back first. It must not be above `step_time_limit_seconds`",
         default=DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS,
         ge=1,
     )
     command_timeout_seconds: Annotated[int, Variable()] = Field(
-        description="The seconds that one command of an implementation step may run: a command of the shell of the agent (`run_command`), a verification command, a static check, a hook or a scoped check of the project. A command of the agent that runs past it is killed, and the call says so. Any other command that runs past it stops the step or fails the check",
+        description="The seconds that one command of a Job may run: the install and each run of the hooks of the repository, and `uv lock` in a rebase. A command that runs past it stops the run or fails the check",
         default=DEFAULT_ROADMAP_IMPLEMENT_COMMAND_TIMEOUT_SECONDS,
         ge=1,
     )
@@ -1785,74 +1720,21 @@ class RoadmapImplementConfig(BaseModel):
         ge=1,
         le=CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS,
     )
-    mcp: Annotated[bool, Variable()] = Field(
-        description="Whether the implement job adds the remote tools of its role from the MCP server",
-        default=False,
-    )
     max_parallel_jobs: Annotated[int, Variable()] = Field(
         description="The most implement Jobs that the Service creates for one repository at a time, each on a disjoint file set. 1 creates one Job at a time",
         default=DEFAULT_ROADMAP_IMPLEMENT_MAX_PARALLEL_JOBS,
         ge=1,
     )
 
-    @field_validator("ladder", mode="before")
-    @classmethod
-    def _parse_ladder(cls, value: Any) -> Any:
-        """Read the ladder from a JSON object, as `devops config set` gives it."""
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"the ladder must be a JSON object: {exc.msg}") from exc
-            if not isinstance(parsed, dict):
-                raise ValueError("the ladder must be a JSON object of step class to tier list")
-            return parsed
-        return value
-
-    @field_validator("ladder")
-    @classmethod
-    def _check_ladder(cls, value: dict[str, list[str]]) -> dict[str, list[str]]:
-        """Refuse a step class, a repeated or empty tier, and a name that is neither a local
-        gateway group, a hosted group that the ladder names, nor an `ollama:` model."""
-        unknown = sorted(set(value) - set(CONST_ROADMAP_IMPLEMENT_STEP_CLASSES))
-        if unknown:
-            raise ValueError(
-                f"the ladder names no step class {', '.join(unknown)}; "
-                f"use {', '.join(CONST_ROADMAP_IMPLEMENT_STEP_CLASSES)}"
-            )
-        for step_class, tiers in value.items():
-            if not tiers:
-                raise ValueError(f"the ladder of {step_class} holds no tier")
-            if len(set(tiers)) != len(tiers):
-                raise ValueError(f"the ladder of {step_class} names a tier twice")
-            for tier in tiers:
-                name = tier.strip()
-                if not name:
-                    raise ValueError(f"the ladder of {step_class} holds an empty tier")
-                if (
-                    name in CONST_AI_GATEWAY_VIRTUAL_MODELS
-                    or name in CONST_AI_GATEWAY_HOSTED_MODELS
-                    or name.startswith("ollama:")
-                ):
-                    continue
-                raise ValueError(
-                    f"the ladder tier {name!r} is no local gateway group, no hosted group and no "
-                    "`ollama:` model"
-                )
-        return value
-
     @model_validator(mode="after")
     def _deadline_settings_agree(self) -> RoadmapImplementConfig:
-        """The stall is not above the extension, the extension is not above the ceiling, and the item
-        time limit is not above the ceiling."""
+        """The stall is not above the extension, and the extension is not above the ceiling."""
         if self.deadline_stall_seconds > self.deadline_extension_seconds:
             raise ValueError("deadline_stall_seconds must not be above deadline_extension_seconds")
         if self.deadline_extension_seconds > self.deadline_ceiling_seconds:
             raise ValueError(
                 "deadline_extension_seconds must not be above deadline_ceiling_seconds"
             )
-        if self.item_time_limit_seconds > self.deadline_ceiling_seconds:
-            raise ValueError("item_time_limit_seconds must not be above deadline_ceiling_seconds")
         return self
 
     @model_validator(mode="after")
@@ -1864,23 +1746,6 @@ class RoadmapImplementConfig(BaseModel):
             (self.step_time_limit_seconds, "step_time_limit_seconds"),
         )
         return self
-
-    @model_validator(mode="after")
-    def _token_settings_agree(self) -> RoadmapImplementConfig:
-        """A ceiling that a source sets is not below the budget, so the one extension never lowers
-        it. An unset ceiling is twice the budget (`token_ceiling`), so it needs no check."""
-        if self.step_token_ceiling is not None and self.step_token_ceiling < self.step_token_budget:
-            raise ValueError("step_token_ceiling must not be below step_token_budget")
-        return self
-
-    @property
-    def token_ceiling(self) -> int:
-        """The ceiling of the one extension of a step: `step_token_ceiling`, or twice
-        `step_token_budget` when no source sets it (#4505). The settings do not store the twice
-        value, so a change of the budget (`devops config set`) moves it and writes no ceiling."""
-        if self.step_token_ceiling is None:
-            return CONST_ROADMAP_IMPLEMENT_CEILING_FACTOR * self.step_token_budget
-        return self.step_token_ceiling
 
     _check_filter = field_validator("filter")(_check_filter_entries)
 
@@ -2231,12 +2096,6 @@ class RoadmapFixChecksConfig(BaseModel):
     mode: Annotated[RowMode, Variable()] = Field(
         description="What the watch row of the Service does with a bot pull request whose required check fails, when the name of the check gives the class test, lint or types (#5027, ADR 0021 section 8). `off` starts no Job. `plan` starts one fix-checks Job from CronJob devops-cli-runner that runs `devops roadmap step fix-checks` without `--confirm`: the Job logs the action that it would take and writes nothing. `on` starts the Job with `--confirm`, so it repairs the check and pushes. A fix Job counts against `roadmap.model_jobs` and goes before a new implement or stage Job. The mode also rules the ready path of a delivery draft that a fix Job repaired or whose implement Job ended at the draft (#6559): `off` and `plan` leave the draft a draft, and only `on` marks it ready",
         default=DEFAULT_ROADMAP_FIX_CHECKS_MODE,
-    )
-
-    token_budget: Annotated[int, Variable()] = Field(
-        description="The most new tokens that the model fix of one run of `devops roadmap step fix-checks` may use: the input tokens that the provider did not read from its cache, and the output tokens, summed over all its requests. Before each request the fix compares its count with this cap, and at the cap it stops with the class `limit_reached` and names this setting. The cap gets no extension",
-        default=DEFAULT_ROADMAP_FIX_CHECKS_TOKEN_BUDGET,
-        ge=1,
     )
 
     max_wait_minutes: Annotated[int, Variable()] = Field(
@@ -3732,12 +3591,6 @@ def get_mcp_stage_token(settings: Settings | None = None) -> str | None:
     """Resolve the bearer token of the stage job MCP client."""
     active_settings = settings or load_settings()
     return _resolve("mcp.stage_token", active_settings)
-
-
-def get_mcp_implement_token(settings: Settings | None = None) -> str | None:
-    """Resolve the bearer token of the implement job MCP client."""
-    active_settings = settings or load_settings()
-    return _resolve("mcp.implement_token", active_settings)
 
 
 def get_firecrawl_api_key(settings: Settings | None = None) -> str | None:

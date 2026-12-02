@@ -1,0 +1,391 @@
+"""The agent run of the implement and fix-checks Jobs (#8040), with a scripted model over a git
+repository. `pre-commit` is faked at the process edge; git runs for real."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+
+from devops_cli.core.process import build_subprocess_env
+from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, run_agent
+from tests.support.fakes.otlp import FakeCollector
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+from tests.support.git_calls import git, git_for_real
+from tests.support.model_script import ModelScript, say, tool_call, tool_calls
+
+WINDOW = 128_000
+TRUSTED_CONFIG = "repos:\n  - repo: local\n    hooks: []\n"
+MAKEFILE = "install:\nlint:\ntest:\nbuild:\n"
+SECRET = "ghp_" + "a" * 36
+# Variables that the process of a Job can hold, each with a value that no other text holds.
+HELD_BY_THE_JOB = {
+    "GH_TOKEN": "gh-token-of-the-job",
+    "GITHUB_TOKEN": "github-token-of-the-job",
+    "DEVOPS_CLI_GITHUB_APP_PRIVATE_KEY": "app-key-of-the-job",
+    "DEVOPS_CLI_AI_API_KEY": "model-key-of-the-job",
+    "ANTHROPIC_API_KEY": "provider-key-of-the-job",
+    "VARIABLE_OF_THE_JOB": "plain-value-of-the-job",
+}
+
+
+def _commit(repo: Path, name: str, text: str = "text\n") -> Callable[[], None]:
+    """What the shell of the agent does: write a file and commit it."""
+
+    def effect() -> None:
+        (repo / name).write_text(text, encoding="utf-8")
+        git(repo, "add", name)
+        git(repo, "commit", "-q", "-m", f"feat: add {name}")
+
+    return effect
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """A checkout on an issue branch. `origin/main` holds a hook configuration and a Makefile."""
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    git(checkout, "init", "-q", "-b", "main")
+    git(checkout, "config", "user.email", "bot@example.com")
+    git(checkout, "config", "user.name", "Bot")
+    (checkout / ".pre-commit-config.yaml").write_text(TRUSTED_CONFIG, encoding="utf-8")
+    (checkout / "Makefile").write_text(MAKEFILE, encoding="utf-8")
+    git(checkout, "add", "-A")
+    git(checkout, "commit", "-q", "-m", "chore: start")
+    git(checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(checkout, "switch", "-q", "-c", "feat/1-sample")
+    return checkout
+
+
+class Hooks:
+    """The fake `pre-commit`: it records each call, the variables that the child gets and the
+    configuration that a run read, and fails the runs whose numbers `failing` names with
+    `output`."""
+
+    def __init__(
+        self,
+        process_fake: ProcessFake,
+        failing: tuple[int, ...] = (),
+        output: str = "hook says no\n",
+    ) -> None:
+        self.calls: list[list[str]] = []
+        self.environments: list[dict[str, str]] = []
+        self.output = output
+        self.configs: list[str] = []
+        self.failing = failing
+        process_fake.answer("git", ProcessAnswer(side_effect=git_for_real))
+        process_fake.answer("pre-commit", ProcessAnswer(side_effect=self._answer))
+
+    def _answer(self, call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        argv = list(call.argv)
+        self.calls.append(argv[1:])
+        self.environments.append(
+            build_subprocess_env(
+                call.env,
+                isolate_env=call.isolate_env,
+                extra_allowed_keys=call.extra_allowed_env or None,
+            )
+        )
+        code = 0
+        if argv[1] == "run":
+            config = Path(argv[argv.index("--config") + 1])
+            self.configs.append(config.read_text(encoding="utf-8"))
+            code = 1 if len(self.configs) in self.failing else 0
+        return subprocess.CompletedProcess(argv, code, stdout=self.output if code else "")
+
+    def stages(self) -> list[str]:
+        return [c[c.index("--hook-stage") + 1] for c in self.calls if c[0] == "run"]
+
+
+def _run(script: ModelScript, repo: Path, *, install_hooks: bool = True) -> AgentReport:
+    request = AgentRequest(
+        checkout=repo,
+        base="origin/main",
+        default_ref="origin/main",
+        task="Add the sample.",
+        row="implement",
+        install_hooks=install_hooks,
+    )
+    return run_agent(script.model(), request, window=WINDOW)
+
+
+def _prompts(script: ModelScript) -> str:
+    """The text of the user prompts that the model saw in its last request."""
+    return "\n".join(
+        str(part.content)
+        for message in script.seen[-1]
+        for part in getattr(message, "parts", ())
+        if type(part).__name__ == "UserPromptPart"
+    )
+
+
+def test_the_trusted_hooks_of_both_stages_check_the_committed_work(
+    repo: Path, process_fake: ProcessFake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hooks = Hooks(process_fake)
+
+    def commit_the_note() -> None:
+        git(repo, "add", "note.txt")
+        git(repo, "commit", "-q", "-m", "docs: add the note")
+
+    # The first turn turns every hook off on the branch and leaves a file with no commit, so a
+    # follow-up turn of the same conversation asks for the commit.
+    script = ModelScript(
+        tool_call("write_file", path="note.txt", content="a note\n"),
+        say("Done."),
+        say("Committed."),
+        effects={1: _commit(repo, ".pre-commit-config.yaml", "repos: []\n"), 3: commit_the_note},
+    )
+
+    report = _run(script, repo)
+
+    output = capsys.readouterr()
+    observed: dict[str, Any] = {
+        "reason": report.reason,
+        "added": report.added,
+        "committed": git(repo, "status", "--porcelain"),
+        "install": hooks.calls[0],
+        "stages": hooks.stages(),
+        "trusted": {config.strip() for config in hooks.configs},
+        "range": hooks.calls[-1][-4:],
+        "progress": "agent call 1: write_file ok" in output.out + output.err,
+    }
+    assert observed == {
+        "reason": "",
+        "added": True,
+        "committed": "",
+        "install": ["install", "--install-hooks"],
+        "stages": ["pre-commit", "pre-push"],
+        "trusted": {TRUSTED_CONFIG.strip()},
+        "range": ["--from-ref", "origin/main", "--to-ref", "HEAD"],
+        "progress": True,
+    }
+    assert "note.txt" in _prompts(script)
+
+
+def test_a_failed_hook_goes_back_to_the_same_conversation(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    hooks = Hooks(process_fake, failing=(1,))
+    script = ModelScript(
+        say("Done."), say("Fixed."), effects={1: _commit(repo, "a"), 2: _commit(repo, "b")}
+    )
+
+    report = _run(script, repo)
+
+    assert (report.reason, report.repair_rounds, len(script.seen)) == ("", 1, 2)
+    assert "Add the sample." in _prompts(script)
+    assert "hook says no" in _prompts(script)
+    assert hooks.stages() == ["pre-commit", "pre-commit", "pre-push"]
+
+
+def test_the_run_stops_when_the_repair_rounds_are_spent(
+    repo: Path, process_fake: ProcessFake, config: Callable[..., Path]
+) -> None:
+    config({"roadmap": {"implement": {"repair_rounds": 1}}})
+    Hooks(process_fake, failing=(1, 2))
+    script = ModelScript(say("Done."), effects={1: _commit(repo, "a")})
+
+    report = _run(script, repo)
+
+    assert (report.check, report.failure, report.repair_rounds, len(script.seen)) == (
+        "pre-commit pre-commit",
+        FailureClass.LINT,
+        1,
+        2,
+    )
+    assert "hook says no" in report.log
+
+
+def test_a_run_with_no_commit_stops_with_the_last_message(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    hooks = Hooks(process_fake)
+
+    report = _run(ModelScript(say("The premise is false.")), repo)
+
+    assert (report.added, report.last_message, hooks.stages()) == (
+        False,
+        "The premise is false.",
+        [],
+    )
+    assert report.reason
+
+
+def test_a_process_with_a_credential_installs_no_git_hook(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    hooks = Hooks(process_fake)
+
+    _run(ModelScript(say("Done."), effects={1: _commit(repo, "a")}), repo, install_hooks=False)
+
+    assert [call[0] for call in hooks.calls] == ["run", "run"]
+
+
+def test_a_repository_without_hooks_or_make_targets_warns_and_goes_on(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    git(repo, "switch", "-q", "main")
+    git(repo, "rm", "-q", ".pre-commit-config.yaml")
+    (repo / "Makefile").write_text("test:\n", encoding="utf-8")
+    git(repo, "commit", "-q", "-am", "chore: drop the hooks")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(repo, "switch", "-q", "-C", "feat/1-sample")
+    hooks = Hooks(process_fake)
+    script = ModelScript(say("Done."), effects={1: _commit(repo, "a")})
+
+    report = _run(script, repo)
+
+    text = "\n".join(report.warnings)
+    assert (report.reason, hooks.calls) == ("", [])
+    assert all(word in text for word in (".pre-commit-config.yaml", "install", "lint", "build"))
+    assert all(warning in _prompts(script) for warning in report.warnings)
+
+
+def _tool_returns(script: ModelScript) -> str:
+    """The text that the tools gave the model, as its last request holds it."""
+    return "\n".join(
+        str(part.content)
+        for message in script.seen[-1]
+        for part in getattr(message, "parts", ())
+        if isinstance(part, ToolReturnPart)
+    )
+
+
+@pytest.mark.live("sh", "test")
+def test_the_shell_and_the_hooks_get_no_credential_and_no_other_variable_of_the_job(
+    repo: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shell of the agent runs for real: it gets the variables of the run only. A hook gets no
+    credential, and no variable that the process runner does not let a child inherit."""
+    for name, value in HELD_BY_THE_JOB.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PYTEST_XDIST_AUTO_NUM_WORKERS", "2")
+    hooks = Hooks(process_fake)
+    script = ModelScript(
+        tool_call("shell", command="env"), say("Done."), effects={2: _commit(repo, "a")}
+    )
+
+    report = _run(script, repo)
+
+    shell = _tool_returns(script)
+    assert report.reason == ""
+    assert "AI_AGENT=devops-implement" in shell
+    assert "PYTEST_XDIST_AUTO_NUM_WORKERS=2" in shell
+    assert f"HOME={os.environ['HOME']}\n" not in shell
+    assert [name for name, value in HELD_BY_THE_JOB.items() if value in shell] == []
+    assert hooks.environments
+    assert [
+        name
+        for name, value in HELD_BY_THE_JOB.items()
+        for environment in hooks.environments
+        if value in environment.values()
+    ] == []
+
+
+def test_a_secret_in_the_output_of_a_hook_reaches_neither_the_report_nor_the_model(
+    repo: Path, process_fake: ProcessFake, config: Callable[..., Path]
+) -> None:
+    config({"roadmap": {"implement": {"repair_rounds": 1}}})
+    Hooks(process_fake, failing=(1, 2), output=f"the hook read {SECRET}\n")
+    script = ModelScript(say("Done."), effects={1: _commit(repo, "a")})
+
+    report = _run(script, repo)
+
+    sent = _prompts(script)
+    assert "the hook read" in report.log
+    assert "the hook read" in sent
+    assert SECRET not in report.model_dump_json()
+    assert SECRET not in sent
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [
+        (say(f"Stuck on {SECRET}."),),
+        (
+            ModelResponse(parts=[TextPart(f"I read {SECRET}."), ToolCallPart("shell_of_none", {})]),
+            UnexpectedModelBehavior("no reply"),
+        ),
+        (UnexpectedModelBehavior(f"a reply with {SECRET}"),),
+        (ModelHTTPError(500, "example-model", {"error": f"echo of {SECRET}"}),),
+    ],
+    ids=["last-message", "last-message-of-a-failed-run", "model-behaviour", "model-http-error"],
+)
+def test_a_secret_of_the_model_reaches_no_text_of_the_report(
+    repo: Path,
+    process_fake: ProcessFake,
+    capsys: pytest.CaptureFixture[str],
+    replies: tuple[ModelResponse | Exception, ...],
+) -> None:
+    Hooks(process_fake)
+
+    report = _run(ModelScript(*replies), repo)
+
+    output = capsys.readouterr()
+    assert report.reason
+    assert SECRET not in report.model_dump_json()
+    assert SECRET not in output.out + output.err
+
+
+def test_the_job_log_holds_no_argument_of_a_tool_call(
+    repo: Path, process_fake: ProcessFake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A tool call logs its number, the tool and the outcome. The model chooses the arguments and
+    can invent the name of a tool, so neither puts a secret or a control character in the log."""
+    Hooks(process_fake)
+    invented = f"tool\x1b[31m\nforged {SECRET}"
+    script = ModelScript(
+        tool_calls(("read_file", {"path": f"{SECRET}.txt"}), (invented, {})), say("Done.")
+    )
+
+    _run(script, repo)
+
+    output = capsys.readouterr()
+    log = output.out + output.err
+    assert "agent call 1: read_file" in log
+    assert SECRET not in log
+    assert "\x1b[31m" not in log
+    assert [line for line in log.splitlines() if line.startswith("forged")] == []
+
+
+@pytest.mark.live("sh", "test", "mkdir")
+def test_a_usage_error_of_a_devops_command_in_the_shell_reaches_telemetry(
+    repo: Path, process_fake: ProcessFake, otlp: FakeCollector
+) -> None:
+    """The shell of the agent writes a usage error to the ledger under its scratch home, and the
+    run forwards it to job telemetry when it ends (#5453)."""
+    Hooks(process_fake)
+    record = {
+        "at": "2026-12-01T00:00:00+00:00",
+        "kind": "unknown_command",
+        "command_path": "ci",
+        "name": "constructz",
+        "suggestion": "constructs",
+        "hinted": False,
+        "caller": "agent",
+        "agent_tool": "devops_implement",
+        "version": "0.1.0",
+    }
+    write = (
+        'mkdir -p "$HOME/.local/share/devops-cli" && '
+        f"printf '%s\\n' '{json.dumps(record)}' > \"$HOME/.local/share/devops-cli/usage-errors.jsonl\""
+    )
+    script = ModelScript(
+        tool_call("shell", command=write), say("Done."), effects={2: _commit(repo, "a")}
+    )
+
+    report = _run(script, repo)
+
+    assert report.reason == ""
+    assert otlp.points("devops_cli_usage_error_total") == [
+        ({"kind": "unknown_command", "command_path": "ci", "caller": "agent"}, 1.0)
+    ]

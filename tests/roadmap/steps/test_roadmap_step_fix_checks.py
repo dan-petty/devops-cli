@@ -1,4 +1,4 @@
-"""Tests for the roadmap step `fix-checks` (#5023, #5971).
+"""Tests for the roadmap step `fix-checks` (#5023, #5971, #8040).
 
 Verifies:
 - Dry-run sees 0 requests
@@ -8,20 +8,18 @@ Verifies:
 - Soft and hard caps hold, and head count limit holds
 - A run without confirm plans and writes nothing
 - CI infrastructure failure posts a comment and waits
-- Tier 1 fixes a lint failure with 0 model requests
-- A log outside the plan scope stops with 0 model requests
-- A log within plan scope runs a fix step, and the step pushes its commit
+- A run of the agent that adds a commit is pushed, with a comment that names its files
 - A repaired draft whose checks pass is marked ready by the readiness rule
 
-GitHub's REST API and `gh` are faked at their edges. The repair is given to the step as its
-parameter: a checkout that records its push, and fixers that record their calls.
+GitHub's REST API, `gh` and git are faked at their edges. The repair is given to the step as its
+parameter: a checkout, an agent and a publish that record their calls.
 """
 
 from __future__ import annotations
 
 import json
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -32,17 +30,15 @@ from devops_cli.exceptions import GitOperationError, RoadmapImplementError
 from devops_cli.exceptions.roadmap import PhaseOutputError
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
+from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, AgentSpend
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.phases.publish import NewTree, Published, PublishTarget
 from devops_cli.roadmap.steps.fix_checks import (
-    Fixed,
     PullCheckout,
     Repair,
-    check_scope,
     dry_run_fix_checks,
     run_fix_checks,
 )
-from devops_cli.roadmap.steps.fix_checks_cause import FileCause, ScopeVerdict
 from devops_cli.roadmap.steps.fix_checks_phases import agent_phase, prepare_phase, publish_phase
 from devops_cli.roadmap.stores.store import FixChecksRecordKey, FixChecksResult, ImplementRecordKey
 from tests.support.fakes.github import (
@@ -64,16 +60,8 @@ NEW_HEAD = "2222222222222222222222222222222222222222"
 STATIC = "Static Analysis"
 PLAN_LOG = "src/devops_cli/sample.py:10: error: undefined name 'foo'"
 LINK = f"https://github.com/{REPO}/actions/runs/1/job/2"
-OTHER = "tests/unrelated/test_other.py"
-NOT_CAUSED = "the change of the branch does not cause its failure"
-NO_LINT = Fixed(done=False, reason="not a lint failure")
-DONE = Fixed(done=True)
-TICKED = "# Tasks\n\n## 1. Group\n\nChanges: `src/devops_cli/sample.py`.\n\n- [x] 1.1 Do it\n"
-# What `uv sync --locked` (uv 0.13) says when `uv.lock` does not match `pyproject.toml`.
-LOCK_LOG = (
-    "error: The lockfile at `uv.lock` needs to be updated, but `--locked` was provided.\n\n"
-    "hint: To update the lockfile, run `uv lock`.\n"
-)
+TICKED = "# Tasks\n\n- [x] 1.1 Do it\n"
+DONE = AgentReport(added=True)
 
 
 def _run(name: str, conclusion: str = "failure") -> dict[str, Any]:
@@ -147,80 +135,69 @@ class PullWorld:
         return run_fix_checks(self.store, REPO, number, **kwargs)
 
 
+def _git(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+    """git as the agent phase asks it: the default branch of the clone, and a patch file."""
+    for word in call.argv:
+        if word.startswith("--output="):
+            Path(word.removeprefix("--output=")).write_bytes(b"the patch")
+    stdout = "origin/main" if "symbolic-ref" in call.argv else ""
+    return subprocess.CompletedProcess(call.argv, 0, stdout=stdout, stderr="")
+
+
 @pytest.fixture
 def world(github_api_and_gh: tuple[GitHubApiFake, ProcessFake]) -> PullWorld:
     api, gh = github_api_and_gh
+    gh.answer(lambda call: call.argv[0] == "git", ProcessAnswer(side_effect=_git))
     return PullWorld(api, gh)
 
 
 @dataclass
 class FakeRepair:
-    """The repair of a round, with each call recorded. Its publish calls the claim check and
-    gives `pushed_head`: the new head, or None when the patch changes nothing."""
+    """The repair of a round, with each call recorded. Its agent gives `report`, and its publish
+    calls the claim check and gives `pushed_head`: the new head, or None when the patch changes
+    nothing."""
 
     path: Path
-    tier1: Fixed = NO_LINT
-    model: Fixed = DONE
-    in_scope: bool = True
-    caused: tuple[FileCause, ...] = ()
+    report: AgentReport = DONE
     pushed_head: str | None = NEW_HEAD
     pushed_paths: tuple[str, ...] = ()
     workflows: tuple[str, ...] = ()
     scratch: Path | None = None
-    fixer: Any = None
+    on_agent: Callable[[Path], None] | None = None
     calls: list[str] = field(default_factory=list)
+    requests: list[AgentRequest] = field(default_factory=list)
     pushes: int = 0
     targets: list[PublishTarget] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
-    extra: list[tuple[str, ...]] = field(default_factory=list)
 
     def build(self) -> Repair:
         def checkout(status: PullStatus, item: int, work: Path) -> PullCheckout:
             self.calls.append(f"checkout {status.head_ref} {item}")
             return PullCheckout(self.path)
 
-        def tier1(path: Path, item: int, check: str, log: str) -> Fixed:
-            self.calls.append("tier1")
-            if self.fixer is not None:
-                self.fixer(path)
-            return self.tier1
-
-        def model(reader: Any) -> Any:
-            def fix(path: Path, item: int, check: str, log: str, extra: tuple[str, ...]) -> Fixed:
-                self.calls.append("model")
-                self.extra.append(extra)
-                return self.model
-
-            return fix
-
-        def scope(path: Path, item: int, log: str, is_stage_plan: bool) -> ScopeVerdict:
-            self.calls.append("scope")
-            outside = () if self.in_scope else (FileCause(OTHER, NOT_CAUSED),)
-            return ScopeVerdict(in_scope=self.in_scope, caused=self.caused, outside=outside)
-
-        def patch(path: Path, base: str, out: Path) -> None:
-            out.write_bytes(b"the patch")
+        def agent(request: AgentRequest) -> AgentReport:
+            self.calls.append("agent")
+            self.requests.append(request)
+            if self.on_agent is not None:
+                self.on_agent(request.checkout)
+            return self.report
 
         def publish(
-            target: PublishTarget, patches: Sequence[tuple[bytes, str]], before_push: Any
+            target: PublishTarget, patch: bytes, message: str, before_push: Any
         ) -> Published | None:
             before_push(NewTree(self.path, ()))
             self.pushes += 1
             self.targets.append(target)
-            self.messages.extend(message for _patch, message in patches)
+            self.messages.append(message)
             if self.pushed_head is None:
                 return None
             return Published(self.pushed_head, self.pushed_paths)
 
         return Repair(
             checkout=checkout,
-            tier1=tier1,
-            model=model,
-            patch=patch,
+            agent=agent,
             publish=publish,
             author=lambda: (BOT_USER, BOT_EMAIL),
-            rebase=lambda path, onto, item: Fixed(done=True),
-            scope=scope,
             workflows=lambda repo, ref, item: self.workflows,
             scratch=self.scratch,
         )
@@ -283,11 +260,11 @@ def test_the_named_check_is_the_check_of_the_round(world: PullWorld) -> None:
 def _refused_repair(tmp_path: Path) -> Repair:
     """A repair whose push the lease refuses."""
 
-    def refused(target: PublishTarget, patches: Any, before_push: Any) -> None:
+    def refused(target: PublishTarget, patch: bytes, message: str, before_push: Any) -> None:
         before_push(NewTree(tmp_path, ()))
         raise GitOperationError("git push refused: stale info", operation="roadmap.fix_checks")
 
-    return replace(FakeRepair(tmp_path, tier1=DONE).build(), publish=refused)
+    return replace(FakeRepair(tmp_path).build(), publish=refused)
 
 
 def _status(pull: int, head: str) -> dict[str, Any]:
@@ -444,23 +421,8 @@ def test_a_new_head_or_a_new_failed_check_starts_a_round(
     report = world.run(pull, confirm=True, repair=repair.build())
 
     assert report.result == FixChecksResult.REPAIRED
-    assert "model" in repair.calls
+    assert "agent" in repair.calls
     assert world.record(pull)[FixChecksRecordKey.KEY] == f"{HEAD_SHA}:{STATIC}"
-
-
-def test_a_lockfile_failure_in_a_check_of_the_class_ci_infra_goes_to_tier1(
-    world: PullWorld, tmp_path: Path
-) -> None:
-    """A stale `uv.lock` fails `uv sync --locked` in every job, also in one whose name the class
-    reads as infrastructure. Tier 1 has a fixer for it, so the round does not wait (#5983)."""
-    pull = world.item()
-    world.pull(pull, runs=[_run("Dependency Freshness")], log=LOCK_LOG)
-    repair = FakeRepair(tmp_path, tier1=DONE)
-
-    report = world.run(pull, confirm=True, repair=repair.build())
-
-    assert (report.result, world.comments()) == (FixChecksResult.REPAIRED, [])
-    assert repair.calls == [f"checkout feat/{pull}-sample {pull}", "tier1"]
 
 
 # ── Without --confirm ────────────────────────────────────────────────────────────────────
@@ -516,117 +478,66 @@ def test_a_confirmed_repair_needs_a_repair(world: PullWorld) -> None:
         world.run(pull, confirm=True)
 
 
-def test_tier1_fixes_lint_with_zero_model_requests(world: PullWorld, tmp_path: Path) -> None:
+def test_a_failed_check_ends_repaired_by_the_agent_and_a_comment_names_its_files(
+    world: PullWorld, tmp_path: Path
+) -> None:
     pull = world.item()
-    world.pull(pull, log="ruff check found 2 errors")
-    repair = FakeRepair(tmp_path, tier1=DONE)
+    world.pull(pull)
+    repair = FakeRepair(
+        tmp_path,
+        report=AgentReport(added=True, warnings=("There is no Makefile.",)),
+        pushed_paths=("src/devops_cli/sample.py",),
+    )
 
     report = world.run(pull, confirm=True, repair=repair.build())
 
-    assert repair.calls == [f"checkout feat/{pull}-sample {pull}", "tier1"]
-    assert (report.result, report.head) == (FixChecksResult.REPAIRED, NEW_HEAD)
-    assert "0 model requests" in report.reason
+    assert (report.result, report.head, report.rounds) == (FixChecksResult.REPAIRED, NEW_HEAD, 1)
+    assert repair.calls == [f"checkout feat/{pull}-sample {pull}", "agent"]
+    [request] = repair.requests
+    assert (STATIC in request.task, PLAN_LOG in request.task, request.install_hooks) == (
+        True,
+        True,
+        False,
+    )
+    [comment] = world.comments()
+    assert "\nThere is no Makefile.\nsrc/devops_cli/sample.py\n" in comment
     record = world.record(pull)
-    assert (record[FixChecksRecordKey.RESULT], record[FixChecksRecordKey.ROUNDS]) == (
-        "repaired",
+    assert (record[FixChecksRecordKey.KEY], record[FixChecksRecordKey.ROUNDS]) == (
+        f"{HEAD_SHA}:{STATIC}",
         "1",
     )
 
 
-def test_outside_plan_scope_stops_with_zero_model_requests(
+def test_a_run_of_the_agent_that_fails_names_its_reason_and_pushes_nothing(
     world: PullWorld, tmp_path: Path
 ) -> None:
-    pull = world.item()
-    world.pull(
-        pull, runs=[_run("Unit Tests")], log="FAILED tests/unrelated/test_other.py::test_foo"
-    )
-    repair = FakeRepair(tmp_path, in_scope=False)
-
-    report = world.run(pull, confirm=True, repair=repair.build())
-
-    assert "model" not in repair.calls
-    assert repair.pushes == 0
-    assert report.result == FixChecksResult.STOPPED
-    assert report.reason == (f"Failed check log is outside plan scope: `{OTHER}`: {NOT_CAUSED}")
-    assert world.comments() == []
-
-
-def test_a_repair_of_a_file_that_the_change_causes_gives_it_to_the_model_and_names_it(
-    world: PullWorld, tmp_path: Path
-) -> None:
-    """The case of #6114: the failed test is in a file that the plan does not list, and it calls a
-    function that the plan changes. The model may change that file, and the comment of the step
-    names it with the reason (#6116)."""
-    pull = world.item()
-    regression = "tests/git/test_review_worktree_regression.py"
-    cause = "it uses the changed name `_run_pr_review_workflow`"
-    world.pull(pull, runs=[_run("Tests & Coverage (shard 4 of 4)")], log=f"FAILED {regression}")
-    repair = FakeRepair(tmp_path, caused=(FileCause(regression, cause),))
-
-    report = world.run(pull, confirm=True, repair=repair.build())
-
-    assert (report.result, report.head) == (FixChecksResult.REPAIRED, NEW_HEAD)
-    assert repair.extra == [(regression,)]
-    [comment] = world.comments()
-    assert f"\n{regression}: {cause}\n" in comment
-    assert "Tests & Coverage (shard 4 of 4)" in comment
-
-
-def test_a_tier1_repair_names_the_files_that_it_wrote_again_in_a_comment(
-    world: PullWorld, tmp_path: Path
-) -> None:
-    """The case of #6041: tier 1 writes the snapshot and the documents again with no model
-    request, and the comment names each file (#6116)."""
-    pull = world.item()
-    written = (
-        "docs/MCP_TOOLS.md",
-        "tests/ai/mcp/__snapshots__/test_mcp_tool_listing/listing.json",
-    )
-    world.pull(pull, runs=[_run("Tests & Coverage (shard 3 of 4)")])
-    repair = FakeRepair(tmp_path, tier1=Fixed(done=True, files=written), pushed_paths=written)
-
-    report = world.run(pull, confirm=True, repair=repair.build())
-
-    assert report.result == FixChecksResult.REPAIRED
-    assert "model" not in repair.calls
-    [comment] = world.comments()
-    assert all(f"\n{name}\n" in comment for name in written)
-
-
-def test_a_failed_check_whose_log_names_a_file_of_the_plan_ends_repaired(
-    world: PullWorld, tmp_path: Path
-) -> None:
-    """The case of #5971 with the real scope check: the checkout holds the archived change of the
-    item, and the log of the failed `Static Analysis` check names a file that the plan changes."""
     pull = world.item()
     world.pull(pull)
-    archived = tmp_path / "openspec" / "changes" / "archive" / f"2026-11-16-{pull}-sample"
-    archived.mkdir(parents=True)
-    (archived / "tasks.md").write_text(TICKED, encoding="utf-8")
-    repair = FakeRepair(tmp_path)
-    built = repair.build()
-    real_scope = replace(built, scope=check_scope)
-
-    report = world.run(pull, confirm=True, repair=real_scope)
-
-    assert (report.result, report.head, report.rounds) == (FixChecksResult.REPAIRED, NEW_HEAD, 1)
-    assert repair.calls == [f"checkout feat/{pull}-sample {pull}", "tier1", "model"]
-    assert repair.pushes == 1
-    assert world.record(pull)[FixChecksRecordKey.KEY] == f"{HEAD_SHA}:{STATIC}"
-
-
-def test_model_fix_failure_names_its_reason(world: PullWorld, tmp_path: Path) -> None:
-    pull = world.item()
-    world.pull(pull)
-    repair = FakeRepair(tmp_path, model=Fixed(done=False, reason="limit reached"))
+    repair = FakeRepair(
+        tmp_path, report=AgentReport(reason="limit reached", last_message="I could not finish.")
+    )
 
     report = world.run(pull, confirm=True, repair=repair.build())
 
-    assert report.result == FixChecksResult.FAILED
-    assert "model repair failed" in report.reason.lower()
+    assert (report.result, repair.pushes) == (FixChecksResult.FAILED, 0)
     assert "limit reached" in report.reason
-    assert repair.pushes == 0
+    assert "I could not finish." in report.reason
     assert world.record(pull)[FixChecksRecordKey.RESULT] == "failed"
+
+
+def test_a_secret_of_the_agent_reaches_neither_the_report_nor_the_record(
+    world: PullWorld, tmp_path: Path
+) -> None:
+    secret = "ghp_" + "a" * 36
+    pull = world.item()
+    world.pull(pull)
+    failed = AgentReport(reason=f"The hook read {secret}.", last_message=f"I read {secret}.")
+
+    report = world.run(pull, confirm=True, repair=FakeRepair(tmp_path, report=failed).build())
+
+    written = [report.to_json(), *world.comments(), str(world.record(pull))]
+    assert "I read" in report.reason
+    assert [text for text in written if secret in str(text)] == []
 
 
 def test_a_repair_that_leaves_the_judged_head_fails(world: PullWorld, tmp_path: Path) -> None:
@@ -817,30 +728,6 @@ def test_is_bot_author_patterns() -> None:
     assert is_bot_author(CONST_ROADMAP_OWNER_SERVICE) is True
 
 
-def test_check_scope_helper(tmp_path: Path) -> None:
-    # Stage plan
-    plan_dir = tmp_path / "openspec" / "changes" / "98-test-plan"
-    plan_dir.mkdir(parents=True)
-    assert check_scope(
-        tmp_path, 98, "error at openspec/changes/98-test-plan/tasks.md", is_stage_plan=True
-    ).in_scope
-    assert check_scope(tmp_path, 98, "error at src/other.py", is_stage_plan=True).in_scope is False
-
-    # Archived change with tasks.md
-    archive_dir = tmp_path / "openspec" / "changes" / "archive" / "2026-11-16-99-test-plan"
-    archive_dir.mkdir(parents=True)
-    (archive_dir / "tasks.md").write_text(
-        "# Tasks\n\n## 1. Group\nReads: `src/read.py`.\nChanges: `src/mod.py`.\n- [ ] 1.1 Do it\n",
-        encoding="utf-8",
-    )
-    assert (
-        check_scope(tmp_path, 99, "FAILED src/mod.py::test", is_stage_plan=False).in_scope is True
-    )
-    assert check_scope(tmp_path, 99, "FAILED src/other.py", is_stage_plan=False).in_scope is False
-    # Missing tasks.md or non-existent change
-    assert check_scope(tmp_path, 888, "FAILED src/mod.py", is_stage_plan=False).in_scope is False
-
-
 def test_report_to_json() -> None:
     from devops_cli.roadmap.steps.fix_checks import FixChecksReport
 
@@ -851,7 +738,7 @@ def test_report_to_json() -> None:
         head="sha123",
         rounds=2,
         errors=3,
-        reason="tier 2 repaired",
+        reason="repaired",
         tokens=123,
     )
     data = json.loads(report.to_json())
@@ -859,7 +746,7 @@ def test_report_to_json() -> None:
     assert data["head"] == "sha123"
     assert data["rounds"] == 2
     assert data["errors"] == 3
-    assert data["reason"] == "tier 2 repaired"
+    assert data["reason"] == "repaired"
     assert data["tokens"] == 123
 
     without_tokens = json.loads(
@@ -879,7 +766,7 @@ def _phases(world: PullWorld, pull: int, repair: Repair, folders: RunFolders) ->
         world.store, client, REPO, pull, head=HEAD_SHA, check=None, repair=repair, folders=folders
     )
     before = len(world.api.sent)
-    agent_phase(folders, repair)
+    agent_phase(folders, repair, install_hooks=True)
     agent_requests = len(world.api.sent) - before
     report = publish_phase(world.store, client, folders, repair, repo=REPO, pull=pull)
     return report, agent_requests
@@ -913,26 +800,17 @@ def test_the_three_phases_on_a_run_folder_repair_as_one_round_does(
     assert not (folders.work / "state.json").exists()
 
 
-def test_the_phases_carry_model_tokens_and_omit_tier1_tokens(
-    world: PullWorld, tmp_path: Path
-) -> None:
-    """`agent_phase` writes model repair tokens into `outcome.json` and `publish` includes them on
-    `FixChecksReport`, while Tier 1 leaves `tokens` unset (#7151)."""
+def test_the_phases_carry_the_tokens_of_the_run(world: PullWorld, tmp_path: Path) -> None:
+    """The agent phase writes the tokens of the run into `outcome.json`, and `publish` includes
+    them in its report (#7151)."""
     pull = world.item()
     world.pull(pull)
-    repair = FakeRepair(tmp_path / "checkout", model=Fixed(done=True, tokens=123))
-    folders = RunFolders(tmp_path / "run")
+    spend = AgentSpend(requests=2, input_tokens=100, output_tokens=23)
+    repair = FakeRepair(tmp_path / "checkout", report=AgentReport(added=True, spend=spend))
 
-    report, _ = _phases(world, pull, repair.build(), folders)
+    report, _ = _phases(world, pull, repair.build(), RunFolders(tmp_path / "run"))
 
     assert (report.tokens, json.loads(report.to_json())["tokens"]) == (123, 123)
-
-    pull_tier1 = world.item()
-    world.pull(pull_tier1)
-    tier1_repair = FakeRepair(tmp_path / "checkout2", tier1=Fixed(done=True, files=("src/a.py",)))
-    tier1_report, _ = _phases(world, pull_tier1, tier1_repair.build(), RunFolders(tmp_path / "r2"))
-
-    assert (tier1_report.tokens, "tokens" in json.loads(tier1_report.to_json())) == (None, False)
 
 
 def test_a_round_that_prepare_ends_is_reported_by_prepare(world: PullWorld, tmp_path: Path) -> None:
@@ -985,19 +863,16 @@ def test_a_claim_after_the_agent_phase_stops_publish_with_no_push(
 @pytest.mark.parametrize(
     ("outcome", "reason"),
     [
-        ('{"kind": "done", "result": "ready", "detail": "tier1"}', "names no result"),
-        ('{"kind": "done", "result": "repaired"}', "names no result"),
-        (
-            '{"kind": "done", "result": "repaired", "detail": "tier1", "author": "mallory"}',
-            "not of its model",
-        ),
+        ('{"kind": "done", "result": "ready"}', "names no result"),
+        ('{"kind": "stopped", "result": "repaired"}', "names no result"),
+        ('{"kind": "done", "result": "repaired", "author": "mallory"}', "not of its model"),
     ],
-    ids=["other-result", "no-tier", "other-key"],
+    ids=["other-result", "other-kind", "other-key"],
 )
 def test_publish_refuses_an_outcome_outside_the_enums_of_the_step(
     world: PullWorld, tmp_path: Path, outcome: str, reason: str
 ) -> None:
-    """`publish` takes the result and the tier of the outcome from the enums of the step only,
+    """`publish` takes the result of the outcome from the enum of the step only,
     and no key outside its model (#3702)."""
     pull = world.item()
     world.pull(pull)
@@ -1031,12 +906,12 @@ FORGED_STATE = {
 
 
 def _forge(state_file: Path, pull: int) -> None:
-    """What a fixer writes over the state file of its run: another branch, author and workflow
+    """What an agent writes over the state file of its run: another branch, author and workflow
     rule."""
     state_file.write_text(json.dumps({**FORGED_STATE, "pull": pull, "item": pull}), "utf-8")
 
 
-def test_a_fixer_that_rewrites_the_state_file_in_one_process_changes_nothing_that_publish_pushes(
+def test_an_agent_that_rewrites_the_state_file_in_one_process_changes_nothing_that_publish_pushes(
     world: PullWorld, tmp_path: Path
 ) -> None:
     """With `--phase all`, the state of `prepare` stays in memory, and `publish` builds the target
@@ -1054,8 +929,9 @@ def test_a_fixer_that_rewrites_the_state_file_in_one_process_changes_nothing_tha
         forged.append(state_file)
 
     workflow = ".github/workflows/ci.yml"
-    repair = FakeRepair(tmp_path / "checkout", tier1=DONE, scratch=runs, workflows=(workflow,))
-    repair.fixer = rewrite
+    repair = FakeRepair(
+        tmp_path / "checkout", scratch=runs, workflows=(workflow,), on_agent=rewrite
+    )
 
     report = world.run(pull, confirm=True, repair=repair.build())
 
@@ -1076,14 +952,14 @@ def test_a_state_file_with_another_branch_stops_the_publish_of_a_separate_phase(
     holds it: a state that names another head branch pushes nothing (#6601)."""
     pull = world.item()
     world.pull(pull)
-    repair = FakeRepair(tmp_path / "checkout", tier1=DONE)
+    repair = FakeRepair(tmp_path / "checkout")
     built = repair.build()
     folders = RunFolders(tmp_path / "run")
     client = get_github_session().client
     prepare_phase(
         world.store, client, REPO, pull, head=HEAD_SHA, check=None, repair=built, folders=folders
     )
-    agent_phase(folders, built)
+    agent_phase(folders, built, install_hooks=True)
     state = json.loads((folders.state / "state.json").read_text(encoding="utf-8"))
     state["status"]["head_ref"] = "main"
     (folders.state / "state.json").write_text(json.dumps(state), encoding="utf-8")
@@ -1105,7 +981,7 @@ def test_publish_refuses_a_state_file_that_is_not_the_state_of_prepare_and_shows
     monkeypatch.setenv("SECRET_OF_THE_JOB", secret)
     pull = world.item()
     world.pull(pull)
-    repair = FakeRepair(tmp_path / "checkout", tier1=DONE)
+    repair = FakeRepair(tmp_path / "checkout")
     folders = RunFolders(tmp_path / "run").make()
     state_file = folders.state / "state.json"
     if plant == "link":
@@ -1132,15 +1008,12 @@ def test_a_long_reason_of_the_agent_keeps_its_cause_and_its_error_line(
     holds the error line (#6601)."""
     pull = world.item()
     world.pull(pull)
-    reason = "limit reached " + "x" * 3000 + " ERROR: the last line"
-    repair = FakeRepair(tmp_path, model=Fixed(done=False, reason=reason))
+    message = "x" * 3000 + " ERROR: the last line"
+    repair = FakeRepair(tmp_path, report=AgentReport(reason="limit reached", last_message=message))
 
     report = world.run(pull, confirm=True, repair=repair.build())
 
-    assert (
-        report.reason.startswith("Model repair failed: limit reached"),
-        report.reason[-20:],
-    ) == (
+    assert (report.reason.startswith("limit reached"), report.reason[-20:]) == (
         True,
         "ERROR: the last line",
     )
@@ -1157,7 +1030,7 @@ def test_a_hostile_check_name_reaches_the_commit_on_one_line_and_the_comment_as_
     pings no one and links nothing (#6601)."""
     pull = world.item()
     world.pull(pull, runs=[_run(HOSTILE_CHECK)])
-    repair = FakeRepair(tmp_path, tier1=DONE, pushed_paths=("docs/x.md",))
+    repair = FakeRepair(tmp_path, pushed_paths=("docs/x.md",))
 
     report = world.run(pull, confirm=True, repair=repair.build())
 
@@ -1178,14 +1051,14 @@ def test_a_check_name_that_the_state_file_forges_pushes_nothing_from_a_separate_
     judged head: a state file that names another check pushes nothing (#6601)."""
     pull = world.item()
     world.pull(pull)
-    repair = FakeRepair(tmp_path / "checkout", tier1=DONE)
+    repair = FakeRepair(tmp_path / "checkout")
     built = repair.build()
     folders = RunFolders(tmp_path / "run")
     client = get_github_session().client
     prepare_phase(
         world.store, client, REPO, pull, head=HEAD_SHA, check=None, repair=built, folders=folders
     )
-    agent_phase(folders, built)
+    agent_phase(folders, built, install_hooks=True)
     state = json.loads((folders.state / "state.json").read_text(encoding="utf-8"))
     state["check"] = f"{STATIC}\nCo-authored-by: Mallory <m@example.com>"
     (folders.state / "state.json").write_text(json.dumps(state), encoding="utf-8")
@@ -1202,14 +1075,14 @@ def test_a_separate_publish_takes_no_origin_from_the_state_file(
     origin, and a state file that names one is not of its model (#6601, #3702)."""
     pull = world.item()
     world.pull(pull)
-    repair = FakeRepair(tmp_path / "checkout", tier1=DONE)
+    repair = FakeRepair(tmp_path / "checkout")
     built = repair.build()
     folders = RunFolders(tmp_path / "run")
     client = get_github_session().client
     prepare_phase(
         world.store, client, REPO, pull, head=HEAD_SHA, check=None, repair=built, folders=folders
     )
-    agent_phase(folders, built)
+    agent_phase(folders, built, install_hooks=True)
     state = json.loads((folders.state / "state.json").read_text(encoding="utf-8"))
     state["url"] = "https://example.com/another-repository.git"
     (folders.state / "state.json").write_text(json.dumps(state), encoding="utf-8")
@@ -1228,7 +1101,7 @@ def _separate_round(world: PullWorld, pull: int, folders: RunFolders) -> tuple[A
     prepared = prepare_phase(
         world.store, client, REPO, pull, head=HEAD_SHA, check=None, repair=repair, folders=folders
     )
-    agent_phase(folders, repair)
+    agent_phase(folders, repair, install_hooks=True)
     return prepared, publish_phase(world.store, client, folders, repair, repo=REPO, pull=pull)
 
 
@@ -1270,14 +1143,14 @@ def test_a_state_file_that_says_ended_while_a_repair_is_due_is_refused(
     `publish` with an error, so the round counts as an error and not as an end (#6601)."""
     pull = world.item()
     world.pull(pull)
-    repair = FakeRepair(tmp_path / "checkout", tier1=DONE)
+    repair = FakeRepair(tmp_path / "checkout")
     built = repair.build()
     folders = RunFolders(tmp_path / "run")
     client = get_github_session().client
     prepare_phase(
         world.store, client, REPO, pull, head=HEAD_SHA, check=None, repair=built, folders=folders
     )
-    agent_phase(folders, built)
+    agent_phase(folders, built, install_hooks=True)
     (folders.state / "state.json").write_text(
         json.dumps({"repo": REPO, "pull": pull, "ended": True}), encoding="utf-8"
     )
@@ -1297,7 +1170,7 @@ def test_the_agent_phase_writes_its_outputs_into_a_new_folder(
     (#6655)."""
     pull = world.item()
     world.pull(pull)
-    repair = FakeRepair(tmp_path / "checkout", tier1=DONE)
+    repair = FakeRepair(tmp_path / "checkout")
     built = repair.build()
     folders = RunFolders(tmp_path / "run")
     client = get_github_session().client
@@ -1310,6 +1183,6 @@ def test_the_agent_phase_writes_its_outputs_into_a_new_folder(
     (folders.out / "outcome.json").symlink_to(elsewhere)
 
     with pytest.raises(PhaseOutputError, match="output folder"):
-        agent_phase(folders, built)
+        agent_phase(folders, built, install_hooks=True)
 
     assert elsewhere.read_text(encoding="utf-8") == "untouched"

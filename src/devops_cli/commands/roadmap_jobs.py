@@ -35,7 +35,6 @@ from devops_cli.dry_run import PlannedRequest, dry_run_class, is_dry_run
 from devops_cli.exceptions import RoadmapRunError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error, print_info, print_success, print_warning, write_stdout
-from devops_cli.output.serialization import SerializationFormat
 from devops_cli.roadmap.intake.intake import (
     Filer,
     NewCandidate,
@@ -758,50 +757,6 @@ def run_roadmap_command(
         raise typer.Exit(1) from exc
 
 
-def _implement_step(
-    repo: str | None,
-    source: Path | None,
-    item: int | None,
-    group: int,
-    fmt: str,
-    *,
-    dry_run: bool,
-) -> None:
-    """Run one task group of an item's change in a checkout, and commit it or reset it."""
-    checkout = source or Path(".")
-    target = repo or get_repo_origin_name(checkout)
-    if not target or "/" not in target:
-        _refuse("Cannot resolve the repository; pass --repo owner/name.")
-    if item is None:
-        _refuse(MESSAGES.roadmap.implement_step_needs_item)
-
-    from devops_cli.config.settings import load_settings
-    from devops_cli.roadmap.implement import implement_step
-
-    task = load_settings().ai.for_task("implement")
-    if dry_run or is_dry_run():
-        outcome = implement_step.dry_run_step(target, item=item, group=group, model=task.model)
-        implement_step.render_outcome(outcome, target, fmt)
-        return
-
-    from devops_cli.ai.client.factory import get_task_model, get_tier_model
-
-    with _exit_on_failure("Could not run the step"):
-        _, store = _open_store(target)
-        outcome = implement_step.run_step(
-            store,
-            item=item,
-            group=group,
-            source=checkout,
-            model=get_task_model("implement"),
-            window=task.context_window,
-            model_for_tier=get_tier_model,
-        )
-    implement_step.render_outcome(outcome, target, fmt)
-    if outcome.status is implement_step.StepStatus.STOPPED:
-        raise typer.Exit(1)
-
-
 def _start_implement_job(
     target: str,
     item: int,
@@ -884,11 +839,8 @@ def _implement_job(
         plan_implement,
         render_implement_plan,
     )
-    from devops_cli.roadmap.implement.implement_run import (
-        apply_implement,
-        raise_for_failed,
-        require_runner,
-    )
+    from devops_cli.roadmap.implement.implement_phases import apply_implement, raise_for_failed
+    from devops_cli.roadmap.phases.guard import require_runner
 
     with _exit_on_failure("Could not read the options"):
         parsed = parse_implement_filters(filters or ())
@@ -947,8 +899,7 @@ def _implement_job(
         print_info(MESSAGES.roadmap.preview_only)
         return
 
-    from devops_cli.ai.client import get_llm_client
-    from devops_cli.ai.client.factory import get_task_model, get_tier_model
+    from devops_cli.ai.client.factory import get_task_model
     from devops_cli.github.request_scope import request_scope
 
     # The runner Job does the work of the implement row, so its series name that row (#4475).
@@ -956,13 +907,9 @@ def _implement_job(
         applied = apply_implement(
             store,
             plan,
-            source=clone,
             rebase=rebase,
             model=get_task_model("implement"),
             window=load_settings().ai.for_task("implement").context_window,
-            model_for_tier=get_tier_model,
-            splitter=get_llm_client(task="implement_split"),
-            rewriter=get_llm_client(task="analysis"),
         )
     print_success(
         MESSAGES.roadmap.implement_job_applied.format(
@@ -995,25 +942,22 @@ def _implement_phase(
     process_hardening.deny_environment_reads()
     _set_runner_row("implement")
     from devops_cli.roadmap.implement import implement_phases as phases
-    from devops_cli.roadmap.implement.implement_run import require_agent_runner, require_runner
     from devops_cli.roadmap.phases.files import RunFolders
+    from devops_cli.roadmap.phases.guard import require_agent_runner, require_runner
 
     folders = RunFolders(work)
     target = _target(repo)
     with _exit_on_failure("Could not run the phase"):
         if phase is RunPhase.AGENT:
             require_agent_runner()
-            from devops_cli.ai.client import get_llm_client
-            from devops_cli.ai.client.factory import get_task_model, get_tier_model
+            from devops_cli.ai.client.factory import get_task_model
             from devops_cli.config.settings import load_settings
 
+            # Only this container holds no GitHub credential, so only it installs the git hooks.
             tools = phases.AgentTools(
                 get_task_model("implement"),
                 load_settings().ai.for_task("implement").context_window,
-                get_tier_model,
-                get_llm_client(task="implement_split"),
-                get_llm_client(task="analysis"),
-                rebase,
+                install_hooks=True,
             )
             phases.agent_implement(folders, tools)
             return
@@ -1053,18 +997,12 @@ def implement_cmd(
     item: Annotated[
         int | None, typer.Option("--item", min=1, help=HELP.roadmap.implement_item)
     ] = None,
-    group: Annotated[int | None, typer.Option("--group", help=HELP.roadmap.implement_group)] = None,
     filters: Annotated[
         list[str] | None, typer.Option("--filter", help=HELP.roadmap.implement_filter)
     ] = None,
     limit: Annotated[
         int, typer.Option("--limit", min=1, help=HELP.roadmap.implement_limit)
     ] = DEFAULT_ROADMAP_IMPLEMENT_LIMIT,
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-    json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help=HELP.roadmap.implement_dry_run)
     ] = False,
@@ -1087,32 +1025,23 @@ def implement_cmd(
     ] = RunPhase.ALL,
     work: Annotated[Path | None, typer.Option("--work", help=HELP.roadmap.implement_work)] = None,
 ) -> None:
-    """Run one task group of a Staged item's change (--group), or the job that implements items."""
-    if group is None:
-        _implement_job(
-            repo,
-            source,
-            item,
-            filters,
-            limit,
-            dry_run=dry_run,
-            plan_only=plan_only,
-            confirm=confirm,
-            rebase=rebase,
-            why=why,
-            context=context,
-            wait=wait,
-            phase=phase,
-            work=work,
-        )
-        return
-    if filters or plan_only or confirm or why or not rebase or phase is not RunPhase.ALL:
-        _refuse(MESSAGES.roadmap.implement_step_job_options)
-
-    from devops_cli.output.serialization import resolve_format
-
-    fmt = resolve_format(output_format, json_output=json_output)
-    _implement_step(repo, source, item, group, fmt, dry_run=dry_run)
+    """Take the Staged and Planned items that the filter names to a draft pull request."""
+    _implement_job(
+        repo,
+        source,
+        item,
+        filters,
+        limit,
+        dry_run=dry_run,
+        plan_only=plan_only,
+        confirm=confirm,
+        rebase=rebase,
+        why=why,
+        context=context,
+        wait=wait,
+        phase=phase,
+        work=work,
+    )
 
 
 @dry_run_class("request-plan")

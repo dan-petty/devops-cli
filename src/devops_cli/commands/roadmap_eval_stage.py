@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -78,6 +78,24 @@ def _replay(
         raise typer.Exit(1)
 
 
+def _eval_model(name: str | None, task: str) -> Any:
+    """The model of a run: that of the task `ai.tasks.<task>`, with `name` in place of its model.
+    The provider and the gateway stay those of the task."""
+    from devops_cli.ai.client.factory import get_task_model
+    from devops_cli.config.settings import load_settings
+
+    settings = load_settings()
+    if name is not None:
+        tasks = settings.ai.tasks
+        swapped = tasks.model_copy(
+            update={task: getattr(tasks, task).model_copy(update={"model": name})}
+        )
+        settings = settings.model_copy(
+            update={"ai": settings.ai.model_copy(update={"tasks": swapped})}
+        )
+    return get_task_model(task, settings=settings)
+
+
 def _run(
     cases_dir: Path | None,
     names: tuple[str, ...],
@@ -93,7 +111,6 @@ def _run(
     from devops_cli.ai.client import get_llm_client
     from devops_cli.ai.spend.ledger import observe_llm_calls
     from devops_cli.config.settings import load_settings
-    from devops_cli.roadmap.implement.implement_eval_run import eval_model
     from devops_cli.roadmap.intake.intake_model import gateway_address
     from devops_cli.roadmap.stage.stage_eval_cases import (
         cases_with_commit,
@@ -129,7 +146,7 @@ def _run(
         return
     client = get_llm_client(task="stage", settings=settings, model=model)
     name = model or settings.ai.for_task("stage").model
-    planner = eval_model(model, task="stage")[0] if toolbox else None
+    planner = _eval_model(model, "stage") if toolbox else None
     usage = RunUsage()
     with observe_llm_calls(usage.add):
         runs = run_cases(cases, client, source or find_repo_root(), toolbox=planner, toolset=chosen)
@@ -166,7 +183,6 @@ def _compare(
     comparison on a dry run."""
     from devops_cli.ai.client import get_llm_client
     from devops_cli.config.settings import load_settings
-    from devops_cli.roadmap.implement.implement_eval_run import eval_model
     from devops_cli.roadmap.intake.intake_model import gateway_address
     from devops_cli.roadmap.stage.stage_eval_cases import (
         cases_with_commit,
@@ -210,8 +226,8 @@ def _compare(
             print_info(note)
         return
     client = get_llm_client(task="stage", settings=settings, model=model)
-    planner = eval_model(model, task="stage")[0]
-    verifier = eval_model(model, task="stage_review")[0] if verify else None
+    planner = _eval_model(model, "stage")
+    verifier = _eval_model(model, "stage_review") if verify else None
     rows = [
         run_toolset(
             toolset,

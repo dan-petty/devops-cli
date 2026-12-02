@@ -154,7 +154,7 @@ The plan reader SHALL raise `PlanReadError` for each change folder that it canno
 - **THEN** `read_change` raises `PlanReadError` for `tasks.md` that names the group.
 
 ### Requirement: The reader judges every verification command
-The plan reader SHALL judge each code span of each `Verification:` line of a group with `verification_problem`, and SHALL raise `PlanReadError` for `tasks.md` that names each span that the implement step cannot run.
+The plan reader SHALL judge each code span of each `Verification:` line of a group with `verification_problem`, and SHALL raise `PlanReadError` for `tasks.md` that names each span that is outside the project form.
 
 #### Scenario: A later task names a refused command
 - **WHEN** the second task of a group names the verification `helm template loki`

@@ -1,4 +1,4 @@
-"""The comments of an item that the stage and the implement jobs give their model (#6167).
+"""The comments of an item that the roadmap jobs give their model (#6167).
 
 A decision, a scope change or a correction often comes as a comment on the item. The comments of
 the roadmap jobs hold context too: an alternatives check, a suggestion of the Service, the reason
@@ -15,7 +15,7 @@ and counts the older comments that it does not list. The tool `read_comment` (`C
 reads any comment whole, page by page, and with no number lists every comment, so a comment that
 the budget left out is read on demand and never lost. A form gives the text of the comments in one
 input: `RequestForm` is the key `comments` of the stage request, and `SectionForm` is the section
-of an implement step, which says which comments came after the plan merged.
+of the task of an implement run.
 """
 
 from __future__ import annotations
@@ -58,29 +58,15 @@ _REQUEST_NOTE: Final[str] = (
     "in place of `text` is not given whole, and `unlisted` counts the older comments that no "
     "entry lists: read a comment whole, or list every comment, with `read_comment`."
 )
-# What the section of an implement step says of its comments.
+# What the section of the comments of an implement run says of them.
 _SECTION_HEADING: Final[str] = "# Comments on the item"
 _SECTION_NOTE: Final[str] = (
-    "Every comment on the item of a person with write access or of the Service, oldest first: "
-    "the decisions of persons and the reports of the roadmap jobs. Read a comment whole, or list "
-    "every comment, with `read_comment`."
+    "The comments on the item of persons with write access and of the Service, oldest first: the "
+    "decisions of persons and the reports of the roadmap jobs. A later decision of a person "
+    "overrides the plan text."
 )
-_SECTION_MERGED: Final[str] = (
-    "The plan merged at {at}. Comments of persons on the item after its plan merged; a decision "
-    "here overrides the plan text."
-)
-_SECTION_INDEX: Final[str] = "Older comments, not given whole (read one with `read_comment`):"
-_SECTION_UNLISTED: Final[str] = (
-    "The index leaves out the oldest comments: call `read_comment` with no number to list them."
-)
-# The one line of an implement step whose comments did not fit its input (#6167).
-_LEFT_OUT: Final[str] = (
-    "This item has {count} comments that did not fit the input{after}; read them with "
-    "`read_comment`."
-)
-_LEFT_OUT_AFTER: Final[str] = " ({count} after the plan merged)"
-_AFTER_PLAN: Final[str] = "after the plan merged"
-_BEFORE_PLAN: Final[str] = "before the plan merged"
+_SECTION_INDEX: Final[str] = "Older comments, not given whole:"
+_SECTION_UNLISTED: Final[str] = "The index leaves out the oldest comments."
 
 
 def _time(at: datetime) -> str:
@@ -363,15 +349,13 @@ class AlternativesJobForm:
         }
 
 
-# ── The section of an implement step ─────────────────────────────────────────
+# ── The section of an implement run ──────────────────────────────────────────
 
 
 @dataclass(frozen=True)
 class SectionForm:
-    """The comments as a section of a prompt message. With `plan_at`, the time at which the plan
-    merged, the section says so, and each comment says whether it came before or after that time."""
+    """The comments as a section of a prompt message."""
 
-    plan_at: datetime | None = None
     note: str = _SECTION_NOTE
     index_header: str = _SECTION_INDEX
     unlisted_note: str = _SECTION_UNLISTED
@@ -380,10 +364,7 @@ class SectionForm:
         return f"{self._frame(unlisted=True)}\n\n{self.index_header}"
 
     def whole(self, comment: HeldComment) -> str:
-        when = ""
-        if self.plan_at is not None:
-            when = f", {_AFTER_PLAN if comment.at > self.plan_at else _BEFORE_PLAN}"
-        return f"## Comment {comment.head()}{when}\n\n{comment.text.strip()}"
+        return f"## Comment {comment.head()}\n\n{comment.text.strip()}"
 
     def listed(self, comment: HeldComment) -> str:
         return f"- {comment.head()}: {comment.about}"
@@ -398,22 +379,8 @@ class SectionForm:
         return "\n\n".join(parts)
 
     def _frame(self, *, unlisted: bool) -> str:
-        lines = [self.note]
-        if self.plan_at is not None:
-            lines.append(_SECTION_MERGED.format(at=_time(self.plan_at)))
-        if unlisted:
-            lines.append(self.unlisted_note)
+        lines = [self.note, *([self.unlisted_note] if unlisted else [])]
         return f"{_SECTION_HEADING}\n\n" + " ".join(lines)
-
-
-def comments_left_out(held: Sequence[HeldComment], plan_at: datetime | None) -> str:
-    """The one line that takes the place of the comments of an implement step when none fits its
-    input: their count, the count after the plan merged when the time is known, and the tool that
-    reads them (#6167)."""
-    after = ""
-    if plan_at is not None:
-        after = _LEFT_OUT_AFTER.format(count=sum(1 for c in held if c.at > plan_at))
-    return _LEFT_OUT.format(count=len(held), after=after)
 
 
 # ── The tool ──────────────────────────────────────────────────────────────────
@@ -497,7 +464,6 @@ __all__ = [
     "HeldComment",
     "RequestForm",
     "SectionForm",
-    "comments_left_out",
     "fit_comments",
     "held_comments",
     "job_comments",

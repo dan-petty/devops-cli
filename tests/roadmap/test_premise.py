@@ -5,53 +5,23 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from devops_cli.config.constants import CONST_ROADMAP_DEFINITION_READ_FILES
-from devops_cli.roadmap.premise import definition_lines, false_premises
+from devops_cli.roadmap.premise import definition_lines
 from devops_cli.roadmap.refine.refine import git_result
-from devops_cli.roadmap.step_files import parse_task_groups
 from tests.support.paths import REPO_ROOT
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from devops_cli.roadmap.step_files import TaskGroup
     from tests.support.roadmap_stage import StageRepo
 
 
 def test_the_definition_lines_of_an_identifier_come_from_the_commit() -> None:
-    lines = definition_lines(REPO_ROOT, "HEAD", "_finish_change") or ()
+    lines = definition_lines(REPO_ROOT, "HEAD", "definition_lines") or ()
 
     assert any(
-        line.startswith("HEAD:src/devops_cli/roadmap/implement/implement_run.py:")
-        and "_finish_change" in line
+        line.startswith("HEAD:src/devops_cli/roadmap/premise.py:") and "definition_lines" in line
         for line in lines
     )
-
-
-def _group(adds: str) -> TaskGroup:
-    """A behavior group whose `Adds:` line is `adds`, and whose task names the defined guard
-    `_finish_change` as the place of the change."""
-    [group] = parse_task_groups(
-        "## 1. A group\n\n"
-        "Kind: behavior. Reads: `a.py`. Changes: `b.py`.\n"
-        f"{adds}\n\n"
-        "- [ ] 1.1 Add a check beside the guard `_finish_change` in `b.py`\n"
-    )
-    return group
-
-
-def test_a_name_of_the_adds_line_that_the_commit_defines_is_a_false_premise() -> None:
-    (line,) = false_premises(REPO_ROOT, "HEAD", _group("Adds: `_finish_change`"))
-
-    assert line.startswith("- The `Adds:` line of group 1 names `_finish_change`.")
-    assert "HEAD:src/devops_cli/roadmap/implement/implement_run.py:" in line
-
-
-def test_a_group_with_no_adds_line_has_no_false_premise() -> None:
-    assert false_premises(REPO_ROOT, "HEAD", _group("")) == ()
-
-
-def test_a_code_span_that_is_no_identifier_gets_no_check() -> None:
-    assert false_premises(REPO_ROOT, "HEAD", _group("Adds: `Job._finish_change`")) == ()
 
 
 SCOUT = "src/scout.rs"

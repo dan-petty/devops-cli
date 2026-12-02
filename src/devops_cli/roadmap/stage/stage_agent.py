@@ -12,8 +12,8 @@ The agent is one pydantic-ai `Agent` on the model of the task `stage`:
   the three checks in order: `devops openspec check`, `openspec validate <change> --strict`, and
   `devops roadmap plan-recheck` with `--branch HEAD`, `--base <sha>` and `--candidate <file>`. It
   sends a run back to its checks; `publish` runs the checks again as the gate.
-- `Hooks` with a listener of `CompletionUnverifiedEvent` and a check of the time budget before
-  each model request.
+- `Hooks` with a listener of `CompletionUnverifiedEvent`, the count of each tool call
+  (`observe_tool_calls`) and a check of the time budget before each model request.
 
 The agent has no tool of its own. The shell is no security boundary: the agent phase holds no
 GitHub credential.
@@ -21,48 +21,24 @@ GitHub credential.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, cast
 
-from pydantic import ValidationError
-from pydantic_ai import Agent, ModelRetry, RunContext
-from pydantic_ai.capabilities import (
-    AbstractCapability,
-    Hooks,
-    LocalWorkspace,
-    RawToolArgs,
-    ValidatedToolArgs,
-    WrapToolExecuteHandler,
-)
-from pydantic_ai.exceptions import (
-    ToolFailed,
-    ToolFailedError,
-    ToolRetryError,
-    UnexpectedModelBehavior,
-)
-from pydantic_ai.messages import ToolCallPart
+from pydantic_ai import Agent, RunContext
+from pydantic_ai.capabilities import AbstractCapability, Hooks, LocalWorkspace
 from pydantic_ai.models import ModelRequestContext
-from pydantic_ai.tools import ToolDefinition
 from pydantic_ai_harness.coder import Coder
-from pydantic_ai_harness.compaction import ClearToolResults, WarnNearLimits
 from pydantic_ai_harness.require_verification import (
     CompletionUnverifiedEvent,
     RequireVerification,
 )
-from pydantic_ai_harness.shell import SHELL_TOOL_NAMES
-from typer._click.exceptions import UsageError
 
 from devops_cli.exceptions import RoadmapTimeBudgetError
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.agent_run import ToolErrorClass, ToolOutcome
-from devops_cli.roadmap.implement.implement_tool_log import (
-    is_policy_refusal,
-    shell_exit_status,
-)
-from devops_cli.roadmap.tool_metrics import emit_tool_call, error_class_from_exception
-from devops_cli.telemetry.usage_errors import usage_error_sequence
+from devops_cli.roadmap.phases.agent import windowed
+from devops_cli.roadmap.tool_metrics import observe_tool_calls
 
 # A command may start with `uv run`, as a person runs it.
 _UV: Final[str] = r"(?:uv\s+run(?:\s+-\S+)*\s+)?"
@@ -94,32 +70,6 @@ def workspace_env(home: Path, config: Path | None) -> dict[str, str]:
     return env
 
 
-def _windowed(window: int) -> Any:
-    """The visitor that gives the context controls of `Coder` the window of the task."""
-
-    def visit(leaf: AbstractCapability[None]) -> AbstractCapability[None]:
-        if isinstance(leaf, ClearToolResults | WarnNearLimits):
-            return replace(leaf, context_window=window)
-        return leaf
-
-    return visit
-
-
-def _classify_stage_result(
-    result: object, *, is_shell: bool, usage_hit: bool
-) -> tuple[ToolOutcome, ToolErrorClass]:
-    if usage_hit:
-        return ToolOutcome.ERROR, ToolErrorClass.CLI_USAGE
-    if is_shell:
-        status = shell_exit_status(result)
-        if status is None:
-            return ToolOutcome.ERROR, ToolErrorClass.TIMEOUT
-        if status != 0:
-            return ToolOutcome.ERROR, ToolErrorClass.EXIT_NONZERO
-    text = str(result) if result is not None else ""
-    return (ToolOutcome.OK if text.strip() else ToolOutcome.EMPTY), ToolErrorClass.NONE
-
-
 def _hooks(log: StageRunLog, deadline: datetime) -> Hooks[None]:
     """The listener of the unverified end, tool error telemetry, and time budget check."""
     hooks = Hooks[None]()
@@ -139,78 +89,7 @@ def _hooks(log: StageRunLog, deadline: datetime) -> Hooks[None]:
             )
         return request_context
 
-    @hooks.on.tool_validate_error
-    async def on_validate_error(
-        _ctx: RunContext[Any],
-        /,
-        *,
-        call: ToolCallPart,
-        tool_def: ToolDefinition,
-        args: RawToolArgs,
-        error: ValidationError | ModelRetry,
-    ) -> ValidatedToolArgs:
-        emit_tool_call(
-            call.tool_name,
-            row="stage",
-            toolset="coder",
-            outcome=ToolOutcome.ERROR,
-            error_class=ToolErrorClass.INVALID_ARGS,
-        )
-        raise error
-
-    @hooks.on.tool_execute
-    async def on_execute(
-        _ctx: RunContext[Any],
-        /,
-        *,
-        call: ToolCallPart,
-        tool_def: ToolDefinition,
-        args: ValidatedToolArgs,
-        handler: WrapToolExecuteHandler,
-    ) -> Any:
-        usage_before = usage_error_sequence()
-        shell = call.tool_name in SHELL_TOOL_NAMES
-        try:
-            result = await handler(args)
-        except (
-            ToolRetryError,
-            UnexpectedModelBehavior,
-            ToolFailed,
-            ToolFailedError,
-            UsageError,
-        ) as exc:
-            if usage_error_sequence() != usage_before:
-                error_class = ToolErrorClass.CLI_USAGE
-            elif is_policy_refusal(exc):
-                error_class = ToolErrorClass.REFUSED
-            else:
-                error_class = error_class_from_exception(exc)
-            outcome = (
-                ToolOutcome.REFUSED
-                if shell and error_class is ToolErrorClass.REFUSED
-                else ToolOutcome.ERROR
-            )
-            emit_tool_call(
-                call.tool_name,
-                row="stage",
-                toolset="coder",
-                outcome=outcome,
-                error_class=error_class,
-            )
-            raise
-        outcome, error_class = _classify_stage_result(
-            result, is_shell=shell, usage_hit=usage_error_sequence() != usage_before
-        )
-        emit_tool_call(
-            call.tool_name,
-            row="stage",
-            toolset="coder",
-            outcome=outcome,
-            error_class=error_class,
-        )
-        return result
-
-    return hooks
+    return observe_tool_calls(hooks, row="stage", toolset="coder")
 
 
 def build_stage_agent(
@@ -229,7 +108,7 @@ def build_stage_agent(
     task, `window` the context window of the task, `deadline` the end time of the time budget, and
     `log` what the hooks record."""
     coder = Coder[None](instructions=instructions, repo_context=False, sub_agents=False)
-    tuned = cast("AbstractCapability[None]", coder.visit_and_replace(_windowed(window)))
+    tuned = cast("AbstractCapability[None]", coder.visit_and_replace(windowed(window)))
     return Agent(
         model,
         output_type=str,

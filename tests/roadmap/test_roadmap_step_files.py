@@ -6,8 +6,20 @@ gives the group no command.
 
 from __future__ import annotations
 
+from devops_cli.config.constants import (
+    CONST_ROADMAP_ALTERNATIVES_END_MARKER,
+    CONST_ROADMAP_ALTERNATIVES_START_MARKER,
+    CONST_ROADMAP_REFINE_END_MARKER,
+    CONST_ROADMAP_REFINE_START_MARKER,
+)
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.step_files import TaskGroup, _task_of, adds_problem, parse_task_groups
+from devops_cli.roadmap.step_files import (
+    TaskGroup,
+    _task_of,
+    adds_problem,
+    parse_task_groups,
+    section_text,
+)
 from devops_cli.roadmap.verification_command import verification_problem
 
 TEST_COMMAND = "uv run devops ci test tests/roadmap/test_roadmap_step_files.py"
@@ -124,3 +136,28 @@ def test_an_adds_line_that_names_a_word_outside_a_code_span_is_a_problem() -> No
 
     assert problem is not None
     assert "_publish" in problem
+
+
+def test_a_section_stops_at_the_marker_of_a_job_block() -> None:
+    """An open section ends at a top-level marker of a job block (#6626), so the text of one
+    block is not read as text of the section before it."""
+    body = (
+        "## Acceptance criteria\n\n"
+        "- Keep only person text.\n\n"
+        f"{CONST_ROADMAP_ALTERNATIVES_START_MARKER}\n"
+        "Lacks:\n"
+        "- Alternatives item.\n"
+        f"{CONST_ROADMAP_ALTERNATIVES_END_MARKER}\n\n"
+        f"{CONST_ROADMAP_REFINE_START_MARKER}\n"
+        "### Requirement: Refined requirement\n\n"
+        "The behavior SHALL work.\n"
+        f"{CONST_ROADMAP_REFINE_END_MARKER}\n"
+    )
+
+    found = section_text(
+        body, frozenset({"acceptance criteria", "requirement: refined requirement"})
+    )
+
+    assert "Keep only person text." in found
+    assert "The behavior SHALL work." in found
+    assert "Alternatives item." not in found

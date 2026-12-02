@@ -111,6 +111,28 @@ def code_spans(text: str) -> tuple[str, ...]:
     return tuple(span for token in MARKDOWN.parseInline(text) for span in _code_spans(token))
 
 
+def document_code_spans(text: str) -> tuple[str, ...]:
+    """The code spans of the markdown document `text`, in order. A code block holds none."""
+    return tuple(
+        span
+        for token in MARKDOWN.parse(text)
+        if token.type == "inline"
+        for span in _code_spans(token)
+    )
+
+
+def task_boxes(text: str) -> tuple[bool, ...]:
+    """Whether each checkbox of the markdown document `text` is ticked, in order. A list item at
+    any level whose text starts with a checkbox has one."""
+    tokens = MARKDOWN.parse(text)
+    boxes = (
+        token.content[:3]
+        for index, token in enumerate(tokens)
+        if token.type == "inline" and index >= 2 and tokens[index - 2].type == "list_item_open"
+    )
+    return tuple(box != CHECKBOXES[0] for box in boxes if box in CHECKBOXES)
+
+
 def _outside_spans(line: str) -> str:
     """The words of `line` that no code span holds, joined with a comma, or an empty text when
     each name is in a code span."""

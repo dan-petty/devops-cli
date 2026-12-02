@@ -6,11 +6,11 @@ Client integration connecting roadmap stage and implement jobs to role-scoped re
 ## Requirements
 
 ### Requirement: MCP settings
-The settings SHALL define `roadmap.mcp.url`, `roadmap.stage.mcp` and `roadmap.implement.mcp`, with both switches false by default.
+The settings SHALL define `roadmap.mcp.url` and `roadmap.stage.mcp`, with the switch false by default.
 
 #### Scenario: Default MCP settings
-- **WHEN** No configuration sets the MCP URL or a switch.
-- **THEN** Both switches load as false and the URL loads as unset.
+- **WHEN** no configuration sets the MCP URL or the switch
+- **THEN** the switch loads as false and the URL loads as unset
 
 ### Requirement: Remote tools join the toolset
 When a job's MCP switch is true, the job MUST add its role's remote tools through the pydantic-ai MCP client.
@@ -67,13 +67,6 @@ The tests MUST use an in-process fake MCP server and MUST make no network reques
 #### Scenario: Offline test run
 - **WHEN** The roadmap MCP tests run with no network.
 - **THEN** The fake server answers every MCP call and no socket opens.
-
-### Requirement: Eval score
-The change MUST report the stage and implement eval scores with and without the remote tools.
-
-#### Scenario: Eval comparison
-- **WHEN** The stage and implement evals run with MCP off and on.
-- **THEN** The change records both scores and the difference.
 
 ### Requirement: First connection retry
 `RoadmapMcpToolset.__aenter__` SHALL retry a refused first connection until it succeeds or `ROADMAP_MCP_CONNECT_RETRY_SECONDS` expires, with exponential delays from `ROADMAP_MCP_CONNECT_RETRY_INITIAL_SECONDS` capped at `ROADMAP_MCP_CONNECT_RETRY_MAX_SECONDS`. When the budget expires, it SHALL raise `RoadmapMcpUnavailableError` with the target URL and the last connection error as its cause. It SHALL NOT retry an authentication failure.

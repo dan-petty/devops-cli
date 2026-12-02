@@ -26,7 +26,7 @@ from tests.support.builders import make_item
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 
-def test_the_job_keeps_seven_keys_in_the_record_of_an_item() -> None:
+def test_the_job_keeps_the_keys_of_its_record_of_an_item() -> None:
     store = InMemoryRoadmapStore()
     number = store.seed_issue("fix(x): y", fields={ItemField.PRIORITY: "P1-High"})
     item = store.item(number)
@@ -35,26 +35,22 @@ def test_the_job_keeps_seven_keys_in_the_record_of_an_item() -> None:
     store.set_marks(
         item,
         {
-            ImplementRecordKey.GROUP: "2",
             ImplementRecordKey.SHA: "abc",
             ImplementRecordKey.BRANCH: "fix/1-y",
             ImplementRecordKey.PR: "9",
             ImplementRecordKey.STOPPED: "group 3",
             ImplementRecordKey.SPEND: '{"requests": 7}',
-            ImplementRecordKey.TRACE: '{"events": [], "dropped": 0}',
         },
     )
 
     held = store.item(number)
     assert held is not None
     assert held.job_record == {
-        ImplementRecordKey.GROUP: "2",
         ImplementRecordKey.SHA: "abc",
         ImplementRecordKey.BRANCH: "fix/1-y",
         ImplementRecordKey.PR: "9",
         ImplementRecordKey.STOPPED: "group 3",
         ImplementRecordKey.SPEND: '{"requests": 7}',
-        ImplementRecordKey.TRACE: '{"events": [], "dropped": 0}',
     }
 
 
@@ -63,7 +59,6 @@ def test_a_record_block_from_a_person_edit_is_decoded_with_the_implement_keys() 
         "implement.stopped": "rebase",
         "implement.branch": "fix/4-z",
         "implement.pr": "4",
-        "implement.trace": '{"events": [], "dropped": 0}',
         "implement.repair_rounds": 2,
         "other.job": "kept",
     }
@@ -72,7 +67,6 @@ def test_a_record_block_from_a_person_edit_is_decoded_with_the_implement_keys() 
         ImplementRecordKey.STOPPED: "rebase",
         ImplementRecordKey.BRANCH: "fix/4-z",
         ImplementRecordKey.PR: "4",
-        ImplementRecordKey.TRACE: '{"events": [], "dropped": 0}',
         ImplementRecordKey.REPAIR_ROUNDS: "2",
     }
     encoded = encode_job_record({}, {ImplementRecordKey.REPAIR_ROUNDS: 2})

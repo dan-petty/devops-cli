@@ -1948,7 +1948,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
         "y": 115
       },
@@ -2011,8 +2011,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
+        "w": 12,
+        "x": 12,
         "y": 115
       },
       "id": 77,
@@ -2038,102 +2038,6 @@
     },
     {
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "description": "Implement extension rule decisions in the range by decision outcome (extended or halted).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          },
-          "min": 0,
-          "unit": "short"
-        }
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 115
-      },
-      "id": 78,
-      "options": {
-        "displayMode": "gradient",
-        "orientation": "horizontal",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "values": false
-        }
-      },
-      "title": "Outcomes: implement extension decisions in the range",
-      "type": "bargauge",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum by (decision) (increase(devops_cli_roadmap_implement_extension_total{job=~\"$job\"}[$__range]))",
-          "legendFormat": "{{decision}}",
-          "refId": "A",
-          "instant": true
-        }
-      ]
-    },
-    {
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "description": "Real outcomes of implement.extension decisions recorded in Loki over the last 7 days.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          },
-          "min": 0,
-          "unit": "short"
-        }
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 123
-      },
-      "id": 79,
-      "options": {
-        "displayMode": "gradient",
-        "orientation": "horizontal",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "values": false
-        }
-      },
-      "title": "Outcomes: extended runs (7 d)",
-      "type": "bargauge",
-      "targets": [
-        {
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "sum by (result) (count_over_time({namespace=\"devops\", container=~\"service|stage|fix-plan\"} |= \"decision outcome \" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^decision outcome \" | regexp `^decision outcome (?P<payload>\\{.*\\})$` | line_format \"{{.payload}}\" | json | point=\"implement.extension\" [7d]))",
-          "legendFormat": "{{result}}",
-          "refId": "A",
-          "queryType": "instant"
-        }
-      ]
-    },
-    {
-      "datasource": {
         "type": "loki",
         "uid": "loki"
       },
@@ -2150,8 +2054,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 12,
-        "x": 12,
+        "w": 24,
+        "x": 0,
         "y": 123
       },
       "id": 80,
