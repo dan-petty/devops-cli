@@ -561,8 +561,9 @@ def _size_problems(proposal: StageProposal, folder: PlanFolder) -> list[PlanProb
     the store reads it for the stage job. A group above the budget of the folder is a problem. A
     group that changes a file that exists, and packs no file, is a problem too: the step starts
     with none of the files that it changes. A group that only creates files packs none by nature,
-    so it is no problem. The plan holds no estimate of the lines of a created file, so a created
-    file counts one line."""
+    so it is no problem. The reader takes the line estimate of a created file from the `New lines:`
+    line of the group, so the figure of the command equals the figure of the stage job for the same
+    group (#5217). A created file with no estimate counts one line, as an older plan holds."""
     texts = MESSAGES.roadmap
     shared = shared_texts(folder.item_title, folder.item_body, folder.files)
     measured = measure_groups(folder.checkout, proposal.groups, shared=shared)

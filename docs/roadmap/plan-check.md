@@ -68,10 +68,11 @@ the head commit, whatever the working tree of the checkout holds.
   change folder are the shared text, as in the stage job. It reports a `group-over-budget` problem
   for a group above the setting `roadmap.stage.step_tokens`, and a `group-no-files` problem for a
   group that changes a file that exists and packs no file, because no code span in its tasks names
-  one. A group that only creates files packs none by nature, and the command accepts it. The plan
-  holds no estimate of the lines of a created file, so the command counts one line for each. For a
-  group that creates files, its figure is lower than the stage figure by 32 tokens for each
-  estimated line above the first. For any other group, the two figures are equal.
+  one. A group that only creates files packs none by nature, and the command accepts it. The
+  reader takes the line estimate of a created file from the `New lines:` line of the group, so the
+  figure of the command equals the figure of the stage job for the same group. A created file with
+  no estimate counts one line, as an older plan holds. The reader takes `builds_own` from the last
+  line of `## Existing Tool Considered`.
 - The title: `docs(spec): plan #<issue> <summary>`, with at most `SUMMARY_MAX_CHARS`
   characters after the colon.
 - The body: at most `BODY_MAX_CHARS` characters above the `Plans` line, one `Plans #<issue>` line,
