@@ -2,7 +2,7 @@
 
 The command module builds the `--kind` option from this enum. It lives apart from `inbox.py`,
 which imports the refine module and so the agent framework, and `devops roadmap --help` must not
-load that framework (`tests/gate/startup_imports.py`).
+load that framework.
 """
 
 from enum import StrEnum

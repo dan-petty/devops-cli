@@ -1,6 +1,52 @@
 # Build targets that call an open tool through its own command line. Each target names the files
 # it writes; commit them, and never edit them by hand.
 
+# The four targets of a developer and of CI (#8041): `install`, `lint`, `test` and `build`. Each
+# calls an open tool through its own command line, so a person and a CI job run the same command.
+
+# `install` sets up the checkout: the Python environment of uv.lock, the Node tools that
+# package-lock.json pins (OpenSpec and Style Dictionary, #6409) and the git hooks of
+# `.pre-commit-config.yaml`.
+.PHONY: install
+install:
+	uv sync --all-groups --all-extras
+	npm ci --ignore-scripts
+	uv run pre-commit install
+
+# `lint` runs every static check, each one a hook of `.pre-commit-config.yaml`, over all files.
+# The stage `manual` holds the checks that only CI and this target run.
+.PHONY: lint
+lint:
+	uv run pre-commit run --all-files --hook-stage manual --show-diff-on-failure
+
+# `test` runs the test suite with coverage. `SHARDS=<n> SHARD=<k>` runs the part `k` of `n` of
+# the suite, which CI runs on its own runner (#3050): the part passes its own test files to
+# pytest, because a plugin that splits after collection makes each xdist worker collect the whole
+# suite, 57 s of 28,900 tests (#2371). A part keeps its coverage data and checks no floor: the
+# CI job `Tests & Coverage` joins the parts and applies `fail_under` of pyproject.toml.
+SHARD ?= 1
+SHARDS ?= 1
+PYTEST ?= uv run --no-sync pytest --durations=50 --cov=src
+.PHONY: test
+test:
+ifeq ($(SHARDS),1)
+	$(PYTEST) --cov-report=term-missing
+else
+	$(PYTEST) --cov-report= --cov-fail-under=0 --snapshot-warn-unused -rfEs --junitxml=.data/junit.xml \
+		$(shell uv run --no-sync python -m devops_cli.core.test_shards $(SHARD) $(SHARDS))
+endif
+
+# `test-bwrap` runs the contract tests of the real sandbox: the cases with the mark `bwrap`, which a
+# default test run deselects (#2149, #4715). Each test ends after 60 s, under the step limit of CI.
+.PHONY: test-bwrap
+test-bwrap:
+	uv run --no-sync pytest -m bwrap -n 0 --timeout=60 tests/sandbox/test_host_sandbox.py tests/ai/test_tool_executor_contract.py
+
+# `build` makes the sdist and the wheel.
+.PHONY: build
+build:
+	uv build --quiet
+
 # Style Dictionary at the version that package-lock.json pins: `npm ci --ignore-scripts` at the root
 # installs it into node_modules/.bin (#6409). docs/DESIGN.md gives the steps.
 STYLE_DICTIONARY ?= node_modules/.bin/style-dictionary

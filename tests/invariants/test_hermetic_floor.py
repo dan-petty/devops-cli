@@ -1042,16 +1042,6 @@ def test_dead_test_helper_files_are_deleted() -> None:
     assert not existing, f"Dead test helper files still exist: {existing}"
 
 
-def test_test_settings_ci_row_registered() -> None:
-    """The test-settings check spec is registered in get_check_specs() (#2173)."""
-    from devops_cli.commands.ci import get_check_spec, get_check_specs
-
-    spec_names = {s.name for s in get_check_specs()}
-    assert "test-settings" in spec_names, "test-settings row missing from get_check_specs()"
-    spec = get_check_spec("test-settings")
-    assert "check_test_settings" in " ".join(spec.cmd)
-
-
 def test_host_path_access_to_proc_or_tiktoken_fails_with_edge_name(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -8,7 +8,6 @@ now deltas that the collector adds up.
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import json
 import re
@@ -200,101 +199,7 @@ def test_all_dashboards_referencing_devops_cli_metrics_name_sent_series() -> Non
         assert unsent == set(), f"{dashboard.name} queries unsent devops-cli metrics: {unsent}"
 
 
-def test_a_check_fails_when_two_paths_send_the_same_gauge_name(tmp_path: Path) -> None:
-    """A check fails when two paths send the same gauge name (#2288)."""
-    from tests.gate.tree_checks.telemetry_instruments import _scraped_gauge_names_in_tree
-
-    bad_code = "reg.set_gauge(PROJECT_ITEMS.name, 1.0)\n"
-    tree = ast.parse(bad_code, filename=str(tmp_path / "bad.py"))
-    scraped = _scraped_gauge_names_in_tree(tree)
-    otlp_gauges = {
-        instrument.name for instrument in INSTRUMENTS if instrument.kind is InstrumentKind.GAUGE
-    }
-    shared = otlp_gauges & scraped
-    assert PROJECT_ITEMS.name in shared
-
-
 SRC = REPO_ROOT / "src" / "devops_cli"
-
-
-def test_the_instrument_check_names_a_metric_sent_by_name_and_an_undeclared_instrument() -> None:
-    """Verify the check names a metric written by its name and an `emit()` of an instrument that
-    `INSTRUMENTS` does not hold, and lets the Service's registry and a declared instrument by
-    (#817)."""
-    from tests.gate.tree_checks.telemetry_instruments import _metric_writes_outside_emit
-
-    module = (
-        "from devops_cli.telemetry import get_tracer\n"
-        "from devops_cli.telemetry.instruments import COMMAND_TOTAL, Instrument, InstrumentKind, emit\n"
-        "from devops_cli.telemetry.metrics import GLOBAL_METRICS\n"
-        'get_tracer().record_gauge("devops_cli_example", 1.0)\n'
-        'emit(Instrument("devops_cli_example_total", InstrumentKind.COUNTER, "1", "x"), 1.0)\n'
-        'GLOBAL_METRICS.increment_counter("service_rounds_total")\n'
-        "emit(COMMAND_TOTAL, 1.0)\n"
-    )
-
-    assert _metric_writes_outside_emit(ast.parse(module), "example.py") == [
-        "example.py:4",
-        "example.py:5",
-    ]
-
-
-def test_the_resource_label_check_names_a_job_attribute_in_each_form_and_passes_a_row_attribute() -> (
-    None
-):
-    from tests.gate.tree_checks.telemetry_instruments import _emits_with_a_resource_label
-
-    module = (
-        "from devops_cli.telemetry.instruments import COMMAND_TOTAL, emit\n"
-        'emit(COMMAND_TOTAL, 1.0, {"job": "stage"})\n'
-        'emit(COMMAND_TOTAL, 1.0, {"row": "stage"})\n'
-        'emit(COMMAND_TOTAL, 1.0, attributes={"instance": "a", "row": "stage"})\n'
-        "emit(COMMAND_TOTAL, 1.0)\n"
-        'labels = {"job": "stage"}\n'
-        "emit(COMMAND_TOTAL, 1.0, labels)\n"
-        'emit(COMMAND_TOTAL, 1.0, {**labels, "x": 1})\n'
-        'row = {"row": "stage"}\n'
-        'emit(COMMAND_TOTAL, 1.0, {**row, "x": 1})\n'
-        "emit(COMMAND_TOTAL, 1.0, row)\n"
-    )
-
-    assert _emits_with_a_resource_label(ast.parse(module), "example.py") == [
-        "example.py:2",
-        "example.py:4",
-        "example.py:7",
-        "example.py:8",
-    ]
-
-
-def test_collect_telemetry_tables_walks_parsed_trees_once() -> None:
-    """`collect_telemetry_tables` visits `parsed_source_trees` in a single walk (#4890)."""
-    from collections.abc import Iterator, Mapping
-
-    from tests.gate.tree_checks.telemetry_instruments import collect_telemetry_tables
-
-    class _CountingTreeMap(Mapping[Path, ast.Module]):
-        def __init__(self, initial: dict[Path, ast.Module]) -> None:
-            self._data = initial
-            self.walks = 0
-
-        def __getitem__(self, key: Path) -> ast.Module:
-            return self._data[key]
-
-        def __len__(self) -> int:
-            return len(self._data)
-
-        def __iter__(self) -> Iterator[Path]:
-            self.walks += 1
-            return iter(self._data)
-
-    sample = ast.parse(
-        "from devops_cli.telemetry.instruments import COMMAND_TOTAL, emit\n"
-        'emit(COMMAND_TOTAL, 1.0, {"row": "stage"})\n'
-    )
-    counting = _CountingTreeMap({SRC / "sample.py": sample})
-    tables = collect_telemetry_tables(counting)
-    assert counting.walks == 1
-    assert (tables.metric_violations, tables.resource_label_violations) == ((), ())
 
 
 def test_each_project_instrument_names_the_repo_label() -> None:

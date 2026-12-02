@@ -67,11 +67,11 @@ def test_a_row_command_plans_only_its_row(recorder: list[list[str]]) -> None:
     for req in _planned_requests(constructs_spec):
         assert req.line() in res_constructs.stdout
 
-    test_tree_spec = get_check_spec("test-tree")
+    test_tree_spec = get_check_spec("hadolint")
     for req in _planned_requests(test_tree_spec):
         assert req.line() not in res_constructs.stdout
 
-    res_tree = runner.invoke(app, ["test-tree", "--dry-run"])
+    res_tree = runner.invoke(app, ["hadolint", "--dry-run"])
     assert res_tree.exit_code == 0
     for req in _planned_requests(test_tree_spec):
         assert req.line() in res_tree.stdout
@@ -101,15 +101,10 @@ def test_the_row_tuple_matches_the_registry() -> None:
 
 def test_the_kube_linter_row_lints_the_product_base() -> None:
     """The row runs `devops k8s lint` on `k8s/devops`, the manifests that this repository holds,
-    and no other command, before the rows of `tests/gate` (#6068, #7290)."""
+    and no other command (#6068, #7290)."""
     spec = get_check_spec("kube-linter")
-    names = [row.name for row in get_check_specs()]
 
-    assert (spec.cmd, spec.also_cmds, names.index("kube-linter") < names.index("k8s")) == (
-        ["uv", "run", "devops", "k8s", "lint", "k8s/devops"],
-        [],
-        True,
-    )
+    assert (spec.cmd, spec.also_cmds) == (["uv", "run", "devops", "k8s", "lint", "k8s/devops"], [])
 
 
 def test_the_hadolint_row_runs_the_pre_commit_hook() -> None:
@@ -203,7 +198,7 @@ def test_ci_only_multiple_comma_separated_dry_run(recorder: list[list[str]]) -> 
     assert res.exit_code == 0
     constructs_spec = get_check_spec("constructs")
     openspec_spec = get_check_spec("openspec")
-    test_tree_spec = get_check_spec("test-tree")
+    test_tree_spec = get_check_spec("hadolint")
     for req in _planned_requests(constructs_spec):
         assert req.line() in res.stdout
     for req in _planned_requests(openspec_spec):
@@ -218,7 +213,7 @@ def test_ci_only_repeated_option_dry_run(recorder: list[list[str]]) -> None:
     assert res.exit_code == 0
     constructs_spec = get_check_spec("constructs")
     openspec_spec = get_check_spec("openspec")
-    test_tree_spec = get_check_spec("test-tree")
+    test_tree_spec = get_check_spec("hadolint")
     for req in _planned_requests(constructs_spec):
         assert req.line() in res.stdout
     for req in _planned_requests(openspec_spec):

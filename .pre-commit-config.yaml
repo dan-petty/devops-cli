@@ -19,7 +19,7 @@ repos:
         args:
           - --pattern
           - '^(?!(?:(?:feat|fix|perf|refactor|revert|docs|test|build|ci|style|chore)/[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*|copilot/[a-z0-9]+(?:-[a-z0-9]+)*|ci/repository-template)$)'
-      # The `manual` stage is the CI run of the hygiene hooks: the `hooks` row of `devops ci`
+      # The `manual` stage is the CI run of the hygiene hooks, and of every other check, in `make lint`
       # (#4779). The manifest of pre-commit-hooks gives `trailing-whitespace`, `end-of-file-fixer`
       # and `check-added-large-files` the stages `pre-commit`, `pre-push` and `manual`, and
       # `default_stages` does not change a manifest. The `stages` line of each of them also keeps
@@ -69,16 +69,20 @@ repos:
     rev: v2.15.1.3
     hooks:
       - id: hadolint
+        stages: [pre-commit, manual]
 
   - repo: https://github.com/rvben/rumdl-pre-commit
     rev: v0.3.10
     hooks:
       - id: rumdl-check
         types: [markdown]
+        stages: [pre-commit, manual]
         # Accepted ADR bodies are frozen and hash-checked (docs/adr/README.md,
         # tests/invariants/test_adr_records.py), so status-history edits cannot repair findings
-        # in the body; exclude record files like the `docs` CI row does (#8058).
-        exclude: ^docs/adr/\d{4}-
+        # in the body; exclude record files like the `docs` CI row does (#8058). `openspec
+        # validate` checks the plans. The agent records, the test fixtures and the vendored
+        # folders hold text that no one edits to repair a link.
+        exclude: ^(docs/adr/\d{4}-|openspec/changes/|docs/agent/archive/|tests/fixtures/|node_modules/)
 
   - repo: local
     hooks:
@@ -87,18 +91,19 @@ repos:
       # blocks (PLR1702). Running via `uv run --no-sync` keeps `uv.lock` as the single Ruff pin (#4776).
       - id: ruff-check
         name: ruff check
-        entry: uv run --no-sync ruff check --config pyproject.toml --fix
+        entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync ruff check --config pyproject.toml --fix
         language: unsupported
         types_or: [python, pyi, jupyter]
         require_serial: true
+        stages: [pre-commit, pre-push, manual]
 
       - id: ruff-format
         name: ruff format
-        entry: uv run --no-sync ruff format
+        entry: timeout 6 env UV_MALWARE_CHECK=0 uv run --no-sync ruff format
         language: unsupported
         types_or: [python, pyi, jupyter]
         require_serial: true
-        stages: [pre-commit, manual]
+        stages: [pre-commit, pre-push, manual]
 
       - id: gitleaks
         name: gitleaks (scan staged changes for secrets)
@@ -110,12 +115,13 @@ repos:
         name: ast-grep scan (network constructs and working-directory reads in src, elapsed-time bounds in tests)
         # The hook installs no package, so uv's malware check is off: a short DNS failure of
         # api.osv.dev must not stop a commit. pre-commit has no hook `env`, so the switch is set
-        # through the `env` program in the entry (#4881). Commit runs scan staged Python files only;
-        # `devops-ci-pre-push` scans the whole tree via `constructs` (#4776).
-        entry: env UV_MALWARE_CHECK=0 uv run --no-sync ast-grep scan --error=unused-suppression --error=no-suppress-all
+        # through the `env` program in the entry (#4881). Commit and push runs scan changed Python
+        # files; manual runs scan all tracked Python files (#4776, #8041).
+        entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync ast-grep scan --error=unused-suppression --error=no-suppress-all
         language: unsupported
         files: ^(src|tests)/
         types: [python]
+        stages: [pre-commit, pre-push, manual]
 
       - id: ast-grep-test
         name: ast-grep test (rule tests)
@@ -124,17 +130,28 @@ repos:
         files: ^(\.ast-grep/|sgconfig\.yml$)
         pass_filenames: false
 
-      # The OpenSpec gate (ADR 0010) over the plans: it needs Node and the openspec that
-      # `npm ci --ignore-scripts` installs from package-lock.json, so it runs only when a commit
-      # touches the files it checks. Every `devops ci` and the `Static Analysis` check of CI run it
-      # with no path filter.
-      - id: openspec-gate
-        name: openspec gate (change folders)
-        entry: env UV_MALWARE_CHECK=0 timeout 90 uv run devops ci --only openspec
+      # `openspec validate` checks the change folders and the specs (ADR 0010). It needs Node and
+      # the openspec that `npm ci --ignore-scripts` installs from package-lock.json, so it runs only
+      # when a commit touches `openspec/`. The tool runs directly, with no `uv run` start and no
+      # time limit under the limit of AGENTS.md rule 5 (#7928). `openspec-archived` checks the
+      # archive, which only CI runs.
+      - id: openspec-validate
+        name: openspec validate (change folders and specs)
+        entry: npm exec --offline -- openspec validate --all --strict
         language: unsupported
         files: ^openspec/
         pass_filenames: false
         require_serial: true
+        stages: [pre-commit, manual]
+
+      - id: openspec-archived
+        name: openspec validate (archived changes)
+        entry: npm exec --offline -- openspec validate --archived
+        language: unsupported
+        files: ^openspec/
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
 
       # Each push holds the latest `origin/main` (docs/SDLC.md, Branch Governance & Hierarchy;
       # #4670). `check-merge-conflict` finds conflict markers in the files of a commit; this hook
@@ -167,34 +184,138 @@ repos:
         always_run: true
         fail_fast: true
 
-      # A push runs only the fast static checks, in check-only mode, so the hook changes no file
-      # (#1752, #4776). A commit runs no tests (#2086). The required checks of CI run the test suite
-      # and the other checks of `devops ci` before a merge, and `uv run devops ci` runs them by hand.
-      # The runner Job of the implement job runs this stage with `pre-commit run` before it pushes
-      # (#3043). coreutils `timeout` ends each check hook at its limit with SIGTERM, and `devops ci`
-      # then stops each row with its process group and names it. The limits of this stage add up
-      # to less than the 120 s default limit of the agent shell (#4775). The `domain` row reads the
-      # commits of the branch before they go to GitHub, where a domain is configured (#5295).
-      - id: devops-ci-pre-push
-        name: devops ci (fast static checks before a push)
-        entry: env UV_MALWARE_CHECK=0 timeout 40 uv run devops ci --check --only lint,format,constructs,swallowed-failures,deps,uv-check,domain
+      # A push runs the fast static checks of the files that it changes, and `manual` is the run of
+      # CI over all files: `pre-commit run --all-files --hook-stage manual`. Each check is one hook
+      # that calls its tool, so a person, the runner Job of the implement job and CI run the same
+      # definition (#8041). coreutils `timeout` ends a hook at its limit with SIGTERM.
+      - id: mypy
+        name: mypy --strict (types of src)
+        entry: env UV_MALWARE_CHECK=0 uv run --no-sync mypy --python-version 3.14 --strict src
         language: unsupported
-        stages: [pre-push]
         pass_filenames: false
         require_serial: true
-        always_run: true
+        stages: [manual]
 
-      # The two workflow checks read only the files of the workflows, so they run only when a push
+      - id: deptry
+        name: deptry (dependencies that src declares and imports)
+        entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync deptry src
+        language: unsupported
+        files: ^(src/|pyproject\.toml$|uv\.lock$)
+        pass_filenames: false
+        require_serial: true
+        stages: [pre-push, manual]
+
+      - id: uv-lock-check
+        name: uv lock --check (uv.lock holds pyproject.toml)
+        entry: timeout 8 env UV_MALWARE_CHECK=0 uv lock --check
+        language: unsupported
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+        require_serial: true
+        stages: [pre-push, manual]
+
+      - id: bandit-src
+        name: bandit (security of src)
+        entry: env UV_MALWARE_CHECK=0 uv run --no-sync nice -n 10 bandit -r src --ini .bandit --severity-level low
+        language: unsupported
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
+
+      - id: bandit-tests
+        name: bandit (security of tests, medium and above)
+        entry: env UV_MALWARE_CHECK=0 uv run --no-sync nice -n 10 bandit -r tests --ini .bandit --severity-level medium
+        language: unsupported
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
+
+      - id: uv-audit
+        name: uv audit (Python dependencies)
+        entry: env UV_MALWARE_CHECK=0 uv audit
+        language: unsupported
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
+
+      - id: osv-scanner
+        name: osv-scanner (package-lock.json)
+        entry: osv-scanner scan source --lockfile package-lock.json
+        language: unsupported
+        files: ^package-lock\.json$
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
+
+      - id: uv-check
+        name: uv check (the project and its environment)
+        entry: env UV_MALWARE_CHECK=0 uv check
+        language: unsupported
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
+
+      - id: docs-check
+        name: devops docs check (generated documents)
+        entry: env UV_MALWARE_CHECK=0 uv run --no-sync devops docs check
+        language: unsupported
+        files: ^(docs/|README\.md$|src/devops_cli/)
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
+
+      - id: devcontainer-validate
+        name: devops devcontainer validate
+        entry: env UV_MALWARE_CHECK=0 uv run --no-sync devops devcontainer validate --workspace .
+        language: unsupported
+        files: ^\.devcontainer/
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
+
+      - id: kube-linter
+        name: kube-linter (product base k8s/devops)
+        entry: env UV_MALWARE_CHECK=0 uv run --no-sync devops k8s lint k8s/devops
+        language: unsupported
+        files: ^k8s/
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
+
+      # kubeconform validates the rendered product base against the OpenAPI schemas and the CRD
+      # catalog at a pinned commit (#5084). A kind with no schema fails the hook. `pass_filenames`
+      # is off: the check reads the render of `k8s/devops`, not the files of a commit.
+      - id: kubeconform
+        name: kubeconform (rendered product base k8s/devops)
+        entry: sh -c 'kubectl kustomize k8s/devops | kubeconform -strict -summary -schema-location default -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" -'
+        language: unsupported
+        files: ^k8s/
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
+
+      # The workflow checks read only the files of the workflows, so they run only when a push
       # changes one (#3043). The runner image holds no `actionlint`, and a check that does not
       # apply to a push is not run.
-      - id: devops-ci-workflows-pre-push
-        name: devops ci (workflow checks before a push that changes a workflow)
-        entry: env UV_MALWARE_CHECK=0 timeout 30 uv run devops ci --check --only actionlint,zizmor
+      - id: actionlint
+        name: actionlint (workflows)
+        entry: timeout 8 actionlint
         language: unsupported
-        stages: [pre-push]
+        files: ^\.github/workflows/
+        pass_filenames: false
+        require_serial: true
+        stages: [pre-push, manual]
+
+      - id: zizmor
+        name: zizmor (workflows and actions)
+        entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync zizmor --offline .github
+        language: unsupported
         files: ^\.github/(workflows|actions)/
         pass_filenames: false
         require_serial: true
+        stages: [pre-push, manual]
 
   # commitizen checks each commit message with `[tool.commitizen]` of pyproject.toml: Conventional
   # Commits, and a first line of at most 72 characters. The limit is a flag here, because `cz check`

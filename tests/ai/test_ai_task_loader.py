@@ -2,8 +2,7 @@
 
 An empty string for a missing file sent a model nothing at all: the benchmark suite sent empty
 system and user prompts, because `benchmark_suite_system.md` and `benchmark_suite_user.md` were in
-a folder that the loader does not read. The `test-tree` row of `devops ci` checks that each prompt
-name the code gives to the loader exists (`tests/gate/tree_checks/task_prompts.py`).
+a folder that the loader does not read.
 """
 
 from __future__ import annotations

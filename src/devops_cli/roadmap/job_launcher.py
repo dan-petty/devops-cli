@@ -6,7 +6,7 @@ size of the pod, the name, the deadline, and its own labels and annotations. The
 Job with `build_job`: the runner image of the template, the args only, a row of `RUNNER_SIZES`
 with a memory limit equal to its memory request (#7422), a GitHub token for the one repository, and
 the labels of ADR 0022 with the component `roadmap-<row>`. The admission policy
-`roadmap-service-jobs` admits that Job (`tests/gate/k8s_checks/job_admission_policy.py`). Only the
+`roadmap-service-jobs` admits that Job. Only the
 implement Job carries the label `implement-repo`, so the implement lock counts no Job of another
 row. The Job of another row sends its telemetry as `roadmap-<row>`. A `WorkflowLauncher` takes
 this place after the engine step (#4566).

@@ -1,15 +1,15 @@
 """Fail-to-pass replay verifying that a defect fix's tests fail on its merge base (#844).
 
 `devops ci fail-to-pass` resolves the merge base of `--base` and `--head`, lists added or
-modified `tests/**/test_*.py` files and check modules of `tests/gate/<row>_checks/`, checks out
+modified `tests/**/test_*.py` files, checks out
 the base tree as a detached git worktree in a temporary directory (#2197) with the head's `tests/`
 overlaid, and runs those test files with the current pytest (`-n 0`, `-p no:cacheprovider`,
 `--continue-on-collection-errors`, `--junitxml`), so a test file that cannot be collected on base
 is reported as errored and the others still run. The run keeps the `addopts` of the tree, so a
 test that reads them passes as in a normal run, and `-n 0` stops only their xdist workers (#5599).
 A test that fails on base proves a change of code, so only a fix that changes source code
-(`is_source_code`: a `.py` file under `src/` outside the knowledge base) or a gate check needs
-one; a fix that changes neither passes with no replay (#6207). The workflow runs it only for a
+(`is_source_code`: a `.py` file under `src/` outside the knowledge base) needs
+one; a fix that changes none passes with no replay (#6207). The workflow runs it only for a
 fix pull request (#1879), so the command reads no title, label or body. A replay whose pytest
 was interrupted, stopped with an internal or usage error, or wrote no complete JUnit report
 could not run on base, and fails (#1669). A replay with a failure that the host path
@@ -23,24 +23,13 @@ call phase ran and proves nothing. pytest reports the collection error of a file
 no class name, named by the module path of the file. That case names the whole file, which counts
 as changed when its syntax tree differs from the merge base or the file is new.
 
-A changed check module of `tests/gate/<row>_checks/` is a gate check (#4554), unless it only
-loses checks (`only_deleted_checks`). A deleted check module is no gate check either. A deleted
-check runs on neither tree, so it can prove no fix, and a fix that changes no source code and only
-deletes checks needs no proof (#6456). For each row of the gate checks, the command runs the gate
-module `tests.gate.<row>` once on the base tree with the head's `tests/` and once on the head
-tree, and reads the failed cases that `tests/gate/runner.py` prints. Each run imports
-`devops_cli` from the `src/` of its own tree (#5353). A case of a changed check module that fails
-on base and passes on head proves the fix, when both trees run the same cases. A row run that could not run, or a base failure of a check module that the fix does
-not change, proves nothing and fails the replay.
-
 The run exits non-zero unless no replay fails and at least one changed test fails on base, or
-errors there at collection or setup, or a gate case proves the fix. The report names each changed
+errors there at collection or setup. The report names each changed
 test that proves the fix.
 """
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 import sys
@@ -55,30 +44,21 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from devops_cli.ci.changed_tests import (
     ParsedTests,
-    deleted_module_checks,
     is_file_changed,
     is_test_changed,
-    only_deleted_checks,
     parse_tests,
 )
 from devops_cli.config.constants import (
     CONST_FAIL_TO_PASS_COULD_NOT_RUN_EXIT_STATUSES,
-    CONST_FAIL_TO_PASS_GATE_ROW_EXIT_STATUSES,
-    CONST_FAIL_TO_PASS_GATE_ROW_SCRIPT,
     CONST_FAIL_TO_PASS_HOST_PATH_GUARD_MESSAGE,
     CONST_FAIL_TO_PASS_JUNIT_ROOT_TAG,
     CONST_FAIL_TO_PASS_JUNIT_TAG_STATUS,
     CONST_FAIL_TO_PASS_PROOF_ERROR_MESSAGES,
     CONST_FAIL_TO_PASS_PYTEST_FLAGS,
-    CONST_GATE_CHECKS_PACKAGE_SUFFIX,
-    CONST_GATE_DIR,
-    CONST_GATE_MODULE_ROWS,
-    CONST_GATE_SHARED_HARNESS_FILES,
     CONST_GIT_NAME_STATUS_CHANGE_TYPES,
     CONST_KNOWLEDGE_BASE_DIR,
     CONST_MAX_ERROR_DETAIL_LENGTH,
     CONST_PYTHON_FILE_SUFFIX,
-    CONST_PYTHON_PACKAGE_INIT_FILE,
     CONST_SOURCE_ROOT_DIR,
     CONST_TEST_FILE_PREFIX,
     CONST_TESTS_ROOT_DIR,
@@ -108,10 +88,6 @@ _ERROR_PHASES: dict[str, str] = {
     "failed on teardown with": "teardown",
 }
 _PROOF_ERROR_PHASES = frozenset({"collection", "setup"})
-# The last line that `tests/gate/runner.py` prints for a row: `<row>: <N> cases, <M> failed`.
-_GATE_ROW_SUMMARY = re.compile(
-    r"^(?P<row>\S+): (?P<cases>\d+) cases, (?P<failed>\d+) failed$", re.MULTILINE
-)
 
 
 class TestCaseOutcome(BaseModel):
@@ -176,129 +152,8 @@ class BaseReplayRun(BaseModel):
     could_not_run: ReplayCouldNotRun | None = None
 
 
-class GateRowRun(BaseModel):
-    """What one run of a gate row printed: its case count and the ID of each failed case (#4554)."""
-
-    model_config = ConfigDict(frozen=True)
-
-    cases: int
-    failed: tuple[str, ...] = ()
-
-
-class GateRowReplay(BaseModel):
-    """The runs of one gate row on the base and head trees, and the changed check modules of the
-    row (#4554). A run that could not run keeps its exit status and the tail of its output."""
-
-    model_config = ConfigDict(frozen=True)
-
-    row: str
-    check_modules: tuple[str, ...]
-    base: GateRowRun | ReplayCouldNotRun
-    head: GateRowRun | ReplayCouldNotRun
-
-    @property
-    def runs(self) -> tuple[GateRowRun, GateRowRun] | None:
-        """The base and head runs, or None when a run could not run."""
-        if isinstance(self.base, GateRowRun) and isinstance(self.head, GateRowRun):
-            return self.base, self.head
-        return None
-
-    @property
-    def same_cases(self) -> bool:
-        """Whether both runs ran and counted the same cases."""
-        return (runs := self.runs) is not None and runs[0].cases == runs[1].cases
-
-    def _in_changed_module(self, case: str) -> bool:
-        """Whether `case`, `<module>.<check>[<label>]`, is a case of a changed check module."""
-        changed = {PurePosixPath(path).stem for path in self.check_modules}
-        return case.partition(".")[0] in changed
-
-    @property
-    def proved(self) -> tuple[str, ...]:
-        """The cases of a changed check module that fail on base and not on head, when both runs
-        count the same cases."""
-        if (runs := self.runs) is None or not self.same_cases:
-            return ()
-        base, head = runs
-        return tuple(
-            case
-            for case in base.failed
-            if self._in_changed_module(case) and case not in head.failed
-        )
-
-    @property
-    def unchanged_failed(self) -> tuple[str, ...]:
-        """The cases that fail on base in a check module that the fix does not change."""
-        if not isinstance(self.base, GateRowRun):
-            return ()
-        return tuple(case for case in self.base.failed if not self._in_changed_module(case))
-
-    @property
-    def refused(self) -> bool:
-        """Whether the row proves nothing about the fix: a run could not run, the two runs count
-        other cases, or a check module that the fix does not change fails on base."""
-        return not self.same_cases or bool(self.unchanged_failed)
-
-
-class GateModuleRun(BaseModel):
-    """The problem lines that one run of a changed gate module wrote to stderr (#4596)."""
-
-    model_config = ConfigDict(frozen=True)
-
-    problems: tuple[str, ...] = ()
-
-
-class GateModuleReplay(BaseModel):
-    """The runs of one changed module directly under `tests/gate/` on the base and head trees
-    (#4596). `row` is None when no `devops ci` row runs the module."""
-
-    model_config = ConfigDict(frozen=True)
-
-    module: str
-    row: str | None = None
-    base: GateModuleRun | ReplayCouldNotRun | None = None
-    head: GateModuleRun | ReplayCouldNotRun | None = None
-
-    @property
-    def runs(self) -> tuple[GateModuleRun, GateModuleRun] | None:
-        """The base and head runs, or None when a run could not run."""
-        if isinstance(self.base, GateModuleRun) and isinstance(self.head, GateModuleRun):
-            return self.base, self.head
-        return None
-
-    @property
-    def proved(self) -> tuple[str, ...]:
-        """The problem lines on base that appear on no line of head."""
-        if (runs := self.runs) is None:
-            return ()
-        base, head = runs
-        head_set = set(head.problems)
-        return tuple(line for line in base.problems if line not in head_set)
-
-    @property
-    def head_only(self) -> tuple[str, ...]:
-        """The problem lines on head that appear on no line of base."""
-        if (runs := self.runs) is None:
-            return ()
-        base, head = runs
-        base_set = set(base.problems)
-        return tuple(line for line in head.problems if line not in base_set)
-
-    @property
-    def no_base_problem(self) -> bool:
-        """Whether the base run wrote no problem line."""
-        return isinstance(self.base, GateModuleRun) and not self.base.problems
-
-    @property
-    def refused(self) -> bool:
-        """Whether the module proves nothing: no CI row runs it, a run could not run, the base
-        run had no problem line, or head wrote a problem line that base did not."""
-        return self.row is None or self.runs is None or self.no_base_problem or bool(self.head_only)
-
-
 class FailToPassReport(BaseModel):
-    """Outcome of replaying changed tests against the merge-base tree, and of the gate rows of
-    the changed gate checks on the base and head trees (#4554)."""
+    """Outcome of replaying changed tests against the merge-base tree."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -308,18 +163,10 @@ class FailToPassReport(BaseModel):
     outcomes: tuple[TestCaseOutcome, ...]
     could_not_run: ReplayCouldNotRun | None = None
     unchanged_failed: tuple[str, ...] = ()
-    changed_gate_checks: tuple[str, ...] = ()
-    changed_gate_modules: tuple[str, ...] = ()
-    gate_rows: tuple[GateRowReplay, ...] = ()
-    gate_modules: tuple[GateModuleReplay, ...] = ()
     repaired: tuple[TestCaseOutcome, ...] = ()
     head_could_not_run: ReplayCouldNotRun | None = None
-    # False when the fix changes no source code and no gate check, so no test needs to fail on base
-    # (#6207).
+    # False when the fix changes no source code, so no test needs to fail on base (#6207).
     needs_proof: bool = True
-    # The checks that the gate check modules that only lose checks delete, as `<module>.<check>`.
-    # A deleted check runs on neither tree, so it proves nothing and needs no proof (#6456).
-    deleted_gate_checks: tuple[str, ...] = ()
 
     @property
     def failed_count(self) -> int:
@@ -375,23 +222,11 @@ class FailToPassReport(BaseModel):
     @property
     def satisfied(self) -> bool:
         """Whether the fail-to-pass gate is satisfied: no replay refuses the fix, and at least one
-        changed test fails on base, or errors there at collection or setup (#6372), or a gate case
-        of a changed check module fails on base and passes on head (#4554). A fix that changes no
-        source code and no gate check needs neither (#6207). A check module that only loses
-        checks is no changed gate check (#6456)."""
+        changed test fails on base, or errors there at collection or setup (#6372). A fix that
+        changes no source code needs neither (#6207)."""
         if not self.needs_proof:
             return True
-        if (
-            self.tests_refused
-            or any(row.refused for row in self.gate_rows)
-            or any(module.refused for module in self.gate_modules)
-        ):
-            return False
-        return (
-            bool(self.proof)
-            or any(row.proved for row in self.gate_rows)
-            or any(module.proved for module in self.gate_modules)
-        )
+        return not self.tests_refused and bool(self.proof)
 
 
 class _JUnitHTMLParser(HTMLParser):
@@ -462,42 +297,9 @@ def is_source_code(path: PurePosixPath) -> bool:
     )
 
 
-def is_gate_check(path: PurePosixPath) -> bool:
-    """Whether `path` is a check module directly under `tests/gate/<row>_checks/` (#4554)."""
-    package = path.parent
-    return (
-        package.parent == PurePosixPath(CONST_GATE_DIR)
-        and package.name.endswith(CONST_GATE_CHECKS_PACKAGE_SUFFIX)
-        and package.name != CONST_GATE_CHECKS_PACKAGE_SUFFIX
-        and path.suffix == CONST_PYTHON_FILE_SUFFIX
-        and path.name != CONST_PYTHON_PACKAGE_INIT_FILE
-    )
-
-
-def is_gate_module(path: PurePosixPath) -> bool:
-    """Whether `path` is a runnable module directly under `tests/gate/` (#4596, #7315)."""
-    return (
-        path.parent == PurePosixPath(CONST_GATE_DIR)
-        and path.suffix == CONST_PYTHON_FILE_SUFFIX
-        and path.name != CONST_PYTHON_PACKAGE_INIT_FILE
-        and path.name not in CONST_GATE_SHARED_HARNESS_FILES
-    )
-
-
 def is_support_file(path: PurePosixPath) -> bool:
-    """Whether `path` is a support file under `tests/`: neither a test module nor a gate check
-    module under `tests/gate/<row>_checks/` (#4908)."""
-    return (
-        path.is_relative_to(CONST_TESTS_ROOT_DIR)
-        and not is_test_file(path)
-        and not is_gate_check(path)
-    )
-
-
-def gate_row_of(path: str) -> str:
-    """The gate row that runs the check module at `path`: the name of its package without
-    `_checks`, so a module of `tests/gate/k8s_checks/` belongs to the row `k8s`."""
-    return PurePosixPath(path).parent.name.removesuffix(CONST_GATE_CHECKS_PACKAGE_SUFFIX)
+    """Whether `path` is a support file under `tests/`, not a test module (#4908)."""
+    return path.is_relative_to(CONST_TESTS_ROOT_DIR) and not is_test_file(path)
 
 
 class ChangedTests(BaseModel):
@@ -508,13 +310,7 @@ class ChangedTests(BaseModel):
     merge_base: str
     test_files: tuple[str, ...]
     support_files: tuple[str, ...] = ()
-    gate_checks: tuple[str, ...] = ()
-    gate_modules: tuple[str, ...] = ()
     source_files: tuple[str, ...] = ()
-    # The checks that the fix deletes, as `<module>.<check>`: from each changed gate check module
-    # that only loses checks, and from each deleted gate check module. Neither module is in
-    # `gate_checks` (#6456).
-    deleted_checks: tuple[str, ...] = ()
 
 
 def verify_commit_argv(revision: str) -> list[str]:
@@ -564,36 +360,9 @@ def _untracked_files(root: Path) -> list[str]:
     return list(filter(None, listed.split("\0")))
 
 
-def _head_source(root: Path, head: str, path: str) -> str | None:
-    """The text of `path` at `head`: in the working tree for `HEAD`, as the replay overlays the
-    tests of the working tree, else at the revision `head`."""
-    if head != "HEAD":
-        return read_file_at_revision(root, head, path)
-    head_file = root / path
-    return head_file.read_text(encoding="utf-8") if head_file.is_file() else None
-
-
-def _deleted_checks_by_module(
-    root: Path, merge_base: str, head: str, gate_checks: Sequence[str]
-) -> dict[str, tuple[str, ...]]:
-    """The checks that each module of `gate_checks` deletes, for the modules that only lose checks
-    (#6456)."""
-    deleted: dict[str, tuple[str, ...]] = {}
-    for path in gate_checks:
-        if checks := only_deleted_checks(
-            PurePosixPath(path).stem,
-            read_file_at_revision(root, merge_base, path),
-            _head_source(root, head, path),
-        ):
-            deleted[path] = checks
-    return deleted
-
-
 def changed_tests(root: Path, base: str, head: str = "HEAD") -> ChangedTests:
     """Resolve the merge base of `base` and `head`, and list the added or modified
-    `tests/**/test_*.py` files, check modules of `tests/gate/<row>_checks/` and source files.
-    A check module that only loses checks is no changed gate check, and a deleted check module is
-    none either: the result names their deleted checks instead (#6456)."""
+    `tests/**/test_*.py` files, support files under `tests/` and source files."""
     if (merge_base := resolve_merge_base(root, base, head)) is None:
         raise GitOperationError(MESSAGES.ci.mutate_base_refused.format(base=base))
     _verify_commit(root, base)
@@ -603,22 +372,11 @@ def changed_tests(root: Path, base: str, head: str = "HEAD") -> ChangedTests:
     tracked = [change.path for change in changes if change.change_type != _DELETED]
     untracked = _untracked_files(root) if head == "HEAD" else []
     paths = sorted(set(tracked) | set(untracked))
-    gate_checks = [path for path in paths if is_gate_check(PurePosixPath(path))]
-    deleted = _deleted_checks_by_module(root, merge_base, head, gate_checks)
-    for change in changes:
-        if change.change_type == _DELETED and is_gate_check(PurePosixPath(change.path)):
-            deleted[change.path] = deleted_module_checks(
-                PurePosixPath(change.path).stem,
-                read_file_at_revision(root, merge_base, change.path),
-            )
     return ChangedTests(
         merge_base=merge_base,
         test_files=tuple(path for path in paths if is_test_file(PurePosixPath(path))),
         support_files=tuple(path for path in paths if is_support_file(PurePosixPath(path))),
-        gate_checks=tuple(path for path in gate_checks if path not in deleted),
-        gate_modules=tuple(path for path in paths if is_gate_module(PurePosixPath(path))),
         source_files=tuple(path for path in paths if is_source_code(PurePosixPath(path))),
-        deleted_checks=tuple(check for path in sorted(deleted) for check in deleted[path]),
     )
 
 
@@ -712,108 +470,32 @@ def pytest_replay_argv(
     ]
 
 
-def gate_row_argv(row: str) -> list[str]:
-    """The command that runs the gate row `row` with the interpreter of this command (#4554).
-
-    The editable install of the interpreter finds `devops_cli` in the `src/` of the checkout that
-    runs this command. The script puts the `src/` of the folder that it runs in first on the import
-    path, so the row of each tree imports the source of that tree (#5353)."""
-    return [sys.executable, "-c", CONST_FAIL_TO_PASS_GATE_ROW_SCRIPT.format(module=row)]
-
-
-def gate_module_argv(module: str) -> list[str]:
-    """The command that runs the changed gate module `module` inside a tree (#4596)."""
-    return gate_row_argv(PurePosixPath(module).stem)
-
-
-def gate_row_of_module(path: str) -> str | None:
-    """The `devops ci` row whose command runs the gate module at `path`, or None when none does
-    (#4596)."""
-    return CONST_GATE_MODULE_ROWS.get(PurePosixPath(path).stem)
-
-
 MERGE_BASE_PLACEHOLDER = "<merge-base>"
 TEMP_DIR_PLACEHOLDER = "<temp-dir>"
 CHANGED_TESTS_PLACEHOLDER = "<changed test files>"
 BLOB_PLACEHOLDER = "<blob of the changed test file>"
-GATE_ROW_PLACEHOLDER = "<gate row>"
 CHANGED_SUPPORT_PLACEHOLDER = "<changed support file>"
 SUPPORT_BLOB_PLACEHOLDER = "<blob of the changed support file>"
 SUPPORT_READ = "a changed support file exists"
 EACH_SUPPORT = "for each changed support file"
-GATE_MODULE_PLACEHOLDER = "<changed gate check module>"
-CHANGED_GATE_MODULE_PLACEHOLDER = "<changed gate module>"
-GATE_BLOB_PLACEHOLDER = "<blob of the changed gate check module>"
-GATE_MODULE_READ = "a module of tests/gate/*_checks/ changes"
-EACH_GATE_MODULE = "for each changed module of tests/gate/*_checks/"
-GATE_BASE_READ = "a module of tests/gate/*_checks/ changes or is deleted"
-EACH_BASE_GATE_MODULE = "for each changed or deleted module of tests/gate/*_checks/"
 UNCHANGED_CHECK = "a test that failed or errored on base is in a changed test file"
-TEST_REPLAY = "a changed test file exists and the fix changes source code or a gate check"
-GATE_REPLAY = "a changed gate check exists"
-EACH_GATE_ROW = "for each row of a changed gate check"
-GATE_MODULE_REPLAY = "a module of tests/gate/ changes and a devops ci row runs it"
-EACH_GATE_MODULE_ROW = "for each changed module of tests/gate/ that a devops ci row runs"
+TEST_REPLAY = "a changed test file exists and the fix changes source code"
 UNCHANGED_REPLAY = "a test that failed or errored on base is unchanged"
-HEAD_RUN = "a changed gate check exists or a test that failed or errored on base is unchanged"
 UNCHANGED_TESTS_PLACEHOLDER = "<unchanged test files>"
 
 
 def plan_fail_to_pass(base: str, head: str = "HEAD") -> list[PlannedRequest]:
     """The processes that `run_fail_to_pass` starts, in order, with no git call made: the
-    merge base, the commits, the changed test files and the gate rows are placeholders. The
-    base tree exists only when a changed test file or gate check exists, pytest runs only for a
-    changed test file, and a gate row runs on each tree only for a changed gate check (#4554).
-    The text of each changed check module at the merge base, and at a named head, tells whether
-    the module only loses checks. The text of a deleted check module at the merge base names its
-    checks (#6456)."""
+    merge base, the commits and the changed test files are placeholders. The base tree exists
+    only when a changed test file exists and the fix changes source code, and pytest runs only for
+    a changed test file."""
     diff_head = None if head == "HEAD" else head
     tmp = PurePosixPath(TEMP_DIR_PLACEHOLDER)
     tree = tmp / "tree"
-    replay = (
-        "the fix changes source code and a changed test file exists, or a changed gate check exists"
-    )
+    replay = "the fix changes source code and a changed test file exists"
 
     def git(argv: list[str], condition: str = "") -> PlannedRequest:
         return PlannedRequest(method="git", target=argv[1], argv=tuple(argv), condition=condition)
-
-    def gate_row(target: str) -> PlannedRequest:
-        return PlannedRequest(
-            method="gate row",
-            target=target,
-            argv=tuple(gate_row_argv(GATE_ROW_PLACEHOLDER)),
-            condition=GATE_REPLAY,
-            repeat=EACH_GATE_ROW,
-        )
-
-    def gate_module_run(target: str) -> PlannedRequest:
-        return PlannedRequest(
-            method="gate module",
-            target=target,
-            argv=tuple(gate_module_argv(CHANGED_GATE_MODULE_PLACEHOLDER)),
-            condition=GATE_MODULE_REPLAY,
-            repeat=EACH_GATE_MODULE_ROW,
-        )
-
-    def module_read(
-        revision: str, holder: str, condition: str, repeat: str
-    ) -> list[PlannedRequest]:
-        return [
-            PlannedRequest(
-                method="git",
-                target="ls-tree",
-                argv=tuple(ls_tree_argv(revision, GATE_MODULE_PLACEHOLDER)),
-                condition=condition,
-                repeat=repeat,
-            ),
-            PlannedRequest(
-                method="git",
-                target="cat-file",
-                argv=tuple(cat_file_argv(GATE_BLOB_PLACEHOLDER)),
-                condition=both(condition, f"{holder} holds it"),
-                repeat=repeat,
-            ),
-        ]
 
     def head_pytest(target: str) -> PlannedRequest:
         return PlannedRequest(
@@ -838,28 +520,6 @@ def plan_fail_to_pass(base: str, head: str = "HEAD") -> list[PlannedRequest]:
         )
     else:
         requests.append(git(untracked_tests_argv()))
-    requests += module_read(
-        MERGE_BASE_PLACEHOLDER, "the merge base", GATE_BASE_READ, EACH_BASE_GATE_MODULE
-    )
-    if diff_head is not None:
-        requests += module_read(diff_head, "the head", GATE_MODULE_READ, EACH_GATE_MODULE)
-    gate_base = tmp / "gate_base"
-    requests += [
-        git(worktree_add_argv(gate_base, MERGE_BASE_PLACEHOLDER), GATE_MODULE_REPLAY),
-        gate_module_run(str(gate_base)),
-        git(worktree_remove_argv(gate_base), GATE_MODULE_REPLAY),
-        git(worktree_prune_argv(), GATE_MODULE_REPLAY),
-    ]
-    if diff_head is None:
-        requests.append(gate_module_run("the working tree"))
-    else:
-        gate_head = tmp / "gate_head"
-        requests += [
-            git(worktree_add_argv(gate_head, diff_head), GATE_MODULE_REPLAY),
-            gate_module_run(str(gate_head)),
-            git(worktree_remove_argv(gate_head), GATE_MODULE_REPLAY),
-            git(worktree_prune_argv(), GATE_MODULE_REPLAY),
-        ]
     requests += [
         git(worktree_add_argv(tree, MERGE_BASE_PLACEHOLDER), replay),
         git(archive_argv(tmp / "tests.tar", tests_archive_args(head)), replay),
@@ -890,24 +550,18 @@ def plan_fail_to_pass(base: str, head: str = "HEAD") -> list[PlannedRequest]:
             condition=both(TEST_REPLAY, UNCHANGED_CHECK),
         ),
         git(cat_file_argv(BLOB_PLACEHOLDER), both(TEST_REPLAY, UNCHANGED_CHECK)),
-        gate_row(str(tree)),
         git(worktree_remove_argv(tree), replay),
         git(worktree_prune_argv(), replay),
     ]
     if diff_head is None:
-        return [
-            *requests,
-            head_pytest("the working tree"),
-            gate_row("the working tree"),
-        ]
+        return [*requests, head_pytest("the working tree")]
     head_tree = tmp / "head"
     return [
         *requests,
-        git(worktree_add_argv(head_tree, diff_head), HEAD_RUN),
+        git(worktree_add_argv(head_tree, diff_head), UNCHANGED_REPLAY),
         head_pytest(str(head_tree)),
-        gate_row(str(head_tree)),
-        git(worktree_remove_argv(head_tree), HEAD_RUN),
-        git(worktree_prune_argv(), HEAD_RUN),
+        git(worktree_remove_argv(head_tree), UNCHANGED_REPLAY),
+        git(worktree_prune_argv(), UNCHANGED_REPLAY),
     ]
 
 
@@ -1090,106 +744,6 @@ def _repaired_and_refused(
     return tuple(repaired), tuple(refused)
 
 
-def parse_gate_row_output(status: int, stdout: str, stderr: str) -> GateRowRun | None:
-    """The case count and the failed cases that a run of a gate row printed, or None when the run
-    could not run: it exited with a status other than 0 or 1, or printed no case summary. The
-    runner prints `<row>: <case> failed:` for each failed case and `<row>: <N> cases, <M> failed`
-    last (#4554)."""
-    summaries = list(_GATE_ROW_SUMMARY.finditer(stdout))
-    if status not in CONST_FAIL_TO_PASS_GATE_ROW_EXIT_STATUSES or not summaries:
-        return None
-    summary = summaries[-1]
-    prefix, suffix = f"{summary['row']}: ", " failed:"
-    failed = (
-        line.removeprefix(prefix).removesuffix(suffix)
-        for line in stderr.splitlines()
-        if line.startswith(prefix) and line.endswith(suffix)
-    )
-    return GateRowRun(cases=int(summary["cases"]), failed=tuple(dict.fromkeys(failed)))
-
-
-def _run_gate_row(tree: Path, row: str) -> GateRowRun | ReplayCouldNotRun:
-    """Run the gate row `row` in `tree`, and read the cases that it printed (#4554)."""
-    try:
-        result = run_subprocess(gate_row_argv(row), cwd=tree, capture_output=True)
-    except subprocess.TimeoutExpired:
-        return ReplayCouldNotRun(exit_status=1, timeout_seconds=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS)
-    stdout, stderr = result.stdout or "", result.stderr or ""
-    if (run := parse_gate_row_output(result.returncode, stdout, stderr)) is not None:
-        return run
-    return ReplayCouldNotRun(
-        exit_status=result.returncode, output_tail=_output_tail(f"{stdout}\n{stderr}")
-    )
-
-
-def _run_gate_module(tree: Path, module: str) -> GateModuleRun | ReplayCouldNotRun:
-    """Run the changed gate module `module` in `tree` and collect its stderr lines (#4596)."""
-    try:
-        result = run_subprocess(gate_module_argv(module), cwd=tree, capture_output=True)
-    except subprocess.TimeoutExpired:
-        return ReplayCouldNotRun(exit_status=1, timeout_seconds=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS)
-    stdout, stderr = result.stdout or "", result.stderr or ""
-    if result.returncode in CONST_FAIL_TO_PASS_GATE_ROW_EXIT_STATUSES:
-        problems = tuple(dict.fromkeys(line for line in stderr.splitlines() if line))
-        return GateModuleRun(problems=problems)
-    return ReplayCouldNotRun(
-        exit_status=result.returncode, output_tail=_output_tail(f"{stdout}\n{stderr}")
-    )
-
-
-def _replay_gate_modules(
-    root: Path,
-    merge_base: str,
-    head: str,
-    tmp_path: Path,
-    modules: Sequence[str],
-) -> tuple[GateModuleReplay, ...]:
-    """Replay each changed module directly under `tests/gate/` on plain base and head trees
-    (#4596)."""
-    if not modules:
-        return ()
-    owned = [(path, gate_row_of_module(path)) for path in modules]
-    runnable = [(path, row) for path, row in owned if row is not None]
-    base_runs: dict[str, GateModuleRun | ReplayCouldNotRun] = {}
-    head_runs: dict[str, GateModuleRun | ReplayCouldNotRun] = {}
-    if runnable:
-        with _plain_base_tree(root, merge_base, tmp_path / "gate_base") as base_dir:
-            base_runs = {path: _run_gate_module(base_dir, path) for path, _ in runnable}
-        with _head_tree(root, head, tmp_path / "gate_head") as head_dir:
-            head_runs = {path: _run_gate_module(head_dir, path) for path, _ in runnable}
-    return tuple(
-        GateModuleReplay(
-            module=path,
-            row=row,
-            base=base_runs.get(path),
-            head=head_runs.get(path),
-        )
-        for path, row in owned
-    )
-
-
-def _run_gate_rows_on_head(
-    root: Path, head: str, rows: Sequence[str], dest: Path
-) -> dict[str, GateRowRun | ReplayCouldNotRun]:
-    """Run each gate row on the head tree: the working tree for `HEAD`, so a change that is not
-    committed counts, else a detached worktree of `head` at `dest`, removed after the runs."""
-    if head == "HEAD":
-        return {row: _run_gate_row(root, row) for row in rows}
-    _add_worktree(root, head, dest)
-    try:
-        return {row: _run_gate_row(dest, row) for row in rows}
-    finally:
-        remove_materialised_base(root, dest)
-
-
-def _check_modules_by_row(gate_checks: Sequence[str]) -> dict[str, tuple[str, ...]]:
-    """The changed check modules of each gate row, the rows in name order."""
-    rows: dict[str, list[str]] = {}
-    for path in gate_checks:
-        rows.setdefault(gate_row_of(path), []).append(path)
-    return {row: tuple(rows[row]) for row in sorted(rows)}
-
-
 def _replay_tests(
     root: Path, merge_base: str, tree_dir: Path, test_files: Sequence[str]
 ) -> tuple[BaseReplayRun | None, tuple[str, ...]]:
@@ -1211,16 +765,13 @@ def _replay_plain_and_head(
     changed_test_files: Sequence[str],
     unchanged_failed: tuple[str, ...],
     run: BaseReplayRun,
-    rows: Sequence[str],
 ) -> tuple[
     tuple[TestCaseOutcome, ...],
     ReplayCouldNotRun | None,
     ReplayCouldNotRun | None,
     tuple[str, ...],
-    dict[str, GateRowRun | ReplayCouldNotRun],
 ]:
-    """Replay the files that hold an unchanged failure on the plain base and the head, and run the
-    gate rows. A timeout on the plain base or the head keeps the could-not-run result (#4938)."""
+    """Replay the files that hold an unchanged failure on the plain base and the head. A timeout on the plain base or the head keeps the could-not-run result (#4938)."""
     repaired: tuple[TestCaseOutcome, ...] = ()
     head_could_not_run: ReplayCouldNotRun | None = None
     base_could_not_run = run.could_not_run
@@ -1228,9 +779,7 @@ def _replay_plain_and_head(
     with _plain_base_tree(root, merge_base, tmp_path / "plain_base") as plain_dir:
         plain_run = _run_pytest_replay(plain_dir, tmp_path / "plain_junit.xml", replay_files)
     if plain_run.could_not_run is not None:
-        with _head_tree(root, head, tmp_path / "head") as head_dir:
-            head_runs = {row: _run_gate_row(head_dir, row) for row in rows}
-        return repaired, head_could_not_run, plain_run.could_not_run, unchanged_failed, head_runs
+        return repaired, head_could_not_run, plain_run.could_not_run, unchanged_failed
     with _head_tree(root, head, tmp_path / "head") as head_dir:
         head_run = _run_pytest_replay(head_dir, tmp_path / "head_junit.xml", replay_files)
         if head_run.could_not_run is not None:
@@ -1240,55 +789,43 @@ def _replay_plain_and_head(
             repaired, refused = _repaired_and_refused(
                 unchanged_failed, plain_run.outcomes, head_run.outcomes
             )
-        head_runs = {row: _run_gate_row(head_dir, row) for row in rows}
-    return repaired, head_could_not_run, base_could_not_run, refused, head_runs
+    return repaired, head_could_not_run, base_could_not_run, refused
 
 
 def run_fail_to_pass(root: Path, *, base: str, head: str = "HEAD") -> FailToPassReport:
-    """Replay the changed `tests/**/test_*.py` files against the merge-base tree, and run the
-    gate row of each changed gate check on the base and head trees (#4554)."""
+    """Replay the changed `tests/**/test_*.py` files against the merge-base tree."""
     changed = changed_tests(root, base, head)
-    if not changed.source_files and not changed.gate_checks and not changed.gate_modules:
+    if not changed.source_files:
         return FailToPassReport(
             merge_base=changed.merge_base,
             head=head,
             changed_test_files=changed.test_files,
             outcomes=(),
             needs_proof=False,
-            deleted_gate_checks=changed.deleted_checks,
         )
-    if not changed.test_files and not changed.gate_checks and not changed.gate_modules:
+    if not changed.test_files:
         return FailToPassReport(
             merge_base=changed.merge_base,
             head=head,
             changed_test_files=(),
             outcomes=(),
-            deleted_gate_checks=changed.deleted_checks,
         )
-    rows = _check_modules_by_row(changed.gate_checks)
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
-        gate_modules = _replay_gate_modules(
-            root, changed.merge_base, head, tmp_path, changed.gate_modules
-        )
         tree_dir = tmp_path / "tree"
-        if changed.test_files or rows:
-            try:
-                materialise_base_with_head_tests(
-                    root,
-                    changed.merge_base,
-                    head,
-                    tree_dir,
-                    support_files=changed.support_files,
-                )
-                run, unchanged_failed = _replay_tests(
-                    root, changed.merge_base, tree_dir, changed.test_files
-                )
-                base_runs = {row: _run_gate_row(tree_dir, row) for row in rows}
-            finally:
-                remove_materialised_base(root, tree_dir)
-        else:
-            run, unchanged_failed, base_runs = None, (), {}
+        try:
+            materialise_base_with_head_tests(
+                root,
+                changed.merge_base,
+                head,
+                tree_dir,
+                support_files=changed.support_files,
+            )
+            run, unchanged_failed = _replay_tests(
+                root, changed.merge_base, tree_dir, changed.test_files
+            )
+        finally:
+            remove_materialised_base(root, tree_dir)
 
         repaired: tuple[TestCaseOutcome, ...] = ()
         head_could_not_run: ReplayCouldNotRun | None = None
@@ -1304,7 +841,6 @@ def run_fail_to_pass(root: Path, *, base: str, head: str = "HEAD") -> FailToPass
                 head_could_not_run,
                 base_could_not_run,
                 unchanged_failed,
-                head_runs,
             ) = _replay_plain_and_head(
                 root,
                 changed.merge_base,
@@ -1313,13 +849,7 @@ def run_fail_to_pass(root: Path, *, base: str, head: str = "HEAD") -> FailToPass
                 changed.test_files,
                 unchanged_failed,
                 run,
-                list(rows),
             )
-        elif rows:
-            with _head_tree(root, head, tmp_path / "head") as head_dir:
-                head_runs = {row: _run_gate_row(head_dir, row) for row in rows}
-        else:
-            head_runs = {}
 
     return FailToPassReport(
         merge_base=changed.merge_base,
@@ -1328,16 +858,8 @@ def run_fail_to_pass(root: Path, *, base: str, head: str = "HEAD") -> FailToPass
         outcomes=run.outcomes if run else (),
         could_not_run=base_could_not_run,
         unchanged_failed=unchanged_failed,
-        changed_gate_checks=changed.gate_checks,
-        changed_gate_modules=changed.gate_modules,
-        gate_rows=tuple(
-            GateRowReplay(row=row, check_modules=modules, base=base_runs[row], head=head_runs[row])
-            for row, modules in rows.items()
-        ),
-        gate_modules=gate_modules,
         repaired=repaired,
         head_could_not_run=head_could_not_run,
-        deleted_gate_checks=changed.deleted_checks,
     )
 
 
@@ -1356,127 +878,12 @@ def _could_not_run_lines(could_not_run: ReplayCouldNotRun, files: str) -> list[s
     return [reason, MESSAGES.ci.fail_to_pass_replay_output.format(output=could_not_run.output_tail)]
 
 
-def _gate_error_lines(
-    runs: tuple[tuple[str, object], ...],
-    timeout_template: str,
-    status_template: str,
-    **target: str,
-) -> list[str]:
-    """Format timeout, exit status and tail output for gate runs that could not run."""
-    lines: list[str] = []
-    for tree, run in runs:
-        if not isinstance(run, ReplayCouldNotRun):
-            continue
-        if run.timeout_seconds is not None:
-            lines.append(timeout_template.format(tree=tree, seconds=run.timeout_seconds, **target))
-            continue
-        lines.append(status_template.format(tree=tree, status=run.exit_status, **target))
-        if run.output_tail:
-            lines.append(MESSAGES.ci.fail_to_pass_gate_output.format(output=run.output_tail))
-    return lines
-
-
-def _gate_row_lines(row: GateRowReplay) -> list[str]:
-    """The report's lines for the runs of one gate row: the cases that prove the fix and the
-    counts of the two runs, or why a run could not run (#4554)."""
-    if (runs := row.runs) is None:
-        return _gate_error_lines(
-            (("base", row.base), ("head", row.head)),
-            MESSAGES.ci.fail_to_pass_gate_timeout,
-            MESSAGES.ci.fail_to_pass_gate_could_not_run,
-            row=row.row,
-        )
-    base, head = runs
-    return [
-        *(
-            MESSAGES.ci.fail_to_pass_gate_proved.format(row=row.row, case=case)
-            for case in row.proved
-        ),
-        MESSAGES.ci.fail_to_pass_gate_summary.format(
-            row=row.row,
-            base_failed=len(base.failed),
-            base_cases=base.cases,
-            head_failed=len(head.failed),
-            head_cases=head.cases,
-            modules=", ".join(row.check_modules),
-        ),
-    ]
-
-
-def _gate_module_lines(module: GateModuleReplay) -> list[str]:
-    """The report's lines for one changed gate module directly under `tests/gate/` (#4596)."""
-    if module.row is None:
-        return [MESSAGES.ci.fail_to_pass_gate_module_no_row.format(module=module.module)]
-    if (runs := module.runs) is None:
-        return _gate_error_lines(
-            (("base", module.base), ("head", module.head)),
-            MESSAGES.ci.fail_to_pass_gate_module_timeout,
-            MESSAGES.ci.fail_to_pass_gate_module_could_not_run,
-            module=module.module,
-        )
-    base, head = runs
-    return [
-        *(
-            MESSAGES.ci.fail_to_pass_gate_module_proved.format(module=module.module, line=line)
-            for line in module.proved
-        ),
-        MESSAGES.ci.fail_to_pass_gate_module_summary.format(
-            module=module.module,
-            row=module.row,
-            base_problems=len(base.problems),
-            head_problems=len(head.problems),
-        ),
-    ]
-
-
-def _gate_refusals(report: FailToPassReport) -> list[str]:
-    """The sentences that tell the author why the gate rows that ran refuse the fix (#4554)."""
-    reasons = [
-        MESSAGES.ci.fail_to_pass_gate_case_count.format(
-            row=row.row, base_cases=runs[0].cases, head_cases=runs[1].cases
-        )
-        for row in report.gate_rows
-        if (runs := row.runs) is not None and not row.same_cases
-    ]
-    unchanged = [f"{row.row} {case}" for row in report.gate_rows for case in row.unchanged_failed]
-    if unchanged:
-        reasons.append(
-            MESSAGES.ci.fail_to_pass_gate_unchanged_failed.format(cases=", ".join(unchanged))
-        )
-    return reasons
-
-
-def _gate_module_refusals(report: FailToPassReport) -> list[str]:
-    """The sentences that tell the author why changed gate modules refuse the fix (#4596)."""
-    reasons: list[str] = []
-    for module in report.gate_modules:
-        if module.no_base_problem:
-            reasons.append(
-                MESSAGES.ci.fail_to_pass_gate_module_no_base_problem.format(module=module.module)
-            )
-        if module.head_only:
-            reasons.append(
-                MESSAGES.ci.fail_to_pass_gate_module_head_only.format(
-                    module=module.module, lines=", ".join(module.head_only)
-                )
-            )
-    return reasons
-
-
 def _unsatisfied_reasons(report: FailToPassReport, files_label: str) -> list[str]:
     """The sentences that tell the author why a replay that ran does not satisfy the gate. A
     replay that could not run has its own lines, and adds no sentence."""
-    if (
-        not report.changed_test_files
-        and not report.changed_gate_checks
-        and not report.changed_gate_modules
-    ):
+    if not report.changed_test_files:
         return [MESSAGES.ci.fail_to_pass_no_tests]
-    if (
-        report.could_not_run is not None
-        or any(row.runs is None for row in report.gate_rows)
-        or any(module.runs is None for module in report.gate_modules)
-    ):
+    if report.could_not_run is not None:
         return []
     if report.host_path_guard_failures:
         guarded = dict.fromkeys(outcome.test_id for outcome in report.host_path_guard_failures)
@@ -1499,40 +906,13 @@ def _unsatisfied_reasons(report: FailToPassReport, files_label: str) -> list[str
                 tests=", ".join(report.unchanged_failed)
             )
         ]
-    if refusals := _gate_refusals(report) + _gate_module_refusals(report):
-        return refusals
-    return _none_proved_reasons(report, files_label)
-
-
-def _none_proved_reasons(report: FailToPassReport, files_label: str) -> list[str]:
-    """Explain when changed tests, gate checks or gate modules all ran without proving the fix."""
-    reasons = []
-    if report.changed_test_files:
-        tests_str = ", ".join(outcome.test_id for outcome in report.outcomes) or files_label
-        reasons.append(MESSAGES.ci.fail_to_pass_none_failed.format(tests=tests_str))
-    if report.changed_gate_checks:
-        reasons.append(
-            MESSAGES.ci.fail_to_pass_gate_none_proved.format(
-                modules=", ".join(report.changed_gate_checks)
-            )
-        )
-    if report.changed_gate_modules:
-        reasons.append(
-            MESSAGES.ci.fail_to_pass_gate_module_none_proved.format(
-                modules=", ".join(report.changed_gate_modules)
-            )
-        )
-    return reasons
+    tests_str = ", ".join(outcome.test_id for outcome in report.outcomes) or files_label
+    return [MESSAGES.ci.fail_to_pass_none_failed.format(tests=tests_str)]
 
 
 def format_fail_to_pass_report(report: FailToPassReport) -> str:
-    """Format a human-readable per-test, per-gate-row and summary report for
-    `devops ci fail-to-pass`."""
+    """Format a human-readable per-test and summary report for `devops ci fail-to-pass`."""
     if not report.needs_proof:
-        if report.deleted_gate_checks:
-            return MESSAGES.ci.fail_to_pass_deleted_checks.format(
-                checks=", ".join(report.deleted_gate_checks)
-            )
         return MESSAGES.ci.fail_to_pass_no_source
     lines = [
         MESSAGES.ci.fail_to_pass_test_line.format(
@@ -1555,9 +935,7 @@ def format_fail_to_pass_report(report: FailToPassReport) -> str:
     )
     if report.could_not_run is not None:
         lines += _could_not_run_lines(report.could_not_run, files_label)
-    elif report.changed_test_files or (
-        not report.changed_gate_checks and not report.changed_gate_modules
-    ):
+    else:
         lines.append(
             MESSAGES.ci.fail_to_pass_summary.format(
                 failed=report.failed_count,
@@ -1566,10 +944,6 @@ def format_fail_to_pass_report(report: FailToPassReport) -> str:
                 files=files_label,
             )
         )
-    for row in report.gate_rows:
-        lines += _gate_row_lines(row)
-    for module in report.gate_modules:
-        lines += _gate_module_lines(module)
     if not report.satisfied:
         lines += _unsatisfied_reasons(report, files_label)
     elif report.proof:

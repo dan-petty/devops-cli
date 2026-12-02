@@ -1,8 +1,7 @@
 """Shared parsed AST trees for repository source and test files (#1749).
 
 Each file under `src/` and `tests/` is parsed at most once per process. The invariant tests of
-`src/` read the session fixture `parsed_source_trees`, and the `test-tree` row of `devops ci`
-reads the trees of `tests/` (`tests/gate/tree.py`, #2164).
+`src/` read the session fixture `parsed_source_trees` (#2164).
 """
 
 from __future__ import annotations

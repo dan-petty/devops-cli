@@ -184,7 +184,7 @@ Revert: [Revert of the switch](#revert-of-the-switch).
 
 Who: an agent. A person merges the pull request.
 
-1. A devops-cli pull request adds a temporary check to the `k8s` row of `devops ci`: `tests/gate/k8s_checks/environment_freeze.py`, with its test `tests/invariants/test_environment_freeze_check.py`. `Static Analysis` runs the row, so the check is required. The check refuses a branch that changes an environment path that homelab now holds: a file of the pathspec of item 2 of step 10 that is not a Markdown file. The rule is by folder, so a new environment file is refused too. The check reads the changed paths with `git diff --name-only --no-renames origin/main...HEAD`, and its message names dan-petty/homelab. A Markdown file deploys nothing, and this step and step 15 change `k8s/README.md` in devops-cli, so the check does not refuse it. The check starts after the switch, not at S, because devops-cli `main` deployed the environment until the switch.
+1. A devops-cli pull request adds a temporary check as a pytest test, `tests/invariants/test_environment_freeze_check.py`, because #8041 deleted the gate modules. `Tests & Coverage` runs it, so the check is required. The check refuses a branch that changes an environment path that homelab now holds: a file of the pathspec of item 2 of step 10 that is not a Markdown file. The rule is by folder, so a new environment file is refused too. The check reads the changed paths with `git diff --name-only --no-renames origin/main...HEAD`, and its message names dan-petty/homelab. A Markdown file deploys nothing, and this step and step 15 change `k8s/README.md` in devops-cli, so the check does not refuse it. The check starts after the switch, not at S, because devops-cli `main` deployed the environment until the switch.
 2. In the same pull request, a package rule of `.github/renovate.json` turns off the dependencies of the environment paths, so Renovate of devops-cli updates only the product folders, and homelab Renovate updates its copy. The GitOps section of `k8s/README.md` says that Argo CD reads the environment from homelab, and Bootstrap and Recovery use the bootstrap file of a homelab checkout.
 3. Soak for at least 1 day and 1 release of devops-cli.
 
@@ -267,7 +267,7 @@ Revert: `git revert` of the homelab pull request. The live patches stay, because
 
 Who: an agent. A person merges the pull request.
 
-In one devops-cli pull request, delete the override path of #1290: the constants `CONST_K8S_ARGOCD_HOMELAB_APPLICATIONS` and `CONST_K8S_ARGOCD_HOMELAB_APPLICATIONS_BY_STACK`, the override functions, `src/devops_cli/k8s/argocd_overrides.py`, the gate modules `tests/gate/k8s_checks/argocd_overrides.py` and `tests/gate/k8s_checks/host_overrides.py`, their tests, and the section Homelab Values at Deploy Time of `k8s/README.md`. `devops k8s deploy-stack` then writes no override. Close #1291 as superseded.
+In one devops-cli pull request, delete the override path of #1290: the constants `CONST_K8S_ARGOCD_HOMELAB_APPLICATIONS` and `CONST_K8S_ARGOCD_HOMELAB_APPLICATIONS_BY_STACK`, the override functions, `src/devops_cli/k8s/argocd_overrides.py`, their tests, and the section Homelab Values at Deploy Time of `k8s/README.md`. `devops k8s deploy-stack` then writes no override. Close #1291 as superseded.
 
 Check:
 
@@ -299,7 +299,7 @@ Start this step only when these items are true:
 
 On 2026-11-26, the owner waived the first item, the 7 days, and started step 17 (#7290). The revert of the switch is no longer possible.
 
-In one devops-cli pull request, delete the environment files of the path list, the overlay `k8s/overlays/homelab/devops`, the environment managers of Renovate, the environment tests, gate modules and fixtures, and the freeze check of step 12: its module `tests/gate/k8s_checks/environment_freeze.py`, its test `tests/invariants/test_environment_freeze_check.py`, the package rule of `.github/renovate.json` that turns off the environment paths, and the text on the check and the rule in `k8s/README.md`, `docs/TESTING.md` and `docs/SDLC.md`. Scope `.github/workflows/image-pins.yml` to `k8s/devops/**`, and keep it. Change each OpenSpec spec that names a deleted path.
+In one devops-cli pull request, delete the environment files of the path list, the overlay `k8s/overlays/homelab/devops`, the environment managers of Renovate, the environment tests and fixtures, and the freeze check of step 12: its test `tests/invariants/test_environment_freeze_check.py`, the package rule of `.github/renovate.json` that turns off the environment paths, and the text on the check and the rule in `k8s/README.md`, `docs/TESTING.md` and `docs/SDLC.md`. Scope `.github/workflows/image-pins.yml` to `k8s/devops/**`, and keep it. Change each OpenSpec spec that names a deleted path.
 
 Check:
 

@@ -338,37 +338,10 @@ def test_the_gate_builds_the_wheel_and_sdist_beside_the_lock_check() -> None:
     )
 
 
-def test_the_git_row_records_the_transcripts_again_with_the_real_git() -> None:
-    """The row runs `main(["--check"])` of the recorder in a process of its own, outside pytest,
-    so a transcript that the real git no longer gives fails the gate (#2146). It is no heavy row:
-    it takes seconds."""
-    spec = get_check_spec("git")
-
-    assert (
-        spec.cmd[:4],
-        "tests.support.git_recording" in spec.cmd[4],
-        "--check" in spec.cmd[4],
-    ) == (
-        ["uv", "run", "python", "-c"],
-        True,
-        True,
-    )
-    assert spec.heavy is False
-
-
 def test_ci_outdated_command(process_fake: ProcessFake) -> None:
     result = runner.invoke(app, ["outdated"])
     called = _started(process_fake)
     assert (result.exit_code, any("tree" in c and "--outdated" in c for c in called)) == (0, True)
-
-
-def test_ci_test_settings_command(process_fake: ProcessFake) -> None:
-    result = runner.invoke(app, ["test-settings"])
-    called = _started(process_fake)
-    assert (result.exit_code, any("check_test_settings" in " ".join(c) for c in called)) == (
-        0,
-        True,
-    )
 
 
 def test_ci_uv_check_and_lockfile_failures(process_fake: ProcessFake) -> None:
@@ -377,13 +350,7 @@ def test_ci_uv_check_and_lockfile_failures(process_fake: ProcessFake) -> None:
     res_uv = runner.invoke(app, ["uv-check"])
     res_lock = runner.invoke(app, ["lockfile"])
     res_outdated = runner.invoke(app, ["outdated"])
-    res_settings = runner.invoke(app, ["test-settings"])
-    assert (
-        res_uv.exit_code,
-        res_lock.exit_code,
-        res_outdated.exit_code,
-        res_settings.exit_code,
-    ) == (1, 1, 1, 1)
+    assert (res_uv.exit_code, res_lock.exit_code, res_outdated.exit_code) == (1, 1, 1)
 
 
 def test_ci_python_version_check_failure(monkeypatch) -> None:
@@ -392,10 +359,6 @@ def test_ci_python_version_check_failure(monkeypatch) -> None:
     result = runner.invoke(app, ["typecheck"])
     assert result.exit_code == 1
     assert "Strict Python 3.14+ requirement failed" in result.output
-
-    res_settings = runner.invoke(app, ["test-settings"])
-    assert res_settings.exit_code == 1
-    assert "Strict Python 3.14+ requirement failed" in res_settings.output
 
 
 @pytest.mark.usefixtures("ci_root", "ci_head")
@@ -1257,7 +1220,6 @@ def test_help_after_the_separator_is_a_path_and_the_check_names_its_root(
         ("outdated", "outdated"),
         ("devcontainer", "devcontainer"),
         ("deps", "deps"),
-        ("test-settings", "test-settings"),
     ],
 )
 def test_subcommand_dispatches_exact_table_row_cmd(

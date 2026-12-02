@@ -79,30 +79,24 @@ jobs:
       - name: Install OpenSpec
         run: npm ci --ignore-scripts
 
-      # The tools of the devtools image for the gate and the scan: tofu (#5862) and osv-scanner;
-      # kube-linter, which runs the `kube-linter` row on the build of the product base k8s/devops
-      # (#6068); kubeconform, which validates rendered `k8s/devops` manifests in the `k8s` row
-      # (#5084); Trivy, which runs `trivy-config`, the IaC scan of the Security Scan
-      # step, in the place of Checkov (#2214); and argo, whose offline lint the `k8s` row runs on
-      # the Argo objects of the product base (#5289). The job stays on the runner host, because
-      # the `bwrap` row needs the sandbox of the host, which a container job cannot make (#6416).
-      # The next step puts the directory of the commands first on PATH for the steps after it.
+      # The tools of the devtools image for the hooks and the scan: tofu (#5862) and osv-scanner;
+      # kube-linter, which runs the hook `kube-linter` on the build of the product base k8s/devops
+      # (#6068); Trivy, which runs `trivy-config`, the IaC scan of the Security Scan step, in the
+      # place of Checkov (#2214); actionlint, which validates the workflows in the hook
+      # `actionlint` (#1119); and argo and kubeconform for the Kubernetes checks. The job stays on
+      # the runner host, because `make test-bwrap` needs the sandbox of the host, which a container
+      # job cannot make (#6416). The next step puts the directory of the commands first on PATH for
+      # the steps after it.
       - name: Copy the tools of the devtools image
         id: devtools
         uses: ./.github/actions/devtools-commands
         with:
-          commands: tofu osv-scanner trivy kube-linter kubeconform argo gitleaks
+          commands: tofu osv-scanner trivy kube-linter kubeconform argo gitleaks actionlint
 
       - name: Put the tools of the devtools image on PATH
         env:
           BIN_DIR: ${{ steps.devtools.outputs.path }}
         run: echo "$BIN_DIR" >> "$GITHUB_PATH"
-
-      # The pinned actionlint image validates the workflows, and the gate below skips its actionlint
-      # row, so actionlint runs once (#1119). The devcontainer and the runner image get actionlint
-      # from the devtools image. Renovate moves the pin of this step.
-      - name: Run actionlint
-        uses: docker://docker.io/kjanat/actionlint:1.17.1@sha256:c0a63b3e5c974c2466ead39404b70e448176beaff8c5ec7af0b2e96191aea661
 
       - name: Run gitleaks on pull request range
         if: github.event_name == 'pull_request'
@@ -112,13 +106,20 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: gitleaks git --log-opts="${BASE_SHA}..${HEAD_SHA}" --redact --verbose --config .gitleaks.toml
 
-      - name: Static Analysis Quality Gate
-        timeout-minutes: 3
-        run: uv run devops ci --check --no-cache --skip test,outdated,actionlint
+      # Every static check is a hook of the stage `manual` of .pre-commit-config.yaml, so a person
+      # runs the same checks with `make lint` (#8041).
+      - name: Static checks (pre-commit, stage manual)
+        timeout-minutes: 5
+        run: make lint
 
-      # The scan skips Trivy's filesystem scan, `trivy`, which took 194 s over this tree. The audit
-      # row of the quality gate checks the dependencies. It skips kube-linter and kubeconform: the
-      # `kube-linter` (#6068) and `k8s` (#5084) rows check the build of the product base `k8s/devops`.
+      - name: Sandbox contract tests
+        timeout-minutes: 3
+        run: make test-bwrap
+
+      # The scan skips Trivy's filesystem scan, `trivy`, which took 194 s over this tree. The hooks
+      # `uv-audit` and `osv-scanner` of `make lint` check the dependencies. It skips kube-linter and
+      # kubeconform: the hooks `kube-linter` (#6068) and `kubeconform` (#5084) check the build of the
+      # product base `k8s/devops`.
       - name: Security Scan
         if: always()
         run: uv run devops scan report --sarif .data/scan.sarif --skip bandit,trivy,kubelinter,kubeconform
@@ -219,14 +220,14 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
-        run: uv run devops ci --check --no-cache --only test --shard "$SHARD" --shards "$SHARDS"
+        run: make test SHARD="$SHARD" SHARDS="$SHARDS"
 
       # No coverage option: the coverage of tests/invariants alone is under the floor of the whole
-      # tree, and a plan holds no Python line. `devops ci test` expands the directory to its test
-      # modules and exits non-zero when it gives none, so a green step means that tests ran.
+      # tree, and a plan holds no Python line. pytest exits non-zero when the directory gives no
+      # test, so a green step means that tests ran.
       - name: Plan-Only Invariant Tests
         if: steps.changes.outputs.outside_plan == 'false' && matrix.shard == 1
-        run: uv run devops ci test tests/invariants
+        run: uv run pytest tests/invariants
 
       # The combined data file of the shard, which the gate keeps (#1743), and the JUnit XML report
       # with the time of each test of the shard, which `devops ci durations` reads (#4673). The
@@ -816,7 +817,12 @@ jobs:
           RUNS: ${{ strategy.job-total }}
         run: |
           readarray -t CHANGED_TESTS < "$RUNNER_TEMP/changed-tests.txt"
-          uv run devops ci test --repeat "$RUNS" --run "$RUN" -- "${CHANGED_TESTS[@]}"
+          # The seed of run K is the first eight hex digits of HEAD plus K - 1, so each run of a
+          # commit shuffles the tests in its own order, and a failure names its seed. `loadfile`
+          # runs all tests of one file on one worker, in their shuffled order (#6564).
+          SEED=$((16#$(git rev-parse HEAD | cut -c1-8) + RUN - 1))
+          echo "Shuffle seed ${SEED} (run ${RUN} of ${RUNS})"
+          uv run pytest -p randomly --randomly-seed="$SEED" --dist loadfile -- "${CHANGED_TESTS[@]}"
 
   # The result of the three runs above, in one check. It fails when a run did not succeed. A pull
   # request that changes no test file runs no test, and its runs succeed. It runs unless the run

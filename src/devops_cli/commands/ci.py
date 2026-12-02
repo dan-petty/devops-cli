@@ -39,7 +39,6 @@ from devops_cli.config.constants import (
     CONST_CI_WORKFLOW_FILE,
     CONST_EXIT_CANCELLED,
     CONST_EXIT_FAILURE,
-    CONST_GATE_ROW_SCRIPT,
     CONST_GIT_MAIN_BRANCH,
     CONST_PYPROJECT_FILENAME,
     CONST_SOURCE_ROOT_DIR,
@@ -839,18 +838,6 @@ def _osv_audit_cmds() -> list[list[str]]:
     return [build_osv_audit_cmd("package-lock.json")]
 
 
-# The git row records every scenario of the git fake again with the real git, outside pytest, and
-# fails when a committed transcript differs (#2146). `git` is on the stock runner.
-_GIT_TRANSCRIPTS_SCRIPT = (
-    "import sys; from tests.support.git_recording import main; sys.exit(main(['--check']))"
-)
-
-# The test-settings row checks pyproject.toml timeout settings and tests/conftest.py environment (#2173).
-_TEST_SETTINGS_SCRIPT = (
-    "import sys; from tests.support.check_test_settings import main; sys.exit(main())"
-)
-
-
 # The contract suites that run the real sandbox: the cases with the `bwrap` mark, which a default
 # test run deselects (#2149, #4715).
 _BWRAP_SUITE_FILES: Final[tuple[str, ...]] = (
@@ -886,21 +873,6 @@ def _sandbox_host_refusal() -> str | None:
     return f"bubblewrap cannot make a sandbox on this host: {detail}"
 
 
-def _domain_host_refusal() -> str | None:
-    """Why the `domain` row has nothing to read: the config sets neither `k8s.domain` nor
-    `cloudflare.domain` (#5295). None when it sets one."""
-    from devops_cli.config.settings import load_settings
-    from devops_cli.core.dns_names import configured_domains
-
-    return None if configured_domains(load_settings()) else MESSAGES.ci.domain_not_configured
-
-
-def _python_check_cmd(module: str) -> list[str]:
-    """The command that runs the `main` of a module of `tests/gate`: a check of committed files and
-    tool configuration, which is a row of `devops ci` and no pytest test (#2164)."""
-    return ["uv", "run", "python", "-c", CONST_GATE_ROW_SCRIPT.format(module=module)]
-
-
 def get_check_specs() -> list[CheckSpec]:
     """Return the single ordered table of CI quality gate check specifications."""
     from devops_cli.ci.typecheck import TYPECHECK_PATHS, typecheck_argv
@@ -918,7 +890,6 @@ def get_check_specs() -> list[CheckSpec]:
             name="lint",
             display_title=MESSAGES.ci.ruff_check,
             cmd=["uv", "run", "ruff", "check", "--config", CONST_PYPROJECT_FILENAME, "."],
-            also_cmds=[_python_check_cmd("ruff_config")],
             span_name="ci.step.lint",
             metric_step="lint",
             fix_cmd=[
@@ -984,7 +955,6 @@ def get_check_specs() -> list[CheckSpec]:
             name="docs",
             display_title=MESSAGES.ci.docs_validation,
             cmd=["uv", "run", "devops", "docs", "check"],
-            also_cmds=[_python_check_cmd("rumdl_links")],
             span_name="ci.step.docs",
             metric_step="docs",
             fix_cmd=["uv", "run", "devops", "docs", "generate"],
@@ -1028,10 +998,7 @@ def get_check_specs() -> list[CheckSpec]:
             name="constructs",
             display_title=MESSAGES.ci.constructs,
             cmd=["uv", "run", "ast-grep", *CONST_AST_GREP_SCAN_ARGS],
-            also_cmds=[
-                ["uv", "run", "ast-grep", "test", "--skip-snapshot-tests"],
-                _python_check_cmd("construct_gate"),
-            ],
+            also_cmds=[["uv", "run", "ast-grep", "test", "--skip-snapshot-tests"]],
             span_name="ci.step.constructs",
             metric_step="constructs",
         ),
@@ -1073,20 +1040,6 @@ def get_check_specs() -> list[CheckSpec]:
             metric_step="openspec",
         ),
         CheckSpec(
-            name="git",
-            display_title=MESSAGES.ci.git_transcripts,
-            cmd=["uv", "run", "python", "-c", _GIT_TRANSCRIPTS_SCRIPT],
-            span_name="ci.step.git",
-            metric_step="git",
-        ),
-        CheckSpec(
-            name="test-settings",
-            display_title=MESSAGES.ci.test_settings,
-            cmd=["uv", "run", "python", "-c", _TEST_SETTINGS_SCRIPT],
-            span_name="ci.step.test_settings",
-            metric_step="test_settings",
-        ),
-        CheckSpec(
             name="bwrap",
             display_title=MESSAGES.ci.bwrap_contract,
             cmd=[
@@ -1116,49 +1069,6 @@ def get_check_specs() -> list[CheckSpec]:
         # The `k8s` row needs `kubectl` and the files of the checkout and, for a folder that builds
         # a base of another repository, such as `k8s/devops/valkey-roadmap` (#7294), git and
         # github.com.
-        CheckSpec(
-            name="k8s",
-            display_title=MESSAGES.ci.k8s_manifests,
-            cmd=_python_check_cmd("k8s"),
-            span_name="ci.step.k8s",
-            metric_step="k8s",
-        ),
-        CheckSpec(
-            name="test-tree",
-            display_title=MESSAGES.ci.test_tree,
-            cmd=_python_check_cmd("tree"),
-            span_name="ci.step.test_tree",
-            metric_step="test_tree",
-        ),
-        CheckSpec(
-            name="startup-imports",
-            display_title=MESSAGES.ci.startup_imports,
-            cmd=_python_check_cmd("startup_imports"),
-            span_name="ci.step.startup_imports",
-            metric_step="startup_imports",
-        ),
-        CheckSpec(
-            name="swallowed-failures",
-            display_title=MESSAGES.ci.swallowed_failures,
-            cmd=_python_check_cmd("swallowed_failures"),
-            span_name="ci.step.swallowed_failures",
-            metric_step="swallowed_failures",
-        ),
-        CheckSpec(
-            name="domain",
-            display_title=MESSAGES.ci.configured_domain,
-            cmd=_python_check_cmd("configured_domain"),
-            span_name="ci.step.domain",
-            metric_step="domain",
-            host_refusal=_domain_host_refusal,
-        ),
-        CheckSpec(
-            name="roadmap-eval-commits",
-            display_title=MESSAGES.ci.roadmap_eval_commits,
-            cmd=_python_check_cmd("roadmap_eval_commits"),
-            span_name="ci.step.roadmap_eval_commits",
-            metric_step="roadmap_eval_commits",
-        ),
     ]
 
 
@@ -2720,24 +2630,6 @@ def deps(
     if not _verify_python_314_environment():
         raise typer.Exit(1)
     spec = get_check_spec("deps")
-    if not _run(spec.cmd):
-        raise typer.Exit(1)
-
-
-@app.command(name="test-settings")
-@dry_run_class("request-plan")
-def test_settings(
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Verify test configuration settings and environment variables."""
-    if dry_run:
-        set_dry_run(True)
-    if not _verify_python_314_environment():
-        raise typer.Exit(1)
-    spec = get_check_spec("test-settings")
     if not _run(spec.cmd):
         raise typer.Exit(1)
 

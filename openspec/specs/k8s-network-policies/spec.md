@@ -23,32 +23,6 @@ The stack SHALL hold a NetworkPolicy that selects the pod label `app.kubernetes.
 - **WHEN** a throwaway pod with the label `app.kubernetes.io/name: devops-cli-planner-run` in namespace `devops` runs `nc -w 3 <CoreDNS Service address> 53`, started with `kubectl run --rm -i --restart=Never`
 - **THEN** the connect times out, so the pod reaches not even DNS
 
-### Requirement: Each product NetworkPolicy has both apply paths
-The `k8s` row SHALL refuse a NetworkPolicy of `k8s/devops/` that the build of the root kustomization does not hold, or that no product table of `deploy-stack` applies.
-
-#### Scenario: The root kustomization drops a policy
-- **WHEN** `uv run devops ci --check --only k8s` runs on a tree whose `k8s/devops/kustomization.yaml` does not list a file of a NetworkPolicy
-- **THEN** it exits non-zero
-
-### Requirement: No product NetworkPolicy has both types
-The `k8s` row SHALL refuse each NetworkPolicy of `k8s/devops/` whose types hold `Ingress` and `Egress`. The row SHALL read the types as the API server sets them: `policyTypes` as written; with no `policyTypes`, `Ingress`, and `Egress` when the policy has an egress rule. The problem SHALL name the policy and kube-router, which lets the rules of one type of such a policy skip the rules of the other type for traffic between two pods that the policy selects.
-
-#### Scenario: A policy that writes both types
-- **WHEN** `uv run devops ci --check --only k8s` runs the rule on a fixture policy with `policyTypes: [Ingress, Egress]`
-- **THEN** the rule reports a problem that names the fixture policy and kube-router
-
-#### Scenario: A policy with no types and an egress rule
-- **WHEN** `uv run devops ci --check --only k8s` runs the rule on a fixture policy with no `policyTypes` and an egress rule
-- **THEN** the rule reports a problem that names the fixture policy
-
-#### Scenario: Single-type policies
-- **WHEN** `uv run devops ci --check --only k8s` runs the rule on a policy with `policyTypes: [Ingress]`, a policy with `policyTypes: [Egress]`, a policy with no `policyTypes` and no egress section, and a policy with no `policyTypes` and an empty egress list
-- **THEN** the rule reports no problem
-
-#### Scenario: The product base
-- **WHEN** `uv run devops ci --check --only k8s` runs the rule on each NetworkPolicy of `k8s/devops/`
-- **THEN** the rule reports no problem
-
 ### Requirement: Argo Workflow pods reach the API server on TCP 6443 only
 The stack SHALL hold NetworkPolicy `argo-workflow-egress`. It SHALL select each pod with the label key `workflows.argoproj.io/workflow` (operator `Exists`), set `policyTypes: [Egress]`, and hold one egress rule: TCP 6443 to `0.0.0.0/0` with `169.254.169.254/32` excluded.
 

@@ -69,7 +69,7 @@ FROM scratch AS devtools-bin
 COPY --from=devtools /usr/local/bin/argo /usr/local/bin/gitleaks /usr/local/bin/helm \
     /usr/local/bin/kube-linter /usr/local/bin/kubeconform /usr/local/bin/kubectl \
     /usr/local/bin/osv-scanner /usr/local/bin/promtool /usr/local/bin/tofu /usr/local/bin/trivy \
-    /usr/local/bin/tuicr /
+    /usr/local/bin/tuicr /usr/local/bin/actionlint /
 
 # This copy is the devops of the published image: a child repository's post-create and post-start
 # run it, and so does this repository's first post-create, before `uv sync` fills .venv. The venv
