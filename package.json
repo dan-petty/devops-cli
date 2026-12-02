@@ -6,7 +6,7 @@
     "style-dictionary": "5.8.0"
   },
   "overrides": {
-    "cross-spawn": "7.1.2",
+    "cross-spawn": "8.0.0",
     "tar": "8.0.5",
     "style-dictionary": {
       "glob": "15.0.0",
