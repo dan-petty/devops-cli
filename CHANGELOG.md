@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.7](https://github.com/dan-petty/devops-cli/compare/v0.273.6...v0.273.7) (2026-12-03)
+
+
+### Bug Fixes
+
+* **k8s:** drop the legacy stage keys from the ConfigMaps ([#8225](https://github.com/dan-petty/devops-cli/issues/8225)) ([d968149](https://github.com/dan-petty/devops-cli/commit/d968149aecf2eef88ef5024aa8cb758fdba107a4)), closes [#8217](https://github.com/dan-petty/devops-cli/issues/8217)
+
 ## [0.273.6](https://github.com/dan-petty/devops-cli/compare/v0.273.5...v0.273.6) (2026-12-03)
 
 
