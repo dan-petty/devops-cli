@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.277.0](https://github.com/dan-petty/devops-cli/compare/v0.276.0...v0.277.0) (2026-12-03)
+
+
+### Features
+
+* **review:** write a job result line for each review session ([#8294](https://github.com/dan-petty/devops-cli/issues/8294)) ([44259ab](https://github.com/dan-petty/devops-cli/commit/44259ab5eb63b172830bb508b9fa733d428a084e))
+* **roadmap:** eval stage compares planner input with guide text ([#8281](https://github.com/dan-petty/devops-cli/issues/8281)) ([95e1ca5](https://github.com/dan-petty/devops-cli/commit/95e1ca514e5808471eac03a6dd4545eedeff5bca))
+* **roadmap:** list the image digest that is not rolled in the inbox ([#8295](https://github.com/dan-petty/devops-cli/issues/8295)) ([cbe5d19](https://github.com/dan-petty/devops-cli/commit/cbe5d19b80f85de1acc9b8f2079c77bc6dd1a469))
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#8288](https://github.com/dan-petty/devops-cli/issues/8288)) ([7cf3824](https://github.com/dan-petty/devops-cli/commit/7cf382458e500d40b8717b1335c6091f96831567))
+* **deps:** Refresh pip-compile outputs ([#8289](https://github.com/dan-petty/devops-cli/issues/8289)) ([b83bdf5](https://github.com/dan-petty/devops-cli/commit/b83bdf50234796fbea1f3476c4dd75e3c63ff9bc))
+* **deps:** update dan-petty/devtools Docker tag to v1.10.4 ([#8287](https://github.com/dan-petty/devops-cli/issues/8287)) ([302f5e7](https://github.com/dan-petty/devops-cli/commit/302f5e7652e1e9d63ae700a7ba46af3d870eb9c9))
+* **security:** drop the kubectl Go stdlib Trivy ignore ([#8292](https://github.com/dan-petty/devops-cli/issues/8292)) ([f9030b1](https://github.com/dan-petty/devops-cli/commit/f9030b1441b6966e96928e2a2179eb6fb3264bbd))
+
+
+### Code Refactoring
+
+* **roadmap:** run the stage cleanup in its own status-lane row ([#8282](https://github.com/dan-petty/devops-cli/issues/8282)) ([6527989](https://github.com/dan-petty/devops-cli/commit/65279899a4dd382e2f64b445bb935dbc08072fc4)), closes [#5026](https://github.com/dan-petty/devops-cli/issues/5026)
+
 ## [0.276.0](https://github.com/dan-petty/devops-cli/compare/v0.275.0...v0.276.0) (2026-12-03)
 
 
