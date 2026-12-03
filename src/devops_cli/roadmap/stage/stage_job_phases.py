@@ -1298,7 +1298,8 @@ def publish_stage_job(
         for _ in range(state.requests):
             budget.admit()
         if state.ended or state.target is None:
-            return StageJobRun(state.end or StageJobExit.FAILURE, state.result, budget)
+            end = StageJobExit.FAILURE if state.end is None else state.end
+            return StageJobRun(end, state.result, budget)
         held = store.item(item)
         target = state.target if held is None else replace(state.target, item=held)
         run = _Publish(store, folders, state, target, settings=settings, budget=budget, now=now)

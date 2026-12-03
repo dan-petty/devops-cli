@@ -337,6 +337,22 @@ def test_publish_counts_the_requests_of_prepare(
     assert run.budget.spent() >= 7
 
 
+@pytest.mark.parametrize("end", [StageJobExit.RESULT, StageJobExit.EVICTED])
+def test_publish_keeps_the_exit_code_of_a_run_that_prepare_ended(
+    store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path, end: StageJobExit
+) -> None:
+    now = datetime.now(UTC)
+    folders, number = prepare_run(store, gate_repo, tmp_path, now=now)
+    path = folders.state / CONST_ROADMAP_PHASE_STATE_FILE
+    state = json.loads(path.read_text(encoding="utf-8"))
+    ended = {**state, "ended": True, "end": int(end), "result": "skipped"}
+    path.write_text(json.dumps(ended), encoding="utf-8")
+
+    run = publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now)
+
+    assert (run.exit_code, run.result) == (end, "skipped")
+
+
 def _ended_agent(
     store: InMemoryRoadmapStore,
     repo: StageRepo,
