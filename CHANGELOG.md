@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.279.3](https://github.com/dan-petty/devops-cli/compare/v0.279.2...v0.279.3) (2026-12-03)
+
+
+### Code Refactoring
+
+* **roadmap:** delete fix_plan, plan_drift and the stage evals ([#8280](https://github.com/dan-petty/devops-cli/issues/8280)) ([136735c](https://github.com/dan-petty/devops-cli/commit/136735c84e498679726a34c367e49bb78f8cc938))
+
 ## [0.279.2](https://github.com/dan-petty/devops-cli/compare/v0.279.1...v0.279.2) (2026-12-03)
 
 
