@@ -305,7 +305,7 @@ def test_a_review_hands_its_base_to_pre_analysis_and_its_diff_to_persona_review(
     delta."""
     base = _mod_base()
     metadata = {"mod.py": FileAnalysisMeta(path="mod.py", symbols_removed=["legacy_helper"])}
-    orchestrator = MagicMock(session_id="wiring", session_dir=tmp_path)
+    orchestrator = MagicMock(session_id="wiring", session_dir=tmp_path, errored_files={})
     orchestrator.run_pre_analysis_refresh.return_value = metadata
     orchestrator.init_per_file_payloads.return_value = []
     orchestrator.generate_consolidated_report.return_value = ({}, "report")

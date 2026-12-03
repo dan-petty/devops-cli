@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -45,7 +47,12 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.core.process import run_subprocess
-from devops_cli.core.repo import find_repo_root, is_ignored_by_git, is_safe_subpath
+from devops_cli.core.repo import (
+    find_repo_root,
+    get_repo_origin_name,
+    is_ignored_by_git,
+    is_safe_subpath,
+)
 from devops_cli.dry_run import is_dry_run
 from devops_cli.models.ai import FileAnalysisMeta
 from devops_cli.models.git import ChangedFile
@@ -79,6 +86,7 @@ from devops_cli.telemetry import trace_span
 if TYPE_CHECKING:
     from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
     from devops_cli.github.client import CompareFiles, GitHubClient, PullRequest, PullRequestFile
+    from devops_cli.roadmap.failure import FailureClass
     from devops_cli.security.tool_executor import SandboxToolExecutor, ToolExecutor
 
 logger = logging.getLogger(__name__)
@@ -1436,6 +1444,86 @@ def _raise_for_missing_scanners(orchestrator: ReviewPipelineOrchestrator) -> Non
         raise ReviewScannerMissingError(missing)
 
 
+@dataclass
+class _SessionRun:
+    """What one review session leaves for its result line (#5170): the orchestrator, which holds
+    the files that failed, and the results of the report."""
+
+    orchestrator: ReviewPipelineOrchestrator | None = None
+    results: list[ReviewResult | str] = field(default_factory=list)
+
+
+def _failed_file_class(orchestrator: ReviewPipelineOrchestrator | None) -> FailureClass | None:
+    """The failure class of the first file of the session that failed, or None when none did. A
+    file that raised a project error has the class of that error. Any other reason is classified
+    from its text."""
+    from devops_cli.exceptions import DevOpsCLIError
+    from devops_cli.roadmap.failure import FailureEvidence, classify_failure, failure_class_of
+
+    if orchestrator is None or not orchestrator.errored_files:
+        return None
+    path, reason = next(iter(orchestrator.errored_files.items()))
+    cause = orchestrator.errored_causes.get(path)
+    if isinstance(cause, DevOpsCLIError):
+        return failure_class_of(cause)
+    return classify_failure(FailureEvidence(text=reason))
+
+
+@contextmanager
+def _logged_session(
+    session: _SessionRun,
+    *,
+    file_count: int,
+    target_type: str,
+    target_ref: str,
+    target_dir: Path,
+    repo: str | None,
+) -> Iterator[None]:
+    """Write the one `code_review` result line of a session that the block runs (#5170). It is
+    `completed` when the report is written and no file failed, `partial` when a file failed and
+    the report is written, and `failed` when the block raises. The error goes on. A dry run
+    writes no line."""
+    from devops_cli.exceptions import DevOpsCLIError
+    from devops_cli.roadmap.failure import FailureEvidence, classify_failure, failure_class_of
+    from devops_cli.roadmap.job_result import (
+        CodeReviewResult,
+        RoadmapJob,
+        attempt_context,
+        log_job_result,
+    )
+
+    target_repo = repo or get_repo_origin_name(target_dir) or ""
+    item = int(target_ref) if target_type == "pr" and target_ref.isdecimal() else None
+
+    def write(result: CodeReviewResult, failure: FailureClass | None = None) -> None:
+        if is_dry_run():
+            return
+        findings = sum(len(r.findings) for r in session.results if isinstance(r, ReviewResult))
+        log_job_result(
+            RoadmapJob.CODE_REVIEW,
+            target_repo,
+            item,
+            result.value,
+            failure=failure,
+            counts={"files": file_count, "findings": findings},
+        )
+
+    with attempt_context():
+        try:
+            yield
+        except Exception as exc:
+            failure = (
+                failure_class_of(exc)
+                if isinstance(exc, DevOpsCLIError)
+                else classify_failure(FailureEvidence(text=str(exc)))
+            )
+            write(CodeReviewResult.FAILED, failure)
+            raise
+        file_failure = _failed_file_class(session.orchestrator)
+        done = CodeReviewResult.COMPLETED if file_failure is None else CodeReviewResult.PARTIAL
+        write(done, file_failure)
+
+
 def execute_review_workflow(
     pages: list[str],
     title: str,
@@ -1494,26 +1582,38 @@ def execute_review_workflow(
     from devops_cli.security.tool_executor import SandboxToolExecutor, review_tool_executor
 
     executor = review_tool_executor(in_runner=in_runner)
+    session = _SessionRun()
     try:
-        return _run_review_with_executor(
-            pages,
-            all_files,
-            clients,
-            executor,
-            target_dir=target_dir,
+        with _logged_session(
+            session,
+            file_count=len(all_files),
             target_type=target_type,
             target_ref=target_ref,
-            stage_flags=stage_flags,
-            concurrency=concurrency,
-            parallel=parallel,
-            base_revision=base_revision,
-            full_output=full_output,
-            routed_files=routed_files,
-            session_id=session_id,
-            partial_context=partial_context,
-            in_runner=in_runner,
+            target_dir=target_dir,
             repo=repo,
-        )
+        ):
+            results = _run_review_with_executor(
+                pages,
+                all_files,
+                clients,
+                executor,
+                target_dir=target_dir,
+                target_type=target_type,
+                target_ref=target_ref,
+                stage_flags=stage_flags,
+                concurrency=concurrency,
+                parallel=parallel,
+                base_revision=base_revision,
+                full_output=full_output,
+                routed_files=routed_files,
+                session_id=session_id,
+                partial_context=partial_context,
+                in_runner=in_runner,
+                repo=repo,
+                session=session,
+            )
+            session.results = results
+            return results
     finally:
         if isinstance(executor, SandboxToolExecutor):
             _report_sandbox_refusal(executor)
@@ -1538,8 +1638,10 @@ def _run_review_with_executor(
     partial_context: bool,
     in_runner: bool,
     repo: str | None = None,
+    session: _SessionRun | None = None,
 ) -> list[ReviewResult | str]:
-    """Build the orchestrator of the review with `executor` and run the review of `all_files`."""
+    """Build the orchestrator of the review with `executor` and run the review of `all_files`.
+    `session` takes the orchestrator, so the caller reads the files that failed (#5170)."""
     from devops_cli.ai.review.history import review_subject
     from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
     from devops_cli.review.checkout import read_checkout
@@ -1564,6 +1666,8 @@ def _run_review_with_executor(
         partial_context=partial_context,
         tool_executor=executor,
     )
+    if session is not None:
+        session.orchestrator = orchestrator
     if not all_files:
         routed_results = _review_routed_files_only(
             orchestrator, stage_flags, in_runner=in_runner, repo=repo
