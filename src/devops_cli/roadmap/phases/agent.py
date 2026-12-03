@@ -244,7 +244,7 @@ def repository_warnings(checkout: Path, *, has_hooks: bool) -> tuple[str, ...]:
     return tuple(warnings)
 
 
-def _environment(checkout: Path, home: Path) -> dict[str, str]:
+def environment(checkout: Path, home: Path) -> dict[str, str]:
     """The variables of the shell of the agent and of the hooks: a scratch `home`, so no git
     configuration, credential helper or key of the user reaches them, no system git configuration,
     no prompt for a password, the cache of the hook environments, the cache of `uv` where the user
@@ -266,7 +266,7 @@ def _environment(checkout: Path, home: Path) -> dict[str, str]:
     return env
 
 
-def _pre_commit(checkout: Path, env: dict[str, str], *args: str) -> tuple[int, str]:
+def pre_commit(checkout: Path, env: dict[str, str], *args: str) -> tuple[int, str]:
     """Run `pre-commit <args>` in the checkout: its exit status, and the masked end of its output.
     The child is no `git` client, so it gets no token."""
     limit = load_settings().roadmap.implement.command_timeout_seconds
@@ -282,7 +282,7 @@ def _pre_commit(checkout: Path, env: dict[str, str], *args: str) -> tuple[int, s
     return done.returncode, output[-CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS:]
 
 
-def _trusted_config(checkout: Path, ref: str, folder: Path) -> Path | None:
+def trusted_config(checkout: Path, ref: str, folder: Path) -> Path | None:
     """The hook configuration of commit `ref`, written to `folder`, or None when `ref` holds none.
     The commit decides: an edit of the file in the checkout turns no hook off."""
     name = CONST_PRE_COMMIT_CONFIG_FILENAME
@@ -304,7 +304,7 @@ def _hooks_failure(
     git(checkout, "reset", "--quiet", "--hard", "HEAD", operation=_OPERATION)
     for stage in _STAGES:
         span = ("--from-ref", base, "--to-ref", "HEAD")
-        status, output = _pre_commit(
+        status, output = pre_commit(
             checkout, env, "run", "--config", str(config), "--hook-stage", stage, *span
         )
         print_muted(MESSAGES.roadmap.agent_hooks_ran.format(stage=stage, status=status))
@@ -474,8 +474,8 @@ def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
     data.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="devops-agent-", dir=data) as scratch:
         home = Path(scratch)
-        env = _environment(request.checkout, home)
-        config = _trusted_config(request.checkout, request.default_ref, home)
+        env = environment(request.checkout, home)
+        config = trusted_config(request.checkout, request.default_ref, home)
         warnings = repository_warnings(request.checkout, has_hooks=config is not None)
         for warning in warnings:
             print_muted(warning, safe=True)
@@ -483,7 +483,7 @@ def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
             request.install_hooks
             and (request.checkout / CONST_PRE_COMMIT_CONFIG_FILENAME).is_file()
         ):
-            status, output = _pre_commit(request.checkout, env, "install", "--install-hooks")
+            status, output = pre_commit(request.checkout, env, "install", "--install-hooks")
             if status != 0:
                 return AgentReport(
                     reason=texts.agent_hooks_install_failed.format(output=output),
@@ -513,8 +513,11 @@ __all__ = [
     "AgentRequest",
     "AgentSpend",
     "ToolStats",
+    "environment",
+    "pre_commit",
     "repository_warnings",
     "run_agent",
+    "trusted_config",
     "usage_limits",
     "windowed",
 ]

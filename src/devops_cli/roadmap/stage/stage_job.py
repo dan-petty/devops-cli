@@ -35,8 +35,9 @@ The end that reaches the limit returns the item to New with a comment that asks 
 a plan that keeps failing is too large for one Job (owner rule, 2026-11-13). An outage of the
 provider, of GitHub or of the cluster does not count: a split does not help it. On the phases of
 the Job (`stage_job_phases.py`, #6705), `publish` also counts a `ci_infra` end of the agent phase,
-in the marks of its check-in: the agent can cause that end. `SPLIT_CLASSES` and `check_in` stay
-as they are.
+in the marks of its check-in: the agent can cause that end. A `setup` end (a fault of the
+checkout or of its tools before the first model request) counts nothing. `SPLIT_CLASSES` and
+`check_in` stay as they are.
 
 **The result line.** The actor that writes the check-in of an attempt writes its result line
 (`roadmap/job_result.py`), so each attempt counts once in the job grades (#5556). The Job logs the

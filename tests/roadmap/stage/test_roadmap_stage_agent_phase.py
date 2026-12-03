@@ -2,8 +2,7 @@
 
 The phase refuses the App key, a GitHub token and a gh login, and an output folder that is there
 before its outputs. It runs the stage agent in the clone of `prepare` and writes the patch of the
-change folder from the base, the body candidate and a `StageOutcome`, which holds the end, the
-failed checks and fixed counts.
+change folder from the base and a `StageOutcome`, which holds the end and fixed counts.
 """
 
 from __future__ import annotations
@@ -24,7 +23,6 @@ from devops_cli.config.constants import (
     CONST_GITHUB_AGENT_REFUSED_ENV,
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
-    CONST_ROADMAP_STAGE_CANDIDATE_OUT_FILE,
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
 )
 from devops_cli.exceptions import RoadmapStageError
@@ -46,7 +44,7 @@ from tests.support.roadmap_stage import STAGE_REPO, StageRepo, seed_stageable
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = pytest.mark.usefixtures("keyring_store", "stage_pre_commit")
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +57,6 @@ def _fake_github(github_api: GitHubApiFake) -> None:
 
 CHANGE = "1-the-job-drops-a-comment"
 ROOT = f"openspec/changes/{CHANGE}"
-CANDIDATE = "# Keep the last comment\n\nThe job keeps it.\n"
 
 
 @pytest.fixture
@@ -146,7 +143,7 @@ def test_an_edit_with_no_check_ends_unverified_and_hands_over_the_patch(
     outcome = _agent(folders, script)
 
     assert outcome is not None
-    assert (outcome.end, outcome.failed) == (StageEnd.UNVERIFIED, ())
+    assert outcome.end is StageEnd.UNVERIFIED
     assert (outcome.requests, outcome.tool_calls) == (3, 1)
     patch = (folders.out / CONST_ROADMAP_STAGE_PLAN_PATCH_FILE).read_text(encoding="utf-8")
     assert f"b/{ROOT}/design.md" in patch
@@ -168,7 +165,7 @@ def test_a_script_that_writes_a_plan_file_ends_the_run_and_the_patch_holds_the_f
 
     def script_run() -> None:
         (clone / ROOT / "design.md").write_text("# Design\n\nKept.\n", encoding="utf-8")
-        (clone / "PLAN_PULL_REQUEST.md").write_text(CANDIDATE, encoding="utf-8")
+        (clone / "PLAN_PULL_REQUEST.md").write_text("# Keep it\n", encoding="utf-8")
 
     outcome = _agent(folders, ModelScript(say("done"), effects={1: script_run}))
 
@@ -177,9 +174,10 @@ def test_a_script_that_writes_a_plan_file_ends_the_run_and_the_patch_holds_the_f
     patch = (folders.out / CONST_ROADMAP_STAGE_PLAN_PATCH_FILE).read_text(encoding="utf-8")
     assert f"b/{ROOT}/design.md" in patch
     assert "PLAN_PULL_REQUEST.md" not in patch
-    assert (folders.out / CONST_ROADMAP_STAGE_CANDIDATE_OUT_FILE).read_text(
-        encoding="utf-8"
-    ) == CANDIDATE
+    assert sorted(path.name for path in folders.out.iterdir()) == [
+        CONST_ROADMAP_PHASE_OUTCOME_FILE,
+        CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
+    ]
 
 
 def test_an_agent_phase_past_its_time_budget_ends_in_timeout_with_no_model_call(

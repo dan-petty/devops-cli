@@ -11,15 +11,15 @@ Job of CronJob `roadmap-stage` runs the three phases as three containers (#6814)
   so. Else it makes a full clone at the staged commit (`clone_for_agent`), commits the scaffold of
   the change folder with its own date, and writes the state file and the issue listing in
   `state/`, and the inputs of the agent and a copy of the listing in `work/`.
-- `agent` (model key only) runs the stock `Coder` agent of `stage_agent.py` in the clone, and
-  writes the patch of the change folder from the base, the body candidate and a `StageOutcome`.
+- `agent` (model key only) makes the checkout ready (the branch, `pre-commit --version`, the git
+  hooks), runs the stock `Coder` agent of `stage_agent.py` in the clone, and writes the patch of
+  the change folder from the base and a `StageOutcome`.
 - `publish` (App key) reads the state file and the outputs of the agent as data, and decides
   each end with its own checks, as `publish_stage_job` says.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
@@ -55,14 +55,13 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_PATCH_MAX_BYTES,
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
-    CONST_ROADMAP_STAGE_CANDIDATE_FILE,
     CONST_ROADMAP_STAGE_CANDIDATE_OUT_FILE,
     CONST_ROADMAP_STAGE_GITHUB_DIR,
     CONST_ROADMAP_STAGE_ISSUES_FILE,
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
     publish_token_permissions,
 )
-from devops_cli.config.settings import RoadmapStageConfig, get_active_config_path, load_settings
+from devops_cli.config.settings import RoadmapStageConfig, load_settings
 from devops_cli.core import clock
 from devops_cli.core.process import finds_github_login, token_permissions_scope
 from devops_cli.exceptions import (
@@ -80,8 +79,15 @@ from devops_cli.openspec.scaffold import scaffold_design, scaffold_proposal, sca
 from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of, sigterm_raises
+from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.item_comments import HeldComment, held_comments
+from devops_cli.roadmap.phases.agent import (
+    environment,
+    pre_commit,
+    repository_warnings,
+    trusted_config,
+)
 from devops_cli.roadmap.phases.files import RunFolders, read_output, read_run_file, write_json
 from devops_cli.roadmap.phases.patch import write_patch
 from devops_cli.roadmap.phases.publish import NewTree, git_call, publish_patch
@@ -113,7 +119,7 @@ from devops_cli.roadmap.stage.stage import (
     plan_state_text,
     read_stage_round,
 )
-from devops_cli.roadmap.stage.stage_agent import STAGE_CHECKS, StageRunLog, build_stage_agent
+from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
 from devops_cli.roadmap.stage.stage_candidate import plan_texts, read_candidate
 from devops_cli.roadmap.stage.stage_change import (
     MeasuredGroup,
@@ -577,7 +583,8 @@ class StageEnd(StrEnum):
     """How the agent phase ended (#6705): it `ended` the run, the run `unverified` its checks
     (`CompletionUnverifiedEvent`), the time budget ended (`timeout`), a model call failed
     (`provider`), the provider key reached its spend limit (`spend_limit`), or another error of
-    the phase stopped it (`ci_infra`). `publish` trusts none of them as it is."""
+    the phase stopped it (`ci_infra`), or a fault of the checkout or of its tools stopped it before
+    the first model request (`setup`). `publish` trusts none of them as it is."""
 
     ENDED = "ended"
     UNVERIFIED = "unverified"
@@ -585,22 +592,14 @@ class StageEnd(StrEnum):
     PROVIDER = "provider"
     SPEND_LIMIT = "spend_limit"
     CI_INFRA = "ci_infra"
-
-
-class StageCheck(StrEnum):
-    """The three checks of the stage agent, in the order of `STAGE_CHECKS`."""
-
-    OPENSPEC_CHECK = "openspec-check"
-    OPENSPEC_VALIDATE = "openspec-validate"
-    PLAN_RECHECK = "plan-recheck"
+    SETUP = "setup"
 
 
 class StageOutcome(_Model):
-    """`out/outcome.json` of the agent phase (#6705): the end, the checks whose last run failed,
-    and fixed counts of the run. It holds no text of the model."""
+    """`out/outcome.json` of the agent phase (#6705): the end and fixed counts of the run. It
+    holds no text of the model."""
 
     end: StageEnd
-    failed: tuple[StageCheck, ...] = ()
     requests: NonNegativeInt = 0
     tool_calls: NonNegativeInt = 0
     input_tokens: NonNegativeInt = 0
@@ -621,49 +620,70 @@ def _refuse_credentials() -> None:
         raise RoadmapStageError(MESSAGES.roadmap.stage_agent_phase_login_refused)
 
 
-def check_commands(inputs: StageAgentInput, listing: Path) -> tuple[str, ...]:
-    """The three checks of the agent, as it runs them in its clone."""
-    return (
-        "devops openspec check",
-        f"openspec validate {inputs.change} --strict",
-        f"devops roadmap plan-recheck --source . --branch HEAD --base {inputs.base} "
-        f"--candidate {CONST_ROADMAP_STAGE_CANDIDATE_FILE} --issues {listing}",
+def stage_task(inputs: StageAgentInput, github: Path, warnings: tuple[str, ...]) -> str:
+    """The user message of the agent: the task, the item and its comments as data, the folder of
+    the GitHub snapshot, and each warning of the repository."""
+    texts = MESSAGES.roadmap
+    parts = [
+        texts.stage_agent_task.format(
+            number=inputs.item,
+            repo=inputs.repo,
+            change=f"{CONST_OPENSPEC_CHANGES_DIR}/{inputs.change}",
+            default=inputs.default,
+        )
+    ]
+    if inputs.rejected:
+        parts.append(texts.stage_agent_task_rejected.format(reason=inputs.rejected))
+    parts.append(texts.agent_task_item.format(title=inputs.title, body=inputs.body))
+    parts.extend(
+        texts.stage_agent_task_comment.format(
+            author=comment.author, at=comment.at.isoformat(), text=comment.text
+        )
+        for comment in inputs.comments
     )
+    parts.append(texts.stage_agent_task_github.format(folder=github))
+    parts.extend(warnings)
+    return "\n\n".join(parts)
 
 
-def _request(inputs: StageAgentInput, listing: Path) -> str:
-    """The user message of the agent: its inputs and its checks, as JSON."""
-    return json.dumps(
-        {
-            "number": inputs.item,
-            "title": inputs.title,
-            "url": inputs.url,
-            "body": inputs.body,
-            "comments": [comment.model_dump(mode="json") for comment in inputs.comments],
-            "probes": list(inputs.probes),
-            "open_plan_creates": inputs.creates,
-            "rejected_plan": inputs.rejected,
-            "budget": inputs.step_tokens,
-            "body_room": inputs.body_room,
-            "change_folder": f"{CONST_OPENSPEC_CHANGES_DIR}/{inputs.change}",
-            "branch": inputs.branch,
-            "base": inputs.base,
-            "issue_listing": str(listing),
-            "github": str(listing.parent / CONST_ROADMAP_STAGE_GITHUB_DIR),
-            "candidate": CONST_ROADMAP_STAGE_CANDIDATE_FILE,
-            "checks": list(check_commands(inputs, listing)),
-        }
-    )
+def _check_branch(clone: Path, inputs: StageAgentInput) -> None:
+    """Raise `RoadmapStageError` unless `clone` is on the plan branch. The branch starts at the
+    staged commit, which may lag `origin/<default>` by design: publish pushes on that base."""
+    branch = git(clone, "rev-parse", "--abbrev-ref", "HEAD", operation=_GIT_OPERATION)
+    if branch != inputs.branch:
+        raise RoadmapStageError(
+            MESSAGES.roadmap.stage_agent_wrong_branch.format(branch=branch, wanted=inputs.branch)
+        )
 
 
-def _failed_checks(commands: list[str]) -> tuple[StageCheck, ...]:
-    """The checks among `commands`, the failed commands of `CompletionUnverifiedEvent`."""
-    names = list(StageCheck)
-    return tuple(
-        names[index]
-        for index, pattern in enumerate(STAGE_CHECKS)
-        if any(re.match(pattern, command.strip()) for command in commands)
-    )
+def _ready_workspace(
+    clone: Path, inputs: StageAgentInput, home: Path
+) -> tuple[dict[str, str], tuple[str, ...]]:
+    """Make the checkout ready before the first model request: check the branch, record
+    `pre-commit --version`, log what the repository lacks, and install the git hooks from the
+    configuration of the base commit, in the environment that the shell of the agent gets. Raises
+    `RoadmapStageError` for a fault of the checkout or of the tools, which ends the phase as
+    `ci_infra`. Gives that environment and the warnings."""
+    texts = MESSAGES.roadmap
+    _check_branch(clone, inputs)
+    env = environment(clone, home)
+    status, output = pre_commit(clone, env, "--version")
+    if status != 0:
+        raise RoadmapStageError(
+            texts.stage_agent_pre_commit_missing.format(status=status, output=output)
+        )
+    print_muted(texts.stage_agent_pre_commit_version.format(version=output), safe=True)
+    config = trusted_config(clone, inputs.base, home)
+    warnings = repository_warnings(clone, has_hooks=config is not None)
+    for warning in warnings:
+        print_muted(warning, safe=True)
+    if config is not None:
+        status, output = pre_commit(
+            clone, env, "install", "--install-hooks", "--config", str(config)
+        )
+        if status != 0:
+            raise RoadmapStageError(texts.agent_hooks_install_failed.format(output=output))
+    return env, warnings
 
 
 def _end_of(error: AgentRunError | DevOpsCLIError) -> StageEnd:
@@ -710,33 +730,23 @@ def _counts(messages: list[ModelMessage]) -> dict[str, int]:
 
 
 def _hand_over(folders: RunFolders, clone: Path, inputs: StageAgentInput) -> None:
-    """Write the patch of the change folder from the base and the body candidate to `out/`."""
+    """Write the patch of the change folder from the base to `out/`."""
     write_patch(
         clone,
         inputs.base,
         folders.out / CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
         only=f"{CONST_OPENSPEC_CHANGES_DIR}/{inputs.change}",
     )
-    try:
-        candidate = read_run_file(
-            RunFolders(folders.work),
-            clone,
-            CONST_ROADMAP_STAGE_CANDIDATE_FILE,
-            limit=CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
-        )
-    except PhaseOutputError:
-        return
-    path = folders.out / CONST_ROADMAP_STAGE_CANDIDATE_OUT_FILE
-    path.write_bytes(candidate)
-    path.chmod(0o600)
 
 
 def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome | None:
     """The agent phase of the run of `folders` (#6705). It refuses a process that holds a GitHub
     credential. A run folder whose `prepare` ended the run holds no inputs: the phase writes
-    nothing and gives None. Else it makes `out/`, which must not be there yet, runs the stage
-    agent in the clone of `prepare` with no request limit, and writes the patch of the change
-    folder, the body candidate and the outcome. `model` replaces the model of the task `stage`.
+    nothing and gives None. Else it makes `out/`, which must not be there yet, makes the checkout
+    ready (`_ready_workspace`), runs the stage agent in the clone of `prepare` with no request
+    limit, and writes the patch of the change folder and the outcome. A fault of the checkout or
+    of its tools ends the phase as `setup` before any model request. `model` replaces the model
+    of the task `stage`.
 
     A SIGTERM raises `AttemptKilled` with the class of the kill, and the phase writes no
     outcome and no check-in."""
@@ -747,28 +757,17 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     inputs = StageAgentInput.model_validate_json(source.read_text(encoding="utf-8"))
     folders.make_out()
     clone = folders.work / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME
-    listing = folders.work / CONST_ROADMAP_STAGE_ISSUES_FILE
     if model is None:
         from devops_cli.ai.client.factory import get_task_model
 
         model = get_task_model("stage")
-    config = get_active_config_path()
     home = Path(tempfile.mkdtemp(prefix="devops-stage-home-"))
     log = StageRunLog()
     started = clock.monotonic()
     seconds = max(0, int((inputs.deadline - datetime.now(UTC)).total_seconds()))
     time_budget = TimeBudget.start(seconds, BUDGET_SETTING)
-    agent = build_stage_agent(
-        model,
-        clone,
-        home=home,
-        config=config if config.is_file() else None,
-        instructions=load_task_prompt(_CODER_PROMPT),
-        window=task_window("stage"),
-        deadline=inputs.deadline,
-        log=log,
-    )
     end = StageEnd.ENDED
+    ready = False
     try:
         with (
             sigterm_raises(),
@@ -776,25 +775,33 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
             ensure_agent_run_context("stage", inputs.item, 1),
         ):
             try:
+                env, warnings = _ready_workspace(clone, inputs, home)
+                ready = True
+                agent = build_stage_agent(
+                    model,
+                    clone,
+                    env=env,
+                    instructions=load_task_prompt(_CODER_PROMPT),
+                    window=task_window("stage"),
+                    deadline=inputs.deadline,
+                    log=log,
+                )
+                github = folders.work / CONST_ROADMAP_STAGE_GITHUB_DIR
                 agent.run_sync(
-                    _request(inputs, listing), usage_limits=UsageLimits(request_limit=None)
+                    stage_task(inputs, github, warnings),
+                    usage_limits=UsageLimits(request_limit=None),
                 )
             except AttemptKilled as killed:
                 raise AttemptKilled(kill_of(time_budget, killed)) from None
             except (AgentRunError, DevOpsCLIError) as error:
-                end = _end_of(error)
+                end = _end_of(error) if ready else StageEnd.SETUP
                 _log_stop(end, error)
     finally:
         shutil.rmtree(home, ignore_errors=True)
     if end is StageEnd.ENDED and log.unverified is not None:
         end = StageEnd.UNVERIFIED
     _hand_over(folders, clone, inputs)
-    outcome = StageOutcome(
-        end=end,
-        failed=_failed_checks(log.failed_checks),
-        seconds=round(clock.monotonic() - started),
-        **_counts(messages),
-    )
+    outcome = StageOutcome(end=end, seconds=round(clock.monotonic() - started), **_counts(messages))
     write_json(folders.out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     return outcome
 
@@ -1033,16 +1040,17 @@ class _Publish:
         reason = texts.stage_publish_agent_end.format(end=end.value)
         if end in (StageEnd.PROVIDER, StageEnd.SPEND_LIMIT):
             return self.refuse(self.failure(FailureClass(end.value), reason))
-        if end is StageEnd.CI_INFRA:
-            return self.agent_ci_infra(at)
+        if end in (StageEnd.CI_INFRA, StageEnd.SETUP):
+            return self.agent_ci_infra(at, counts=end is StageEnd.CI_INFRA)
         return self.stage()
 
-    def agent_ci_infra(self, at: datetime) -> StageJobRun:
-        """Count a `ci_infra` end of the agent toward the split limit, in the marks of the
-        check-in: the end that reaches the limit is `plan_defect`, which returns the item for a
-        split (#6705)."""
-        count, body = plan_defects(self.target.item)
-        at_limit = count >= self.settings.plan_defect_limit
+    def agent_ci_infra(self, at: datetime, *, counts: bool = True) -> StageJobRun:
+        """Record a `ci_infra` end of the agent. It counts toward the split limit, in the marks
+        of the check-in: the end that reaches the limit is `plan_defect`, which returns the item
+        for a split (#6705). A `setup` end (`counts` false) counts nothing: a fault of the
+        checkout or of a tool is no fault of the plan, and a split does not help it (#8039)."""
+        count, body = plan_defects(self.target.item) if counts else (0, "")
+        at_limit = counts and count >= self.settings.plan_defect_limit
         check_in(
             self.store,
             self.state.item,
@@ -1052,7 +1060,7 @@ class _Publish:
             now=at,
             failure=FailureClass.PLAN_DEFECT if at_limit else FailureClass.CI_INFRA,
             marks=None
-            if at_limit
+            if at_limit or not counts
             else {StageRecordKey.PLAN_DEFECTS: str(count), StageRecordKey.PLAN_DEFECTS_BODY: body},
         )
         return StageJobRun(StageJobExit.FAILURE, StageEnd.CI_INFRA.value, self.budget)
@@ -1302,7 +1310,7 @@ def publish_stage_job(
     - an outcome outside its model, or a state, a patch or a plan file that it refuses, is
       `plan_defect`;
     - `timeout` after the end time of the budget checks in the deadline; before it, it is `ended`;
-    - `provider` and `spend_limit` record their class and their wait, with no count;
+    - `provider`, `spend_limit` and `setup` record their class and their wait, with no count;
     - `ci_infra` counts toward `roadmap.stage.plan_defect_limit` in the marks of the check-in;
     - `ended` and `unverified` give the plan to the writer of `--phase all`, on a clone of
       `publish` at the base. The one push applies the patch of the agent and runs the checks in
@@ -1362,11 +1370,9 @@ __all__ = [
     "AgentComment",
     "PlanResult",
     "StageAgentInput",
-    "StageCheck",
     "StageEnd",
     "StageOutcome",
     "StageState",
-    "check_commands",
     "clean_text",
     "fit_plan_state",
     "issue_listing",
@@ -1375,4 +1381,5 @@ __all__ = [
     "read_stage_state",
     "run_stage_agent",
     "scaffold_files",
+    "stage_task",
 ]
