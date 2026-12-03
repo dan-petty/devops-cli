@@ -25,7 +25,7 @@ It uses {% for language, version in toolchains %}{{ language }}{% if version %} 
 11. **Keep your own files out of git.** Put scratch files in a gitignored folder. Back up a file outside the workspace before you edit it.
 12. **Keep tool output small.** Search before you read, and read only the lines you need. Ask each command for less output. Keep each fact that the reader needs: error lines, `file:line`, failed test IDs.
 
-Only a person merges pull requests.
+Only a person merges pull requests, sees a secret value or works on hardware. Agents do each other step that a command can do: labels, milestones, cleanup after a migration, a rotation that prints 0 characters of the secret, repository settings through `devops tf converge` and homelab nodes through `devops infra`. Before a step that deletes or replaces a live object, compare at least 2 options against a named best-practice source and write the choice in the issue. After each step, a second agent checks the result and posts one comment. If the check fails, stop, comment the evidence and try again at most 1 time.
 
 ## Where to look
 

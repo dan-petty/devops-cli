@@ -18,7 +18,7 @@
 12. **Keep your own files out of git.** Put agent files in `.data/agent/` and scratch scripts in `.data/agent/scratch/`. Back up a file outside the workspace before an edit. Never change `config.yaml`.
 13. **Keep tool output small.** Search before you read, and read only the lines you need. Ask each command for less output: `git diff --stat`, `--jq`, `--limit`, a Loki `limit`. Keep each necessary fact: error lines, `file:line`, failed test IDs.
 
-**Only a person** merges pull requests (exceptions: Renovate merges a security fix after the required checks pass, #6031, and a minor, patch or digest update after each of its checks passes, #6547) and changes secrets, repository settings and hardware (an agent may run `devops tf converge`, ADR 0046). Agents manage labels, milestones, duplicates, evaluation verdicts and every non-release command.
+**Only a person** merges pull requests (exceptions: Renovate merges a security fix after the required checks pass, #6031, and a minor, patch or digest update after each of its checks passes, #6547), sees a secret value, works on hardware and releases. Agents do each other step a command can do, settings and homelab nodes too, with a limit and a review ([agent steps](SECURITY.md#agent-steps)).
 
 ## Where to look
 
