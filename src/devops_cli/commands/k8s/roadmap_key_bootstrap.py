@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -130,22 +129,29 @@ class _Gateway:
     level: EgressLevel
 
     def call(
-        self, method: str, path: str, *, missing_ok: bool = False, **content: Any
+        self,
+        method: str,
+        path: str,
+        *,
+        absent: tuple[int, ...] = (),
+        bearer: str | None = None,
+        **content: Any,
     ) -> dict[str, Any] | None:
-        """Send one request to a key endpoint and return the JSON object of its answer. With
-        `missing_ok`, HTTP 404 gives None: the gateway holds no such key."""
+        """Send one request to a key endpoint and return the JSON object of its answer. The
+        request carries the master key, or `bearer` when given. An HTTP status in `absent` gives
+        None: the gateway holds no such key."""
         timeout = httpx2.Timeout(DEFAULT_HTTP_TIMEOUT_SECONDS)
         try:
             with http_client(self.level, timeout=timeout) as client:
                 resp = client.request(
                     method,
                     f"{self.base_url}{path}",
-                    headers={"Authorization": f"Bearer {self.master_key}"},
+                    headers={"Authorization": f"Bearer {bearer or self.master_key}"},
                     **content,
                 )
         except httpx2.HTTPError as exc:
             raise ClusterSecretPushError(f"HTTP error communicating with gateway: {exc}") from exc
-        if missing_ok and resp.status_code == httpx2.codes.NOT_FOUND:
+        if resp.status_code in absent:
             return None
         if resp.status_code not in (httpx2.codes.OK, httpx2.codes.CREATED):
             raise ClusterSecretPushError(
@@ -164,29 +170,24 @@ def _gateway(gateway_url: str | None, master_key: str) -> _Gateway:
     return _Gateway(raw_url.removesuffix("/v1").rstrip("/"), master_key, level)
 
 
-def _key_id(key: str) -> str:
-    """The id of `key` on the gateway, its SHA-256 hash. LiteLLM names a key by this hash and
-    advises it for `GET /key/info`, so the key stays out of the URL and the access log. The hash
-    names a key: it is no password hash and protects no value."""
-    return hashlib.sha256(key.encode(), usedforsecurity=False).hexdigest()
-
-
 def _mint(
     gateway: _Gateway, *, budget: float, budget_duration: str, rpm: int, models: list[str]
-) -> str:
+) -> tuple[str, str]:
     """Mint a scoped virtual key with no alias: an alias is unique on the gateway, and the old
     key holds it until the Secret holds the new key. The gateway sets the spend of the key to 0
-    again after each `budget_duration`."""
+    again after each `budget_duration`. The result is the key and its id on the gateway, the hash
+    that the gateway gives as `token`."""
     payload = {
         "max_budget": budget,
         "budget_duration": budget_duration,
         "rpm_limit": rpm,
         "models": models,
     }
-    key = (gateway.call("POST", "/key/generate", json=payload) or {}).get("key")
+    answer = gateway.call("POST", "/key/generate", json=payload) or {}
+    key = answer.get("key")
     if not key or not isinstance(key, str):
         raise ClusterSecretPushError("Gateway response contained no virtual key string.")
-    return key
+    return key, str(answer.get("token") or "unknown")
 
 
 # This command has no option `--rotate`, so the message of a live value that differs from the
@@ -209,9 +210,11 @@ def _permit_models(gateway: _Gateway, key: str, models: list[str]) -> None:
     """Give the stored `key` each name of `models` that it does not hold. The update is in place:
     the key value stays, so no workload restarts. No name of the key goes, because the owner
     adds the fallback group of the gateway by hand."""
-    answer = gateway.call("GET", "/key/info", missing_ok=True, params={"key": _key_id(key)})
+    # With no `key` in the query, the gateway answers for the key in the Authorization header,
+    # so the key stays out of the URL and the access log. A deleted key gets HTTP 401.
+    answer = gateway.call("GET", "/key/info", absent=(httpx2.codes.UNAUTHORIZED,), bearer=key)
     info = (answer or {}).get("info")
-    if not isinstance(info, dict) or info.get("status") == "deleted":
+    if not isinstance(info, dict):
         raise ClusterSecretPushError(
             "The gateway holds no key with the value of the keyring. Run "
             "`devops k8s bootstrap-roadmap-key --force` to mint a new key."
@@ -258,14 +261,20 @@ def _step(name: str, state: str) -> Iterator[None]:
 
 
 def _replace_key(
-    gateway: _Gateway, context: str | None, new_key: str, *, old_key: str | None, alias: str
+    gateway: _Gateway,
+    context: str | None,
+    new_key: str,
+    new_id: str,
+    *,
+    old_key: str | None,
+    alias: str,
 ) -> None:
     """Make `new_key`, a minted key with no alias, the one key of `alias`: in the keyring, in
     the Secret and on the gateway. `old_key` is the key that the keyring held before the run."""
     with _step(
         _STORE,
         "The gateway holds a new key with no alias that no keyring and no Secret holds: delete "
-        f"the key with the id {_key_id(new_key)} on the gateway. The keyring, the Secret and "
+        f"the key with the id {new_id} on the gateway. The keyring, the Secret and "
         "each older key are as before the run.",
     ):
         keyring_write(KEYRING_ENTRY, new_key)
@@ -279,9 +288,13 @@ def _replace_key(
     with _step(_DELETE, f"{held} An older key can stay on the gateway."):
         # HTTP 404 means that no key holds the alias, or that the first request deleted the
         # stored key, which usually holds the alias.
-        gateway.call("POST", "/key/delete", missing_ok=True, json={"key_aliases": [alias]})
+        gateway.call(
+            "POST", "/key/delete", absent=(httpx2.codes.NOT_FOUND,), json={"key_aliases": [alias]}
+        )
         if old_key:
-            gateway.call("POST", "/key/delete", missing_ok=True, json={"keys": [old_key]})
+            gateway.call(
+                "POST", "/key/delete", absent=(httpx2.codes.NOT_FOUND,), json={"keys": [old_key]}
+            )
     with _step(_ALIAS, f"{held} No older key holds the alias."):
         gateway.call("POST", "/key/update", json={"key": new_key, "key_alias": alias})
 
@@ -388,10 +401,10 @@ def bootstrap_roadmap_key(
         print_success(f"Secret {TARGET_REF} verified and pushed to cluster.")
         return
 
-    new_key = _mint(
+    new_key, new_id = _mint(
         gateway, budget=budget, budget_duration=budget_duration, rpm=rpm, models=model_list
     )
-    _replace_key(gateway, effective_context, new_key, old_key=stored_key, alias=alias)
+    _replace_key(gateway, effective_context, new_key, new_id, old_key=stored_key, alias=alias)
     print_success(
         f"The keyring and Secret {TARGET_REF} hold the new key of the roadmap Service, the one "
         f"key under the alias {alias}."

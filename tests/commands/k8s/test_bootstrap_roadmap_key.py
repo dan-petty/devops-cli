@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Sequence
 from pathlib import Path
@@ -13,7 +12,8 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
-from devops_cli.commands.k8s import app
+from devops_cli.commands.k8s import app, roadmap_key_bootstrap
+from devops_cli.config.os_keyring import SecretStorageError
 from devops_cli.config.settings import AITasksConfig
 from tests.support.cluster_secret_fakes import FakeCluster
 from tests.support.fakes.dns import DnsFake
@@ -120,8 +120,9 @@ class KeyGateway:
 
     An alias is unique: `/key/generate` and `/key/update` refuse an alias that another key holds
     (HTTP 400). `/key/delete` takes `keys`, or `key_aliases` when `keys` is empty, and answers
-    HTTP 404 when it finds no key. `/key/info` takes a key or its SHA-256 hash, and gives
-    `status: deleted` for a deleted key. `keys` holds the options of each key that works.
+    HTTP 404 when it finds no key. `/key/info` with no `key` gives the options of the key in
+    the Authorization header, and a deleted or unknown key gets HTTP 401. `/key/generate` gives
+    the hash of the new key as `token`. `keys` holds the options of each key that works.
     """
 
     def __init__(self, events: list[str]) -> None:
@@ -147,7 +148,8 @@ class KeyGateway:
         if path in self.refused:
             return _answer(self.refused[path], {"error": {"message": "refused by the test"}})
         if path == "/key/info":
-            return self._info(request.url.params["key"])
+            assert "key" not in request.url.params, "the key of the Service stays out of the URL"
+            return self._info(request.headers["authorization"].removeprefix("Bearer "))
         body = json.loads(request.content)
         if path == "/key/generate":
             return self._generate(body)
@@ -155,12 +157,10 @@ class KeyGateway:
             return self._update(body)
         return self._delete(body) if path == "/key/delete" else None
 
-    def _info(self, named: str) -> httpx2.Response:
-        for status, keys in (("active", self.keys), ("deleted", self.deleted)):
-            for key, options in keys.items():
-                if named in (key, hashlib.sha256(key.encode()).hexdigest()):
-                    return _answer(200, {"key": named, "info": {**options, "status": status}})
-        return _answer(404, {"error": {"message": "Key not found in database", "code": "404"}})
+    def _info(self, caller: str) -> httpx2.Response:
+        if caller not in self.keys:
+            return _answer(401, {"error": {"message": "Authentication Error", "code": "401"}})
+        return _answer(200, {"key": f"hash-of-{caller}", "info": self.keys[caller]})
 
     def _alias_in_use(self, alias: str | None, key: str | None = None) -> httpx2.Response | None:
         if alias is None or self.holders(alias) in ([], [key]):
@@ -177,7 +177,7 @@ class KeyGateway:
         self.minted += 1
         key = f"sk-minted-by-the-gateway-{self.minted:04d}"
         self.keys[key] = {"key_alias": None, **body}
-        return _answer(200, {"key": key})
+        return _answer(200, {"key": key, "token": f"hash-{self.minted:04d}"})
 
     def _update(self, body: dict[str, Any]) -> httpx2.Response:
         key = body.pop("key")
@@ -742,6 +742,29 @@ def test_a_failed_push_leaves_the_old_key_on_the_gateway(
     assert "Each older key stays on the gateway" in message
     assert (_requests(web, "/key/delete"), _live_key(fake_cluster)) == ([], STORED_KEY)
     assert gateway.holders(ALIAS) == [STORED_KEY]
+
+
+def test_a_failed_keyring_write_names_the_id_of_the_new_key(
+    gateway: KeyGateway,
+    old_key: str,
+    product_base: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The new key is on the gateway and in no keyring, so the error names its id there. The id
+    is the hash that the gateway gave: the command hashes no key."""
+
+    def refuse(_entry: str, _value: str) -> None:
+        raise SecretStorageError("The keyring is locked.")
+
+    monkeypatch.setattr(roadmap_key_bootstrap, "keyring_write", refuse)
+
+    result = _replace()
+
+    message = _message(result)
+    assert result.exit_code != 0
+    assert "stopped at the step `store the key in the keyring`" in message
+    assert "the id hash-0001 on the gateway" in message
+    assert sorted(gateway.keys) == sorted([STORED_KEY, FIRST_MINT])
 
 
 def test_a_second_run_after_a_failed_run_leaves_one_key_under_the_alias(
