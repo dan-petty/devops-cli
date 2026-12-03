@@ -278,3 +278,14 @@ The digest is the state of the cluster and not of a repository, so a run SHALL l
 #### Scenario: Two repositories
 - **WHEN** `service.repos` holds two repositories and the inbox runs with no `--repo`
 - **THEN** the digest lines come under the first repository, and the second repository has none
+
+### Requirement: The inbox lists each flagged item after its hold
+`devops roadmap inbox` SHALL list, in the class `duplicate_flag`, each open item that holds the flag `intake.duplicate_of` older than 7 days and holds no staged plan. The line SHALL ask an agent to review the flag, and the class SHALL not be a counted class of the inbox gauge.
+
+#### Scenario: The hold ended
+- **WHEN** an open item holds a flag of 7 days and no plan
+- **THEN** the inbox lists one line of the class `duplicate_flag` for the item
+
+#### Scenario: The hold goes on
+- **WHEN** an open item holds a flag of 6 days
+- **THEN** the inbox lists no line for the item
