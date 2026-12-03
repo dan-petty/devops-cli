@@ -157,8 +157,8 @@ def test_routed_lanes_selects_only_lanes_whose_batch_keys_declare_the_key() -> N
     ) == (
         ("intake",),
         ("implement", "stage", "refine"),
-        ("implement", "stage"),
-        ("implement", "stage"),
+        ("implement", "stage", "cleanup"),
+        ("implement", "stage", "cleanup"),
         (),
         ("implement", "stage", "model"),
     )

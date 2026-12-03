@@ -519,6 +519,7 @@ DEFAULT_JOB_NAMES = (
     "plan_drift",
     "watch",
     "stage",
+    "cleanup",
     "open",
     "release_comments",
     "onboard",

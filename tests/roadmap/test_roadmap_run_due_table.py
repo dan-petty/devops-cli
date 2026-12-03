@@ -472,6 +472,7 @@ def test_idle_records_zero_or_one_store_calls(
         alternatives=recent,
         fix_plan=recent,
         open=recent,
+        cleanup=recent,
     )
     spy_idle = StoreSpy(seeded_store)
     res_idle = run_due_jobs(REPO, spy_idle, batch={}, data_dir=tmp_path, now=NOW)

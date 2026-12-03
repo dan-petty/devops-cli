@@ -385,6 +385,16 @@ serverFiles:
             annotations:
               summary: 'Item {{ with printf "max by (repo, phase) (last_over_time(devops_cli_roadmap_oldest_item_number{job=\"roadmap-service\", repo=%q, phase=%q}[30m]))" $labels.repo $labels.phase | query }}#{{ . | first | value | printf "%.0f" }} {{ end }}of {{ $labels.repo }} has been stalled in phase {{ $labels.phase }}'
               description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. Run devops roadmap inbox to see the item (docs/CLUSTER.md, Roadmap service)."
+          # Two branches of one issue on origin (#5026). The cleanup row counts the branches of
+          # each issue in devops_cli_roadmap_issue_branches.
+          - alert: RoadmapIssueTwoBranches
+            expr: max by (repo, issue) (last_over_time(devops_cli_roadmap_issue_branches{job="roadmap-service"}[30m])) > 1
+            for: 1h
+            labels:
+              severity: warning
+            annotations:
+              summary: 'Issue #{{ $labels.issue }} of {{ $labels.repo }} has {{ printf "%.0f" $value }} branches on origin'
+              description: "Issue {{ $labels.issue }} of {{ $labels.repo }} has held more than one branch on origin for 1 hour. Run git ls-remote --heads origin on the repository and read the two branches. The cleanup row deletes the orphan, rejected and App-only ones (docs/CLUSTER.md, Roadmap service)."
       # The tools of the stage planner that no run called (#3240). Each plan run adds 0 to the call
       # counter for every tool of its toolset, so a tool has a series before a run calls it, and
       # the rule needs no list of tool names. The call count of 7 days sums the outcomes of a tool.

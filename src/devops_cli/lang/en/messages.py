@@ -5237,6 +5237,12 @@ class RoadmapMessages:
         "{limit} paths in `changes`, unless the group is a prefix move. Split the group into "
         "smaller task groups."
     )
+    cleanup_round: str = (
+        "The cleanup row of {repo} deleted {deleted} branch(es), kept {kept}, found {young} orphan "
+        "mark(s) too young and judged {rejected} closed plan(s)."
+    )
+    cleanup_failed: str = "The cleanup of {count} item(s) failed: {items}."
+    cleanup_sigterm: str = "SIGTERM stopped the cleanup. The next round runs it again."
     plan_drift_round: str = (
         "The plan drift row of {repo} checked {checked} plan pull request(s) and labelled "
         "{failing}."

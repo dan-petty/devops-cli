@@ -4280,6 +4280,12 @@ CONST_ROADMAP_STAGE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "closed"),
     ("webhook", "pull_request", "closed"),
 )
+# The webhook events that make the cleanup row due (#5026): a closed issue leaves a staged branch,
+# and a closed plan pull request is a rejected plan to judge.
+CONST_ROADMAP_CLEANUP_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
+    ("webhook", "issues", "closed"),
+    ("webhook", "pull_request", "closed"),
+)
 # The webhook events that a delivery runs the watch row for (#4413): a new head or a review of a
 # staged pull request, and a finished check suite of one.
 CONST_ROADMAP_WATCH_WEBHOOK_EVENTS: Final[frozenset[str]] = frozenset(

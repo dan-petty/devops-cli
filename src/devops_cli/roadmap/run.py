@@ -77,6 +77,7 @@ from devops_cli.config.constants import (
     CONST_GIT_CLI,
     CONST_GITHUB_CLONE_URL,
     CONST_GITHUB_REQUEST_ROW_IDLE_CHECK,
+    CONST_ROADMAP_CLEANUP_BATCH_KEYS,
     CONST_ROADMAP_INTAKE_BATCH_KEYS,
     CONST_ROADMAP_INTAKE_RECORD_FILENAME,
     CONST_ROADMAP_REDELIVER_LEDGER_FILENAME,
@@ -104,6 +105,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
+    DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_INTAKE_LIMIT,
     DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES,
@@ -179,6 +181,7 @@ from devops_cli.roadmap.stage.stage import raise_for_failed
 from devops_cli.roadmap.stage.stage_submit import run_stage_round
 from devops_cli.roadmap.stage.stage_toolbox import ToolboxModel
 from devops_cli.roadmap.stage.stage_verify import FIX_PLAN_LABEL
+from devops_cli.roadmap.steps.cleanup import run_cleanup
 from devops_cli.roadmap.steps.fix_plan import run_fix_plan
 from devops_cli.roadmap.stores.listing_snapshot import (
     IncrementalListing,
@@ -929,6 +932,22 @@ def _run_stage_adapter(
     return JobOutcome(missing=result.plan.missing, queue=result.plan.queue)
 
 
+def _run_cleanup_adapter(
+    store: RoadmapStore,
+    repo: str = "",
+    clone_path: Path | None = None,
+    dry_run: bool = False,
+    **_: Any,
+) -> JobOutcome:
+    """Delete the orphan, rejected and App-only branches, and judge the closed plan pull requests
+    (`steps/cleanup.py`, #5026). The row calls no model. A dry run sends no request. The row fails,
+    once the other writes are done, for an item whose write failed."""
+    if dry_run:
+        return JobOutcome()
+    run_cleanup(store, repo=repo, source=_job_clone("cleanup", clone_path))
+    return JobOutcome()
+
+
 def _run_fix_plan_adapter(
     store: RoadmapStore,
     repo: str = "",
@@ -1313,6 +1332,14 @@ STATUS_LANE_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
     JobRow(
+        name="cleanup",
+        interval=timedelta(minutes=DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES),
+        batch_keys=CONST_ROADMAP_CLEANUP_BATCH_KEYS,
+        runner=_run_cleanup_adapter,
+        needs_clone=True,
+        first_run_due=True,
+    ),
+    JobRow(
         name="open",
         cadence=attrgetter("open"),
         runner=_run_open_adapter,
@@ -1360,11 +1387,12 @@ STATUS_LANE_ROWS: tuple[JobRow, ...] = (
 implement Job, which only talks to the Kubernetes API and GitHub, the one that checks plan drift,
 the one that watches open roadmap pull requests with single-query GraphQL batching and routes lifecycle steps (#5024),
 the one that submits the stage Jobs, which talks to the Kubernetes API and GitHub and reads the clone (#4559),
+the one that deletes the orphan, rejected and App-only branches (#5026),
 the one that opens the pull request of a pushed delivery branch that has none (#5974),
 the one that comments a release on its issues, which talks to GitHub, the registry and the Kubernetes API,
 and the two that read the GitHub and the Cloudflare status page, one row each, so a failed read fails its own row (#4052).
 The model runs in the Job, so a model-lane round that is still running never delays the rows (#2757, #2865).
-`watch` follows `implement`, `stage` follows `watch`, and `open` follows `stage`. `release_comments` and the two status reads come last."""
+`watch` follows `implement`, `stage` follows `watch`, `cleanup` follows `stage`, and `open` follows `cleanup`. `release_comments` and the two status reads come last."""
 
 TRIAGE_LANE_ROWS: tuple[JobRow, ...] = (
     JobRow(
@@ -1671,8 +1699,8 @@ def build_stub_table(
     include_retitle: bool | None = None,
 ) -> tuple[JobRow, ...]:
     """The due table's rows, in its order, each running `runners`' stub for its job: metrics,
-    implement, plan_drift, watch, stage, open, release_comments, github_status, cloudflare_status,
-    intake, retitle, fix_plan, refine and alternatives.
+    implement, plan_drift, watch, stage, cleanup, open, release_comments, github_status,
+    cloudflare_status, intake, retitle, fix_plan, refine and alternatives.
     Intake is always in; the others are added when asked for or given a stub."""
     r = runners or {}
     add_retitle = include_retitle if include_retitle is not None else ("retitle" in r)
@@ -1705,6 +1733,7 @@ def build_stub_table(
         "cloudflare_status": "cloudflare_status" in r,
         "fix_plan": "fix_plan" in r,
         "open": "open" in r,
+        "cleanup": "cleanup" in r,
         "redeliver": "redeliver" in r,
         "alternatives": add_alternatives,
     }

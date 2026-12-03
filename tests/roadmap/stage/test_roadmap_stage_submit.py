@@ -253,6 +253,7 @@ def test_the_row_is_a_status_lane_submit_on_the_status_clone_and_no_model_lane_r
             "plan_drift",
             "watch",
             "stage",
+            "cleanup",
             "open",
             "release_comments",
             "redeliver",
@@ -537,6 +538,35 @@ def test_a_round_with_a_running_job_inside_its_deadline_deletes_nothing_and_keep
         [],
         _name(store),
     )
+
+
+def test_the_round_plans_only_and_runs_none_of_the_cleanup_reads(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    kube: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cleanup row judges the closed items, the orphans and the closed plans (#5026): a round
+    of the stage row calls none of the three reads, and an old orphan of a New item stays."""
+    from devops_cli.roadmap.stage import stage as stage_module
+
+    called: list[str] = []
+    for name in ("_reconcile", "_orphans", "_rejections"):
+        monkeypatch.setattr(stage_module, name, lambda *a, _n=name, **k: called.append(_n))
+    seed_stageable(store)
+    store.set_marks(
+        _item(store),
+        {
+            StageRecordKey.PENDING: json.dumps(
+                {"branch": BRANCH, "time": (NOW - timedelta(hours=2)).isoformat()}
+            )
+        },
+    )
+    stage_repo.push_branch(BRANCH, author=STAGE_NAME)
+
+    result = _round(store, stage_repo)
+
+    assert (called, result.plan.removals, result.plan.rejections) == ([], (), ())
 
 
 def test_the_orphan_rule_runs_before_any_create(

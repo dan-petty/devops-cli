@@ -191,6 +191,16 @@ def remote_branches(ls_remote: str) -> list[str]:
     return [ref.removeprefix(CONST_REFS_HEADS_PREFIX) for ref in refs if ref]
 
 
+def remote_tips(ls_remote: str) -> dict[str, str]:
+    """The commit of each branch in the output of `git ls-remote --heads`, by branch name."""
+    tips: dict[str, str] = {}
+    for line in ls_remote.splitlines():
+        sha, _, ref = line.partition("\t")
+        if ref:
+            tips[ref.removeprefix(CONST_REFS_HEADS_PREFIX)] = sha
+    return tips
+
+
 def _commands(repo_root: Path, branch: str, directory: Path) -> list[list[str]]:
     """The four git commands that a run can make, in order: read the branches of `origin`, fetch
     the main branch, read the authors of the pushed branch past main, and create the worktree.
