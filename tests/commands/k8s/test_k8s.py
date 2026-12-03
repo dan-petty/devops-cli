@@ -285,7 +285,7 @@ def test_deploy_stack_dry_run_lists_the_secrets_and_key_names_and_runs_nothing(
             "argocd/argocd-notifications-secret: github-appID, github-installationID, github-privateKey, mattermost-deploys-url",
             "object-store/seaweedfs-admin: adminUser, adminPassword",
             "object-store/seaweedfs-s3: s3.json",
-            "devops/valkey-roadmap-auth: brain, agent, metrics, users.acl (if namespace devops exists)",
+            "devops/valkey-roadmap-auth: brain, agent, metrics, router, sweep, users.acl (if namespace devops exists)",
             "devops/mcp-server: DEVOPS_CLI_MCP_TOKEN, DEVOPS_CLI_ARGOCD_TOKEN, DEVOPS_CLI_GRAFANA_TOKEN (if namespace devops exists)",
             "devops/infra-ssh-key: id_ed25519 (if namespace devops exists)",
             "devops/renovate: DEVOPS_CLI_RENOVATE_GITHUB_APP_ID, DEVOPS_CLI_RENOVATE_GITHUB_APP_INSTALLATION_ID, DEVOPS_CLI_RENOVATE_GITHUB_APP_PRIVATE_KEY (if namespace devops exists)",

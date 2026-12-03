@@ -2067,6 +2067,9 @@ CONST_EXIT_SUCCESS: int = 0
 CONST_EXIT_FAILURE: int = 1
 CONST_EXIT_USAGE: int = 2
 CONST_EXIT_ERROR_INFERENCE: int = 10
+# `EX_TEMPFAIL` of sysexits.h: a coordination key of `valkey-roadmap` did not answer, so the
+# process starts no round, and the engine runs it again (#4563).
+CONST_EXIT_TEMPFAIL: int = 75
 # The status the subprocess runners report when the program is not on PATH, as POSIX shells do.
 CONST_EXIT_COMMAND_NOT_FOUND: int = 127
 # `fnmatch` patterns of the upper-case keys that `build_subprocess_env` refuses from a caller
@@ -4433,6 +4436,15 @@ CONST_ROADMAP_ONBOARD_ISSUE_MARKER: Final[str] = "<!-- devops roadmap onboard --
 CONST_ROADMAP_ONBOARD_ISSUE_TITLE: Final[str] = "chore(repo): onboard repository dependencies"
 # The Valkey key holding the maintenance window pause end time under `valkey-roadmap` (#7454).
 CONST_ROADMAP_PAUSE_KEY: Final[str] = "roadmap:pause"
+# The seconds that `roadmap:v1:delivery:<id>` of `valkey-roadmap` keeps a webhook delivery that
+# its target accepted, so a repeat of the delivery in that time is a repeat in each router (#4563).
+CONST_ROADMAP_DELIVERY_MARK_SECONDS: Final[int] = 86400
+# The longest that a GitHub request waits before it reads the shared windows again, so a stop of
+# the process ends the wait in at most this time (#4563).
+CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS: Final[float] = 1.0
+# The shortest wait for a full shared request window. A window holds its oldest entry up to
+# and with its reset time, so a wait of 0 would read the full window again at once (#4563).
+CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS: Final[float] = 0.05
 # The marker of every roadmap job's comment: a comment that holds none of them is a person's.
 CONST_ROADMAP_JOB_COMMENT_MARKERS: Final[tuple[str, ...]] = (
     CONST_ROADMAP_RETITLE_COMMENT_MARKER,

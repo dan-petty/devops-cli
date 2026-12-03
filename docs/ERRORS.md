@@ -155,6 +155,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `ServiceRequestError` | `SERVICE_REQUEST_ERROR` | `1` | Http | Raised when a request to a cluster service fails after the attempts of its retry policy. |
 | `ServiceStatusError` | `SERVICE_STATUS_ERROR` | `1` | Telemetry | Raised when querying upstream published service status fails. |
 | `ServiceStoppingError` | `SERVICE_STOPPING` | `1` | Roadmap | Raised when a request ends because the Service is stopping (#2753). |
+| `SharedStateUnavailableError` | `SHARED_STATE_UNAVAILABLE` | `75` | Roadmap | Raised when a coordination key of `valkey-roadmap` cannot be read or written, or when the store lost its sentinel (#4563). |
 | `StackCredentialError` | `K8S_STACK_CREDENTIAL_ERROR` | `1` | K8s | Raised when a stack credential cannot be read, checked, minted, revoked or stored (#2156). |
 | `StoreError` | `STORE_ERROR` | `1` | Store | Raised when an S3 content store operation fails or a store request is refused. |
 | `StoreImmutablePathError` | `STORE_IMMUTABLE_PATH` | `1` | Store | Raised when publishing to an existing immutable store path without `--replace`. |

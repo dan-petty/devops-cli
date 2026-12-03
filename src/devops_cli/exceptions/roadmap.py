@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.git import GitHubOperationError
@@ -45,6 +46,20 @@ class ServiceStoppingError(RoadmapRunError):
     """
 
     error_code = "SERVICE_STOPPING"
+
+
+class SharedStateUnavailableError(RoadmapRunError):
+    """Raised when a coordination key of `valkey-roadmap` cannot be read or written, or when the
+    store lost its sentinel (#4563).
+
+    A coordination key guards a cap or a hold of each pod, such as a request window, the
+    GraphQL hold or the halt of the identity. A local copy would let each pod pass the cap, so
+    the caller fails closed: it starts no round, and its exit status 75 (`EX_TEMPFAIL`) makes
+    the engine run it again.
+    """
+
+    error_code = "SHARED_STATE_UNAVAILABLE"
+    exit_code = CONST_EXIT_TEMPFAIL
 
 
 def ended_by_stop(exc: BaseException) -> bool:

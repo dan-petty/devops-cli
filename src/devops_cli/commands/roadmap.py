@@ -3,7 +3,8 @@ refine readies items, stage makes a Ready item Staged, implement takes a Staged 
 to a ready pull request, return sends an item back to New, claim and release say who works
 on an item, explain says why the stage job and the implement job take an item or leave it out,
 inbox lists what waits for a person, eval scores a job on a golden set, review gives the facts
-of a version range or a period, and step runs one step of a job by hand.
+of a version range or a period, step runs one step of a job by hand, and halt shows and clears
+the halt of an installation in `valkey-roadmap`.
 
 Every command opens the roadmap store of the repository: labels and milestones hold the Items
 and their fields, and no command reads or writes a project board (ADR 0042). Intake reads
@@ -24,6 +25,7 @@ nothing.
 from __future__ import annotations
 
 from devops_cli.commands.roadmap_eval import eval_app
+from devops_cli.commands.roadmap_halt import halt_cmd
 from devops_cli.commands.roadmap_items import (
     claim_cmd,
     explain_cmd,
@@ -82,6 +84,7 @@ app.command("repair", help=HELP.roadmap.repair)(repair_cmd)
 app.command("finding-issues", help=HELP.roadmap.finding_issues)(finding_issues_cmd)
 app.command("pause", help=HELP.roadmap.pause)(pause_cmd)
 app.command("resume", help=HELP.roadmap.resume)(resume_cmd)
+app.command("halt", help=HELP.roadmap.halt)(halt_cmd)
 app.command("return", help=HELP.roadmap.return_item)(return_cmd)
 app.command("claim", help=HELP.roadmap.claim)(claim_cmd)
 app.command("release", help=HELP.roadmap.release)(release_cmd)

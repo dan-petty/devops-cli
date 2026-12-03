@@ -2451,6 +2451,16 @@ class RoadmapCommandHelp:
         "Clear the Service maintenance pause key so Service polling resumes launching Jobs (#7454)."
     )
     resume_dry_run: str = "Print the Valkey resume unlink plan without contacting Valkey."
+    halt: str = (
+        "Show the halt of an installation in `valkey-roadmap`, which a refusal of the identity "
+        "sets, and clear it with --clear --confirm (#4563)."
+    )
+    halt_installation: str = (
+        "The ID of the GitHub App installation (default: service.github_app.installation_id)."
+    )
+    halt_clear: str = "Delete the halt key. Without --confirm, print the plan only."
+    halt_confirm: str = "Make the delete in Valkey: rounds of the installation start again."
+    halt_dry_run: str = "Print the Valkey command of the run without contacting Valkey."
     release: str = (
         "Release an item: remove its owner/* label, whoever holds it. No job removes the claim "
         "of an agent or a person."

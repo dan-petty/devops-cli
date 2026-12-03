@@ -439,6 +439,25 @@ devops roadmap resume [OPTIONS]
 
 ---
 
+## `devops roadmap halt`
+
+**Show the halt of an installation in `valkey-roadmap`, which a refusal of the identity sets, and clear it with --clear --confirm (#4563).**
+
+```bash
+devops roadmap halt [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--installation` | `integer` | - | The ID of the GitHub App installation (default: service.github_app.installation_id). |
+| `--clear` | `boolean` | - | Delete the halt key. Without --confirm, print the plan only. |
+| `--confirm` | `boolean` | - | Make the delete in Valkey: rounds of the installation start again. |
+| `--dry-run` | `boolean` | - | Print the Valkey command of the run without contacting Valkey. |
+
+---
+
 ## `devops roadmap return`
 
 **Return a leaf item to New with an evidence comment, handing it back to refinement when it cannot be built as specified or needs a refactor beyond its scope. Refuses trackers (type/epic or items with open sub-issues), whose open sub-issues or related issues should be worked instead. The item gets the label status/new in place of its other status/* label.**
