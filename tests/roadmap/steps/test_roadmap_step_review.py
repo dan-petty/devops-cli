@@ -576,14 +576,14 @@ def test_a_pull_request_of_a_person_is_stopped(world: World) -> None:
 
 
 def test_an_item_that_a_live_runner_job_holds_is_skipped(world: World) -> None:
-    item = world.item(record={ImplementRecordKey.JOB: "implement-12-abc"})
+    item = world.item(record={ImplementRecordKey.JOB: "implement-12-run"})
     pull = world.pull(item)
     judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
 
     report = world.run(pull, judge, mode="on", confirm=True)
 
     assert report.result is ReviewResult.SKIPPED
-    assert "implement-12-abc" in report.reason
+    assert "implement-12-run" in report.reason
     assert (judge.cases, world.comments()) == ([], [])
 
 

@@ -1000,11 +1000,11 @@ class AITasksConfig(BaseModel):
     )
     stage: _JobTask = Field(
         default_factory=AITaskOverride,
-        description="The task of the stage job and of `devops roadmap eval stage`: the planner of a change",
+        description="The task of the stage job: the planner of a change",
     )
     stage_review: _JobTask = Field(
         default_factory=AITaskOverride,
-        description="The task of the verification pass of the stage job and of `devops roadmap eval verify`",
+        description="The task of the verification pass of the stage job",
     )
     fix_checks: Annotated[
         AIFixChecksTaskOverride, Variable(fields=(*_TASK_VARIABLES, *_TASK_WINDOW_VARIABLES))

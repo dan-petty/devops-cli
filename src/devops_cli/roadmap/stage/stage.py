@@ -1043,8 +1043,8 @@ class StagedChange:
     what the plan runs and the review runs of the toolbox did (#3037, #3039). The trace is empty
     for an item planned with one call and no review. `proposal` is the plan that the files render. `findings` are the points that each model
     review of the plan raised in each repair round (#3153, #3039): the comment lists them.
-    `open_findings` are the findings of the last review that keep the draft with the label
-    `verdict/fix-plan` (#3264); they are a part of `findings`."""
+    `open_findings` are the findings of the last review that keep the draft open (#3264); they
+    are a part of `findings`."""
 
     target: StageTarget
     title: str

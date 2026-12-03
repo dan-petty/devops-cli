@@ -5,7 +5,8 @@ this Job in a pod from CronJob `roadmap-stage` (`stage_job_phases.py`). A rollou
 then does not stop the plan. This module holds what the three phases share: the check-in, the
 exit codes and the request budget. The pod:
 
-- holds one model call slot (`set_model_call_limit(1)`), as the model tier of the Service serves;
+- sends one model request at a time: the agent phase runs one stock coder with no sub-agents, so
+  no slot (`set_model_call_limit`) is needed, as the one-slot model tier of the Service serves;
 - counts each GitHub request in a budget of its own: `roadmap.stage.github_requests_per_hour` in
   any one hour (`RequestBudget` through `set_request_gate`), until the shared budget (#4563);
 - plans in a time budget: `roadmap.stage.time_budget_seconds`, cut to the deadline of the Job less

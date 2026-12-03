@@ -5058,23 +5058,6 @@ class RoadmapMessages:
     )
     cleanup_failed: str = "The cleanup of {count} item(s) failed: {items}."
     cleanup_sigterm: str = "SIGTERM stopped the cleanup. The next round runs it again."
-    stage_problem_eval_live: str = (
-        "Group {group} changes the stage prompt `{path}`, so a task must run the live score "
-        "`{command} <n>` with the words score, before and after."
-    )
-    stage_problem_eval_live_score: str = (
-        "Group {group} runs the live score `{command} <n>` of `{path}`, so that task must also "
-        "state the score before and after the change."
-    )
-    stage_problem_eval_replay: str = (
-        "Group {group} changes `{path}`. A plan that changes the stage prompt or a check of the "
-        "stage job must run `{command}` in one group task and state the score before and after "
-        "the change. Add that task."
-    )
-    stage_problem_eval_score: str = (
-        "Group {group} runs `{command}` for `{path}`, and the task does not state the score "
-        "before and after the change. Add the words `score`, `before` and `after` to that task."
-    )
     stage_problem_search_no_hit: str = (
         "Group {group} gives the `verify` command `{command}` with the literal `{literal}`, and "
         "the staged tree holds no match. A search that finds nothing already passes before the "
@@ -6232,73 +6215,6 @@ class RoadmapMessages:
         "of each case. Pick a case that holds a commit, or run the replay."
     )
     stage_eval_left_out: str = "Left out of the run, as they hold no commit to check out: {names}."
-    # `devops roadmap eval verify` (#3153).
-    verify_eval_title: str = (
-        "# Verification pass on the golden set: {cases} case(s), the verification model {model} "
-        "at {gateway}"
-    )
-    verify_eval_header: str = "Defect type               Labeled  Found  Recall"
-    verify_eval_row: str = "{type:<24}  {labeled:>7}  {found:>5}  {rate:>6}"
-    verify_eval_recall: str = "Recall of the labeled defects: {found} of {labeled} ({rate})."
-    verify_eval_serious: str = (
-        "Recall of the blocker and major defects: {found} of {labeled} ({rate})."
-    )
-    verify_eval_floor_met: str = (
-        "Floor of the blocker and major defects: {floor}. The recall of {rate} reaches it."
-    )
-    verify_eval_floor_missed: str = (
-        "Floor of the blocker and major defects: {floor}. The recall of {rate} does not reach it."
-    )
-    verify_eval_floor_unscored: str = (
-        "Floor of the blocker and major defects: {floor}. The golden set labels no such defect, "
-        "so the floor is not scored."
-    )
-    verify_eval_good: str = (
-        "Findings on the good plans: {findings} on {cases} plan(s). {returning} of them would "
-        "return a plan to the planner."
-    )
-    # The ceiling of the findings that return a good plan, as a mean for each good plan (#5411).
-    verify_eval_ceiling_met: str = (
-        "Ceiling of the findings that return a good plan: {ceiling} for each good plan. The mean "
-        "of {mean} does not pass it."
-    )
-    verify_eval_ceiling_missed: str = (
-        "Ceiling of the findings that return a good plan: {ceiling} for each good plan. The mean "
-        "of {mean} is above it."
-    )
-    verify_eval_ceiling_unscored: str = (
-        "Ceiling of the findings that return a good plan: {ceiling} for each good plan. The run "
-        "verified no good plan, so the ceiling is not scored."
-    )
-    verify_eval_ended: str = "Cases by end: {ended}."
-    verify_eval_dry_run: str = (
-        "Dry run: no request was made. A run verifies {cases} case(s) with the verification "
-        "model at {gateway}, one case at a time:"
-    )
-    verify_eval_dry_run_case: str = "verification of the case {name}"
-    verify_eval_dry_run_repeat: str = (
-        "one agent run for each case. Each run makes one request for each model reply"
-    )
-    verify_eval_failed: str = (
-        "{failed} case(s) could not run. The score counts their defects as not found."
-    )
-    verify_eval_failed_case: str = "The case {name} stopped with the reason {reason}."
-    verify_eval_storing: str = (
-        "The run writes each case to {path} when the case ends. To continue a stopped run, give "
-        "this file to --resume."
-    )
-    verify_eval_resume_unread: str = (
-        "The file {path} is not a report of devops roadmap eval verify in the form of this "
-        "version. Run the eval again to get one."
-    )
-    verify_eval_resume_model: str = (
-        "The report {path} is of the model {stored}, not of {model}. The scores of two models must "
-        "not mix: resume it with --model {stored}, or start a new run."
-    )
-    verify_eval_resume_unknown: str = (
-        "The report {path} holds cases that the set lacks: {names}. Resume it with the set of its "
-        "run (--cases)."
-    )
     # `devops roadmap eval completeness` (#4308).
     jev_eval_title: str = (
         "# Jev completeness check on the labelled set: {cases} case(s), the model {model} at "

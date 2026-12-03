@@ -380,8 +380,6 @@ pytest_add_cli_args_test_selection = [
     "--deselect=tests/roadmap/stage/test_roadmap_stage_class_claim.py::test_class_sources_reads_a_class_with_no_base",
     # Reads model fields from historical commit of the checkout.
     "--deselect=tests/roadmap/stage/test_roadmap_stage_models.py::test_model_fields_reads_module_and_fields",
-    # Reads staged case files tracked by git in the checkout.
-    "--deselect=tests/roadmap/stage/test_roadmap_stage_eval_compare.py::test_the_staged_item_case_loads_with_its_commit",
     # Reads skill files from .kilocode which is not copied into mutants/.
     "--ignore=tests/invariants/test_skills.py",
     # Resolves relative links across markdown files not copied into mutants/.

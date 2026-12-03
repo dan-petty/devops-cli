@@ -260,33 +260,6 @@ _SECURITY_WORD_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
 _ISSUE_DEPENDENCY: Final[re.Pattern[str]] = re.compile(r"^#(?P<number>[0-9]+):")
 _SENTENCE_END: Final[str] = f"{string.whitespace}."
 REGENERATE_DOCUMENTS: Final[str] = "uv run devops docs generate"
-# The stage prompt alone: a change to it moves the score of a live run, and the replay calls no
-# model (#3830).
-STAGE_EVAL_PROMPT_PATH: Final[str] = "src/devops_cli/ai/tasks/roadmap_stage_change.md"
-# Each module that holds a check of `check_proposal` or of the gates it calls. A plan that
-# changes one of these paths must replay the golden set through the gates (#3331).
-STAGE_EVAL_GATE_PATHS: Final[tuple[str, ...]] = (
-    "src/devops_cli/roadmap/stage/stage_change.py",
-    "src/devops_cli/roadmap/stage/stage_form.py",
-    "src/devops_cli/roadmap/stage/stage_paths.py",
-    "src/devops_cli/roadmap/stage/stage_criteria.py",
-    "src/devops_cli/roadmap/stage/stage_meta_text.py",
-    "src/devops_cli/roadmap/stage/stage_eval_gates.py",
-)
-STAGE_EVAL_TRIGGER_PATHS: Final[tuple[str, ...]] = (
-    STAGE_EVAL_PROMPT_PATH,
-    *STAGE_EVAL_GATE_PATHS,
-)
-# The command that replays the golden set through the gates of the stage job.
-STAGE_EVAL_REPLAY: Final[str] = "uv run devops roadmap eval stage --replay"
-# The command that scores the stage job with a live model call, bounded by `--limit <n>` or
-# `--case <n>`: the only measure that a prompt change can move (#3830).
-STAGE_EVAL_LIVE: Final[str] = "uv run devops roadmap eval stage --limit"
-_STAGE_EVAL_LIVE: Final[re.Pattern[str]] = re.compile(
-    r"uv run devops roadmap eval stage\b[^\n]*?--(?:limit[ \t]+[0-9]+|case[ \t]+\S+)"
-)
-# The words that show that a task states the score before and after the change.
-_STAGE_EVAL_SCORE_WORDS: Final[tuple[str, ...]] = ("score", "before", "after")
 # The gate files whose changes must quote the defect the gate refuses (#3386).
 GATE_DEFECT_PATHS: Final[tuple[str, ...]] = (
     "src/devops_cli/roadmap/stage/stage_eval_gates.py",
@@ -1860,73 +1833,6 @@ def _group_task_texts(group: StageGroup) -> list[str]:
     return [text for field in _GROUP_TASK_FIELDS if (text := getattr(group, field)) is not None]
 
 
-def eval_replay_problems(groups: Sequence[StageGroup]) -> list[str]:
-    """One problem when a group changes the stage prompt or a gate of the stage job and no group
-    task gives the measure that the change can move, with the score before and after (#3331,
-    #3830). A prompt change needs the live run with a case limit; a gate change needs the replay.
-    A plan that changes both needs both commands. The check reads the first changed path of each
-    kind and the group that holds its command, so one plan gets one problem."""
-    texts = MESSAGES.roadmap
-    prompts = [
-        (number, path)
-        for number, group in enumerate(groups, start=1)
-        for path in group.changes
-        if path == STAGE_EVAL_PROMPT_PATH
-    ]
-    gates = [
-        (number, path)
-        for number, group in enumerate(groups, start=1)
-        for path in group.changes
-        if path in STAGE_EVAL_GATE_PATHS
-    ]
-    if prompts:
-        number, path = prompts[0]
-        lives = [
-            (number, text)
-            for number, group in enumerate(groups, start=1)
-            for text in _group_task_texts(group)
-            if _STAGE_EVAL_LIVE.search(text)
-        ]
-        if not lives:
-            return [
-                texts.stage_problem_eval_live.format(
-                    group=number, path=path, command=STAGE_EVAL_LIVE
-                )
-            ]
-        if not any(
-            all(word in text.casefold() for word in _STAGE_EVAL_SCORE_WORDS) for _, text in lives
-        ):
-            live_number = lives[0][0]
-            return [
-                texts.stage_problem_eval_live_score.format(
-                    group=live_number, path=path, command=STAGE_EVAL_LIVE
-                )
-            ]
-    if not gates:
-        return []
-    number, path = gates[0]
-    replays = [
-        (number, text)
-        for number, group in enumerate(groups, start=1)
-        for text in _group_task_texts(group)
-        if STAGE_EVAL_REPLAY in text
-    ]
-    if not replays:
-        return [
-            texts.stage_problem_eval_replay.format(
-                group=number, path=path, command=STAGE_EVAL_REPLAY
-            )
-        ]
-    if any(all(word in text.casefold() for word in _STAGE_EVAL_SCORE_WORDS) for _, text in replays):
-        return []
-    replay_number = replays[0][0]
-    return [
-        texts.stage_problem_eval_score.format(
-            group=replay_number, path=path, command=STAGE_EVAL_REPLAY
-        )
-    ]
-
-
 def _security_search_texts(proposal: StageProposal) -> list[str]:
     """The texts of `proposal` that a security trigger can match (#3247): the plan's Changes,
     group paths and task texts."""
@@ -2215,9 +2121,7 @@ def content_problems(proposal: StageProposal, probes: Sequence[str] = ()) -> lis
     a security trigger with no security text (#3247), a plan that adds a command to the Job
     or a verify program from NOT_IN_RUNNER with no runner capability in feasibility (#3258),
     and a plan that changes a gate file and quotes no defective text, tests no failure on the
-    base, or states no non-goal (#3386). The
-    replay (`stage_eval_gates`) and the job both call this through `check_proposal`, so one rule
-    set judges both."""
+    base, or states no non-goal (#3386)."""
     texts = MESSAGES.roadmap
     problems = [p for field, text in _plan_texts(proposal) for p in _text_problems(field, text)]
     problems.extend(group_title_problems(proposal.groups))
@@ -2670,16 +2574,13 @@ def _trace_problems(
 class ProposalGate(StrEnum):
     """The name of each gate of `check_proposal` (#3498). A gate finds one type of problem in a
     plan, and the name tells a person which rule refused a plan. `devops roadmap plan-recheck`
-    prints it with each refusal. The replay of `devops roadmap eval stage` runs all of them as its
-    one gate `paths`, so these names are finer than its gate names. A new gate adds a member here
-    and a line to `check_gates`."""
+    prints it with each refusal. A new gate adds a member here and a line to `check_gates`."""
 
     SPEC_DELTA = "spec-delta"
     CONTENT = "content"
     META_TEXT = "meta-text"
     CITATION = "citation"
     FORM = "form"
-    EVAL_REPLAY = "eval-replay"
     PATHS = "paths"
     WHAT_CHANGES = "what-changes"
     MOVE_PREFIX = "move-prefix"
@@ -3019,7 +2920,6 @@ def check_gates(
             *proposal_evidence_problems(proposal),
         ],
         ProposalGate.FORM: form_problems(proposal.groups),
-        ProposalGate.EVAL_REPLAY: eval_replay_problems(proposal.groups),
         ProposalGate.PATHS: [
             *path_problems(proposal.groups, tree, manifest_references, change=change),
             *existing_test_problems(proposal.groups, tree, module_tests or {}),

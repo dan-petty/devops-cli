@@ -25,14 +25,6 @@
    "rate": 1.0,
    "lower": 0.51
   },
-  "stage_problem_eval_replay": {
-   "gate": "eval-replay",
-   "fix_class": "model_fixable",
-   "fixed": 1,
-   "n": 1,
-   "rate": 1.0,
-   "lower": 0.207
-  },
   "stage_problem_gate_defect_test": {
    "gate": "content",
    "fix_class": "model_fixable",

@@ -1,11 +1,11 @@
 """The stage Job: `devops roadmap stage --job-item <n>` plans one item in a pod of its own (#5483).
 
-The selection is the normal one, narrowed to the item. The entry point holds one model call
-slot, a request budget and a time budget, and ends with the exit code of the Kubernetes Job:
-0 for a result, 1 for a failure, 75 for an eviction, which the pod failure policy runs again,
-and 143 for the deadline. At its end the Job checks in: it writes its result and clears the
-check-out of the Service, only when the check-out names this Job. Then it writes the result line
-of its attempt to stderr, only when its check-in found its check-out (#5556).
+The selection is the normal one, narrowed to the item. The phases hold a request budget and a time
+budget, and end with the exit code of the Kubernetes Job: 0 for a result, 1 for a failure, 75 for
+an eviction, which the pod failure policy runs again, and 143 for the deadline. At its end the Job
+checks in: it writes its result and clears the check-out of the Service, only when the check-out
+names this Job. Then it writes the result line of its attempt to stderr, only when its check-in
+found its check-out (#5556). The ends of `prepare` are in `test_roadmap_stage_prepare_ends.py`.
 """
 
 from __future__ import annotations
