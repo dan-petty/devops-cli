@@ -233,6 +233,35 @@ def test_the_stage_row_counts_first_passes_and_efficiency(web: WebFake) -> None:
     )
 
 
+def test_ten_refine_lines_of_a_refused_key_in_six_hours_give_the_infra_signal(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A refine round that a refused key ends logs the `error` line of its item with the class
+    `provider` (#8184). 10 such lines in 6 hours and no other refine line are 10 infrastructure
+    cuts of 10 attempts in 24 hours, so the row holds the signal `infra`. The cuts stay out of
+    the ratio, so the signal `broken` does not show them."""
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        for item in range(1, 11):
+            log_job_result(
+                RoadmapJob.REFINE,
+                GRADES_REPO,
+                item,
+                "error",
+                failure=FailureClass.PROVIDER,
+                counts={"tries": 1},
+            )
+    loki = LokiFake()
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    loki.serve(web)
+
+    row = _row(grade_report(GradeWindow.D7, None, LOKI_URL), "refine", GRADES_REPO)
+
+    assert (row.signals, row.infra_attempts, row.measure.attempts) == ([GradeSignal.INFRA], 10, 0)
+
+
 def test_a_workflow_with_only_infrastructure_cuts_has_no_ratio(web: WebFake) -> None:
     """An attempt that an infrastructure cut ended counts in the share and not in p."""
     serve_grade_replies(web)

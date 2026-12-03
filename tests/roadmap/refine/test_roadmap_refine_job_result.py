@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 
-from devops_cli.ai.client.models import AIClientError
+from devops_cli.ai.client.models import AIClientError, AICredentialsError, AIKeySpendLimitError
 from devops_cli.exceptions import RoadmapRefineError
 from devops_cli.roadmap.refine.refine import QuestionAnswer, RefinementProposal
 from devops_cli.roadmap.run import MODEL_LANE_ROWS
@@ -275,6 +275,46 @@ def test_a_round_logs_the_next_step_of_each_item_and_the_class_of_a_failed_model
             (second, "error", "false", "provider", "true", "false", {}),
         )
     ]
+
+
+@pytest.mark.parametrize(
+    ("refused", "klass"),
+    [
+        (AICredentialsError("The provider rejected the key."), "provider"),
+        (AIKeySpendLimitError("The key reached its spend limit."), "spend_limit"),
+    ],
+    ids=["refused-key", "spend-limit"],
+)
+def test_a_round_that_a_refused_key_ends_logs_the_error_line_of_its_item(
+    store: InMemoryRoadmapStore,
+    git_repo: Path,
+    model_fake: ModelFake,
+    caplog: pytest.LogCaptureFixture,
+    refused: AICredentialsError,
+    klass: str,
+) -> None:
+    """A refused key ends the round at the first model call of its first item. The round logs
+    the `error` line of that item with the class of the error, so the result lines show the
+    outage, writes nothing to the item, because a refused key says nothing about it, and raises
+    the error as before (#8184)."""
+    first, _second = seed_new_items(store, ("P1-High", "P2-Medium"))
+    model_fake.route_error(lambda prompt: True, refused)
+    written = list(store.writes)
+
+    with caplog.at_level(logging.INFO), pytest.raises(type(refused)) as raised:
+        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+
+    (line,) = result_fields(caplog)
+    assert raised.value is refused
+    assert {key: line[key] for key in ("job", "item", "result", "success", "class", "infra")} == {
+        "job": "refine",
+        "item": f"#{first}",
+        "result": "error",
+        "success": "false",
+        "class": klass,
+        "infra": "true",
+    }
+    assert (store.writes, store.comments_on(first)) == (written, [])
 
 
 def test_a_write_that_fails_logs_the_error_and_the_class_of_the_write(
