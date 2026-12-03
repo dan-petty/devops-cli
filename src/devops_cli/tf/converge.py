@@ -26,7 +26,6 @@ The guard of `devops gh api` for an agent stays as it is, and `devops tf apply` 
 from __future__ import annotations
 
 import json
-import os
 import re
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -41,7 +40,6 @@ from devops_cli.config.constants import (
     CONST_TF_CONVERGE_BACKUP_DIR,
     CONST_TF_CONVERGE_BRANCH,
     CONST_TF_CONVERGE_HOST,
-    CONST_TF_CONVERGE_KUBECONFIG,
     CONST_TF_CONVERGE_MAIN_RULESET,
     CONST_TF_CONVERGE_MOVED_RULES,
     CONST_TF_CONVERGE_QUALITY_RULESET,
@@ -55,6 +53,7 @@ from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import DevOpsCLIError, TFConvergeError
 from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.output import print_info, print_success
+from devops_cli.tf.env import kube_backend_env
 from devops_cli.tf.tf_plans import build_tf_apply_cmd, build_tf_init_cmd, build_tf_plan_cmd
 
 if TYPE_CHECKING:
@@ -62,8 +61,6 @@ if TYPE_CHECKING:
 
 # The file of the root that names its repositories, one key for each.
 _REPOSITORIES_FILE: Final[str] = "repositories.yaml"
-# A value that the person or a template left in place of a real one, such as `<token>` or `...`.
-_PLACEHOLDER: Final = re.compile(r"<|\.\.\.")
 # The `owner/name` of a remote URL on the one allowed host, over https or ssh:
 # `https://github.com/owner/name.git`, `ssh://git@github.com/owner/name` and `git@github.com:owner/name`.
 # Any other host, scheme or local path gives no match, so a clone of other code cannot pass.
@@ -441,11 +438,6 @@ def move_rules(session: GitHubSession, owner: str, repo: str, backup_dir: Path) 
 # =============================================================================
 
 
-def _real(value: str | None) -> str | None:
-    """`value`, or None when it is empty or still a placeholder such as `<token>`."""
-    return value if value and not _PLACEHOLDER.search(value) else None
-
-
 def _git(checkout: Path, *args: str, local: bool = True) -> str:
     result = run_subprocess(["git", *args], cwd=checkout, local_read=local, quiet=True)
     return result.stdout.strip() if result.returncode == 0 else ""
@@ -550,31 +542,25 @@ def require_token(session: GitHubSession) -> None:
 
 
 def kube_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
-    """`KUBE_CONFIG_PATH` and `KUBE_CTX` for the Kubernetes backend, found with no edit: the
-    variable when it holds a real value, else the default kubeconfig and the current context.
-    Stops when the namespace of the state is not reachable with them."""
-    environ = os.environ if environ is None else environ
-    config = _real(environ.get("KUBE_CONFIG_PATH")) or str(
-        Path.home() / CONST_TF_CONVERGE_KUBECONFIG
-    )
-    context = _real(environ.get("KUBE_CTX"))
-    if context is None:
-        probe = run_subprocess(
-            ["kubectl", "--kubeconfig", config, "config", "current-context"], quiet=True
-        )
-        context = probe.stdout.strip() if probe.returncode == 0 else ""
+    """The settings of the Kubernetes backend (`kube_backend_env`). Stops when the namespace of
+    the state is not reachable with them."""
+    env = kube_backend_env(environ)
+    config = env.get("KUBE_CONFIG_PATH")
+    context = env.get("KUBE_CTX")
     namespace = CONST_TF_CONVERGE_STATE_NAMESPACE
-    reach = run_subprocess(
-        ["kubectl", "--kubeconfig", config, "--context", context, "get", "namespace", namespace],
-        quiet=True,
+    argv = ["kubectl", *(["--kubeconfig", config] if config else [])]
+    reach = (
+        run_subprocess([*argv, "--context", context, "get", "namespace", namespace], quiet=True)
+        if context
+        else None
     )
-    if not context or reach.returncode != 0:
-        detail = (reach.stderr or "no current kube context").strip()
+    if reach is None or reach.returncode != 0:
+        detail = (reach.stderr if reach else "no current kube context").strip()
         raise TFConvergeError(
             ERRORS.tf.converge_kube_refused.format(namespace=namespace, reason=detail),
             step="preflight",
         )
-    return {"KUBE_CONFIG_PATH": config, "KUBE_CTX": context}
+    return env
 
 
 def repositories_of(root: Path) -> tuple[str, ...]:

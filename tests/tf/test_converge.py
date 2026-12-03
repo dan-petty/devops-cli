@@ -498,8 +498,12 @@ def test_an_agent_runs_every_step_in_order(
 
 
 def test_the_run_gives_tofu_the_token_and_the_kube_settings(
-    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.delenv("KUBECONFIG", raising=False)
     run()
 
     env = host.tofu("apply")[0].env or {}
@@ -1053,6 +1057,12 @@ def test_placeholder_values_in_the_environment_count_as_unset(
         "KUBE_CTX": "lab",
         "KUBE_CONFIG_PATH": "/k/config",
     }
+
+
+def test_several_kubeconfig_files_still_find_the_current_context(host: Host) -> None:
+    env = kube_env({"KUBECONFIG": "/k/one:/k/two"})
+
+    assert env == {"KUBE_CONFIG_PATHS": "/k/one:/k/two", "KUBE_CTX": "homelab"}
 
 
 # ── the dry run ───────────────────────────────────────────────────────────────

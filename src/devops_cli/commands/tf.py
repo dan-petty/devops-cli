@@ -47,6 +47,7 @@ from devops_cli.output import (
     write_stdout,
 )
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
+from devops_cli.tf.env import tf_child_env
 from devops_cli.tf.tf_plans import (
     build_tf_apply_cmd,
     build_tf_deploy_cloud_cmds,
@@ -164,6 +165,7 @@ def tf_init(
     result = run_subprocess(
         cmd,
         cwd=target,
+        env=tf_child_env(target),
         check=True,
         timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
     )
@@ -213,7 +215,7 @@ def tf_plan(
     result = run_subprocess(
         cmd,
         cwd=target,
-        env=child_env,
+        env=tf_child_env(target, extra=child_env),
         check=True,
         timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
     )
@@ -269,6 +271,7 @@ def tf_apply(
     result = run_subprocess(
         cmd,
         cwd=target,
+        env=tf_child_env(target),
         check=True,
         timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
     )
@@ -318,6 +321,7 @@ def tf_destroy(
     result = run_subprocess(
         cmd,
         cwd=target,
+        env=tf_child_env(target),
         check=True,
         timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
     )
@@ -372,6 +376,7 @@ def tf_output(
     result = run_subprocess(
         cmd,
         cwd=target,
+        env=tf_child_env(target),
         check=True,
         capture_output=True,
         text=True,
@@ -479,6 +484,7 @@ def _run_tf_mirror_verb(
     run_subprocess(
         cmd,
         cwd=target,
+        env=tf_child_env(target),
         check=True,
         timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
     )
@@ -609,7 +615,7 @@ def tf_graph(
 
     binary = _resolve_tf_binary()
     if resource:
-        graph = read_plan_graph(target, binary=binary)
+        graph = read_plan_graph(target, binary=binary, env=tf_child_env(target))
         if resource not in graph:
             print_error(
                 MESSAGES.tf.graph_unknown_address.format(address=resource, directory=target.name),
@@ -639,7 +645,7 @@ def tf_graph(
         )
         return
 
-    graph = read_dot_graph(target, binary=binary)
+    graph = read_dot_graph(target, binary=binary, env=tf_child_env(target))
     if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
         emit_serialized({"graph": graph, "directory": str(target)}, resolved_format)
         return
@@ -780,12 +786,13 @@ def tf_drift(
         return
 
     binary = _resolve_tf_binary()
-    state = read_state(target, binary=binary)
+    child_env = tf_child_env(target)
+    state = read_state(target, binary=binary, env=child_env)
     if state is None:
         _emit_state_unavailable(target, resolved_format)
         return
 
-    plan_result = read_plan_drift(target, binary=binary)
+    plan_result = read_plan_drift(target, binary=binary, env=child_env)
     if plan_result.plan_returncode not in (0, 2):
         _emit_plan_error(target, resolved_format, plan_result.plan_error)
         raise typer.Exit(1)
