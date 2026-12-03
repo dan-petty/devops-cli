@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.271.10](https://github.com/dan-petty/devops-cli/compare/v0.271.9...v0.271.10) (2026-12-03)
+
+
+### Bug Fixes
+
+* **pr:** Keep the passed fail-to-pass run in evidence ([#8136](https://github.com/dan-petty/devops-cli/issues/8136)) ([4876d0c](https://github.com/dan-petty/devops-cli/commit/4876d0c95653098d1a4c5fd4aea4895766c2cb35))
+
 ## [0.271.9](https://github.com/dan-petty/devops-cli/compare/v0.271.8...v0.271.9) (2026-12-03)
 
 
