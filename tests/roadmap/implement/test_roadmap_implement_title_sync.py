@@ -1,14 +1,27 @@
-"""Unit tests for delivery pull request title and Conventional Commit type derivation (#4127)."""
+"""Unit tests for delivery pull request title and Conventional Commit type derivation (#4127),
+and for the scope that the title check of the target repository refuses (#8179)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from devops_cli.roadmap.implement.implement_phases import (
+    _declared_labels,
+    _title,
     plan_commit_type,
     proposal_summary,
+    valid_scope_labels,
 )
+from devops_cli.roadmap.phases.publish import NewTree
 from devops_cli.roadmap.stage.stage_change import delivery_title
+from devops_cli.roadmap.stores.store import Item
+from devops_cli.roadmap.title_labels import declared_label_names
+from tests.support.paths import REPO_ROOT
+
+_TESTS_ONLY = ("tests/roadmap/implement/test_roadmap_implement_title_sync.py",)
+_SOURCE_ONLY = ("src/devops_cli/roadmap/implement/implement_phases.py",)
 
 
 def test_plan_commit_type_test_only() -> None:
@@ -131,3 +144,69 @@ def test_delivery_title_strips_exclamation() -> None:
         commit_type="feat",
     )
     assert title == "feat(roadmap): breaking change"
+
+
+def _item(title: str) -> Item:
+    """An item of the repository with the title `title`."""
+    return Item(number=8179, title=title, url="https://example.com/8179")
+
+
+def test_an_undeclared_scope_goes() -> None:
+    """`_title` drops a scope that the title check of the target repository refuses (#8179)."""
+    title = _title(
+        _item("fix(test): mock HTTP in IPv6 zone probe test"),
+        "mock HTTP in the IPv6 zone probe test",
+        _TESTS_ONLY,
+        "push",
+        ("scope/roadmap", "scope/tests"),
+    )
+    assert title == "test: mock HTTP in the IPv6 zone probe test"
+
+
+def test_a_declared_scope_stays() -> None:
+    """`_title` keeps a scope that the label file of the target repository declares (#8179)."""
+    title = _title(
+        _item("fix(roadmap): keep the delivery scope"),
+        "keep the delivery scope",
+        _SOURCE_ONLY,
+        "push",
+        ("scope/roadmap",),
+    )
+    assert title == "fix(roadmap): keep the delivery scope"
+
+
+@pytest.mark.parametrize("scope", ["ci", "deps", "docs", "main", "spec"])
+def test_a_special_scope_stays(scope: str) -> None:
+    """`_title` keeps a scope that the title check accepts with no label (#8179)."""
+    title = _title(
+        _item(f"fix({scope}): keep the delivery scope"),
+        "keep the delivery scope",
+        _SOURCE_ONLY,
+        "push",
+        (),
+    )
+    assert title == f"fix({scope}): keep the delivery scope"
+
+
+def test_a_tree_with_no_labels_file_declares_no_label(tmp_path: Path) -> None:
+    """A new tree that holds no `.github/labels.yml` declares no label, so `_title` keeps only a
+    special scope (#8179)."""
+    assert _declared_labels(NewTree(tmp_path, ())) == ()
+
+
+def _title_check_scopes() -> tuple[str, ...]:
+    """The scopes of the input `scopes` of `.github/workflows/pr-title.yml`."""
+    text = (REPO_ROOT / ".github" / "workflows" / "pr-title.yml").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    start = lines.index("      scopes: |") + 1
+    return tuple(line.strip() for line in lines[start:] if line.startswith("        "))
+
+
+def test_every_scope_of_the_title_check_is_valid() -> None:
+    """Each scope of the title check of this repository is valid by the rule of `_title`, and
+    `test` is not (#8179)."""
+    labels = (REPO_ROOT / ".github" / "labels.yml").read_text(encoding="utf-8")
+    valid = valid_scope_labels(declared_label_names(labels))
+    refused = [scope for scope in _title_check_scopes() if f"scope/{scope}" not in valid]
+    assert refused == []
+    assert "scope/test" not in valid

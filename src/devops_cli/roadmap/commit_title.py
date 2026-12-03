@@ -51,12 +51,18 @@ def commit_summary(title: str) -> str:
     return title.partition(":")[2].strip()
 
 
+def scopeless_title(title: str) -> str:
+    """`title` without its scope, and with the same summary: `fix(test): x` gives `fix: x`. A
+    title with no scope stays as it is (#8179)."""
+    return _HEAD_SCOPE.sub(r"\1", title)
+
+
 def fitted_title(title: str) -> str:
     """`title`, a generated title, without its scope when it is longer than
     `CONST_COMMIT_SUBJECT_MAX_CHARS` characters. The summary is never cut."""
     if len(title) <= CONST_COMMIT_SUBJECT_MAX_CHARS:
         return title
-    return _HEAD_SCOPE.sub(r"\1", title)
+    return scopeless_title(title)
 
 
 def fitted_message(message: str) -> str:
