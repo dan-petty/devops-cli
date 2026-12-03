@@ -384,6 +384,32 @@ def test_a_spec_with_variables_selects_the_namespace_and_the_workload() -> None:
     )
 
 
+DEPLOY_ANNOTATION = (
+    'sum by (name) (increase(argocd_app_sync_total{phase="Succeeded", name=~"devops|llm"}[2m])) > 0'
+)
+INCIDENT_ANNOTATION = 'ALERTS{alertstate="firing", severity="critical"}'
+
+
+@pytest.mark.parametrize("variables", [False, True])
+def test_the_annotations_draw_the_syncs_and_the_critical_alerts(variables: bool) -> None:
+    """Each service dashboard has two Prometheus annotation queries, the syncs of Argo CD
+    and the critical alerts that fire (#5261), with or without the variables of the spec."""
+    dashboard = service_dashboard(_spec(variables=variables))
+
+    assert [
+        (query["name"], query["expr"], query.get("step"), query["titleFormat"])
+        for query in dashboard["annotations"]["list"]
+        if query.get("builtIn") != 1
+    ] == [
+        ("Deploys", DEPLOY_ANNOTATION, "60s", "{{name}} sync"),
+        ("Incidents", INCIDENT_ANNOTATION, None, "{{alertname}}"),
+    ]
+    assert {
+        (query["datasource"]["type"], query["datasource"]["uid"], query["enable"])
+        for query in dashboard["annotations"]["list"]
+    } == {("prometheus", "prometheus", True)}
+
+
 def test_a_service_without_logs_or_profiles_has_no_such_row() -> None:
     rows = [
         panel["title"]

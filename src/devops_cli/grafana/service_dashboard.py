@@ -124,6 +124,34 @@ _PROFILE_TITLES: Final[dict[str, str]] = {
 
 
 @dataclass(frozen=True)
+class _Annotation:
+    """One Prometheus annotation query: a vertical line on each chart (C8)."""
+
+    name: str
+    expr: str
+    title_format: str
+    step: str = ""
+
+
+# The syncs of the Applications that this project deploys, and the critical alerts that fire
+# (#5261). `argocd_app_sync_total` counts a self-heal sync too.
+_ANNOTATIONS: Final = (
+    _Annotation(
+        "Deploys",
+        'sum by (name) (increase(argocd_app_sync_total{phase="Succeeded", name=~"devops|llm"}[2m]))'
+        " > 0",
+        "{{name}} sync",
+        "60s",
+    ),
+    _Annotation(
+        "Incidents",
+        'ALERTS{alertstate="firing", severity="critical"}',
+        "{{alertname}}",
+    ),
+)
+
+
+@dataclass(frozen=True)
 class _Line:
     """One line of a time series: its legend name, its query, its color and its dash. A
     reference line is a constant or a limit, drawn 1 px in the style `dots`."""
@@ -877,6 +905,22 @@ def _builder(spec: ServiceSpec) -> dashboard_builders.Dashboard:
     return board
 
 
+def _annotation(query: _Annotation) -> Any:
+    """The classic JSON of the annotation `query`: a dotted line on every chart (C8)."""
+    builder = (
+        dashboard_builders.AnnotationQuery()
+        .name(query.name)
+        .datasource(_PROMETHEUS)
+        .enable(True)
+        .icon_color(GRAFANA_TEXT)
+        .expr(query.expr)
+        .title_format(query.title_format)
+    )
+    if query.step:
+        builder = builder.step(query.step)
+    return json.loads(JSONEncoder().encode(builder.build()))
+
+
 def _fill_in(node: Any, spec: ServiceSpec) -> Any:
     """`node` with the namespace and the workload of `spec` in place of their variables."""
     if isinstance(node, str):
@@ -891,7 +935,7 @@ def _fill_in(node: Any, spec: ServiceSpec) -> Any:
 def service_dashboard(spec: ServiceSpec) -> dict[str, Any]:
     """The classic dashboard JSON of `spec`, as the dashboard sidecar provisions it."""
     built: dict[str, Any] = json.loads(JSONEncoder().encode(_builder(spec).build()))
-    built["annotations"] = {"list": []}
+    built["annotations"] = {"list": [_annotation(query) for query in _ANNOTATIONS]}
     built["templating"] = {"list": built.get("templating", {}).get("list", [])}
     if spec.variables:
         return built
