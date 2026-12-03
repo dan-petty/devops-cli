@@ -12,6 +12,10 @@
   "kubernetes": {
     "managerFilePatterns": ["/^k8s/devops/.+\\.ya?ml$/"]
   },
+  "pip-compile": {
+    "description": "The hashed requirements of the program copier of the Service image (#7785): Renovate runs the uv pip compile command of the header of python/copier.txt again, as for the tools of the devtools image.",
+    "managerFilePatterns": ["/^python/[^/]+\\.txt$/"]
+  },
   "customManagers": [
     {
       "customType": "regex",

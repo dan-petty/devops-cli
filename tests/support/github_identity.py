@@ -32,7 +32,7 @@ def token_seen(env: Mapping[str, str]) -> str | None:
 def fail_the_github_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make `gh auth token` print no token from now on, as when gh has no login."""
     unauthenticated = ERRORS.git.github_unauthenticated.format(status=1)
-    monkeypatch.setattr(process, "_github_token", None)
+    monkeypatch.setattr(process, "_github_tokens", {})
     monkeypatch.setattr(process, "_lookup_github_token", lambda: ("", unauthenticated))
 
 

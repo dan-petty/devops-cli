@@ -1172,7 +1172,7 @@ def pin_github_session(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 
     drop_session()
     process.reset_github_token()
-    monkeypatch.setattr(process, "_github_token", PINNED_GITHUB_TOKEN)
+    monkeypatch.setattr(process, "_github_tokens", {None: (PINNED_GITHUB_TOKEN, None)})
     yield PINNED_GITHUB_TOKEN
     drop_session()
 

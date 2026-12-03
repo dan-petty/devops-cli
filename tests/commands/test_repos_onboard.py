@@ -178,18 +178,25 @@ def _hook_requests(harness: OnboardHarness) -> list[str]:
     ]
 
 
-def test_a_default_webhook_url_is_a_person_step(
+def test_a_default_webhook_url_gives_a_step_that_changes_no_config_file(
     cli: Callable[..., Any], onboard_github: OnboardHarness, config: Callable[..., Any]
 ) -> None:
+    """An agent does the step, and an agent never changes the config file (AGENTS.md rule 12): the
+    step gives the URL through the variable of the setting, not through `devops config set`
+    (#7785)."""
+    from devops_cli.config.env import setting_variables
+
     _onboarded(onboard_github, onboard_github.state)
     config(service={"repos": [REPO], "webhook_url": _default_webhook_url()})
 
     result = cli("repos", "onboard", "--all", "--plan")
 
-    steps = result.stdout.split("Person steps:")[-1]
+    steps = "".join(result.stdout.split("Person steps:")[-1].split())
     assert result.exit_code == 0, result.output
     assert "12. Webhook: person" in result.stdout
     assert "service.webhook_url" in steps
+    assert setting_variables()["service.webhook_url"] in steps
+    assert "devopsconfigset" not in steps
     assert _hook_requests(onboard_github) == []
 
 

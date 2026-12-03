@@ -1132,7 +1132,7 @@ def test_each_identity_keeps_its_own_quota(
     try:
         with faked_children(side_effect=child):
             for token in tokens:
-                monkeypatch.setattr(process, "_github_token", token)
+                monkeypatch.setattr(process, "_github_tokens", {None: (token, None)})
                 limiter = get_github_rate_limiter()
                 limiter.update_quota(
                     "core", remaining=5000, limit=5000, reset_epoch=time.time() + 60.0

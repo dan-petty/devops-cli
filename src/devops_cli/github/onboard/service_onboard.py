@@ -10,12 +10,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from devops_cli.config.constants import (
+    CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS,
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_OPENSPEC_SPECS_DIR,
     CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
     CONST_ROADMAP_ONBOARD_ISSUE_TITLE,
 )
 from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
+from devops_cli.core.process import token_permissions_scope
 from devops_cli.github.onboard.model import OnboardOptions, OnboardReport, PersonStep, Row, RowState
 from devops_cli.github.onboard.run import onboard_repository
 from devops_cli.github.repo_ref import RepoRef
@@ -288,14 +290,20 @@ def run_onboard_for_repo(
     settings: Settings,
     workdir: Path | None = None,
 ) -> OnboardServiceResult:
-    """Run automated onboarding checks and Label/Template PR writes for `repo` (#4664)."""
+    """Run automated onboarding checks and Label/Template PR writes for `repo` (#4664).
+
+    As the App, each token of the round asks for `CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS`:
+    GitHub gives the Code Quality setup, the bypass actors, the environments and their secrets
+    only to the reads of the drift check (#7785).
+    """
     repo_ref = RepoRef(repo)
-    if workdir is not None:
-        return _run_with_workdir(repo_ref, session=session, settings=settings, workdir=workdir)
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        return _run_with_workdir(
-            repo_ref, session=session, settings=settings, workdir=Path(tmp_dir)
-        )
+    with token_permissions_scope(CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS):
+        if workdir is not None:
+            return _run_with_workdir(repo_ref, session=session, settings=settings, workdir=workdir)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            return _run_with_workdir(
+                repo_ref, session=session, settings=settings, workdir=Path(tmp_dir)
+            )
 
 
 def run_onboard_managed_repos(

@@ -93,7 +93,7 @@ from devops_cli.core import process
 
 
 def test_a_support_fixture_reaches_a_nested_test(no_github_identity: None) -> None:
-    assert process._github_token is None
+    assert process._github_tokens == {}
 
 
 def test_devops_cli_binds_its_config_directory_under_the_isolated_home() -> None:
