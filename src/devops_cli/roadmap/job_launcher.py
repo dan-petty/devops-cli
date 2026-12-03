@@ -3,7 +3,7 @@
 
 A row gives a `RunnerUnit`: the row, the repository and the item, the args of the command, the
 size of the pod, the name, the deadline, and its own labels and annotations. The seam builds the
-Job with `build_job`: the runner image of the template, the args only, a row of `RUNNER_SIZES`
+Job with `build_job`: the runner image of the template, the args only, the row of `RUNNER_SIZES`
 with a memory limit equal to its memory request (#7422), a GitHub token for the one repository, and
 the labels of ADR 0022 with the component `roadmap-<row>`. The admission policy
 `roadmap-service-jobs` admits that Job. Only the

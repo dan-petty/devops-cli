@@ -293,9 +293,10 @@ def _sized(job: dict[str, Any]) -> tuple[Any, ...]:
 
 
 @pytest.mark.usefixtures("no_continuation")
-def test_a_plan_with_few_files_gets_a_smaller_job_than_a_plan_with_many(
+def test_a_plan_with_few_files_gets_the_same_job_as_a_plan_with_many(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
+    """The table has one row, so the number of files of a plan does not size the Job (#8213)."""
     push_staged_branch(stage_repo, tasks=_plan_of(0))
     seed_staged(store)
     _round(store, stage_repo)
@@ -305,14 +306,11 @@ def test_a_plan_with_few_files_gets_a_smaller_job_than_a_plan_with_many(
 
     _round(store, stage_repo)
 
-    small, large = (_sized(job) for job in _jobs(kube))
-    assert (small, large) == (
-        ("2", "2", "2", "5Gi", "5Gi"),
-        ("4", "4", "4", "11Gi", "11Gi"),
-    )
+    few, many = (_sized(job) for job in _jobs(kube))
+    assert (few, many) == (("4", "4", "4", "11Gi", "11Gi"),) * 2
 
 
-def test_a_planned_item_is_sized_from_the_plan_on_the_default_branch(
+def test_a_planned_item_gets_the_row_of_the_table(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
     number = seed_staged(store)
