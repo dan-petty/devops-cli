@@ -2,7 +2,7 @@
   "name": "devops-cli",
   "private": true,
   "devDependencies": {
-    "@fission-ai/openspec": "2.2.0",
+    "@fission-ai/openspec": "2.3.0",
     "style-dictionary": "5.8.0"
   },
   "overrides": {
