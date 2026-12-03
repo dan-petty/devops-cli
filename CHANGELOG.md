@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.8](https://github.com/dan-petty/devops-cli/compare/v0.273.7...v0.273.8) (2026-12-03)
+
+
+### Bug Fixes
+
+* **roadmap:** four kinds of attempts write a true result line ([#8215](https://github.com/dan-petty/devops-cli/issues/8215)) ([2d43dc3](https://github.com/dan-petty/devops-cli/commit/2d43dc36a537aff4fca31c9e7f373e470d6e7f8b))
+
 ## [0.273.7](https://github.com/dan-petty/devops-cli/compare/v0.273.6...v0.273.7) (2026-12-03)
 
 
