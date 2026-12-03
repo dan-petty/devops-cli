@@ -41,3 +41,14 @@ The shared preset `github>dan-petty/infra//renovate/base` SHALL set `automerge: 
 #### Scenario: A major update waits for a person
 - **WHEN** Renovate opens a pull request for a major update that is not a security fix
 - **THEN** the body of the pull request says that automerge is off
+
+### Requirement: The Renovate config moves pydantic-ai and fastmcp together and skips a release that no lock can hold
+The `packageRules` of `.github/renovate.json` SHALL put `pydantic-ai`, `pydantic-ai-slim`, `pydantic-ai-harness` and `fastmcp` in one group, so one pull request moves a pydantic-ai cap on `fastmcp-slim` and the `fastmcp` pin together. A rule that skips a release SHALL name that release with `allowedVersions: "!=<version>"` and SHALL NOT block each later release. The file SHALL hold no rule for a package that no file of the repository names.
+
+#### Scenario: The config validates
+- **WHEN** a person runs `npx --yes --package renovate@44.239.2 -- renovate-config-validator --strict --no-global .github/renovate.json`
+- **THEN** the command exits 0
+
+#### Scenario: The pinned set resolves
+- **WHEN** a person runs `uv lock --check` on a checkout of main
+- **THEN** the command exits 0, with pydantic-ai and fastmcp at the versions that `pyproject.toml` pins
