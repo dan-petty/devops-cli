@@ -49,6 +49,7 @@ from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
+from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_run import NOW, REPO
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "cluster")
@@ -701,6 +702,60 @@ def test_a_drafted_delivery_draft_that_no_unit_takes_stops_its_item_once(
         1,
         True,
     )
+
+
+@pytest.mark.parametrize(
+    ("check", "conclusion", "mergeable", "klass", "infra"),
+    [
+        ("Static Analysis", "FAILURE", "MERGEABLE", "lint", "false"),
+        ("Tests & Coverage", "SUCCESS", "CONFLICTING", "conflict", "false"),
+        ("Tests & Coverage", "CANCELLED", "MERGEABLE", "ci_infra", "true"),
+    ],
+    ids=["lint", "conflict", "cancelled"],
+)
+def test_a_stop_of_the_watch_row_logs_one_result_line_of_implement(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    check: str,
+    conclusion: str,
+    mergeable: str,
+    klass: str,
+    infra: str,
+) -> None:
+    """The stop of a delivery draft logs one `stopped` line of implement with the class of the
+    stop, the draft in `pull` and the name `row=watch`, so the measure of the job shows the stop
+    (#8183). The row stops an item once, so three rounds log one line."""
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        mergeable=mergeable,
+        check_state="SUCCESS" if conclusion == "SUCCESS" else "FAILURE",
+        check_conclusion=conclusion,
+        check_name=check,
+    )
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node] * 3)
+
+    assert result_fields(caplog) == [
+        {
+            "job": "implement",
+            "repo": REPO,
+            "item": f"#{issue}",
+            "result": "stopped",
+            "success": "false",
+            "class": klass,
+            "infra": infra,
+            "first_pass": "false",
+            "pull": str(pr_num),
+            "row": "watch",
+            "pipeline": "1",
+            "unit": "-",
+        }
+    ]
 
 
 @pytest.mark.parametrize(

@@ -35,7 +35,7 @@ from devops_cli.roadmap.job_grade_report import (
     plan_grade_queries,
     render_grade_report,
 )
-from devops_cli.roadmap.job_result import LINE_PREFIX, RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import LINE_PREFIX, WATCH_STOP, RoadmapJob, log_job_result
 from devops_cli.roadmap.pr_verdict import BotPull, PullKind, PullState, Verdict
 from devops_cli.server.json_logs import JsonLogFormatter
 from tests.support.fakes.clock import ClockFake
@@ -298,6 +298,7 @@ def test_a_trend_window_that_is_the_report_window_is_queried_once() -> None:
         "seconds_max@24h",
         "seconds_sum@24h",
         "drafted@24h",
+        "watch_stops@24h",
         "tool_calls@24h",
         "tool_errors@24h",
         "counts@6h",
@@ -508,6 +509,70 @@ def test_the_implement_row_scores_the_drafted_lines_of_each_pull_request_once(
     ) == (5, 3, 2, 1)
 
 
+def test_a_stop_of_the_watch_row_and_the_drafted_line_of_its_pull_request_count_one_delivery(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The watch row logs a `stopped` line for the draft of a Job that logged `drafted`, so one
+    delivery has two lines (#8183). The stop is the outcome of that hand-off: each stop line takes
+    one `drafted` line of its pull request out of the attempts, and the stop line counts. Item 7
+    stopped on a lint check, and a person merged its draft later: 1 failure, and no success. Item
+    8 stopped on a cancelled check: 1 infrastructure cut, and no attempt. Item 9 had two Jobs on
+    one draft, which stopped and closed: the stop and the other Job are 2 failures. Item 10 merged
+    with no stop: 1 success, a first pass."""
+    caplog.clear()
+    stops = ((7, 30, FailureClass.LINT), (8, 31, FailureClass.CI_INFRA), (9, 32, FailureClass.TEST))
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        for item, pull in ((7, 30), (8, 31), (9, 32), (9, 32), (10, 33)):
+            counts = {"repair_rounds": 0, "tokens": 1000, "seconds": 60, "pull": pull}
+            log_job_result(RoadmapJob.IMPLEMENT, GRADES_REPO, item, "drafted", counts=counts)
+        for item, pull, failure in stops:
+            log_job_result(
+                RoadmapJob.IMPLEMENT,
+                GRADES_REPO,
+                item,
+                "stopped",
+                failure=failure,
+                counts={"pull": pull},
+                names=WATCH_STOP,
+            )
+    loki = LokiFake()
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    loki.serve(web)
+    queries = plan_grade_queries(GradeWindow.D7)
+    answers = query_loki_metrics([query.expr for query in queries], LOKI_URL)
+    merged, closed = PullState.MERGED, PullState.CLOSED
+    verdicts = VerdictRead(
+        bot="example-bot[bot]",
+        partial_score=0.5,
+        pulls=[
+            BotPull(GRADES_REPO, 30, PullKind.DELIVERY, None, item=7, state=merged),
+            BotPull(GRADES_REPO, 31, PullKind.DELIVERY, None, item=8, draft=True),
+            BotPull(GRADES_REPO, 32, PullKind.DELIVERY, None, item=9, state=closed),
+            BotPull(GRADES_REPO, 33, PullKind.DELIVERY, None, item=10, state=merged),
+        ],
+    )
+
+    report = build_grade_report(
+        GradeWindow.D7,
+        None,
+        LOKI_URL,
+        {query.key: answer for query, answer in zip(queries, answers, strict=True)},
+        verdicts,
+    )
+
+    row = _row(report, "implement", GRADES_REPO)
+    assert (
+        row.measure.attempts,
+        row.measure.successes,
+        row.measure.first_pass,
+        row.drafts_pending,
+        row.infra_attempts,
+        row.all_attempts,
+    ) == (4, 1, 1, 0, 1, 5)
+
+
 def test_with_no_bot_the_implement_row_counts_the_lines_as_written(
     web: WebFake, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -663,6 +728,10 @@ def test_each_planned_query_keeps_only_its_used_labels() -> None:
     drafted_expr = by_key[f"{GradeQueryKind.DRAFTED}@{GradeWindow.D7}"]
     assert '| roadmap_job="implement" | result="drafted" | infra="false"' in drafted_expr
     assert "| keep repo, item, pull, repair_rounds [7d]" in drafted_expr
+
+    stops_expr = by_key[f"{GradeQueryKind.WATCH_STOPS}@{GradeWindow.D7}"]
+    assert '| roadmap_job="implement" | result="stopped" |= " row=watch "' in stops_expr
+    assert "| keep repo, item, pull [7d]" in stops_expr
 
     fp_expr = by_key[f"{GradeQueryKind.FIRST_PASSES}@{GradeWindow.D7}"]
     assert '| success="true" | infra="false"' in fp_expr

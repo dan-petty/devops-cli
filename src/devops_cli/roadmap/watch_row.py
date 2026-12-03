@@ -92,6 +92,7 @@ from devops_cli.roadmap.jev_completeness import (
     check_completeness,
     completeness_note,
 )
+from devops_cli.roadmap.job_result import WATCH_STOP, RoadmapJob, log_job_result
 from devops_cli.roadmap.release_feed import closing_numbers
 from devops_cli.roadmap.stage.stage_criteria import acceptance_criteria
 from devops_cli.roadmap.status_sync import (
@@ -604,7 +605,9 @@ def _stop_unowned_draft(
     draft, so the item takes the stop flow that the Job gave it before: one stop comment that
     names the check or the conflict, Status Blocked, `implement.stopped`, the class and
     `implement.result` stopped. The stop holds the item, so the ready path no longer takes the
-    draft (`takes_ready_path`) and the row stops it once."""
+    draft (`takes_ready_path`) and the row stops it once. The stop then logs one `stopped` line of
+    implement with its class, the draft in `pull` and the name of `WATCH_STOP`, because the last
+    line of the Job says `drafted` (#8183)."""
     texts = MESSAGES.roadmap
     check: str | None = None
     if found.verdict is PRVerdict.CONFLICT:
@@ -637,6 +640,15 @@ def _stop_unowned_draft(
             ImplementRecordKey.CHECK: check,
             ImplementRecordKey.RESULT: ImplementResult.STOPPED.value,
         },
+    )
+    log_job_result(
+        RoadmapJob.IMPLEMENT,
+        ctx.repo,
+        item.number,
+        ImplementResult.STOPPED.value,
+        failure=klass,
+        counts={"pull": state.pull},
+        names=WATCH_STOP,
     )
 
 

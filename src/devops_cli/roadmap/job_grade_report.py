@@ -28,6 +28,11 @@ of the newest delivery of its item. The window grade, its first passes and its e
 success take this score. The versions and the trend count the
 lines as written, and with no bot the report reads no delivery, so a `drafted` line counts as its
 line says.
+
+The watch row logs a `stopped` line with the name of `WATCH_STOP` when it stops the item of a draft
+(#8183). The Job of that draft logged `drafted`, so one delivery has two lines. The stop is the
+outcome of that hand-off: for each such stop line the report takes one `drafted` line of the same
+pull request out of the attempts, and the stop line counts as written.
 """
 
 from __future__ import annotations
@@ -58,7 +63,13 @@ from devops_cli.roadmap.job_grade import (
     measure_grade,
     share,
 )
-from devops_cli.roadmap.job_result import FIRST_PASS_LIMITS, LINE_PREFIX, CountLimit, RoadmapJob
+from devops_cli.roadmap.job_result import (
+    FIRST_PASS_LIMITS,
+    LINE_PREFIX,
+    WATCH_STOP,
+    CountLimit,
+    RoadmapJob,
+)
 from devops_cli.roadmap.judge_verdict import (
     JudgeOutcomeRead,
     JudgeVerdictSummary,
@@ -106,6 +117,7 @@ class GradeQueryKind(StrEnum):
     SECONDS_MAX = "seconds_max"
     SECONDS_SUM = "seconds_sum"
     DRAFTED = "drafted"
+    WATCH_STOPS = "watch_stops"
     TOOL_CALLS = "tool_calls"
     TOOL_ERRORS = "tool_errors"
 
@@ -191,12 +203,16 @@ _FIRST_PASS_COUNTS: Final = tuple(
 )
 _FIRST_PASS_KEEP: Final = f"{_KEY}, {', '.join(_FIRST_PASS_COUNTS)}"
 _DRAFTED_KEEP: Final = "repo, item, pull, repair_rounds"
+# The `stopped` lines of implement that the watch row wrote (#8183), by their pull request.
+_WATCH_STOP_KEEP: Final = "repo, item, pull"
+_WATCH_STOP_FILTER: Final = " ".join(f"{name}={value}" for name, value in WATCH_STOP.items())
 _COUNT_KINDS: Final = frozenset(
     {
         GradeQueryKind.COUNTS,
         GradeQueryKind.CLASSES,
         GradeQueryKind.FIRST_PASSES,
         GradeQueryKind.DRAFTED,
+        GradeQueryKind.WATCH_STOPS,
         GradeQueryKind.TOOL_CALLS,
         GradeQueryKind.TOOL_ERRORS,
     }
@@ -210,6 +226,8 @@ _MIN_SPLIT_SECONDS: Final = 3600
 _HTTP_BAD_REQUEST: Final = 400
 
 type _Key = tuple[str, str | None]
+# One delivery: the repository in lower case, the item and the pull request.
+type _Delivery = tuple[str, int, int]
 
 
 class ClassCount(BaseModel):
@@ -442,9 +460,9 @@ class VerdictRead:
         return max(found, key=lambda pull: pull.number) if found else None
 
 
-def _lines(repo: RepoRef | None) -> str:
-    """The log pipeline of the result lines, with the fields as labels."""
-    pipeline = f"{RESULT_LINES} | regexp `{_FIELDS}`"
+def _lines(repo: RepoRef | None, fields: str = _FIELDS) -> str:
+    """The log pipeline of the result lines, with the fields `fields` as labels."""
+    pipeline = f"{RESULT_LINES} | regexp `{fields}`"
     if repo is not None:
         pipeline += f" | repo=~`(?i){re.escape(repo.display)}`"
     return pipeline
@@ -473,14 +491,19 @@ def _query_expr(kind: GradeQueryKind, duration: str, repo: RepoRef | None) -> st
                 f'{lines} | success="false" | infra="false" | keep {by}, success, infra [{duration}]))'
             )
         case GradeQueryKind.DRAFTED:
-            pipeline = f"{RESULT_LINES} | regexp `{_ITEM_FIELDS}`"
-            if repo is not None:
-                pipeline += f" | repo=~`(?i){re.escape(repo.display)}`"
             return (
                 f"sum by ({_DRAFTED_KEEP}) (count_over_time("
-                f'{pipeline} | roadmap_job="{RoadmapJob.IMPLEMENT}" | result="drafted" '
+                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.IMPLEMENT}" '
+                f'| result="drafted" '
                 f'| infra="false" {_count_label("repair_rounds")} {_count_label("pull")} '
                 f"| keep {_DRAFTED_KEEP} [{duration}]))"
+            )
+        case GradeQueryKind.WATCH_STOPS:
+            return (
+                f"sum by ({_WATCH_STOP_KEEP}) (count_over_time("
+                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.IMPLEMENT}" '
+                f'| result="stopped" |= " {_WATCH_STOP_FILTER} " {_count_label("pull")} '
+                f"| keep {_WATCH_STOP_KEEP} [{duration}]))"
             )
         case GradeQueryKind.FIRST_PASSES:
             counts = " ".join(_count_label(count) for count in _FIRST_PASS_COUNTS)
@@ -697,6 +720,7 @@ class _Answers:
     first_passes: Counter[_Key]
     efficiency: Mapping[GradeQueryKind, dict[_Key, float]]
     drafted: list[_Drafted]
+    watch_stops: Counter[_Delivery]
     tool_calls: dict[_Key, dict[str, int]]
     tool_errors: dict[_Key, list[_ToolErrorEntry]]
 
@@ -716,23 +740,41 @@ def _drafted(answer: PrometheusQueryResult) -> list[_Drafted]:
     ]
 
 
+def _watch_stops(answer: PrometheusQueryResult) -> Counter[_Delivery]:
+    """The count of the `stopped` lines that the watch row wrote for each pull request (#8183)."""
+    stops: Counter[_Delivery] = Counter()
+    for series in answer.series:
+        labels = series.labels
+        if labels.get("item", "").isdigit() and labels.get("pull", "").isdigit():
+            delivery = labels.get("repo", "").casefold(), int(labels["item"]), int(labels["pull"])
+            stops[delivery] += round(_number(series.value))
+    return stops
+
+
 @dataclass
 class _Linked:
     """The forge outcome of the `drafted` lines of one repository (#6559): the lines whose
-    delivery succeeded, failed or is a draft, and the first passes among the successes and among
-    all the lines."""
+    delivery succeeded, failed or is a draft, the lines that a stop line of the watch row counts
+    in their place (#8183), and the first passes among the successes and among all the lines."""
 
     successes: int = 0
     failures: int = 0
     pending: int = 0
+    stopped: int = 0
     first_successes: int = 0
     first_lines: int = 0
 
 
-def _link(drafted: Sequence[_Drafted], repo: str | None, verdicts: VerdictRead) -> _Linked:
+def _link(
+    drafted: Sequence[_Drafted],
+    stops: Mapping[_Delivery, int],
+    repo: str | None,
+    verdicts: VerdictRead,
+) -> _Linked:
     """Score the `drafted` lines of `repo` by their forge outcome (#6559). The lines that name one
-    pull request are scored once, by that pull request (`_score_pull`). A line written before the
-    field takes the outcome of the newest delivery of its item."""
+    pull request are scored once, by that pull request and its stops of the watch row
+    (`_score_pull`). A line written before the field takes the outcome of the newest delivery of
+    its item."""
     linked = _Linked()
     by_pull: defaultdict[tuple[int, int], list[_Drafted]] = defaultdict(list)
     for lines in drafted:
@@ -751,36 +793,47 @@ def _link(drafted: Sequence[_Drafted], repo: str | None, verdicts: VerdictRead) 
             linked.failures += lines.lines
         else:
             linked.pending += lines.lines
-    for (_, number), group in by_pull.items():
-        _score_pull(linked, group, verdicts.pull(group[0].repo, number))
+    for (item, number), group in by_pull.items():
+        stopped = stops.get(((repo or "").casefold(), item, number), 0)
+        _score_pull(linked, group, verdicts.pull(group[0].repo, number), stopped)
     return linked
 
 
-def _score_pull(linked: _Linked, group: Sequence[_Drafted], pull: BotPull | None) -> None:
-    """Score the n `drafted` lines of one pull request once, by its forge outcome: a success
-    counts 1 success and n - 1 failures, because an earlier Job of the same pull request did not
-    reach the outcome alone; a failure counts n failures; a draft, or a pull request that the
-    search did not find, keeps the n lines pending. The success is a first pass only for one line
-    with no repair round."""
+def _score_pull(
+    linked: _Linked, group: Sequence[_Drafted], pull: BotPull | None, stops: int = 0
+) -> None:
+    """Score the `drafted` lines of one pull request once. Each of the `stops` stop lines of the
+    watch row is the outcome of one hand-off, so it takes one `drafted` line out of the attempts
+    (#8183). The n lines that stay take the forge outcome: a success counts 1 success and n - 1
+    failures, because an earlier Job of the same pull request did not reach the outcome alone; a
+    failure counts n failures; a draft, or a pull request that the search did not find, keeps the
+    n lines pending. The success is a first pass only for one line with no repair round and no
+    stop."""
     count = sum(lines.lines for lines in group)
     linked.first_lines += sum(lines.lines for lines in group if lines.first_pass)
+    stopped = min(stops, count)
+    linked.stopped += stopped
+    left = count - stopped
+    if not left:
+        return
     outcome = forge_outcome(pull) if pull is not None else None
     if outcome is ForgeOutcome.SUCCESS:
         linked.successes += 1
-        linked.failures += count - 1
+        linked.failures += left - 1
         linked.first_successes += 1 if count == 1 and group[0].first_pass else 0
     elif outcome is ForgeOutcome.FAILURE:
-        linked.failures += count
+        linked.failures += left
     else:
-        linked.pending += count
+        linked.pending += left
 
 
 def _forge_counts(counts: _Counts, linked: _Linked) -> _Counts:
     """`counts` with each `drafted` line scored by its forge outcome: a draft leaves the attempts,
-    and a failed delivery takes its success back."""
-    taken_back = linked.failures + linked.pending
+    a failed delivery takes its success back, and a line that a stop line of the watch row counts
+    in its place leaves the attempts (#8183)."""
+    taken_back = linked.failures + linked.pending + linked.stopped
     return _Counts(
-        attempts=counts.attempts - linked.pending,
+        attempts=counts.attempts - linked.pending - linked.stopped,
         successes=counts.successes - taken_back,
         infra=counts.infra,
         all_successes=counts.all_successes - taken_back,
@@ -864,6 +917,7 @@ def _parse(window: GradeWindow, answers: Mapping[str, PrometheusQueryResult]) ->
         first_passes=_first_passes(answer(GradeQueryKind.FIRST_PASSES)),
         efficiency={kind: _by_key(answer(kind)) for kind in _EFFICIENCY},
         drafted=_drafted(answer(GradeQueryKind.DRAFTED)),
+        watch_stops=_watch_stops(answer(GradeQueryKind.WATCH_STOPS)),
         tool_calls=_tool_call_totals(answer(GradeQueryKind.TOOL_CALLS)),
         tool_errors=_tool_error_rows(answer(GradeQueryKind.TOOL_ERRORS)),
     )
@@ -936,7 +990,7 @@ def _workflow(
     pending: int | None = None
     judge_summary: JudgeVerdictSummary | None = None
     if job == RoadmapJob.IMPLEMENT and verdicts is not None:
-        linked = _link(parsed.drafted, repo, verdicts)
+        linked = _link(parsed.drafted, parsed.watch_stops, repo, verdicts)
         counts = _forge_counts(counts, linked)
         pending = linked.pending
         if first_pass is not None:

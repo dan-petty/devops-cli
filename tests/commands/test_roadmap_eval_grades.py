@@ -96,7 +96,7 @@ def test_the_options_choose_the_window_the_repository_and_the_loki(cli: Cli, web
     )
 
     report = json.loads(result.output)
-    assert (report["window"], report["repo"], len(web.sent)) == ("6h", "example/app", 15)
+    assert (report["window"], report["repo"], len(web.sent)) == ("6h", "example/app", 16)
 
 
 def test_a_repository_that_is_no_owner_and_name_is_refused(cli: Cli, web: WebFake) -> None:
