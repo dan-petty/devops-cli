@@ -63,8 +63,10 @@ counter `devops_cli_service_implement_jobs_total` counts the same Job once with 
 `failed`, whatever the state of the Job: a runner that writes its stop exits 0 (#4703). The runner
 records the class of its own stop in `implement.failure`. A Job that left the item without a result
 has only its log, so the round classifies that log (`failure.py`), records the class with the stop,
-and names the class and the action left in its comment. The runner pod is not scraped, so the Service
-counts.
+and names the class and the action left in its comment. A Job that failed with no result on an item
+that the round does not stop, such as an item that closed during the run, gets its class the same
+way: the round counts the class and writes it on the result line, and records no stop (#8176). The
+runner pod is not scraped, so the Service counts.
 
 **Needs fix.** The plan leaves out a Staged item while its draft holds the label `verdict/fix-plan`
 of a plan with an open finding (`implement.py`, #4477). The round returns such an item once for
@@ -172,6 +174,9 @@ logger = logging.getLogger(__name__)
 _GONE = "gone"
 # The results of a run that ended on purpose and is no stop.
 _ENDS_WITHOUT_STOP = frozenset({ImplementResult.DRAFTED.value, ImplementResult.YIELDED.value})
+# The results that the runner writes in one write with the counts of the tool calls of its run
+# (`RunReport`): a record with another result, or with none, holds the counts of an earlier Job.
+_ENDS_WITH_TOOL_COUNTS = frozenset({ImplementResult.DRAFTED.value, ImplementResult.STOPPED.value})
 # The exit status of a Job that the Job controller ended for its active deadline (SIGTERM).
 _DEADLINE_EXIT_STATUS = 143
 
@@ -282,30 +287,33 @@ def _recorded_failure(item: Item) -> FailureClass | None:
 
 
 def _failure_of(
-    item: Item, log: str, *, pod: PodEnd, stops: bool, stalled: bool
+    item: Item, log: str, *, pod: PodEnd, stops: bool, stalled: bool, failed: bool
 ) -> FailureClass | None:
     """The class of the failure that a Job left. A stop that the runner wrote has its class on
     record. A Job that left the item without a result has only its log and the status of its pod,
     so the class comes from them (#3065, #3727): the exit status and the reason of the container,
     and the reason and the message of a pod that the kubelet evicted (#5960). A Job that the
     Service ended for a stall went over its deadline, which is the exit status 143 of a Job over
-    its active deadline (#3063). A Job that ended with a result has no failure."""
-    if stops:
-        evidence = (
-            FailureEvidence(text=log, exit_status=_DEADLINE_EXIT_STATUS)
-            if stalled
-            else FailureEvidence(
-                text=log,
-                exit_status=pod.exit_status,
-                container_reason=pod.container_reason,
-                pod_reason=pod.reason,
-                pod_message=pod.message,
-            )
+    its active deadline (#3063). A Job that `failed` and left no result gets the class of its end
+    also when the report stops nothing, as for an item that closed during the run (#8176). Each
+    other Job that the report does not stop has no failure."""
+    if not stops:
+        if _record(item, ImplementRecordKey.STOPPED):
+            return _recorded_failure(item)
+        if not failed or _record(item, ImplementRecordKey.RESULT):
+            return None
+    evidence = (
+        FailureEvidence(text=log, exit_status=_DEADLINE_EXIT_STATUS)
+        if stalled
+        else FailureEvidence(
+            text=log,
+            exit_status=pod.exit_status,
+            container_reason=pod.container_reason,
+            pod_reason=pod.reason,
+            pod_message=pod.message,
         )
-        return classify_failure(evidence)
-    if _record(item, ImplementRecordKey.STOPPED):
-        return _recorded_failure(item)
-    return None
+    )
+    return classify_failure(evidence)
 
 
 def _comment(
@@ -422,7 +430,9 @@ def _report(
         return
     stops = _settles_as_stop(item)
     stall = ended.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED) if ended else None
-    failure = _failure_of(item, log, pod=pod, stops=stops, stalled=stall is not None)
+    stalled = stall is not None
+    failed = ended is not None and ended.state is JobState.FAILED
+    failure = _failure_of(item, log, pod=pod, stops=stops, stalled=stalled, failed=failed)
     digest = _record(item, ImplementRecordKey.JOB_DIGEST)
     if stops or ended is None:
         store.comment(
@@ -464,7 +474,7 @@ def _report(
                 },
             )
         else:
-            failure = _recorded_failure(item)
+            failure = _failure_of(item, log, pod=pod, stops=False, stalled=stalled, failed=failed)
             result = _attempt_result(item)
     _emit_implement_metrics(repo, item, _outcome(state, failure), failure, new_tokens)
     log_implement_attempt(
@@ -517,9 +527,12 @@ def _seconds(ended: ClusterJob | None) -> int:
 
 
 def _tool_stats(item: Item) -> tuple[dict[str, int], dict[str, str]]:
-    """Read tool call/error summary marks written by the implement runner, if present (#5179)."""
+    """Read tool call/error summary marks written by the implement runner, if present (#5179).
+    The runner writes them with its result, so a record whose result is not one of
+    `_ENDS_WITH_TOOL_COUNTS` holds the counts of an earlier Job of the item, and gives none
+    (#8176)."""
     raw = _record(item, ImplementRecordKey.TOOLS)
-    if not raw:
+    if not raw or _record(item, ImplementRecordKey.RESULT) not in _ENDS_WITH_TOOL_COUNTS:
         return {}, {}
     try:
         data = json.loads(raw)

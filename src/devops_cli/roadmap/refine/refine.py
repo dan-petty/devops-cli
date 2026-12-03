@@ -5313,20 +5313,25 @@ _FORM_CHECKS: Final[frozenset[JobCheck]] = frozenset(
 )
 
 
-def _form_check_line(result: RefinedItem) -> tuple[FailureClass | None, dict[str, str] | None]:
-    """The class of a round whose job failure holds a form check, and the name of each failed
-    part, such as `failed_1=acceptance_criteria.0.then`, or the class None and no name (#6327).
+def _failed_check_line(result: RefinedItem) -> tuple[FailureClass | None, dict[str, str] | None]:
+    """The class and the names of a round whose job failed, or the class None and no name for a
+    round with no job failure. The names `failed_<n>` give each failed check (#8176). A form
+    check gives the class `form_check` and the name of each failed part, such as
+    `failed_1=acceptance_criteria.0.then` (#6327). Each other check gives its own name after
+    them, such as `failed_1=missing_source`, and no class: the failure taxonomy has none for it.
     A failed `acceptance_criteria` check also records the investigation stop reason (#7266).
     A result line holds names only, so the brackets of a path are written as dots."""
-    if result.failure is None or not _FORM_CHECKS.intersection(result.failure.checks):
+    if result.failure is None:
         return None, None
-    names = {
-        f"failed_{index}": part.replace("[", ".").replace("]", "")
-        for index, part in enumerate(form_check_details(result.proposal), start=1)
-    }
-    if JobCheck.ACCEPTANCE_CRITERIA in result.failure.checks:
+    checks = result.failure.checks
+    has_form_check = bool(_FORM_CHECKS.intersection(checks))
+    parts = form_check_details(result.proposal) if has_form_check else ()
+    failed = [part.replace("[", ".").replace("]", "") for part in parts]
+    failed += [check.value for check in checks if check not in _FORM_CHECKS]
+    names = {f"failed_{index}": name for index, name in enumerate(failed, start=1)}
+    if JobCheck.ACCEPTANCE_CRITERIA in checks:
         names["stop_reason"] = result.stop_reason or "none"
-    return FailureClass.FORM_CHECK, names
+    return (FailureClass.FORM_CHECK if has_form_check else None), names
 
 
 def _log_attempt(
@@ -5334,7 +5339,8 @@ def _log_attempt(
 ) -> None:
     """Log the result line of one item of a round: the next step that the item waits on, or
     `error` with the class of the failed model call or of the failed write (#4845). A round whose
-    job failure holds a form check writes the class `form_check` and its failed parts (#6327)."""
+    job failed writes the name of each failed check, and the class `form_check` when one of them
+    is a form check (`_failed_check_line`, #6327, #8176)."""
     failure: FailureClass | None
     names: dict[str, str] | None
     if isinstance(result, RefineFailure):
@@ -5345,7 +5351,7 @@ def _log_attempt(
         outcome, failure, names = _CANNOT_BUILD_RESULT, None, None
     else:
         outcome = result.next_step.value
-        failure, names = _form_check_line(result)
+        failure, names = _failed_check_line(result)
     prior = result.item.job_record.get(RefineRecordKey.TRIES) or ""
     tries = (
         result.tries

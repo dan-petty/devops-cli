@@ -27,7 +27,9 @@ deletes each fix Job of any repository that has waited longer than
 **Report.** The round reads the result line of each ended fix Job of the repository once: the JSON
 line of the step on the log of its pod. It logs the outcome as the result line of the job
 `fix_checks`, counts it in `devops_cli_service_fix_checks_jobs_total`, and writes it on the Job in
-the annotation `roadmap.devops-cli/outcome`. A Job that left no result line has the outcome
+the annotation `roadmap.devops-cli/outcome`. Two outcomes are no attempt of the job and get no
+`roadmap job result:` line: `planned`, the dry run of a Job of mode `plan` (#8176), and `skipped`
+for a moved head (#6359). A Job that left no result line has the outcome
 `deadline` when its deadline ended it, `error` when its command exited 1, a typed stop such as a
 refused checkout, and `none` for each other end: a pod that an eviction or a drain ended with exit
 75, or that left no status. The alert `RoadmapFixChecksJobWithoutResult` reads the three.
@@ -135,6 +137,9 @@ OUTCOME_DEADLINE: Final[str] = "deadline"
 ROUND_ERROR: Final[str] = "round_error"
 _ERROR_EXIT: Final[int] = 1
 _MOVED_HEAD_REASON: Final[str] = "Head has moved"
+# The result of a step that ran with no `--confirm`, as the Job of mode `plan` runs it: the steps
+# `fix-checks` and `fix-conflict` use the same word (`FixConflictResult.PLANNED`).
+_DRY_RUN_RESULT: Final[str] = FixChecksResult.PLANNED.value
 # The reason of the condition Failed of a Job that its `activeDeadlineSeconds` ended.
 _DEADLINE_REASON: Final[str] = "DeadlineExceeded"
 # The containers of a Job on the phases that print the result line, in the order that it is read.
@@ -508,8 +513,11 @@ def _is_moved_head_skip(outcome: str, reason: str) -> bool:
 def _log_reported_job(
     job: ClusterJob, repo: str, job_kind: RoadmapJob, entry: _OutcomeEntry
 ) -> None:
-    """Write the `roadmap job result:` line for a reported Job unless it was a moved-head skip."""
-    if _is_moved_head_skip(entry.outcome, entry.reason):
+    """Write the `roadmap job result:` line for a reported Job that is an attempt of its job. A
+    moved-head skip is none (#6359). A dry run is none either: it judged the pull request and
+    wrote nothing, so its line would count a failed attempt for each day that the unit stays due
+    in mode `plan` (#8176)."""
+    if entry.outcome == _DRY_RUN_RESULT or _is_moved_head_skip(entry.outcome, entry.reason):
         return
     item = job.labels.get(ITEM_LABEL, "")
     seconds = round((job.ended - job.started).total_seconds()) if job.ended and job.started else 0
