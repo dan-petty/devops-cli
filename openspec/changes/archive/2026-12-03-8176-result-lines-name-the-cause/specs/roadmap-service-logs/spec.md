@@ -7,12 +7,12 @@ The implement report SHALL give a Job that has the condition Failed and left no 
 - **WHEN** the pull request of an item merged during the run, the container `agent` of its Job ended with exit status 137 and the reason `OOMKilled`, and the Job left no result
 - **THEN** the result line holds `result=stopped`, `class=oom` and `infra=true`, and the record of the item holds no `implement.stopped`
 
-### Requirement: The implement line holds the tool counts of its own Job only
-The implement result line SHALL hold `tool_calls`, `tool_errors`, `tool_error_top` and `tool_error_class` from `implement.tools` only when the record holds the result `drafted` or `stopped`, which the runner writes with those counts.
+### Requirement: The implement line holds the counts of its own Job only
+The write that records a new Job on its item SHALL clear `implement.tools` and `implement.repair_rounds`. The implement result line SHALL then hold `repair_rounds`, `tool_calls`, `tool_errors`, `tool_error_top` and `tool_error_class` only from the record that the runner of that Job wrote.
 
 #### Scenario: A Job that left no result after an earlier Job
-- **WHEN** the record of an item holds the tool counts of an earlier Job, and the next Job of the item fails with no result
-- **THEN** the result line of that Job holds no `tool_calls`, `tool_errors`, `tool_error_top` or `tool_error_class`
+- **WHEN** the record of an item holds the tool counts and 2 repair rounds of an earlier Job, and the next Job of the item fails with no result
+- **THEN** the result line of that Job holds `repair_rounds=0` and no `tool_calls`, `tool_errors`, `tool_error_top` or `tool_error_class`
 
 #### Scenario: A Job that ended at the draft
 - **WHEN** the runner of a Job recorded the result `drafted` with 37 tool calls and 2 tool errors

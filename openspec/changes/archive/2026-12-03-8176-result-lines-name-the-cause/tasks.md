@@ -4,11 +4,12 @@
 
 Kind: behavior.
 
-- [x] 1.1 Write failing tests: a killed Job of a closed item logs `class=oom infra=true`, and a Job
-  that left no result logs no tool counts of an earlier Job
-  - Verification: `$ uv run devops ci test tests/roadmap/implement/test_roadmap_implement_job_result.py`
-- [x] 1.2 Give a failed Job with no result the class of its end, and read the tool counts only
-  with the result of their run
+- [x] 1.1 Write failing tests: a killed Job of a closed item logs `class=oom infra=true` and
+  counts its class, and a Job that left no result logs no tool counts and no repair rounds of an
+  earlier Job
+  - Verification: `$ uv run devops ci test tests/roadmap/implement/test_roadmap_implement_job_result.py tests/roadmap/implement/test_roadmap_implement_submit.py`
+- [x] 1.2 Give a failed Job with no result the class of its end, and clear the tool counts and
+  the repair rounds of an earlier Job in the write that records a new Job
   - Verification: `$ uv run devops ci test tests/roadmap/implement/test_roadmap_implement_job_result.py tests/roadmap/implement/test_roadmap_implement_submit.py`
 
 ## 2. The refine line names each failed check
@@ -35,7 +36,9 @@ Kind: behavior.
 
 Kind: other.
 
-- [x] 4.1 State the rules in `docs/roadmap/job-success.md`, and add the row `fix_conflict`
+- [x] 4.1 State the rules in `docs/roadmap/job-success.md`, add the row `fix_conflict`, and
+  correct the statements of `docs/CLUSTER.md` and `docs/ROADMAP_WORKFLOW.md` that the change
+  makes wrong
   - Verification: `$ uv run devops ci --check --only docs,openspec`
 
 ## Workflow follow-up

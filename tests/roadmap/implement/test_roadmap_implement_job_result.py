@@ -162,18 +162,22 @@ def test_a_killed_job_of_an_item_that_closed_during_its_run_logs_the_class_of_it
     assert _held(store, number).job_record.get(ImplementRecordKey.STOPPED) is None
 
 
-def test_a_job_that_left_no_result_logs_no_tool_counts_of_an_earlier_job(
+def test_a_job_that_left_no_result_logs_no_counts_of_an_earlier_job(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
     api: GitHubApiFake,
     kube: FakeCluster,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The runner writes the counts of its tool calls with its result. A Job that left no result
-    wrote none, so the counts in the record are of an earlier Job of the item, and the line of
-    this Job leaves them out (#8176)."""
+    """The record of the item holds the tool counts and the repair rounds of an earlier Job. The
+    write that records the new Job clears them, so the line of a Job that left no result holds
+    none of them (#8176)."""
     number, _ = _ended_job(
-        store, staged_repo, kube, "Failed", earlier={ImplementRecordKey.TOOLS: TOOLS}
+        store,
+        staged_repo,
+        kube,
+        "Failed",
+        earlier={ImplementRecordKey.TOOLS: TOOLS, ImplementRecordKey.REPAIR_ROUNDS: "2"},
     )
     store.set_field(_held(store, number), ItemField.STATUS, "In Progress")
     kube.core.answers["read_namespaced_pod_log"] = "MemoryError: Cannot allocate memory\n"
@@ -182,10 +186,11 @@ def test_a_job_that_left_no_result_logs_no_tool_counts_of_an_earlier_job(
         IMPLEMENT_ROW.runner(store=store, repo=STAGE_REPO, clone_path=staged_repo.clone)
 
     (line,) = result_fields(caplog)
-    assert (line["result"], sorted(key for key in line if key.startswith("tool_"))) == (
-        "stopped",
-        [],
-    )
+    assert (
+        line["result"],
+        line["repair_rounds"],
+        sorted(key for key in line if key.startswith("tool_")),
+    ) == ("stopped", "0", [])
 
 
 def test_a_job_whose_runner_ended_at_the_draft_logs_a_success(

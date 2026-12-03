@@ -18,8 +18,8 @@ failure modes of each job. Three kinds of attempts write a line that hides the c
 
 - The implement report gives a Job that failed and left no result the class of its pod end and
   its log, also when it stops nothing: the item is closed, claimed, or in another Status.
-- The implement line holds the tool counts of the record only when the runner of the Job recorded
-  its result with them (`drafted` or `stopped`).
+- The write that records a new implement Job clears the tool counts and the repair rounds of an
+  earlier Job, so the line of a Job holds only the counts that its own runner recorded.
 - The refine line names each failed check of a job failure in the names `failed_<n>`. A form check
   keeps its class and its parts. Each other check gives its name and keeps `class=none`.
 - The watch row writes no result line for a fix-checks or fix-conflict Job that ended `planned`. It
@@ -37,6 +37,8 @@ the class of the agent run is dropped in files outside this item.
 
 - `roadmap-service-logs`
 - `roadmap-fix-checks`
+- `roadmap-implement-job/stops`
+- `roadmap-implement-job/record`
 
 ## Impact
 

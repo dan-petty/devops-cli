@@ -174,9 +174,6 @@ logger = logging.getLogger(__name__)
 _GONE = "gone"
 # The results of a run that ended on purpose and is no stop.
 _ENDS_WITHOUT_STOP = frozenset({ImplementResult.DRAFTED.value, ImplementResult.YIELDED.value})
-# The results that the runner writes in one write with the counts of the tool calls of its run
-# (`RunReport`): a record with another result, or with none, holds the counts of an earlier Job.
-_ENDS_WITH_TOOL_COUNTS = frozenset({ImplementResult.DRAFTED.value, ImplementResult.STOPPED.value})
 # The exit status of a Job that the Job controller ended for its active deadline (SIGTERM).
 _DEADLINE_EXIT_STATUS = 143
 
@@ -509,10 +506,9 @@ def _report(
 
 
 def _attempt_result(item: Item) -> str:
-    """The result of the attempt of a Job, as its runner recorded it: `drafted`, `yielded`,
-    `returned` or `stopped`. A Job that recorded no result, such as a pod that the kernel killed,
-    stopped (#4845). So did a Job that left its item out and is an attempt, after the free ones
-    (#8001)."""
+    """The result of the attempt of a Job, as its runner recorded it: `drafted`, `yielded` or
+    `stopped`. A Job that recorded no result, such as a pod that the kernel killed, stopped
+    (#4845). So did a Job that left its item out and is an attempt, after the free ones (#8001)."""
     recorded = _record(item, ImplementRecordKey.RESULT)
     results = {result.value for result in ImplementResult} - {ImplementResult.SKIPPED.value}
     return recorded if recorded in results else ImplementResult.STOPPED.value
@@ -527,12 +523,9 @@ def _seconds(ended: ClusterJob | None) -> int:
 
 
 def _tool_stats(item: Item) -> tuple[dict[str, int], dict[str, str]]:
-    """Read tool call/error summary marks written by the implement runner, if present (#5179).
-    The runner writes them with its result, so a record whose result is not one of
-    `_ENDS_WITH_TOOL_COUNTS` holds the counts of an earlier Job of the item, and gives none
-    (#8176)."""
+    """Read tool call/error summary marks written by the implement runner, if present (#5179)."""
     raw = _record(item, ImplementRecordKey.TOOLS)
-    if not raw or _record(item, ImplementRecordKey.RESULT) not in _ENDS_WITH_TOOL_COUNTS:
+    if not raw:
         return {}, {}
     try:
         data = json.loads(raw)
@@ -644,7 +637,9 @@ def _create(
     record that fails after the create would leave a Job that no item names, and a Job that dies
     early would leave its item eligible for a new Job in every round. A create that fails takes the
     record and the claim back. A round that dies between the two leaves a record of a Job that does
-    not exist, which the next round reports as gone and stops the item for. The name of the Job, or
+    not exist, which the next round reports as gone and stops the item for. The record also loses
+    the result, the tool counts and the repair rounds of an earlier Job of the item, so the report
+    of this Job reads only the counts that its own runner wrote (#8176). The name of the Job, or
     None, with nothing written, when an agent or a person claimed the item since the plan."""
     number = target.item.number
     settings = load_settings().roadmap.implement
@@ -655,6 +650,8 @@ def _create(
         ImplementRecordKey.JOB: name,
         ImplementRecordKey.JOB_STATE: None,
         ImplementRecordKey.RESULT: None,
+        ImplementRecordKey.TOOLS: None,
+        ImplementRecordKey.REPAIR_ROUNDS: None,
         ImplementRecordKey.JOB_DIGEST: image_digest(cronjob, RUNNER_TEMPLATE),
     }
     if not service_claim(store, number, marks):

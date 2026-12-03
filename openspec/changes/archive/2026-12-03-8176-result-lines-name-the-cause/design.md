@@ -7,10 +7,12 @@
    class, and a Job that failed with no `implement.result` gets `classify_failure` over its log and
    its pod end. The report still writes no stop and no comment for such an item. The second read
    of the item in `_report` uses the same function, so a Job whose item closes between the two
-   reads keeps its class.
-2. **The tool counts of the Job.** `RunReport` writes `implement.tools` in the same write as the
-   result `drafted` or `stopped`. `_tool_stats` gives the counts only for a record with one of
-   these results. The record of the item does not change.
+   reads keeps its class. The class goes where the class of a stop goes: the result line, the
+   line `implement attempt:`, `devops_cli_service_implement_failures_total` and the gauge of
+   failures in a row.
+2. **The counts of the Job.** `_create` clears `implement.tools` and `implement.repair_rounds`
+   in the claim write that records the new Job, beside `implement.result`. The report then reads
+   only the marks that the runner of that Job wrote.
 3. **The names of a failed refine check.** `failed_<n>` holds each failed part of a form check
    first, as before, then the value of each other `JobCheck` of the failure. The class stays
    `form_check` for a form check and `none` for each other check.
@@ -30,6 +32,11 @@
   (`src/devops_cli/roadmap/implement/implement_phases.py:359` returns before the write at line
   374), so a Job that yields at its start, or that ends before `prepare`, would keep the counts of
   the earlier Job. That file also belongs to another item.
+- **Read the tool counts only with a result of their run.** A filter in `_tool_stats` on the
+  results `drafted` and `stopped` leaves the marks of the earlier Job in the record and puts a
+  list of result words in the report. The watch row also writes the result `stopped` with no
+  counts (`src/devops_cli/roadmap/watch_row.py:638`), so such a record would pass the counts of
+  an earlier Job. The filter also leaves the repair rounds of a Job that ends before `prepare`.
 - **One failure class for each refine check.** The taxonomy has 24 classes, and `ACTION_BY_CLASS`
   gives each class one default action of the implement job. A check such as `missing_source` has
   no such action.
