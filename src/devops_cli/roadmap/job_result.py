@@ -63,9 +63,10 @@ _TEXT_NONE: Final = "-"
 
 class RoadmapJob(StrEnum):
     """A roadmap job that logs one result line for each attempt. `REFINE_JUDGE` is the review of
-    the proposal of refine for an item that a bot opened (`refine_judge`). `FIX_CHECKS` is the fix-checks Job
-    that the watch row starts, which the Service reports when it ends (#5027). `REVIEW` is the step
-    that gives a bot pull request its verdict (#5969). `CODE_REVIEW` is one session of
+    the proposal of refine for an item that a bot opened (`refine_judge`). `FIX_CHECKS` is the
+    fix-checks Job that the watch row starts, which the Service reports when it ends (#5027).
+    `REVIEW` is the step that gives a bot pull request its verdict (#5969). `CODE_REVIEW` is one
+    session of
     `devops review` on a pull request, a branch or a path (#5170); its name is not `review`, which
     the verdict step holds."""
 
