@@ -386,7 +386,6 @@ def test_the_rendered_inbox_names_each_section_with_its_lines(store: InMemoryRoa
     assert "Ready plan pull requests of the jobs (G1)" in text
     assert "Pull requests of people and agents" in text
     assert text.index("(G1)") < text.index("Pull requests of people and agents")
-    assert "devops argo cd applications get devops" in text
 
 
 def test_an_empty_inbox_says_that_nothing_waits(store: InMemoryRoadmapStore) -> None:

@@ -318,19 +318,28 @@ def inbox_cmd(
     of kind `owner` is an open owner question, and its step is the comment that answers it."""
     from datetime import UTC, datetime
 
+    from devops_cli.argo.client import read_application
+    from devops_cli.config.constants import CONST_ROADMAP_INBOX_DIGEST_APPLICATION
     from devops_cli.config.settings import load_settings
     from devops_cli.roadmap.inbox import emit_inbox_counts, read_inbox, render_inbox
-    from devops_cli.roadmap.request_plan import inbox_requests
+    from devops_cli.roadmap.inbox_digest import read_digest_lines
+    from devops_cli.roadmap.request_plan import digest_requests, inbox_requests
 
     kinds = None if kind is None else frozenset({kind})
     settings = load_settings()
     targets = _inbox_repos(repo, settings.service.repos)
     if dry_run or is_dry_run():
-        for target in targets:
+        for position, target in enumerate(targets):
             reads, writes = inbox_requests(target)
-            render_dry_run("inbox", target, reads, writes)
+            cluster_reads = digest_requests() if position == 0 else ()
+            render_dry_run("inbox", target, (*reads, *cluster_reads), writes)
         return
-    for target in targets:
+    # The digest lines are the state of the cluster, not of a repository: the first repository of
+    # the run lists them once (#4832).
+    cluster_lines = read_digest_lines(
+        CONST_ROADMAP_INBOX_DIGEST_APPLICATION, lambda name: read_application(settings, name)
+    )
+    for position, target in enumerate(targets):
         with _exit_on_failure("Could not read the inbox"):
             _, store = _open_store(target)
             inbox = read_inbox(
@@ -340,6 +349,7 @@ def inbox_cmd(
                 planned_limit=settings.roadmap.stage.planned_limit,
                 draft_days=settings.roadmap.inbox.draft_days,
                 wait_days=settings.roadmap.inbox.wait_days,
+                cluster_lines=cluster_lines if position == 0 else (),
             )
         emit_inbox_counts(inbox, repo=target)
         write_stdout(render_inbox(inbox, repo=target, kinds=kinds) + "\n")

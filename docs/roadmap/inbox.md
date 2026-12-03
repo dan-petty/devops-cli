@@ -25,6 +25,7 @@ The lines come in this order of classes:
 11. Claims with no activity for 7 days, class `claim`.
 12. Workflow labels of the package and labels of `.github/labels.yml` that the repository lacks or holds with another color or description, class `labels`.
 13. The state of the Planned queue, when the count of Planned items is at `roadmap.stage.planned_limit`, class `queue`. The stage job then plans only items with the priority `P0-Critical` or `P1-High`, and a refine round still takes New items. The line has no number and no age.
+14. The image digests that Argo CD has not rolled, class `digest` ([below](#the-image-digest)).
 
 A second list holds open owner questions on items that are not trackers (class `owner`). Each line lists the item number, age, question, and the clear command `gh issue comment <number> --body "<answer>"`. It also holds the other open pull requests of people and agents, class `person`. It marks the drafts.
 
@@ -64,9 +65,13 @@ A run sends these requests for each repository:
 
 `--dry-run` makes no request and lists these reads for each repository.
 
-## The image digest is not read
+## The image digest
 
-The inbox leaves out an image digest that is not rolled yet. It does not read that digest, because the digest is the state of the cluster: the read asks the Argo CD API, and the inbox reads GitHub only. A pod of the Service holds no cluster token, so it cannot read the digest either. The open item #4832 owns that line. To read the digest now, run `devops argo cd applications get devops`.
+The class `digest` lists an image that Argo CD has not rolled. The digest is the state of the cluster, so `devops roadmap inbox` reads it apart from GitHub. It reads the Argo CD Application `devops` through the API of `argocd.url`, with the token of the workstation, and asks the registry of each image that the Application pins as `<image>:<tag>@<digest>` which digest the tag names now. A pin whose tag names another digest is one line. The line names the image, the pinned digest and the digest of the tag, and its step is `devops argo cd applications get devops`. A registry that gives no digest is a line with its cause.
+
+When the cluster read fails, the class holds one line: the read needs the cluster, with the cause. A pod of the Service holds no cluster token and gets no new credential for this line, so there the line says that the read needs the cluster, and the rest of the inbox renders as before. The Service sends the gauge of the counted kinds only, so it makes no cluster read.
+
+The digest is not of one repository. A run lists it once, under the first repository of the run, and `--dry-run` lists its reads once.
 
 ## Where the rules are
 
