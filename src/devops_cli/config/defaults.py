@@ -1244,9 +1244,6 @@ DEFAULT_ROADMAP_STAGE_STEP_TOKENS: Final[int] = DEFAULT_AI_IMPLEMENT_CONTEXT_WIN
 # staged commit, and `extended` adds `references`, `read_issue` and `find_issues`. The last two
 # read GitHub through the client of the Service. `research` adds `search_web`.
 StageToolset = Literal["base", "extended", "research"]
-# The planner input of the stage eval: arm A is the input of the job, arm B adds the guide text of
-# `docs/roadmap/stage-guide.md` (#5501).
-StageArm = Literal["A", "B"]
 DEFAULT_ROADMAP_STAGE_TOOLSET: StageToolset = "extended"
 # The toolsets of the implement and review jobs (#3244): `base` is the tools that each job holds today.
 JobToolset = Literal["base"]
