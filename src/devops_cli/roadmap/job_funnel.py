@@ -24,6 +24,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.validation import ValidationError
+from devops_cli.github.issue_answer import answered_repository
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.logql import query_loki_metrics
 from devops_cli.lang import MESSAGES
@@ -444,7 +445,11 @@ def parse_issue_timeline(
     pulls_by_number: Mapping[int, Mapping[str, Any]] | None = None,
     pr_timelines: Mapping[int, Sequence[Mapping[str, Any]]] | None = None,
 ) -> FunnelItem | None:
-    """Extract an item's latest active `status/ready` cohort and PR milestones from its timeline."""
+    """Extract an item's latest active `status/ready` cohort and PR milestones from its timeline.
+
+    Each `cross-referenced` event of `events` comes from the repository of the item:
+    `read_repo_funnel_items` removes each other reference, because `pulls_by_number` and
+    `pr_timelines` hold the numbers of that one repository."""
     pulls_map = pulls_by_number or {}
     pr_map = pr_timelines or {}
 
@@ -867,6 +872,36 @@ def _read_pulls_since(
     return pulls
 
 
+def _named_repository(answer: Mapping[str, Any]) -> RepoRef | None:
+    """The repository that GitHub names in its answer for an issue or a pull request, or None
+    when the answer names none."""
+
+    def text(key: str) -> str | None:
+        value = answer.get(key)
+        return value if isinstance(value, str) else None
+
+    return answered_repository(
+        repository_url=text("repository_url"), url=text("url"), html_url=text("html_url")
+    )
+
+
+def _is_outside_reference(event: Mapping[str, Any], home: RepoRef | None) -> bool:
+    """Whether `event` is a `cross-referenced` event whose source is not in `home`, the
+    repository of the item.
+
+    A number of another repository names another issue or pull request in `home`, or none. The
+    plan pull request and the delivery pull request of an item are always in the repository of
+    the item, so the funnel reads no reference from outside it (#8178)."""
+    if event.get("event") != "cross-referenced":
+        return False
+    source = event.get("source")
+    src_issue = source.get("issue") if isinstance(source, Mapping) else None
+    if not isinstance(src_issue, Mapping):
+        return False
+    named = _named_repository(src_issue)
+    return named is None or named != home
+
+
 def _collect_cross_ref_prs(events: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     found: list[Mapping[str, Any]] = []
     for ev in events:
@@ -940,7 +975,10 @@ def _read_delivery_timelines(
 def read_repo_funnel_items(
     repo: RepoRef, *, since: datetime, session: GitHubSession | None = None
 ) -> list[FunnelItem]:
-    """Read issues, timelines, PR heads, and delivery `ready_for_review` events via `GitHubSession`."""
+    """Read issues, timelines, PR heads, and delivery `ready_for_review` events via `GitHubSession`.
+
+    A `cross-referenced` event stays in the timeline of an item only when GitHub names the same
+    repository for its source and for the item."""
     if session is None:
         from devops_cli.github.session import get_github_session
 
@@ -951,11 +989,14 @@ def read_repo_funnel_items(
     referenced_pr_issues: list[Mapping[str, Any]] = []
     for raw in raw_issues:
         number = int(raw["number"])
+        home = _named_repository(raw)
         timeline_path = (
             f"/repos/{repo.display}/issues/{number}/timeline?per_page={DEFAULT_GH_REST_PER_PAGE}"
         )
         events = [
-            dict(item) for item in session.paginate(timeline_path) if isinstance(item, Mapping)
+            dict(item)
+            for item in session.paginate(timeline_path)
+            if isinstance(item, Mapping) and not _is_outside_reference(item, home)
         ]
         issue_timelines[number] = events
         referenced_pr_issues.extend(_collect_cross_ref_prs(events))
