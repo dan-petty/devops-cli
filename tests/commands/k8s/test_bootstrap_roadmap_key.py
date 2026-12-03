@@ -29,7 +29,8 @@ UPDATE_URL = f"{GATEWAY}/key/update"
 ALIAS = "roadmap-service"
 KEYRING_KEY = "roadmap_service_llm_key"
 SECRET = ("devops", "roadmap-service-llm-key")
-OLD_KEY = "sk-old-key-of-the-alias-0001"
+STORED_KEY = "sk-stored-key-of-the-service-0001"
+FALLBACK_GROUP = "fallback-group-of-the-gateway"
 FIRST_MINT = "sk-minted-by-the-gateway-0001"
 SECOND_MINT = "sk-minted-by-the-gateway-0002"
 # The writes of a run that the order of a key replacement is about.
@@ -228,6 +229,11 @@ def _requests(web: WebFake, path: str) -> list[Any]:
     return [request.json for request in web.recorded if request.url == f"{GATEWAY}{path}"]
 
 
+def _run(*options: str) -> Any:
+    """Run the command on the gateway of the test."""
+    return runner.invoke(app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY, *options])
+
+
 def _replace(*options: str) -> Any:
     """Run the command with `--force` on the gateway of the test."""
     return runner.invoke(
@@ -255,6 +261,13 @@ def test_bootstrap_roadmap_key_dry_run(
         50.0,
         "7d",
     )
+    assert details["steps"] == [
+        "mint a key with no alias",
+        "store the key in the keyring",
+        "push the Secret",
+        "delete the old key",
+        "give the new key the alias",
+    ]
     assert (web.recorded, keyring_store.values, fake_cluster.applied_items()) == ([], {}, [])
 
 
@@ -467,35 +480,142 @@ def test_unreadable_service_configuration_mints_no_key(
     assert (web.recorded, keyring_store.values, fake_cluster.applied_items()) == ([], {}, [])
 
 
-def test_bootstrap_roadmap_key_existing_key_without_force(
+@pytest.fixture
+def stored_key(fake_cluster: FakeCluster, keyring_store: FakeKeyring) -> str:
+    """The keyring and the live Secret hold `STORED_KEY`, and the Deployment of the Service
+    exists."""
+    keyring_store.values[KEYRING_KEY] = STORED_KEY
+    fake_cluster.add_secret(*SECRET, {"api-key": STORED_KEY}, manager="devops-cli")
+    fake_cluster.workloads.add(("devops", "deployment/roadmap-service"))
+    return STORED_KEY
+
+
+def test_a_stored_key_gets_the_new_model_names_of_the_service_configuration(
     fake_cluster: FakeCluster,
     keyring_store: FakeKeyring,
     web: WebFake,
+    events: list[str],
     gateway: KeyGateway,
-    checkout: Path,
+    stored_key: str,
+    product_base: Path,
 ) -> None:
-    """A stored key is pushed as it is, so the command reads no Service configuration: the
-    checkout of this test holds no file."""
-    keyring_store.values["roadmap_service_llm_key"] = "sk-already-existing-key"
+    """The key holds a copy of the model list from its mint, so a model that the Service
+    configuration names later needs an update. The key value stays, so no workload restarts. The
+    owner adds the fallback group of the gateway by hand, so the command removes no name."""
+    gateway.hold(stored_key, models=[CHAT_MODEL, FALLBACK_GROUP])
 
-    result = runner.invoke(app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY])
+    result = _run()
+
+    added = [name for name in SERVICE_MODELS if name != CHAT_MODEL]
+    assert result.exit_code == 0
+    assert _requests(web, "/key/update") == [
+        {"key": stored_key, "models": [CHAT_MODEL, FALLBACK_GROUP, *added]}
+    ]
+    assert [event for event in events if event in WRITES] == [
+        "POST /key/update",
+        "kubectl apply --server-side",
+    ]
+    assert (keyring_store.values[KEYRING_KEY], _live_key(fake_cluster), list(gateway.keys)) == (
+        stored_key,
+        stored_key,
+        [stored_key],
+    )
+    # The command names the key by its hash, so no URL holds the key value.
+    assert [request.url for request in web.recorded if stored_key in request.url] == []
+
+
+def test_models_option_names_the_models_for_a_stored_key(
+    web: WebFake, gateway: KeyGateway, stored_key: str, checkout: Path
+) -> None:
+    """A given list needs no Service configuration: the checkout of this test holds no file."""
+    gateway.hold(stored_key, models=[CHAT_MODEL])
+
+    result = _run("--models", f"{CHAT_MODEL}, {FALLBACK_GROUP}")
+
+    assert (result.exit_code, _requests(web, "/key/update")) == (
+        0,
+        [{"key": stored_key, "models": [CHAT_MODEL, FALLBACK_GROUP]}],
+    )
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        pytest.param([FALLBACK_GROUP, *SERVICE_MODELS], id="holds-each-name"),
+        pytest.param([], id="permits-each-model"),
+    ],
+)
+def test_a_stored_key_that_permits_each_name_gets_no_update(
+    web: WebFake, gateway: KeyGateway, stored_key: str, product_base: Path, held: list[str]
+) -> None:
+    """The gateway reads an empty list as each model, so a list of names would remove that."""
+    gateway.hold(stored_key, models=held)
+
+    result = _run()
+
+    assert (result.exit_code, _requests(web, "/key/update"), gateway.keys[stored_key]) == (
+        0,
+        [],
+        {"key_alias": ALIAS, "models": held},
+    )
+
+
+@pytest.mark.parametrize("deleted", [False, True], ids=["unknown-key", "deleted-key"])
+def test_a_stored_key_that_the_gateway_does_not_hold_stops_the_run(
+    fake_cluster: FakeCluster,
+    web: WebFake,
+    gateway: KeyGateway,
+    stored_key: str,
+    product_base: Path,
+    deleted: bool,
+) -> None:
+    """Only a new key helps, so the error names the option that mints one."""
+    if deleted:
+        gateway.deleted[stored_key] = {"key_alias": ALIAS, "models": [CHAT_MODEL]}
+
+    result = _run()
+
+    assert result.exit_code != 0
+    assert "bootstrap-roadmap-key --force" in _message(result)
+    assert (_requests(web, "/key/update"), fake_cluster.applies()) == ([], [])
+
+
+def test_a_stored_key_gets_no_request_without_the_model_names(
+    web: WebFake, gateway: KeyGateway, stored_key: str, checkout: Path
+) -> None:
+    """The checkout of this test holds no Service configuration."""
+    result = _run()
+
+    assert result.exit_code != 0
+    assert "model names of the Service configuration" in _message(result)
+    assert web.recorded == []
+
+
+def test_dry_run_with_a_stored_key_prints_the_names_and_the_steps(
+    fake_cluster: FakeCluster, web: WebFake, stored_key: str, product_base: Path
+) -> None:
+    result = runner.invoke(app, ["bootstrap-roadmap-key", "--dry-run"])
 
     assert result.exit_code == 0
-    # No HTTP call was made to mint a new key
-    assert not any(r.url == GENERATE_URL for r in web.recorded)
-    # The existing key was preserved
-    assert keyring_store.values["roadmap_service_llm_key"] == "sk-already-existing-key"
+    details = json.loads(result.output[result.output.index("{") :])["details"]
+    assert (details["existing_key"], details["models"], details["steps"]) == (
+        True,
+        SERVICE_MODELS,
+        [
+            "read the model names of the stored key",
+            "add each model name that the key does not hold",
+            "push the Secret",
+        ],
+    )
+    assert (web.recorded, fake_cluster.applies()) == ([], [])
 
 
 @pytest.fixture
-def old_key(fake_cluster: FakeCluster, keyring_store: FakeKeyring, gateway: KeyGateway) -> str:
-    """The state before a rotation: the keyring and the live Secret hold `OLD_KEY`, the gateway
-    holds it under the alias, and the Deployment of the Service exists."""
-    keyring_store.values[KEYRING_KEY] = OLD_KEY
-    fake_cluster.add_secret(*SECRET, {"api-key": OLD_KEY}, manager="devops-cli")
-    fake_cluster.workloads.add(("devops", "deployment/roadmap-service"))
-    gateway.hold(OLD_KEY, models=["devops-*"])
-    return OLD_KEY
+def old_key(stored_key: str, gateway: KeyGateway) -> str:
+    """The state before a rotation: the stored key holds the alias on the gateway, with a model
+    list that permits no model of the Service."""
+    gateway.hold(stored_key, models=["devops-*"])
+    return stored_key
 
 
 def test_force_replaces_the_key_that_holds_the_alias(
@@ -579,7 +699,7 @@ def test_a_failed_delete_names_the_step_and_the_state(
     assert (_requests(web, "/key/update"), keyring_store.values[KEYRING_KEY]) == ([], FIRST_MINT)
     assert (_live_key(fake_cluster), sorted(gateway.keys)) == (
         FIRST_MINT,
-        sorted([FIRST_MINT, OLD_KEY]),
+        sorted([FIRST_MINT, STORED_KEY]),
     )
 
 
@@ -602,8 +722,8 @@ def test_a_failed_push_leaves_the_old_key_on_the_gateway(
     assert result.exit_code != 0
     assert "stopped at the step `push the Secret`" in message
     assert "Each older key stays on the gateway" in message
-    assert (_requests(web, "/key/delete"), _live_key(fake_cluster)) == ([], OLD_KEY)
-    assert gateway.holders(ALIAS) == [OLD_KEY]
+    assert (_requests(web, "/key/delete"), _live_key(fake_cluster)) == ([], STORED_KEY)
+    assert gateway.holders(ALIAS) == [STORED_KEY]
 
 
 def test_a_second_run_after_a_failed_run_leaves_one_key_under_the_alias(
@@ -620,7 +740,7 @@ def test_a_second_run_after_a_failed_run_leaves_one_key_under_the_alias(
         [SECOND_MINT],
         [SECOND_MINT],
     )
-    assert sorted(gateway.deleted) == sorted([FIRST_MINT, OLD_KEY])
+    assert sorted(gateway.deleted) == sorted([FIRST_MINT, STORED_KEY])
 
 
 def test_bootstrap_roadmap_key_missing_master_key_fails(

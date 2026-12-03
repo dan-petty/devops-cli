@@ -37,7 +37,9 @@ TARGET_REF = "devops/roadmap-service-llm-key"
 
 
 # The start of each error of `_service_models`. The command reads the names before any request.
-_NO_MODEL_NAMES = "No key was minted. Cannot read the model names of the Service configuration"
+_NO_MODEL_NAMES = (
+    "No key was minted or changed. Cannot read the model names of the Service configuration"
+)
 
 
 def _service_ai_section(path: Path) -> object:
@@ -91,6 +93,21 @@ def _service_models(product_dir: Path | None) -> list[str]:
         ) from exc
     tasks = (getattr(ai.tasks, task).model for task in AITasksConfig.model_fields)
     return sorted({name for name in (ai.model, ai.decision_model, *tasks) if name})
+
+
+def _model_names(models: str | None, product_dir: Path | None) -> list[str]:
+    """The model names that the command gives the key: the names of `--models`, or each model
+    of the Service configuration. A key that permits no model of the Service stops each call of
+    the Service (#8175), so the command reads the names before any request."""
+    if models is None:
+        return _service_models(product_dir)
+    names = [name.strip() for name in models.split(",") if name.strip()]
+    if not names:
+        raise typer.BadParameter(
+            "Give one model name or more: the gateway reads an empty list as each model.",
+            param_hint="--models",
+        )
+    return names
 
 
 def _resolve_master_key(context: str | None) -> str:
@@ -177,8 +194,34 @@ def _push_roadmap_secret(context: str | None, *, rotate: bool = False) -> None:
     run_push(secrets, PushOptions(context=context, rotate=rotate), mode=PushMode.PUSH)
 
 
-# The steps of a key replacement after the mint. The old key works until the Service has the
-# new key, so the delete comes after the push, and the alias, which is unique, comes last.
+def _permit_models(gateway: _Gateway, key: str, models: list[str]) -> None:
+    """Give the stored `key` each name of `models` that it does not hold. The update is in place:
+    the key value stays, so no workload restarts. No name of the key goes, because the owner
+    adds the fallback group of the gateway by hand."""
+    answer = gateway.call("GET", "/key/info", missing_ok=True, params={"key": _key_id(key)})
+    info = (answer or {}).get("info")
+    if not isinstance(info, dict) or info.get("status") == "deleted":
+        raise ClusterSecretPushError(
+            "The gateway holds no key with the value of the keyring. Run "
+            "`devops k8s bootstrap-roadmap-key --force` to mint a new key."
+        )
+    held = list(info.get("models") or [])
+    missing = [name for name in models if name not in held]
+    if not held:
+        print_info("The stored key has no model list, which permits each model. No change.")
+    elif missing:
+        gateway.call("POST", "/key/update", json={"key": key, "models": [*held, *missing]})
+        print_success(f"The stored key now also permits: {', '.join(missing)}.")
+    else:
+        print_info("The stored key permits each model name. No change.")
+
+
+# The steps of a run, as the dry run prints them. In a key replacement the old key works until
+# the Service has the new key, so the delete comes after the push, and the alias, which is
+# unique, comes last.
+_READ_NAMES = "read the model names of the stored key"
+_ADD_NAMES = "add each model name that the key does not hold"
+_MINT = "mint a key with no alias"
 _STORE = "store the key in the keyring"
 _PUSH = "push the Secret"
 _DELETE = "delete the old key"
@@ -244,7 +287,8 @@ def bootstrap_roadmap_key(
             "-m",
             help=(
                 "Allowed models for the virtual key, comma-separated. Default: each model that "
-                "the Service configuration names (configmap.yaml of the product base)."
+                "the Service configuration names (configmap.yaml of the product base). With a "
+                "stored key and no --force, the command adds these names to the key."
             ),
         ),
     ] = None,
@@ -291,61 +335,48 @@ def bootstrap_roadmap_key(
     ] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
-    """Bootstrap LiteLLM virtual key and Secret for roadmap-service."""
+    """Bootstrap LiteLLM virtual key and Secret for roadmap-service.
+
+    With no stored key, or with --force, mint a key and make it the one key of the alias: in
+    the keyring, in the Secret and on the gateway. With a stored key, add each model name that
+    the key does not hold, keep the key value, and push the Secret.
+    """
     effective_context = runtime.resolve_effective_context(context)
     if effective_context:
         runtime._validate_kubeconfig_context_name(effective_context, "context")
 
     stored_key = keyring_read(KEYRING_ENTRY)
-    if stored_key and not force:
-        if dry_run or is_dry_run():
-            render_dry_run_result(
-                command="devops k8s bootstrap-roadmap-key",
-                target=TARGET_REF,
-                action="bootstrap_roadmap_key_existing",
-                details={
-                    "alias": alias,
-                    "context": effective_context,
-                    "existing_key": True,
-                },
-            )
-            return
-        print_info(f"Using existing roadmap service key from keyring: {mask_secrets(stored_key)}")
-        _push_roadmap_secret(effective_context)
-        print_success(f"Secret {TARGET_REF} verified and pushed to cluster.")
-        return
-
-    # A key that permits no model of the Service stops each call of the Service (#8175), so the
-    # list is read before any request, and a list that cannot be read mints no key.
-    if models is None:
-        model_list = _service_models(product_dir)
-    else:
-        model_list = [name.strip() for name in models.split(",") if name.strip()]
-        if not model_list:
-            raise typer.BadParameter(
-                "Give one model name or more: the gateway reads an empty list as each model.",
-                param_hint="--models",
-            )
+    mint = force or not stored_key
+    model_list = _model_names(models, product_dir)
 
     if dry_run or is_dry_run():
+        options = {"budget": budget, "budget_duration": budget_duration, "rpm": rpm}
         render_dry_run_result(
             command="devops k8s bootstrap-roadmap-key",
             target=TARGET_REF,
-            action="bootstrap_roadmap_key",
+            action="bootstrap_roadmap_key" if mint else "bootstrap_roadmap_key_existing",
             details={
                 "alias": alias,
-                "budget": budget,
-                "budget_duration": budget_duration,
-                "rpm": rpm,
+                **(options if mint else {}),
                 "models": model_list,
                 "context": effective_context,
-                "existing_key": False,
-                "steps": ["mint a key with no alias", _STORE, _PUSH, _DELETE, _ALIAS],
+                "existing_key": not mint,
+                "steps": (
+                    [_MINT, _STORE, _PUSH, _DELETE, _ALIAS]
+                    if mint
+                    else [_READ_NAMES, _ADD_NAMES, _PUSH]
+                ),
             },
         )
         return
 
     gateway = _gateway(gateway_url, _resolve_master_key(effective_context))
+    if stored_key and not force:
+        _permit_models(gateway, stored_key, model_list)
+        _push_roadmap_secret(effective_context)
+        print_success(f"Secret {TARGET_REF} verified and pushed to cluster.")
+        return
+
     new_key = _mint(
         gateway, budget=budget, budget_duration=budget_duration, rpm=rpm, models=model_list
     )

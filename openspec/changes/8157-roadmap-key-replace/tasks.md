@@ -9,9 +9,9 @@
 
 ## 2. Behavior: a stored key gets the model names of the Service
 
-- [ ] 2.1 In `tests/commands/k8s/test_bootstrap_roadmap_key.py`, write tests of a run with a stored key and no `--force`: a new model name of the Service configuration goes to the key with `POST /key/update` after the names that the key holds, and the key value stays; `--models` gives the names; a key that holds each name gets no update; a key with an empty list gets no update; a key that the gateway does not hold ends the run with an error that names `--force`; the dry run prints the names and the steps and sends no request
+- [x] 2.1 In `tests/commands/k8s/test_bootstrap_roadmap_key.py`, write tests of a run with a stored key and no `--force`: a new model name of the Service configuration goes to the key with `POST /key/update` after the names that the key holds, and the key value stays; `--models` gives the names; a key that holds each name gets no update; a key with an empty list gets no update; a key that the gateway does not hold ends the run with an error that names `--force`; the dry run prints the names and the steps and sends no request
   - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_bootstrap_roadmap_key.py` fails before the change
-- [ ] 2.2 In `src/devops_cli/commands/k8s/roadmap_key_bootstrap.py`, read the names of the stored key with `GET /key/info`, add each name that it does not hold with `POST /key/update`, and print the steps in the dry run
+- [x] 2.2 In `src/devops_cli/commands/k8s/roadmap_key_bootstrap.py`, read the names of the stored key with `GET /key/info`, add each name that it does not hold with `POST /key/update`, and print the steps in the dry run
   - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_bootstrap_roadmap_key.py`
 
 ## 3. Behavior: the message of a live value that differs
