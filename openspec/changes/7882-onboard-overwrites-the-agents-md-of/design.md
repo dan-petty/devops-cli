@@ -1,0 +1,17 @@
+# Design
+
+## Decisions
+
+- **The baseline records the paths that the render writes as agent files.** `render_baseline` calls the generator and drops its answer (`src/devops_cli/github/onboard/baseline.py:415:scaffold_agent_instructions(dest, force=False, template=True)`). The change keeps the returned paths in a new field `Baseline.agent_files`, so the four names come from `DEFAULT_AGENT_FILES` (`src/devops_cli/ai/instruction_generator.py:38:DEFAULT_AGENT_FILES: dict[str, str] = {`) and from no second list.
+- **Row 9 decides the keep rule, because it reads the default branch.** `render_baseline` gets the name of the repository only and reads no file of it, while row 9 already reads each baseline file of the default branch (`src/devops_cli/github/onboard/template_pr.py:378:session, repo, baseline.files, ctx.default_branch, baseline.repository_owned`).
+- **A held agent file leaves the baseline of the row, as a held file of `repository_owned` does.** `_without_held` takes each path of the keep set that the default branch holds out of `baseline.files` (`src/devops_cli/github/onboard/template_pr.py:92:held = baseline.repository_owned.difference(missing)`), so `_push_files` writes no agent file that the default branch holds, and the kept files name it when its text differs.
+- **The keep set of row 9 is `repository_owned` together with `agent_files`.** `_file_states` counts a path of the set as held when GitHub answers no text there, and `_branch_drift` restores it on an open template pull request that changes or deletes it (`src/devops_cli/github/onboard/template_pr.py:194:deleted = (baseline.repository_owned & default_blobs.keys()) - branch_blobs.keys()`). One set keeps the two rules equal.
+- **The agent files stay in `baseline.files`.** A repository that lacks `AGENTS.md` gets the generated text from the baseline, and row 9 needs that text to write the file.
+
+## Rejected alternatives
+
+- **Add the agent files to `Baseline.repository_owned`.** The living spec defines a repository-owned file as a file that `_skip_if_exists` of the template names (`openspec/specs/repos-onboard/spec.md:738`), and the render of the test template writes no agent file (`tests/support/github_repository.py:def render_template`), so the set would then differ from the answer of Copier that #7873 gave it.
+- **Merge the sections of the template into the `AGENTS.md` that the repository holds.** The expected behavior writes an agent file only when the repository lacks it, and a merge writes template text into a file that the repository owns: dan-petty/homelab#889 removed the section `## Merge a pull request` of the `AGENTS.md` of homelab, and the owner rule of 2026-11-27 lives there.
+- **Keep a second list of the four agent paths in `src/devops_cli/github/onboard/template_pr.py`.** `DEFAULT_AGENT_FILES` holds the four names (`src/devops_cli/ai/instruction_generator.py:38:DEFAULT_AGENT_FILES: dict[str, str] = {`), and the generator reports each path that it writes (`src/devops_cli/ai/instruction_generator.py:409:return written_paths`), so a second list could drift from the files that `devops ai agents --template` writes.
+- **Change `scaffold_agent_instructions` instead of row 9.** It already skips an existing file with `force=False`, and it writes into the fresh render folder, where no agent file exists; the write decision of row 9 is the rule that is missing.
+- **Remove the agent files from the baseline.** A repository that holds no `AGENTS.md` would then get none from the template pull request, so the second acceptance criterion fails.
