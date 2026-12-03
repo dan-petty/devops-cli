@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.274.0](https://github.com/dan-petty/devops-cli/compare/v0.273.12...v0.274.0) (2026-12-03)
+
+
+### Features
+
+* **monitoring:** show Service jobs, branch and work log ([#8269](https://github.com/dan-petty/devops-cli/issues/8269)) ([4dca3fa](https://github.com/dan-petty/devops-cli/commit/4dca3fadc4dfbaf05da3d211aa6bebb12c6db404))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.9.2 ([#8267](https://github.com/dan-petty/devops-cli/issues/8267)) ([541656f](https://github.com/dan-petty/devops-cli/commit/541656f28d6d4a7e349f234513b75aed245d1b64))
+* **roadmap:** class a failed local thread start as ci_infra ([#8270](https://github.com/dan-petty/devops-cli/issues/8270)) ([9999474](https://github.com/dan-petty/devops-cli/commit/99994744252174173e2dd385da245ccdd682d34b))
+
 ## [0.273.12](https://github.com/dan-petty/devops-cli/compare/v0.273.11...v0.273.12) (2026-12-03)
 
 
