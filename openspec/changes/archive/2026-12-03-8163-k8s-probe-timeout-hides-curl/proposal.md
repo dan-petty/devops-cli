@@ -30,7 +30,7 @@ None.
 
 - The premise holds: `src/devops_cli/k8s/service_probe.py` passes `str(DEFAULT_PROBE_CONNECT_SECONDS)` to `--max-time` in `_curl_command`, and passes `timeout=DEFAULT_PROBE_CONNECT_SECONDS` to `run_subprocess` in `_request_from_pod`.
 - The new test failed before the fix with `assert 3 > 3.0`, and it passes after the fix.
-- A route that exceeds 3 s now ends with curl exit code 28. `_request_from_pod` raises `ServiceProbeError` with that code and the stderr of curl, so the probe prints one measured line.
+- A route that exceeds 3 s now ends with curl exit code 28. `_request_from_pod` raises `ServiceProbeError` with that code and the stderr of curl, so the probe ends with an error that names curl exit code 28.
 
 ## Existing Tool Considered
 
