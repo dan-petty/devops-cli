@@ -1,7 +1,8 @@
 # The roadmap Service and the pod of a stage Job call SearXNG in namespace research on TCP 8080
-# (#3924, #5483), and the roadmap Service calls the browser server in namespace research on TCP
-# 3000 (#8050). These policies add to `devops-default-perimeter-egress`, which gives none of those
-# ports. A runner Job pod gets neither port.
+# (#3924, #5483). The roadmap Service and the pod of the browser check Job call the browser server in
+# namespace research on TCP 3000 (#8050, #8122). These policies add to
+# `devops-default-perimeter-egress`, which gives none of those ports. A runner Job pod gets neither
+# port.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -49,8 +50,8 @@ spec:
         - protocol: TCP
           port: 8080
 ---
-# The roadmap Service calls the browser server in namespace research on TCP 3000 (#8050). No policy
-# gives a Job pod (`devops-cli-job`) this port, so a Job cannot use the browser.
+# The roadmap Service calls the browser server in namespace research on TCP 3000 (#8050). The Job pod
+# (`devops-cli-job`) gets this port from `browser-check-client` below (#8122).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -62,6 +63,32 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: roadmap-service
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: research
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+# The browser check runs in a Job of this namespace and calls the browser server in namespace research
+# on TCP 3000 (#8122). This egress selects the pod of any Job (`devops-cli-job`), and the ingress
+# policy of the browser server admits only a pod with the label `browser-client: "true"`. The label
+# probe pod carries no `browser-client` label, so it must get `ECONNREFUSED` on TCP 3000.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: browser-check-client
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: devops-cli-job
   policyTypes:
     - Egress
   egress:

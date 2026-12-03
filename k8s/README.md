@@ -584,7 +584,7 @@ k8s/
 │   ├── networkpolicy-infra.yaml # Lets the infra pods reach the cluster nodes on TCP 22
 │   ├── networkpolicy-rag-ingest.yaml # Lets the rag-ingest pods reach Qdrant on TCP 6333
 │   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090
-│   ├── networkpolicy-research.yaml # Lets the roadmap Service reach SearXNG and the browser server and stage Jobs reach SearXNG in namespace research
+│   ├── networkpolicy-research.yaml # Lets the roadmap Service reach SearXNG and the browser server, stage Jobs reach SearXNG, and the browser-check Jobs reach the browser server in namespace research
 │   ├── alerts/
 │   │   └── inbox.yaml        # PrometheusRule of the person causes of the roadmap
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it

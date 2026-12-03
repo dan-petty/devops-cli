@@ -40,3 +40,10 @@ Only `roadmap-service-egress` and `argo-workflow-egress` SHALL hold an egress ru
 #### Scenario: A Job pod template with the Workflow label
 - **WHEN** `uv run devops ci --check --only k8s` runs on a tree whose CronJob `devops-cli-runner` gives its pod the label `workflows.argoproj.io/workflow`
 - **THEN** it exits non-zero
+
+### Requirement: Egress to the browser on TCP 3000
+The policy `browser-check-client` in `k8s/devops/networkpolicy-research.yaml` SHALL admit TCP 3000 to namespace `research` from the pods of namespace `devops` with the label `app.kubernetes.io/name: devops-cli-job`, and the ingress policy of the browser server SHALL stay the control of that port.
+
+#### Scenario: The kube-linter row accepts the policy
+- **WHEN** `uv run devops ci --check --only kube-linter` runs on the policy file
+- **THEN** the check exits 0

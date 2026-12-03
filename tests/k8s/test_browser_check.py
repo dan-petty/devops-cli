@@ -11,8 +11,20 @@ import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from devops_cli.k8s.browser_check import CheckRow, internal_targets, plan_check, run_checks
+from devops_cli.k8s.browser_check import (
+    BROWSER_CLIENT_LABEL,
+    PROBE_POD_PREFIX,
+    CheckRow,
+    in_cluster_server,
+    internal_targets,
+    label_probe_labels,
+    label_probe_target,
+    plan_label_probe,
+    run_checks,
+)
+from devops_cli.k8s.service_probe import PodTarget
 from tests.support.fakes.browser import BrowserFake
+from tests.support.kubectl_calls import namespace_of
 
 _SERVER = "ws://127.0.0.1:13001/"
 _PUBLIC = ("https://example.com/", "http://example.com/")
@@ -158,12 +170,49 @@ def test_a_server_that_gives_no_browser_fails_each_check(browser_server: Browser
     )
 
 
-def test_the_plan_lists_the_forward_and_each_check_and_connects_to_nothing(
+def test_the_in_cluster_server_is_the_browser_service_of_the_cluster() -> None:
+    assert in_cluster_server() == "ws://browser.research.svc.cluster.local:3000/"
+
+
+def test_the_label_probe_pod_carries_the_job_label_and_no_browser_client_label() -> None:
+    labels = label_probe_labels()
+
+    assert (labels, BROWSER_CLIENT_LABEL in labels) == (
+        {"app.kubernetes.io/name": "devops-cli-job"},
+        False,
+    )
+
+
+def test_the_label_probe_tries_tcp_3000_of_the_browser_service() -> None:
+    assert label_probe_target() == PodTarget(
+        role="<browser-service>",
+        host="browser.research.svc.cluster.local",
+        port=3000,
+    )
+
+
+def test_the_plan_of_the_label_probe_names_the_pod_and_no_address(
     browser_server: BrowserFake,
 ) -> None:
-    plan = plan_check(13001)
+    plan = plan_label_probe("test-ctx")
+    run = plan[0]
 
-    assert ([request.method for request in plan], browser_server.started) == (
-        ["kubectl port-forward", "GET"] + ["load"] * 4 + ["socket"] * 5,
+    assert (
+        [request.method for request in plan],
+        run.target.startswith(f"{PROBE_POD_PREFIX}-<suffix>"),
+        [request.target for request in plan[1:]],
+        namespace_of(run.argv),
+        "app.kubernetes.io/name=devops-cli-job" in run.argv,
+        "browser-client" in " ".join(run.argv),
+        ".svc" in " ".join(word for request in plan for word in request.argv),
+        browser_server.started,
+    ) == (
+        ["kubectl run", "kubectl exec", "kubectl delete"],
+        True,
+        [f"{run.target} -> <browser-service>", run.target],
+        "devops",
+        True,
+        False,
+        False,
         0,
     )

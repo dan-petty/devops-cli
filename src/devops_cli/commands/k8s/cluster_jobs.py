@@ -432,12 +432,14 @@ def dry_run_job(
     start_timeout: float,
     template: JobTemplate = DEFAULT_TEMPLATE,
     env: Mapping[str, str] | None = None,
+    labels: Mapping[str, str] | None = None,
     repo: str | None = None,
     item: int | None = None,
 ) -> JobRun:
     """The requests a run would make, in order, making none: not even the CronJob is read."""
     name = _name_placeholder(template, item)
-    labels = _repo_labels(repo, template, item)
+    repo_labels = _repo_labels(repo, template, item)
+    job_labels = {**repo_labels, **(labels or {})}
 
     def kubectl(command: Sequence[str], target: str, **extra: Any) -> PlannedRequest:
         method = f"kubectl {command[0]}"
@@ -446,8 +448,8 @@ def dry_run_job(
     requests = [
         kubectl(_cronjob_args(template), f"cronjob {JOB_NAMESPACE}/{template.cronjob}"),
         *(
-            [kubectl(_running_args(labels), f"jobs of {repo} that have not ended")]
-            if labels
+            [kubectl(_running_args(repo_labels), f"jobs of {repo} that have not ended")]
+            if repo_labels
             else []
         ),
     ]
@@ -458,7 +460,9 @@ def dry_run_job(
         kubectl(
             _CREATE_ARGS,
             f"job {JOB_NAMESPACE}/{name}",
-            stdin=_job_preview(args, template, env, labels, repo=repo, item=item, phases=phases),
+            stdin=_job_preview(
+                args, template, env, job_labels, repo=repo, item=item, phases=phases
+            ),
             condition=f"CronJob {JOB_NAMESPACE}/{template.cronjob} exists",
         )
     )
@@ -514,6 +518,7 @@ def execute_job(
     start_timeout: float,
     template: JobTemplate = DEFAULT_TEMPLATE,
     env: Mapping[str, str] | None = None,
+    labels: Mapping[str, str] | None = None,
     repo: str | None = None,
     item: int | None = None,
 ) -> JobRun:
@@ -521,7 +526,9 @@ def execute_job(
     With `repo`, a runner Job's repository, the Job and its pod carry the label that the Service
     lists its Jobs by, and no Job is created while a Job with that label has not ended: a
     repository has one runner Job at a time, whoever starts it. A stage Job of `item` carries the
-    labels of its repository and its item, so an item has one stage Job at a time.
+    labels of its repository and its item, so an item has one stage Job at a time. `labels` are
+    further labels of the Job and of its pod, such as the `browser-client` label of the browser
+    check (#8122), and they take no part in the running-Job guard.
 
     Raises ClusterJobError when the CronJob is missing, a Job of the repository has not ended, or
     kubectl fails.
@@ -529,8 +536,8 @@ def execute_job(
     cronjob = _read_cronjob(context, template)
     if cronjob is None:
         raise ClusterJobError(MESSAGES.k8s.job_cronjob_missing.format(cronjob=template.cronjob))
-    labels = _repo_labels(repo, template, item)
-    if labels and (running := _running_jobs(context, labels)):
+    repo_labels = _repo_labels(repo, template, item)
+    if repo_labels and (running := _running_jobs(context, repo_labels)):
         raise ClusterJobError(
             MESSAGES.k8s.job_runner_running.format(repo=repo, names=", ".join(running))
         )
@@ -542,7 +549,7 @@ def execute_job(
         name,
         template=template,
         env=env,
-        labels=labels,
+        labels={**repo_labels, **(labels or {})},
         repo=repo,
         item=item,
     )

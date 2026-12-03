@@ -513,7 +513,7 @@ class K8sCommandHelp:
         "Target manifest file or directory to scan for deprecated APIs (default: the environment "
         "tree)."
     )
-    browser_check_local_port: str = "Local port of the kubectl port-forward to Service browser. Use a port that no program holds."
+    browser_check_in_cluster: str = "Run the checks here, against the browser Service of the cluster, in place of starting the check Job. The command sets this option in the container of the Job that it starts, and a person does not."
     searxng_check_local_port: str = "Local port of the kubectl port-forward to Service searxng. Use a port that no program holds."
     mcp_server_check_local_port: str = "Local port of the kubectl port-forward to Service mcp-server. Use a port that no program holds."
     image_pins_managed: str = (
