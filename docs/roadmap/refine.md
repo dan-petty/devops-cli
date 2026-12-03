@@ -11,9 +11,9 @@ The context of a round holds the rules of the repository first. It reads the `AG
 An item that refine cannot set to Ready gets a next step. The step is one of these:
 
 - The questions that a person answers.
-- The split that a person makes.
+- The split that an agent makes.
 - The open items that this item waits on.
-- A dependency cycle (`person`): a person removes one edge of the cycle so that its items do not wait on each other (#6449).
+- A dependency cycle (`person`): an agent removes one edge of the cycle so that its items do not wait on each other (#6449). It compares the edges of the cycle against the bodies of the items, removes 1 edge for each cycle, and a second agent checks that the next round ends the wait ([Agent Steps](../../SECURITY.md#agent-steps)).
 
 The section `Proposed design` of the body holds the whole result of a round: the design, the open questions (`Open questions`), the split (`Fit`), the suspected block, the dependencies, the files whose change ends a wait (`Watched files`, sorted) and the new issues of deferred parts (`Moved to new items`). The labels hold the Status, and the `checked-at` line of the section holds the commit.
 
@@ -107,7 +107,7 @@ A reply by the owner, a member, or a collaborator answers the question and resum
 Refine does not refine an item whose title type the branch types do not list, such as `security(ssh): ...`, also with `--item`. The stage job cannot take such an item, because its branch has no type. The round makes no model call for the item and does not set it Ready. The report and `devops roadmap explain` give the reason `invalid-title-type`:
 
 - For a type that has a correction, `devops roadmap retitle` writes the corrected title, such as `fix(security): ...`. Refine has nothing to do until then.
-- For another type, the retitle job comments on the item, and the item waits on a person to edit the title.
+- For another type, the retitle job comments on the item, and an agent edits the title to a type of the project. A second agent checks the new title.
 
 Refine reads the title in each round, so the first round after a title with a listed type refines the item.
 
@@ -119,7 +119,7 @@ An item with open sub-issues or the label `type/epic` is a tracker. Its sub-issu
 
 A part of an item can be one that nobody can build or decide now. When the rest of the item is Ready, refine moves that part to new issues through intake. Each new issue starts with `Split from #<issue>.`. Refine names the new issues under `Moved to new items` in its section and records them as `refine.deferred`. Its event line names that part.
 
-An item that is too big for one pull request still waits for a person to split it.
+An item that is too big for one pull request waits for a split. An agent files the parts that refine proposed under Fit as sub-issues with `devops roadmap intake`, and a second agent checks that the parts cover each acceptance criterion of the item ([Agent Steps](../../SECURITY.md#agent-steps)).
 
 When a proposal has an empty `acceptance_criteria` list alongside an open `(a person decides)` question, refine records the person wait and posts the owner-question comment without failing `acceptance_criteria`. When an item cannot be built as written, the model returns `cannot_build` with a `reason` and `evidence` instead of a proposal: refine writes no proposal to the body, posts one comment with the reason and evidence, records `refine.next_step` as `person` and `refine.cannot_build` as `true`, waits with no retry until the body changes, and logs `result=cannot_build` (not `class=form_check`).
 
@@ -145,7 +145,7 @@ A job failure writes no body and no comment. A refusal of the review is the one 
 
 The result line of a round that fails a form check names the class `form_check` and each failed part, such as `failed_1=acceptance_criteria.0.then`. A failed `acceptance_criteria` check also records `stop_reason` and the count of `acceptance_criteria` on the result line.
 
-With the step `retry`, the next round refines the item again. At 3 tries (`CONST_ROADMAP_REFINE_MAX_TRIES`) the step is `failed`: refine sends no model request for the item until a person edits its body, and [the inbox](inbox.md) lists it in the class `failed` with the checks, the count and the last error. A proposal that passes clears the keys. A job failure comes before a question for a person: a proposal that is not valid asks nobody.
+With the step `retry`, the next round refines the item again. At 3 tries (`CONST_ROADMAP_REFINE_MAX_TRIES`) the step is `failed`: refine sends no model request for the item until an agent or a person edits its body, and [the inbox](inbox.md) lists it in the class `failed` with the checks, the count and the last error. A proposal that passes clears the keys. A job failure comes before a question for a person: a proposal that is not valid asks nobody.
 
 A Ready item whose new proposal fails a form check keeps its Status and its old design, because refine writes no body for a job failure. The record shows the failure, and the item has the step `retry` or `failed` like a New item. A Ready item that refine finds not ready, by contrast, goes back to New with a comment.
 

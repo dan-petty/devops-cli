@@ -44,13 +44,13 @@ The tier sets the SLO, the alert severity and the backup of a service. Tier 1 se
 
 The catalog data of the environment gives each service its name, its GitOps applications, its tier, its data class ([Table 3](#backups-and-restores)) and its dependencies. The namespace, the workloads and the replicas of a service come from the rendered manifests. Do not copy them into a document. A Sloth spec names its service, and the service dashboard table names its workload, so the catalog data holds no SLO and no dashboard.
 
-The owner role of each service is the project owner, who sets its SLO and approves its launch. Agents and jobs operate the services.
+The owner role of each service is the project owner, who approves its SLO and its launch with the merge. An agent proposes the SLO ([SLOs and error budgets](#slos-and-error-budgets)). Agents and jobs operate the services.
 
 ## Target
 
 ### SLOs and error budgets
 
-The window is 28 days for each SLO. The window must stay inside the retention of the metrics store, and Sloth has a built-in 28-day window. The owner sets the objective of each SLO. The README of the environment tree holds each objective until the Sloth spec holds it.
+The window is 28 days for each SLO. The window must stay inside the retention of the metrics store, and Sloth has a built-in 28-day window. An agent proposes the objective of each SLO. It compares at least 2 objectives against the SLI of the last 28 days and the SRE workbook ("Implementing SLOs"), and writes the choice and the source in the item. The merge of the Sloth spec approves the objective. The README of the environment tree holds each objective until the Sloth spec holds it.
 
 An SLI is good events divided by valid events. An SLO with fewer than 20 events in the long window of an alert gives "low sample" and no alert.
 
@@ -109,7 +109,7 @@ Write a postmortem for each incident that used more than 20 % of the 28-day budg
 | :--- | :--- | :--- | :--- |
 | Truth outside the cluster | `external` | Issues, pull requests, labels and branches on the forge; git | No backup in the cluster. The forge holds it. |
 | Derived | `derived` | Caches, vector indexes and other indexes that a job builds | No backup. A job builds it again from the truth. |
-| Owned state | `owned` | A database, or a volume whose data no other source holds | A backup off its node at least once in 24 hours, so the RPO is 24 hours. A copy outside the cluster. A restore test once a month that writes its result as a metric. The owner sets the RTO of each store from the time of its first restore test. |
+| Owned state | `owned` | A database, or a volume whose data no other source holds | A backup off its node at least once in 24 hours, so the RPO is 24 hours. A copy outside the cluster. A restore test once a month that writes its result as a metric. An agent sets the RTO of each store from the measured time of its first restore test, and a second agent checks it against the test record. |
 | Telemetry | `telemetry` | Metrics, logs, traces and profiles | No backup. The retention of the environment applies. |
 | No data | `none` | A service that keeps no data between requests | No backup. |
 
@@ -135,7 +135,7 @@ The service dashboards and the project review show the state of each SLO. No doc
 
 1. Find the user of the service. Find the event that the user sees: a request, a job run or a Job.
 2. Write the SLI as good events divided by valid events. Use a counter or a histogram that Prometheus already holds. Prefer the event that the user sends over a probe.
-3. Write the SLO in the Sloth spec of the environment. Use the objective that the owner sets and a window of 28 days.
+3. Write the SLO in the Sloth spec of the environment. Use the objective that [SLOs and error budgets](#slos-and-error-budgets) gives and a window of 28 days.
 4. Generate the rules with Sloth, and test them with `promtool test rules`.
 5. Add the service to the service dashboard table of the environment, and build the dashboards ([the design spec](../DESIGN.md#rules-for-each-target), row "Grafana").
 
@@ -158,7 +158,7 @@ The SRE workbook ("Incident Response") gives the roles: the incident commander, 
 
 1. **Detect.** A trigger of [Incidents and postmortems](#incidents-and-postmortems) fires.
 2. **Declare.** Open the incident issue with `devops roadmap intake`, in the shape of the bug report form. Use the title `fix(<scope>): incident on SLO <n>, trigger <t>`. The words "incident on" in the title mark the record. In the body, write the trigger, the SLO and the start time in UTC.
-3. **Mitigate first.** Stop the harm before you look for the cause. A person does the stop switch of the product. An agent opens a pull request that reverts the commit, or pauses the GitOps application.
+3. **Mitigate first.** Stop the harm before you look for the cause. A person does the stop switch of the product, because its first step needs the web interface of GitHub. An agent opens a pull request that reverts the commit, or pauses the GitOps application.
 4. **Record.** Add each step to the incident issue with its UTC time.
 5. **Resolve.** Close the incident issue at the end of the incident ([Incidents and postmortems](#incidents-and-postmortems)).
 6. **Review.** Write the postmortem when [Incidents and postmortems](#incidents-and-postmortems) asks for one.

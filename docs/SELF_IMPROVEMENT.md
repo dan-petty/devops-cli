@@ -583,8 +583,8 @@ sessions and pre-analysis metadata, which also keeps its sessions out of `devops
 #### Measuring the threat-model and evidence-bar prompts (#951)
 
 This change rewrote the review and verifier prompts after session `20261001-224227`, in which 87%
-of 563 reported findings were false. Its effect is measured by a person, because the run needs
-models; the gate never runs it.
+of 563 reported findings were false. An agent measures its effect with 1 run of each arm, because
+the run needs models; the gate never runs it. A second agent checks the counts.
 
 1. **Setup.** Check out two arms: A at the commit before the change, B at the change. Point both
    at one shared `DEVOPS_CLI_CONFIG` that pins the analysis and verification models to
@@ -704,7 +704,8 @@ list. The class is the label of the rule that names it: a bullet of the DevSecOp
 to Look*, or of the page prompt for the file's kind. A test fails when no prompt that reaches a
 file names its class, when the page prompt a file gets carries a rule that silenced the persona,
 and, in a clone that holds the revision, when the cited lines no longer hold the finding's
-evidence. The gate calls no model, so it cannot score recall; a person runs this.
+evidence. The gate calls no model, so it cannot score recall; an agent runs this, 1 run of each
+arm, and a second agent checks the counts.
 
 1. **Setup.** Arm A is the commit to compare against (`38517a8`, #951's prompts, for #1015) and
    arm B the change. T, at the set's revision, holds the files both arms review and the
@@ -930,8 +931,8 @@ Bandit's B102 title.
 **Guardrail**: #1150 deleted the judged-claim match that once invalidated a claim a person had
 disproved. A person's verdict labels its own session only. A claim a tool keeps raising becomes a
 `.devops/review.toml` suppression of its rule on its path, with the reason and an expiry, and a
-branch or pull request review that changes that path lists the suppression for a person to
-re-check.
+branch or pull request review that changes that path lists the suppression for an agent to
+re-check against its reason and expiry.
 
 The feedback dataset is read honestly too. `devops review export-feedback` appends to the one
 configured dataset, `.data/feedback_dataset.jsonl`, skipping each verdict it already holds, reads

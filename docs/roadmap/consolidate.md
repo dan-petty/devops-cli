@@ -1,8 +1,10 @@
 # `devops roadmap consolidate`
 
 The command proposes groups of open items that share a root cause, and writes the proposal to a
-local plan. It changes nothing on GitHub. A person reads the plan, and the apply step of #3743 will
-act on it.
+local plan. It changes nothing on GitHub. An agent reads the plan and applies a group with
+`--apply <group-id> --confirm`, or declines it with `--decline <group-id> --confirm`, at most 20
+items in one run. Before an apply, a second agent checks that the group shares one root cause
+([Agent Steps](../../SECURITY.md#agent-steps)).
 
 ## What a run does
 
@@ -23,7 +25,7 @@ act on it.
 | A member or an anchor outside the shortlist | Dropped. A proposal with an unknown shape fails for that shortlist. |
 | A cited `#N` or `path:line` that does not exist | Dropped and listed in the group as rejected. A line is checked with `git show <sha>:<path>` at the commit of `--ref`. |
 | The status In Progress or In Review | Never a member. An anchor only for a `link-only` group. |
-| A milestone | The item is never merged, never made a child and never closed with its anchor. It can be an anchor or a link. No job writes a milestone, so a person set it. |
+| A milestone | The item is never merged, never made a child and never closed with its anchor. It can be an anchor or a link. No job writes a milestone, so an agent or a person set it. |
 | A group that is not `kept` | `weakened` makes it `link-only` with the action `link` for each member. `dropped` leaves it out. |
 | Members that link to the anchor already | The group is not proposed. |
 | A member that a person reopened after a close as a duplicate of the anchor | Not proposed for that anchor again. |

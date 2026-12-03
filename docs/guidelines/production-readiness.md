@@ -44,7 +44,7 @@ The scope `Repo` applies to each repository, `Service` to each workload in the c
 
 | ID | Item | Scope | Level | Measured by | Owner | Standard |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| SLO-1 | Each user journey has an SLI and an SLO with a 28-day window. The owner sets the objective. | Service | Required | A Sloth spec whose `service` field names the service | [SRE guideline](sre.md#slos-and-error-budgets) | SRE-4; WB-2 |
+| SLO-1 | Each user journey has an SLI and an SLO with a 28-day window. An agent proposes the objective from the SLI of the last 28 days and at least 2 options of the SRE workbook, and the merge of the Sloth spec approves it. | Service | Required | A Sloth spec whose `service` field names the service | [SRE guideline](sre.md#slos-and-error-budgets) | SRE-4; WB-2 |
 | SLO-2 | Sloth makes the SLO rules and the burn-rate alerts, and `promtool test rules` tests them. | Service | Required | The generated rule file; `promtool test rules` | [SRE guideline](sre.md#rules), SRE2 | WB-5 |
 | SLO-3 | A job applies the error budget policy to the service. | Service | Required | `manual`: the items that the jobs hold while the budget is spent | [SRE guideline](sre.md#rules), SRE8 | WB-B |
 | SLO-4 | The service has a dashboard from the SRE template. | Service | Required | The entry of the service in the service dashboard table of the environment | [SRE guideline](sre.md#dashboards) | SRE-6 |
@@ -121,8 +121,8 @@ The scope `Repo` applies to each repository, `Service` to each workload in the c
 | ID | Item | Scope | Level | Measured by | Owner | Standard |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | ACC-1 | Each platform Secret comes from the keyring through `devops k8s push-secrets`, and the Secret table lists each reference. Each service Secret comes from an `ExternalSecret` ([ADR 0033](../adr/0033-service-secrets-come-from-external-secrets-operator.md)). | Service | Required | `devops k8s push-secrets --plan`; the test of the Secret table; `kubectl get externalsecret -A` shows `SecretSynced` | The README of the environment tree | CIS 5.4; K8S-SC Secrets; 12F III |
-| ACC-2 | Only a person changes a Secret, a repository or organization setting, a ruleset or an App installation. | Both | Required | `manual`: the code that refuses an agent write to the settings routes | [AGENTS.md](../../AGENTS.md) | SSDF PO.2 |
-| ACC-3 | The repository settings come from one baseline in dan-petty/github-workflows, and the onboard command of [ADR 0035](../adr/0035-the-onboard-command-owns-the-repository-settings.md) applies them. The organization settings are OpenTofu code that the owner applies. | Repo | Later, when the onboard command ships, and before a move into an organization | The drift check of the onboard command shows no pending change; `devops tf plan` shows no change | This guideline | SSDF PO.5 |
+| ACC-2 | Only a person types a secret value that an agent would see and installs an App. An agent changes a setting or a ruleset only as code, and a Secret only with `devops k8s push-secrets` ([Agent Steps](../../SECURITY.md#agent-steps)). | Both | Required | `manual`: the code that refuses an agent write to the settings routes | [AGENTS.md](../../AGENTS.md) | SSDF PO.2 |
+| ACC-3 | The repository settings come from one baseline in dan-petty/github-workflows, and the onboard command of [ADR 0035](../adr/0035-the-onboard-command-owns-the-repository-settings.md) applies them. The organization settings are OpenTofu code. After a person merges a change, an agent applies it as [Agent Steps](../../SECURITY.md#agent-steps) says. | Repo | Later, when the onboard command ships, and before a move into an organization | The drift check of the onboard command shows no pending change; `devops tf plan` shows no change | This guideline | SSDF PO.5 |
 | ACC-4 | Each credential has rotation steps and leak steps. | Service | Required | `devops k8s push-secrets --rotate`; `manual`: the steps | The README of the environment tree | K8S-SC Secrets |
 | ACC-5 | A workload that calls the Kubernetes API has its own ServiceAccount and only the namespaced Roles that it needs. Each other workload mounts no token. | Service | Required | kube-linter `default-service-account`; `automountServiceAccountToken: false`; `devops k8s rbac-audit` | The README of the environment tree | CIS 5.1.5, 5.1.6; K8S-SC Authentication & Authorization |
 | ACC-6 | A service that makes pods or Jobs has a ValidatingAdmissionPolicy that limits them, with a test. | Service | Required for a service that makes pods | The policy and its test | The product document | K8S-SC Admission controllers; CIS 5.2.1 |
@@ -145,7 +145,7 @@ The scope `Repo` applies to each repository, `Service` to each workload in the c
 | DATA-2 | Each store of owned state has a backup off its node and a copy outside the cluster. | Service | Required | The `ScheduledBackup` and `ObjectStore` objects; the volume backup schedule | [SRE guideline](sre.md#backups-and-restore-tests) | SRE-26; SRE-E System reliability and failover |
 | DATA-3 | A restore test of each store runs each month and writes its result and its time as a metric. | Service | Required | The restore metric | [SRE guideline](sre.md#backups-and-restore-tests), SRE9 | SRE-26 |
 | DATA-4 | An alert fires when the last good backup or restore test is older than its target. | Service | Required | The rule and its `promtool test rules` file | [SRE guideline](sre.md#backups-and-restore-tests) | SRE-26 |
-| DATA-5 | The owner sets the RTO of each store from its first restore test. | Service | Required | The RTO of the store in the README of the environment tree | [SRE guideline](sre.md#backups-and-restores) | SRE-E System reliability and failover |
+| DATA-5 | An agent sets the RTO of each store from the measured time of its first restore test, and a second agent checks it against the test record. | Service | Required | The RTO of the store in the README of the environment tree | [SRE guideline](sre.md#backups-and-restores) | SRE-E System reliability and failover |
 | DATA-6 | The GitOps tool cannot prune or delete a store of owned state. | Service | Required | `argocd.argoproj.io/sync-options: Prune=false,Delete=false` on the store | The README of the environment tree | SRE-26 |
 | DATA-7 | Logs, spans and errors hold no secret, no prompt text and no personal data. Git holds no host name, private address or local path. | Both | Required | The secret masking of the logs; the content gate of the spans; the committed-address check of the repository | [SECURITY.md](../../SECURITY.md) | SSDF PW.9 |
 | DATA-8 | A drill builds the cluster again from git, the keyring and the backups, and measures the RPO and the RTO. | Both | Later, when the backups of DATA-2 exist | The drill record | The README of the environment tree | SRE-E System reliability and failover; K8S-PE |
@@ -189,14 +189,14 @@ The readiness report of `devops roadmap review run` is the readiness record of a
 
 ## Production readiness review
 
-The review follows the PRR of SRE-32 and WB-18. An agent prepares the evidence. Only a person approves a launch, merges a pull request, and changes a Secret or a setting.
+The review follows the PRR of SRE-32 and WB-18. An agent prepares the evidence and does each step that a command can do ([Agent Steps](../../SECURITY.md#agent-steps)). Only a person approves a launch, merges a pull request, types a secret value that an agent would see and installs an App.
 
 1. **Start.** File the issue with `devops roadmap intake`, and plan the OpenSpec change. Add the draft catalog entry and the draft Sloth spec of the service.
 2. **Analyze.** Run the readiness report on the launch branch, and post it on the launch pull request. For each `manual` row, add its evidence and its state to the same comment.
 3. **Improve.** Meet each required row in the launch pull request, or in a blocker pull request that merges first. File an issue for each recommended row that is not met.
 4. **Check.** Run the checks that the rows name. Write the results as one table with the columns Check, Result and Link ([the design spec](../DESIGN.md#table-rules) T9). An independent review checks the evidence before the pull request is ready.
-5. **Prepare the person steps.** In `tasks.md`, write each step for a person. Examples are a Secret push, a setting, an App installation, a webhook and a tunnel route.
-6. **Approve.** The owner reads the record, does the person steps and merges. The GitOps tool then syncs the service.
+5. **Prepare the steps.** In `tasks.md`, write each step with its actor. An agent does a Secret push, a setting as code, a webhook and a tunnel route with their commands. A person installs an App and types each secret value that an agent would see.
+6. **Approve.** The owner reads the record, does the steps that stay with a person and merges. The GitOps tool then syncs the service.
 7. **Go live.** Run the go-live check of the service. If a check fails, do the stop steps and open an incident issue.
 8. **Continue.** At the end of the first SLO window, compare the SLI with the objective, and tune the alerts. Read the rows again at each trigger of the first section.
 
@@ -205,10 +205,11 @@ The review follows the PRR of SRE-32 and WB-18. An agent prepares the evidence. 
 | Decision | Who | Record |
 | :--- | :--- | :--- |
 | The launch of a service or a repository | The owner | The merge of the launch pull request; the readiness report on it |
-| An SLO objective and the error budget policy | The owner | The merge of the Sloth spec |
+| An SLO objective and the error budget policy | An agent proposes, and the owner approves with the merge | The options and the source in the item; the merge of the Sloth spec |
 | A required row that is not met | The owner | An owner comment and an end date on the issue of the row |
 | A change of a security or quality threshold | The owner | [SECURITY.md](../../SECURITY.md#a-finding-with-no-fix) |
-| A Secret, a setting, a ruleset, an App installation or hardware | The owner | The `devops k8s push-secrets` run; the merge of the pull request that declares a `Password` generator; the settings as code |
+| A secret value that an agent would see, an App installation or hardware | The owner | The typed value in the keyring or the store namespace; the merge of the pull request that declares a `Password` generator |
+| A Secret push, a setting or a ruleset as code | An agent, with the reviews of [Agent Steps](../../SECURITY.md#agent-steps) | The `devops k8s push-secrets --plan` result; the merged settings as code; the `devops tf converge` plan |
 | The merge of each other pull request | A person | `merged_by`; the release document of the project for the release pull request |
 | The evidence, the checks, the gap issues and the go-live checks | An agent | The readiness report; the results in a pull request comment |
 
@@ -222,13 +223,13 @@ This is the path from an empty repository to a service in production. Each step 
 | :--- | :--- | :--- | :--- |
 | 1. Plan | File the item, and check its premise against the real system. Name the open tool, or write the cost to build. | `devops roadmap intake`; [AGENTS.md](../../AGENTS.md) rules 2 and 3 | OWN-3, DEP-4 |
 | 1. Plan | Plan the change with the draft catalog entry, the SLOs, the data class and the dependencies. | `devops openspec new` | OWN-1, SLO-1, DATA-1, DEP-1 |
-| 2. Repository | The owner makes the repository and sets its ruleset and its security settings. | GitHub settings, or the settings as code | REL-1, SEC-1, SEC-2 |
+| 2. Repository | An agent writes the repository, its ruleset and its security settings as code. After a person merges it, the agent applies it as [Agent Steps](../../SECURITY.md#agent-steps) says. | The settings as code | REL-1, SEC-1, SEC-2 |
 | 2. Repository | Add the baseline files. Use a generator of devops-cli where one exists, so that no repository holds a hand copy of a generated file. | `devops ai agents --repo <path>` writes `AGENTS.md` and its pointer files | OWN-2, OWN-5, OWN-7 |
 | 2. Repository | Apply the settings baseline, add the labels and the files of the template, and connect the Service. | `devops repos onboard <owner>/<name> --confirm` | OWN-3, OWN-6 |
-| 2. Repository | The owner installs the App and adds the repository to `service.repos`. | GitHub settings; `devops config set service.repos` | OWN-6, ACC-11 |
+| 2. Repository | The owner installs the App, because GitHub installs an App only for a person who logs in. An agent adds the repository to `service.repos` with step 4 of [Onboard](../repos/onboard.md#steps-after-the-run). | GitHub settings; `devops repos onboard <owner>/<name> --service --confirm` | OWN-6, ACC-11 |
 | 2. Repository | Extend the shared Renovate preset of dan-petty/infra, `github>dan-petty/infra//renovate/base`. | `renovate.json` | SEC-6 |
 | 3. Build | Commit the lockfile. Pin each action, image and chart. Give each job its token permissions. | `uv lock`; `devops scan workflows`; `devops k8s image-pins` | SEC-4, SEC-5 |
-| 3. Build | Run the tests, the coverage floor, the static checks, CodeQL and the audit in CI. The owner makes them required checks. | `ci.yml` and the CodeQL default setup of devops-cli as the model | REL-4, SEC-3, SEC-7 |
+| 3. Build | Run the tests, the coverage floor, the static checks, CodeQL and the audit in CI. An agent makes them required checks as code after each passes on 5 pull requests in a row, and applies the merged change as [Agent Steps](../../SECURITY.md#agent-steps) says. | `ci.yml` and the CodeQL default setup of devops-cli as the model | REL-4, SEC-3, SEC-7 |
 | 3. Build | Build the image in stages as user 1000, one time. Push it by digest, smoke-test and scan that digest, and attest its provenance and SBOM before the tag. | `release-image.yml` of devops-cli as the model | SEC-8, SEC-10 |
 | 3. Build | Make each release with release-please from the Conventional Commit titles. | release-please; the `Semantic PR title` check | REL-5 |
 | 4. Code | Read the settings from the environment and the ConfigMap, and the secrets only from Secret references. | The settings model of devops-cli | DEP-3, ACC-1 |
@@ -239,8 +240,8 @@ This is the path from an empty repository to a service in production. Each step 
 | 5. Deliver | Add the GitOps application, and an Image Updater entry for an image that the project builds. | The applications of the environment tree | REL-6 |
 | 5. Deliver | Limit the pods that the service makes, and run untrusted code under gVisor. | A ValidatingAdmissionPolicy with a test; RuntimeClass `gvisor` | ACC-6, SEC-11 |
 | 6. Observe | Add the entry of the service dashboard table and its query cases. Write the Sloth spec. Add the cause alerts with their runbook rows. | The service dashboard table; Sloth | SLO-1 to SLO-8 |
-| 7. Data | Back up the owned state off its node, alert on the age of the backup, and run the first restore test. The owner sets the RTO. | The Barman Cloud plugin; k8up for a volume | DATA-2 to DATA-6 |
-| 8. Review | Post the readiness report, get the independent review, and prepare the person steps. | [Production readiness review](#production-readiness-review) | SEC-13, EVD-1 |
+| 7. Data | Back up the owned state off its node, alert on the age of the backup, and run the first restore test. An agent sets the RTO from the measured restore time. | The Barman Cloud plugin; k8up for a volume | DATA-2 to DATA-6 |
+| 8. Review | Post the readiness report, get the independent review, and prepare the steps with their actors. | [Production readiness review](#production-readiness-review) | SEC-13, EVD-1 |
 | 9. Launch | The owner writes the typed values into the store namespace and merges, and the GitOps tool syncs. Run the go-live check. | The go-live check of the product | REL-10, INC-4, EVD-2 |
 | 10. First window | Read the SLO each week. At the end of the first window, compare the SLI with the objective. Tune the alerts, and set the requests from the measured use. | The service dashboard; the tuning loop of the Kubernetes guideline | SLO-1, CAP-1, EVD-3 |
 

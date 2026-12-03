@@ -13,7 +13,7 @@ An item is stalled by one of two causes:
 - **A filler return.** The stage job returned the item to New. The newest comment of the stage job is that return, and its evidence is a placeholder. The pass sets the Status to Ready, the Status that the stage job takes.
 - **A stub refine block.** Refine stored a placeholder as the problem statement or as the existing-tool answer, and it asked a person to state the problem. The pass writes the body without the refine section and clears the refine block of the job record. The next refine round reads the item as a new item.
 
-A return whose evidence is a real sentence is not listed, even when the sentence says that the premise holds. No deterministic rule tells such evidence from a true finding, so a person sets those items back.
+A return whose evidence is a real sentence is not listed, even when the sentence says that the premise holds. No deterministic rule tells such evidence from a true finding, so an agent sets those items back with a `status/*` label edit. It sets back only an item whose evidence a second agent also reads as no finding, at most 20 items in one run ([Agent Steps](../../SECURITY.md#agent-steps)).
 
 ## What the pass leaves
 
