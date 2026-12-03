@@ -688,6 +688,7 @@ def test_prepare_records_failed_github_read_and_continues(
     assert "#34" in errors_text
 
 
+@pytest.mark.usefixtures("stage_pre_commit")
 def test_agent_phase_offers_stock_tools_only_without_read_issue_or_find_issues(
     stage_repo: StageRepo,
     fake_github: GitHubApiFake,

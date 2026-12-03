@@ -1,9 +1,8 @@
 """The title and the body of a plan pull request from the body candidate of the stage agent (#6705).
 
-The stage agent writes the change folder and a body candidate, `PLAN_PULL_REQUEST.md` at the root
-of its clone (`CONST_ROADMAP_STAGE_CANDIDATE_FILE`): the line `# <summary>`, then the text of the
-body. `devops roadmap plan-recheck --candidate` and `publish` of the stage Job build the title and
-the body here, so the agent sees each rule of the texts that `publish` runs:
+The stage agent writes the change folder only and no body candidate. A candidate, the line
+`# <summary>` and then the text of the body, still comes to `devops roadmap plan-recheck
+--candidate` and to `publish` as `candidate.md` of `out/`. They build the title and the body here:
 
 - The title is `staging_title` of the summary of the candidate. A candidate with no summary, or
   with a summary that does not fit the title, gives the title of the summary of the issue title.

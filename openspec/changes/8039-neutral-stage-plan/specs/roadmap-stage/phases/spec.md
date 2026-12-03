@@ -21,6 +21,10 @@
 **Reason**: The stage agent has one check, `openspec validate <change> --strict`.
 **Migration**: The requirement "The stage agent is stock Coder with the one check" replaces it.
 
+### Requirement: Publish counts only the ci_infra end of the agent toward the split limit
+**Reason**: A `ci_infra` end of the agent is a fault of the checkout or of a tool, and a split of the item does not help it.
+**Migration**: The requirement "Publish counts no end of the agent toward the split limit" replaces it.
+
 ## ADDED Requirements
 
 ### Requirement: The stage agent is stock Coder with the one check
@@ -79,3 +83,10 @@ The implement job, the review step, the held check and `implement_parallel` SHAL
 #### Scenario: A plan with repository-native commands
 - **WHEN** a test gives the implement judge a change whose tasks run `make test`, with no `design.md`
 - **THEN** the judge accepts the change and names no plan-shape error
+
+### Requirement: Publish counts no end of the agent toward the split limit
+`publish` SHALL record an end `provider`, `spend_limit` or `ci_infra` of the agent with its class and its wait, and SHALL NOT count it toward `roadmap.stage.plan_defect_limit`. `SPLIT_CLASSES` and `check_in` SHALL keep their behavior.
+
+#### Scenario: A ci_infra end at the limit
+- **WHEN** the outcome holds the end `ci_infra` on the third run on one body, with the limit 3
+- **THEN** `publish` records `ci_infra`, the item stays out of New and the count of plan defects does not change

@@ -1082,6 +1082,7 @@ def test_a_phase_needs_its_job_item_confirm_and_a_run_folder_and_no_source_after
     assert not (tmp_path / "run").exists()
 
 
+@pytest.mark.live("pre-commit")
 def test_the_three_phases_run_in_turn_on_one_run_folder(
     cli: Cli,
     roadmap_store: InMemoryRoadmapStore,
@@ -1092,8 +1093,8 @@ def test_the_three_phases_run_in_turn_on_one_run_folder(
     tmp_path: Path,
 ) -> None:
     """Each phase makes its process unreadable to its children first. The spy replaces the kernel
-    call, which would change the test run. A stub agent writes the plan files and the body
-    candidate, as the shell of the agent would, and ends."""
+    call, which would change the test run. A stub agent writes the plan files, as the shell
+    of the agent would, and ends."""
     from devops_cli.ai.client import factory
     from devops_cli.core import process_hardening
 
@@ -1116,9 +1117,6 @@ def test_the_three_phases_run_in_turn_on_one_run_folder(
         for path, text in plan_files(now.date()).items():
             (clone / path).parent.mkdir(parents=True, exist_ok=True)
             (clone / path).write_text(text, encoding="utf-8")
-        (clone / "PLAN_PULL_REQUEST.md").write_text(
-            "# Keep the last comment\n\nThe job keeps the last comment.\n", encoding="utf-8"
-        )
 
     calls: list[str] = []
     monkeypatch.setattr(process_hardening, "deny_environment_reads", lambda: calls.append("hard"))

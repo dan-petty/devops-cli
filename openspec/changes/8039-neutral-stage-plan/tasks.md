@@ -6,17 +6,17 @@ Every stage ends with the proofs of its last task: the import check, `mypy --str
 
 Kind: behavior
 
-- [ ] 1.1 Write failing tests of the agent workspace over real temporary git repositories: the branch check, `pre-commit --version`, the hook install from the trusted configuration, the Makefile warning, the same environment for the install and the agent shell, the one check pattern, and a snapshot of the agent instructions and the task text.
+- [x] 1.1 Write failing tests of the agent workspace over real temporary git repositories: the branch check, `pre-commit --version`, the hook install from the trusted configuration, the Makefile warning, the same environment for the install and the agent shell, the one check pattern, and a snapshot of the agent instructions and the task text.
   - Verification: `$ uv run devops ci test tests/roadmap/stage/test_roadmap_stage_agent_workspace.py`
-- [ ] 1.2 Replace `roadmap_stage_coder.md` with a neutral prompt that names `AGENTS.md`, `README.md` and `CONTRIBUTING.md`, and make the agent phase run the workspace setup, the task text and the one check `openspec validate <change> --strict`. Drop the candidate file `PLAN_PULL_REQUEST.md` for a fixed plan title and body.
+- [x] 1.2 Replace `roadmap_stage_coder.md` with a neutral prompt that names `AGENTS.md`, `README.md` and `CONTRIBUTING.md`, and make the agent phase run the workspace setup, the task text and the one check `openspec validate <change> --strict`. Drop the candidate file `PLAN_PULL_REQUEST.md` for a fixed plan title and body.
   - Verification: `$ uv run devops ci test tests/roadmap/stage/test_roadmap_stage_agent_workspace.py tests/roadmap/stage/test_roadmap_stage_agent.py tests/roadmap/stage/test_roadmap_stage_agent_phase.py tests/roadmap/phases`
-- [ ] 1.3 Check that the prompt names no devops-cli command, path or module.
+- [x] 1.3 Check that the prompt names no devops-cli command, path or module.
   - Verification: `$ ! git grep -n -E 'uv run devops|src/devops_cli|devops openspec check|plan-recheck' -- src/devops_cli/ai/tasks/roadmap_stage_coder.md`
-- [ ] 1.4 Run the import check of the stage.
+- [x] 1.4 Run the import check of the stage.
   - Verification: `$ uv run python -c "import devops_cli.roadmap.run, devops_cli.commands.roadmap_jobs, devops_cli.commands.roadmap"`
-- [ ] 1.5 Run the type check of the stage.
+- [x] 1.5 Run the type check of the stage.
   - Verification: `$ uv run mypy --python-version 3.14 --strict src`
-- [ ] 1.6 Regenerate and check the documents of the stage.
+- [x] 1.6 Regenerate and check the documents of the stage.
   - Verification: `$ uv run devops docs generate && git diff --exit-code && uv run devops docs check`
 
 ## 2. Delete fix-plan, plan drift, the label and the legacy planner

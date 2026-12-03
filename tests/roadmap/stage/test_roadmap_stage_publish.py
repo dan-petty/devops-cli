@@ -4,7 +4,7 @@
 writer of `--phase all`. It builds the title and the body with `stage_candidate`, removes each
 control character but the line feed, and fits the plan-state comment. It trusts no end that the
 agent reports: its checks decide `ended` and `unverified`, it takes `timeout` only after the end
-time of the budget, and only a `ci_infra` end of the agent counts toward the split limit.
+time of the budget, and no end of the agent counts toward the split limit.
 """
 
 from __future__ import annotations
@@ -24,9 +24,8 @@ import pytest
 
 from devops_cli.config.constants import CONST_ROADMAP_PHASE_STATE_FILE
 from devops_cli.github.rate_limiter import get_github_rate_limiter
-from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.stage.stage import StagedChange, StageTarget, plan_body_hash
-from devops_cli.roadmap.stage.stage_change import MeasuredGroup
+from devops_cli.roadmap.stage.stage_change import MeasuredGroup, closing_keyword_in
 from devops_cli.roadmap.stage.stage_job import StageJobExit, recorded_check_in, run_stage_job
 from devops_cli.roadmap.stage.stage_job_phases import (
     clean_text,
@@ -248,6 +247,7 @@ def test_a_missing_candidate_gives_the_title_of_the_issue_and_the_why_of_the_pro
     body = _published_body(github_api)
     assert body["title"] == "docs(spec): plan #1 the job drops a comment"
     assert body["body"].startswith(make_stage_proposal().why)
+    assert closing_keyword_in(f"{body['title']}\n{body['body']}") is None
 
 
 def test_a_body_text_that_the_form_refuses_gives_the_why_of_the_proposal(
@@ -403,20 +403,21 @@ def test_a_provider_end_records_its_class_and_no_count(
     assert gate_repo.origin_git("branch", "--format=%(refname:short)").split() == ["main"]
 
 
-def test_an_agent_ci_infra_end_counts_toward_the_split_limit(
+def test_an_agent_ci_infra_end_counts_nothing_toward_the_split_limit(
     store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path, config: Callable[..., Path]
 ) -> None:
+    """A missing tool or a fault of the checkout is no fault of the plan (#8039)."""
     run, number = _ended_agent(
         store, gate_repo, tmp_path, config, "ci_infra", now=datetime.now(UTC)
     )
 
     assert run.exit_code is StageJobExit.FAILURE
     record = _record(store, number)
-    assert (record["stage.failed_class"], record["stage.plan_defects"]) == ("ci_infra", "1")
+    assert (record["stage.failed_class"], record.get("stage.plan_defects")) == ("ci_infra", None)
     assert record.get("stage.job") is None
 
 
-def test_agent_ci_infra_ends_up_to_the_limit_return_the_item_for_a_split(
+def test_agent_ci_infra_ends_never_return_the_item_for_a_split(
     store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path, config: Callable[..., Path]
 ) -> None:
     def two_earlier(number: int) -> None:
@@ -438,9 +439,10 @@ def test_agent_ci_infra_ends_up_to_the_limit_return_the_item_for_a_split(
     assert run.exit_code is StageJobExit.FAILURE
     item = store.item(number)
     assert item is not None
-    assert item.status == "New"
-    assert "split it into smaller items" in store.comments_on(number)[-1].body
-    assert _record(store, number)["stage.failed_class"] == FailureClass.PLAN_DEFECT.value
+    assert item.status != "New"
+    assert store.comments_on(number) == []
+    record = _record(store, number)
+    assert (record["stage.failed_class"], record["stage.plan_defects"]) == ("ci_infra", "2")
 
 
 def test_a_timeout_after_the_end_time_checks_in_the_deadline(
