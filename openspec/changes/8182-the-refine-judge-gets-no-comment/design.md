@@ -14,12 +14,15 @@
   proposal and the alert keeps its place.
 - **The proposal paths reach the files of the input through `cited_files`**: `cited_files`
   masks a secret and truncates each path as the stage job does
-  (`src/devops_cli/roadmap/stage/stage_verify.py:407`), and `_read` at line 378 stays private. The
-  call is `cited_files(source, {"groups": [{"reads": names}]})`, and the names are the
-  `block_paths` of the proposal and the `sources` of its `key_questions`. The input is the frozen
-  dataclass at line 423, so `replace(given, files=files)` sets the field and `of` at line 442 stays
-  as it is. A source that is a URL or no file of the checkout gives no entry, which is what
-  `cited_files` does for every plan.
+  (`src/devops_cli/roadmap/stage/stage_verify.py:407`), and `_read` at line 378 stays private. A
+  `key_questions` source can carry a `:line` or `:line-line` suffix (as
+  `src/devops_cli/ai/tasks/roadmap_refine_reply.md:15` allows and
+  `src/devops_cli/roadmap/refine/refine.py:1750` validates), and `_read` checks `is_file()` on the
+  raw string, so `judge` strips any trailing `:line` range from non-URL entries of `block_paths`
+  and `key_questions` sources before calling `cited_files(source, {"groups": [{"reads": names}]})`.
+  The input is the frozen dataclass at line 423, so `replace(given, files=files)` sets the field
+  and `of` at line 442 stays as it is. A source that is a URL or no file of the checkout gives no
+  entry, which is what `cited_files` does for every plan.
 - **The named pull requests are read with the functions of the stage job**: The calls of
   `named_pull_requests` at `src/devops_cli/roadmap/stage/stage_pull_files.py:61` read the numbers
   from the body, each reply body and the JSON text of the proposal, and `pull_request_files` at
@@ -35,6 +38,11 @@
   `src/devops_cli/roadmap/stage/stage.py:3655`, so a run with no repository reads no pull request,
   and `session_pull_reads` at `src/devops_cli/roadmap/stage/stage_overlap.py:124` opens the session
   only on the first read.
+- **The result hash covers the full verification payload**: `reviewed_body` at
+  `src/devops_cli/roadmap/refine/refine_judge.py:126` serializes `given.payload()` (from
+  `src/devops_cli/roadmap/stage/stage_verify.py:504`) with `sort_keys=True`, so `body_hash`
+  reflects changes to trusted replies, `files` and `pull_requests` as well as the body and
+  proposal.
 
 ## Rejected alternatives
 

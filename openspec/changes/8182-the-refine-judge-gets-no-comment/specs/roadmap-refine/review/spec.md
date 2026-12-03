@@ -19,8 +19,8 @@ The review of a refine proposal SHALL include the start of each repository file 
 - **THEN** the `files` of the verification input holds the text of that file
 
 #### Scenario: A key question source names a source file
-- **WHEN** the `sources` of a `key_questions` entry hold `src/devops_cli/roadmap/refine/refine_judge.py`
-- **THEN** the `files` of the verification input holds the text of that file
+- **WHEN** the `sources` of a `key_questions` entry hold `src/devops_cli/roadmap/refine/refine_judge.py` or `src/devops_cli/roadmap/refine/refine_judge.py:1`
+- **THEN** the `files` of the verification input holds the text of `src/devops_cli/roadmap/refine/refine_judge.py`
 
 ### Requirement: The review reads the files of a named pull request
 The review of a refine proposal SHALL include the changed files of each pull request that the issue body, a trusted reply or the proposal names in the `pull_requests` of the verification input.

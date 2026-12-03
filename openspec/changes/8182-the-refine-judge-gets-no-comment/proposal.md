@@ -17,7 +17,8 @@ this week: #4843 measured 14 of 31 refusals with the same cause on 2026-11-11.
   that refine read to the body of the verification input, as it adds the code-scanning alert
   summary now.
 - `judge` fills the `files` of the input with the start of each repository file that `block_paths`
-  and the sources of `key_questions` name, read with `cited_files`.
+  and the sources of `key_questions` name, stripping any trailing line range and reading them with
+  `cited_files`.
 - `judge` fills `pull_requests` with the changed files of each pull request that the body, the
   replies or the proposal name, read with `named_pull_requests` and `pull_request_files`.
 - `JUDGE_OPEN_TYPES` holds the 3 types `false_premise`, `ignores_existing_code` and
@@ -51,7 +52,7 @@ requests, and a `missing_path` finding refuses no item.
 
 ## Feasibility
 
-The premise holds on the base commit `42ec749c2`, which is `origin/main`, and the lines of the
+The premise holds on the base commit `c303919b7`, which is `origin/main`, and the lines of the
 issue hold at that commit. The probe of the item read the staging commit and gave these lines:
 
 - The path `src/devops_cli/roadmap/refine/refine_judge.py` is a file of the staging commit.
