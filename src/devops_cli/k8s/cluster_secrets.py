@@ -74,7 +74,7 @@ ROADMAP_STATE_VALKEY_AGENT_KEY = "valkey_roadmap_agent"
 ROADMAP_STATE_VALKEY_METRICS_KEY = "valkey_roadmap_metrics"
 ROADMAP_STATE_VALKEY_ROUTER_KEY = "valkey_roadmap_router"
 ROADMAP_STATE_VALKEY_SWEEP_KEY = "valkey_roadmap_sweep"
-# The aclfile of `valkey-roadmap`, built from the three passwords (#7294). The instance has no old
+# The aclfile of `valkey-roadmap`, built from the five passwords (#7294, #4563). The instance has no old
 # client, so the user `default` is off from the first start. `brain` reads and writes the keys of
 # the brain index (`roadmap:v1:brain-*`, ADR 0023 section 3) and `agent` only reads them, with
 # read commands only. `metrics` holds no key pattern and each command that redis_exporter sends

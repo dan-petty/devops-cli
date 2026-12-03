@@ -23,3 +23,7 @@
 - **Write the sentinel at each start when it is missing.** Rejected: an empty store after a loss of data looks like a new store, and the write would hide a lost halt.
 - **The `hex` generator for `router` and `sweep`.** Rejected: the owner decision of 2026-11-11 in #4563 names `token_urlsafe(32)`, as `mcp_token` uses (`SecretGenerator("urlsafe", 32)`).
 - **The cache tier for the coordination keys.** Rejected: `ValkeyCacheTier` fails soft (`src/devops_cli/valkey/cache.py`), and a coordination key must fail closed (ADR 0047).
+
+## Security
+
+Each ACL user (`router`, `sweep`) gets a generated 32-byte URL-safe password stored in the workstation keyring (`valkey_roadmap_router`, `valkey_roadmap_sweep`) and pushed to Secret `devops/valkey-roadmap-auth` with `devops k8s push-secrets` without printing secret values. `router` and `sweep` hold least-privilege key patterns under `roadmap:v1:` and `+@all -@dangerous`, while `default` remains off. `RequestWindows` reuses `ValkeyClient.connection_pool` so `limits` only connects over `_VettedConnection` egress-vetted addresses, and `roadmap.state.url` holds no userinfo or credentials.
