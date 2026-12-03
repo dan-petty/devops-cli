@@ -220,3 +220,10 @@ Secret `llm/valkey-devops-auth` SHALL hold one generated `hex` 32-byte value for
 #### Scenario: A second push changes nothing
 - **WHEN** The test `tests/k8s/test_cluster_secret_plan.py` plans the Secret again with the keyring holding the five values
 - **THEN** Every key of the Secret is `unchanged` and the planned `users.acl` equals its live value
+
+### Requirement: Heartbeat ping URL is a managed credential
+The managed credentials SHALL declare `healthchecks.ping_url` as an optional keyring credential with keyring entry `healthchecks_ping_url`. The row that pushes it to the cluster is data of the environment tree, and no such row SHALL be in `src/`.
+
+#### Scenario: The credential table holds the heartbeat key
+- **WHEN** the managed credentials are inspected
+- **THEN** `healthchecks.ping_url` is declared with keyring entry `healthchecks_ping_url`
