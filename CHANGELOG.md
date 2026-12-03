@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.275.0](https://github.com/dan-petty/devops-cli/compare/v0.274.0...v0.275.0) (2026-12-03)
+
+
+### Features
+
+* **roadmap:** alternatives reads package facts from deps.dev ([#8273](https://github.com/dan-petty/devops-cli/issues/8273)) ([c1cac9b](https://github.com/dan-petty/devops-cli/commit/c1cac9be026fdbec8bfc98542bb2c0a9ee8e9a4d))
+* **roadmap:** share the request windows and halt in valkey-roadmap ([#8256](https://github.com/dan-petty/devops-cli/issues/8256)) ([070527a](https://github.com/dan-petty/devops-cli/commit/070527acb28d3dbac84690c3974b4852c6aad5c1))
+
+
+### Bug Fixes
+
+* **roadmap:** re-record alternatives census fixture and set floor to 40 ([#8272](https://github.com/dan-petty/devops-cli/issues/8272)) ([5102fa9](https://github.com/dan-petty/devops-cli/commit/5102fa94cad91bb87ac5f8c3f1e39d8d6238a95c))
+
 ## [0.274.0](https://github.com/dan-petty/devops-cli/compare/v0.273.12...v0.274.0) (2026-12-03)
 
 
