@@ -363,7 +363,8 @@ def bootstrap_roadmap_key(
 
     With no stored key, or with --force, mint a key and make it the one key of the alias: in
     the keyring, in the Secret and on the gateway. With a stored key, add each model name that
-    the key does not hold, keep the key value, and push the Secret.
+    the key does not hold, keep the key value, and push the Secret. The options --budget,
+    --budget-duration, --rpm and --alias apply only when the command mints a key.
     """
     effective_context = runtime.resolve_effective_context(context)
     if effective_context:
