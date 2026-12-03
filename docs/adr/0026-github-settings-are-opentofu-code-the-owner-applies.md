@@ -71,3 +71,4 @@ The ruleset of `devops-cli` stays in the GitHub UI. The record changes when the 
 2026-11-22: Amended by ADR 0035, section 6.
 2026-11-28: Amended by ADR 0041, sections 1, 2 and 3.
 2026-11-28: Amended by ADR 0041, section 5.
+2026-12-03: Fact out of date: section 3, an agent applies the root `tf/github/dan-petty` after the merge with `devops tf converge` (ADR 0046, #8247).

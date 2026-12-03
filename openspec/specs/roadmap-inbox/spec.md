@@ -1,7 +1,7 @@
 # roadmap-inbox Specification
 
 ## Purpose
-How `devops roadmap inbox` lists what waits for a person on the roadmap: the pull requests of the jobs at their gates, the release pull request, blocked items, old claims and repository state, each with its age and the one step that clears it.
+How `devops roadmap inbox` lists what waits for an agent or a person on the roadmap: the pull requests of the jobs at their gates, the release pull request, blocked items, old claims and repository state, each with its age and the one step that clears it.
 
 ## Requirements
 
@@ -130,7 +130,7 @@ An entry of `service.repos` that is not `owner/name` SHALL fail `devops roadmap 
 - **THEN** the command exits with status 1, its error names the entry and `service.repos`, and it reads no repository
 
 ### Requirement: The inbox lists each unapplied split and each alternatives question
-`devops roadmap inbox` SHALL list one line for each open New item whose `refine.next_step` is `split`, and one line for each open New item whose `refine.alternatives_asked` is set. The split line SHALL show the step that clears it, which is to split the item as the refine comment proposes. The alternatives line SHALL name the covering tool that refine put to a person. An item MAY have one line of each class.
+`devops roadmap inbox` SHALL list one line for each open New item whose `refine.next_step` is `split`, and one line for each open New item whose `refine.alternatives_asked` is set. The split line SHALL show the step that clears it, which is to split the item as the refine comment proposes. The alternatives line SHALL name the covering tool that refine decided on, and ask no answer of a person. An item MAY have one line of each class.
 
 #### Scenario: An unapplied split
 - **WHEN** an open New item records `refine.next_step` as `split`
@@ -138,7 +138,7 @@ An entry of `service.repos` that is not `owner/name` SHALL fail `devops roadmap 
 
 #### Scenario: An alternatives question
 - **WHEN** an open New item records `refine.alternatives_asked` as the URL of a covering tool
-- **THEN** the output lists one line for it that names the URL of the tool
+- **THEN** the output lists one line for it that names the URL of the tool, and the step names the refine section of the item
 
 #### Scenario: A closed item with a split
 - **WHEN** a closed item records `refine.next_step` as `split`

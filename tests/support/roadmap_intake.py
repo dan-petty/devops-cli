@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from devops_cli.ai.rag.embeddings import install_embedder
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.intake.intake import (
     IntakePlan,
     apply_intake,
@@ -201,10 +202,10 @@ def labels_of(roadmap: Roadmap, number: int) -> tuple[str, ...]:
 
 def possible_duplicate_line(original: int, change: str) -> str:
     """The line of the reason comment that names a possible original."""
+    reason = MESSAGES.roadmap.intake_duplicate_reason.format(change=f"`{change}`", reason="")
     return (
-        f"- Possible duplicate: #{original}, which may ask for the same change. The model names "
-        f"`{change}` as the change that both ask for. A person closes one of the two if that is "
-        "so."
+        f"- Possible duplicate: #{original}, which may ask for the same change. "
+        + MESSAGES.roadmap.intake_possible_duplicate_reason.format(reason=reason.strip())
     )
 
 

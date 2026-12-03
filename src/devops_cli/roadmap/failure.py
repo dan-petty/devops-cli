@@ -31,7 +31,9 @@ most sure to the one that is least sure:
 4. The text, for the causes outside the code of the item: `spend_limit` (the error of a provider
    key that reached its spend limit, which the provider itself names, #6821), `oom`, `timeout`,
    `read_only_path`, `conflict`, `parser` (before `provider`, as a provider that cannot parse the
-   call answers with an HTTP error too), `provider`, `refused_tool`.
+   call answers with an HTTP error too), `ci_infra` for a thread or process start that the host
+   refused to a local command (before `provider`, as its text holds `temporarily unavailable`,
+   #8036), `provider`, `refused_tool`.
 5. The text, then the log of the check, for the checks of the item: `types`, `lint`, `test`.
 6. `premise_false` and `plan_defect`, from the text.
 7. The name of the check, for a check whose log shows no sign of its class.
@@ -283,6 +285,16 @@ def _text_around(template: str, *fields: str) -> str:
 _SPEND_LIMIT: Final[str] = _text_around(ERRORS.ai.provider_key_spend_limit, "status")
 
 
+# A thread or process start that the host refused for a local command (#8036). Git and Python word
+# it in several ways, and the words `Resource temporarily unavailable` of the refusal also match
+# the provider rule, so this rule comes before it. It names the wordings and not those bare words:
+# a model provider fault that holds them keeps the class `provider`.
+_LOCAL_START_FAILURE: Final[str] = (
+    r"unable to create (threaded lstat|thread)|cannot fork|fork failed"
+    r"|can't (spawn worker|start new) thread|pthread_create"
+)
+
+
 def _rule(klass: FailureClass, pattern: str) -> tuple[FailureClass, re.Pattern[str]]:
     return klass, re.compile(pattern, _FLAGS)
 
@@ -306,7 +318,8 @@ _CAUSE_RULES: Final[tuple[tuple[FailureClass, re.Pattern[str]], ...]] = (
         r"|deadline ?exceeded",
     ),
     # A command wrote to a path that the Job mounts read-only (`EROFS`, errno 30). A new attempt
-    # or a new image writes to the same path, so only a person can change the cause (#3484).
+    # or a new image writes to the same path, so only a change of the Job mounts fixes the cause
+    # (#3484).
     _rule(FailureClass.READ_ONLY_PATH, r"Read-only file system|\bEROFS\b"),
     _rule(
         FailureClass.CONFLICT,
@@ -317,6 +330,9 @@ _CAUSE_RULES: Final[tuple[tuple[FailureClass, re.Pattern[str]], ...]] = (
         r"Ollama_chatException|unexpected response from Ollama|tool call pars|failed to parse"
         r"|could not parse|JSONDecodeError|invalid (tool call|JSON)|output validation",
     ),
+    # A host that refused a thread or process start to a local command is an infrastructure fault,
+    # and no model provider failed (#8036).
+    _rule(FailureClass.CI_INFRA, _LOCAL_START_FAILURE),
     _rule(
         FailureClass.PROVIDER,
         r"ModelHTTPError|Model(?!ContextWindowExceeded|QuotaExceeded)\w*Error: HTTP \d{3}"

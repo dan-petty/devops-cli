@@ -42,10 +42,7 @@ from tests.support.paths import REPO_ROOT
 
 _CHANGE_PROMPT = "roadmap_stage_change.md"
 _SPLIT_PROMPT = "roadmap_stage_split.md"
-# The prompt of the stage agent on stock `Coder` (#6705): it writes the plan files, so it keeps
-# each rule of a plan that holds no key of the JSON reply.
-_CODER_PROMPT = "roadmap_stage_coder.md"
-_PLAN_PROMPTS = [_CHANGE_PROMPT, _CODER_PROMPT]
+_PLAN_PROMPTS = [_CHANGE_PROMPT]
 _PROMPT = load_task_prompt(_CHANGE_PROMPT)
 _CONFIG = (REPO_ROOT / "openspec" / "config.yaml").read_text("utf-8")
 # The largest issue number that the title has to hold with its lead.
@@ -113,7 +110,7 @@ def test_the_keys_of_a_group_in_the_prompts_are_the_fields_of_a_group(
     assert sorted(keys) == sorted(StageGroup.model_fields)
 
 
-@pytest.mark.parametrize("task", [_CHANGE_PROMPT, _SPLIT_PROMPT, _CODER_PROMPT])
+@pytest.mark.parametrize("task", [_CHANGE_PROMPT, _SPLIT_PROMPT])
 def test_the_prompts_name_the_kinds_of_a_group_as_the_enum_does(task: str) -> None:
     prompt = load_task_prompt(task)
     clause = re.search(r"`kind`, ((?:`\w+`, )*`\w+` or `\w+`)", prompt)

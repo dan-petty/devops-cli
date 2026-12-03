@@ -77,4 +77,4 @@ Reads: `openspec/changes/2162-mutation-runs-decide-which-of-the/mutation-report.
 
 ## Workflow follow-up
 
-- Pending a person: compare the duration of the `Tests & Coverage` job in the check runs of the pull request with the same job on `main`. The `Test Job Duration` job of `.github/workflows/ci.yml` fails above 300 s, and deleted tests cannot lengthen the job.
+- An agent compares the duration of the `Tests & Coverage` job in the check runs of the pull request with the same job on `main` (`devops gh run view`), and a second agent checks the 2 durations in one comment. The `Test Job Duration` job of `.github/workflows/ci.yml` fails above 300 s, and deleted tests cannot lengthen the job.

@@ -2,6 +2,47 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.274.0](https://github.com/dan-petty/devops-cli/compare/v0.273.12...v0.274.0) (2026-12-03)
+
+
+### Features
+
+* **monitoring:** show Service jobs, branch and work log ([#8269](https://github.com/dan-petty/devops-cli/issues/8269)) ([4dca3fa](https://github.com/dan-petty/devops-cli/commit/4dca3fadc4dfbaf05da3d211aa6bebb12c6db404))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.9.2 ([#8267](https://github.com/dan-petty/devops-cli/issues/8267)) ([541656f](https://github.com/dan-petty/devops-cli/commit/541656f28d6d4a7e349f234513b75aed245d1b64))
+* **roadmap:** class a failed local thread start as ci_infra ([#8270](https://github.com/dan-petty/devops-cli/issues/8270)) ([9999474](https://github.com/dan-petty/devops-cli/commit/99994744252174173e2dd385da245ccdd682d34b))
+
+## [0.273.12](https://github.com/dan-petty/devops-cli/compare/v0.273.11...v0.273.12) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#8253](https://github.com/dan-petty/devops-cli/issues/8253)) ([c8424ae](https://github.com/dan-petty/devops-cli/commit/c8424ae827f47cff373f556b6fb1b68b0e466754))
+* **roadmap:** agents settle the project steps that refine gives a person ([#8260](https://github.com/dan-petty/devops-cli/issues/8260)) ([0c25777](https://github.com/dan-petty/devops-cli/commit/0c25777c7696aab52a7495d071849204ab1b57b6))
+
+
+### Code Refactoring
+
+* **roadmap:** plan from a neutral prompt and openspec ([#8249](https://github.com/dan-petty/devops-cli/issues/8249)) ([5dcdc50](https://github.com/dan-petty/devops-cli/commit/5dcdc5080c3527a5d88bddd9fd2979f6b5fe200f)), closes [#8039](https://github.com/dan-petty/devops-cli/issues/8039)
+
+## [0.273.11](https://github.com/dan-petty/devops-cli/compare/v0.273.10...v0.273.11) (2026-12-03)
+
+
+### Bug Fixes
+
+* **agents:** give the top-level instruction steps to agents ([#8243](https://github.com/dan-petty/devops-cli/issues/8243)) ([3fc4df4](https://github.com/dan-petty/devops-cli/commit/3fc4df42666222be7b5f9bf6453987549fc6adad))
+* **repos:** give the Service onboard round copier and its token ([#8234](https://github.com/dan-petty/devops-cli/issues/8234)) ([1cccf85](https://github.com/dan-petty/devops-cli/commit/1cccf8574398d45a347f519e9cc3eb9834dfdb36))
+* **roadmap:** count open sub-issues in the tracker test ([#8226](https://github.com/dan-petty/devops-cli/issues/8226)) ([c303919](https://github.com/dan-petty/devops-cli/commit/c303919b74a2df8352d52f6f8d140e0c2b95bb85))
+* **roadmap:** the owner classes of resolve follow the agent steps ([#8254](https://github.com/dan-petty/devops-cli/issues/8254)) ([cc417db](https://github.com/dan-petty/devops-cli/commit/cc417db57f6525f14ea5230df47f3cb475eb8163))
+
+
+### Code Refactoring
+
+* **roadmap:** supersede ADR 0021 with three job records ([#8240](https://github.com/dan-petty/devops-cli/issues/8240)) ([4b0185d](https://github.com/dan-petty/devops-cli/commit/4b0185d9a858a697bf737c41044a163526d7bb5c)), closes [#5245](https://github.com/dan-petty/devops-cli/issues/5245) [#5246](https://github.com/dan-petty/devops-cli/issues/5246) [#5502](https://github.com/dan-petty/devops-cli/issues/5502)
+
 ## [0.273.10](https://github.com/dan-petty/devops-cli/compare/v0.273.9...v0.273.10) (2026-12-03)
 
 

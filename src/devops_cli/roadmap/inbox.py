@@ -1,7 +1,7 @@
-"""The inbox: what waits for a person on the roadmap (#2915).
+"""The inbox: what waits for an agent or a person on the roadmap (#2915, #8248).
 
 `read_inbox` reads the open issues, the open pull requests, the labels of the repository and
-`.github/labels.yml`, and returns the lines that a person must clear, with the number, the age and
+`.github/labels.yml`, and returns the lines that an agent or a person clears, with the number, the age and
 the one step that clears each. It writes nothing and calls no model. It never reads every issue:
 a closed item holds no `status/*` and no `owner/*` label, because the row `implement` of the
 Service removes them (`status_sync.clear_closed_issues`, #4660), so the open ones are enough.
@@ -9,11 +9,11 @@ Service removes them (`status_sync.clear_closed_issues`, #4660), so the open one
 **The jobs' lines**, in the order of the gates (docs/ROADMAP_WORKFLOW.md): ready plan pull
 requests (G1), ready implementation pull requests (G2), the release pull request (G3), items in
 `status/blocked` with their cause, New items that wait on a person in refine (one line for each,
-from the job record alone, #3483), New items with an unapplied split, New items with an
-alternatives question (#3494), New items whose refine job failed at the try limit (#3632), Ready
-items whose stage job failed, which the stage job takes again when the wait of the failure class
-ends (#2968), drafts of jobs, old claims, labels that the repository lacks, and
-the Planned queue when it is at the limit of the stage job (#3487). A pull request is a job's when
+from the job record alone, #3483), New items with an unapplied split, New items with a covering
+tool that refine decided on (#3494, #8248), New items whose refine job failed at the try limit
+(#3632), Ready items whose stage job failed, which the stage job takes again when the wait of the
+failure class ends (#2968), drafts of jobs, old claims, labels that the repository lacks, and the
+Planned queue when it is at the limit of the stage job (#3487). A pull request is a job's when
 the job record of an open item names it: `implement.pr` makes it an implementation, `stage.pr` a
 plan, and `implement.pr` wins because a staged branch keeps one pull request through both jobs. A
 draft of a job is listed when it is older than `roadmap.inbox.draft_days`, or when a check run of
@@ -318,8 +318,8 @@ def _split_lines(items: Iterable[Item], now: datetime) -> list[InboxLine]:
 
 
 def _alternatives_lines(items: Iterable[Item], now: datetime) -> list[InboxLine]:
-    """One line for each open New non-tracker item whose refine round put a covering tool to a
-    person (#3494, #6446). The line names the tool that the round recorded."""
+    """One line for each open New non-tracker item whose refine round decided on a covering tool
+    (#3494, #6446, #8248). The line names the tool that the round recorded."""
     texts = MESSAGES.roadmap
     lines: list[InboxLine] = []
     for item in items:

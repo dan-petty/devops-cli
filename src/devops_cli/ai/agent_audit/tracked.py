@@ -1,7 +1,7 @@
 """Mark a finding that an open issue of the repository already names (#2346).
 
-AGENTS.md rule 11 asks for an issue for each recurring problem, and a person files one by hand or
-through `devops roadmap intake`. The audit must not report that problem as new in every session
+AGENTS.md rule 11 asks for an issue for each recurring problem, and an agent or a person files one
+with `devops roadmap intake`. The audit must not report that problem as new in every session
 after, so a finding whose warning an open issue names is tracked: the report renders it apart from
 the findings that no issue holds yet.
 

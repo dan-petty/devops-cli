@@ -46,6 +46,15 @@ from devops_cli.grafana.service_specs import (
     ServiceSpec,
     load_specs,
 )
+from devops_cli.k8s.cluster_job import (
+    BRANCH_ANNOTATION,
+    COMPONENT_LABEL,
+    ITEM_LABEL,
+    JOB_NAMESPACE,
+    OWNER_LABEL,
+    REPO_LABEL,
+    WORKTREE_ANNOTATION,
+)
 
 with warnings.catch_warnings():
     # The classic builder is the one whose JSON the dashboard sidecar provisions.
@@ -55,11 +64,13 @@ with warnings.catch_warnings():
     from grafana_foundation_sdk.builders import common as common_builders
     from grafana_foundation_sdk.builders import dashboard as dashboard_builders
     from grafana_foundation_sdk.builders import grafanapyroscope, logs, loki, prometheus, stat
+    from grafana_foundation_sdk.builders import table as table_builders
     from grafana_foundation_sdk.builders import timeseries as timeseries_builders
     from grafana_foundation_sdk.cog.builder import Builder
     from grafana_foundation_sdk.cog.encoder import JSONEncoder
     from grafana_foundation_sdk.models import common
     from grafana_foundation_sdk.models import dashboard as dashboard_models
+    from grafana_foundation_sdk.models import prometheus as prometheus_models
 
 # The file that `make dashboards` writes for each spec next to the spec file.
 DASHBOARD_SUFFIX: Final = ".json"
@@ -91,6 +102,8 @@ _HALF_TILE: Final = (12, 4)
 _WARN_LOGS: Final = (24, 8)
 _ALL_LOGS: Final = (24, 12)
 _PROFILE: Final = (24, 12)
+_JOBS_TABLE: Final = (24, 10)
+_WORK_LOG: Final = (24, 12)
 
 # The size of a stat number (C12 a: a 36 px number).
 _TILE_VALUE_SIZE: Final = 36
@@ -121,6 +134,53 @@ _PROFILE_TITLES: Final[dict[str, str]] = {
     "process_cpu:cpu:nanoseconds:cpu:nanoseconds": "Profiles: CPU time",
     "memory:inuse_space:bytes:space:bytes": "Profiles: memory in use",
 }
+
+
+# kube-state-metrics names a Job label `label_<key>` and a Job annotation `annotation_<key>`,
+# each key with an underscore in place of each character that is no letter, digit or underscore.
+_KSM_UNSAFE: Final = re.compile(r"[^A-Za-z0-9_]")
+
+
+def _ksm(prefix: str, key: str) -> str:
+    """The name that kube-state-metrics gives the Job label or annotation `key`."""
+    return prefix + _KSM_UNSAFE.sub("_", key)
+
+
+_ROW_LABEL: Final = _ksm("label_", COMPONENT_LABEL)
+_OWNER_LABEL: Final = _ksm("label_", OWNER_LABEL)
+_REPO_LABEL: Final = _ksm("label_", REPO_LABEL)
+_ITEM_LABEL: Final = _ksm("label_", ITEM_LABEL)
+_BRANCH_ANNOTATION: Final = _ksm("annotation_", BRANCH_ANNOTATION)
+_WORKTREE_ANNOTATION: Final = _ksm("annotation_", WORKTREE_ANNOTATION)
+# The Jobs of the Service, the Jobs of the selected repository and item (the option All matches
+# a Job with no such label), and the Jobs that those two select by name.
+_JOB_SERIES: Final = f'namespace="{JOB_NAMESPACE}", job_name=~"$job"'
+_JOB_OF_ITEM: Final = f'namespace="{JOB_NAMESPACE}", {_REPO_LABEL}=~"$repo", {_ITEM_LABEL}=~"$item"'
+_JOB_SELECTION: Final = f"and on (job_name) kube_job_labels{{{_JOB_OF_ITEM}}}"
+# The source field of each column of the Service jobs table, in the order of the columns, and the
+# pattern that keeps only those fields of the joined frames.
+_JOB_COLUMNS: Final = (
+    ("job_name", "job"),
+    (_ROW_LABEL, "row"),
+    (_OWNER_LABEL, "owner"),
+    (_REPO_LABEL, "repo"),
+    (_ITEM_LABEL, "item"),
+    (_BRANCH_ANNOTATION, "branch"),
+    (_WORKTREE_ANNOTATION, "worktree"),
+    ("Value #C", "state"),
+    ("Value #D", "start time"),
+    ("Value #E", "duration"),
+)
+_JOB_FIELDS: Final = "^(" + "|".join(source for source, _ in _JOB_COLUMNS) + ")$"
+_JOBS_TITLE: Final = "Service jobs: branch, worktree and state"
+_WORK_LOG_TITLE: Final = "Work log: lines of the selected job"
+# The state of a Job as a number, and its word and its Grafana color name.
+_JOB_STATES: Final[tuple[tuple[str, str, str], ...]] = (
+    ("0", "waiting", GRAFANA_WARN),
+    ("1", "succeeded", GRAFANA_TEXT),
+    ("2", "failed", GRAFANA_FAIL),
+    ("3", "running", GRAFANA_TEXT),
+)
 
 
 @dataclass(frozen=True)
@@ -764,6 +824,26 @@ def _capacity(spec: ServiceSpec, queries: _Queries, ids: _Ids) -> Iterator[Build
         )
 
 
+def _log_panel(
+    ids: _Ids, title: str, description: str, expr: str, size: tuple[int, int]
+) -> Builder[Any]:
+    """A panel of the lines of the query `expr` of Loki, newest first."""
+    return (
+        logs.Panel()
+        .id(ids.next())
+        .title(title)
+        .description(description)
+        .datasource(_LOKI)
+        .grid_pos(_grid(size))
+        .show_time(True)
+        .wrap_log_message(True)
+        .enable_log_details(True)
+        .sort_order(common.LogsSortOrder.DESCENDING)
+        .dedup_strategy(common.LogsDedupStrategy.NONE)
+        .with_target(loki.Dataquery().expr(expr).ref_id("A"))
+    )
+
+
 def _logs(ids: _Ids) -> Iterator[Builder[Any]]:
     """The warnings and errors above all lines of the workload's pods (Loki)."""
     stream = f'{{namespace="$namespace"}} | pod=~"{_PODS}"'
@@ -778,20 +858,7 @@ def _logs(ids: _Ids) -> Iterator[Builder[Any]]:
         ("Logs: all lines", "All lines of the pods of the workload.", stream, _ALL_LOGS),
     )
     for title, description, expr, size in panels:
-        yield (
-            logs.Panel()
-            .id(ids.next())
-            .title(title)
-            .description(description)
-            .datasource(_LOKI)
-            .grid_pos(_grid(size))
-            .show_time(True)
-            .wrap_log_message(True)
-            .enable_log_details(True)
-            .sort_order(common.LogsSortOrder.DESCENDING)
-            .dedup_strategy(common.LogsDedupStrategy.NONE)
-            .with_target(loki.Dataquery().expr(expr).ref_id("A"))
-        )
+        yield _log_panel(ids, title, description, expr, size)
 
 
 def _profiles(spec: ServiceSpec, ids: _Ids) -> Iterator[Builder[Any]]:
@@ -818,6 +885,192 @@ def _profiles(spec: ServiceSpec, ids: _Ids) -> Iterator[Builder[Any]]:
                 .ref_id("A")
             )
         )
+
+
+def _job_variables() -> list[Builder[Any]]:
+    """The variables of the Job panels: the repository, the item and the Job, each read from the
+    Jobs of the Service, each with the option All, which matches any value."""
+    found: list[Builder[Any]] = []
+    for name, label, key in (
+        ("repo", "Repository", _REPO_LABEL),
+        ("item", "Item", _ITEM_LABEL),
+        ("job", "Job", "job_name"),
+    ):
+        found.append(
+            dashboard_builders.QueryVariable(name)
+            .label(label)
+            .datasource(_PROMETHEUS)
+            .query(f'label_values(kube_job_labels{{namespace="{JOB_NAMESPACE}"}}, {key})')
+            .current(dashboard_models.VariableOption(selected=True, text="All", value="$__all"))
+            .include_all(True)
+            .all_value(".*")
+            .refresh(dashboard_models.VariableRefresh.ON_DASHBOARD_LOAD)
+            .sort(dashboard_models.VariableSort.ALPHABETICAL_ASC)
+        )
+    return found
+
+
+def _job_state() -> str:
+    """The state of each selected Job as a number: 3 while a pod runs, else 1 after a success,
+    else 2 after a failure, else 0."""
+    states = [
+        f"(max by (job_name) ({family}{{{_JOB_SERIES}}} > 0) * 0 + {number})"
+        for family, number in (
+            ("kube_job_status_active", 3),
+            ("kube_job_status_succeeded", 1),
+            ("kube_job_status_failed", 2),
+        )
+    ]
+    states.append(f"(max by (job_name) (kube_job_status_active{{{_JOB_SERIES}}}) * 0)")
+    return f"({' or '.join(states)}) {_JOB_SELECTION}"
+
+
+def _job_duration() -> str:
+    """The seconds from the start of each selected Job to its completion, or to now while a pod
+    of the Job runs."""
+    ended = (
+        f"kube_job_status_completion_time{{{_JOB_SERIES}}} "
+        f"- on (job_name) kube_job_status_start_time{{{_JOB_SERIES}}}"
+    )
+    running = (
+        f"(time() - kube_job_status_start_time{{{_JOB_SERIES}}}) "
+        f"and on (job_name) (kube_job_status_active{{{_JOB_SERIES}}} > 0)"
+    )
+    return f"(max by (job_name) ({ended}) or max by (job_name) ({running})) {_JOB_SELECTION}"
+
+
+def _job_queries() -> dict[str, str]:
+    """The instant query of each source of the columns of the Service jobs table, by ref id: the
+    labels of the Job, its annotations, its state, its start and its duration. Each query keeps
+    the Jobs that `$repo`, `$item` and `$job` select."""
+    labels = ", ".join(("job_name", _ROW_LABEL, _OWNER_LABEL, _REPO_LABEL, _ITEM_LABEL))
+    annotations = ", ".join(("job_name", _BRANCH_ANNOTATION, _WORKTREE_ANNOTATION))
+    start = f"max by (job_name) (kube_job_status_start_time{{{_JOB_SERIES}}} {_JOB_SELECTION})"
+    return {
+        "A": f'max by ({labels}) (kube_job_labels{{{_JOB_OF_ITEM}, job_name=~"$job"}})',
+        "B": f"max by ({annotations}) (kube_job_annotations{{{_JOB_SERIES}}} {_JOB_SELECTION})",
+        "C": _job_state(),
+        # The table shows a time in milliseconds.
+        "D": f"{start} * 1000",
+        "E": _job_duration(),
+    }
+
+
+def _link(title: str, url: str, *, blank: bool = True) -> dashboard_models.DynamicConfigValue:
+    """The data link of a column; a link to another site opens in a new tab."""
+    return dashboard_models.DynamicConfigValue(
+        id_val="links", value=[{"title": title, "url": url, "targetBlank": blank}]
+    )
+
+
+def _job_overrides(
+    dashboard_uid: str,
+) -> dict[str, list[dashboard_models.DynamicConfigValue]]:
+    """The overrides of the columns of the Service jobs table, by column name: the links of the
+    job, the item and the branch, the state words, the time and the duration. The job link sets
+    `$job` to the job of the row, so the Work log shows its lines. The owner column holds the
+    owner for the two GitHub links and is hidden."""
+    repository = "https://github.com/${__data.fields.owner}/${__data.fields.repo}"
+    mappings = [
+        {
+            "type": "value",
+            "options": {
+                number: {"text": word, "color": color, "index": index}
+                for index, (number, word, color) in enumerate(_JOB_STATES)
+            },
+        }
+    ]
+    return {
+        "job": [
+            _link(
+                "Show the work log of this job",
+                f"/d/{dashboard_uid}?${{__url_time_range}}&var-job=${{__value.raw}}",
+                blank=False,
+            )
+        ],
+        "item": [_link("Open the item", f"{repository}/issues/${{__value.raw}}")],
+        "branch": [_link("Open the branch", f"{repository}/tree/${{__value.raw}}")],
+        "owner": [dashboard_models.DynamicConfigValue(id_val="custom.hidden", value=True)],
+        "state": [
+            dashboard_models.DynamicConfigValue(id_val="mappings", value=mappings),
+            dashboard_models.DynamicConfigValue(
+                id_val="custom.cellOptions", value={"type": "color-text"}
+            ),
+        ],
+        "start time": [dashboard_models.DynamicConfigValue(id_val="unit", value="dateTimeAsIso")],
+        "duration": [dashboard_models.DynamicConfigValue(id_val="unit", value="s")],
+    }
+
+
+def _jobs_table(spec: ServiceSpec, ids: _Ids) -> Builder[Any]:
+    """The table of the Jobs of the Service: one row for each Job, with the row of the Service,
+    the repository, the item, the branch, the clone, the state, the start and the duration.
+    The queries are instant and join on `job_name` (`_JOB_COLUMNS` names the source of each column)."""
+    panel = (
+        table_builders.Panel()
+        .id(ids.next())
+        .title(_JOBS_TITLE)
+        .description(
+            "The Service jobs table: each Job of the Service with its row, repository, item, "
+            "branch, clone, state, start time and duration, from the series of kube-state-metrics. "
+            "Select a job to show its lines in the Work log panel."
+        )
+        .datasource(_PROMETHEUS)
+        .grid_pos(_grid(_JOBS_TABLE))
+        .sort_by([common_builders.TableSortByFieldState().display_name("start time").desc(True)])
+        .with_transformation(
+            dashboard_models.DataTransformerConfig(
+                id_val="joinByField", options={"byField": "job_name", "mode": "outer"}
+            )
+        )
+        .with_transformation(
+            dashboard_models.DataTransformerConfig(
+                id_val="filterFieldsByName",
+                options={"include": {"pattern": _JOB_FIELDS}},
+            )
+        )
+        .with_transformation(
+            dashboard_models.DataTransformerConfig(
+                id_val="organize",
+                options={
+                    "renameByName": dict(_JOB_COLUMNS),
+                    "indexByName": {
+                        source: index for index, (source, _) in enumerate(_JOB_COLUMNS)
+                    },
+                },
+            )
+        )
+    )
+    for ref_id, expr in _job_queries().items():
+        panel = panel.with_target(
+            prometheus.Dataquery()
+            .expr(expr)
+            .ref_id(ref_id)
+            .instant()
+            .format(prometheus_models.PromQueryFormat.TABLE)
+        )
+    for name, properties in _job_overrides(spec.uid).items():
+        panel = panel.override_by_name(name, properties)
+    return panel
+
+
+def _work_log(ids: _Ids) -> Builder[Any]:
+    """The lines of the pods of the selected Job (Loki), in the namespace of the Jobs."""
+    return _log_panel(
+        ids,
+        _WORK_LOG_TITLE,
+        "The Work log panel: the lines that the pods of the job selected in the Service jobs "
+        "table wrote. The option All shows the lines of every job.",
+        f'{{namespace="{JOB_NAMESPACE}"}} | pod=~"$job.*"',
+        _WORK_LOG,
+    )
+
+
+def _jobs_row(spec: ServiceSpec, ids: _Ids) -> Iterator[Builder[Any]]:
+    """The row Service jobs: the table of the Jobs and the Work log of the selected Job."""
+    yield dashboard_builders.Row("Service jobs").id(ids.next())
+    yield _jobs_table(spec, ids)
+    yield _work_log(ids)
 
 
 def _collapsed(
@@ -877,8 +1130,12 @@ def _builder(spec: ServiceSpec) -> dashboard_builders.Dashboard:
         .tooltip(dashboard_models.DashboardCursorSync.CROSSHAIR)
         .readonly()
     )
-    if spec.variables:
-        board = board.variables(_variables(spec))
+    variables = [
+        *(_variables(spec) if spec.variables else []),
+        *(_job_variables() if spec.jobs else []),
+    ]
+    if variables:
+        board = board.variables(variables)
     slo = f"Service level objective: {_percent(spec.slo_target)} over {spec.slo_window_days} days"
     board = board.with_row(dashboard_builders.Row(slo).id(ids.next()))
     for tile in _slo_tiles(spec, queries, ids):
@@ -888,6 +1145,13 @@ def _builder(spec: ServiceSpec) -> dashboard_builders.Dashboard:
     board = board.with_row(dashboard_builders.Row("Golden signals").id(ids.next()))
     for chart in _golden_signals(spec, queries):
         board = board.with_panel(_chart(chart, ids))
+    if spec.jobs:
+        for panel in _jobs_row(spec, ids):
+            board = (
+                board.with_row(panel)
+                if isinstance(panel, dashboard_builders.Row)
+                else board.with_panel(panel)
+            )
     collapsed: list[tuple[str, Iterator[Builder[Any]]]] = [
         ("Capacity", _capacity(spec, queries, ids))
     ]

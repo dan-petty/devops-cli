@@ -545,11 +545,11 @@ def test_a_post_merge_or_live_proof_person_question_becomes_a_pending_person_cri
     ) == ([], 1, True, NextStep.READY, [number], "Ready", True)
 
 
-def test_pre_build_person_questions_still_wait_including_repository_setting_enabling_merge(
+def test_pre_build_person_questions_still_wait_also_when_they_name_a_merge(
     git_repo: Path, store: InMemoryRoadmapStore
 ) -> None:
-    """Secrets, repository settings (even naming a merge), and hosts still wait on a person
-    (#6445)."""
+    """A secret value, hardware and an edit of `config.yaml` stay with a person (`SECURITY.md`
+    Agent Steps): their `person` questions wait, also when they name a merge (#6445, #8248)."""
     store.seed_visibility(is_private=True)
     number = seed_item(store, "New", "P1-High")
     item = require_item(store, number)
@@ -562,9 +562,9 @@ def test_pre_build_person_questions_still_wait_including_repository_setting_enab
             options=[],
         )
         for text in (
-            "Which secret holds the deploy key?",
-            "Which repository setting enables the merge?",
-            "Which host runs the deploy?",
+            "Which value does the owner type for the deploy key?",
+            "Which config.yaml setting enables the merge?",
+            "Which disk does the owner put in the node before the deploy?",
         )
     ]
     proposal = READY.model_copy(update={"key_questions": questions})

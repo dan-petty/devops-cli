@@ -3,16 +3,22 @@
 `prepare_run` runs `prepare` on a stage repository, and `hand_over` writes the outputs of an agent
 phase in `out/`, as a stub agent leaves them: the patch of the files that it gives, made from the
 base with `git diff` in the clone of `prepare`, the body candidate and the outcome.
+
+`PreCommit` is the fake `pre-commit` of the agent phase, which runs `pre-commit --version` and
+installs the git hooks before its first model request (#8039); `stage_pre_commit` is its fixture.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import subprocess
 from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
@@ -20,14 +26,60 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_CANDIDATE_OUT_FILE,
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
 )
+from devops_cli.core.process import build_subprocess_env
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.stage.stage_change import StageProposal, render_change
 from tests.support.builders import make_stage_proposal
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.git_calls import git_for_real
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo, run_git, seed_stageable
 
 PHASE_CHANGE = "1-the-job-drops-a-comment"
 PHASE_ROOT = f"openspec/changes/{PHASE_CHANGE}"
+
+
+class PreCommit:
+    """The fake `pre-commit`: it records each call, the variables that the child gets and the
+    configuration of each call that names one, and answers with `status`, or with `output` for a
+    call that is no version call. With `real`, it runs the installed `pre-commit` for the call.
+    Git runs for real."""
+
+    def __init__(
+        self, process_fake: ProcessFake, *, status: int = 0, real: bool = False, output: str = ""
+    ) -> None:
+        self.calls: list[list[str]] = []
+        self.environments: list[dict[str, str]] = []
+        self.configs: list[str] = []
+        self.status = status
+        self.real = real
+        self.output = output
+        process_fake.answer("git", ProcessAnswer(side_effect=git_for_real))
+        process_fake.answer("pre-commit", ProcessAnswer(side_effect=self._answer))
+
+    def _answer(self, call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        argv = list(call.argv)
+        self.calls.append(argv[1:])
+        env = build_subprocess_env(
+            call.env,
+            isolate_env=call.isolate_env,
+            extra_allowed_keys=call.extra_allowed_env or None,
+        )
+        self.environments.append(env)
+        if "--config" in argv:
+            self.configs.append(Path(argv[argv.index("--config") + 1]).read_text(encoding="utf-8"))
+        if self.real:
+            return subprocess.run(
+                argv, cwd=call.cwd, env=env, capture_output=True, text=True, check=False
+            )
+        text = self.output or ("pre-commit 4.7.0\n" if argv[1] == "--version" else "")
+        return subprocess.CompletedProcess(argv, self.status, stdout=text, stderr="")
+
+
+@pytest.fixture
+def stage_pre_commit(process_fake: ProcessFake) -> PreCommit:
+    """The fake `pre-commit` that answers each call with status 0."""
+    return PreCommit(process_fake)
 
 
 def plan_files(
@@ -122,6 +174,7 @@ def hand_over(
 __all__ = [
     "PHASE_CHANGE",
     "PHASE_ROOT",
+    "PreCommit",
     "agent_clone",
     "hand_over",
     "plan_files",

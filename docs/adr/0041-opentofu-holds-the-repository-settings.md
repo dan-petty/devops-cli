@@ -100,3 +100,4 @@ A private repository on the Free plan gets no release flow and no repository sec
 ## Status History
 
 2026-12-03: Amended by ADR 0046, section 5: an agent runs the apply of one root with `devops tf converge`.
+2026-12-03: Fact out of date: AGENTS.md gives each repository setting that a command can change to an agent, with a limit and a review (#8243).

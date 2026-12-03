@@ -1,7 +1,7 @@
 """The stage job replaces its own draft plan that fails the plan check (#3387).
 
 The stage job leaves an item out while its branch is on origin, so a draft plan that fails a check
-has no way back: a person must edit or close the draft by hand. `may_replace` decides, from the
+has no way back: an agent edits or closes the draft with `devops gh`. `may_replace` decides, from the
 facts of the one draft pull request of a held item (`DraftRead`), whether the job stages the item
 again on the branch of that draft. The plan must fail `check_proposal`, the draft must hold no
 unresolved review thread, its branch must end at the commit that `stage.sha` records with commits of

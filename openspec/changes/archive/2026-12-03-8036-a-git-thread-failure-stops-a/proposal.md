@@ -7,7 +7,7 @@ An implement Job stopped at group 1 with `git add -A failed ... unable to create
 ## What Changes
 
 - Add the constant `_LOCAL_START_FAILURE` and one ordered `ci_infra` rule for a failed local thread or process start to `src/devops_cli/roadmap/failure.py`, before the provider rule and after the parser rule.
-- Add three cases to `FROM_THE_JOB` in `tests/roadmap/test_roadmap_failure.py`: the thread text, the fork text and a provider text.
+- Add cases to `FROM_THE_JOB` in `tests/roadmap/test_roadmap_failure.py`: the thread texts, the fork texts and a provider text.
 - Update the ordered rule list of the module docstring of `src/devops_cli/roadmap/failure.py`, so it names the new rule before the provider rule.
 - Name the new rule in the failure-class section of `docs/ROADMAP_WORKFLOW.md`.
 - The change carries a spec delta for `roadmap-failure-taxonomy`: the added requirement A local thread or process start failure is an infrastructure stop.

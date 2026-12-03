@@ -396,12 +396,52 @@ def test_each_owner_only_class_names_an_allowed_source_and_a_quote() -> None:
 
 @pytest.mark.parametrize("entry", OWNER_ONLY_CLASSES, ids=lambda entry: entry.kind)
 def test_each_owner_only_class_quotes_a_source_in_force(entry: OwnerOnlyClass) -> None:
-    path = REPO_ROOT / entry.source_path.partition(":")[0]
+    """The quote is in its source, on the line that the source names when it names one, so an
+    edit of the source that moves or drops the quote fails here (#8241)."""
+    name, _, line = entry.source_path.partition(":")
+    path = REPO_ROOT / name
     text = path.read_text(encoding="utf-8")
     record = adr_of(path.name, text)
+    cited = text.splitlines()[int(line) - 1] if line else text
 
-    assert entry.quote in text
+    assert entry.quote in cited
     assert record is None or record.front_matter.status is not AdrStatus.SUPERSEDED
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Who rotates the webhook secret with `devops config set --generate --rotate`?",
+        "May an agent rotate the API key when the command prints 0 characters of it?",
+        "Should the ruleset of main move the coverage rule, applied by `devops tf converge`?",
+        "Which repository settings does the root of `tf/github` change?",
+        "Which SSH host of the inventory restarts first with `devops infra node`?",
+    ],
+)
+def test_an_agent_step_of_the_owner_decision_of_2026_12_03_is_no_owner_question(
+    question: str,
+) -> None:
+    """`SECURITY.md` (Agent Steps) gives an agent the rotation of a credential whose value stays
+    hidden, a repository setting through `devops tf converge` and a homelab node through
+    `devops infra`, so resolve classifies none of them as `OWNER` (#8241)."""
+    assert classify_question(question, source="key_questions").question_class is not (
+        QuestionClass.OWNER
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "kind"),
+    [
+        ("Who types the secret value of the release App key?", "secret values"),
+        ("The token was printed in a log: who replaces the exposed token?", "secret values"),
+        ("Who buys the GPU node for the cluster?", "hardware"),
+        ("Who adds the new setting to config.yaml?", "config edits"),
+    ],
+)
+def test_a_step_that_stays_with_a_person_is_an_owner_question(question: str, kind: str) -> None:
+    classified = classify_question(question, source="key_questions")
+
+    assert (classified.question_class, classified.owner_class) == (QuestionClass.OWNER, kind)
 
 
 def test_the_resolve_marker_is_a_job_comment_marker_of_the_resolve_row() -> None:

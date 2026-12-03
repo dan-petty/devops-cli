@@ -12,7 +12,8 @@ and their fields, and no command reads or writes a project board (ADR 0042). Int
 the staged branch of an item and never to the default branch. `implement --confirm` runs steps only
 in a runner pod. Outside one, `implement --item <n> --confirm` starts the runner Job for the item
 (#2913). `explain` reads GitHub and git, and `inbox` reads GitHub only. Both call no model and
-write nothing. A person plans the milestones; no command sets one.
+write nothing. No command of this group sets a milestone: an agent plans the milestones with
+`devops gh issue edit --milestone`, at most 20 items in one run.
 
 Every job's `--dry-run` makes no request at all (#412, #1125): it returns the job's result type
 marked as a dry run and prints the requests a run makes, each with its exact `gh` command.

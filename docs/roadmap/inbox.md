@@ -1,6 +1,6 @@
 # The inbox
 
-`devops roadmap inbox` lists what waits for a person. It shows the three gates of [the roadmap workflow](../ROADMAP_WORKFLOW.md) and the state that needs a person. The command help gives a summary only. This page gives the rest. The rules that a test checks are in the spec named at the end of this page.
+`devops roadmap inbox` lists what waits for a person. It shows the three gates of [the roadmap workflow](../ROADMAP_WORKFLOW.md) and the state that needs a person. An agent clears each line that is not a merge with the command that the line names, at most 20 lines in one run, and a second agent checks each result ([Agent Steps](../../SECURITY.md#agent-steps)). The command help gives a summary only. This page gives the rest. The rules that a test checks are in the spec named at the end of this page.
 
 ## Which repositories it reads
 

@@ -42,7 +42,7 @@ graph TD
   Specialized personas available for interactive discussions via `devops ai chat --persona <name>`: `devsecops`, `architect`, `auditor`, `qa`, `pm`, and `challenger`.
 
 - **Closed-Loop Feedback & Self-Improvement**:
-  - **Review Runs Record No Verdicts**: The review pipeline model and criteria do not grade their own findings. A finding is reported UNVERIFIED until an agent evaluating findings or a person judges it with `devops review verify`. `devops review path --no-group-analysis` disables model explanation.
+  - **Review Runs Record No Verdicts**: The review pipeline model and criteria do not grade their own findings. A finding is reported UNVERIFIED until an agent evaluating findings or a person judges it with `devops review verify`. A second agent checks an agent verdict in one comment ([Agent Steps](../../../../../../SECURITY.md#agent-steps)). `devops review path --no-group-analysis` disables model explanation.
   - **Strict Canonical Location Enforcement**: Normalizes all finding locations to standard `path/to/file.ext:start-end` or `path/to/file.ext:line` format, rejecting conversational text, markdown noise (`**`, `###`), approval remarks ("Good.", "Looks solid."), prompt leakage, and malformed non-path tokens.
   - **Zero Scratchpad Leakage Defense**: Cleans model titles, descriptions, and locations to isolate internal reasoning and chain-of-thought scratchpad text from structured review artifacts.
   - **Criteria Stay Out of Reports**: Verification and invalidation criteria fields are excluded from user-facing reports (`review.md`, terminal tables, console panels).

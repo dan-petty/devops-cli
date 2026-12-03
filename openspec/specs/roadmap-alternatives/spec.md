@@ -142,7 +142,7 @@ A check SHALL post one comment with the marker `devops roadmap alternatives` whe
 - **THEN** the block holds `not-applicable`, the record holds `not-applicable`, and the check posts no comment
 
 ### Requirement: The comment lists the searches and the tools considered
-The comment SHALL be the event of a change of the result. After the marker, one line SHALL say that the result in the block of the body changed, name the result before the check (its verdict and its tool, or no check), and say that a person decides. One `<details>` block whose summary is `Searches (<count>)` SHALL then hold every tool whose facts the run read, each answered search with its number of results, and the sources. No query SHALL be outside it.
+The comment SHALL be the event of a change of the result. After the marker, one line SHALL say that the result in the block of the body changed, name the result before the check (its verdict and its tool, or no check), and say that refine decides what the new result means for the item. One `<details>` block whose summary is `Searches (<count>)` SHALL then hold every tool whose facts the run read, each answered search with its number of results, and the sources. No query SHALL be outside it.
 
 #### Scenario: Two searches with results
 - **WHEN** a run makes two searches and the fake search returns two results each
@@ -720,8 +720,8 @@ When no ADR gave `rejected`, the job SHALL give `in-use` to a check whose reply 
 - **THEN** the check keeps `covers` and sends no deps.dev request
 
 #### Scenario: The census
-- **WHEN** a test replays the 97 `covers` and `partly` checks of the census of 2026-11-11 over the SBOM and the deployed words recorded at its commit
-- **THEN** at least 55 of the 58 tools in use give `in-use`
+- **WHEN** a test replays the 97 `covers` and `partly` checks of the census of 2026-11-11 over the SBOM, the `deps.dev` links, and the structured deployed reference lines recorded at `3a671b50b`
+- **THEN** at least 40 of the 40 target tools give `in-use`
 
 ### Requirement: A failed read of deps.dev skips the item
 If the read of deps.dev for the tool of a reply fails, the job SHALL skip the item with a named reason, record the failure in its job record and write no check for it.

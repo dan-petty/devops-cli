@@ -109,7 +109,7 @@ With `--confirm`, a check does these things:
 1. It replaces the block `devops-roadmap-alternatives` in the body of the item and records the check in the job record. One request writes both, so a stop never leaves the new block without the record of the check.
 2. It posts one comment, in a separate request after the write, for a first check and for a recheck whose verdict or tool differs from the record of the earlier check. A recheck with the same verdict and the same tool posts no comment: the thread shows only changes. Its block holds the new date, and its record holds the new check time. A check of a skip class posts no comment, because it has no evidence.
 
-A check changes no label and closes no issue. A person decides what a tool means for the item.
+A check changes no label and closes no issue. An agent decides what a tool means for the item: it compares adopting the tool with building the item against AGENTS.md rule 3, and writes the choice and the source in the item. A second agent checks the choice, and a failed check stops the step ([Agent Steps](../../SECURITY.md#agent-steps)).
 
 The block holds the current result of the check:
 

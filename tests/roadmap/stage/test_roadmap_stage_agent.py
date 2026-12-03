@@ -1,9 +1,9 @@
-"""The stage agent is stock `Coder` with the three checks of the plan (#6705).
+"""The stage agent is stock `Coder` with the one check of the plan (#6705, #8039).
 
-The agent is one pydantic-ai `Agent`: `LocalWorkspace` at the clone of `prepare` with a scratch
-home and the configuration of `publish`, `Coder` with no repository context and no `delegate_task`,
-`RequireVerification` with the three checks in order and no exempt path, and `Hooks`. It has no
-tool of its own.
+The agent is one pydantic-ai `Agent`: `LocalWorkspace` at the clone of `prepare` with the
+environment of the install of the git hooks, `Coder` with no repository context and no
+`delegate_task`, `RequireVerification` with the one check and no exempt path, and `Hooks`. It has
+no tool of its own.
 """
 
 from __future__ import annotations
@@ -24,18 +24,15 @@ from pydantic_ai_harness.sub_agents import SubAgents
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
 from tests.support.model_script import ModelScript, say
 
-BASE = "0123456789abcdef0123456789abcdef01234567"
 CHANGE = "1-the-job-drops-a-comment"
-LISTING = "/run/roadmap/work/issues.json"
-CANDIDATE = "PLAN_PULL_REQUEST.md"
+ENV = {"HOME": "/home/scratch", "PRE_COMMIT_HOME": "/cache/pre-commit", "GIT_TERMINAL_PROMPT": "0"}
 
 
 def _agent(tmp_path: Path, script: ModelScript) -> Agent[None, str]:
     return build_stage_agent(
         script.model(),
         tmp_path / "clone",
-        home=tmp_path / "home",
-        config=tmp_path / "config.yaml",
+        env=ENV,
         instructions="Plan the item.",
         window=200_000,
         deadline=datetime.now(UTC) + timedelta(hours=1),
@@ -59,7 +56,7 @@ def _verification(tmp_path: Path) -> RequireVerification[None]:
     return check
 
 
-def test_the_stage_agent_is_coder_on_the_clone_with_the_three_checks_and_no_stage_tool(
+def test_the_stage_agent_is_coder_on_the_clone_with_the_one_check_and_no_stage_tool(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "clone").mkdir()
@@ -69,15 +66,7 @@ def test_the_stage_agent_is_coder_on_the_clone_with_the_three_checks_and_no_stag
     top = list(getattr(agent.root_capability, "capabilities", ()))
     workspaces = [cap for cap in top if isinstance(cap, LocalWorkspace)]
     assert [(Path(w.working_dir), dict(w.env or {})) for w in workspaces] == [
-        (
-            tmp_path / "clone",
-            {
-                "HOME": str(tmp_path / "home"),
-                "DEVOPS_CLI_CONFIG": str(tmp_path / "config.yaml"),
-                "GIT_CONFIG_NOSYSTEM": "1",
-                "GIT_TERMINAL_PROMPT": "0",
-            },
-        )
+        (tmp_path / "clone", ENV)
     ]
     leaves = _leaves(agent)
     stock_leaves: list[Any] = []
@@ -90,7 +79,7 @@ def test_the_stage_agent_is_coder_on_the_clone_with_the_three_checks_and_no_stag
     ]
     (check,) = [leaf for leaf in leaves if isinstance(leaf, RequireVerification)]
     assert tuple(check.exempt_paths) == ()
-    assert len(check.verification_commands) == 3
+    assert len(check.verification_commands) == 1
 
     stock = ModelScript(say("done"))
     Agent(
@@ -106,40 +95,20 @@ def test_the_stage_agent_is_coder_on_the_clone_with_the_three_checks_and_no_stag
 
 
 @pytest.mark.parametrize(
-    ("command", "check"),
+    ("command", "counts"),
     [
-        pytest.param("devops openspec check", 0, id="openspec-check"),
-        pytest.param("uv run devops openspec check", 0, id="openspec-check-uv"),
-        pytest.param(f"openspec validate {CHANGE} --strict", 1, id="validate"),
-        pytest.param(
-            f"devops roadmap plan-recheck --source . --branch HEAD --base {BASE} "
-            f"--candidate {CANDIDATE} --issues {LISTING}",
-            2,
-            id="recheck",
-        ),
-        pytest.param("devops openspec check --help", None, id="probe"),
-        pytest.param(f"openspec validate {CHANGE}", None, id="validate-not-strict"),
-        pytest.param("devops roadmap plan-recheck --source . --branch HEAD", None, id="no-base"),
-        pytest.param(
-            f"devops roadmap plan-recheck --source . --branch HEAD --base {BASE}",
-            None,
-            id="no-candidate",
-        ),
-        pytest.param("devops openspec check | tail -5", None, id="piped"),
+        pytest.param(f"openspec validate {CHANGE} --strict", True, id="validate"),
+        pytest.param(f"npx openspec validate {CHANGE} --strict", True, id="validate-npx"),
+        pytest.param("devops openspec check", False, id="openspec-check"),
+        pytest.param("devops roadmap plan-recheck --branch HEAD", False, id="plan-recheck"),
+        pytest.param("openspec validate --help", False, id="probe"),
+        pytest.param(f"openspec validate {CHANGE}", False, id="validate-not-strict"),
+        pytest.param(f"openspec validate {CHANGE} --strict | tail -5", False, id="piped"),
     ],
 )
-def test_each_check_counts_and_a_probe_or_a_recheck_with_no_base_does_not(
-    tmp_path: Path, command: str, check: int | None
+def test_only_openspec_validate_with_strict_counts_as_the_check(
+    tmp_path: Path, command: str, counts: bool
 ) -> None:
-    import re
-
     verification = _verification(tmp_path)
-    matches = [
-        index
-        for index, pattern in enumerate(verification.verification_commands)
-        if re.match(pattern, command)
-    ]
 
-    assert verification._verifies(command) is (check is not None)
-    if check is not None:
-        assert matches == [check]
+    assert verification._verifies(command) is counts

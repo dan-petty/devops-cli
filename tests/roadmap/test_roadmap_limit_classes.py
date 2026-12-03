@@ -215,6 +215,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "stops a refine job that fails on the same body, so the item waits on a body edit",
     ),
+    "CONST_ROADMAP_REFINE_MIN_OPTIONS": (
+        "other",
+        "a policy value: the review of options of SECURITY.md (Agent Steps) compares 2 or more",
+    ),
     # ── Stage ─────────────────────────────────────────────────────────────────────────────
     "DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS": (
         "setting",

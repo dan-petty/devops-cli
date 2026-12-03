@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from devops_cli.config.constants import CONST_ROADMAP_STATUS_NEW, CONST_ROADMAP_STATUS_READY
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.refine.refine import (
     NextStep,
     apply_refine,
@@ -59,7 +60,7 @@ def _seed(store: InMemoryRoadmapStore, title: str) -> int:
             NO_CORRECTION,
             NextStep.PERSON,
             "The title type `wip` is not a type of the project, so the branch has no type. "
-            "`devops roadmap retitle` comments on the item, and a person edits the title.",
+            + MESSAGES.roadmap.title_type_next_comment,
         ),
     ],
 )

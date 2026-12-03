@@ -105,7 +105,7 @@ A runtime or a node setting changes every pod on a node. So it gets an A/B measu
 
 ### Storage and disk
 
-- **Disk.** An alert on the root filesystem fires before the line of T8, so a person acts before the kubelet deletes images or evicts pods.
+- **Disk.** An alert on the root filesystem fires before the line of T8, so an agent acts before the kubelet deletes images or evicts pods. It frees space with `devops infra plan`, then `devops infra apply` of that plan, 1 node at a time, and a second agent checks the free space after it ([Agent Steps](../../SECURITY.md#agent-steps)).
 - **Node-local volumes.** A volume of a node-local storage class keeps its pod on its node. Move the volume before the node goes out of service for a long time.
 
 ### cgroups, process IDs and kubelet eviction
@@ -142,7 +142,7 @@ A runtime or a node setting changes every pod on a node. So it gets an A/B measu
 3. **R3. No exec near the limit.** Do not run `kubectl exec` in a pod whose working set is above 80 % of its memory limit. Read the metrics, the logs or the manifest instead.
 4. **R4. Room above the peak.** Do not set a memory limit below the 7-day peak divided by 0.8. Do not remove a limit.
 5. **R5. Runtimes.** A workload uses a new RuntimeClass or node setting only after the README of the environment tree holds its A/B result ([the A/B method](#compare-two-runtimes-or-two-node-settings)).
-6. **R6. Node settings.** A gap in a kubelet, distribution or containerd setting gets an issue in the infra repo of the project ([Scope](#scope)). A person changes the hardware of a host.
+6. **R6. Node settings.** A gap in a kubelet, distribution or containerd setting gets an issue in the infra repo of the project ([Scope](#scope)). An agent changes the setting with `devops infra plan`, then `devops infra apply` of that plan, 1 node at a time, with the reviews of [Agent Steps](../../SECURITY.md#agent-steps). A person changes the hardware of a host.
 7. **R7. Probes.** Give each container that serves traffic a readiness probe, and never make a liveness probe check a dependency ([Probes](#probes)).
 8. **R8. Batch work.** Run batch work as a Job that an event or a schedule starts. Do not make a service wait for it, and make each Job safe to run again on the same event ([Batch Jobs](#batch-jobs)).
 

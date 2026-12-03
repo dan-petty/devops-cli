@@ -371,8 +371,7 @@ def test_an_item_with_a_stop_on_record_is_left_out_and_the_reason_names_the_retr
     plan = _plan(store, staged_repo)
 
     assert _reasons(plan) == {
-        number: "A step stopped it at group 2. A person fixes the cause and comments "
-        "`implement: retry`."
+        number: MESSAGES.roadmap.implement_left_stopped.format(stopped="group 2")
     }
 
 

@@ -1133,13 +1133,13 @@ def _validate_raw_findings_list(data: list[Any]) -> list[Finding]:
 
 
 def reset_verification_state[F: Finding](finding: F) -> F:
-    """A copy of a model-written finding with every field only a tool or a person sets cleared.
+    """A copy of a model-written finding with every field only a tool or a verdict sets cleared.
 
     A reviewer's reply is untrusted text parsed into the full finding schema, so it can mark
     its own finding INVALIDATED or MITIGATED, which drops it from the report, or VERIFIED, which
     reports it as confirmed. It can also bring its own confidence, citation, mitigation or
-    criteria results, which would be shown as the pipeline's. Only a person's verdict
-    (`devops review verify`) or a tool's evidence sets them (#1150).
+    criteria results, which would be shown as the pipeline's. Only a verdict of
+    `devops review verify`, by an agent or a person, or a tool's evidence sets them (#1150).
     """
     return finding.model_copy(
         update={

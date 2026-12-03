@@ -109,6 +109,35 @@ FROM_THE_JOB = [
         FailureClass.PROVIDER,
         id="provider-429",
     ),
+    # A refused thread or process start of a local command holds `temporarily unavailable`, but no
+    # model provider failed (#8036).
+    *[
+        pytest.param(FailureEvidence(text=text), FailureClass.CI_INFRA, id=case_id)
+        for case_id, text in {
+            "local-start-threaded-lstat": (
+                "git add -A failed: unable to create threaded lstat: "
+                "Resource temporarily unavailable"
+            ),
+            "local-start-fork-failed": (
+                "git add -A failed: fork failed: Resource temporarily unavailable"
+            ),
+            "local-start-cannot-fork": (
+                "git add -A failed: cannot fork: Resource temporarily unavailable"
+            ),
+            "local-start-spawn-worker": (
+                "OS can't spawn worker thread: Resource temporarily unavailable (os error 11)"
+            ),
+            "local-start-new-thread": "RuntimeError: can't start new thread",
+            "local-start-pthread-create": (
+                "pthread_create failed: Resource temporarily unavailable"
+            ),
+        }.items()
+    ],
+    pytest.param(
+        FailureEvidence(text="provider returned 429: temporarily unavailable"),
+        FailureClass.PROVIDER,
+        id="provider-unavailable-words",
+    ),
     pytest.param(
         FailureEvidence(text="APIConnectionError: Connection error."),
         FailureClass.PROVIDER,

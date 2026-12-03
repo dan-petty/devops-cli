@@ -30,5 +30,5 @@ Reads: `docs/roadmap/plan-recheck.md`, `docs/roadmap/plan-check.md`, `openspec/s
 ## Workflow follow-up
 
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).
-- Pending a person: record the score before and after the change from `uv run devops roadmap eval stage --replay` in the pull request comment.
-- Pending a person: run `uv run devops roadmap plan-recheck --source . --branch HEAD` and mark each `companions` refusal as a hit or a false refusal in the pull request comment.
+- An agent records the score before and after the change from `uv run devops roadmap eval stage --replay` in a pull request comment, and a second agent checks the 2 scores in one comment.
+- An agent runs `uv run devops roadmap plan-recheck --source . --branch HEAD` and marks each `companions` refusal as a hit or a false refusal in the pull request comment, and a second agent checks the marks in one comment.

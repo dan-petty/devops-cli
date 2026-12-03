@@ -997,7 +997,7 @@ def test_rotate_of_a_host_only_prefix_sends_no_request_and_runs_no_git_command(
     )
     assert (public_line.strip() in output, global_git_config.exists()) == (True, False)
     assert "Put the public key on the hosts" in output
-    assert "Remove manually from GitHub" not in output
+    assert "user/keys" not in output
 
 
 def test_rotate_of_the_project_prefix_registers_and_signs(

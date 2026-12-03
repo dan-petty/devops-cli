@@ -502,6 +502,26 @@ def test_the_created_job_has_no_owner_reference_and_names_its_item_and_itself(
     )
 
 
+def test_the_stage_job_carries_its_branch_and_lane_clone(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, kube: FakeCluster
+) -> None:
+    """The Job and its pod hold the branch of the item and the clone path of the round, so the
+    Service dashboard shows them (#4621)."""
+    seed_stageable(store)
+
+    _round(store, stage_repo)
+
+    (job,) = _creates(kube)
+    wanted = {
+        "roadmap.devops-cli/branch": "fix/1-the-job-drops-a-comment",
+        "roadmap.devops-cli/worktree": str(stage_repo.clone),
+    }
+    assert (
+        wanted.items() <= job["metadata"]["annotations"].items(),
+        wanted.items() <= job["spec"]["template"]["metadata"]["annotations"].items(),
+    ) == (True, True)
+
+
 def test_a_round_with_a_running_job_inside_its_deadline_deletes_nothing_and_keeps_the_check_out(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, kube: FakeCluster
 ) -> None:

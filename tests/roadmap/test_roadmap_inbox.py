@@ -12,6 +12,7 @@ import pytest
 
 from devops_cli.config.constants import CONST_ROADMAP_LABELS_PATH
 from devops_cli.exceptions.git import GitHubFileNotFoundError
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.inbox import Inbox, InboxKind, InboxLine, read_inbox, render_inbox
 from devops_cli.roadmap.stores.store import (
@@ -390,7 +391,7 @@ def test_the_rendered_inbox_names_each_section_with_its_lines(store: InMemoryRoa
 
 def test_an_empty_inbox_says_that_nothing_waits(store: InMemoryRoadmapStore) -> None:
     assert render_inbox(_read(store), repo=REPO).startswith(
-        f"Nothing waits for a person in {REPO}."
+        MESSAGES.roadmap.inbox_empty.format(repo=REPO)
     )
 
 
@@ -545,9 +546,11 @@ def test_an_unapplied_split_has_one_line_with_its_step(store: InMemoryRoadmapSto
     )
 
 
-def test_an_alternatives_question_has_one_line_naming_the_tool(
+def test_a_covering_tool_that_refine_decided_on_has_one_line_naming_the_tool(
     store: InMemoryRoadmapStore,
 ) -> None:
+    """Refine decides the covers question with a review of options (#8248): the line names the
+    tool, and the step that clears it reads the decision and asks no answer of a person."""
     tool = "https://example.com/covering-tool"
     asked = _item(
         store,
@@ -559,12 +562,16 @@ def test_an_alternatives_question_has_one_line_naming_the_tool(
 
     lines = _lines(_read(store), InboxKind.ALTERNATIVES)
 
+    texts = MESSAGES.roadmap
     assert [(line.number, line.subject) for line in lines] == [
-        (asked, f"asked tool: refine put a covering tool to a person: {tool}")
+        (asked, texts.inbox_subjects["alternatives"].format(title="asked tool", tool=tool))
     ]
-    assert lines[0].clear == (
-        f"Answer in a comment on #{asked}. Refine reads the answer in its next round."
-    )
+    assert (
+        lines[0].clear,
+        "person" in lines[0].subject,
+        "refine section" in lines[0].clear,
+        lines[0].clear.startswith("Answer"),
+    ) == (texts.inbox_clears["alternatives"].format(number=asked), False, True, False)
 
 
 def test_a_refine_job_that_failed_at_the_limit_has_one_line_with_its_check_and_no_question(

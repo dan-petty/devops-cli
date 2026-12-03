@@ -55,7 +55,7 @@ class FileChange:
 
 @dataclass(frozen=True)
 class ScaffoldPlan:
-    """The changes of one scaffold, in write order, and the steps that only a person can do."""
+    """The changes of one scaffold, in write order, and the steps that it leaves to its caller."""
 
     changes: tuple[FileChange, ...]
     steps: tuple[str, ...]

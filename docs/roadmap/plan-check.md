@@ -105,9 +105,12 @@ reports that check as a problem. The job holds the permissions `checks`, `conten
 
 The job is advisory. It shows form problems of the plan in its check run. It is not the independent
 review of the Service pull request, which runs outside this repository, and its pass does not mean
-that the plan is vetted. Only a person can make `Plan Check` a required check, in the ruleset of
-`main` ([ADR 0043](../adr/0043-required-checks-and-main-ruleset-gate-merges.md)).
-Make it required after the plan reader gives no false alarm.
+that the plan is vetted. An agent makes `Plan Check` a required check of the ruleset `main`
+([ADR 0043](../adr/0043-required-checks-and-main-ruleset-gate-merges.md)) only after the plan reader
+gives no false alarm on 20 plan pull requests in a row. It adds the check to `required_checks` of
+`devops-cli` in the root `tf/github/dan-petty` of dan-petty/infra, and applies the merged change with
+`devops tf converge` ([Agent Steps](../../SECURITY.md#agent-steps)). Until #8227 lets that command apply a change of the
+required checks, a person applies it.
 
 ## Output and exit code
 

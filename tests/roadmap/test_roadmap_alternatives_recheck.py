@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from devops_cli.config.constants import CONST_ROADMAP_ALTERNATIVES_START_MARKER
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap import alternatives
 from devops_cli.roadmap.alternatives import (
     AlternativesReply,
@@ -255,6 +256,5 @@ def test_the_comment_of_a_changed_result_names_the_result_before_it(
     AlternativesWriter(store, REPO).settle(_check(store, number, SECOND, Verdict.PARTLY, TOOL_B))
 
     assert store.comments_on(number)[-1].body.splitlines()[1] == (
-        f"The result in the alternatives block of the issue body changed. Before this check: "
-        f"{before}. A person decides what the new result means for the item."
+        MESSAGES.roadmap.alternatives_comment_changed.format(before=before)
     )
