@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.12](https://github.com/dan-petty/devops-cli/compare/v0.273.11...v0.273.12) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#8253](https://github.com/dan-petty/devops-cli/issues/8253)) ([c8424ae](https://github.com/dan-petty/devops-cli/commit/c8424ae827f47cff373f556b6fb1b68b0e466754))
+* **roadmap:** agents settle the project steps that refine gives a person ([#8260](https://github.com/dan-petty/devops-cli/issues/8260)) ([0c25777](https://github.com/dan-petty/devops-cli/commit/0c25777c7696aab52a7495d071849204ab1b57b6))
+
+
+### Code Refactoring
+
+* **roadmap:** plan from a neutral prompt and openspec ([#8249](https://github.com/dan-petty/devops-cli/issues/8249)) ([5dcdc50](https://github.com/dan-petty/devops-cli/commit/5dcdc5080c3527a5d88bddd9fd2979f6b5fe200f)), closes [#8039](https://github.com/dan-petty/devops-cli/issues/8039)
+
 ## [0.273.11](https://github.com/dan-petty/devops-cli/compare/v0.273.10...v0.273.11) (2026-12-03)
 
 
