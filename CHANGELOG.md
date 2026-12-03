@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.272.0](https://github.com/dan-petty/devops-cli/compare/v0.271.11...v0.272.0) (2026-12-03)
+
+
+### Features
+
+* **config:** declare the healthchecks.ping_url credential ([#8167](https://github.com/dan-petty/devops-cli/issues/8167)) ([1302d69](https://github.com/dan-petty/devops-cli/commit/1302d6963e221c51238b096698e5d4a5e86806aa)), closes [#4999](https://github.com/dan-petty/devops-cli/issues/4999)
+* **monitoring:** Draw deploys and alerts as annotations ([#8166](https://github.com/dan-petty/devops-cli/issues/8166)) ([9dae037](https://github.com/dan-petty/devops-cli/commit/9dae0372217129d55d16f47215df9f7573803eec)), closes [#5261](https://github.com/dan-petty/devops-cli/issues/5261)
+
+
+### Bug Fixes
+
+* **k8s:** size the stage agent volumes as the implement runner ([#8169](https://github.com/dan-petty/devops-cli/issues/8169)) ([#8170](https://github.com/dan-petty/devops-cli/issues/8170)) ([809f4bf](https://github.com/dan-petty/devops-cli/commit/809f4bf082ed908dbe5abde7e60a483d088085ff))
+
 ## [0.271.11](https://github.com/dan-petty/devops-cli/compare/v0.271.10...v0.271.11) (2026-12-03)
 
 
