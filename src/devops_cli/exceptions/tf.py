@@ -29,8 +29,18 @@ class TFBudgetError(TFError):
         super().__init__(message, details={"remaining": remaining, "floor": floor})
 
 
+class TFConvergeError(TFError):
+    """`devops tf converge` stopped at a step, before it changed anything that it could not undo."""
+
+    error_code = "TF_CONVERGE_STOPPED"
+
+    def __init__(self, message: str, *, step: str) -> None:
+        super().__init__(message, details={"step": step})
+
+
 __all__ = [
     "TFAccessRefusedError",
     "TFBudgetError",
+    "TFConvergeError",
     "TFError",
 ]

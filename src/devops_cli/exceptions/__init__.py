@@ -104,6 +104,7 @@ from devops_cli.exceptions.telemetry import (
 from devops_cli.exceptions.tf import (
     TFAccessRefusedError,
     TFBudgetError,
+    TFConvergeError,
     TFError,
 )
 from devops_cli.exceptions.tools import (
@@ -238,6 +239,7 @@ __all__ = [
     "SubprocessError",
     "TFAccessRefusedError",
     "TFBudgetError",
+    "TFConvergeError",
     "TFError",
     "TelemetryError",
     "ToolDownloadError",

@@ -2770,6 +2770,31 @@ CONST_TF_NON_RESOURCE_NAMESPACES: Final[frozenset[str]] = frozenset(
 # Meta-node heads emitted by `tofu graph` that are internal execution vertices rather than resources.
 CONST_TF_GRAPH_META_NODES: Final[frozenset[str]] = frozenset({"root"})
 
+# ── `devops tf converge` (ADR 0046, #8160) ──────────
+# The roots that `devops tf converge` runs on, each with the repository that holds it. A person and
+# an agent can converge only these roots, and only from a clean checkout of that repository.
+CONST_TF_CONVERGE_ROOTS: Final[dict[str, str]] = {"tf/github/dan-petty": "dan-petty/infra"}
+# The branch of the checkout, and the remote ref that its HEAD must equal.
+CONST_TF_CONVERGE_BRANCH: Final[str] = "main"
+CONST_TF_CONVERGE_REMOTE: Final[str] = "origin"
+# The rules that the provider cannot hold (integrations/terraform-provider-github#3664) and the
+# ruleset that holds them in place of `main`.
+CONST_TF_CONVERGE_MOVED_RULES: Final[tuple[str, ...]] = ("code_quality", "code_coverage")
+CONST_TF_CONVERGE_QUALITY_RULESET: Final[str] = "quality"
+CONST_TF_CONVERGE_MAIN_RULESET: Final[str] = "main"
+# The one resource whose change a plan may hold: the ruleset `main` of danielpetty.com holds a rule
+# of required status checks with no check, which the provider cannot write, so the plan removes it
+# (dan-petty/infra#382). The rule enforces nothing. Any other change, any add and any destroy stop
+# the command.
+CONST_TF_CONVERGE_ALLOWED_CHANGES: Final[frozenset[str]] = frozenset(
+    {'module.repository["danielpetty.com"].github_repository_ruleset.main'}
+)
+# The folder of the saved JSON of each ruleset that the command changes, under the main worktree.
+CONST_TF_CONVERGE_BACKUP_DIR: Final[str] = ".data/agent/ruleset-backup"
+# The namespace of the Kubernetes backend that holds the state (ADR 0041).
+CONST_TF_CONVERGE_STATE_NAMESPACE: Final[str] = "tofu-state"
+CONST_TF_CONVERGE_KUBECONFIG: Final[str] = ".kube/config"
+
 # ── Argo CRD Group, Version & Resource Plurals ───────────────────────────────
 # The Argo project serves Applications, ApplicationSets, Rollouts, AnalysisRuns,
 # and Workflows from a single API group. These identifiers are fixed by the

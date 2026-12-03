@@ -1,0 +1,641 @@
+"""`devops tf converge`: bring an allowed GitHub settings root to its code in one checked run (#8160).
+
+The owner decided on 2026-12-03 that an agent may apply the GitHub settings root after the owner
+merges the pull request that changes it: the merge is the approval (ADR 0046). The run keeps the shape of the owner steps of dan-petty/infra#243 and each step is safe
+to run twice:
+
+1. Preflight: the root is one of `CONST_TF_CONVERGE_ROOTS`, the checkout holds its repository on
+   branch `main` at `origin/main` with a clean tree, the GitHub token is valid, and the current
+   kube context reaches the state.
+2. The move: each repository of the root whose live ruleset `main` holds `code_quality` or
+   `code_coverage` gets a ruleset `quality` with those rules first, and then `main` loses them. The
+   provider cannot hold these rules (integrations/terraform-provider-github#3664), so a plan would
+   drop them. The old `main` is saved first.
+3. `tofu init`, `tofu plan -out` of a plan file that this run makes, and a check of the counts of
+   the plan: 0 to add, 0 to destroy, and a change only of `CONST_TF_CONVERGE_ALLOWED_CHANGES`.
+4. `tofu apply` of that saved plan, only after the check passed, and a drift check that must find
+   no difference.
+
+The REST calls of the move go through the GitHub session of the process, inside this module only.
+The guard of `devops gh api` for an agent stays as it is, and `devops tf apply` keeps its refusal.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+
+import yaml
+
+from devops_cli.config.constants import (
+    CONST_TF_CONVERGE_ALLOWED_CHANGES,
+    CONST_TF_CONVERGE_BACKUP_DIR,
+    CONST_TF_CONVERGE_BRANCH,
+    CONST_TF_CONVERGE_KUBECONFIG,
+    CONST_TF_CONVERGE_MAIN_RULESET,
+    CONST_TF_CONVERGE_MOVED_RULES,
+    CONST_TF_CONVERGE_QUALITY_RULESET,
+    CONST_TF_CONVERGE_REMOTE,
+    CONST_TF_CONVERGE_ROOTS,
+    CONST_TF_CONVERGE_STATE_NAMESPACE,
+)
+from devops_cli.core.process import run_subprocess
+from devops_cli.core.repo import resolve_data_path
+from devops_cli.dry_run.requests import PlannedRequest
+from devops_cli.exceptions import DevOpsCLIError, TFConvergeError
+from devops_cli.lang import ERRORS, MESSAGES
+from devops_cli.output import print_info, print_success
+from devops_cli.tf.tf_plans import build_tf_apply_cmd, build_tf_init_cmd, build_tf_plan_cmd
+
+if TYPE_CHECKING:
+    from devops_cli.github.session import GitHubSession
+
+# The file of the root that names its repositories, one key for each.
+_REPOSITORIES_FILE: Final[str] = "repositories.yaml"
+# A value that the person or a template left in place of a real one, such as `<token>` or `...`.
+_PLACEHOLDER: Final = re.compile(r"<|\.\.\.")
+# The `owner/name` that ends a remote URL: `https://host/owner/name.git` and `git@host:owner/name`.
+_ORIGIN: Final = re.compile(r"[:/]([\w.-]+/[\w.-]+?)(?:\.git)?$")
+_BINARY: Final[str] = "tofu"
+_NO_PROMPT: Final[tuple[str, ...]] = ("-input=false",)
+
+
+@dataclass(frozen=True)
+class PlanCounts:
+    """What a saved plan does, counted from `tofu show -json`: the same numbers as the line
+    `Plan: N to import, A to add, C to change, D to destroy.`"""
+
+    imports: int = 0
+    add: int = 0
+    change: int = 0
+    destroy: int = 0
+    added: tuple[str, ...] = ()
+    changed: tuple[str, ...] = ()
+    destroyed: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CheckedPlan:
+    """A saved plan of this run whose counts passed `require_allowed_counts`. Only `check_plan`
+    makes one, and `apply_checked_plan` is the only apply of the command."""
+
+    file: Path
+    counts: PlanCounts
+
+
+@dataclass(frozen=True)
+class RepoMove:
+    """What the move did for one repository: `moved` lists the rule types now in `quality`."""
+
+    repo: str
+    moved: tuple[str, ...] = ()
+    skipped: str = ""
+    backup: Path | None = None
+
+
+@dataclass(frozen=True)
+class ConvergeContext:
+    """The checked inputs of a run."""
+
+    root: Path
+    checkout: Path
+    owner: str
+    repositories: tuple[str, ...]
+    env: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ConvergeResult:
+    """What a run did."""
+
+    moves: tuple[RepoMove, ...]
+    counts: PlanCounts
+
+
+# =============================================================================
+# Counts of a plan
+# =============================================================================
+
+
+def parse_plan_counts(payload: str | Mapping[str, Any]) -> PlanCounts:
+    """Count the imports, adds, changes and destroys of the plan JSON of `tofu show -json`.
+
+    A replace holds the actions delete and create, so it counts as one add and one destroy. An
+    import with no change holds the action `no-op` and counts only as an import. Text that is not
+    a plan stops the run: no count is better than a guessed one.
+    """
+    try:
+        data = json.loads(payload) if isinstance(payload, str) else dict(payload)
+    except (TypeError, ValueError) as exc:
+        raise TFConvergeError(
+            ERRORS.tf.converge_step_failed.format(
+                step="show", code=0, detail=f"the saved plan is no JSON ({exc})"
+            ),
+            step="show",
+        ) from exc
+    if not isinstance(data, dict):
+        raise TFConvergeError(
+            ERRORS.tf.converge_step_failed.format(
+                step="show", code=0, detail="the saved plan is no JSON object"
+            ),
+            step="show",
+        )
+    imports = 0
+    added: list[str] = []
+    changed: list[str] = []
+    destroyed: list[str] = []
+    for item in data.get("resource_changes") or []:
+        change = item.get("change") or {}
+        actions = change.get("actions") or []
+        address = str(item.get("address", ""))
+        imports += bool(change.get("importing"))
+        if "create" in actions:
+            added.append(address)
+        if "update" in actions:
+            changed.append(address)
+        if "delete" in actions:
+            destroyed.append(address)
+    return PlanCounts(
+        imports=imports,
+        add=len(added),
+        change=len(changed),
+        destroy=len(destroyed),
+        added=tuple(added),
+        changed=tuple(changed),
+        destroyed=tuple(destroyed),
+    )
+
+
+def refused_resources(
+    counts: PlanCounts, allowed: Iterable[str] = CONST_TF_CONVERGE_ALLOWED_CHANGES
+) -> list[str]:
+    """The resources of a plan that the rule does not allow: each add, each destroy, and each
+    change whose address is not in `allowed`. An import is no setting change, so it is allowed."""
+    permitted = set(allowed)
+    return [
+        *(f"add {address}" for address in counts.added),
+        *(f"destroy {address}" for address in counts.destroyed),
+        *(f"change {address}" for address in counts.changed if address not in permitted),
+    ]
+
+
+def require_allowed_counts(
+    counts: PlanCounts, allowed: Iterable[str] = CONST_TF_CONVERGE_ALLOWED_CHANGES
+) -> None:
+    """Stop with a clear message on any count that the rule does not allow."""
+    refused = refused_resources(counts, allowed)
+    if not refused:
+        return
+    raise TFConvergeError(
+        ERRORS.tf.converge_counts_refused.format(
+            add=counts.add,
+            change=counts.change,
+            destroy=counts.destroy,
+            allowed=", ".join(sorted(allowed)) or "none",
+            refused=", ".join(refused),
+        ),
+        step="counts",
+    )
+
+
+# =============================================================================
+# The move of the rules to the ruleset quality
+# =============================================================================
+
+
+def moved_rules(ruleset: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The rules of a ruleset that the provider cannot hold, in their order."""
+    return [
+        dict(rule)
+        for rule in ruleset.get("rules") or []
+        if rule.get("type") in CONST_TF_CONVERGE_MOVED_RULES
+    ]
+
+
+def quality_body(main: Mapping[str, Any], rules: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The request body that creates `quality`: the branch condition of `main`, enforcement
+    `active`, no bypass actor, and the moved rules."""
+    return {
+        "name": CONST_TF_CONVERGE_QUALITY_RULESET,
+        "target": main.get("target"),
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": main.get("conditions"),
+        "rules": [dict(rule) for rule in rules],
+    }
+
+
+def main_body(main: Mapping[str, Any]) -> dict[str, Any]:
+    """The request body that writes `main` back with every field as it is, minus the moved
+    rules."""
+    return {
+        "name": main.get("name"),
+        "target": main.get("target"),
+        "enforcement": main.get("enforcement"),
+        "bypass_actors": main.get("bypass_actors") or [],
+        "conditions": main.get("conditions"),
+        "rules": [
+            rule
+            for rule in main.get("rules") or []
+            if rule.get("type") not in CONST_TF_CONVERGE_MOVED_RULES
+        ],
+    }
+
+
+def _parameters(rule: Mapping[str, Any]) -> Any:
+    return rule.get("parameters") or {}
+
+
+def _missing_from(quality: Mapping[str, Any], rules: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The types of `rules` that `quality` does not hold with the same parameters."""
+    held = {rule.get("type"): _parameters(rule) for rule in quality.get("rules") or []}
+    return [
+        str(rule["type"])
+        for rule in rules
+        if rule["type"] not in held or held[rule["type"]] != _parameters(rule)
+    ]
+
+
+def _named(rulesets: Iterable[Mapping[str, Any]], name: str) -> Mapping[str, Any] | None:
+    return next(
+        (r for r in rulesets if r.get("name") == name and r.get("target") == "branch"), None
+    )
+
+
+def move_rules(session: GitHubSession, owner: str, repo: str, backup_dir: Path) -> RepoMove:
+    """Move `code_quality` and `code_coverage` of the ruleset `main` of one repository to the
+    ruleset `quality`.
+
+    A repository whose `main` holds neither rule is skipped, so a second run changes nothing. The
+    old `main` goes to `backup_dir` before the first write. `quality` is created first and `main`
+    is written second, so no rule is ever missing from both. An existing `quality` that does not
+    hold each moved rule with the same parameters stops the run before any write.
+    """
+    base = f"/repos/{owner}/{repo}/rulesets"
+    listing = list(session.paginate(base))
+    summary = _named(listing, CONST_TF_CONVERGE_MAIN_RULESET)
+    if summary is None:
+        return RepoMove(repo, skipped="no ruleset main")
+    main = session.rest("GET", f"{base}/{summary['id']}")
+    rules = moved_rules(main)
+    if not rules:
+        return RepoMove(repo, skipped="ruleset main holds neither code_quality nor code_coverage")
+    types = tuple(str(rule["type"]) for rule in rules)
+    existing = _named(listing, CONST_TF_CONVERGE_QUALITY_RULESET)
+    if existing is not None:
+        missing = _missing_from(session.rest("GET", f"{base}/{existing['id']}"), rules)
+        if missing:
+            raise TFConvergeError(
+                ERRORS.tf.converge_quality_incomplete.format(
+                    ruleset=CONST_TF_CONVERGE_QUALITY_RULESET, repo=repo, rules=", ".join(missing)
+                ),
+                step="move",
+            )
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup = backup_dir / f"{repo}-main-{summary['id']}.json"
+    backup.write_text(json.dumps(main, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    created = existing is None
+    if created:
+        session.rest("POST", base, body=quality_body(main, rules))
+    session.rest("PUT", f"{base}/{summary['id']}", body=main_body(main))
+    left = moved_rules(session.rest("GET", f"{base}/{summary['id']}"))
+    if left:
+        raise TFConvergeError(
+            ERRORS.tf.converge_move_unverified.format(
+                main=CONST_TF_CONVERGE_MAIN_RULESET,
+                repo=repo,
+                rules=", ".join(str(rule["type"]) for rule in left),
+                backup=backup,
+            ),
+            step="move",
+        )
+    return RepoMove(repo, moved=types, backup=backup)
+
+
+# =============================================================================
+# Preflight
+# =============================================================================
+
+
+def _real(value: str | None) -> str | None:
+    """`value`, or None when it is empty or still a placeholder such as `<token>`."""
+    return value if value and not _PLACEHOLDER.search(value) else None
+
+
+def _git(checkout: Path, *args: str, local: bool = True) -> str:
+    result = run_subprocess(["git", *args], cwd=checkout, local_read=local, quiet=True)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def allowed_root(root: Path) -> tuple[str, Path]:
+    """The path of `root` inside its checkout, and the checkout, when `root` is an allowed root.
+
+    The path is the one of `CONST_TF_CONVERGE_ROOTS`, so `./tf/github/dan-petty` and an absolute
+    path of the same folder both pass, and a folder of another name does not.
+    """
+    allowed = ", ".join(sorted(CONST_TF_CONVERGE_ROOTS))
+    top = _git(root, "rev-parse", "--show-toplevel")
+    if not top:
+        raise TFConvergeError(
+            ERRORS.tf.converge_root_refused.format(root=root, allowed=allowed), step="preflight"
+        )
+    checkout = Path(top).resolve()
+    try:
+        relative = root.resolve().relative_to(checkout).as_posix()
+    except ValueError:
+        relative = ""
+    if relative not in CONST_TF_CONVERGE_ROOTS:
+        raise TFConvergeError(
+            ERRORS.tf.converge_root_refused.format(root=root, allowed=allowed), step="preflight"
+        )
+    return relative, checkout
+
+
+def require_checkout(checkout: Path, relative: str, *, fetch: bool) -> None:
+    """Stop unless the checkout is the repository of the root, on branch `main`, at the HEAD of
+    `origin/main`, with a clean tree."""
+    expected = CONST_TF_CONVERGE_ROOTS[relative]
+    found = _ORIGIN.search(_git(checkout, "remote", "get-url", CONST_TF_CONVERGE_REMOTE))
+    origin = found.group(1) if found else ""
+    if origin.casefold() != expected.casefold():
+        raise TFConvergeError(
+            ERRORS.tf.converge_origin_refused.format(
+                root=relative, origin=origin or "none", expected=expected
+            ),
+            step="preflight",
+        )
+    remote_ref = f"{CONST_TF_CONVERGE_REMOTE}/{CONST_TF_CONVERGE_BRANCH}"
+    if fetch:
+        run_subprocess(
+            ["git", "fetch", "--quiet", CONST_TF_CONVERGE_REMOTE, CONST_TF_CONVERGE_BRANCH],
+            cwd=checkout,
+            quiet=True,
+        )
+    reason = ""
+    if _git(checkout, "rev-parse", "--abbrev-ref", "HEAD") != CONST_TF_CONVERGE_BRANCH:
+        reason = f"the checkout is not on branch {CONST_TF_CONVERGE_BRANCH}"
+    elif (head := _git(checkout, "rev-parse", "HEAD")) != _git(checkout, "rev-parse", remote_ref):
+        reason = f"HEAD {head[:12] or 'unknown'} is not {remote_ref}"
+    elif _git(checkout, "status", "--porcelain", "--untracked-files=all"):
+        reason = "the tree holds changes or untracked files"
+    if reason:
+        raise TFConvergeError(
+            ERRORS.tf.converge_checkout_refused.format(
+                branch=CONST_TF_CONVERGE_BRANCH, remote=CONST_TF_CONVERGE_REMOTE, reason=reason
+            ),
+            step="preflight",
+        )
+
+
+def require_token(session: GitHubSession) -> None:
+    """Stop unless GitHub accepts the token of the session. `GET /rate_limit` costs no quota and
+    works for a user token and for an App installation token."""
+    try:
+        session.rest("GET", "/rate_limit")
+    except DevOpsCLIError as exc:
+        raise TFConvergeError(
+            ERRORS.tf.converge_token_refused.format(reason=exc.message), step="preflight"
+        ) from exc
+
+
+def kube_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """`KUBE_CONFIG_PATH` and `KUBE_CTX` for the Kubernetes backend, found with no edit: the
+    variable when it holds a real value, else the default kubeconfig and the current context.
+    Stops when the namespace of the state is not reachable with them."""
+    environ = os.environ if environ is None else environ
+    config = _real(environ.get("KUBE_CONFIG_PATH")) or str(
+        Path.home() / CONST_TF_CONVERGE_KUBECONFIG
+    )
+    context = _real(environ.get("KUBE_CTX"))
+    if context is None:
+        probe = run_subprocess(
+            ["kubectl", "--kubeconfig", config, "config", "current-context"], quiet=True
+        )
+        context = probe.stdout.strip() if probe.returncode == 0 else ""
+    namespace = CONST_TF_CONVERGE_STATE_NAMESPACE
+    reach = run_subprocess(
+        ["kubectl", "--kubeconfig", config, "--context", context, "get", "namespace", namespace],
+        quiet=True,
+    )
+    if not context or reach.returncode != 0:
+        detail = (reach.stderr or "no current kube context").strip()
+        raise TFConvergeError(
+            ERRORS.tf.converge_kube_refused.format(namespace=namespace, reason=detail),
+            step="preflight",
+        )
+    return {"KUBE_CONFIG_PATH": config, "KUBE_CTX": context}
+
+
+def repositories_of(root: Path) -> tuple[str, ...]:
+    """The repositories of the root: the keys of its `repositories.yaml`."""
+    data = yaml.safe_load((root / _REPOSITORIES_FILE).read_text(encoding="utf-8")) or {}
+    return tuple(str(name) for name in data)
+
+
+def preflight_local(root: Path, *, fetch: bool) -> ConvergeContext:
+    """The checks that read no service but git: the allowed root, its repository, branch, HEAD and
+    tree."""
+    relative, checkout = allowed_root(root)
+    require_checkout(checkout, relative, fetch=fetch)
+    owner = CONST_TF_CONVERGE_ROOTS[relative].split("/", 1)[0]
+    return ConvergeContext(
+        root=checkout / relative, checkout=checkout, owner=owner, repositories=repositories_of(root)
+    )
+
+
+# =============================================================================
+# The run
+# =============================================================================
+
+
+def _tofu(
+    context: ConvergeContext, step: str, argv: Sequence[str], *, capture: bool = False
+) -> str:
+    """Run one OpenTofu command in the root, with the token and the kube settings, and stop on a
+    failed exit code."""
+    result = run_subprocess(
+        argv, cwd=context.root, env=dict(context.env), capture_output=True, check=False
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip().splitlines()[-5:]
+        raise TFConvergeError(
+            ERRORS.tf.converge_step_failed.format(
+                step=step, code=result.returncode, detail=" | ".join(detail)
+            ),
+            step=step,
+        )
+    return result.stdout if capture else ""
+
+
+def check_plan(context: ConvergeContext, plan_file: Path) -> CheckedPlan:
+    """Plan into `plan_file`, count the plan and stop on a count that is not allowed. The command
+    makes the file in this run, so the plan that the apply reads is never an old one."""
+    _tofu(context, "plan", build_tf_plan_cmd(_BINARY, out=plan_file, extra_args=_NO_PROMPT))
+    shown = _tofu(context, "show", [_BINARY, "show", "-json", str(plan_file)], capture=True)
+    counts = parse_plan_counts(shown)
+    print_info(
+        MESSAGES.tf.converge_counts.format(
+            imports=counts.imports, add=counts.add, change=counts.change, destroy=counts.destroy
+        ),
+        prefix=False,
+    )
+    require_allowed_counts(counts)
+    print_info(MESSAGES.tf.converge_counts_ok, prefix=False)
+    return CheckedPlan(file=plan_file, counts=counts)
+
+
+def apply_checked_plan(context: ConvergeContext, plan: CheckedPlan) -> None:
+    """Apply the saved plan whose counts passed. This is the only apply of the command."""
+    _tofu(context, "apply", build_tf_apply_cmd(_BINARY, plan_file=plan.file))
+
+
+def require_no_drift(context: ConvergeContext) -> None:
+    """Stop unless the refresh plan after the apply finds no difference and no failed check."""
+    from devops_cli.tf.analysis import read_plan_drift
+
+    result = read_plan_drift(context.root, binary=_BINARY, env=dict(context.env))
+    problems = [
+        *(["plan error: " + result.plan_error] if result.plan_error else []),
+        *result.drifted,
+        *result.failed_checks,
+        *result.unknown_checks,
+        *(["the refresh plan holds changes"] if result.plan_returncode == 2 else []),
+    ]
+    if problems or result.plan_returncode != 0:
+        raise TFConvergeError(
+            ERRORS.tf.converge_drift_remains.format(detail=", ".join(problems) or "unknown"),
+            step="drift",
+        )
+
+
+def converge(
+    directory: Path,
+    *,
+    session_factory: Callable[[], GitHubSession] | None = None,
+    backup_dir: Path | None = None,
+) -> ConvergeResult:
+    """Run every step in order on `directory`, which must be an allowed root, and return what it
+    did. Any step that fails stops the run, and the apply never starts before the counts check."""
+    context = preflight_local(directory, fetch=True)
+    if session_factory is None:
+        from devops_cli.github.session import get_github_session
+
+        session_factory = get_github_session
+    session = session_factory()
+    require_token(session)
+    env = {**kube_env(), "GITHUB_TOKEN": session.token}
+    context = ConvergeContext(
+        root=context.root,
+        checkout=context.checkout,
+        owner=context.owner,
+        repositories=context.repositories,
+        env=env,
+    )
+    print_info(MESSAGES.tf.converge_header.format(root=context.root), prefix=False)
+    folder = backup_dir or resolve_data_path(Path(CONST_TF_CONVERGE_BACKUP_DIR))
+    moves = tuple(
+        _report(move_rules(session, context.owner, repo, folder)) for repo in context.repositories
+    )
+    _tofu(context, "init", build_tf_init_cmd(_BINARY, extra_args=_NO_PROMPT))
+    with tempfile.TemporaryDirectory(prefix="converge-") as scratch:
+        plan = check_plan(context, Path(scratch) / "converge.tfplan")
+        apply_checked_plan(context, plan)
+    require_no_drift(context)
+    print_success(MESSAGES.tf.converge_done.format(root=context.root))
+    return ConvergeResult(moves=moves, counts=plan.counts)
+
+
+def _report(move: RepoMove) -> RepoMove:
+    """Print what the move did for one repository, and give the move back."""
+    if move.skipped:
+        print_info(
+            MESSAGES.tf.converge_move_skip.format(repo=move.repo, reason=move.skipped), prefix=False
+        )
+        return move
+    print_info(
+        MESSAGES.tf.converge_move_found.format(
+            repo=move.repo, ruleset=CONST_TF_CONVERGE_MAIN_RULESET, rules=", ".join(move.moved)
+        ),
+        prefix=False,
+    )
+    print_info(
+        MESSAGES.tf.converge_move_done.format(repo=move.repo, backup=move.backup), prefix=False
+    )
+    return move
+
+
+# =============================================================================
+# Dry run
+# =============================================================================
+
+
+def plan_converge(context: ConvergeContext) -> list[PlannedRequest]:
+    """The requests of a run, in order, with no value that a read gives. A dry run prints these
+    and makes none of them."""
+    base = f"/repos/{context.owner}/<repo>/rulesets"
+    return [
+        PlannedRequest(
+            "EXEC",
+            "git fetch",
+            ("git", "fetch", "--quiet", CONST_TF_CONVERGE_REMOTE, CONST_TF_CONVERGE_BRANCH),
+        ),
+        PlannedRequest("GET", "/rate_limit"),
+        PlannedRequest(
+            "EXEC",
+            "kubectl get namespace",
+            (
+                "kubectl",
+                "--kubeconfig",
+                "<default kubeconfig>",
+                "--context",
+                "<current context>",
+                "get",
+                "namespace",
+                CONST_TF_CONVERGE_STATE_NAMESPACE,
+            ),
+        ),
+        PlannedRequest(
+            "GET",
+            base,
+            condition="for each repository: " + ", ".join(context.repositories),
+        ),
+        PlannedRequest("GET", f"{base}/<main id>"),
+        PlannedRequest(
+            "POST",
+            base,
+            stdin='{"name": "quality", "enforcement": "active", "bypass_actors": [], "rules": <moved rules of main>}',
+            condition="main holds code_quality or code_coverage and quality does not exist",
+        ),
+        PlannedRequest(
+            "PUT",
+            f"{base}/<main id>",
+            stdin='{"name": "main", "rules": <rules of main without the moved rules>}',
+            condition="main holds code_quality or code_coverage; the old main is saved first",
+        ),
+        PlannedRequest(
+            "EXEC", "tofu init", tuple(build_tf_init_cmd(_BINARY, extra_args=_NO_PROMPT))
+        ),
+        PlannedRequest(
+            "EXEC",
+            "tofu plan",
+            tuple(build_tf_plan_cmd(_BINARY, out="<plan file of this run>", extra_args=_NO_PROMPT)),
+        ),
+        PlannedRequest("EXEC", "tofu show", (_BINARY, "show", "-json", "<plan file of this run>")),
+        PlannedRequest(
+            "EXEC",
+            "tofu apply",
+            (_BINARY, "apply", "<plan file of this run>"),
+            condition="the plan holds 0 to add, 0 to destroy, and no change outside the allowed list",
+        ),
+        PlannedRequest(
+            "EXEC",
+            "tofu plan -refresh-only",
+            (_BINARY, "plan", "-refresh-only", "-detailed-exitcode", "-lock=false"),
+        ),
+    ]

@@ -1,0 +1,669 @@
+"""Tests of `devops tf converge`: the checks before it writes, the move of the rules, the counts of
+the plan and the order of the steps (#8160, ADR 0041)."""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from typer.testing import CliRunner
+
+from devops_cli.commands.tf import app
+from devops_cli.config.constants import CONST_TF_CONVERGE_ALLOWED_CHANGES
+from devops_cli.exceptions import GitHubApiAccessRefusedError, TFAccessRefusedError, TFConvergeError
+from devops_cli.github.api_guard import require_gh_api_access
+from devops_cli.tf.access import require_agent_access
+from devops_cli.tf.converge import (
+    PlanCounts,
+    converge,
+    kube_env,
+    parse_plan_counts,
+    refused_resources,
+    require_allowed_counts,
+)
+from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+
+ROOT = "tf/github/dan-petty"
+REPOS = ("devops-cli", "devtools", "danielpetty.com")
+EMPTY_RULE_ADDRESS = 'module.repository["danielpetty.com"].github_repository_ruleset.main'
+CODE_QUALITY = {"type": "code_quality", "parameters": {"severity": "errors"}}
+CODE_COVERAGE = {"type": "code_coverage", "parameters": {"minimum_coverage": 80}}
+OTHER_RULE = {"type": "non_fast_forward"}
+
+runner = CliRunner()
+
+
+def _plan_json(*changes: tuple[str, list[str], bool]) -> str:
+    """The `tofu show -json` text of a plan that holds `(address, actions, importing)` changes."""
+    return json.dumps(
+        {
+            "resource_changes": [
+                {"address": address, "change": {"actions": actions, "importing": importing}}
+                for address, actions, importing in changes
+            ]
+        }
+    )
+
+
+IMPORT_ONLY = _plan_json(
+    ('module.repository["devtools"].github_repository.this', ["no-op"], True),
+    ('module.repository["devops-cli"].github_repository_ruleset.main', ["no-op"], True),
+)
+
+
+class RulesetApi:
+    """The rulesets of some repositories of GitHub, with the writes that a run makes in order."""
+
+    def __init__(self, api: GitHubApiFake, *, fail_token: bool = False) -> None:
+        self.rulesets: dict[str, dict[int, dict[str, Any]]] = {}
+        self.writes: list[str] = []
+        self.drop_on_put = True
+        self._next = 100
+        api.serve(self._serve)
+        self._fail_token = fail_token
+
+    def add(self, repo: str, name: str, rules: list[dict[str, Any]], **fields: Any) -> int:
+        self._next += 1
+        self.rulesets.setdefault(repo, {})[self._next] = {
+            "id": self._next,
+            "name": name,
+            "target": "branch",
+            "enforcement": "active",
+            "bypass_actors": fields.pop("bypass_actors", []),
+            "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+            "rules": rules,
+            **fields,
+        }
+        return self._next
+
+    def named(self, repo: str, name: str) -> dict[str, Any] | None:
+        return next((r for r in self.rulesets.get(repo, {}).values() if r["name"] == name), None)
+
+    def _serve(self, request: httpx2.Request) -> httpx2.Response | None:
+        path = request.url.path
+        if path == "/rate_limit":
+            if self._fail_token:
+                return github_json({"message": "Bad credentials"}, status=401)
+            return github_json({"resources": {}})
+        found = re.fullmatch(r"/repos/dan-petty/([^/]+)/rulesets(?:/(\d+))?", path)
+        if found is None:
+            return None
+        repo, ident = found.group(1), found.group(2)
+        held = self.rulesets.setdefault(repo, {})
+        body: dict[str, Any] = json.loads(request.content) if request.content else {}
+        if request.method == "GET" and ident is None:
+            return github_json([{k: r[k] for k in ("id", "name", "target")} for r in held.values()])
+        if request.method == "GET":
+            return github_json(held[int(ident)])
+        self.writes.append(f"{request.method} {repo} {body.get('name')}")
+        if request.method == "POST":
+            self._next += 1
+            held[self._next] = {"id": self._next, **body}
+            return github_json(held[self._next], status=201)
+        if request.method == "PUT" and self.drop_on_put:
+            held[int(ident)] = {"id": int(ident), **body}
+            return github_json(held[int(ident)])
+        if request.method == "PUT":
+            return github_json(held[int(ident)])
+        return None
+
+
+@pytest.fixture
+def rulesets(github_api: GitHubApiFake) -> RulesetApi:
+    """The live rulesets: devops-cli holds both rules in main, devtools holds one, and
+    danielpetty.com holds neither."""
+    api = RulesetApi(github_api)
+    api.add("devops-cli", "main", [OTHER_RULE, copy.deepcopy(CODE_QUALITY), CODE_COVERAGE])
+    api.add("devtools", "main", [CODE_QUALITY, OTHER_RULE])
+    api.add("danielpetty.com", "main", [OTHER_RULE])
+    return api
+
+
+@pytest.fixture
+def checkout(tmp_path: Path) -> Path:
+    """A checkout of the repository of the root, with `repositories.yaml` and an initialized root."""
+    root = tmp_path / "infra" / ROOT
+    root.mkdir(parents=True)
+    (root / ".terraform").mkdir()
+    (root / "repositories.yaml").write_text(
+        "".join(f"{repo}:\n  visibility: public\n" for repo in REPOS)
+    )
+    return tmp_path / "infra"
+
+
+class Host:
+    """What git, kubectl and tofu answer, and the commands that a run sent them."""
+
+    def __init__(self, fake: ProcessFake, checkout: Path) -> None:
+        self.fake = fake
+        self.checkout = checkout
+        self.plan = IMPORT_ONLY
+        self.git = {
+            "toplevel": str(checkout),
+            "branch": "main",
+            "head": "a" * 40,
+            "remote": "a" * 40,
+            "status": "",
+            "origin": "https://github.com/dan-petty/infra.git",
+        }
+        self.kube_ok = True
+        self.drift_returncode = 0
+        self.tofu_failure: str | None = None
+        fake.answer("git", self._git)
+        fake.answer("kubectl", self._kubectl)
+        fake.answer("tofu", self._tofu)
+
+    def _git(self, call: ProcessCall) -> ProcessAnswer:
+        table = {
+            ("rev-parse", "--show-toplevel"): "toplevel",
+            ("rev-parse", "--abbrev-ref", "HEAD"): "branch",
+            ("rev-parse", "HEAD"): "head",
+            ("rev-parse", "origin/main"): "remote",
+            ("status", "--porcelain", "--untracked-files=all"): "status",
+            ("remote", "get-url", "origin"): "origin",
+        }
+        key = table.get(call.argv[1:])
+        return ProcessAnswer(stdout=self.git[key] if key else "")
+
+    def _kubectl(self, call: ProcessCall) -> ProcessAnswer:
+        if "current-context" in call.argv:
+            return ProcessAnswer(stdout="homelab\n")
+        if self.kube_ok:
+            return ProcessAnswer()
+        return ProcessAnswer(returncode=1, stderr="Unable to connect to the server")
+
+    def _tofu(self, call: ProcessCall) -> ProcessAnswer:
+        verb = call.argv[1]
+        if verb == self.tofu_failure:
+            return ProcessAnswer(returncode=1, stderr=f"{verb} failed")
+        if verb == "show":
+            return ProcessAnswer(stdout=self.plan if "-json" in call.argv else "{}")
+        if verb == "plan" and "-refresh-only" in call.argv:
+            return ProcessAnswer(returncode=self.drift_returncode)
+        return ProcessAnswer()
+
+    def tofu(self, verb: str) -> list[ProcessCall]:
+        return [c for c in self.fake.calls if c.argv[:2] == ("tofu", verb)]
+
+    @property
+    def verbs(self) -> list[str]:
+        return [c.argv[1] for c in self.fake.calls if c.argv[0] == "tofu"]
+
+
+@pytest.fixture
+def host(process_fake: ProcessFake, checkout: Path) -> Host:
+    return Host(process_fake, checkout)
+
+
+@pytest.fixture
+def run(checkout: Path, tmp_path: Path) -> Callable[[], Any]:
+    """One run of the command on the checkout, with the backups under `tmp_path`."""
+    return lambda: converge(checkout / ROOT, backup_dir=tmp_path / "backup")
+
+
+# ── the counts of a plan ──────────────────────────────────────────────────────
+
+
+def test_counts_parser_reads_imports_adds_changes_and_destroys() -> None:
+    plan = _plan_json(
+        ("a.import", ["no-op"], True),
+        ("a.imported_and_changed", ["update"], True),
+        ("a.changed", ["update"], False),
+        ("a.new", ["create"], False),
+        ("a.gone", ["delete"], False),
+        ("a.replaced", ["delete", "create"], False),
+        ("a.same", ["no-op"], False),
+        ("a.read", ["read"], False),
+    )
+
+    assert parse_plan_counts(plan) == PlanCounts(
+        imports=2,
+        add=2,
+        change=2,
+        destroy=2,
+        added=("a.new", "a.replaced"),
+        changed=("a.imported_and_changed", "a.changed"),
+        destroyed=("a.gone", "a.replaced"),
+    )
+
+
+@pytest.mark.parametrize("text", ["", "not json", "[]", "null"])
+def test_counts_parser_stops_on_text_that_is_no_plan(text: str) -> None:
+    with pytest.raises(TFConvergeError) as caught:
+        parse_plan_counts(text)
+
+    assert caught.value.details["step"] == "show"
+
+
+def test_counts_of_a_plan_with_no_changes_are_zero() -> None:
+    assert parse_plan_counts("{}") == PlanCounts()
+
+
+def test_counts_rule_allows_imports_and_the_one_known_change() -> None:
+    counts = parse_plan_counts(
+        _plan_json(("x.imported", ["no-op"], True), (EMPTY_RULE_ADDRESS, ["update"], True))
+    )
+
+    require_allowed_counts(counts)
+
+    assert counts.change == 1
+    assert refused_resources(counts) == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "named"),
+    [
+        ([("x.new", ["create"], False)], "add x.new"),
+        ([("x.gone", ["delete"], False)], "destroy x.gone"),
+        ([("x.swap", ["delete", "create"], False)], "add x.swap"),
+        ([("x.other", ["update"], False)], "change x.other"),
+        (
+            [(EMPTY_RULE_ADDRESS, ["delete", "create"], False)],
+            f"destroy {EMPTY_RULE_ADDRESS}",
+        ),
+    ],
+)
+def test_counts_rule_stops_on_any_other_count(
+    changes: list[tuple[str, list[str], bool]], named: str
+) -> None:
+    with pytest.raises(TFConvergeError) as caught:
+        require_allowed_counts(parse_plan_counts(_plan_json(*changes)))
+
+    assert named in str(caught.value)
+    assert caught.value.details["step"] == "counts"
+
+
+def test_the_allowlist_names_only_the_empty_rule_of_danielpetty_com() -> None:
+    assert CONST_TF_CONVERGE_ALLOWED_CHANGES == {EMPTY_RULE_ADDRESS}
+
+
+# ── the run: pass conditions and order ────────────────────────────────────────
+
+
+def test_an_agent_runs_every_step_in_order(
+    agent_caller: None,
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    github_api: GitHubApiFake,
+) -> None:
+    result = run()
+
+    assert rulesets.writes == [
+        "POST devops-cli quality",
+        "PUT devops-cli main",
+        "POST devtools quality",
+        "PUT devtools main",
+    ]
+    assert host.verbs == ["init", "plan", "show", "apply", "plan", "show"]
+    plan, apply = host.tofu("plan")[0], host.tofu("apply")[0]
+    out = plan.argv[plan.argv.index("-out") + 1]
+    assert apply.argv == ("tofu", "apply", out)
+    assert Path(out).name == "converge.tfplan"
+    assert Path(out).parent != host.checkout
+    assert [(m.repo, m.moved) for m in result.moves if m.moved] == [
+        ("devops-cli", ("code_quality", "code_coverage")),
+        ("devtools", ("code_quality",)),
+    ]
+    assert result.counts.imports == 2
+    assert not any(request.method == "DELETE" for request in github_api.sent)
+
+
+def test_the_run_gives_tofu_the_token_and_the_kube_settings(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    run()
+
+    env = host.tofu("apply")[0].env or {}
+    assert env["KUBE_CTX"] == "homelab"
+    assert env["KUBE_CONFIG_PATH"].endswith("/.kube/config")
+    assert env["GITHUB_TOKEN"]
+    assert (host.tofu("plan")[0].env or {}) == env
+    assert [c.cwd for c in host.fake.calls if c.argv[0] == "tofu"] == [host.checkout / ROOT] * 6
+
+
+def test_the_move_creates_quality_with_the_branch_condition_and_leaves_main_whole(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    before = copy.deepcopy(rulesets.named("devops-cli", "main"))
+    assert before is not None
+
+    run()
+
+    quality = rulesets.named("devops-cli", "quality")
+    main = rulesets.named("devops-cli", "main")
+    assert quality is not None
+    assert main is not None
+    assert quality["enforcement"] == "active"
+    assert quality["bypass_actors"] == []
+    assert quality["conditions"] == before["conditions"]
+    assert quality["target"] == before["target"]
+    assert quality["rules"] == [CODE_QUALITY, CODE_COVERAGE]
+    assert main["rules"] == [OTHER_RULE]
+    assert {k: main[k] for k in ("name", "target", "enforcement", "conditions")} == {
+        k: before[k] for k in ("name", "target", "enforcement", "conditions")
+    }
+
+
+def test_the_move_saves_the_old_main_before_the_first_write(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any], tmp_path: Path
+) -> None:
+    before = copy.deepcopy(rulesets.named("devops-cli", "main"))
+
+    run()
+
+    saved = json.loads((tmp_path / "backup" / f"devops-cli-main-{before['id']}.json").read_text())  # type: ignore[index]
+    assert saved == before
+
+
+def test_a_second_run_writes_nothing_to_github(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    run()
+    first = list(rulesets.writes)
+
+    second = run()
+
+    assert rulesets.writes == first
+    assert all(move.skipped for move in second.moves)
+    assert host.tofu("apply")  # the plan still runs and applies: the apply is the idempotent part
+
+
+def test_an_existing_quality_with_the_rules_is_kept(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    rulesets.add("devops-cli", "quality", [CODE_QUALITY, CODE_COVERAGE])
+
+    run()
+
+    assert rulesets.writes[:2] == ["PUT devops-cli main", "POST devtools quality"]
+    assert rulesets.named("devops-cli", "main")["rules"] == [OTHER_RULE]  # type: ignore[index]
+
+
+def test_an_existing_quality_that_lacks_a_rule_stops_before_any_write(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    rulesets.add("devops-cli", "quality", [CODE_QUALITY])
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert "code_coverage" in str(caught.value)
+    assert caught.value.details["step"] == "move"
+    assert rulesets.writes == []
+    assert host.tofu("apply") == []
+
+
+def test_an_existing_quality_with_other_parameters_stops_before_any_write(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    rulesets.add(
+        "devops-cli",
+        "quality",
+        [{"type": "code_quality", "parameters": {"severity": "all"}}, CODE_COVERAGE],
+    )
+
+    with pytest.raises(TFConvergeError, match="code_quality"):
+        run()
+
+    assert rulesets.writes == []
+
+
+def test_a_main_that_still_holds_a_rule_after_the_write_stops_the_run(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    rulesets.drop_on_put = False
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert "still holds" in str(caught.value)
+    assert host.tofu("init") == []
+
+
+# ── the stops ─────────────────────────────────────────────────────────────────
+
+
+def test_counts_that_are_not_allowed_stop_before_the_apply(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.plan = _plan_json(("x.new", ["create"], False), (EMPTY_RULE_ADDRESS, ["update"], True))
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert caught.value.details["step"] == "counts"
+    assert host.tofu("apply") == []
+    assert host.verbs == ["init", "plan", "show"]
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "git@github.com:dan-petty/infra.git",
+        "https://github.com/dan-petty/infra",
+        "https://github.com/Dan-Petty/infra.git",
+    ],
+)
+def test_each_spelling_of_the_origin_of_the_repository_passes(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any], origin: str
+) -> None:
+    host.git["origin"] = origin
+
+    run()
+
+    assert len(host.tofu("apply")) == 1
+
+
+def test_the_one_allowed_change_goes_through_to_the_apply(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.plan = _plan_json((EMPTY_RULE_ADDRESS, ["update"], True))
+
+    result = run()
+
+    assert result.counts.change == 1
+    assert len(host.tofu("apply")) == 1
+
+
+@pytest.mark.parametrize("verb", ["init", "plan", "show"])
+def test_a_failed_tofu_step_stops_before_the_apply(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any], verb: str
+) -> None:
+    host.tofu_failure = verb
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert caught.value.details["step"] == verb
+    assert host.tofu("apply") == []
+
+
+def test_a_failed_apply_stops_before_the_drift_check(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.tofu_failure = "apply"
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert caught.value.details["step"] == "apply"
+    assert host.verbs == ["init", "plan", "show", "apply"]
+
+
+def test_drift_that_remains_after_the_apply_is_an_error(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.drift_returncode = 2
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert caught.value.details["step"] == "drift"
+
+
+@pytest.mark.parametrize(
+    ("change", "word"),
+    [
+        ({"branch": "feature"}, "branch main"),
+        ({"head": "b" * 40}, "is not origin/main"),
+        ({"status": " M main.tf"}, "clean tree"),
+        ({"status": "?? extra.tf"}, "untracked"),
+        ({"origin": "https://github.com/someone/infra.git"}, "someone/infra"),
+        ({"origin": ""}, "none"),
+    ],
+)
+def test_an_agent_is_refused_unless_the_checkout_is_main_at_origin_and_clean(
+    agent_caller: None,
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    change: dict[str, str],
+    word: str,
+) -> None:
+    host.git.update(change)
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert word in str(caught.value)
+    assert caught.value.details["step"] == "preflight"
+    assert rulesets.writes == []
+    assert host.verbs == []
+
+
+@pytest.mark.parametrize("relative", ["tf/github/dan-petty-private", "tf/github/other", "tf"])
+def test_an_agent_is_refused_on_a_root_outside_the_allowlist(
+    agent_caller: None,
+    host: Host,
+    rulesets: RulesetApi,
+    checkout: Path,
+    tmp_path: Path,
+    relative: str,
+) -> None:
+    other = checkout / relative
+    other.mkdir(parents=True, exist_ok=True)
+
+    with pytest.raises(TFConvergeError) as caught:
+        converge(other, backup_dir=tmp_path / "backup")
+
+    assert ROOT in str(caught.value)
+    assert rulesets.writes == []
+    assert host.verbs == []
+
+
+def test_a_folder_that_is_no_checkout_is_refused(
+    agent_caller: None, host: Host, rulesets: RulesetApi, tmp_path: Path
+) -> None:
+    host.git["toplevel"] = ""
+
+    with pytest.raises(TFConvergeError, match="does not run on"):
+        converge(tmp_path, backup_dir=tmp_path / "backup")
+
+    assert rulesets.writes == []
+
+
+def test_a_token_that_github_refuses_stops_before_any_write(
+    agent_caller: None,
+    host: Host,
+    github_api: GitHubApiFake,
+    run: Callable[[], Any],
+) -> None:
+    api = RulesetApi(github_api, fail_token=True)
+    api.add("devops-cli", "main", [CODE_QUALITY])
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert "GitHub token" in str(caught.value)
+    assert api.writes == []
+    assert host.verbs == []
+
+
+def test_a_kube_context_that_cannot_reach_the_state_stops_before_any_write(
+    agent_caller: None, host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.kube_ok = False
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert "tofu-state" in str(caught.value)
+    assert rulesets.writes == []
+    assert host.verbs == []
+
+
+def test_placeholder_values_in_the_environment_count_as_unset(
+    host: Host,
+) -> None:
+    env = kube_env({"KUBE_CTX": "<context>", "KUBE_CONFIG_PATH": "..."})
+
+    assert env["KUBE_CTX"] == "homelab"
+    assert env["KUBE_CONFIG_PATH"].endswith("/.kube/config")
+    assert kube_env({"KUBE_CTX": "lab", "KUBE_CONFIG_PATH": "/k/config"}) == {
+        "KUBE_CTX": "lab",
+        "KUBE_CONFIG_PATH": "/k/config",
+    }
+
+
+# ── the dry run ───────────────────────────────────────────────────────────────
+
+
+def test_a_dry_run_checks_the_checkout_and_writes_nothing(
+    agent_caller: None,
+    host: Host,
+    rulesets: RulesetApi,
+    github_api: GitHubApiFake,
+    checkout: Path,
+) -> None:
+    result = runner.invoke(app, ["converge", "--dry-run", str(checkout / ROOT)])
+
+    assert result.exit_code == 0, result.output
+    assert github_api.sent == []
+    assert rulesets.writes == []
+    assert host.verbs == []
+    assert not any(c.argv[:2] == ("git", "fetch") for c in host.fake.calls)
+    assert "POST /repos/dan-petty/<repo>/rulesets" in result.output
+    assert "PUT /repos/dan-petty/<repo>/rulesets/<main id>" in result.output
+    assert "tofu apply" in result.output
+    assert "devops-cli, devtools, danielpetty.com" in result.output
+
+
+def test_a_dry_run_on_a_dirty_checkout_is_refused(
+    agent_caller: None, host: Host, checkout: Path
+) -> None:
+    host.git["status"] = " M main.tf"
+
+    result = runner.invoke(app, ["converge", "--dry-run", str(checkout / ROOT)])
+
+    assert result.exit_code != 0
+
+
+# ── what stays refused ────────────────────────────────────────────────────────
+
+
+def test_the_generic_gh_api_guard_still_refuses_an_agent_ruleset_write(
+    agent_caller: None,
+) -> None:
+    for method, endpoint in (
+        ("POST", "repos/dan-petty/devops-cli/rulesets"),
+        ("PUT", "repos/dan-petty/devops-cli/rulesets/101"),
+        ("DELETE", "repos/dan-petty/devops-cli/rulesets/101"),
+    ):
+        with pytest.raises(GitHubApiAccessRefusedError, match="rulesets"):
+            require_gh_api_access(method, endpoint)
+
+
+def test_tf_apply_on_the_root_is_still_refused_for_an_agent(
+    agent_caller: None, checkout: Path
+) -> None:
+    for action in ("apply", "destroy"):
+        with pytest.raises(TFAccessRefusedError, match=f"cannot run {action}"):
+            require_agent_access(checkout / ROOT, action=action)

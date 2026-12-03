@@ -534,8 +534,13 @@ def parse_plan_checks(raw_output: str | dict[str, Any]) -> tuple[list[str], list
     return sorted(failed), sorted(unknown)
 
 
-def read_plan_drift(directory: Path, binary: str | None = None) -> PlanDriftResult:
-    """Run unlocked `tofu plan -refresh-only` into a temp plan file and inspect `tofu show -json`."""
+def read_plan_drift(
+    directory: Path, binary: str | None = None, env: dict[str, str] | None = None
+) -> PlanDriftResult:
+    """Run unlocked `tofu plan -refresh-only` into a temp plan file and inspect `tofu show -json`.
+
+    `env` adds variables to the two child processes, such as the token and the backend settings of
+    a run that holds them."""
     if not is_directory_initialized(directory):
         return PlanDriftResult()
 
@@ -551,7 +556,9 @@ def read_plan_drift(directory: Path, binary: str | None = None) -> PlanDriftResu
             f"-out={plan_file}",
         ]
         try:
-            plan_res = run_subprocess(plan_cmd, cwd=directory, capture_output=True, check=False)
+            plan_res = run_subprocess(
+                plan_cmd, cwd=directory, env=env, capture_output=True, check=False
+            )
         except (subprocess.SubprocessError, OSError) as exc:
             logger.debug("Failed running %s in %s: %s", plan_cmd, directory, exc)
             return PlanDriftResult(plan_returncode=1, plan_error=str(exc))
@@ -566,7 +573,9 @@ def read_plan_drift(directory: Path, binary: str | None = None) -> PlanDriftResu
 
         show_cmd = [tf_binary, "show", "-json", str(plan_file)]
         try:
-            show_res = run_subprocess(show_cmd, cwd=directory, capture_output=True, check=False)
+            show_res = run_subprocess(
+                show_cmd, cwd=directory, env=env, capture_output=True, check=False
+            )
         except (subprocess.SubprocessError, OSError) as exc:
             logger.debug("Failed running %s in %s: %s", show_cmd, directory, exc)
             return PlanDriftResult(plan_returncode=1, plan_error=str(exc))

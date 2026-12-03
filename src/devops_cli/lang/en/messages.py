@@ -1756,6 +1756,19 @@ class TfMessages:
         "to confirm it."
     )
     deploy_cloud_confirm_empty_state: str = "Deploy from empty state anyway?"
+    converge_header: str = "Converging [cyan]{root}[/cyan]..."
+    converge_move_skip: str = "{repo}: {reason}: skip"
+    converge_move_found: str = "{repo}: the ruleset {ruleset} holds: {rules}"
+    converge_move_done: str = "{repo}: removed the rules from main. Backup: {backup}"
+    converge_counts: str = (
+        "Plan: {imports} to import, {add} to add, {change} to change, {destroy} to destroy."
+    )
+    converge_counts_ok: str = "The plan counts are allowed. Applying the saved plan."
+    converge_done: str = "Converged {root}: applied, and no drift remains."
+    converge_dry_run_note: str = (
+        "A dry run makes no request and starts no OpenTofu. Run the command with no --dry-run to "
+        "make these requests."
+    )
     tflint_executing: str = "Executing TFLint static analysis on '{target}'..."
     tflint_passed: str = "✓ No Terraform / OpenTofu lint issues detected."
     tflint_not_run: str = (
