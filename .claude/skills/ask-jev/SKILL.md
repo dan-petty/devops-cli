@@ -1,6 +1,6 @@
 ---
 name: ask-jev
-description: Ask TypeSafe Jev or another decision model one cheap, calibrated question: a yes/no with a probability, a pick of one option, or a score against a rubric. Use for triage, routing, labelling and gate checks on short evidence. Do not use a decision model to write text or to read a long document.
+description: "Ask TypeSafe Jev or another decision model one cheap, calibrated question: a yes/no with a probability, a pick of one option, or a score against a rubric. Use for triage, routing, labelling and gate checks on short evidence. Do not use a decision model to write text or to read a long document."
 ---
 
 # Ask a Decision Model One Question

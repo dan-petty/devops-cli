@@ -4,7 +4,12 @@ reaches one agent."""
 
 from __future__ import annotations
 
+import warnings
+from pathlib import Path
+
 import pytest
+from pydantic_ai.workspaces import LocalWorkspaceBackend
+from pydantic_ai_harness.skills import Skills
 
 from tests.support.paths import REPO_ROOT
 
@@ -27,6 +32,39 @@ def test_every_project_skill_holds_the_same_text_in_each_root(skill: str) -> Non
     texts = {(REPO_ROOT / root / skill).read_text(encoding="utf-8") for root in SKILL_ROOTS}
 
     assert len(texts) == 1
+
+
+async def _skipped(folder: Path, root: str) -> list[str]:
+    """One message for each `SKILL.md` of `root` that the skill loader of a Job agent leaves out
+    (`src/devops_cli/roadmap/phases/agent.py`). The loader parses the frontmatter with PyYAML. A
+    Python warning of the load is an error."""
+    skills = Skills[None](root, missing_directories="skip")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        catalog = await skills.load(LocalWorkspaceBackend(folder))
+    return [entry.message for entry in catalog.skipped]
+
+
+@pytest.mark.parametrize("root", SKILL_ROOTS)
+async def test_the_skill_loader_skips_no_skill_of_a_root(root: str) -> None:
+    """The loader reads each `SKILL.md` of each agent root. An agent gets no skill whose
+    frontmatter does not parse (#8187)."""
+    assert await _skipped(REPO_ROOT, root) == []
+
+
+async def test_the_skill_loader_names_a_skill_whose_frontmatter_does_not_parse(
+    tmp_path: Path,
+) -> None:
+    """A value with a colon and a space and no quotes is a second mapping. The loader names the
+    file, so the check of the roots fails for it (#8187)."""
+    skill = tmp_path / "skills" / "demo" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: demo\ndescription: one: two\n---\n\n# Demo\n", encoding="utf-8")
+
+    skipped = await _skipped(tmp_path, "skills")
+
+    assert len(skipped) == 1
+    assert str(skill) in skipped[0]
 
 
 def test_project_brain_skill_names_its_triggers_and_source_requirement() -> None:
