@@ -120,7 +120,7 @@ OWNER_ONLY_CLASSES: Final[tuple[OwnerOnlyClass, ...]] = (
         kind="merges",
         description="Merging pull requests or granting merge authority.",
         source_path="AGENTS.md:21",
-        quote="**Only a person** merges pull requests",
+        quote="**Only a person** merges a pull request outside homelab",
     ),
     OwnerOnlyClass(
         kind="secret values",

@@ -30,7 +30,7 @@
 | write code: errors, subprocesses, HTTP, models, prompts, constants | [architecture](ARCHITECTURE.md), [contributing](CONTRIBUTING.md) |
 | style an artifact | [design](docs/DESIGN.md) |
 | handle secrets, egress, private data, sandboxes or telemetry | [security](SECURITY.md) |
-| take an issue to release or a pull request to merge | [roadmap](docs/ROADMAP_WORKFLOW.md), [SDLC](docs/SDLC.md) Phase 6 |
+| take an issue to release, or a pull request to merge | [roadmap](docs/ROADMAP_WORKFLOW.md), [SDLC](docs/SDLC.md) Phase 6 |
 | plan an OpenSpec change | [config](openspec/config.yaml) |
 | file an issue | `devops roadmap intake` ([bug](.github/ISSUE_TEMPLATE/bug_report.yml), [feature](.github/ISSUE_TEMPLATE/feature_request.yml)) |
 | run a routine task or audit | [routines](docs/ROUTINE_TASKS.md) |
