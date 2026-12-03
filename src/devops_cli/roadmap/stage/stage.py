@@ -7,8 +7,8 @@ is `docs(spec): plan #<issue> <summary>` (a plan is no fix: #2714) and whose bod
 `Plans #<issue>`. The reply schema holds no limit on the length of the body text: a text over its
 room in the plan form gets a shorter text from one turn of the body rewrite (`pull_retry`), and
 the proposal keeps the full text (#6319). The job never changes the item's Status. The staged
-branch and the draft are the record. The job does not mark the draft ready: the row `stage_ready`
-of the Service does, when the checks of the draft have passed (`stage_ready`).
+branch and the draft are the record. The job does not mark the draft ready: the row `watch`
+of the Service does, when the checks of the draft have passed.
 
 **Selection.** `--filter family=value` is repeatable over the label families `status`,
 `priority`, `type`, `value` and `effort`. The values of one family are alternatives, and the
@@ -74,8 +74,8 @@ than it adds, up to `roadmap.stage.verify_repair_rounds_ceiling` rounds (#3039, 
 review after a repair is a later review: it gets the open findings of the review before it and the
 text that the revision changed, says for each finding whether it still holds, and opens a new
 finding only in the changed text (#5409). No round starts
-after the Service stops (#4925). If the last review has an open finding, the job keeps the draft
-with the label `verdict/fix-plan` and puts the finding first in the comment (#3264). The comment
+after the Service stops (#4925). If the last review has an open finding, the job puts the
+finding first in the comment (#3264) and in the plan-state comment, and sets no label. The comment
 lists every other finding of each round (#3039).
 The review never merges and never marks a draft ready. `plan_item` plans one item with a given client
 and checkout: the golden set of the job runs
@@ -209,7 +209,7 @@ from devops_cli.roadmap.pull_form import (
     is_placeholder,
     summary_length,
 )
-from devops_cli.roadmap.pull_labels import add_pull_labels, read_title_labels, remove_pull_labels
+from devops_cli.roadmap.pull_labels import add_pull_labels, read_title_labels
 from devops_cli.roadmap.pull_retry import BODY_TASK, BodyReply
 from devops_cli.roadmap.refine.refine import (
     DependencyGraph,
@@ -367,7 +367,6 @@ from devops_cli.roadmap.stage.stage_toolbox import (
 )
 from devops_cli.roadmap.stage.stage_validate import restore_omitted_scenarios, validate_change
 from devops_cli.roadmap.stage.stage_verify import (
-    FIX_PLAN_LABEL,
     Finding,
     Judgement,
     VerificationInput,
@@ -1044,8 +1043,8 @@ class StagedChange:
     what the plan runs and the review runs of the toolbox did (#3037, #3039). The trace is empty
     for an item planned with one call and no review. `proposal` is the plan that the files render. `findings` are the points that each model
     review of the plan raised in each repair round (#3153, #3039): the comment lists them.
-    `open_findings` are the findings of the last review that keep the draft with the label
-    `verdict/fix-plan` (#3264); they are a part of `findings`."""
+    `open_findings` are the findings of the last review that keep the draft open (#3264); they
+    are a part of `findings`."""
 
     target: StageTarget
     title: str
@@ -4142,22 +4141,6 @@ def _label_pull(store: RoadmapStore, pull_number: int, title: str) -> str:
     return ""
 
 
-def _label_needs_fix(store: RoadmapStore, pull: CreatedPull, change: StagedChange) -> str:
-    """Apply `verdict/fix-plan` when `change` has an open finding, and remove it when it has none
-    (#3264). A refused label gives a failure note for the comment; rejected credentials stop the
-    run."""
-    try:
-        if change.open_findings:
-            add_pull_labels(store, pull.number, (FIX_PLAN_LABEL,))
-        elif FIX_PLAN_LABEL in pull.labels:
-            remove_pull_labels(store, pull.number, (FIX_PLAN_LABEL,))
-    except GitHubUnauthenticatedError:
-        raise
-    except GitHubOperationError as exc:
-        return MESSAGES.roadmap.stage_comment_labels_failed.format(pull=pull.number, error=exc)
-    return ""
-
-
 class PlanPush(Protocol):
     """The push of the plan commit of one item: `push_plan`, or the push of `publish` of the stage
     Job on its phases, which checks the new tree before it pushes (#6705)."""
@@ -4243,7 +4226,6 @@ def _stage_one(
         },
     )
     label_note = _label_pull(store, pull.number, change.title)
-    label_note += _label_needs_fix(store, pull, change)
     number = target.item.number
     write_state(store, repo, number, pull.number, plan_state_text(change, pull.number))
     store.comment(
@@ -4414,7 +4396,7 @@ def write_each(
 ) -> None:
     """Run each write. A write that fails adds a `StageFailure` and the next write still runs.
     Rejected GitHub credentials and the stop of the Service stop the run (#2753), and so does
-    each class in `also_stop`. The row `stage_ready` runs its pull requests the same way (#2865).
+    each class in `also_stop`. The row `watch` runs its pull requests the same way (#2865).
     An item that is no issue of the repository now is left out: its write is neither done nor
     failed, and the store dropped its record and logged it (#7337)."""
     stop = (*_STOP_THE_RUN, *also_stop)

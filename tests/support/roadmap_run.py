@@ -516,7 +516,6 @@ def roadmap_bot(web: WebFake) -> None:
 DEFAULT_JOB_NAMES = (
     "metrics",
     "implement",
-    "plan_drift",
     "watch",
     "stage",
     "cleanup",

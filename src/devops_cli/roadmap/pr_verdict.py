@@ -4,15 +4,13 @@ implement (#5968).
 The pull request review gate gives each plan and delivery pull request of the bot one verdict
 (owner, 2026-11-16): mergeable (success), needs fix (partial success), discard plan (failure of
 stage), discard implementation (failure of implement) and issue changed (not scored). A workflow
-label records the verdict (`roadmap/workflow_labels.py`). Needs fix has one label for each kind:
-`verdict/fix-plan` on a plan, which the step fix-plan also reads, and `verdict/fix-implementation`
-on a delivery. Discard plan belongs to a plan and discard implementation to a delivery. A person or
-an agent vet sets the label, and the stage review and the row `plan_drift` set `verdict/fix-plan`.
-A first verdict label of the other kind, such as `verdict/fix-plan` on a delivery, leaves the pull
-request unscored, and the read logs why.
+label records the verdict (`roadmap/workflow_labels.py`). Needs fix has one label for both kinds,
+`verdict/fix-implementation`. Discard plan belongs to a plan and discard implementation to a
+delivery. A person or an agent vet sets the label. A first verdict label of the other kind, such
+as `verdict/discard-plan` on a delivery, leaves the pull request unscored, and the read logs why.
 
-The first verdict scores the pull request. The step fix-plan removes `verdict/fix-plan` after a
-repair, and a later verdict can follow a fix, so the labels of today can lose the first verdict.
+The first verdict scores the pull request. A later verdict can follow a fix, so the labels of
+today can lose the first verdict.
 The read takes the label events of the timeline, which GitHub keeps after an unlabel. One GraphQL
 search gives the pull requests that changed in the window with their label events: one request for
 each 100 pull requests. The search also gives the head branch, the state and the draft flag of
@@ -45,7 +43,6 @@ from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.git.branch_form import parse_branch
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.job_result import RoadmapJob
-from devops_cli.roadmap.workflow_labels import FIX_PLAN_LABEL
 
 if TYPE_CHECKING:
     from devops_cli.github.repo_ref import RepoRef
@@ -123,7 +120,7 @@ logger = logging.getLogger(__name__)
 VERDICT_LABELS: Final[Mapping[PullKind, Mapping[str, Verdict]]] = {
     PullKind.PLAN: {
         "verdict/mergeable": Verdict.MERGEABLE,
-        FIX_PLAN_LABEL: Verdict.NEEDS_FIX,
+        "verdict/fix-implementation": Verdict.NEEDS_FIX,
         "verdict/discard-plan": Verdict.DISCARD_PLAN,
         "verdict/issue-changed": Verdict.ISSUE_CHANGED,
     },
@@ -242,7 +239,7 @@ def first_verdict_label(labels: Iterable[str]) -> str | None:
 
 def verdict_of(kind: PullKind, label: str) -> Verdict | None:
     """The verdict that `label` gives a pull request of `kind`; None for a label of the other
-    kind, such as `verdict/fix-plan` on a delivery."""
+    kind, such as `verdict/discard-plan` on a delivery."""
     return VERDICT_LABELS[kind].get(label)
 
 

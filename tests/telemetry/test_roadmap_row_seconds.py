@@ -257,7 +257,7 @@ def test_the_row_seconds_series_of_a_repository_are_bounded_by_the_rows_and_resu
         CONST_SERVICE_JOB_RESULT_STOPPED,
     }
 
-    assert (len({row.name for row in DEFAULT_DUE_TABLE}), len(results)) == (18, 3)
+    assert (len({row.name for row in DEFAULT_DUE_TABLE}), len(results)) == (16, 3)
 
 
 def test_the_row_seconds_instrument_is_declared_and_documented() -> None:

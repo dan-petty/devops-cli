@@ -32,7 +32,6 @@ from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import (
-    STAGE_NAME,
     STAGE_REPO,
     VALID_REPORT,
     StageRepo,
@@ -379,69 +378,6 @@ def test_phase_order_removals_and_rejections_of_unselected_items_come_before_the
     ]
 
 
-@pytest.mark.usefixtures("service_app")
-def test_phase_order_a_rejection_of_a_selected_item_falls_between_its_plan_and_its_publish(
-    cli: Cli,
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-    roadmap_store: InMemoryRoadmapStore,
-) -> None:
-    """A person names the item whose plan they rejected, so the round plans it again. The staged
-    branch of the rejected plan goes before the new push and the Status of the item stays Ready."""
-    openspec_fake.script_sequence(validate_args(_branch(1).removeprefix("fix/")), (0, VALID_REPORT))
-    roadmap_store.seed_file(
-        ".github/labels.yml",
-        '- name: "type/docs"\n  color: "0075ca"\n- name: "scope/spec"\n  color: "0e8a16"\n',
-    )
-    seed_stageable(roadmap_store, _title(1))
-    pull = _rejected(roadmap_store, github_api, 1)
-    stage_repo.push_branch(_branch(1), author=STAGE_NAME)
-    github_api.route("POST", PULLS, _opened(pull + 1))
-    github_api.route(
-        "POST",
-        f"{PULLS}/{pull + 1}/requested_reviewers",
-        github_json({"requested_reviewers": []}),
-    )
-    roadmap_store.seed_pull("staging PR", head_ref=_branch(1), draft=True)
-    order: list[str] = []
-    no_findings(model_fake)
-
-    def plan(prompt: str) -> Any:
-        order.append(f"plan:{_branch(1) in _pushed(stage_repo)}")
-        return make_stage_proposal()
-
-    model_fake.answer(plan)
-
-    result = cli(
-        "roadmap", "stage", "--repo", STAGE_REPO, "--source", str(stage_repo.clone),
-        "--item", "1", "--confirm",
-    )  # fmt: skip
-
-    item = roadmap_store.item(1)
-    assert item is not None
-    assert result.exit_code == 0, result.output
-    assert (
-        order,
-        item.status,
-        _record(roadmap_store, 1).get(StageRecordKey.PR.value),
-        StageRecordKey.REJECTED.value in _record(roadmap_store, 1),
-        [
-            CONST_ROADMAP_STAGE_REJECTED_MARKER in c.body
-            for c in roadmap_store.comments_on(1)
-            if c.body.startswith(CONST_ROADMAP_STAGE_COMMENT_MARKER)
-        ],
-    ) == (
-        ["plan:True"],
-        "Ready",
-        str(pull + 1),
-        False,
-        [True, False, False],
-    )
-    assert _pushed(stage_repo) == [_branch(1), "main"]
-
-
 def test_phase_order_the_moved_paths_are_read_for_each_item_just_before_its_publish(
     stage_repo: StageRepo,
     model_fake: ModelFake,
@@ -470,43 +406,6 @@ def test_phase_order_the_moved_paths_are_read_for_each_item_just_before_its_publ
 
 
 # ── A plan writes nothing ─────────────────────────────────────────────────────
-
-
-@pytest.mark.usefixtures("service_app")
-def test_plan_only_the_command_makes_no_write_for_a_removal_a_rejection_or_a_ready_item(
-    cli: Cli,
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-    roadmap_store: InMemoryRoadmapStore,
-) -> None:
-    for number in range(1, 4):
-        seed_stageable(roadmap_store, _title(number))
-    roadmap_store.seed_pull("staging PR", head_ref=_branch(1))
-    roadmap_store.seed_pull("staging PR", head_ref=_branch(2))
-    one = roadmap_store.item(1)
-    assert one is not None
-    roadmap_store.set_marks(one, {StageRecordKey.BRANCH: _branch(1), StageRecordKey.PR: "4"})
-    roadmap_store.close_by_hand(1, CloseReason.COMPLETED)
-    _rejected(roadmap_store, github_api, 2)
-    openspec_fake.script_sequence(validate_args(_branch(3).removeprefix("fix/")), (0, VALID_REPORT))
-    before = len(roadmap_store.writes)
-    no_findings(model_fake)
-    model_fake.answer(make_stage_proposal())
-
-    result = cli(
-        "roadmap", "stage", "--repo", STAGE_REPO, "--source", str(stage_repo.clone), "--plan"
-    )
-
-    assert result.exit_code == 0, result.output
-    assert (
-        roadmap_store.writes[before:],
-        [r.method for r in github_api.sent if r.method != "GET"],
-        _pushed(stage_repo),
-        [item.status for item in map(roadmap_store.item, (2, 3)) if item],
-    ) == ([], [], ["main"], ["Ready", "Ready"])
-    assert "# Stage plan for example/roadmap" in result.output
 
 
 def test_a_false_premise_returns_the_item_to_new_with_no_branch_and_no_pr(

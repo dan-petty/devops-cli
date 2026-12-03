@@ -35,7 +35,6 @@ from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_implement import (
     BODY,
     BRANCH,
-    NEEDS_FIX_DRAFT,
     OPEN_DRAFT,
     PROPOSAL,
     PULL,
@@ -599,7 +598,7 @@ def test_an_item_whose_pull_request_is_not_an_open_draft_is_left_out(
 def test_an_open_plan_pull_request_ready_for_review_names_its_merge_wait(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, github_api: GitHubApiFake
 ) -> None:
-    """A plan that stage_ready marked ready is not a broken draft: it waits for a person (#3971)."""
+    """A plan that the watch row marked ready is not a broken draft: it waits for a person (#3971)."""
     route_pull_status(github_api, {"state": "open", "draft": False, "merged": False})
     number = seed_staged(store)
 
@@ -626,21 +625,6 @@ def test_an_item_that_a_stage_job_checked_out_is_left_out(
         (),
         {number: "Stage Job devops-cli-stage-project-1-0a1b2c works on the item."},
     )
-
-
-def test_an_item_whose_draft_holds_the_label_plan_needs_fix_is_left_out_with_the_label_as_reason(
-    store: InMemoryRoadmapStore, staged_repo: StageRepo, github_api: GitHubApiFake
-) -> None:
-    route_pull_status(github_api, NEEDS_FIX_DRAFT)
-    number = seed_staged(store)
-
-    plan = _plan(store, staged_repo)
-
-    assert plan.selected == ()
-    assert _reasons(plan) == {
-        number: f"Its pull request #{PULL} holds the label `verdict/fix-plan`: the review of its "
-        "plan found an open finding. The job takes the item again when the label is gone."
-    }
 
 
 def test_an_item_that_a_worktree_holds_is_left_out(

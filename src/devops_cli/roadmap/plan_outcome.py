@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 _PAIR_RE: Final[re.Pattern[str]] = re.compile(r"([a-z_]+)=([^\s]+)")
 _EPOCH_ZERO_CUTOFF: Final = 1_000_000_000_000
 _LOKI_LINE_LIMIT: Final = 5000
-_SELECTOR: Final = '{namespace="devops", container=~"service|stage|fix-plan|prepare|publish"}'
+_SELECTOR: Final = '{namespace="devops", container=~"service|stage|prepare|publish"}'
 _RESULT_LINES_BASE: Final = (
     f'{_SELECTOR} |= "{LINE_PREFIX}" | json message '
     "| drop __error__, __error_details__ "

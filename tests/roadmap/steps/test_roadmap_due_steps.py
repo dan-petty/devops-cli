@@ -387,7 +387,6 @@ def test_the_fix_unit_takes_the_failed_shard_and_no_cancelled_check() -> None:
     [
         ((), (DueStep.READY,)),
         (("verdict/mergeable",), (DueStep.READY,)),
-        (("verdict/fix-plan",), ()),
         (("type/feature", "verdict/issue-changed"), ()),
         (("verdict/fix-implementation",), ()),
     ],

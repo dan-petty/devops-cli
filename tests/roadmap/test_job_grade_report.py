@@ -42,7 +42,6 @@ from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.loki import LokiFake
 from tests.support.roadmap_job_grades import (
-    FIX_PLAN_STREAM,
     GRADES_REPO,
     LOKI_URL,
     QUERY_PATH,
@@ -86,7 +85,6 @@ def test_each_workflow_and_repository_gets_one_row(web: WebFake) -> None:
         ("refine_judge", None),
         ("alternatives", None),
         ("intake", "example/app"),
-        ("fix_plan", None),
         ("fix_checks", None),
         ("fix_conflict", None),
         ("retitle", None),
@@ -344,20 +342,16 @@ def test_a_repository_filter_reaches_each_query() -> None:
     ] == []
 
 
-def test_the_report_counts_the_json_line_of_the_service_and_the_plain_lines_of_two_job_pods(
+def test_the_report_counts_the_json_line_of_the_service_and_the_plain_line_of_a_stage_job_pod(
     web: WebFake, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The Service logs a result line as JSON on stdout. A fix-plan Job and a stage Job log it as
-    plain text on stderr (#5556). Each line counts once, in its job."""
-    implement, fix_plan, stage = written_records(
-        caplog,
-        (RoadmapJob.IMPLEMENT, "drafted"),
-        (RoadmapJob.FIX_PLAN, "revised"),
-        (RoadmapJob.STAGE, "staged"),
+    """The Service logs a result line as JSON on stdout. A stage Job logs it as plain text on
+    stderr (#5556). Each line counts once, in its job."""
+    implement, stage = written_records(
+        caplog, (RoadmapJob.IMPLEMENT, "drafted"), (RoadmapJob.STAGE, "staged")
     )
     loki = LokiFake()
     loki.push(SERVICE_STREAM, JsonLogFormatter().format(implement))
-    loki.push(FIX_PLAN_STREAM, fix_plan.getMessage())
     loki.push(STAGE_STREAM, stage.getMessage())
     loki.serve(web)
 
@@ -366,7 +360,23 @@ def test_the_report_counts_the_json_line_of_the_service_and_the_plain_lines_of_t
     assert {(row.job, row.repo): row.all_attempts for row in report.workflows if row.repo} == {
         ("stage", GRADES_REPO): 1,
         ("implement", GRADES_REPO): 1,
-        ("fix_plan", GRADES_REPO): 1,
+    }
+
+
+def test_the_report_counts_the_line_of_a_job_that_no_longer_exists_as_a_job_of_its_own(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The step `fix-plan` is gone (#8039), and its lines stay in the log of the window. A line of
+    a job with a name that is no member of `RoadmapJob` counts under its name, after the jobs."""
+    (stage,) = written_records(caplog, (RoadmapJob.STAGE, "staged"))
+    loki = LokiFake()
+    loki.push(SERVICE_STREAM, stage.getMessage().replace("job=stage", "job=fix_plan"))
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL)
+
+    assert {(row.job, row.repo): row.all_attempts for row in report.workflows if row.repo} == {
+        ("fix_plan", GRADES_REPO): 1
     }
 
 

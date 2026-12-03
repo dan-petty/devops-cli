@@ -63,10 +63,10 @@ _TEXT_NONE: Final = "-"
 
 class RoadmapJob(StrEnum):
     """A roadmap job that logs one result line for each attempt. `REFINE_JUDGE` is the review of
-    the proposal of refine for an item that a bot opened (`refine_judge`). `FIX_PLAN` is the step
-    that repairs a plan pull request with open findings (#5061). `FIX_CHECKS` is the fix-checks Job
-    that the watch row starts, which the Service reports when it ends (#5027). `REVIEW` is the step
-    that gives a bot pull request its verdict (#5969). `CODE_REVIEW` is one session of
+    the proposal of refine for an item that a bot opened (`refine_judge`). `FIX_CHECKS` is the
+    fix-checks Job that the watch row starts, which the Service reports when it ends (#5027).
+    `REVIEW` is the step that gives a bot pull request its verdict (#5969). `CODE_REVIEW` is one
+    session of
     `devops review` on a pull request, a branch or a path (#5170); its name is not `review`, which
     the verdict step holds."""
 
@@ -76,7 +76,6 @@ class RoadmapJob(StrEnum):
     REFINE_JUDGE = "refine_judge"
     ALTERNATIVES = "alternatives"
     INTAKE = "intake"
-    FIX_PLAN = "fix_plan"
     FIX_CHECKS = "fix_checks"
     FIX_CONFLICT = "fix_conflict"
     RETITLE = "retitle"
@@ -105,12 +104,9 @@ class CodeReviewResult(StrEnum):
 # The intended result of each job (owner rule 2026-11-11): a stage attempt opens a plan pull
 # request, an implement attempt opens or updates its draft pull request with the final title and
 # body (#6559: the watch row and the fix-checks Jobs take the draft to ready), a refine attempt
-# sets the next step of the item, the review approves, the alternatives check writes a verdict, intake places the
-# candidate, and retitle shortens or keeps the title. A fix-plan attempt pushes a repair that its
-# review finds better than the review of the head in the same attempt (#5213): `regated`, `dismissed`,
-# `unchanged`, `stopped`, `failed` and `timeout` (#5363) repair no finding of that review, and
-# `unreadable` writes no line. A fix-checks Job pushes a repair or marks its repaired draft ready
-# (#5027). A review attempt gives the pull request one verdict (#5969); an attempt that waits for
+# sets the next step of the item, the review approves, the alternatives check writes a verdict,
+# intake places the candidate, and retitle shortens or keeps the title. A fix-checks Job pushes a
+# repair or marks its repaired draft ready (#5027). A review attempt gives the pull request one verdict (#5969); an attempt that waits for
 # its checks, or that a guard skips, writes no line. Each value is a member of the result enum of
 # its job.
 SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
@@ -128,7 +124,6 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
             {"covers", "partly", "none", "not-applicable", "rejected", "in-use"}
         ),
         RoadmapJob.INTAKE: frozenset({"placed", "duplicate"}),
-        RoadmapJob.FIX_PLAN: frozenset({"revised", "cleared"}),
         RoadmapJob.FIX_CHECKS: frozenset({"repaired", "rebased", "ready"}),
         RoadmapJob.FIX_CONFLICT: frozenset({"resolved", "no_conflict"}),
         RoadmapJob.RETITLE: frozenset({"retitled", "kept"}),
@@ -160,11 +155,6 @@ FIRST_PASS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyTyp
             CountLimit("repair_rounds", 0),
             CountLimit("extensions", 0),
         ),
-        RoadmapJob.FIX_PLAN: (
-            CountLimit("gate_returns", 0),
-            CountLimit("verify_rounds", 1),
-            CountLimit("after", 0),
-        ),
         RoadmapJob.REFINE: (CountLimit("tries", 1),),
         RoadmapJob.REFINE_JUDGE: (
             CountLimit("round", 1),
@@ -192,11 +182,6 @@ FIRST_PASS_LIMITS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingP
             CountLimit("verify_rounds", 1),
         ),
         RoadmapJob.IMPLEMENT: (CountLimit("repair_rounds", 0),),
-        RoadmapJob.FIX_PLAN: (
-            CountLimit("gate_returns", 0),
-            CountLimit("verify_rounds", 1),
-            CountLimit("after", 0),
-        ),
         RoadmapJob.JEV: (CountLimit("retries", 0),),
         RoadmapJob.CODE_REVIEW: (CountLimit("chunk_retries", 0), CountLimit("fallbacks", 0)),
     }

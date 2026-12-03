@@ -3,9 +3,8 @@
 No job posts the same content twice (#6193). So the issue of an item holds one plan-state comment
 for each plan pull request: the branch, the pull request, the task groups with the tokens of the
 inputs of each step, the open findings and the advisory findings. Its hidden key line names the
-pull request (`state_key`), and the stage job and the step fix-plan edit it in place with the
-marked-comment upsert of `steps/comment.py` (`post`, through `RoadmapStore.edit_comment`): the stage
-job on each stage and restage, and the step after each attempt that posts a comment. Each run also
+pull request (`state_key`), and the stage job edits it in place with the marked-comment upsert of
+`steps/comment.py` (`post`, through `RoadmapStore.edit_comment`) on each stage and restage. Each run also
 posts one comment with the facts of that run only, under a hidden event line (`event_key`).
 
 `plan_comment_of` gives the comment whose open findings hold for a pull request: its state comment,

@@ -142,11 +142,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_FIX_CONFLICT_SOFT_CAP,
     DEFAULT_ROADMAP_FIX_CONFLICT_TIER1_MODE,
     DEFAULT_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET,
-    DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS,
-    DEFAULT_ROADMAP_FIX_PLAN_INTERVAL_MINUTES,
-    DEFAULT_ROADMAP_FIX_PLAN_MODE,
-    DEFAULT_ROADMAP_FIX_PLAN_REVISIONS,
-    DEFAULT_ROADMAP_FIX_PLAN_TIME_BUDGET_SECONDS,
     DEFAULT_ROADMAP_IMPLEMENT_COMMAND_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_IMPLEMENT_CONTINUATIONS_PER_ITEM,
     DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_CEILING_SECONDS,
@@ -1005,19 +1000,11 @@ class AITasksConfig(BaseModel):
     )
     stage: _JobTask = Field(
         default_factory=AITaskOverride,
-        description="The task of the stage job and of `devops roadmap eval stage`: the planner of a change",
+        description="The task of the stage job: the planner of a change",
     )
     stage_review: _JobTask = Field(
         default_factory=AITaskOverride,
-        description="The task of the verification pass of the stage job and of `devops roadmap eval verify`",
-    )
-    fix_plan: _JobTask = Field(
-        default_factory=AITaskOverride,
-        description="The task of the planner of `devops roadmap step fix-plan`",
-    )
-    fix_plan_review: _JobTask = Field(
-        default_factory=AITaskOverride,
-        description="The task of the verification pass of `devops roadmap step fix-plan`",
+        description="The task of the verification pass of the stage job",
     )
     fix_checks: Annotated[
         AIFixChecksTaskOverride, Variable(fields=(*_TASK_VARIABLES, *_TASK_WINDOW_VARIABLES))
@@ -1588,7 +1575,7 @@ class RoadmapStageConfig(RowCadenceConfig):
         default=False,
     )
     jev_completeness: Annotated[bool, Variable()] = Field(
-        description="Whether the stage_ready row asks TypeSafe Jev if a green plan draft delivers each acceptance criterion of its issue, before it marks the draft ready. A criterion in doubt, a weak test score or an error of Jev keeps the draft a draft and posts one note; the check never marks a draft ready, merges or closes",
+        description="Whether the watch row asks TypeSafe Jev if a green plan draft delivers each acceptance criterion of its issue, before it marks the draft ready. A criterion in doubt, a weak test score or an error of Jev keeps the draft a draft and posts one note; the check never marks a draft ready, merges or closes",
         default=False,
     )
     jev_shadow: Annotated[bool, Variable()] = Field(
@@ -2005,39 +1992,6 @@ class RoadmapIntakeConfig(RowCadenceConfig):
     )
 
 
-class RoadmapFixPlanConfig(RowCadenceConfig):
-    """What the step `fix-plan` and its row of the Service do (#5061), and the cadence of that row
-    (#5470)."""
-
-    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
-
-    interval_minutes: Annotated[int, Variable()] = _interval_minutes(
-        DEFAULT_ROADMAP_FIX_PLAN_INTERVAL_MINUTES
-    )
-
-    mode: Annotated[RowMode, Variable()] = Field(
-        description="What the row fix_plan of the Service does with an open plan pull request that holds the label verdict/fix-plan (ADR 0048). `off` sends no request. `plan` selects the pull request and logs it, with no model call and no write. `on` runs the attempt: the stage planner and the verification pass revise the plan, and a better revision is pushed. The command `devops roadmap step fix-plan --confirm` acts in every mode",
-        default=DEFAULT_ROADMAP_FIX_PLAN_MODE,
-    )
-    time_budget_seconds: Annotated[int, Variable()] = Field(
-        description="The most seconds that one call of the step fix-plan may run, counted from its start. The step compares the time with the budget before each plan run and each review run, so a run that started before the end goes on. When the budget is spent, the attempt makes no more model calls, pushes nothing, keeps the label verdict/fix-plan, comments the open findings and the counts, and logs the result line with the result and the class `timeout`. Keep it below the deadline of the Job that runs the command, with a margin for one more model run and the push",
-        default=DEFAULT_ROADMAP_FIX_PLAN_TIME_BUDGET_SECONDS,
-        ge=1,
-    )
-    head_attempts: Annotated[int, Variable()] = Field(
-        description="The most attempts of the step fix-plan on one head of a plan pull request. A plan with this many attempts on its head waits for a new head. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS,
-        ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS,
-    )
-    revisions: Annotated[int, Variable()] = Field(
-        description="The most revisions that the step fix-plan pushes to one plan pull request. A plan with this many revisions gets no other attempt. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_FIX_PLAN_REVISIONS,
-        ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_FIX_PLAN_REVISIONS,
-    )
-
-
 class RoadmapOpenConfig(RowCadenceConfig):
     """What the row open of the Service does (#5974), and the cadence of that row."""
 
@@ -2410,7 +2364,6 @@ class RoadmapConfig(BaseModel):
     incident: RoadmapIncidentConfig = Field(default_factory=RoadmapIncidentConfig)
     intake: RoadmapIntakeConfig = Field(default_factory=RoadmapIntakeConfig)
     metrics: RoadmapMetricsConfig = Field(default_factory=RoadmapMetricsConfig)
-    fix_plan: RoadmapFixPlanConfig = Field(default_factory=RoadmapFixPlanConfig)
     fix_conflict: RoadmapFixConflictConfig = Field(default_factory=RoadmapFixConflictConfig)
     fix_checks: RoadmapFixChecksConfig = Field(default_factory=RoadmapFixChecksConfig)
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)

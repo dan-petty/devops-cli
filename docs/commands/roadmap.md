@@ -158,7 +158,7 @@ devops roadmap consolidate [OPTIONS]
 
 ## `devops roadmap stage`
 
-**Make Ready items Staged: for each item, push a branch with its OpenSpec change in one commit and open a draft plan pull request. The Service marks the draft ready when its checks pass. Details: docs/roadmap/stage.md.**
+**Run one phase of the stage Job of one issue: the agent plans an OpenSpec change in a clone, and the publish phase checks it and opens a draft plan pull request. The Service marks the draft ready when its checks pass. Details: docs/roadmap/stage.md.**
 
 ```bash
 devops roadmap stage [OPTIONS]
@@ -169,18 +169,11 @@ devops roadmap stage [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--source` | `path` | - | Path to a clone of the repository at its default branch. Without it, the job clones the repository into its own model clone, updates it, and uses it. |
-| `--item` | `integer` | - | Stage the one issue this number names, when it is open and Ready, and ignore the filter and the limit. |
-| `--job-item` | `integer` | - | Run as the stage Job of the one issue this number names: keep every rule of a round, plan and write that issue alone, and end with the exit code of the Job (0 result, 1 non-retryable failure, 75 evicted or retryable failure, 143 deadline). Needs --confirm and no --item. The pod of a Job from CronJob roadmap-stage runs it. Details: docs/roadmap/stage.md. |
-| `--filter` | `string` | - | A label filter in the form family=value, over the families status, priority, type, value and effort. Repeat the option: the values of one family are alternatives, and the families all apply. The default is the setting roadmap.stage.filter. |
-| `--limit` | `integer` | - | Maximum number of items to stage in this run. The default is the setting roadmap.stage.limit. |
-| `--step-tokens` | `integer` | - | Most tokens that the inputs of one implementation step may hold. The default is the setting roadmap.stage.step_tokens. |
-| `--dry-run` | `boolean` | - | Make no request: print the requests and the git commands that a run makes, with placeholders. |
-| `--plan` | `boolean` | - | Read GitHub and call the model, make no GitHub write and no git write, and keep each plan that passes the checks as one local file: print the changes that --confirm writes. --confirm reads that file and asks the model nothing for an item whose input did not change. This is the mode when no flag is given. |
-| `--confirm` | `boolean` | - | Plan as --plan does, then make the writes in git and on GitHub. A kept plan file of an item goes when the item is staged. |
-| `--why` | `boolean` | - | Also list the open items that the filter does not name, each with the family it misses, under 'Matched no filter'. Without it, the plan does not list them. |
-| `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, the writes that need no model, and the clone of the stage agent with the dated scaffold), agent (the stock Coder agent, with no store and no GitHub credential), publish (the checks, the plan commit, the draft and the record), or all (the stage Job in one process, with no run folder). |
-| `--work` | `path` | - | The run folder of a phase other than all: state/, work/ and out/. |
+| `--source` | `path` | - | Path to a clone of the repository at its default branch, for the phase prepare. Without it, the job clones the repository into its own model clone, updates it, and uses it. |
+| `--job-item` | `integer` | - | The one issue that this number names. The phase ends with the exit code of the Job (0 result, 1 non-retryable failure, 75 evicted or retryable failure, 143 deadline). The pod of a Job from the Service runs it. Details: docs/roadmap/stage.md. |
+| `--confirm` | `boolean` | - | Make the writes in git and on GitHub. The stage Job runs only with it. |
+| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, the writes that need no model, and the clone of the stage agent with the dated scaffold), agent (the stock Coder agent, with no store and no GitHub credential) or publish (the checks, the plan commit, the draft and the record). |
+| `--work` | `path` | - | The run folder of a phase: state/, work/ and out/. |
 
 ---
 
@@ -542,41 +535,6 @@ devops roadmap release [OPTIONS] <item>
 devops roadmap eval COMMAND [ARGS]...
 ```
 
-### `devops roadmap eval stage`
-
-**Score the stage job on its golden set, the plans of 2026-11-01 with their known defects. For each case the job plans from the issue text, with the checks it runs in a Job. The command prints, for each type of defect that a gate catches, how often the first reply of the model avoids it, and a total score. It stores the report as JSON under the data directory. The model plans with the read-only toolbox of the job, which reads the code of the staging commit; with --no-toolbox it plans with one call and no tool. The toolbox is the one of --toolset, or the configured roadmap.stage.toolset, and the report names it. It calls the model through the gateway, one call per case at least. With --replay it calls no model: it runs the recorded plans through the gates and exits 1 when a gate stops refusing a known-bad plan or refuses a good plan. A live run leaves out a case that holds no commit and names it in the report. A change to the stage prompt or to the checks states this score before and after.**
-
-```bash
-devops roadmap eval stage [OPTIONS] <form>
-```
-
-**Arguments:**
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `<form>` | `string` | No | The form `compare <toolset>...`: run two or more toolsets over the same cases and print one table with the defects, the tool calls, the requests, the tokens, the time and the cost of each toolset, and one delta line against the first. The form `arms <report>...`: read stored reports, pair the cases of arm A and arm B, and print the exact McNemar p and the lift of arm B. |
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--case` | `string` | - | Run only this case, by folder name or issue number. Repeat the option for more cases. |
-| `--model` | `string` | - | Model for the stage task. Without it, the configured model of the task. |
-| `--toolset` | `choice (base|extended|research)` | - | The tools of each plan run: base, extended or research. Without it, the setting roadmap.stage.toolset. The report names the toolset that the run read. |
-| `--limit` | `integer` | - | Run at most this many cases, the first ones of the set. |
-| `--runs` | `integer` | `3` | Run each case this many times in the compare form, and report the minimum and the maximum of each measured value. Default: 3. |
-| `--verify` | `boolean` | - | In the compare form, run the verification pass on the plan of each run and report the defects that it finds. Without it, the verification column says `not run`. |
-| `--json` | `boolean` | - | Print the report as JSON in place of the table. |
-| `--dry-run` | `boolean` | - | Make no request: list the cases and the model calls that a run makes. |
-| `--replay` | `boolean` | - | Make no model call. Run the recorded plans through the gates and report which known defects each gate catches. |
-| `--record` | `boolean` | - | Write the constants that the plan of each case cites into its facts file. |
-| `--cases` | `path` | - | Folder of the cases. Default: tests/fixtures/roadmap_eval/stage. |
-| `--staged-cases` | `path` | - | In the compare form, the folder of the staged-item replay cases, in the same case format as the golden set. Default: tests/fixtures/roadmap_eval/staged. |
-| `--source` | `path` | - | Repository that holds the staging commits of the cases. Default: this checkout. |
-| `--no-toolbox` | `boolean` | - | Plan each case with one model call and no tool, as the job did before the toolbox. Run the same model with and without this option to compare the two scores. |
-| `--arm` | `choice (A|B)` | `A` | The planner input of the live run. A is the input of the job. B adds the guide text of `docs/roadmap/stage-guide.md` to the instructions of the planner. Each result row names its arm. Default: A. |
-| `--guide` | `path` | - | The guide file that arm B reads. Default: `docs/roadmap/stage-guide.md`. |
-
 ### `devops roadmap eval intake`
 
 **Run the intake duplicate evaluation set against the model of the task intake and print the score of each case. For each case intake plans the candidate in a roadmap that holds the case's item and nothing else, and writes nothing. The run makes one intake call for each case, one at a time, and no embedding or GitHub request; it reads the type labels from .github/labels.yml of this checkout. It prints whether intake agrees with the person's verdict for each case, and the precision and the recall of the duplicate verdict. It exits 0 when every case ran, and 1 when a case could not run.**
@@ -609,47 +567,6 @@ devops roadmap eval jev [OPTIONS]
 | `--from-shadow` | `boolean` | - | Read the shadow records of Jev instead of running the cases. While roadmap.intake.jev is shadow, intake records the Jev answers of each new candidate in the job record of its issue. This option reads every issue of the repository, joins each record with the labels the issue holds now, and prints for each field how often Jev and the triage model agree, how often each equals the final label, and how often Jev equals it in each band of its probability. It also counts the duplicate flags against the issues closed as a duplicate. It makes no model request and no write, and it ignores --max-calls and --min-confidence. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 
-### `devops roadmap eval verify`
-
-**Score the model verification pass of the stage job on the golden set. For each case the pass gets the issue, the recorded plan and the start of each file that the plan cites, reads the staging commit with the read tools of the planner, and returns findings of the nine defect types. The command prints the recall of the labeled defects (all, and the blocker and major ones), whether the recall of the blocker and major defects reaches the floor, the recall for each type, the findings on the good plans, and whether the mean of the blocker and major findings for each good plan passes the ceiling. It matches each finding to one labeled defect of the same type. It stores the report as JSON under the data directory and writes it again when each case ends, so a stopped run keeps the cases that ended. It calls the model of the task stage_review through the gateway, one agent run per case, with one request for each model reply. It leaves out a case that holds no commit and names it in the report. A change of the model or of the prompt states this score.**
-
-```bash
-devops roadmap eval verify [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--case` | `string` | - | Run only this case, by folder name or issue number. Repeat the option for more cases. |
-| `--model` | `string` | - | Model for the task stage_review. Without it, the configured model of that task. |
-| `--limit` | `integer` | - | Run at most this many cases, the first ones of the set. |
-| `--json` | `boolean` | - | Print the report as JSON in place of the table. |
-| `--dry-run` | `boolean` | - | Make no request: list the cases and the model calls that a run makes. |
-| `--cases` | `path` | - | Folder of the cases. Default: tests/fixtures/roadmap_eval/stage. |
-| `--source` | `path` | - | Repository that holds the staging commits of the cases. Default: this checkout. |
-| `--resume` | `path` | - | A report of this command. Run only the cases that the report lacks or that failed in it, and update the report in place. The model of the run must be the model of the report. |
-
-### `devops roadmap eval screen`
-
-**Score the Jev screen before the verify step against the reviewer alone. For each case of the golden set the command asks Jev the questions of the screen about the digest of the plan, and reads what stored runs of the reviewer (devops roadmap eval verify) found there. It fits the cuts on one fixed half of the cases, scores them on the other half, and repeats with the halves swapped. It prints the skipped reviews, the serious defects that the cascade loses, the false clears, the cost, and whether the bar of the pilot is met. It calls no reviewer. It stores the report as JSON under the data directory.**
-
-```bash
-devops roadmap eval screen [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--reviewer` | `path` | - | A report of devops roadmap eval verify with the reviewer alone. Repeat the option to merge reports; a later report wins for a case. |
-| `--from` | `path` | - | A report of this command. Fit again from its rows and make no request. |
-| `--reviewer-usd` | `float` | - | The price in USD of one review of the reviewer alone, for the cost line. |
-| `--write-cuts` | `boolean` | - | Fit the cuts on all the reviewed cases and write the data file of the screen. |
-| `--json` | `boolean` | - | Print the report as JSON in place of the table. |
-| `--dry-run` | `boolean` | - | Make no request: list the cases and the model calls that a run makes. |
-| `--cases` | `path` | - | Folder of the cases. Default: tests/fixtures/roadmap_eval/stage. |
-
 ### `devops roadmap eval completeness`
 
 **Score the Jev completeness check of the draft pull requests on a labelled set. The set holds the diffs of merged pull requests whose issue lists acceptance criteria (complete drafts), and incomplete drafts: plans that the stage golden set labels with a dropped criterion, and merged diffs from which one hunk is removed. For each case the command makes one request to Jev (a Noul question for each criterion and a Score question for the tests) and prints the recall of the incomplete drafts, the false holds on the complete drafts, the same rates at other thresholds, the spend, and whether the switch roadmap.stage.jev_completeness stays off. It stores the report as JSON under the data directory, with the probability of each criterion.**
@@ -669,7 +586,7 @@ devops roadmap eval completeness [OPTIONS]
 
 ### `devops roadmap eval grades`
 
-**Print the job grade of each roadmap workflow and repository from its result lines in Loki (docs/roadmap/job-success.md). For each row: the attempts with no infrastructure cut, the successes, p, the Wilson 95% interval, the grade (100, 90, 80, 70, 60, <60, or too few under 30 attempts), the point grade and the range of grades of the interval, the first-pass ratio, the all-attempts ratio and the infrastructure share, the top 3 failure classes, the owner action of the grade, the tokens and seconds of each attempt and of each success, each version with 10 attempts or more, the attempts in 24 h and in 6 h, and the broken and infrastructure signals. It sends LogQL metric queries to the instant query endpoint of Loki and changes nothing. The 100 grade needs the first-pass counts that only the stage, implement and fix_plan lines hold today. For stage and implement it also reads the pull requests of the bot of service.github_app.slug that changed in the window (updated:>=), with one GraphQL search to GitHub for each 100, and gives the share of each first verdict label and the verdict score beside p, for the pull requests opened in the window. It scores the drafted lines of implement of each pull request once, by its forge state: merged or out of draft gives 1 success and a failure for each other line, closed gives a failure for each line, and a draft keeps its lines out of the attempts in drafts_pending.**
+**Print the job grade of each roadmap workflow and repository from its result lines in Loki (docs/roadmap/job-success.md). For each row: the attempts with no infrastructure cut, the successes, p, the Wilson 95% interval, the grade (100, 90, 80, 70, 60, <60, or too few under 30 attempts), the point grade and the range of grades of the interval, the first-pass ratio, the all-attempts ratio and the infrastructure share, the top 3 failure classes, the owner action of the grade, the tokens and seconds of each attempt and of each success, each version with 10 attempts or more, the attempts in 24 h and in 6 h, and the broken and infrastructure signals. It sends LogQL metric queries to the instant query endpoint of Loki and changes nothing. The 100 grade needs the first-pass counts that only the stage and implement lines hold today. For stage and implement it also reads the pull requests of the bot of service.github_app.slug that changed in the window (updated:>=), with one GraphQL search to GitHub for each 100, and gives the share of each first verdict label and the verdict score beside p, for the pull requests opened in the window. It scores the drafted lines of implement of each pull request once, by its forge state: merged or out of draft gives 1 success and a failure for each other line, closed gives a failure for each line, and a draft keeps its lines out of the attempts in drafts_pending.**
 
 ```bash
 devops roadmap eval grades [OPTIONS]
@@ -803,26 +720,6 @@ devops roadmap step fix-conflict [OPTIONS]
 | `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the round, with --confirm: prepare (the GitHub reads, the bounds, the clone and the conflicts, with no code of the pull request), agent (the rebase and tier 1, with no GitHub call), publish (the push with a lease and the record), or all, the three in one process. Without --confirm, prepare and all print the plan, and agent and publish do nothing. |
 | `--work` | `path` | - | The run folder of a phase other than all: state/ for prepare and publish, work/ for the clone and the inputs of the agent, and out/ for its outputs. |
 | `--dry-run` | `boolean` | - | Make no external requests: display planned actions. |
-
-### `devops roadmap step fix-plan`
-
-**Repair one open plan pull request that holds the label verdict/fix-plan: the stage planner revises the plan with the open findings of a model review, and a better revision is pushed. Without --confirm, print the plan pull request that it selects. Details: docs/roadmap/stage.md.**
-
-```bash
-devops roadmap step fix-plan [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--source` | `path` | - | Path to a clone of the repository at its default branch. Without it, the job clones the repository into its own model clone, updates it, and uses it. |
-| `--item` | `integer` | - | Judge the one item that this number names, instead of each Staged item by priority. |
-| `--pull` | `integer` | - | Judge the one item whose record holds this plan pull request number in stage.pr. |
-| `--dry-run` | `boolean` | - | Make no request: print the requests, the git commands and the writes of a run, with placeholders. |
-| `--confirm` | `boolean` | - | Run the attempt: call the models, push a better revision, and write the label, the comment and the record. It acts in every mode of roadmap.fix_plan.mode. |
-| `--skip-wait` | `boolean` | - | Leave out the wait of 6 hours after the last attempt, for the one item that --item or --pull names. Needs --confirm. The limits of roadmap.fix_plan.head_attempts on the head and roadmap.fix_plan.revisions stay, but a head whose counted attempts ran on an older release gets one more attempt. The Service never uses it. |
 
 ### `devops roadmap step infra-apply`
 

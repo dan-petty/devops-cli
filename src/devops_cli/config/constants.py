@@ -3975,12 +3975,6 @@ CONST_ROADMAP_VERIFY_RECALL_FLOOR: Final[float] = 0.9
 # on the cases 2166 and 2169 on 2026-11-13). So 2.0 holds the pass of today with that variance and
 # fails a return to the old count. `docs/ROADMAP_WORKFLOW.md` names the ceiling.
 CONST_ROADMAP_VERIFY_GOOD_RETURNING_CEILING: Final[float] = 2.0
-# The estimate of the dry run of `devops roadmap eval stage compare` (#3239): the input and the
-# output tokens of one plan run of the stored golden score. The dry run multiplies each by the
-# cases, the runs and the toolsets, and prices the sum with the AI spend pricing registry. An
-# estimate cuts no run.
-CONST_ROADMAP_STAGE_EVAL_ESTIMATE_INPUT_TOKENS: Final[int] = 40_000
-CONST_ROADMAP_STAGE_EVAL_ESTIMATE_OUTPUT_TOKENS: Final[int] = 6_000
 # `devops roadmap alternatives` (#2650): the block the job keeps in an issue body, the marker of
 # its comment (a comment after the job's last one is a reply), the most searches and fact reads of
 # one item's check, and how long a tool may go without a push or an upload and stay maintained.
@@ -4431,11 +4425,9 @@ CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS: Final[int] = 600
 CONST_ROADMAP_STAGE_FREE_EVICTIONS: Final[int] = 3
 # The comment marker of `devops roadmap retitle` (#3486).
 CONST_ROADMAP_RETITLE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap retitle -->"
-# The step `fix-plan` (#5061): the marker of its comment and the hours between two attempts of one
-# item. The attempts on one head and the revisions of one pull request are settings
-# (`roadmap.fix_plan.head_attempts` and `revisions`, #5440).
+# The marker of the comments of the step `fix-plan` (#5061). The step is gone (#8039), and its
+# comments stay on the plan pull requests, so a job still reads them as comments of a job.
 CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-plan -->"
-CONST_ROADMAP_FIX_PLAN_WAIT_HOURS: Final[int] = 6
 # The marker of the comment of the step `review` (#5969): one comment for each head that it judges,
 # on the pull request, and one on the issue when it returns the item.
 CONST_ROADMAP_REVIEW_COMMENT_MARKER: Final[str] = "<!-- devops roadmap review -->"

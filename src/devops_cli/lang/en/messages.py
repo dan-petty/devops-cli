@@ -2068,12 +2068,6 @@ class PRMessages:
         " {limit} files of one comparison, and the compare answer holds {limit} files. No"
         " review.toml suppression is named for these files."
     )
-    stage_eval_evidence_missing: str = (
-        "PR #{number} changes the stage prompt or a stage check ({path}) but its body holds no"
-        " stage eval evidence: {problem}. Add `uv run devops roadmap eval stage --replay` with a"
-        " number before and after, or a live run with one `--model` name and a score before and"
-        " after."
-    )
     hardening_report_title: str = "Defect Pull Request Hardening Audit"
     hardening_report_no_defects: str = "No merged defect pull requests found matching criteria."
     hardening_report_pr_not_defect: str = "PR #{number} is not classified as a defect PR."
@@ -3680,10 +3674,6 @@ class RoadmapMessages:
     implement_left_plan_ready: str = (
         "Its plan pull request #{pull} is ready for review and awaiting merge."
     )
-    implement_left_needs_fix: str = (
-        "Its pull request #{pull} holds the label `{label}`: the review of its plan found an open "
-        "finding. The job takes the item again when the label is gone."
-    )
     implement_left_check_unread: str = (
         "The checks of its plan pull request cannot be read: {reason}."
     )
@@ -3772,10 +3762,6 @@ class RoadmapMessages:
     implement_job_skipped: str = (
         "Implement Job {name} left #{number} of {repo} out, so the round counts no attempt. Jobs "
         "in a row that left the item out: {count}."
-    )
-    implement_round_needs_fix: str = (
-        "Left #{number}: its pull request #{pull} holds the label `{label}`. The row takes the item "
-        "again when the label is gone."
     )
     implement_round_effort: str = "The round selected an item in effort pass {effort}."
     implement_round_fallback: str = "The round uses the fallback pass."
@@ -4350,10 +4336,10 @@ class RoadmapMessages:
     git_failed: str = "`git {command}` failed: {reason}"
     # The comments of the stage job; each starts with its marker. The plan-state comment of a plan
     # pull request (#6197): its hidden key line, the branch and the pull request, then the task
-    # groups and the findings. The stage job and the step fix-plan edit it in place.
+    # groups and the findings. The stage job edits it in place.
     plan_state_comment: str = (
         "{marker}\n{key}\nPlan state: branch `{branch}`, draft pull request #{pull}. The pull "
-        "request plans the item and closes no issue. The stage job and the step fix-plan edit "
+        "request plans the item and closes no issue. The stage job edits "
         "this comment, and a comment of each run tells what the run did.{groups}"
     )
     plan_state_groups: str = (
@@ -4430,8 +4416,8 @@ class RoadmapMessages:
         "agent judges them:\n\n{findings}"
     )
     stage_comment_open_findings: str = (
-        "\n\nA model review of the plan found these open findings. The stage keeps this pull "
-        "request a draft with the label `verdict/fix-plan` until a later round clears them:\n\n"
+        "\n\nA model review of the plan found these open findings. The review of this pull "
+        "request reads them in the plan-state comment:\n\n"
         "{findings}"
     )
     stage_comment_not_validated: str = (
@@ -4522,12 +4508,6 @@ class RoadmapMessages:
     stage_applied_rejected: str = "Returned {rejected} item(s) to New after a rejected plan."
     stage_failed: str = "the stage job failed for {count} item(s): {items}"
     stage_failed_item: str = "#{number} ({error}{reason})"
-    stage_ready_failed: str = "the stage_ready row failed for {count} pull request(s): {items}"
-    stage_ready_needs_fix: str = (
-        "The stage_ready row leaves pull request #{pull} a draft. It holds the label "
-        "`verdict/fix-plan`, because the model review of its plan found an open finding. Fix the "
-        "plan, or remove the label when the finding is no defect."
-    )
     # The time budget of a step (#5363).
     time_budget_spent: str = (
         "The time budget of {seconds} seconds ({setting}) is spent, so {work} does not start."
@@ -4537,53 +4517,17 @@ class RoadmapMessages:
         "The step fix-plan needs the model review of the verification task, and the planner has "
         "none."
     )
-    fix_plan_left_not_staged: str = (
-        "It is not Staged: the item is not open with the Status Ready, or its record holds no "
-        "plan pull request."
-    )
-    fix_plan_left_runner: str = "A runner Job works on it."
-    fix_plan_left_no_item: str = "No open item records pull request #{pull} in stage.pr."
-    fix_plan_left_recent: str = (
-        "Its last fix-plan attempt was at {at}, less than {hours} hours ago."
-    )
-    fix_plan_left_revisions: str = (
-        "The step pushed {count} revisions to pull request #{pull}, which is the limit."
-    )
-    fix_plan_left_not_draft: str = "Pull request #{pull} is not an open draft."
-    fix_plan_left_no_label: str = "Pull request #{pull} does not hold the label `verdict/fix-plan`."
-    fix_plan_left_attempts: str = (
-        "The step tried head {head} of pull request #{pull} {count} times, which is the limit."
-    )
-    # A named run with --skip-wait over the attempt cap (#5413).
-    fix_plan_extra_attempt: str = (
-        "Head {head} of pull request #{pull} has {count} counted attempt(s), which is the limit, "
-        "and the record gives their release as {version}, older than this release {current}. "
-        "The named run with --skip-wait makes one more attempt."
-    )
-    fix_plan_no_release: str = "none"
-    fix_plan_skip_wait_needs: str = "--skip-wait needs --confirm and one of --item or --pull."
-    # A kill that ended an attempt (#5413).
-    fix_plan_killed_free: str = (
-        "A kill of the class evicted ended the fix-plan attempt on pull request #{pull} of item "
-        "#{number}. The attempt does not count: it is evicted attempt {evicted} of {limit} on head "
-        "{head} that do not count."
-    )
-    fix_plan_killed_counted: str = (
-        "A kill of the class {kill} ended the fix-plan attempt on pull request #{pull} of item "
-        "#{number}. The attempt counts as attempt {count} on head {head}."
-    )
-    fix_plan_sigterm: str = "SIGTERM ended fix-plan. The class of the kill: {kill}."
     fix_checks_sigterm: str = (
         "SIGTERM ended fix-checks before its result line: exit 75, so the Service can start the "
         "next attempt."
     )
     # The stage Job of one item (#5483).
-    stage_job_item_needs: str = "--job-item needs --confirm and no --item."
     stage_phase_options: str = (
-        "A phase other than all runs only with --job-item, --confirm and --work <folder>."
+        "The stage Job needs --job-item, --confirm, --phase prepare|agent|publish and "
+        "--work <folder>."
     )
     stage_phase_source: str = (
-        "--source goes only with --phase prepare and --phase all: the agent phase works in the "
+        "--source goes only with --phase prepare: the agent phase works in the "
         "clone of prepare, and publish clones the repository itself."
     )
     stage_job_token_scope_refused: str = (
@@ -4611,181 +4555,6 @@ class RoadmapMessages:
     )
     stage_round_log: str = (
         "stage row: repo=%s recovered=%s created=%s existed=%s deleted=%s running=%d"
-    )
-    fix_plan_left_branch: str = (
-        "The branch {branch} of pull request #{pull} does not name the item."
-    )
-    fix_plan_left_moved: str = (
-        "The branch of pull request #{pull} moved after the read: origin holds {tip}, and GitHub "
-        "gave {head}."
-    )
-    fix_plan_left_person: str = (
-        "The branch of pull request #{pull} holds {count} commit(s) of another author."
-    )
-    fix_plan_selected: str = (
-        "The fix-plan step of {repo} selects plan pull request #{pull} of item #{number} at {head}."
-    )
-    fix_plan_mode_plan: str = (
-        "In mode plan, the fix-plan step of {repo} starts no attempt. Mode on would select plan "
-        "pull request #{pull} of item #{number} at {head}."
-    )
-    fix_plan_mode_plan_none: str = (
-        "In mode plan, the fix-plan step of {repo} selects no plan pull request."
-    )
-    fix_plan_none: str = "The fix-plan step of {repo} selects no plan pull request."
-    fix_plan_left_round: str = "A round takes at most one plan."
-    fix_plan_left: str = "- #{number}: {reason}"
-    # The line of an attempt (#5213): `detail` is one of the `fix_plan_detail_*` texts, and
-    # `reason` is `fix_plan_reason` or empty.
-    fix_plan_attempt: str = (
-        "The fix-plan attempt on pull request #{pull} of item #{number} ended {result}: {detail} "
-        "The last plan comment listed {comment} open finding(s).{reason}"
-    )
-    fix_plan_detail_stopped: str = "the planner stopped before the review of the head ({stop})."
-    fix_plan_detail_failed: str = (
-        "the step `{step}` failed before the review of the head, with the class {failure}."
-    )
-    fix_plan_detail_failed_reviewed: str = (
-        "the review of the head found {before} open finding(s), and then the step `{step}` "
-        "failed with the class {failure}."
-    )
-    fix_plan_detail_reviewed: str = "the review of the head found {before} open finding(s)."
-    fix_plan_detail_repaired: str = (
-        "the review of the head found {before} open finding(s) before the repair, and the last "
-        "review of the revision found {after}."
-    )
-    fix_plan_detail_over_budget: str = (
-        "the review of the head found {before} open finding(s), and a task group of the revision "
-        "is over the budget."
-    )
-    fix_plan_detail_unreadable_findings: str = (
-        "the last plan comment holds {unreadable} finding line(s) that the reader cannot read."
-    )
-    fix_plan_reason: str = " Reason: {reason}"
-    fix_plan_unreadable: str = (
-        "The fix-plan step cannot read the plan of pull request #{pull} of item #{number} at "
-        "{head}. The step uses no attempt of the head, writes no result line, and reads the plan "
-        "again after {hours} hours.{reason}"
-    )
-    fix_plan_counts: str = "The attempt made {counts}, and the head of the branch is {head}."
-    fix_plan_plain_note: str = (
-        "fix-plan without --confirm selects the plan pull request, calls no model and writes "
-        "nothing. --dry-run makes no request."
-    )
-    fix_plan_commit_body: str = "Plans #{number}."
-    fix_plan_comment_revised: str = (
-        "{marker}\nThe step fix-plan pushed a revision of the plan of #{pull} ({head}). The model "
-        "review found {before} open finding(s) in the plan before the repair and {after} after "
-        "it, so the pull request keeps the label `verdict/fix-plan`."
-    )
-    # The sentence of the comment of an attempt whose plan keeps an open finding (#6197): the
-    # plan-state comment lists the findings, and this comment lists none.
-    fix_plan_comment_state: str = (
-        " The plan state comment of #{pull} lists the open findings that keep the label."
-    )
-    # The sentence of the comment of an attempt whose reviews gave advice (#6197): the plan-state
-    # comment lists the advice, and this comment lists none.
-    fix_plan_comment_advice: str = (
-        " The plan state comment of #{pull} lists the advice of the reviews of this attempt."
-    )
-    fix_plan_comment_cleared: str = (
-        "{marker}\nThe step fix-plan pushed a revision of the plan of #{pull} ({head}). The model "
-        "review found {before} open finding(s) in the plan before the repair and none after it, "
-        "so the pull request loses the label `verdict/fix-plan`."
-    )
-    fix_plan_comment_regated: str = (
-        "{marker}\nThe step fix-plan pushed a new plan of #{pull} ({head}). The checks refused "
-        "the plan of the old head at the latest default branch, and the stage planner wrote a "
-        "plan that they pass. {why}"
-    )
-    fix_plan_regated_clean: str = (
-        "The model review found no open finding in the new plan, so the pull request loses the "
-        "label `verdict/fix-plan`."
-    )
-    fix_plan_regated_open: str = (
-        "The model review found {before} open finding(s) in the new plan, and the repair gave no "
-        "better plan, so the pull request keeps the label `verdict/fix-plan`."
-    )
-    fix_plan_regated_failed: str = (
-        "Then the step `{step}` failed with the class {failure}, so the pull request keeps the "
-        "label `verdict/fix-plan`."
-    )
-    fix_plan_comment_dismissed: str = (
-        "{marker}\nThe step fix-plan reviewed the plan of #{pull} ({head}) at the latest default "
-        "branch and found no open finding, so the pull request loses the label "
-        "`verdict/fix-plan`. The plan stays as it is.{dismissed}"
-    )
-    fix_plan_dismissed_findings: str = (
-        "\n\nThe step dismisses these open findings of the last plan comment, because the review "
-        "of the plan found no blocker or major defect:\n\n{findings}"
-    )
-    fix_plan_comment_stopped: str = (
-        "{marker}\nThe step fix-plan stopped before the review of the plan of #{pull} ({head}). "
-        "The pull request keeps the label `verdict/fix-plan`, and the step does not return the item "
-        "to New: an agent decides, and a second agent checks it in one comment. {evidence}"
-    )
-    fix_plan_comment_timeout: str = (
-        "{marker}\nThe time budget of the step fix-plan ({budget} seconds, "
-        "`roadmap.fix_plan.time_budget_seconds`) ended in the step `{step}` of the attempt on "
-        "the plan of #{pull} ({head}). The step pushed nothing, and the pull request keeps the label "
-        "`verdict/fix-plan`. The attempt made {counts}."
-    )
-    fix_plan_stop_premise: str = (
-        "The body of the item says that a class field is absent, and the default branch defines "
-        "it: {evidence}"
-    )
-    fix_plan_stop_blocked: str = (
-        "The premise of the item needs {paths}, and the default branch does not have it. The open "
-        "plan of {issues} creates it."
-    )
-    fix_plan_stop_over_budget: str = (
-        'The inputs of the step of the task group "{title}" hold {tokens} tokens, over the '
-        "budget of {budget} tokens, also after the model split the groups once."
-    )
-    # The requests of a fix-plan run, as a dry run lists them.
-    fix_plan_requests: dict[str, str] = field(
-        default_factory=lambda: {
-            "pull_state": "the state, the labels and the head of the plan pull request of the item",
-            "comments": "the comments of the item, to read the open findings, the advice and the groups of the plan state comment of the pull request, or of the last legacy plan comment of an older pull request",
-            "fetch": "fetch the default branch and the branch of the plan",
-            "tip": "the head of the branch of the plan on origin",
-            "identity": "the identity of the clone, to find a commit of another author",
-            "authors": "the authors of the commits of the branch past the default branch",
-            "tree": "the files of the head of the plan, before the attempt marks",
-            "show": "each file of the change folder at the head, which the plan reader reads",
-            "open_pulls": "the open pull requests and their files, to find an overlap",
-            "open_plans": "the change folders of the default branch, for the paths that open plans create",
-            "open_tasks": "the tasks of each open plan on the default branch",
-            "move_clone": "move the clone to the default branch of origin",
-            "model_review": "the verification model reviews the plan of the head and each revision",
-            "model_repair": "the stage model revises the plan with the open findings",
-            "validate": "validate the change with OpenSpec in a scratch directory",
-            "worktree": "a detached worktree at the default branch",
-            "commit": "commit the revised change folder as the identity of the clone",
-            "rebase": "fetch the default branch again and rebase the commit onto it",
-            "push": "push the commit to the branch of the plan, with a lease on the head read",
-            "update_pull": "set the title and the body of the pull request to those of the revision",
-        }
-    )
-    fix_plan_request_conditions: dict[str, str] = field(
-        default_factory=lambda: {
-            "attempt": "--confirm, and the round selects a plan pull request",
-            "marks": "the plan reader reads the plan of the head: the attempt marks",
-            "unreadable": "the plan reader refuses the plan of the head: only fix_plan.at and fix_plan.result, and no attempt",
-            "killed": "SIGTERM or a stop of the Service ends the attempt: the result evicted, which does not count for 3 evicted attempts on a head, or timeout after the time budget",
-            "open_pulls": "the plan reader reads the plan of the head, and the item cites a path",
-            "open_plans": "the premise of the item cites a path that the default branch does not have",
-            "review": "the plan reader reads the plan of the head, and the checks pass it or a new plan",
-            "repair": "the review of the head plan has an open finding",
-            "push": "the pushed plan reads back: revised or cleared: the revision is not the same plan as the gated plan, and its reviews fixed more open findings of the head than they added; or regated: the plan that the checks pass is not the same plan as the head",
-            "validate": "the openspec binary is on PATH",
-            "pull_reviewers": "the pull request author is not the owner",
-            "update_pull": "the title or the body of the pushed plan differs",
-            "unlabel": "cleared (no open finding remains), dismissed (the review of the head found none), or regated after a review of the new plan with no open finding and no failed step",
-            "comment": "the result is revised, cleared, regated, dismissed, stopped or timeout",
-            "state_edit": "a comment of the item holds the plan state key of the pull request: the step edits its open findings and its advice",
-            "state_new": "no comment of the item holds that key: the step posts the plan state comment",
-        }
     )
     jev_completeness_question_plan: str = (
         "Does the plan in the state deliver this acceptance criterion of the issue, with a task "
@@ -5289,43 +5058,6 @@ class RoadmapMessages:
     )
     cleanup_failed: str = "The cleanup of {count} item(s) failed: {items}."
     cleanup_sigterm: str = "SIGTERM stopped the cleanup. The next round runs it again."
-    plan_drift_round: str = (
-        "The plan drift row of {repo} checked {checked} plan pull request(s) and labelled "
-        "{failing}."
-    )
-    plan_drift_comment_intro: str = (
-        "The default branch no longer passes the plan check of this pull request:"
-    )
-    plan_drift_comment_item: str = "- {problem}"
-    plan_drift_comment_cleared: str = (
-        "The plan check of this pull request passes again on the default branch. The drift row "
-        "removes the label `verdict/fix-plan` only when it added the label and the last plan "
-        "comment lists no open finding."
-    )
-    plan_drift_failed: str = (
-        "The plan drift row of {repo} labelled pull request #{pull} with {problems} problem(s)."
-    )
-    plan_drift_no_issue: str = (
-        "Plan pull request #{pull} of {repo} plans #{issue}, which is no issue of the repository "
-        "now. The plan drift row leaves the pull request out."
-    )
-    stage_problem_eval_live: str = (
-        "Group {group} changes the stage prompt `{path}`, so a task must run the live score "
-        "`{command} <n>` with the words score, before and after."
-    )
-    stage_problem_eval_live_score: str = (
-        "Group {group} runs the live score `{command} <n>` of `{path}`, so that task must also "
-        "state the score before and after the change."
-    )
-    stage_problem_eval_replay: str = (
-        "Group {group} changes `{path}`. A plan that changes the stage prompt or a check of the "
-        "stage job must run `{command}` in one group task and state the score before and after "
-        "the change. Add that task."
-    )
-    stage_problem_eval_score: str = (
-        "Group {group} runs `{command}` for `{path}`, and the task does not state the score "
-        "before and after the change. Add the words `score`, `before` and `after` to that task."
-    )
     stage_problem_search_no_hit: str = (
         "Group {group} gives the `verify` command `{command}` with the literal `{literal}`, and "
         "the staged tree holds no match. A search that finds nothing already passes before the "
@@ -6152,7 +5884,6 @@ class RoadmapMessages:
                 "for each link that the reference step keeps, at most {limit} for an item"
             ),
             "stage_item": "for each item the run stages, up to the limit",
-            "fix_plan_item": "for each Staged item with a plan pull request, until one qualifies",
             "stage_closed": "for each closed item whose record holds a staged branch",
             "stage_plan": "for each open New or Ready item whose record holds a staged pull request",
             "stage_rejected": "for each item whose plan pull request closed with no merge",
@@ -6484,182 +6215,6 @@ class RoadmapMessages:
         "of each case. Pick a case that holds a commit, or run the replay."
     )
     stage_eval_left_out: str = "Left out of the run, as they hold no commit to check out: {names}."
-    stage_eval_unknown_form: str = (
-        "The form `{form}` is no form of this command. The forms are "
-        "`compare <toolset> <toolset> ...` and `arms <report> ...`."
-    )
-    stage_eval_guide_unreadable: str = (
-        "The guide file {path} cannot be read: {reason}. Give the path of a guide file with "
-        "`--guide`."
-    )
-    stage_eval_arm_live_only: str = (
-        "The option `--arm B` applies to the live run only. Remove it from the replay, the record "
-        "and the compare forms."
-    )
-    stage_eval_arms_no_report: str = (
-        "The arms form needs at least one stored report, as "
-        "`devops roadmap eval stage arms <report> ...`."
-    )
-    stage_eval_arms_bad_report: str = "The report {path} is no stage eval report: {reason}."
-    stage_eval_arms_title: str = "Arm B against arm A on {pairs} cases that ran in both arms."
-    stage_eval_arms_counts: str = (
-        "Both pass {both}, arm B only {b_only}, arm A only {a_only}, neither {neither}."
-    )
-    stage_eval_arms_result: str = (
-        "Exact McNemar p {p:.4f}, two-sided. Lift of arm B {lift:+.1f} points. A first reply "
-        "passes when every gate and every Plan Check rule finds no problem."
-    )
-    stage_eval_compare_too_few: str = (
-        "The compare form needs at least two toolsets, as "
-        "`devops roadmap eval stage compare <toolset> <toolset> ...`."
-    )
-    stage_eval_unknown_toolset: str = (
-        "The stage toolset setting holds none of {names}. Its values are {toolsets}."
-    )
-    stage_eval_compare_dry_run: str = (
-        "Dry run: no request was made. The compare form would plan {cases} case(s) with the "
-        "toolsets {toolsets} at {gateway}, with the stage model {model}, {runs} run(s) of each "
-        "case, one case at a time."
-    )
-    stage_eval_compare_dry_run_cost: str = (
-        "Estimated cost: {cost:.4f} USD at the hosted price of the model."
-    )
-    stage_eval_compare_dry_run_unpriced: str = "Estimated cost: no price for the model {model}."
-    stage_eval_compare_spread_header: str = (
-        "Case runs and the spread of each measured value, as the minimum and the maximum:"
-    )
-    stage_eval_compare_spread_row: str = (
-        "{toolset}/{case} runs={runs} gate defects {gate} verification {verify} tool calls "
-        "{tools} requests {requests} input tokens {input} output tokens {output} elapsed "
-        "{seconds} cost {cost}"
-    )
-    stage_eval_over_budget: str = "A task group is over the step budget."
-    stage_eval_no_value: str = "-"
-    stage_eval_replay_title: str = (
-        "# Stage golden set, replay through the gates: {cases} case(s), {good} good"
-    )
-    stage_eval_replay_header: str = "Gate     Issue  Known  Caught  Missed"
-    stage_eval_replay_row: str = "{gate:<8} {reference:<6} {known:>5}  {caught:>6}  {missed:>6}"
-    stage_eval_replay_types_header: str = (
-        "Defect type               Caught  Missed  Waiting  No gate  Total"
-    )
-    stage_eval_replay_types_row: str = (
-        "{type:<24} {caught:>7}  {missed:>6}  {pending:>7}  {unjudged:>7}  {total:>5}"
-    )
-    stage_eval_replay_share: str = "Defects that a gate judges: {judged} of {total} ({percent})."
-    stage_eval_replay_pending: str = (
-        "Defects that wait for a gate. They are listed and they fail nothing:"
-    )
-    stage_eval_replay_pending_row: str = "  {type:<24} {count:>4}  {reference}"
-    stage_eval_replay_good: str = "Good plans that every gate accepts: {good} of {cases}."
-    stage_eval_replay_ok: str = "Result: every gate refuses what it must refuse."
-    stage_eval_replay_failed: str = "Result: FAILED. {count} problem(s):"
-    stage_eval_pending_gate: str = "{reference}"
-    stage_eval_score_title: str = (
-        "# Stage golden set: {cases} case(s), the stage model {model} with the toolset {toolset} "
-        "at {gateway}"
-    )
-    stage_eval_score_header: str = "Defect type               Gate     Cases  Avoided  Caught  Rate"
-    stage_eval_score_row: str = (
-        "{type:<24}  {gate:<7} {cases:>6}  {avoided:>7}  {caught:>6}  {rate:>4}"
-    )
-    stage_eval_score_total: str = (
-        "Score: the model avoided {avoided} of {cases} known defect(s) of the types that a "
-        "gate catches ({rate})."
-    )
-    stage_eval_score_ended: str = "Cases by end: {ended}."
-    stage_eval_score_case: str = "- {name} ({outcome})"
-    stage_eval_score_case_reason: str = "- {name} ({outcome}): {reason}"
-    stage_eval_usage_tokens: str = "Tokens: {input} in, {output} out."
-    stage_eval_usage_spend: str = "Spend: {spend:.4f} USD at the hosted price of the model."
-    stage_eval_usage_unpriced: str = "Spend: no price for the model."
-    stage_eval_dry_run: str = (
-        "Dry run: no request was made. A run plans {cases} case(s) with the stage model at "
-        "{gateway}, {mode}, one case at a time:"
-    )
-    stage_eval_mode_toolbox: str = "with the read-only toolbox"
-    stage_eval_mode_plain: str = "with one call and no tool"
-    stage_eval_dry_run_case: str = "plan of the case {name}"
-    stage_eval_dry_run_repeat: str = "up to {count} requests for each case"
-    stage_eval_stored: str = "Stored the report in {path}."
-    stage_eval_failed: str = "{failed} case(s) could not run. The score counts them as not avoided."
-    stage_eval_record_case: str = "Recorded the constants of the case {name}: {constants}."
-    stage_eval_record_none: str = "no constant"
-    stage_eval_record_no_commit: str = (
-        "No constant is recorded for the case(s) {names}: each holds no commit to read a constant "
-        "at."
-    )
-    stage_eval_record_dry_run: str = (
-        "--record writes the facts file of each case, so it makes a write. Give --record without "
-        "--dry-run."
-    )
-    # `devops roadmap eval verify` (#3153).
-    verify_eval_title: str = (
-        "# Verification pass on the golden set: {cases} case(s), the verification model {model} "
-        "at {gateway}"
-    )
-    verify_eval_header: str = "Defect type               Labeled  Found  Recall"
-    verify_eval_row: str = "{type:<24}  {labeled:>7}  {found:>5}  {rate:>6}"
-    verify_eval_recall: str = "Recall of the labeled defects: {found} of {labeled} ({rate})."
-    verify_eval_serious: str = (
-        "Recall of the blocker and major defects: {found} of {labeled} ({rate})."
-    )
-    verify_eval_floor_met: str = (
-        "Floor of the blocker and major defects: {floor}. The recall of {rate} reaches it."
-    )
-    verify_eval_floor_missed: str = (
-        "Floor of the blocker and major defects: {floor}. The recall of {rate} does not reach it."
-    )
-    verify_eval_floor_unscored: str = (
-        "Floor of the blocker and major defects: {floor}. The golden set labels no such defect, "
-        "so the floor is not scored."
-    )
-    verify_eval_good: str = (
-        "Findings on the good plans: {findings} on {cases} plan(s). {returning} of them would "
-        "return a plan to the planner."
-    )
-    # The ceiling of the findings that return a good plan, as a mean for each good plan (#5411).
-    verify_eval_ceiling_met: str = (
-        "Ceiling of the findings that return a good plan: {ceiling} for each good plan. The mean "
-        "of {mean} does not pass it."
-    )
-    verify_eval_ceiling_missed: str = (
-        "Ceiling of the findings that return a good plan: {ceiling} for each good plan. The mean "
-        "of {mean} is above it."
-    )
-    verify_eval_ceiling_unscored: str = (
-        "Ceiling of the findings that return a good plan: {ceiling} for each good plan. The run "
-        "verified no good plan, so the ceiling is not scored."
-    )
-    verify_eval_ended: str = "Cases by end: {ended}."
-    verify_eval_dry_run: str = (
-        "Dry run: no request was made. A run verifies {cases} case(s) with the verification "
-        "model at {gateway}, one case at a time:"
-    )
-    verify_eval_dry_run_case: str = "verification of the case {name}"
-    verify_eval_dry_run_repeat: str = (
-        "one agent run for each case. Each run makes one request for each model reply"
-    )
-    verify_eval_failed: str = (
-        "{failed} case(s) could not run. The score counts their defects as not found."
-    )
-    verify_eval_failed_case: str = "The case {name} stopped with the reason {reason}."
-    verify_eval_storing: str = (
-        "The run writes each case to {path} when the case ends. To continue a stopped run, give "
-        "this file to --resume."
-    )
-    verify_eval_resume_unread: str = (
-        "The file {path} is not a report of devops roadmap eval verify in the form of this "
-        "version. Run the eval again to get one."
-    )
-    verify_eval_resume_model: str = (
-        "The report {path} is of the model {stored}, not of {model}. The scores of two models must "
-        "not mix: resume it with --model {stored}, or start a new run."
-    )
-    verify_eval_resume_unknown: str = (
-        "The report {path} holds cases that the set lacks: {names}. Resume it with the set of its "
-        "run (--cases)."
-    )
     # `devops roadmap eval completeness` (#4308).
     jev_eval_title: str = (
         "# Jev completeness check on the labelled set: {cases} case(s), the model {model} at "

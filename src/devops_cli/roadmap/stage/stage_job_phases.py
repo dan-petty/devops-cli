@@ -1,7 +1,6 @@
 """The stage Job on the phases `prepare`, `agent` and `publish` of one run folder (#6705).
 
 `devops roadmap stage --job-item <n> --confirm --phase <phase> --work <folder>` runs one phase. The
-default phase `all` runs `run_stage_job` (`stage_job.py`) in one process, with no run file. The
 Job of CronJob `roadmap-stage` runs the three phases as three containers (#6814).
 
 - `prepare` (App key, no model call) reads the round of the item and makes the writes of
@@ -516,8 +515,7 @@ def prepare_stage_job(
     clone. `now` is the time of the records, the time of the system without it.
 
     The end of the run when a decision of `prepare` ended it, with its check-in and the state
-    file that says so, or None when the agent phase takes the run. Raises as `run_stage_job`
-    raises."""
+    file that says so, or None when the agent phase takes the run. Raises as the other phases do."""
     require_job_token_scope(repo)
     with token_permissions_scope(CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS):
         settings = load_settings().roadmap.stage

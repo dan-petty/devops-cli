@@ -140,7 +140,7 @@ def test_the_merged_plan_of_the_item_and_other_shared_files_leave_the_model_to_d
 
 @pytest.mark.parametrize(
     ("kind", "due"),
-    [(PullKind.DELIVERY, DueFix.FIX_CONFLICT), (PullKind.PLAN, DueFix.FIX_PLAN)],
+    [(PullKind.DELIVERY, DueFix.FIX_CONFLICT), (PullKind.PLAN, DueFix.FIX_CONFLICT)],
 )
 def test_a_merge_conflict_needs_a_fix(kind: PullKind, due: DueFix) -> None:
     judged = rule_judgement(_facts(kind=kind, mergeable=False, mergeable_state="dirty"))
@@ -152,7 +152,7 @@ def test_a_merge_conflict_needs_a_fix(kind: PullKind, due: DueFix) -> None:
 
 @pytest.mark.parametrize(
     ("kind", "due"),
-    [(PullKind.DELIVERY, DueFix.FIX_CHECKS), (PullKind.PLAN, DueFix.FIX_PLAN)],
+    [(PullKind.DELIVERY, DueFix.FIX_CHECKS), (PullKind.PLAN, DueFix.FIX_CHECKS)],
 )
 def test_a_failed_check_needs_a_fix_and_names_the_check(kind: PullKind, due: DueFix) -> None:
     checks = _checks(_check("Tests"), _check("Static Analysis", CheckBucket.FAIL))
@@ -197,24 +197,16 @@ def test_a_check_that_runs_or_cannot_be_read_waits(
     assert rule_judgement(_facts(checks=checks)) == Waiting(reason)
 
 
-def test_a_plan_with_open_findings_needs_fix_plan() -> None:
+def test_a_plan_with_open_findings_needs_fix_and_no_due_fix() -> None:
     judged = rule_judgement(_facts(kind=PullKind.PLAN, findings=("major `scope`: too wide",)))
 
     assert judged is not None
     assert not isinstance(judged, Waiting)
     assert (judged.verdict, judged.due, judged.evidence) == (
         Verdict.NEEDS_FIX,
-        DueFix.FIX_PLAN,
+        None,
         ("major `scope`: too wide",),
     )
-
-
-def test_a_plan_that_holds_the_fix_plan_label_of_another_check_needs_fix_plan() -> None:
-    judged = rule_judgement(_facts(kind=PullKind.PLAN, labels=("verdict/fix-plan",)))
-
-    assert judged is not None
-    assert not isinstance(judged, Waiting)
-    assert (judged.verdict, judged.due) == (Verdict.NEEDS_FIX, DueFix.FIX_PLAN)
 
 
 def test_an_unresolved_thread_needs_a_fix_and_names_its_place() -> None:
@@ -290,10 +282,10 @@ def test_the_model_text_is_made_safe_for_a_comment() -> None:
     assert "`@someone`" in judged.reason
 
 
-def test_needs_fix_of_the_model_on_a_plan_leaves_fix_plan() -> None:
+def test_needs_fix_of_the_model_on_a_plan_leaves_no_due_fix() -> None:
     judged = model_judgement(_facts(kind=PullKind.PLAN), _reply(ReplyVerdict.NEEDS_FIX))
 
-    assert (judged.verdict, judged.due) == (Verdict.NEEDS_FIX, DueFix.FIX_PLAN)
+    assert (judged.verdict, judged.due) == (Verdict.NEEDS_FIX, None)
 
 
 # ── The grades read the label that the step writes ──────────────────────────────────────────
@@ -584,14 +576,14 @@ def test_a_pull_request_of_a_person_is_stopped(world: World) -> None:
 
 
 def test_an_item_that_a_live_runner_job_holds_is_skipped(world: World) -> None:
-    item = world.item(record={ImplementRecordKey.JOB: "implement-12-abc"})
+    item = world.item(record={ImplementRecordKey.JOB: "implement-12-run"})
     pull = world.pull(item)
     judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
 
     report = world.run(pull, judge, mode="on", confirm=True)
 
     assert report.result is ReviewResult.SKIPPED
-    assert "implement-12-abc" in report.reason
+    assert "implement-12-run" in report.reason
     assert (judge.cases, world.comments()) == ([], [])
 
 
@@ -1034,29 +1026,37 @@ def test_a_discard_of_a_branch_that_holds_other_work_is_left_for_an_agent(
 
 
 def test_a_new_fact_on_a_judged_head_gives_a_new_verdict(world: World) -> None:
-    """A plan is judged Mergeable and marked ready; plan drift then adds `verdict/fix-plan`. The
+    """A plan is judged Mergeable and marked ready; a check then fails on the same head. The
     rules run again on the same head, the model is not asked again, and the plan goes back to
-    draft for fix-plan (#6024, item 1)."""
+    draft for `fix-checks` like a delivery (#6024, item 1; #8039)."""
     item = world.item()
     title = "docs(spec): plan #1 Add the sample"
     pull = world.pull(item, title=title, kind=PullKind.PLAN)
     judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
     world.run(pull, judge, mode="on", confirm=True)
     branch = f"docs/{item}-sample"
-    labels = ("verdict/mergeable", "verdict/fix-plan")
-    world.store.label_issue(pull, "verdict/fix-plan")
-    world.status(pull, draft=False, title=title, branch=branch, labels=labels)
+    world.status(pull, draft=False, title=title, branch=branch, labels=("verdict/mergeable",))
+    world.api.route(
+        "GET",
+        f"/repos/{REPO}/commits/{HEAD}/check-runs?per_page=100",
+        github_json(
+            {
+                "total_count": 1,
+                "check_runs": [{"name": "Tests", "status": "completed", "conclusion": "failure"}],
+            }
+        ),
+    )
 
     report = world.run(pull, judge, mode="on", confirm=True)
 
     assert (report.result, report.verdict, report.due) == (
         ReviewResult.JUDGED,
         Verdict.NEEDS_FIX,
-        DueFix.FIX_PLAN,
+        DueFix.FIX_CHECKS,
     )
     assert len(judge.cases) == 1
     assert world.ready[-1] == ("pr", "ready", str(pull), "--undo", "--repo", REPO)
-    assert world.labels(pull) == ("verdict/fix-plan",)
+    assert world.labels(pull) == ("verdict/fix-implementation",)
     assert world.record(item)["review.rounds"] == "2"
 
 

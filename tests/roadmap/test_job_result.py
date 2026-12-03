@@ -21,7 +21,6 @@ from devops_cli.roadmap.job_result import (
 from devops_cli.roadmap.refine.refine import NextStep
 from devops_cli.roadmap.stage.stage import StageResult
 from devops_cli.roadmap.steps.fix_conflict import FixConflictResult
-from devops_cli.roadmap.steps.fix_plan import FixPlanResult
 from devops_cli.roadmap.steps.review import ReviewResult
 from devops_cli.roadmap.stores.store import FixChecksResult, ImplementResult, JudgeVerdict, Verdict
 from tests.support.roadmap_job_result import result_fields, result_lines
@@ -112,7 +111,6 @@ def test_each_intended_result_is_a_result_of_its_job() -> None:
         RoadmapJob.REFINE_JUDGE: {verdict.value for verdict in JudgeVerdict},
         RoadmapJob.ALTERNATIVES: {verdict.value for verdict in Verdict},
         RoadmapJob.INTAKE: {result.value for result in CandidateResult},
-        RoadmapJob.FIX_PLAN: {result.value for result in FixPlanResult},
         RoadmapJob.FIX_CHECKS: {result.value for result in FixChecksResult},
         RoadmapJob.FIX_CONFLICT: {result.value for result in FixConflictResult},
         RoadmapJob.REVIEW: {result.value for result in ReviewResult},
@@ -158,28 +156,22 @@ def test_a_refine_wait_on_the_alternatives_verdict_is_a_first_pass(
     ]
 
 
-def test_the_fix_plan_success_results_are_results_of_the_fix_plan_job() -> None:
-    """A fix-plan attempt is a success only when it pushes a repair that its review finds better
-    than the review of the head in the same attempt (#5213)."""
-    assert SUCCESS_RESULTS[RoadmapJob.FIX_PLAN] <= {result.value for result in FixPlanResult}
-
-
 def test_result_line_serializes_per_run_tool_counts_without_arguments(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Fix-plan, refine, and alternatives result lines serialize `tool_calls` by run index and tool name without arguments (#5460)."""
+    """Refine, alternatives and retitle result lines serialize `tool_calls` by run index and tool name without arguments (#5460)."""
     import json
 
     from tests.support.roadmap_job_result import result_fields
 
     with caplog.at_level(logging.INFO):
-        for job in (RoadmapJob.FIX_PLAN, RoadmapJob.REFINE, RoadmapJob.ALTERNATIVES):
+        for job in (RoadmapJob.RETITLE, RoadmapJob.REFINE, RoadmapJob.ALTERNATIVES):
             log_job_result(
                 job,
                 "owner/repo",
                 42,
-                "revised"
-                if job is RoadmapJob.FIX_PLAN
+                "retitled"
+                if job is RoadmapJob.RETITLE
                 else ("ready" if job is RoadmapJob.REFINE else "none"),
                 tool_counts_by_run={1: {"read_file": 2, "grep": 1}, 2: {"read_file": 1}},
             )

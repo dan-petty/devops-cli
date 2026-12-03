@@ -11,7 +11,7 @@ issue again after the write. A label that another writer changed in between rais
 `RoadmapStatusLostError`, so a lost write is never silent. When the label is equal, it writes only
 the marks and the body of its caller. The store refuses either write with `RoadmapItemChangedError`
 when someone changed the Status since the caller read the item (ADR 0042, #5114). A dry run
-returns the would-be write and sends no request. Every job writes the Status through it: the rows `stage`, `stage_ready` and
+returns the would-be write and sends no request. Every job writes the Status through it: the rows `stage`, `watch` and
 `implement`, the runner Job (In Progress, In Review and Blocked), the Job report and the clear rules
 of a stop, refine, repair, intake, `devops roadmap return`, the claim of
 `devops repos worktrees add`, the release of an agent claim (`claim.py`), and `devops pr create` and

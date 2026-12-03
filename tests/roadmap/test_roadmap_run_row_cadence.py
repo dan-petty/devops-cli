@@ -1,4 +1,4 @@
-"""The cadence of the rows intake, stage, fix_plan, refine and alternatives: each row is due by the
+"""The cadence of the rows intake, stage, refine and alternatives: each row is due by the
 interval of its settings, and by its backlog interval while the queue that its last round recorded
 holds the threshold or more items; each runner gives its queue, and the round keeps it in
 `queues.json` (#5470)."""
@@ -21,8 +21,6 @@ from devops_cli.roadmap.run import (
     build_stub_table,
     run_due_jobs,
 )
-from devops_cli.roadmap.stage.stage_verify import FIX_PLAN_LABEL
-from tests.support.roadmap_jobs import due_job_runner
 from tests.support.roadmap_run import (
     NOW,
     POLL_KEY,
@@ -36,7 +34,6 @@ from tests.support.roadmap_run import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from datetime import datetime
     from pathlib import Path
 
@@ -89,9 +86,9 @@ def _round(
 
 
 def test_each_row_with_a_cadence_reads_the_section_of_its_name() -> None:
-    """The rows metrics, intake, stage, fix_plan, open, refine and alternatives of the lanes have a
-    cadence, and no other row has one. Each row reads the section of `roadmap` that has its name. A change that
-    builds a row again, such as the stage row of #4559, must keep its cadence."""
+    """The rows metrics, intake, stage, open, refine and alternatives of the lanes have a
+    cadence, and no other row has one. Each row reads the section of `roadmap` that has its name.
+    A change that builds a row again, such as the stage row of #4559, must keep its cadence."""
     roadmap = RoadmapConfig()
 
     found = {
@@ -101,7 +98,7 @@ def test_each_row_with_a_cadence_reads_the_section_of_its_name() -> None:
     }
 
     assert found == dict.fromkeys(
-        ("metrics", "incident", "intake", "stage", "open", "fix_plan", "refine", "alternatives"),
+        ("metrics", "incident", "intake", "stage", "open", "refine", "alternatives"),
         True,
     )
 
@@ -261,27 +258,6 @@ def test_the_intake_row_counts_every_candidate_of_its_round(tmp_path: Path) -> N
     )
 
     assert outcome.queue == 12
-
-
-@pytest.mark.parametrize(("mode", "queue"), [("off", None), ("plan", 2)])
-def test_the_fix_plan_row_counts_the_open_plans_with_the_label_unless_it_is_off(
-    mode: str,
-    queue: int | None,
-    seeded_store: InMemoryRoadmapStore,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """In the mode `off` the row reads nothing and gives no queue. In the mode `plan` it gives
-    the open pull requests that hold `verdict/fix-plan`."""
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_FIX_PLAN_MODE", mode)
-    for title in ("plan one", "plan two"):
-        seeded_store.seed_issue(title, pull_request=True, labels=(FIX_PLAN_LABEL,))
-    seeded_store.seed_issue("plan three", pull_request=True)
-    run: Callable[..., JobOutcome] = due_job_runner("fix_plan")
-
-    outcome = run(store=seeded_store, repo=REPO, clone_path=tmp_path)
-
-    assert outcome.queue == queue
 
 
 def test_the_alternatives_queue_is_the_count_of_unchecked_items_or_none() -> None:

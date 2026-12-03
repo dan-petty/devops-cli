@@ -177,7 +177,7 @@ FROM_THE_JOB = [
         id="plan-unticked-tasks",
     ),
     pytest.param(
-        FailureEvidence(text=TEXTS.stage_ready_needs_fix.format(pull=5)),
+        FailureEvidence(text="The review of the plan found an open finding."),
         FailureClass.PLAN_DEFECT,
         id="plan-open-finding",
     ),

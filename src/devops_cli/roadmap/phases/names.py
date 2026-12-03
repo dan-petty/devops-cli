@@ -15,4 +15,12 @@ class RunPhase(StrEnum):
     ALL = "all"
 
 
-__all__ = ["RunPhase"]
+class StagePhase(StrEnum):
+    """The phase that `devops roadmap stage --phase` runs: the stage Job has no one-process run."""
+
+    PREPARE = "prepare"
+    AGENT = "agent"
+    PUBLISH = "publish"
+
+
+__all__ = ["RunPhase", "StagePhase"]

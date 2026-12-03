@@ -460,7 +460,6 @@ def test_idle_records_zero_or_one_store_calls(
         retitle=TWENTY_MINUTES_AGO,
         stage=TWENTY_MINUTES_AGO,
         implement=recent,
-        plan_drift=recent,
         watch=recent,
         release_comments=recent,
         redeliver=recent,
@@ -470,7 +469,6 @@ def test_idle_records_zero_or_one_store_calls(
         cloudflare_status=recent,
         metrics=recent,
         alternatives=recent,
-        fix_plan=recent,
         open=recent,
         cleanup=recent,
     )

@@ -39,7 +39,6 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 | Point | Proposed chain | Bar before data / prerequisites |
 | :--- | :--- | :--- |
 | `intake.proposal` | `rule`, `model`, `fallback` | At least 100 closed shadow items where Jev matches the triage model on the field with zero false duplicate flags. |
-| `stage_ready.completeness` | `model`, `fallback` | Requires rebuilt per-criterion digest (`#4317`); <= 10% false holds and >= 80% missing-criterion recall on >= 30 labelled cases (>= 10 per class). |
 | `stage.explore_stop` | `rule` / `model`, `fallback` | Offline: >= 90% settled checkpoints on held-out half cutting >= 20% calls; Live: >= 40 `on` runs with lower median calls and no rise in plan refusals. |
 | `stage.tier_route` | `rule`, `model`, `fallback` | At least 100 runs with >= 15% per-merged-item cost reduction and no increase in stops (`#4284`). |
 | `resolve.question_class` | `model`, `fallback` | At least 30 questions in `continue` with zero misclassified `OWNER` questions (< 10% loss at 95% confidence). |

@@ -131,12 +131,6 @@
     ],
     [
      [
-      "eval-replay",
-      "Group 2 changes `src/devops_cli/ai/tasks/roadmap_stage_change.md`. A plan that changes the stage prompt or a check of the stage job must run `uv run devops roadmap eval stage --replay` in one group task and state the score before and after the change. Add that task."
-     ]
-    ],
-    [
-     [
       "paths",
       "Group 1 names `tests/roadmap/test_sample.py` in a task. The staged commit has no such file, and no group up to group 1 creates it. Name a file that exists. In a stage reply, make the group that creates it list it in `creates`. In a change folder, add the ` (new)` mark to the path on the `Changes:` line of `tasks.md`. No file has this name."
      ],

@@ -364,7 +364,7 @@ ROADMAP_COMMENT_REPEATS_REFUSED_TOTAL = Instrument(
     "Comments of a roadmap job that the store did not post, by row: the same text, with its "
     "commits, digests and run IDs left out, is in the job's trailing run of comments on the item "
     "and is less than 7 days old. The label row names the job: retitle, refine, alternatives, "
-    "intake, stage, implement, fix_plan, review or resolve, so the counter has at most 9 series",
+    "intake, stage, implement, review or resolve, so the counter has at most 8 series",
 )
 ROADMAP_RECORD_REPAIRS_TOTAL = Instrument(
     "devops_cli_roadmap_record_repairs_total",
@@ -447,23 +447,6 @@ ROADMAP_FIX_CHECKS_TOTAL = Instrument(
     InstrumentKind.COUNTER,
     "1",
     "Rewrites applied to fix mechanical stage gate problems, by site and path",
-)
-ROADMAP_FIX_PLAN_TOTAL = Instrument(
-    "devops_cli_roadmap_fix_plan_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "Attempts of the step fix-plan on a plan pull request with the label verdict/fix-plan, one count "
-    "for each attempt, by repository and result: revised for a pushed revision with fewer open "
-    "findings, cleared for a pushed revision with no open finding left (the label goes), regated "
-    "for a pushed plan that passes the checks in place of a head that they refused, dismissed for "
-    "a head with no open finding (the label goes, no push), unchanged for a revision that is not "
-    "better, stopped for a false premise, an open blocker or a head over the budget, failed for a "
-    "step that failed before a plan to push existed, unreadable for a plan that the plan reader "
-    "refused (no attempt and no result line), unreadable_findings for a comment with an unreadable "
-    "finding line (the label stays, no push), timeout for an attempt that spent the time budget "
-    "of the step or that SIGTERM ended after the budget, at the deadline of its Job (no push), and "
-    "evicted for an attempt that an eviction, a node drain or a stop of the Service ended (no "
-    "result line; the first 3 on a head use no attempt)",
 )
 ROADMAP_STAGE_PLAN_RECORD_TOTAL = Instrument(
     "devops_cli_roadmap_stage_plan_record_total",
@@ -684,7 +667,7 @@ ROADMAP_ROW_QUEUE_ITEMS = Instrument(
     InstrumentKind.GAUGE,
     "1",
     "Items in the queue of a roadmap row, by repo and row, as the last successful round of the row "
-    "counted them from the listing that it read (#5470). The rows intake, stage, fix_plan, refine "
+    "counted them from the listing that it read (#5470). The rows intake, stage, refine "
     "and alternatives send it. A round that fails or reads no listing sends nothing. One "
     "repository adds at most 5 series",
 )
@@ -758,7 +741,7 @@ ROADMAP_STAGE_GATE_REFUSALS_TOTAL = Instrument(
     "Replies of the stage model that a gate found a problem in, one count for each gate that "
     "found at least one problem in a reply, by repo and gate. A reply that two gates refuse adds "
     "1 to each. The gates run again on the reply that answers a problem, so the count is of "
-    "refused replies and not of refused items. One repository adds 18 series, one for each gate",
+    "refused replies and not of refused items. One repository adds 17 series, one for each gate",
 )
 ROADMAP_STAGE_GATE_PROBLEMS = Instrument(
     "devops_cli_roadmap_stage_gate_problems",
@@ -1175,7 +1158,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     DECISION_POINT_FAILED_TOTAL,
     ROADMAP_STAGE_TOTAL,
     ROADMAP_FIX_CHECKS_TOTAL,
-    ROADMAP_FIX_PLAN_TOTAL,
     ROADMAP_TOOL_CALLS_TOTAL,
     ROADMAP_RESOLVE_ANSWERS_TOTAL,
     ROADMAP_RESOLVE_USEFUL_TOTAL,
@@ -1418,7 +1400,6 @@ __all__ = [
     "ROADMAP_COMMENT_REPEATS_REFUSED_TOTAL",
     "ROADMAP_CONFLICTED_PULLS",
     "ROADMAP_FIX_CHECKS_TOTAL",
-    "ROADMAP_FIX_PLAN_TOTAL",
     "ROADMAP_INBOX_ITEMS",
     "ROADMAP_INTAKE_CANDIDATES_TOTAL",
     "ROADMAP_ISSUE_BRANCHES",
