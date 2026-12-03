@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.6](https://github.com/dan-petty/devops-cli/compare/v0.273.5...v0.273.6) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** skip pydantic-ai 2.78.0 and group it with fastmcp ([#8222](https://github.com/dan-petty/devops-cli/issues/8222)) ([72d5974](https://github.com/dan-petty/devops-cli/commit/72d5974a0ccbfed001f133f041dbec4ec6ec2064))
+
 ## [0.273.5](https://github.com/dan-petty/devops-cli/compare/v0.273.4...v0.273.5) (2026-12-03)
 
 
