@@ -681,7 +681,13 @@ def _log_stop(end: StageEnd, error: AgentRunError | DevOpsCLIError) -> None:
     """Write one line for the error that stopped the agent: the end, the type of the error and its
     HTTP status. The line holds no text of the model and no text of the body of the answer, so a
     person finds the cause of a failed model call in the log of the Job (#8205)."""
-    status = error.status_code if isinstance(error, ModelHTTPError) else None
+    status = (
+        error.status_code
+        if isinstance(error, ModelHTTPError)
+        else error.status
+        if isinstance(error, AIClientError)
+        else None
+    )
     print_muted(
         MESSAGES.roadmap.stage_agent_stopped.format(
             end=end.value, error=type(error).__name__, status="none" if status is None else status
