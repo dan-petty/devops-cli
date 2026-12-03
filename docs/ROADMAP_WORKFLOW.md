@@ -471,4 +471,3 @@ This section is the one place that names the work of the workflow that is not bu
 | Issue | Step | What it will change |
 | :--- | :--- | :--- |
 | #2867 | 6 Verify | A model evaluator marks a draft ready when it matches its issue and the project rules |
-| #4832 | All | The inbox lists an image digest that is not rolled. The read needs cluster credentials, which the pod of the Service does not hold |

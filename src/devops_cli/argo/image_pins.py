@@ -45,6 +45,12 @@ class PinCheck:
         return self.error is None and self.current == self.pin.digest
 
 
+def short_digest(digest: str) -> str:
+    """The algorithm and the first 12 characters of `digest`, as a line of text shows it."""
+    algorithm, _, value = digest.partition(":")
+    return f"{algorithm}:{value[:12]}" if value else digest
+
+
 def _pin(entry: str) -> ImagePin | None:
     # A kustomize image override is `[<name>=]<new name>[:<tag>][@<digest>]`, and a tag is in the
     # last path component, after its `:`.

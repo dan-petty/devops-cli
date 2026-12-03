@@ -31,6 +31,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_FACT_READS,
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_LINKS,
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_SEARCH_RESULTS,
+    CONST_ROADMAP_INBOX_DIGEST_APPLICATION,
     CONST_ROADMAP_LABELS_PATH,
     CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS,
     CONST_URL_GITHUB_API_BASE,
@@ -1704,6 +1705,23 @@ def inbox_requests(
     return tuple(reads), ()
 
 
+def digest_requests() -> tuple[PlannedRequest, ...]:
+    """What the digest class of `devops roadmap inbox` reads besides GitHub (#4832): the Argo CD
+    Application of the product, then the registry of each image that it pins to a digest. The
+    run makes them once, for the first repository."""
+    from devops_cli.argo.argo_plans import plan_argocd_apps_status
+
+    return (
+        *plan_argocd_apps_status(CONST_ROADMAP_INBOX_DIGEST_APPLICATION),
+        PlannedRequest(
+            method="GET",
+            target="<registry>/v2/<image>/manifests/<tag>",
+            condition="the Application pins an image to a digest",
+            repeat="for each pinned image",
+        ),
+    )
+
+
 def repair_requests(
     repo: str,
 ) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
@@ -1756,6 +1774,7 @@ __all__ = [
     "alternatives_requests",
     "branches_requests",
     "consolidate_requests",
+    "digest_requests",
     "explain_requests",
     "fix_plan_requests",
     "implement_requests",

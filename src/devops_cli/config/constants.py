@@ -4477,6 +4477,8 @@ CONST_ROADMAP_LABELS_PATH: Final[str] = ".github/labels.yml"
 CONST_ROADMAP_INBOX_CLAIM_DAYS: Final[int] = 7
 CONST_ROADMAP_RELEASE_BRANCH_PREFIX: Final[str] = "release-please--branches--"
 CONST_ROADMAP_INBOX_LABEL_NAMES: Final[int] = 5
+# The Argo CD Application whose image pins the digest class of the inbox reads (#4832).
+CONST_ROADMAP_INBOX_DIGEST_APPLICATION: Final[str] = "devops"
 CONST_ROADMAP_TYPE_LABEL_PREFIX: Final[str] = "type/"
 CONST_ROADMAP_PRIORITY_LABEL_PREFIX: Final[str] = "priority/"
 CONST_ROADMAP_SCOPE_LABEL_PREFIX: Final[str] = "scope/"

@@ -5723,10 +5723,6 @@ class RoadmapMessages:
     inbox_no_repos: str = (
         "The inbox has no repository to read. Set service.repos, or pass --repo owner/name."
     )
-    inbox_footer: str = (
-        "Not listed: an image digest that is not rolled yet. "
-        "Run `devops argo cd applications get devops` to read it."
-    )
     inbox_headings: dict[str, str] = field(
         default_factory=lambda: {
             "plan": "Ready plan pull requests of the jobs (G1)",
@@ -5742,6 +5738,7 @@ class RoadmapMessages:
             "claim": "Claims with no activity for {days} days",
             "labels": "Repository state that a person owns",
             "queue": "The stage job waits for deliveries",
+            "digest": "Image digests that Argo CD has not rolled",
             "person": "Pull requests of people and agents",
             "owner": "Open owner questions",
         }
@@ -5780,6 +5777,17 @@ class RoadmapMessages:
                 "round still takes New items."
             ),
             "owner": "{title}: the owner question waits: {question}",
+            "digest_moved": (
+                "{image} runs the digest {pinned}, and its tag names the digest {current} now"
+            ),
+            "digest_unread": (
+                "{image} runs the digest {pinned}, and the registry gave no digest for its tag: "
+                "{error}"
+            ),
+            "digest_no_cluster": (
+                "The image digests of the Application {application} are not read: the read "
+                "needs the cluster ({error})"
+            ),
         }
     )
     inbox_clears: dict[str, str] = field(
@@ -5827,6 +5835,7 @@ class RoadmapMessages:
                 "No action: the stage job takes the item again when the wait of the class ends. "
                 "`devops roadmap explain {number} --repo {repo}` says what it waits for."
             ),
+            "digest": "devops argo cd applications get {application}",
             "claim": "devops roadmap release {number} --repo {repo} --confirm",
             "labels": "devops gh label sync --repo {repo}",
             "queue": (

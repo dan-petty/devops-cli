@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from devops_cli.argo.client import ArgoCDEndpoint, resolve_argocd_endpoint
+from devops_cli.argo.client import ArgoCDEndpoint, read_application, resolve_argocd_endpoint
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import SSRFBlockedError
 from devops_cli.exceptions.config import ConfigurationError
@@ -107,3 +107,29 @@ def test_the_client_dials_the_configured_level(
         client.get(f"{endpoint.base_url}/api/v1/applications")
 
     assert (endpoint.level, web.recorded) == (EgressLevel.LOOPBACK, [])
+
+
+def test_an_application_is_read_with_the_bearer_token_of_the_keyring(
+    config: Callable[..., Path], keyring_store: FakeKeyring, web: WebFake
+) -> None:
+    """The read sends one GET to the API path of the Application, with the stored token (#4832)."""
+    keyring_store.values["argocd_token"] = "test-token"
+    web.respond("GET", "https://example.com/api/v1/applications/devops", 200, {"spec": {}})
+    config(argocd={"url": "https://example.com"})
+
+    application = read_application(load_settings(), "devops")
+
+    assert application == {"spec": {}}
+    assert [(request.method, request.url) for request in web.recorded] == [
+        ("GET", "https://example.com/api/v1/applications/devops")
+    ]
+
+
+def test_an_application_read_without_a_url_raises_the_error_that_names_the_setting(
+    config: Callable[..., Path], keyring_store: FakeKeyring
+) -> None:
+    """With no `argocd.url` no request is sent, and the inbox shows that the read needs the cluster."""
+    config(argocd={"url": None})
+
+    with pytest.raises(ConfigurationError, match=r"argocd\.url"):
+        read_application(load_settings(), "devops")

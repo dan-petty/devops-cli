@@ -21,6 +21,9 @@ its head commit failed. A pull request that a runner Job holds is not listed: th
 The release pull request is the open one whose head branch starts with the prefix of
 release-please.
 
+**The cluster's lines** come from the caller, because this module reads GitHub only: the image
+digests that Argo CD has not rolled, class `digest` (`inbox_digest.py`, #4832).
+
 **The people's lines** are every other open pull request, so a person's own pull requests are
 apart from the jobs'. A draft is marked as a draft. The open owner question of an item (#3077)
 joins them: its job record holds `owner_question.hash` and no `owner_question.answer`, and the
@@ -512,12 +515,15 @@ def read_inbox(
     planned_limit: int,
     draft_days: int,
     wait_days: int,
+    cluster_lines: Sequence[InboxLine] = (),
 ) -> Inbox:
     """What waits for a person in `repo` at `now`. It reads the open items, the open pull
     requests, the labels and the labels file, and the newest commit of that file when the labels
     differ, and writes nothing. A line states when the count of Planned items is at
     `planned_limit`, the limit of the stage job. A read that fails raises its error, and the
-    labels file of a repository that has none fails the read."""
+    labels file of a repository that has none fails the read. `cluster_lines` are lines that the
+    caller read from the cluster, such as the digest lines of #4832: this function reads GitHub
+    only, so it takes them as they are and orders them with the others."""
     items = store.open_items()
     pulls = store.open_pulls()
     named = _named_pulls(items)
@@ -533,6 +539,7 @@ def read_inbox(
         *_claim_lines(items, pulls, repo, now),
         *_label_lines(store, repo, now),
         *_queue_lines(items, repo, planned_limit),
+        *cluster_lines,
     ]
     ordered = sorted((_marked(line, wait_days) for line in lines), key=_order)
     return Inbox(
@@ -575,22 +582,20 @@ def _counts(lines: Sequence[InboxLine]) -> str:
 
 def render_inbox(inbox: Inbox, *, repo: str, kinds: frozenset[InboxKind] | None = None) -> str:
     """The inbox as the report of the command: the title, the count of the lines of each class,
-    a section for each kind that has a line, the jobs' sections first, then the people's, and the
-    note on what the inbox leaves out. `kinds` keeps the lines of those classes only, and the
+    and a section for each kind that has a line, the jobs' sections first, then the people's.
+    `kinds` keeps the lines of those classes only, and the
     counts stay complete (#3494)."""
     texts = MESSAGES.roadmap
     every = (*inbox.jobs, *inbox.people)
     if not every:
-        return f"{texts.inbox_empty.format(repo=repo)}\n\n{texts.inbox_footer}"
+        return texts.inbox_empty.format(repo=repo)
     lines = [line for line in every if kinds is None or line.kind in kinds]
     sections = [
         _render_section(kind, [line for line in lines if line.kind is kind])
         for kind in InboxKind
         if any(line.kind is kind for line in lines)
     ]
-    return "\n\n".join(
-        [texts.inbox_title.format(repo=repo), _counts(every), *sections, texts.inbox_footer]
-    )
+    return "\n\n".join([texts.inbox_title.format(repo=repo), _counts(every), *sections])
 
 
 def emit_inbox_counts(inbox: Inbox, *, repo: str) -> None:
