@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.1](https://github.com/dan-petty/devops-cli/compare/v0.273.0...v0.273.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **k8s:** take the roadmap key models from the Service configuration ([#8186](https://github.com/dan-petty/devops-cli/issues/8186)) ([4dccb90](https://github.com/dan-petty/devops-cli/commit/4dccb90d6c0c9ea0f343c577a4e81697b442d7d9)), closes [#8175](https://github.com/dan-petty/devops-cli/issues/8175)
+* **roadmap:** result lines name the cause and skip a dry run ([#8191](https://github.com/dan-petty/devops-cli/issues/8191)) ([df03e0a](https://github.com/dan-petty/devops-cli/commit/df03e0a585564c5418b1528ba335cec6b2282e67)), closes [#8176](https://github.com/dan-petty/devops-cli/issues/8176)
+
 ## [0.273.0](https://github.com/dan-petty/devops-cli/compare/v0.272.0...v0.273.0) (2026-12-03)
 
 
