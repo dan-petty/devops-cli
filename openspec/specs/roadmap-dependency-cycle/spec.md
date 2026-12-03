@@ -118,6 +118,10 @@ An open tracker that is no ancestor of the item SHALL give its open sub-issues i
 - **WHEN** the Dependencies section names an open tracker whose one sub-issue is closed, and an open item with the label `type/epic` and no sub-issue
 - **THEN** `open_dependency` gives no reason
 
+#### Scenario: A parent whose sub-issues are all closed
+- **WHEN** the Dependencies section names an open item that has one sub-issue, and that sub-issue is closed, so the stage and refine jobs read the item as a leaf (#8218)
+- **THEN** `open_dependency` gives no reason, because the rule counts closed sub-issues too
+
 #### Scenario: A nested tracker
 - **WHEN** the Dependencies section names the open tracker T and the open tracker S, where T holds S and the plain item C, and S holds the item B
 - **THEN** the reason names `#B, #C`, each once

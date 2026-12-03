@@ -618,7 +618,8 @@ class Item(BaseModel):
     author's relation to the repository, and `author_login` the author's login, as on
     `IssueRecord`: the jobs take only an Item that the owner, a member or a collaborator opened,
     or that the bot of the Service App or of the workflows opened (#2478, #3502). `sub_issues` is how many
-    sub-issues the issue has, as on `IssueRecord`: an Item with some is a tracker. `parent` is the
+    sub-issues the issue has, and `sub_issues_completed` how many of them are closed, as on
+    `IssueRecord`: an Item with an open one is a tracker (#8218). `parent` is the
     number of the issue that has the Item as a sub-issue, as on `IssueRecord` (#6450). `updated_at`
     is when the issue last changed, and `comments` how many comments it holds, as on `IssueRecord`.
     `foreign_record` says that the body holds a record that was written for another issue, as on
@@ -638,6 +639,7 @@ class Item(BaseModel):
     author_association: str | None = None
     author_login: str | None = None
     sub_issues: int = 0
+    sub_issues_completed: int = 0
     parent: int | None = None
     updated_at: datetime | None = None
     comments: int = 0
@@ -664,8 +666,18 @@ class Item(BaseModel):
 
     @property
     def is_tracker(self) -> bool:
-        """Whether the Item is a tracker: it has sub-issues or the label `type/epic`, so its
-        sub-issues deliver it and no job plans or refines it of its own (#1985, #3703)."""
+        """Whether the Item is a tracker: it has an open sub-issue or the label `type/epic`, so
+        its sub-issues deliver it and no job plans or refines it of its own (#1985, #3703). A
+        parent whose sub-issues are all closed has nothing left to deliver it (#8218)."""
+        return (
+            self.sub_issues > self.sub_issues_completed or CONST_ROADMAP_EPIC_LABEL in self.labels
+        )
+
+    @property
+    def is_parent(self) -> bool:
+        """Whether the Item has a sub-issue, open or closed, or the label `type/epic`. The
+        dependency rule reads this test: a parent with only closed sub-issues is delivered, so it
+        holds no dependent back (#6450, #8218)."""
         return self.sub_issues > 0 or CONST_ROADMAP_EPIC_LABEL in self.labels
 
 
@@ -750,7 +762,8 @@ class IssueRecord(BaseModel):
     last changed: any write to it, a comment included, moves it. `comments` is how many comments
     the issue holds, which only a comment moves: a write to the body or the labels does not.
     `sub_issues` is how many
-    sub-issues GitHub records for the issue, open or closed. `parent` is the number of the issue
+    sub-issues GitHub records for the issue, open or closed, and `sub_issues_completed` is how
+    many of them are closed (#8218). `parent` is the number of the issue
     of the same repository that has the issue as a sub-issue. `blocked_by` is how many issues
     GitHub records as blocking the issue, open or closed (#1127). `merged_at` is when a pull
     request merged, from `pull_request.merged_at` of the listing, and None for an issue and for a
@@ -779,6 +792,7 @@ class IssueRecord(BaseModel):
     merged_at: datetime | None = None
     comments: int = 0
     sub_issues: int = 0
+    sub_issues_completed: int = 0
     parent: int | None = None
     blocked_by: int = 0
     job_record: JobRecord = Field(default_factory=dict)

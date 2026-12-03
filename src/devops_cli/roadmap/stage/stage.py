@@ -749,7 +749,7 @@ class _Judge:
         )
 
     def _tracker(self, item: Item) -> str | None:
-        """A tracker has sub-issues or the label `type/epic`: its sub-issues deliver it, so no
+        """A tracker has open sub-issues or the label `type/epic`: its sub-issues deliver it, so no
         plan of its own makes sense (#1985). `Item.is_tracker` holds the one test of it (#3703)."""
         return MESSAGES.roadmap.stage_left_tracker if item.is_tracker else None
 
