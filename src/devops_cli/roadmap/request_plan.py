@@ -37,8 +37,9 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_DEPS_DEV_DEPENDENTS_URL,
+    DEFAULT_DEPS_DEV_PACKAGE_URL,
     DEFAULT_DEPS_DEV_PROJECT_URL,
-    DEFAULT_PYPI_PACKAGE_URL,
+    DEFAULT_DEPS_DEV_VERSION_URL,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.dry_run.requests import PlannedRequest, both, render_request_plan
@@ -645,6 +646,8 @@ def alternatives_requests(
     )
     fact_repeat = rep["fact"].format(limit=CONST_ROADMAP_ALTERNATIVES_MAX_FACT_READS)
     repository = _p("repository")
+    package_parts = {"system": _p("system"), "name": _p("package")}
+    package_url = DEFAULT_DEPS_DEV_PACKAGE_URL.format(**package_parts)
     facts = [
         store.gh(
             gh.repository_args(repository),
@@ -659,9 +662,18 @@ def alternatives_requests(
             repeat=fact_repeat,
         ),
         PlannedRequest(
-            method=methods["pypi"],
-            target=texts.plan_targets["pypi_package"].format(subject=_p("package")),
-            argv=("GET", DEFAULT_PYPI_PACKAGE_URL.format(name=_p("package"))),
+            method=methods["deps_dev"],
+            target=texts.plan_targets["deps_dev_package"].format(subject=_p("package")),
+            argv=("GET", package_url),
+            repeat=fact_repeat,
+        ),
+        PlannedRequest(
+            method=methods["deps_dev"],
+            target=texts.plan_targets["deps_dev_version"].format(subject=_p("package")),
+            argv=(
+                "GET",
+                DEFAULT_DEPS_DEV_VERSION_URL.format(**package_parts, version=_p("version")),
+            ),
             repeat=fact_repeat,
         ),
     ]

@@ -225,6 +225,13 @@ CONST_AGENTS_MD_MANIFESTS: Final[tuple[tuple[str, str], ...]] = (
     ("package.json", "Node.js"),
     ("go.mod", "Go"),
 )
+# The package system of deps.dev that each manifest at the root of a repository names (#4654).
+CONST_PROJECT_PACKAGE_SYSTEMS: Final[tuple[tuple[str, str], ...]] = (
+    (CONST_PYPROJECT_FILENAME, "PYPI"),
+    ("Cargo.toml", "CARGO"),
+    ("package.json", "NPM"),
+    ("go.mod", "GO"),
+)
 CONST_UV_LOCK_FILENAME = "uv.lock"
 # The lockfile of npm, which records the sha512 of every package of a `package.json`.
 CONST_NPM_LOCKFILE: Final[str] = "package-lock.json"
@@ -3981,11 +3988,6 @@ CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES: Final[int] = 10
 CONST_ROADMAP_ALTERNATIVES_MAX_FACT_READS: Final[int] = 30
 CONST_ROADMAP_ALTERNATIVES_SEARCH_RESULTS: Final[int] = 5
 CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
-# A PyPI package states its license in `license_expression`, in `license` (a name when it is short,
-# else the whole text) or in a classifier that starts with the prefix.
-CONST_ROADMAP_ALTERNATIVES_MAX_LICENSE_CHARS: Final[int] = 100
-CONST_ROADMAP_ALTERNATIVES_LICENSE_CLASSIFIER: Final[str] = "License :: "
-CONST_ROADMAP_ALTERNATIVES_CLASSIFIER_SEPARATOR: Final[str] = " :: "
 # The longest body, in tokens, that reaches the model with an item: a quarter of a window of 65,536
 # tokens. A larger window gives no larger cap (#3206).
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384

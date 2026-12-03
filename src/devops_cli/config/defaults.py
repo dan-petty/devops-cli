@@ -1065,9 +1065,15 @@ DEFAULT_ROADMAP_ALTERNATIVES_INVENTORY_PATHS: tuple[str, ...] = (
     "src/devops_cli/roadmap/runner_tools.py",
     "src/devops_cli/infra/ansible_facts.py",
 )
-# The PyPI JSON API reads of a package (`{name}` is one URL path segment) and its timeout.
-DEFAULT_PYPI_PACKAGE_URL: str = "https://pypi.org/pypi/{name}/json"
-DEFAULT_PYPI_TIMEOUT_SECONDS: float = 10.0
+# The deps.dev reads of one package (`{system}`, `{name}` and `{version}` are one URL path segment
+# each): the package record, which lists its versions, and the record of one version, which holds
+# its license, its publish date and its related projects (#4654).
+DEFAULT_DEPS_DEV_PACKAGE_URL: str = "https://api.deps.dev/v3/systems/{system}/packages/{name}"
+DEFAULT_DEPS_DEV_VERSION_URL: str = (
+    "https://api.deps.dev/v3/systems/{system}/packages/{name}/versions/{version}"
+)
+# The page of a package on the deps.dev site (`{system}` in lower case).
+DEFAULT_DEPS_DEV_PAGE_URL: str = "https://deps.dev/{system}/{name}"
 # The deps.dev read of the package versions that name a project as their source (`{project}` is
 # the project key, such as `github.com/<owner>/<name>`, as one URL path segment) and its
 # timeout (#4661).

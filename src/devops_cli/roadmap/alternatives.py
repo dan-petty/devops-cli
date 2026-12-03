@@ -17,7 +17,7 @@ class, and the job makes no model call and no web search for it. The reference s
 queries of its body only (#4672).
 
 **The run.** For every other item, `investigate` of refine's investigation runs the agent with
-three tools: a web search, a GitHub repository read and a PyPI package read. A reply
+three tools: a web search, a GitHub repository read and a deps.dev package read. A reply
 that follows no answered search gets one more turn to search; the job refuses a second reply that
 follows no answered search, and refuses `not-applicable` from the model. The tools are the only sources. They
 keep the URLs they returned, the facts they read and the searches they ran, and the job writes
@@ -109,15 +109,12 @@ from devops_cli.ai.context_budget import truncate_to_token_limit
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.ai.web_search import normalize_url
 from devops_cli.config.constants import (
-    CONST_ROADMAP_ALTERNATIVES_CLASSIFIER_SEPARATOR,
     CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER,
     CONST_ROADMAP_ALTERNATIVES_END_MARKER,
-    CONST_ROADMAP_ALTERNATIVES_LICENSE_CLASSIFIER,
     CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS,
     CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS,
     CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS,
     CONST_ROADMAP_ALTERNATIVES_MAX_FACT_READS,
-    CONST_ROADMAP_ALTERNATIVES_MAX_LICENSE_CHARS,
     CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES,
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_CODE_SEARCHES,
     CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR,
@@ -133,8 +130,10 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_BRAIN_FACT_TTL_SECONDS,
-    DEFAULT_PYPI_PACKAGE_URL,
-    DEFAULT_PYPI_TIMEOUT_SECONDS,
+    DEFAULT_DEPS_DEV_PACKAGE_URL,
+    DEFAULT_DEPS_DEV_PAGE_URL,
+    DEFAULT_DEPS_DEV_TIMEOUT_SECONDS,
+    DEFAULT_DEPS_DEV_VERSION_URL,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.dry_run.requests import PlannedRequest
@@ -144,10 +143,11 @@ from devops_cli.exceptions.git import (
     GitHubRateLimitError,
 )
 from devops_cli.exceptions.roadmap import RoadmapAlternativesError
-from devops_cli.github.repo_ref import is_name_segment, is_repository_name
+from devops_cli.github.repo_ref import is_repository_name
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.lang import MESSAGES
+from devops_cli.project.profile import resolve_profile
 from devops_cli.roadmap.adr import Adr, fit_to_budget, item_names_tool, read_adrs, rejects
 from devops_cli.roadmap.agent_run import error_answer
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
@@ -173,6 +173,7 @@ from devops_cli.roadmap.decision_point import Mode, ResolverChain, chain_of
 from devops_cli.roadmap.decision_step import Band
 from devops_cli.roadmap.failure import FailureClass, failure_class_of
 from devops_cli.roadmap.inventory import (
+    SOURCE_REPO,
     Inventory,
     canonical_id,
     project_of,
@@ -243,9 +244,6 @@ _FIX_TYPE = "fix"
 
 
 _TOOL_VERDICTS = frozenset({Verdict.COVERS, Verdict.PARTLY})
-# The rank of each name of a URL of a PyPI package, the source first: a home page is often a site.
-_PROJECT_URL_RANK = {"source": 0, "source code": 0, "repository": 0, "code": 0, "homepage": 1}
-_OTHER_URL_RANK = 2
 # The verdicts that the model cannot give. The job sets `not-applicable` for a skip class, and it
 # sets `rejected` and `in-use` when it confirms what the model says in `adr` and `in_use` (#3505).
 _JOB_VERDICTS = frozenset({Verdict.NOT_APPLICABLE, Verdict.REJECTED, Verdict.IN_USE})
@@ -280,8 +278,8 @@ class AlternativesReply(BaseModel):
 @dataclass(frozen=True)
 class ToolFacts:
     """What a fact tool read of one tool: `last_activity` is the last push of a repository, or the
-    latest upload of a PyPI package. `project` is the GitHub project of the tool, the deps.dev
-    project key of a repository or of the source that a PyPI package names (#4661)."""
+    publish date of the default version of a package. `project` is the GitHub project of the tool,
+    the deps.dev project key of a repository or of the source that a package names (#4661)."""
 
     name: str
     url: str
@@ -300,82 +298,168 @@ class ToolFacts:
         )
 
 
-class _PyPIInfo(BaseModel):
-    name: str
-    version: str
-    license_expression: str | None = None
-    license: str | None = None
-    classifiers: list[str] = Field(default_factory=list)
-    package_url: str
-    project_urls: dict[str, str] | None = None
+# The deps.dev package system of each package URL type that the tool reads.
+_DEPS_DEV_SYSTEMS: Final[dict[str, str]] = {
+    "pypi": "PYPI",
+    "cargo": "CARGO",
+    "npm": "NPM",
+    "golang": "GO",
+    "maven": "MAVEN",
+    "nuget": "NUGET",
+    "gem": "RUBYGEMS",
+}
+_NO_NAME_CHARS = frozenset(" ?#\\")
+
+
+class _DepsDevVersionKey(BaseModel):
+    name: str = ""
+    version: str = ""
+
+
+class _DepsDevListedVersion(BaseModel):
+    """One version in the package record of deps.dev."""
+
+    version_key: _DepsDevVersionKey = Field(validation_alias="versionKey")
+    is_default: bool = Field(default=False, validation_alias="isDefault")
+
+
+class _DepsDevPackageRecord(BaseModel):
+    """The package record of `api.deps.dev/v3/systems/<system>/packages/<name>`."""
+
+    versions: list[_DepsDevListedVersion] = Field(default_factory=list)
+
+    @property
+    def default(self) -> _DepsDevVersionKey | None:
+        return next((v.version_key for v in self.versions if v.is_default), None)
+
+
+class _DepsDevProject(BaseModel):
+    project_key: dict[str, str] = Field(default_factory=dict, validation_alias="projectKey")
+    relation_type: str = Field(default="", validation_alias="relationType")
+
+
+class _DepsDevLink(BaseModel):
+    label: str = ""
+    url: str = ""
+
+
+class _DepsDevVersion(BaseModel):
+    """The record of one version, as `api.deps.dev/v3/systems/<system>/packages/<name>/versions/
+    <version>` gives it."""
+
+    published_at: datetime | None = Field(default=None, validation_alias="publishedAt")
+    licenses: list[str] = Field(default_factory=list)
+    links: list[_DepsDevLink] = Field(default_factory=list)
+    related_projects: list[_DepsDevProject] = Field(
+        default_factory=list, validation_alias="relatedProjects"
+    )
 
     @property
     def project(self) -> str | None:
-        """The GitHub project that the package names as its source: a `Source`, `Repository` or
-        `Code` URL first, then its home page, then any other URL of it (#4661)."""
-        urls = self.project_urls or {}
-        ranked = sorted(urls, key=lambda key: _PROJECT_URL_RANK.get(key.lower(), _OTHER_URL_RANK))
-        return source_project(urls[key] for key in ranked)
-
-    @property
-    def license_name(self) -> str | None:
-        """The license the package states: its SPDX expression, else its `license` field when that
-        is a name and not a whole text, else the name in its first `License ::` classifier."""
-        if self.license_expression:
-            return self.license_expression
-        text = (self.license or "").strip()
-        if text and "\n" not in text and len(text) <= CONST_ROADMAP_ALTERNATIVES_MAX_LICENSE_CHARS:
-            return text
-        classifier = next(
-            (
-                c
-                for c in self.classifiers
-                if c.startswith(CONST_ROADMAP_ALTERNATIVES_LICENSE_CLASSIFIER)
-            ),
-            None,
+        """The GitHub project that the version names as its source: a related project of the
+        relation `SOURCE_REPO` first, then a link with that label, then any other link (#4661).
+        A string that is no URL names no project."""
+        related = sorted(self.related_projects, key=lambda p: p.relation_type != SOURCE_REPO)
+        links = sorted(self.links, key=lambda link: link.label != SOURCE_REPO)
+        return source_project(
+            [
+                *(f"https://{project.project_key.get('id', '')}" for project in related),
+                *(link.url for link in links),
+            ]
         )
-        if classifier is None:
-            return None
-        return classifier.rsplit(CONST_ROADMAP_ALTERNATIVES_CLASSIFIER_SEPARATOR, 1)[-1]
 
 
-class _PyPIFile(BaseModel):
-    upload_time_iso_8601: datetime
+class _DepsDevPackage(BaseModel):
+    """What the deps.dev read of one package keeps: the default version, its license and its
+    publish date, and the GitHub project it names as its source."""
+
+    name: str
+    version: str
+    license: str | None = None
+    published_at: datetime | None = None
+    project: str | None = None
 
 
-class _PyPIPackage(BaseModel):
-    """A package as `https://pypi.org/pypi/<name>/json` gives it."""
-
-    info: _PyPIInfo
-    urls: list[_PyPIFile] = Field(default_factory=list)
-
-    @property
-    def last_upload(self) -> datetime | None:
-        return max((file.upload_time_iso_8601 for file in self.urls), default=None)
-
-
-# The PyPI facts of the process and of the cache Valkey, by the canonical name of the package
-# (#4668). PyPI answers each client the same, so the facts are shared for 24 hours.
-_PYPI_FACTS: TieredMapping[_PyPIPackage | None] = TieredMapping(
-    f"{CONST_VALKEY_BRAIN_PREFIX}:fact:pypi",
-    TypeAdapter(_PyPIPackage | None),
+# The package facts of the process and of the cache Valkey, by the system and the canonical name of
+# the package (#4668). deps.dev answers each client the same, so the facts are shared for 24 hours.
+_DEPS_DEV_PACKAGE_FACTS: TieredMapping[_DepsDevPackage | None] = TieredMapping(
+    f"{CONST_VALKEY_BRAIN_PREFIX}:fact:deps-dev-package",
+    TypeAdapter(_DepsDevPackage | None),
     ttl=DEFAULT_BRAIN_FACT_TTL_SECONDS,
 )
 
 
-@cached(_PYPI_FACTS, key=canonicalize_name)
-def _read_pypi(name: str) -> _PyPIPackage | None:
-    """The PyPI record of package `name`, or None when PyPI has no such package. Raises on any
-    other failed read. The read goes through the fact cache of the project brain (#4668): a
-    package that a process or another pod read in the last 24 hours, in any spelling of its name,
-    sends no request, and a failed read keeps nothing."""
-    url = DEFAULT_PYPI_PACKAGE_URL.format(name=quote(name, safe=""))
+def _package_key(system: str, name: str) -> str:
+    """The cache key of a package: a PyPI package by its canonical name, any other by its name."""
+    return f"{system}/{canonicalize_name(name) if system == 'PYPI' else name}"
+
+
+def _get(url: str) -> httpx2.Response:
     with http_client(EgressLevel.PUBLIC) as client:
-        response = client.get(url, timeout=DEFAULT_PYPI_TIMEOUT_SECONDS)
+        return client.get(url, timeout=DEFAULT_DEPS_DEV_TIMEOUT_SECONDS)
+
+
+@cached(_DEPS_DEV_PACKAGE_FACTS, key=_package_key)
+def _read_deps_dev_package(system: str, name: str) -> _DepsDevPackage | None:
+    """The default version of package `name` of `system` as deps.dev gives it, or None when deps.dev
+    has no such package or no default version of it. Raises on any other failed read. The read goes
+    through the fact cache of the project brain (#4668): a package that a process or another pod
+    read in the last 24 hours, in any spelling of its name, sends no request, and a failed read
+    keeps nothing."""
+    response = _get(DEFAULT_DEPS_DEV_PACKAGE_URL.format(system=system, name=quote(name, safe="")))
     if response.status_code == httpx2.codes.NOT_FOUND:
         return None
     response.raise_for_status()
-    return _PyPIPackage.model_validate(response.json())
+    default = _DepsDevPackageRecord.model_validate_json(response.content).default
+    if default is None:
+        return None
+    response = _get(
+        DEFAULT_DEPS_DEV_VERSION_URL.format(
+            system=system,
+            name=quote(name, safe=""),
+            version=quote(default.version, safe=""),
+        )
+    )
+    response.raise_for_status()
+    version = _DepsDevVersion.model_validate_json(response.content)
+    return _DepsDevPackage(
+        name=default.name or name,
+        version=default.version,
+        license=", ".join(version.licenses) or None,
+        published_at=version.published_at,
+        project=version.project,
+    )
+
+
+def _is_package_name(name: str) -> bool:
+    """Whether `name` is a package name that goes in one URL path segment: not empty, printable
+    ASCII, with no space, `?`, `#` or `\\`, and with no `..` segment."""
+    return (
+        bool(name)
+        and name.isascii()
+        and name.isprintable()
+        and not _NO_NAME_CHARS & set(name)
+        and ".." not in name.split("/")
+    )
+
+
+def package_systems_of(inventory: Inventory | None, source: Path | None) -> tuple[str, ...]:
+    """The deps.dev package systems of the repository, in name order: the systems of the project
+    profile of the clone at `source` when the run has one, and the system of the package URL type
+    of each package key of `inventory`, which every round reads. A type that is no deps.dev system
+    adds none (#4654)."""
+    systems: set[str] = set()
+    if source is not None:
+        systems.update(resolve_profile(source).profile.package_systems)
+    if inventory is not None:
+        kinds = (key.partition(":")[0] for key in inventory.packages)
+        systems.update(_DEPS_DEV_SYSTEMS[kind] for kind in kinds if kind in _DEPS_DEV_SYSTEMS)
+    return tuple(sorted(systems))
+
+
+def alternatives_prompt(systems: Sequence[str]) -> str:
+    """The task prompt of the check, with the package `systems` of the repository, or `none`."""
+    return load_task_prompt(_PROMPT).replace("{{package_systems}}", ", ".join(systems) or "none")
 
 
 def _day(moment: datetime | None) -> str:
@@ -517,42 +601,47 @@ class AlternativesTools(ResearchToolset):
             ]
         )
 
-    def pypi_package(self, name: str) -> str:
-        """Read the facts of a package on PyPI: its license, latest version and the date of its
-        latest upload.
+    def deps_dev_package(self, system: str, name: str) -> str:
+        """Read the facts of a package from deps.dev: the license, the latest version and the
+        publish date of its default version.
 
         Args:
-            name: The package name as PyPI spells it.
+            system: The package system: PYPI, CARGO, NPM, GO, MAVEN, NUGET or RUBYGEMS.
+            name: The package name as its system spells it, such as `httpx` or `@types/node`.
         """
         texts = MESSAGES.roadmap
-        if not is_name_segment(name):
+        system = system.strip().upper()
+        if system not in _DEPS_DEV_SYSTEMS.values() or not _is_package_name(name):
             return texts.alternatives_bad_package
         if self._spent():
             return texts.alternatives_fact_limit
         try:
-            package = _read_pypi(name)
+            package = _read_deps_dev_package(system, name)
         except (httpx2.HTTPError, ValueError) as exc:
-            logger.warning("A PyPI read of the alternatives check failed: %s.", type(exc).__name__)
+            logger.warning(
+                "A deps.dev package read of the alternatives check failed: %s.", type(exc).__name__
+            )
             return texts.alternatives_read_failed.format(error=type(exc).__name__)
         if package is None:
-            return texts.alternatives_no_package.format(name=name)
+            return texts.alternatives_no_package.format(name=name, system=system)
+        url = DEFAULT_DEPS_DEV_PAGE_URL.format(system=system.lower(), name=quote(name, safe=""))
         self._learn(
             ToolFacts(
-                name=package.info.name,
-                url=normalize_url(package.info.package_url),
-                license=package.info.license_name,
-                last_activity=package.last_upload,
-                project=package.info.project,
+                name=package.name,
+                url=normalize_url(url),
+                license=package.license,
+                last_activity=package.published_at,
+                project=package.project,
             )
         )
         return "\n".join(
             [
-                package.info.package_url,
+                url,
                 texts.alternatives_fact_license.format(
-                    license=package.info.license_name or texts.alternatives_not_stated
+                    license=package.license or texts.alternatives_not_stated
                 ),
-                texts.alternatives_fact_version.format(version=package.info.version),
-                texts.alternatives_fact_upload.format(date=_day(package.last_upload)),
+                texts.alternatives_fact_version.format(version=package.version),
+                texts.alternatives_fact_published.format(date=_day(package.published_at)),
             ]
         )
 
@@ -585,7 +674,7 @@ class AlternativesTools(ResearchToolset):
         methods: list[Callable[..., str | ToolReturn]] = [
             self.search_web,
             self.github_repository,
-            self.pypi_package,
+            self.deps_dev_package,
             self.read_comment,
         ]
         if self.pages is not None:
@@ -1581,6 +1670,7 @@ def _check_one(
     item: Item,
     *,
     model: Any,
+    prompt: str,
     adrs: Sequence[Adr],
     inventory: Inventory | None,
     now: datetime,
@@ -1597,6 +1687,7 @@ def _check_one(
         store,
         item,
         model=model,
+        prompt=prompt,
         adrs=adrs,
         inventory=inventory,
         now=now,
@@ -1615,6 +1706,7 @@ def _verdict_check(
     item: Item,
     *,
     model: Any,
+    prompt: str,
     adrs: Sequence[Adr],
     inventory: Inventory | None,
     now: datetime,
@@ -1655,7 +1747,7 @@ def _verdict_check(
     try:
         reply = investigate(
             model,
-            load_task_prompt(_PROMPT),
+            prompt,
             request,
             tools,
             AlternativesReply,
@@ -1818,6 +1910,7 @@ def plan_alternatives(
         else None
     )
     brain = digest_index(repo, settings)
+    prompt = alternatives_prompt(package_systems_of(inventory, source))
     checks: list[Check] = []
     failures: list[CheckFailure] = []
     with ExitStack() as opened:
@@ -1837,6 +1930,7 @@ def plan_alternatives(
                 item,
                 writer,
                 model=model,
+                prompt=prompt,
                 adrs=adrs,
                 inventory=inventory,
                 now=moment,
@@ -2109,10 +2203,12 @@ __all__ = [
     "ToolFacts",
     "Verdict",
     "adr_hash_of",
+    "alternatives_prompt",
     "alternatives_request",
     "body_hash_of",
     "dry_run_alternatives",
     "item_names_tool",
+    "package_systems_of",
     "plan_alternatives",
     "raise_for_failed_checks",
     "record_coverage",

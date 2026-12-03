@@ -23,7 +23,7 @@ from urllib.parse import quote, urlsplit
 
 import pytest
 
-from devops_cli.config.defaults import DEFAULT_DEPS_DEV_PROJECT_URL, DEFAULT_PYPI_PACKAGE_URL
+from devops_cli.config.defaults import DEFAULT_DEPS_DEV_PROJECT_URL
 from devops_cli.roadmap import alternatives
 from devops_cli.roadmap.adr import Adr, adr_of
 from devops_cli.roadmap.alternatives import (
@@ -40,7 +40,7 @@ from devops_cli.roadmap.stores.store import AlternativesRecordKey, ItemField
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import FIXTURES, REPO_ROOT
-from tests.support.roadmap_alternatives import apply_alternatives
+from tests.support.roadmap_alternatives import apply_alternatives, record_deps_dev_package
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -245,59 +245,56 @@ def test_a_tool_that_no_source_holds_keeps_its_verdict_and_an_empty_sbom_asks_no
     )
 
 
-def test_a_pypi_read_gives_the_project_that_the_package_names_as_its_source(
+def test_a_package_read_gives_the_project_that_its_version_record_names_as_its_source(
     store: InMemoryRoadmapStore, web: WebFake
 ) -> None:
-    """The canonical id of a PyPI tool is the GitHub project of its `Source` URL, so the package
-    and the repository of one tool get one id."""
-    package = {
-        "info": {
-            "name": "pydantic-ai-slim",
-            "version": "1.0.0",
-            "license_expression": "MIT",
-            "package_url": "https://pypi.org/project/pydantic-ai-slim/",
-            "project_urls": {
-                "Changelog": "https://github.com/pydantic/pydantic-ai/releases",
-                "Documentation": "https://pydantic.dev/docs/ai/",
-                "Source": "https://github.com/Pydantic/Pydantic-AI",
-            },
-        },
-        "urls": [{"upload_time_iso_8601": "2026-11-01T10:00:00Z"}],
-    }
-    web.content(
-        DEFAULT_PYPI_PACKAGE_URL.format(name="pydantic-ai-slim"), json.dumps(package).encode()
+    """The canonical id of a package tool is the GitHub project of its version record, so the
+    package and the repository of one tool get one id."""
+    record_deps_dev_package(
+        web, "PYPI", "pydantic-ai-slim", source="github.com/Pydantic/Pydantic-AI"
     )
     tools = AlternativesTools(store=store)
 
-    tools.pypi_package("pydantic-ai-slim")
+    tools.deps_dev_package("PYPI", "pydantic-ai-slim")
 
     (facts,) = tools.facts.values()
     assert facts.project == "github.com/pydantic/pydantic-ai"
 
 
-def test_a_pypi_record_with_a_project_url_that_is_no_url_still_gives_its_source(
+def test_a_version_record_with_a_link_that_is_no_url_still_gives_its_source(
     store: InMemoryRoadmapStore, web: WebFake
 ) -> None:
-    """A PyPI record names a `Repository` URL that the URL parser refuses, before its home page.
-    The read does not raise: that string names no project, and the home page gives the project
-    (#4676)."""
-    package = {
-        "info": {
-            "name": "widget-kit",
-            "version": "1.0.0",
-            "license_expression": "MIT",
-            "package_url": "https://pypi.org/project/widget-kit/",
-            "project_urls": {
-                "Repository": "https://[widget-host]/widget-kit",
-                "Homepage": "https://github.com/Acme/Widget-Kit",
-            },
-        },
-        "urls": [{"upload_time_iso_8601": "2026-11-01T10:00:00Z"}],
+    """A version record names a `SOURCE_REPO` link that the URL parser refuses, before its home
+    page. The read does not raise: that string names no project, and the home page gives the
+    project (#4676)."""
+    from devops_cli.config.defaults import (
+        DEFAULT_DEPS_DEV_PACKAGE_URL,
+        DEFAULT_DEPS_DEV_VERSION_URL,
+    )
+
+    key = {"system": "PYPI", "name": "widget-kit"}
+    web.content(
+        DEFAULT_DEPS_DEV_PACKAGE_URL.format(system="PYPI", name="widget-kit"),
+        json.dumps(
+            {"versions": [{"versionKey": {**key, "version": "1.0.0"}, "isDefault": True}]}
+        ).encode(),
+    )
+    version = {
+        "versionKey": {**key, "version": "1.0.0"},
+        "publishedAt": "2026-11-01T10:00:00Z",
+        "licenses": ["MIT"],
+        "links": [
+            {"label": "SOURCE_REPO", "url": "https://[widget-host]/widget-kit"},
+            {"label": "HOMEPAGE", "url": "https://github.com/Acme/Widget-Kit"},
+        ],
     }
-    web.content(DEFAULT_PYPI_PACKAGE_URL.format(name="widget-kit"), json.dumps(package).encode())
+    web.content(
+        DEFAULT_DEPS_DEV_VERSION_URL.format(system="PYPI", name="widget-kit", version="1.0.0"),
+        json.dumps(version).encode(),
+    )
     tools = AlternativesTools(store=store)
 
-    tools.pypi_package("widget-kit")
+    tools.deps_dev_package("PYPI", "widget-kit")
 
     (facts,) = tools.facts.values()
     assert facts.project == "github.com/acme/widget-kit"
@@ -320,6 +317,15 @@ def test_a_pypi_record_with_a_project_url_that_is_no_url_still_gives_its_source(
         ),
         pytest.param(
             "https://pypi.org/project/Markdown_It.py", None, "pkg:pypi/markdown-it-py", id="package"
+        ),
+        pytest.param(
+            "https://deps.dev/pypi/Markdown_It.py",
+            None,
+            "pkg:pypi/markdown-it-py",
+            id="deps-dev-package-page",
+        ),
+        pytest.param(
+            "https://deps.dev/cargo/serde", None, "https://deps.dev/cargo/serde", id="other-system"
         ),
         pytest.param("https://example.com/tool", None, "https://example.com/tool", id="other"),
     ],

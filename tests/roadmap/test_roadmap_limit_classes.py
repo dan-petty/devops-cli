@@ -405,7 +405,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES": ("raised", "was 3; web searches of one item"),
     "CONST_ROADMAP_ALTERNATIVES_MAX_FACT_READS": (
         "raised",
-        "was 6; PyPI and GitHub reads of one item",
+        "was 6; deps.dev and GitHub reads of one item",
     ),
     "CONST_ROADMAP_ALTERNATIVES_SEARCH_RESULTS": ("kept", "the size of the answer of one search"),
     "CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_CODE_SEARCHES": (
@@ -451,10 +451,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS": (
         "window",
         "an eighth of the planner window; the options of the ADRs",
-    ),
-    "CONST_ROADMAP_ALTERNATIVES_MAX_LICENSE_CHARS": (
-        "kept",
-        "a rule that tells a license name from a license text",
     ),
     "CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS": (
         "other",

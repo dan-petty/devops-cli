@@ -15,6 +15,8 @@ the lower value. Each value records its source, so onboarding can show why it ho
 Detection knows one type, `ansible-k8s`: an `ansible.cfg` at the root. It reads the inventory and
 `roles_path` of `ansible.cfg` (relative to the file, as Ansible reads them), the first `playbooks`
 folder at the root or one level down, and a `k8s` folder. It keeps only paths in the repository.
+Detection also reads the package systems of the repository from its manifests at the root, with
+no type (#4654).
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from devops_cli.config.constants import CONST_PROJECT_PACKAGE_SYSTEMS
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.lang import ERRORS
 
@@ -76,6 +79,10 @@ class ProjectProfile(BaseModel):
     extends: ProjectType | None = Field(default=None, description="The type of the repository")
     ansible: AnsibleProfile = Field(default_factory=AnsibleProfile)
     kubernetes: KubernetesProfile = Field(default_factory=KubernetesProfile)
+    package_systems: list[str] = Field(
+        default_factory=list,
+        description="The deps.dev package systems of the manifests at the root of the repository",
+    )
 
 
 @dataclass(frozen=True)
@@ -164,12 +171,19 @@ def _kind(declared: object, detected: ProjectType | None) -> ProjectType | None:
 
 def _detect(root: Path) -> tuple[ProjectType | None, list[tuple[str, dict[str, Any]]]]:
     """The detected type, and the detected facts as layers, each named by the file it read."""
+    layers: list[tuple[str, dict[str, Any]]] = []
+    manifests = [
+        (manifest, system)
+        for manifest, system in CONST_PROJECT_PACKAGE_SYSTEMS
+        if (root / manifest).is_file()
+    ]
+    if manifests:
+        label = ", ".join(manifest for manifest, _ in manifests)
+        layers.append((f"detected: {label}", {"package_systems": [s for _, s in manifests]}))
     config = root / _ANSIBLE_CONFIG
     if not config.is_file():
-        return None, []
-    layers: list[tuple[str, dict[str, Any]]] = [
-        (f"detected: {_ANSIBLE_CONFIG}", {"extends": ProjectType.ANSIBLE_K8S.value})
-    ]
+        return None, layers
+    layers.append((f"detected: {_ANSIBLE_CONFIG}", {"extends": ProjectType.ANSIBLE_K8S.value}))
     layers.append(
         (f"detected: {_ANSIBLE_CONFIG}", {"ansible": _ansible_config_facts(root, config)})
     )

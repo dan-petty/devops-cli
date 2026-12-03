@@ -55,6 +55,8 @@ logger = logging.getLogger(__name__)
 _GITHUB_HOSTS = frozenset({"github.com", "www.github.com"})
 _PYPI_HOSTS = frozenset({"pypi.org", "www.pypi.org"})
 _PYPI_PROJECT = "project"
+# The page of a package of deps.dev is `deps.dev/<system>/<name>` (#4654).
+_DEPS_DEV_HOST = "deps.dev"
 _GITHUB_PROJECT = "github.com"
 # The package URL types of a GitHub repository: an action is a `githubactions` package.
 _GITHUB_TYPES = frozenset({"github", "githubactions"})
@@ -81,7 +83,7 @@ _STDLIB_LANGUAGES: dict[str, tuple[str, frozenset[str]]] = {
     "github.com/nodejs/node": (_NPM, frozenset({".js", ".mjs", ".cjs", ".ts"})),
 }
 # The relation of a package version to a project that makes the project its source.
-_SOURCE_REPO = "SOURCE_REPO"
+SOURCE_REPO = "SOURCE_REPO"
 
 
 class _VersionKey(BaseModel):
@@ -124,10 +126,13 @@ def project_of(url: str) -> str | None:
 
 
 def _pypi_name(url: str) -> str | None:
-    """The canonical name of the PyPI package at `url`, or None when `url` is no PyPI page, or
-    its last part is no name of a package as `packaging` reads one, so it gives no package URL."""
+    """The canonical name of the PyPI package at `url`, a page of PyPI or of deps.dev, or None when
+    `url` is no such page, or its last part is no name of a package as `packaging` reads one, so it
+    gives no package URL."""
     host, segments = _host_and_segments(url)
-    if host not in _PYPI_HOSTS or len(segments) < 2 or segments[0] != _PYPI_PROJECT:
+    pypi_page = host in _PYPI_HOSTS and segments[:1] == [_PYPI_PROJECT]
+    deps_dev_page = host == _DEPS_DEV_HOST and segments[:1] == [_PYPI]
+    if not (pypi_page or deps_dev_page) or len(segments) < 2:
         return None
     try:
         return canonicalize_name(segments[1], validate=True)
@@ -271,7 +276,7 @@ def _source_versions(project: str) -> tuple[tuple[str, str, str], ...]:
     return tuple(
         (version.version_key.system, version.version_key.name, version.version_key.version)
         for version in answer.versions
-        if version.relation_type == _SOURCE_REPO
+        if version.relation_type == SOURCE_REPO
     )
 
 
@@ -373,6 +378,7 @@ def read_inventory(store: RoadmapStore, source: Path | None, paths: Sequence[str
 
 
 __all__ = [
+    "SOURCE_REPO",
     "Inventory",
     "canonical_id",
     "direct_dependents",
