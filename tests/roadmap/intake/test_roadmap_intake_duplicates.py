@@ -18,6 +18,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_START_MARKER,
 )
 from devops_cli.config.settings import AIConfig
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.duplicate_eval import DUPLICATE_CASES
 from devops_cli.roadmap.intake.intake import (
     IntakePlan,
@@ -184,8 +185,8 @@ def test_a_candidate_that_asks_for_the_same_change_is_filed_and_names_the_possib
     roadmap: Roadmap, model_fake: ModelFake, case: dict[str, Any]
 ) -> None:
     """A duplicate a person closed is filed and placed all the same: the report and the reason
-    comment name the possible original and the change that the model says both ask for, and a
-    person closes the duplicate (#2218)."""
+    comment name the possible original and the change that the model says both ask for, and an
+    agent closes the duplicate (#2218, #8248)."""
     number, plan, filed = _judged(roadmap, model_fake, case)
     (decision,) = plan.decisions
     answer = case["answer"]
@@ -200,8 +201,9 @@ def test_a_candidate_that_asks_for_the_same_change_is_filed_and_names_the_possib
         decision.possible_duplicate,
         f"  - possible duplicate: #{number}. {reason}"
         in render_intake(plan, repo=REPO).splitlines(),
-        f"- Possible duplicate: #{number}, which may ask for the same change. {reason} A person "
-        "closes one of the two if that is so." in comment.splitlines(),
+        f"- Possible duplicate: #{number}, which may ask for the same change. "
+        + MESSAGES.roadmap.intake_possible_duplicate_reason.format(reason=reason)
+        in comment.splitlines(),
         roadmap.store.closures(filed),
     ) == (Outcome.PLACE, number, True, True, [])
 

@@ -4,6 +4,7 @@ the text (#1335).
 
 from __future__ import annotations
 
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.intake.intake import (
     NewCandidate,
     intake_candidate,
@@ -31,7 +32,7 @@ def test_a_collaborators_bug_citing_an_existing_regression_commit_is_a_p0_in_the
         roadmap.fields(real)[1::3],
         roadmap.fields(missing)[1::3],
         "def5678" in refused and "no such commit" in refused,
-        "A person can set P0" in refused,
+        MESSAGES.roadmap.intake_p0_refused.split(": {why}. ")[1] in refused,
     ) == (("P0-Critical", None), ("P1-High", None), True, True)
 
 
@@ -46,7 +47,10 @@ def test_a_valid_citation_needs_a_trusted_author_and_must_be_in_the_candidates_t
     assert (
         roadmap.fields(outsider)[1::3],
         roadmap.fields(invented)[1::3],
-        ["A person can set P0" in comment for comment in comments],
+        [
+            MESSAGES.roadmap.intake_p0_refused.split(": {why}. ")[1] in comment
+            for comment in comments
+        ],
         "no write access" in comments[0],
         "does not appear in the candidate's text" in comments[1],
     ) == (("P1-High", None), ("P1-High", None), [True, True], True, True)

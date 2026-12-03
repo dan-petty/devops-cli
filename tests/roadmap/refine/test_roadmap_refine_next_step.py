@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 import pytest
 
 from devops_cli.config import constants
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import extract_section_and_outside
 from devops_cli.roadmap.owner_question import frame_hash
 from devops_cli.roadmap.refine.refine import (
@@ -138,13 +139,12 @@ def test_an_item_refine_cannot_ready_gets_one_comment_and_a_record_of_its_next_s
     ) == (
         {
             split: [
-                f"{marker}\nNext step: a person splits the item, or replies in a comment or "
-                "edits the body to keep one item. See Fit in the section Proposed design of the "
-                "body."
+                f"{marker}\n{MESSAGES.roadmap.refine_event_steps['split']} See Fit in the "
+                "section Proposed design of the body."
             ],
             blocked: [
-                f"{marker}\nNext step: the open items close, or a person replies in a comment or "
-                "edits the body. See Dependencies in the section Proposed design of the body."
+                f"{marker}\n{MESSAGES.roadmap.refine_event_steps['blocked']} See Dependencies in "
+                "the section Proposed design of the body."
             ],
         },
         (True, True),

@@ -641,7 +641,7 @@ class K8sCommandHelp:
         "with --non-root and rsync with --no-perms, so a file keeps no owner. Before it "
         "deletes the old claim, a failure undoes its steps; after that, a failure leaves Argo CD "
         "paused and names the saved claim. The old volume stays, with reclaim policy Retain, "
-        "until a person deletes it. Set k8s.volume_move_copy_timeout_seconds to change the time "
+        "until an agent deletes it after the reviews of SECURITY.md (Agent Steps). Set k8s.volume_move_copy_timeout_seconds to change the time "
         "limit of the step 5 copy."
     )
     volume_move_ref: str = "The claim to move, as NAMESPACE/CLAIM."
@@ -1652,7 +1652,7 @@ class RoadmapCommandHelp:
     )
     intake: str = (
         "Turn each open issue with no priority label into a roadmap item, or file a new candidate: "
-        "intake sets the labels, adds a reason comment and names a possible duplicate for a person to close. "
+        "intake sets the labels, adds a reason comment and names a possible duplicate for an agent to close. "
         "It writes nothing without --confirm. Details: docs/roadmap/intake.md."
     )
     intake_issue: str = "Only this issue (repeatable)."
@@ -1664,7 +1664,7 @@ class RoadmapCommandHelp:
     )
     intake_title: str = (
         "Title of a candidate that is not an issue yet; intake files it, and names a possible "
-        "duplicate for a person to close. Needs --body-file."
+        "duplicate for an agent to close. Needs --body-file."
     )
     intake_body_file: str = "File holding the new candidate's body. Needs --title."
     intake_source: str = (
@@ -2067,7 +2067,7 @@ class RoadmapCommandHelp:
     refine_dry_run: str = "Make no request and change no git ref: print what refine would plan and run, with placeholders."
     alternatives: str = (
         "Check open items for an open, maintained tool or library that already covers their need. "
-        "A check writes a body block and posts a comment for a first check or a changed result, and a person decides what the tool means for the item. "
+        "A check writes a body block and posts a comment for a first check or a changed result, and refine decides what the tool means for the item. "
         "Details: docs/roadmap/alternatives.md."
     )
     alternatives_item: str = (
@@ -2389,7 +2389,7 @@ class RoadmapCommandHelp:
         "Make no request: print the one read that a run makes, with a placeholder."
     )
     inbox: str = (
-        "List what waits for a person in each repository of service.repos, or in the one that "
+        "List what waits for an agent or a person in each repository of service.repos, or in the one that "
         "--repo names. Each line has its number, its age and the step that clears it, the line "
         "of a stopped item names the class and the action left, and an old wait is marked. It "
         "reads GitHub, calls no model and writes nothing; details: docs/roadmap/inbox.md."

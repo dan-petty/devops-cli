@@ -8,7 +8,7 @@ Run the plan and implement pipeline and manage roadmap items on GitHub: issues, 
 
 ## `devops roadmap intake`
 
-**Turn each open issue with no priority label into a roadmap item, or file a new candidate: intake sets the labels, adds a reason comment and names a possible duplicate for a person to close. It writes nothing without --confirm. Details: docs/roadmap/intake.md.**
+**Turn each open issue with no priority label into a roadmap item, or file a new candidate: intake sets the labels, adds a reason comment and names a possible duplicate for an agent to close. It writes nothing without --confirm. Details: docs/roadmap/intake.md.**
 
 ```bash
 devops roadmap intake [OPTIONS]
@@ -21,7 +21,7 @@ devops roadmap intake [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--ref` | `string` | - | Branch, tag or commit to read .github/labels.yml at (default: the repository's default branch). |
 | `--issue` | `integer` | - | Only this issue (repeatable). |
-| `--title` | `string` | - | Title of a candidate that is not an issue yet; intake files it, and names a possible duplicate for a person to close. Needs --body-file. |
+| `--title` | `string` | - | Title of a candidate that is not an issue yet; intake files it, and names a possible duplicate for an agent to close. Needs --body-file. |
 | `--body-file` | `path` | - | File holding the new candidate's body. Needs --title. |
 | `--source` | `string` | - | Link the new candidate came from, such as the item it splits or the review that found it; the filed body ends with it. Intake never names the issue that this link names, or a sub-issue of that issue, as a possible duplicate of the candidate. |
 | `--filed-by` | `choice (agent|person)` | `agent` | Who files the new candidate: an agent's is labeled source/agent; a person's is not. |
@@ -73,7 +73,7 @@ devops roadmap refine [OPTIONS]
 
 ## `devops roadmap alternatives`
 
-**Check open items for an open, maintained tool or library that already covers their need. A check writes a body block and posts a comment for a first check or a changed result, and a person decides what the tool means for the item. Details: docs/roadmap/alternatives.md.**
+**Check open items for an open, maintained tool or library that already covers their need. A check writes a body block and posts a comment for a first check or a changed result, and refine decides what the tool means for the item. Details: docs/roadmap/alternatives.md.**
 
 ```bash
 devops roadmap alternatives [OPTIONS]
@@ -331,7 +331,7 @@ devops roadmap follow [OPTIONS] <item>
 
 ## `devops roadmap inbox`
 
-**List what waits for a person in each repository of service.repos, or in the one that --repo names. Each line has its number, its age and the step that clears it, the line of a stopped item names the class and the action left, and an old wait is marked. It reads GitHub, calls no model and writes nothing; details: docs/roadmap/inbox.md.**
+**List what waits for an agent or a person in each repository of service.repos, or in the one that --repo names. Each line has its number, its age and the step that clears it, the line of a stopped item names the class and the action left, and an old wait is marked. It reads GitHub, calls no model and writes nothing; details: docs/roadmap/inbox.md.**
 
 ```bash
 devops roadmap inbox [OPTIONS]

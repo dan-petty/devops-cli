@@ -1,7 +1,7 @@
 # new-command-scaffold Specification
 
 ## Purpose
-How `devops new command` and `devops new test` write the files of a new command or test in project form, refuse to write over a file, and print the steps that only a person can finish.
+How `devops new command` and `devops new test` write the files of a new command or test in project form, refuse to write over a file, and print the steps that the scaffold leaves to its caller.
 
 ## Requirements
 

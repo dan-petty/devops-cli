@@ -711,7 +711,7 @@ def test_a_ready_pull_request_that_needs_work_goes_back_to_draft(
         ),
     ],
 )
-def test_a_discard_of_the_model_alone_labels_and_comments_and_leaves_the_close_to_a_person(
+def test_a_discard_of_the_model_alone_labels_and_comments_and_leaves_the_close_to_an_agent(
     world: World, kind: PullKind, title: str, verdict: Verdict, label: str
 ) -> None:
     """Issue text can steer the model, so a discard of the model alone closes nothing and needs
@@ -728,10 +728,10 @@ def test_a_discard_of_the_model_alone_labels_and_comments_and_leaves_the_close_t
         label,
         True,
     )
-    assert report.action.startswith("a person decides the discard")
+    assert report.action.startswith("an agent decides the discard")
     assert (world.closed(), world.withdrawn, world.labels(pull)) == ([], [], (label,))
     [comment] = world.comments()
-    assert "a person decides the discard" in comment
+    assert "an agent decides the discard" in comment
     held = world.store.item(item)
     assert held is not None
     assert held.status != "New"
@@ -892,7 +892,7 @@ def test_a_discard_without_a_withdraw_writes_nothing(world: World) -> None:
         (PullKind.DELIVERY, "stage.pr"),
     ],
 )
-def test_a_discard_of_a_branch_that_holds_other_work_is_left_for_a_person(
+def test_a_discard_of_a_branch_that_holds_other_work_is_left_for_an_agent(
     world: World, kind: PullKind, record: str
 ) -> None:
     """A plan branch that the implement job builds on, or a delivery on the branch of its plan,
@@ -916,7 +916,7 @@ def test_a_discard_of_a_branch_that_holds_other_work_is_left_for_a_person(
     assert report.result is ReviewResult.STOPPED
     assert (world.withdrawn, world.closed(), world.labels(pull)) == ([], [], ())
     [comment] = world.comments()
-    assert "a person decides the discard" in comment
+    assert "an agent decides the discard" in comment
 
 
 def test_a_new_fact_on_a_judged_head_gives_a_new_verdict(world: World) -> None:
@@ -996,7 +996,7 @@ def test_a_wait_on_ci_infrastructure_logs_and_ends_after_its_limit(
     assert world.record(item)["review.wait"] == f"{HEAD} {start.isoformat()}"
     assert "waits on CI infrastructure" in caplog.text
     [comment] = world.comments()
-    assert "a person runs the failed check again" in comment
+    assert "an agent runs the failed check again" in comment
 
 
 def test_an_issue_text_that_an_issue_changed_verdict_answered_is_not_judged_again(
@@ -1050,7 +1050,7 @@ def test_a_head_that_moves_after_the_read_writes_nothing(world: World) -> None:
     assert (world.comments(), world.ready, world.labels(pull)) == ([], [], ())
 
 
-def test_the_cap_of_rounds_leaves_the_pull_request_for_a_person_with_no_model_call(
+def test_the_cap_of_rounds_leaves_the_pull_request_for_an_agent_with_no_model_call(
     world: World,
 ) -> None:
     item = world.item()
@@ -1064,7 +1064,7 @@ def test_the_cap_of_rounds_leaves_the_pull_request_for_a_person_with_no_model_ca
 
     assert (report.result, judge.cases) == (ReviewResult.CAPPED, [])
     [comment] = world.comments()
-    assert "A person decides" in comment
+    assert "An agent decides" in comment
 
 
 def test_rounds_of_another_pull_request_do_not_count(world: World) -> None:

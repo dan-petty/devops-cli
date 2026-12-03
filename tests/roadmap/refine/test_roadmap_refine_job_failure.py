@@ -69,7 +69,9 @@ _SOURCED = _WHOLE.model_copy(
     }
 )
 _PERSON_QUESTION = QuestionAnswer(
-    question="Which repository secret holds the key?", answer="A person picks it.", kind="person"
+    question="Which value does the owner type for the deploy key?",
+    answer="A person picks it.",
+    kind="person",
 )
 _PERSON_WAIT = _WHOLE.model_copy(update={"key_questions": [_PERSON_QUESTION]})
 _PROPOSED_DECISION = QuestionAnswer(

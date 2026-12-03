@@ -23,7 +23,8 @@ Each refusal has a gate (#3498): `read` for a folder that the plan reader refuse
 finding of `openspec validate`, or a name of `ProposalGate`. With a branch, the pass judges the
 folders of that ref on its own tree as well, and it lists the refusals that the branch adds to the
 result of the default branch. A refusal on a merged plan is a case to review: it can be a hit or a
-false refusal, and only a person decides which.
+false refusal. An agent records which, and a second agent checks the verdict in one comment
+(`SECURITY.md`, Agent Steps).
 
 The pass judges less than the stage job. It gives `check_gates` no `probes`, `overlaps`,
 `search_evidence` or `plan_creates`. It records the tests that each changed manifest reaches from a

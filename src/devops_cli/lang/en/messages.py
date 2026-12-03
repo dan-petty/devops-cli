@@ -443,8 +443,8 @@ class NewMessages:
         "lower case with hyphens."
     )
     group_missing: str = (
-        "The group '{group}' has no module at {path}. A person adds a new group by hand: then "
-        "run this command for each command of it."
+        "The group '{group}' has no module at {path}. Add the module of the new group first, "
+        "then run this command for each command of it."
     )
     catalog_missing: str = "{path} has no entry '{group}' in {catalog}."
     function_exists: str = "{path} already defines the function {function}."
@@ -1276,7 +1276,9 @@ class K8sMessages:
     )
     volume_move_done_old_volume: str = (
         "Old volume: {volume} on node {node}, reclaim policy Retain. It keeps the old data until "
-        "a person deletes it with: {command}"
+        "an agent deletes it with: {command}. The agent deletes 1 volume at a time, only after a "
+        "read of the new volume and of a backup succeeds and both reviews of SECURITY.md (Agent "
+        "Steps) pass. When a review fails, it deletes nothing and comments the evidence."
     )
     volume_move_done_saved: str = "Saved claim: {path}"
     volume_move_undone: str = "The move stopped at step {step}: {reason}"
@@ -2273,7 +2275,12 @@ class SSHMessages:
     )
     days_remaining: str = "Rotation:    {days} days remaining"
     rotation_overdue: str = "Rotation:    overdue by {days} days — run 'devops ssh rotate'"
-    grace_period_notice: str = "\nOld key {name} remains active for {grace_days} grace days. Remove manually from GitHub when ready."
+    grace_period_notice: str = (
+        "\nOld key {name} stays on GitHub for {grace_days} grace days. After they pass and a "
+        "signed push with the new key succeeds, an agent removes the old key with "
+        "`devops gh api -X DELETE user/keys/<id>`, 1 key at a time, and a second agent checks "
+        "`devops ssh list` in one comment."
+    )
     host_only_public_key: str = "Public key: {pub_key}"
     host_only_key_instruction: str = (
         "The prefix '{prefix}' is for hosts only: the key is on no GitHub account and signs no "
@@ -3047,8 +3054,9 @@ class RoadmapMessages:
         default_factory=lambda: {
             "ready": "Next step: the stage job writes the plan of the item.",
             "split": (
-                "Next step: a person splits the item, or replies in a comment or edits the body "
-                "to keep one item."
+                "Next step: an agent files each proposed part with `devops roadmap intake`, at "
+                "most 20 in one run, and a second agent checks the split in one comment. A reply "
+                "or a body edit keeps one item."
             ),
             "blocked": (
                 "Next step: the open items close, or a person replies in a comment or edits the "
@@ -3066,7 +3074,11 @@ class RoadmapMessages:
             "Leave it to the job": "The job records the best-practice answer and goes on.",
         }
     )
-    refine_owner_question_recommendation: str = "Decide the question: only a person can answer it."
+    refine_owner_question_recommendation: str = (
+        "Decide the question when it needs a secret value, hardware, a release or an edit of "
+        "config.yaml. Else leave it to the job: an agent decides it with at least 2 options and "
+        "a source."
+    )
     refine_owner_question_evidence: str = "The item and its cited evidence: {url}"
     # Deferred parts (#2423): the first line of a new issue, the detail of an item that a part
     # keeps waiting, and the warning of a round that filed only some parts.
@@ -3129,7 +3141,7 @@ class RoadmapMessages:
     refine_left_waits: dict[str, str] = field(
         default_factory=lambda: {
             "person": "The item waits on a person. {details}",
-            "split": "The item waits for a person to split it. {details}",
+            "split": "The item waits for an agent to split it. {details}",
             "blocked": "The item waits for {details} to close.",
             "edit": "The item waits for a body edit. {details}",
             "retry": "The refine round failed. The next round tries again. {details}",
@@ -3343,7 +3355,8 @@ class RoadmapMessages:
     retitle_comment_type_skipped: str = (
         "{marker}\nThe type `{type}` of the title is not a type of the project, so the stage job "
         "cannot take this item. The types are: {types}. The job did not change the title. "
-        "{reason}\n\nA person edits the title.{correction}"
+        "{reason}\n\nAn agent edits the title with `devops gh issue edit`, and a second agent "
+        "checks it in one comment.{correction}"
     )
     title_type_correction: str = " Write the title as `{title}`."
     title_type_unlisted: str = (
@@ -3354,7 +3367,7 @@ class RoadmapMessages:
         "person set the title."
     )
     title_type_next_comment: str = (
-        "`devops roadmap retitle` comments on the item, and a person edits the title."
+        "`devops roadmap retitle` comments on the item, and an agent edits the title."
     )
     retitle_log_left: str = "Retitle left #{number} ({key}): {reason}"
     retitle_source_plan: str = "the title of plan pull request #{pull}"
@@ -3366,7 +3379,8 @@ class RoadmapMessages:
     )
     retitle_comment_skipped: str = (
         "{marker}\nThe summary of the title has {length} characters, and the limit is {limit}. "
-        "The job did not shorten it. {reason}\n\nA person edits the title."
+        "The job did not shorten it. {reason}\n\nAn agent edits the title with `devops gh "
+        "issue edit`, and a second agent checks it in one comment."
     )
     alternatives_applied: str = "Checked {count} item(s) for open alternatives."
     alternatives_failed: str = (
@@ -3443,7 +3457,7 @@ class RoadmapMessages:
     # result: the line that names the result before the check, and the folded evidence (#6195).
     alternatives_comment_changed: str = (
         "The result in the alternatives block of the issue body changed. Before this check: "
-        "{before}. A person decides what the new result means for the item."
+        "{before}. Refine decides what the new result means for the item."
     )
     alternatives_comment_before_none: str = "no check"
     alternatives_comment_before_tool: str = "`{verdict}`, tool {tool}"
@@ -3570,7 +3584,8 @@ class RoadmapMessages:
         "Its change `{folder}` has no readable tasks.md on {branch}: {reason}"
     )
     implement_left_stopped: str = (
-        "A step stopped it at {stopped}. A person fixes the cause and comments `implement: retry`."
+        "A step stopped it at {stopped}. An agent fixes the cause in a pull request and, after "
+        "the merge, comments `implement: retry`, 1 time for each fix."
     )
     implement_left_author: str = (
         "Its author is {author}, with the association {association}. The job takes only the "
@@ -3911,7 +3926,8 @@ class RoadmapMessages:
         "Onboarding adds the file (#3770)."
     )
     stage_left_needs_split: str = (
-        "The item has the label needs-split. Refine proposed a split, and a person makes it first."
+        "The item has the label needs-split. Refine proposed a split, and an agent makes it "
+        "first with `devops roadmap intake`."
     )
     stage_left_tracker: str = (
         "The item is a tracker: it has open sub-issues or the label type/epic. Its sub-issues deliver "
@@ -3929,8 +3945,9 @@ class RoadmapMessages:
     )
     stage_left_dependency: str = "The item depends on the open issue {issues}."
     dependency_cycle: str = (
-        "The item is in a dependency cycle: {cycle}. A person removes one edge of the cycle, so "
-        "that its items no longer wait on each other."
+        "The item is in a dependency cycle: {cycle}. An agent removes one edge of the cycle "
+        "with `devops gh issue edit`, so that its items no longer wait on each other. It "
+        "compares the edges and writes the choice in the item, and a second agent checks it."
     )
     stage_left_blocked: str = (
         "The item waits for the open issue {issues}, which a refine round or the stage job "
@@ -3994,8 +4011,8 @@ class RoadmapMessages:
         "delivery title would differ from the issue title. `devops roadmap retitle` shortens it."
     )
     stage_left_recorded_split: str = (
-        "An earlier run stopped on a task group over the budget: {detail}. A person decides, or "
-        "runs the job with --item {number}."
+        "An earlier run stopped on a task group over the budget: {detail}. An agent splits the "
+        "group, or runs the job with --item {number}."
     )
     stage_left_planned_limit: str = (
         "The count of Planned items is {count}, and the setting roadmap.stage.planned_limit is "
@@ -4011,7 +4028,7 @@ class RoadmapMessages:
     )
     stage_left_rejected: str = (
         "A person closed plan pull request #{pull} with no merge. The job plans the item again "
-        "after a person edits its text, or after a commit changes a file that the reason names. "
+        "after an agent edits its text, or after a commit changes a file that the reason names. "
         "The comment of the stage job on the issue holds the reason."
     )
     stage_rejected_comment: str = (
@@ -4315,8 +4332,8 @@ class RoadmapMessages:
         "with the schema. {violations}"
     )
     stage_comment_findings: str = (
-        "\n\nA model review of the plan found these points. They stop no draft, and a person "
-        "judges them:\n\n{findings}"
+        "\n\nA model review of the plan found these points. They stop no draft, and a second "
+        "agent judges them:\n\n{findings}"
     )
     stage_comment_open_findings: str = (
         "\n\nA model review of the plan found these open findings. The stage keeps this pull "
@@ -4340,7 +4357,7 @@ class RoadmapMessages:
     )
     stage_owner_question_options: dict[str, str] = field(
         default_factory=lambda: {
-            "Split the group": "A person splits the group and runs the item again.",
+            "Split the group": "An agent splits the group and runs the item again.",
             "Raise the budget": "A person raises the budget of the step and runs the item again.",
         }
     )
@@ -4608,7 +4625,7 @@ class RoadmapMessages:
     fix_plan_comment_stopped: str = (
         "{marker}\nThe step fix-plan stopped before the review of the plan of #{pull} ({head}). "
         "The pull request keeps the label `verdict/fix-plan`, and the step does not return the item "
-        "to New: a person decides. {evidence}"
+        "to New: an agent decides, and a second agent checks it in one comment. {evidence}"
     )
     fix_plan_comment_timeout: str = (
         "{marker}\nThe time budget of the step fix-plan ({budget} seconds, "
@@ -4694,8 +4711,8 @@ class RoadmapMessages:
     jev_completeness_skip_diff: str = "the diff holds {tokens} tokens, and the limit is {limit}"
     jev_completeness_note: str = (
         "The Jev completeness check leaves pull request #{pull} a draft. It doubts that the draft "
-        "delivers the points below. Fix the draft, or mark it ready by hand when the doubt is "
-        "wrong.\n\n{doubts}"
+        "delivers the points below. Fix the draft, or mark it ready with `devops pr ready` when "
+        "a second agent finds the doubt wrong.\n\n{doubts}"
     )
     jev_completeness_note_doubt: str = "- {criterion} (Jev: {percent}% that the draft delivers it)"
     jev_completeness_note_tests: str = (
@@ -5648,8 +5665,10 @@ class RoadmapMessages:
     )
     plan_modes_exclusive: str = "Pass one of {modes}, not more."
     # `devops roadmap inbox` (#2915).
-    inbox_title: str = "Waiting for a person in {repo}. The age is the time since the last update."
-    inbox_empty: str = "Nothing waits for a person in {repo}."
+    inbox_title: str = (
+        "Waiting for an agent or a person in {repo}. The age is the time since the last update."
+    )
+    inbox_empty: str = "Nothing waits for an agent or a person in {repo}."
     inbox_no_repos: str = (
         "The inbox has no repository to read. Set service.repos, or pass --repo owner/name."
     )
@@ -5667,7 +5686,7 @@ class RoadmapMessages:
             "failed": "New items whose refine job failed",
             "stage_retry": "Ready items whose stage job failed",
             "split": "New items with a split that no person has applied",
-            "alternatives": "New items with a covering tool that refine put to a person",
+            "alternatives": "New items with a covering tool that refine decided on",
             "draft": "Drafts of jobs that are old or have a failed check",
             "claim": "Claims with no activity for {days} days",
             "labels": "Repository state that a person owns",
@@ -5698,7 +5717,7 @@ class RoadmapMessages:
             ),
             "stage_retry": "{title}: the stage job failed with the class {failure_class}",
             "split": "{title}: refine proposed a split, not applied",
-            "alternatives": "{title}: refine put a covering tool to a person: {tool}",
+            "alternatives": "{title}: refine decided on a covering tool: {tool}",
             "claim": "{title} (claimed by {owner})",
             "draft_old": "{title} (draft, no update for more than {days} days)",
             "draft_failed": "{title} (draft, a check failed)",
@@ -5731,7 +5750,8 @@ class RoadmapMessages:
                 "one pull request."
             ),
             "alternatives": (
-                "Answer in a comment on #{number}. Refine reads the answer in its next round."
+                "Read the decision in the refine section of #{number}. A reply in a comment "
+                "changes it in the next round."
             ),
             "stopped": (
                 "Fix the cause, then comment `{retry}` on #{number}. The action left is `{action}`."
@@ -5741,7 +5761,7 @@ class RoadmapMessages:
                 "The record holds no action left."
             ),
             "blocked": (
-                "Fix the cause, then set the status by hand: `devops gh issue edit {number} "
+                "Fix the cause, then an agent sets the status: `devops gh issue edit {number} "
                 "--repo {repo} --add-label status/ready --remove-label status/blocked`."
             ),
             "refine": (
@@ -6049,7 +6069,10 @@ class RoadmapMessages:
     intake_possible_duplicate_line: str = "  - possible duplicate: #{number}. {reason}"
     intake_possible_duplicate_field: str = "Possible duplicate"
     intake_possible_duplicate_value: str = "#{number}, which may ask for the same change"
-    intake_possible_duplicate_reason: str = "{reason} A person closes one of the two if that is so."
+    intake_possible_duplicate_reason: str = (
+        "{reason} If that is so, an agent closes one of the two as not planned with a comment "
+        "that names the other, and a second agent checks it in one comment."
+    )
     intake_duplicate_reason: str = (
         "The model names {change} as the change that both ask for. {reason}"
     )
@@ -6070,7 +6093,8 @@ class RoadmapMessages:
     intake_placement_backlog: str = "to the backlog: {reason}"
     intake_placement_kept: str = "kept in milestone {milestone}: {reason}"
     intake_reason_backlog: str = (
-        "intake puts every new item in the backlog. A person plans the milestones."
+        "intake puts every new item in the backlog. An agent plans the milestones, at most 20 "
+        "items in one run."
     )
     intake_reason_person: str = "a person placed it in {milestone}, and that placement stands."
     intake_comment: str = "{marker}\n{fields}"
@@ -6080,8 +6104,8 @@ class RoadmapMessages:
         "P0: the {kind} {value} is evidence GitHub confirms, from a trusted source."
     )
     intake_p0_refused: str = (
-        "The {kind} {value} does not set P0: {why}. A person can set P0 with the label "
-        "priority/p0-critical."
+        "The {kind} {value} does not set P0: {why}. An agent can set P0 with the label "
+        "priority/p0-critical, and a second agent checks the evidence in one comment."
     )
     intake_why_not_verbatim: str = "it does not appear in the candidate's text"
     intake_why_untrusted: str = (

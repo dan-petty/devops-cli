@@ -106,11 +106,12 @@ def test_an_item_with_a_recorded_verdict_becomes_ready(
     ) == ("Ready", NextStep.READY.value)
 
 
-def test_a_covering_verdict_still_asks_a_person(
+def test_a_covering_verdict_stays_open_until_the_model_decides_it(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:
-    """A `covers` verdict is a recorded verdict, and its question stays open until a person
-    answers it (#2951, #2652)."""
+    """A `covers` verdict is a recorded verdict, and its question stays open until the model
+    decides it with a review of options (#2951, #2652, #8248): a proposal that does not answer
+    it is a job failure that a later round tries again, and no wait on a person."""
     number = seed_item(store, "New", "P1-High")
     _record_check(store, number, "covers")
     model_fake.answer(READY)
@@ -121,7 +122,7 @@ def test_a_covering_verdict_still_asks_a_person(
         require_item(store, number).status,
         plan.refined_items[0].next_step,
         _WAIT in " ".join(comment_bodies(store, number)),
-    ) == ("New", NextStep.PERSON, False)
+    ) == ("New", NextStep.RETRY, False)
 
 
 def test_a_repository_with_the_check_off_becomes_ready_with_no_verdict(
