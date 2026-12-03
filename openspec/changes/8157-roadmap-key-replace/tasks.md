@@ -25,7 +25,7 @@
 
 ## 4. Documents
 
-- [ ] 4.1 In `k8s/README.md`, correct the `devops/roadmap-service-llm-key` bullet: the run with a stored key adds the model names of the Service configuration and keeps the key value, `--models` with a stored key, the dry run, and the rotation with `--force` in one run
+- [x] 4.1 In `k8s/README.md`, correct the `devops/roadmap-service-llm-key` bullet: the run with a stored key adds the model names of the Service configuration and keeps the key value, `--models` with a stored key, the dry run, and the rotation with `--force` in one run
   - Verification: `$ ! grep -n 'delete the old key on the gateway and then run' k8s/README.md`
 
 ## Workflow follow-up
