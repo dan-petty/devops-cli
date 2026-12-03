@@ -42,7 +42,7 @@ The resolver SHALL extract questions from refine `Key questions`, `Pending a per
 - **THEN** no duplicate comment or corrupt record is produced on resumption.
 
 ### Requirement: Owner-only quotes come from sources in force
-Each quote of `OWNER_ONLY_CLASSES` SHALL be in the text of its source, and no later record SHALL supersede that source.
+Each quote of `OWNER_ONLY_CLASSES` SHALL be in the text of its source, on the line that the source path names when it names one, and no later record SHALL supersede that source.
 
 #### Scenario: The spend caps class cites the record in force
 - **WHEN** ADR 0047, ADR 0048 and ADR 0049 supersede ADR 0021

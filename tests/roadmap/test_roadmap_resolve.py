@@ -396,11 +396,15 @@ def test_each_owner_only_class_names_an_allowed_source_and_a_quote() -> None:
 
 @pytest.mark.parametrize("entry", OWNER_ONLY_CLASSES, ids=lambda entry: entry.kind)
 def test_each_owner_only_class_quotes_a_source_in_force(entry: OwnerOnlyClass) -> None:
-    path = REPO_ROOT / entry.source_path.partition(":")[0]
+    """The quote is in its source, on the line that the source names when it names one, so an
+    edit of the source that moves or drops the quote fails here (#8241)."""
+    name, _, line = entry.source_path.partition(":")
+    path = REPO_ROOT / name
     text = path.read_text(encoding="utf-8")
     record = adr_of(path.name, text)
+    cited = text.splitlines()[int(line) - 1] if line else text
 
-    assert entry.quote in text
+    assert entry.quote in cited
     assert record is None or record.front_matter.status is not AdrStatus.SUPERSEDED
 
 
