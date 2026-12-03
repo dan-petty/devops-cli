@@ -51,6 +51,7 @@ import httpx2
 from devops_cli.config.commands import BIN_KUBECTL
 from devops_cli.config.defaults import (
     DEFAULT_PROBE_CONNECT_SECONDS,
+    DEFAULT_PROBE_EXEC_MARGIN_SECONDS,
     DEFAULT_PROBE_POD_LIFETIME_SECONDS,
     DEFAULT_PROBE_POD_START_SECONDS,
     DEFAULT_PROBE_RETRY_SECONDS,
@@ -307,7 +308,7 @@ def _connects(name: str, namespace: str, target: PodTarget, context: str | None)
 def _curl_command(url: str, method: str) -> list[str]:
     """The command that runs in the pod: curl prints the HTTP status on its standard output and
     reads the headers as configuration lines on its standard input, so no command line holds a
-    header value. curl stops at the connect bound, which keeps one attempt inside its exec call."""
+    header value. curl stops at its `--max-time` bound, and the exec call outlasts that bound by a margin."""
     return [
         "curl",
         "-sS",
@@ -384,7 +385,7 @@ def _request_from_pod(
     result = run_subprocess(
         argv,
         input=_curl_config(headers),
-        timeout=DEFAULT_PROBE_CONNECT_SECONDS,
+        timeout=DEFAULT_PROBE_CONNECT_SECONDS + DEFAULT_PROBE_EXEC_MARGIN_SECONDS,
         quiet=True,
     )
     code = _curl_exit(result.returncode, result.stderr or "")
