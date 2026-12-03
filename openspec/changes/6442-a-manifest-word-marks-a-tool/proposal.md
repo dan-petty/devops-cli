@@ -48,7 +48,7 @@ and the design of #4563 planned `limits` as a dependency that the repository alr
 
 ## Feasibility
 
-The premise of the issue holds at the base commit `d329dea733dff765a837e8df8b54570ee585175e`.
+The premise of the issue holds at the base commit `c303919b74a2df8352d52f6f8d140e0c2b95bb85`.
 
 - The probes of the run confirm the update of the issue. "The path `tools.lock` is no file of the staging commit. No commit in the history deleted or renamed it.", so the deployed paths of
   `DEFAULT_ROADMAP_ALTERNATIVES_INVENTORY_PATHS` are `k8s`, `tf`, `.devcontainer`,
@@ -57,8 +57,8 @@ The premise of the issue holds at the base commit `d329dea733dff765a837e8df8b545
   file. "The path `uv.lock` is a file of the staging commit." and "The path `pyproject.toml` is a file of the staging commit.", and `grep -c '^name = "limits"' uv.lock` gives `0`, so the repository holds
   no `limits` package.
 - "The path `resources.limits` is no file of the staging commit." The name is the Kubernetes key
-  `resources.limits`: `git grop -i -w -F limits -- k8s .devcontainer` gives 38 lines of 18 files, and
-  `git grop -i -w -F github -- k8s .devcontainer` gives 93 lines, so a whole-word match of the
+  `resources.limits`: `git grep -i -w -F limits -- k8s .devcontainer` gives 33 lines of 18 files, and
+  `git grep -i -w -F github -- k8s .devcontainer` gives 91 lines, so a whole-word match of the
   deployed text hits a manifest key and a common word.
 - "`Inventory` defines no field `uses` in `src/devops_cli/research/models.py`." The inventory of the
   issue is the class of `src/devops_cli/roadmap/inventory.py:328`, whose `uses` at `:338` matches
@@ -82,8 +82,12 @@ The first checks that the implementation runs against the real system:
 ## Existing Tool Considered
 
 The alternatives block of 2026-11-23 in the issue body names `renovatebot/renovate` (AGPL-3.0) and
-`anchor/syft` (Apache-2.0), and the block of 2026-11-29 gives the verdict `none`: "none reads deployed
+`anchore/syft` (Apache-2.0), and the block of 2026-11-29 gives the verdict `none`: "none reads deployed
 manifests to decide whether a tool is referenced, so the fix stays in-process." Renovate returns update
 targets of a manifest and reads no manifest key as a tool reference, and Syft catalogs the packages of
 a directory. The change keeps the predicate in `src/devops_cli/roadmap/inventory.py`, and its written
 cost is about 3,000 output tokens and 1 to 2 hours to build, keep and fix.
+
+## Dependencies
+
+- #7157: Re-records `tests/fixtures/roadmap/alternatives_census.json` and sets the owner-approved census floor in `tests/roadmap/test_roadmap_alternatives_project_facts.py` and `openspec/specs/roadmap-alternatives/spec.md`, so `test_the_census_tools_in_use_give_in_use_with_no_model_call` passes under the structured-reference rule.

@@ -29,7 +29,7 @@ When no ADR gave `rejected`, the job SHALL give `in-use` to a check whose reply 
 
 #### Scenario: A manifest key names no tool
 - **WHEN** `Inventory.uses` reads deployed text whose only mention of the two names is the manifest keys `resources.limits` and `resources.requests`
-- **THEN** it gives `False` for `https://pypi.org/project/limits` and for `https://pypi.org/project/requests`
+- **THEN** it gives `False` for `https://pypi.org/project/limits` with project `github.com/alisaifee/limits` and for `https://pypi.org/project/requests` with project `github.com/psf/requests`
 
 #### Scenario: A common word names no tool
 - **WHEN** `Inventory.uses` reads deployed text whose only mention of the tool name is the word `github`
@@ -37,7 +37,7 @@ When no ADR gave `rejected`, the job SHALL give `in-use` to a check whose reply 
 
 #### Scenario: A chart reference names a tool
 - **WHEN** `Inventory.uses` reads the deployed text `chart: oci://ghcr.io/berriai/litellm`
-- **THEN** it gives `True` for `https://pypi.org/project/litellm`
+- **THEN** it gives `True` for `https://pypi.org/project/litellm` with project `github.com/BerriAI/litellm`
 
 #### Scenario: A package install line names a tool
 - **WHEN** `Inventory.uses` reads the deployed text `RUN apt-get install -y --no-install-recommends jq`
