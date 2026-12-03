@@ -20,11 +20,11 @@
 - **THEN** `due_steps` returns `fix_checks`, and the check of the unit is the shard
 
 #### Scenario: A claimed bot pull request with a failed test check
-- **WHEN** a draft of the bot has a failed `Tests & Coverage` check, and an owner label of an agent or a person claims its item or the pull request
+- **WHEN** a bot pull request, a draft or a ready one, has a failed `Tests & Coverage` check, and an owner label of an agent or a person claims its item or the pull request
 - **THEN** `due_steps` returns `()`, and the watch row creates no fix-checks Job
 
 #### Scenario: The claim of the Service leaves the fix unit due
-- **WHEN** a draft of the bot has a failed `Tests & Coverage` check and holds only the label `owner/service`
+- **WHEN** a bot pull request has a failed `Tests & Coverage` check, and `owner/service` is the only owner label on its item and on the pull request
 - **THEN** `due_steps` returns `fix_checks`
 
 #### Scenario: A failed title check gets no fix unit

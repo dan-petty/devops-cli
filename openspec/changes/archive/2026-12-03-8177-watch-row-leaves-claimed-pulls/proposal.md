@@ -11,7 +11,7 @@ ADR 0021, section 8, gives the selection rule of a fix unit: its item has no cla
 - `_failed_steps` in `src/devops_cli/roadmap/steps/watch.py` gives no due step for a bot pull request that a person or an agent holds: the item holds a stop, or an owner label claims the item or the pull request. The claim of the Service is no such claim.
 - `_failed_steps` and `_conflict_steps` read one predicate, `_owner_holds`, for this condition. `_conflict_steps` keeps its behavior.
 - The change removes Job starts that always stop. It adds no gate on the work of an agent, and no cap, retry or screen of the step changes.
-- `docs/ROADMAP_WORKFLOW.md` says that a claimed draft gets no fix-checks Job.
+- `docs/ROADMAP_WORKFLOW.md` and `docs/CLUSTER.md` say that a claimed bot pull request gets no fix-checks Job.
 
 The change alters what `due_steps` returns, which the watch row shows as a Job start, so it has a spec delta.
 
