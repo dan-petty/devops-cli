@@ -18,6 +18,7 @@ from tests.support.paths import REPO_ROOT
 TOKEN_SOURCE_DIR: Final[Path] = REPO_ROOT / "design" / "tokens"
 PACKAGE_DESIGN_DIR: Final[Path] = REPO_ROOT / "src" / "devops_cli" / "design"
 DOCS_TOKEN_CSS_DIR: Final[Path] = REPO_ROOT / "docs" / "assets" / "css"
+DOCS_THEME_CSS_DIR: Final[Path] = DOCS_TOKEN_CSS_DIR / "site"
 DESIGN_SPEC: Final[Path] = REPO_ROOT / "docs" / "DESIGN.md"
 # The token source files, and the CSS files that the build writes from them.
 SOURCE_FILES: Final[tuple[str, ...]] = ("base", "light", "dark")
@@ -31,6 +32,10 @@ GRAFANA_BACKGROUNDS: Final[dict[str, str]] = {
     "grafana.dark.canvas": "#111217",
 }
 _EXTENSION_KEY = "devops-cli"
+MEDIA_RULE = re.compile(r"@media \(min-width: ([0-9.]+rem)\) \{\s*([^{}]+)\{([^{}]*)\}\s*\}")
+_BLOCK = re.compile(r"([^{}]+)\{([^{}]*)\}")
+_DECLARATION = re.compile(r"(-{0,2}[a-z][a-z0-9-]*):\s*([^;]+);")
+_VAR_REFERENCE = re.compile(r"var\((--[a-z0-9-]+)\)")
 _CSS_VARIABLE = re.compile(r"^\s*--([a-z0-9-]+):", re.MULTILINE)
 
 
@@ -88,3 +93,29 @@ def contrast_rules(theme: str) -> list[ContrastRule]:
 def css_variables(directory: Path, file: str) -> list[str]:
     """The custom property names, without `--`, that a built token CSS file declares."""
     return _CSS_VARIABLE.findall((directory / f"tokens-{file}.css").read_text(encoding="utf-8"))
+
+
+def docs_theme_css() -> str:
+    """The text of `docs/assets/css/site/theme.css` with no comments."""
+    text = (DOCS_THEME_CSS_DIR / "theme.css").read_text(encoding="utf-8")
+    return re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+
+
+def docs_theme_rules() -> dict[str, dict[str, str]]:
+    """Each rule of the theme CSS by its normalized selector list, with its declarations. The
+    rules inside `@media` are not in the map: the cases read them with `MEDIA_RULE`."""
+    text = re.sub(r'@import url\("[^"]*"\);', "", docs_theme_css())
+    text = MEDIA_RULE.sub("", text)
+    rules: dict[str, dict[str, str]] = {}
+    for selector, body in _BLOCK.findall(text):
+        key = " ".join(selector.split())
+        rules.setdefault(key, {}).update(
+            {name: " ".join(value.split()) for name, value in _DECLARATION.findall(body)}
+        )
+    return rules
+
+
+def var_reference(value: str) -> str | None:
+    """The custom property name, with `--`, of a value that is one `var()`, else None."""
+    match = _VAR_REFERENCE.fullmatch(value)
+    return match[1] if match else None

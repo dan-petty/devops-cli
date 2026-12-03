@@ -16,9 +16,22 @@ repo_name = "dan-petty/devops-cli"
 # The stage keeps the repository paths, so the edit link and the view link of each page go to
 # its source file on `main`.
 edit_uri = "edit/main/"
+# The token CSS and then the theme CSS that maps the theme variables of Zensical to the tokens
+# (docs/DESIGN.md). The paths keep the `docs/` prefix of the stage. `extra_css` is a site setting,
+# so it sits in this table and not in `[project.theme]`.
+extra_css = [
+  "docs/assets/css/tokens-base.css",
+  "docs/assets/css/tokens-light.css",
+  "docs/assets/css/tokens-dark-docs.css",
+  "docs/assets/css/site/theme.css",
+]
 
 [project.theme]
 language = "en"
+# The theme CSS loads the three Source faces with one request. `false` stops the font request of
+# the theme, so no face loads twice.
+font = false
+favicon = "docs/assets/favicon.svg"
 features = [
   "content.action.edit",
   "content.action.view",

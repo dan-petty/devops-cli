@@ -9,7 +9,13 @@ from collections.abc import Mapping
 from coloraide import Color
 
 from devops_cli.design import HOSTED_UIS, THEME_MODES, ThemeMode, TokenValue, tokens
-from tests.support.design_tokens import GRAFANA_BACKGROUNDS, PACKAGE_DESIGN_DIR, contrast_rules
+from tests.support.design_tokens import (
+    GRAFANA_BACKGROUNDS,
+    PACKAGE_DESIGN_DIR,
+    contrast_rules,
+    docs_theme_rules,
+    var_reference,
+)
 
 _VAR_REF_RE = re.compile(r"var\(--([a-z0-9-]+)\)")
 
@@ -79,3 +85,38 @@ def test_hosted_ui_mapped_pairs_pass_wcag_aa_in_both_themes() -> None:
                 assert ratio >= minimum, (
                     f"{service} {theme}: {fg} on {bg} is {ratio:.2f} < {minimum}"
                 )
+
+
+def test_each_text_pair_of_the_docs_theme_passes_wcag_aa_in_both_themes() -> None:
+    """The docs theme maps the text variables of Zensical to tokens: body, muted and link text
+    sit on the page background, and code, comment, string and keyword on the code background. The
+    check resolves each mapped variable to its token and holds each pair to 4.5:1."""
+    mapped = docs_theme_rules()['[data-md-color-scheme="default"], [data-md-color-scheme="slate"]']
+
+    def token(variable: str) -> str:
+        return str(var_reference(mapped[variable])).removeprefix("--")
+
+    pairs = [
+        (token("--md-typeset-color"), token("--md-default-bg-color")),
+        (token("--md-default-fg-color--light"), token("--md-default-bg-color")),
+        (token("--md-typeset-a-color"), token("--md-default-bg-color")),
+        (token("--md-code-fg-color"), token("--md-code-bg-color")),
+        (token("--md-code-hl-comment-color"), token("--md-code-bg-color")),
+        (token("--md-code-hl-string-color"), token("--md-code-bg-color")),
+        (token("--md-code-hl-keyword-color"), token("--md-code-bg-color")),
+    ]
+    ratios = {
+        (theme, fg, bg): Color(str(tokens(theme)[fg])).contrast(
+            str(tokens(theme)[bg]), method="wcag21"
+        )
+        for theme in THEME_MODES
+        for fg, bg in pairs
+    }
+
+    assert (
+        len(ratios),
+        {key: round(ratio, 2) for key, ratio in ratios.items() if ratio < 4.5},
+    ) == (
+        14,
+        {},
+    )

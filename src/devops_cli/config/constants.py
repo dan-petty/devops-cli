@@ -5204,8 +5204,9 @@ CONST_OUTPUT_FORMATS: Final[frozenset[str]] = frozenset(
     {CONST_OUTPUT_FORMAT_TABLE, CONST_OUTPUT_FORMAT_JSON, CONST_OUTPUT_FORMAT_YAML}
 )
 # The trees that the `constructs` scan reads, and the `files` globs of each rule: the network
-# construct rules hold src/, and the test rules hold tests/.
-CONST_AST_GREP_SCAN_ROOTS: Final[tuple[str, ...]] = ("src", "tests")
+# construct rules hold src/, the test rules hold tests/, and the color literal rule holds the
+# hand-written CSS of the docs site (#4745).
+CONST_AST_GREP_SCAN_ROOTS: Final[tuple[str, ...]] = ("src", "tests", "docs/assets/css/site")
 CONST_AST_GREP_SCAN_ARGS: Final[tuple[str, ...]] = (
     "scan",
     "--error=unused-suppression",
