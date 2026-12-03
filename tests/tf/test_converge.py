@@ -807,8 +807,8 @@ def test_each_spelling_of_the_origin_of_the_repository_passes(
 @pytest.mark.parametrize(
     "origin",
     [
-        "/tmp/x/dan-petty/infra",
-        "file:///tmp/x/dan-petty/infra.git",
+        "/srv/x/dan-petty/infra",
+        "file:///srv/x/dan-petty/infra.git",
         "../dan-petty/infra",
         "https://evil.example/dan-petty/infra.git",
         "http://github.com/dan-petty/infra.git",
@@ -829,7 +829,7 @@ def test_an_origin_on_another_host_scheme_or_path_is_refused_with_no_secret_in_t
         run()
 
     assert caught.value.details["step"] == "preflight"
-    assert "github.com" in str(caught.value)
+    assert "dan-petty/infra on" in str(caught.value)
     assert rulesets.writes == []
     assert host.verbs == []
 
@@ -843,7 +843,8 @@ def test_the_message_for_an_origin_hides_the_password_of_the_url(
         run()
 
     assert "hunter2" not in str(caught.value)
-    assert "evil.example" in str(caught.value)
+    assert "user:" not in str(caught.value)
+    assert str(caught.value).count("dan-petty/infra.git") == 1
 
 
 def test_the_run_fetches_origin_main_before_it_compares_the_head(
