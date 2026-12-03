@@ -502,13 +502,16 @@ def test_a_differing_live_value_stops_the_push_without_rotate(
 ) -> None:
     cluster.add_secret("llm", "qdrant-api-key", {"api-key": "live-other-value-0001"})
     result = _push("--only", "llm/qdrant-api-key")
+    message = (
+        "Live values differ from the keyring: llm/qdrant-api-key api-key. Rerun with --rotate "
+        "to replace them with the keyring's, or delete the keyring entry to adopt the live value."
+    )
     assert (
         result.exit_code,
-        "llm/qdrant-api-key api-key" in result.output,
-        "--rotate" in result.output,
+        message in " ".join(result.output.split()),
         stub_keyring.writes,
         cluster.applies(),
-    ) == (1, True, True, {}, [])
+    ) == (1, True, {}, [])
 
 
 def test_rotate_applies_the_keyring_value_and_restarts_each_workload_once(

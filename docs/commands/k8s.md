@@ -205,6 +205,13 @@ devops k8s bootstrap-mattermost [OPTIONS]
 
 **Bootstrap LiteLLM virtual key and Secret for roadmap-service.**
 
+Bootstrap LiteLLM virtual key and Secret for roadmap-service.
+
+With no stored key, or with --force, mint a key and make it the one key of the alias: in
+the keyring, in the Secret and on the gateway. With a stored key, add each model name that
+the key does not hold, keep the key value, and push the Secret. The options --budget,
+--budget-duration, --rpm and --alias apply only when the command mints a key.
+
 ```bash
 devops k8s bootstrap-roadmap-key [OPTIONS]
 ```
@@ -214,14 +221,14 @@ devops k8s bootstrap-roadmap-key [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
-| `--models`, `-m` | `string` | - | Allowed models for the virtual key, comma-separated. Default: each model that the Service configuration names (configmap.yaml of the product base). |
+| `--models`, `-m` | `string` | - | Allowed models for the virtual key, comma-separated. Default: each model that the Service configuration names (configmap.yaml of the product base). With a stored key and no --force, the command adds these names to the key. |
 | `--product-dir` | `path` | - | The product base that devops-cli ships (default: k8s/devops of the current repository). |
 | `--budget`, `-b` | `float` | `50.0` | Max spend in USD for the virtual key in each budget period. |
 | `--budget-duration` | `string` | `7d` | The budget period, such as 7d or 30d: the gateway sets the spend of the key to 0 again after each period. |
 | `--rpm` | `integer` | `60` | Requests-per-minute rate limit for the virtual key. |
 | `--alias` | `string` | `roadmap-service` | Key alias on the LiteLLM gateway. |
 | `--gateway-url`, `-u` | `string` | - | Gateway URL override. |
-| `--force`, `-f` | `boolean` | - | Mint a new key and overwrite existing keyring entry and Secret. |
+| `--force`, `-f` | `boolean` | - | Replace the key: mint a new key, write it to the keyring and the Secret, restart the Service, then delete the old key on the gateway. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
