@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.271.7](https://github.com/dan-petty/devops-cli/compare/v0.271.6...v0.271.7) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** update @fission-ai/openspec to v2.3.0 ([#8149](https://github.com/dan-petty/devops-cli/issues/8149)) ([9589336](https://github.com/dan-petty/devops-cli/commit/9589336d3117fa6fa39f01396402bddd0ca9952c))
+
 ## [0.271.6](https://github.com/dan-petty/devops-cli/compare/v0.271.5...v0.271.6) (2026-12-02)
 
 
