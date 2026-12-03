@@ -25,7 +25,6 @@ runner = CliRunner()
 
 GATEWAY = "https://ai.example.com"
 GENERATE_URL = f"{GATEWAY}/key/generate"
-UPDATE_URL = f"{GATEWAY}/key/update"
 ALIAS = "roadmap-service"
 KEYRING_KEY = "roadmap_service_llm_key"
 SECRET = ("devops", "roadmap-service-llm-key")
@@ -663,11 +662,11 @@ def test_force_replaces_the_key_that_holds_the_alias(
     }
 
 
-def test_the_old_key_works_until_the_service_has_the_new_key(
+def test_the_old_key_works_until_the_secret_holds_the_new_key(
     events: list[str], gateway: KeyGateway, old_key: str, product_base: Path
 ) -> None:
-    """The Service must never hold a deleted key: the delete requests come after the apply of
-    the Secret and the restart of the Deployment."""
+    """The delete requests come after the apply of the Secret and the restart of the
+    Deployment, so the Secret never holds a key that the gateway deleted."""
     _replace()
 
     assert [event for event in events if event in WRITES] == [

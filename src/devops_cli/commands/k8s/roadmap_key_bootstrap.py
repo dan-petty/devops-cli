@@ -173,7 +173,7 @@ def _mint(
     gateway: _Gateway, *, budget: float, budget_duration: str, rpm: int, models: list[str]
 ) -> str:
     """Mint a scoped virtual key with no alias: an alias is unique on the gateway, and the old
-    key holds it until the Service has the new key. The gateway sets the spend of the key to 0
+    key holds it until the Secret holds the new key. The gateway sets the spend of the key to 0
     again after each `budget_duration`."""
     payload = {
         "max_budget": budget,
@@ -226,8 +226,8 @@ def _permit_models(gateway: _Gateway, key: str, models: list[str]) -> None:
 
 
 # The steps of a run, as the dry run prints them. In a key replacement the old key works until
-# the Service has the new key, so the delete comes after the push, and the alias, which is
-# unique, comes last.
+# the Secret holds the new key and the restart of the Service has started, so the delete comes
+# after the push. The alias is unique, so it comes last.
 _READ_NAMES = "read the model names of the stored key"
 _ADD_NAMES = "add each model name that the key does not hold"
 _MINT = "mint a key with no alias"
