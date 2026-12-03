@@ -1,5 +1,5 @@
 """The setting `roadmap.alternatives.references` (#4672): the mode of the reference step of the
-alternatives check, `off`, `plan` or `on`, as a row of ADR 0021 has it.
+alternatives check, `off`, `plan` or `on`, as a row of ADR 0048 has it.
 """
 
 from __future__ import annotations

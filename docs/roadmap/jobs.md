@@ -1,0 +1,44 @@
+# The roadmap jobs
+
+[ADR 0049](../adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md) puts each roadmap job in a pod of its own, and one pure function, `due_jobs`, names the due work. This page holds the table of the jobs, the parts of a unit and the contract of a step that the record links. No job writes a due mark: the sweep and the router call `due_jobs`, and the next sweep finds each lost trigger within 5 minutes.
+
+## The jobs
+
+| Job | Unit of one pod | What makes it due | Detail |
+| :--- | :--- | :--- | :--- |
+| stage | One Ready item | The sweep, when `due_jobs` names stage for the item | [Stage](stage.md) |
+| refine | One item | The sweep, when `due_jobs` names refine for the item | [Refine](refine.md) |
+| alternatives | One item | The sweep, when `due_jobs` names the check for the item | [Alternatives](alternatives.md) |
+| intake | One batch of at most 5 candidates | The sweep; a new issue (#4540) | [Intake](intake.md) |
+| scoped intake | One issue | The router, for an event with a scoped update | [ADR 0017](../adr/0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md) |
+| metrics and the two status pages | All repositories | A schedule every 15 minutes | [Job success](job-success.md) |
+| `brain-daily`: repair, signals, consolidate and evaluate | All repositories of the brain | A schedule at 02:30 UTC each day; the sweep, when `due_jobs` names repair or consolidate, at most once a day for each task | [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) |
+| `brain-weekly`: aggregate and improve | All repositories of the brain | A schedule at 01:00 UTC each Monday | [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) |
+| `resolve` | At most 5 items of the repositories of the row | The schedule `15 */4 * * *` (UTC) | `openspec/specs/roadmap-resolve/spec.md` |
+| `group` | The families of items that a bot filed | The schedule `45 3 * * *` (UTC) | #4812 |
+| `split` | At most 2 items | The schedule `30 */6 * * *` (UTC) | #4817 |
+| sweep | All repositories, or one repository for a hint | A schedule every 5 minutes; the router | #4574 |
+| `watch`, `ready`, `release_comments`, `retitle` and the redelivery | Steps of the sweep | Each sweep | `openspec/specs/roadmap-watch-row/spec.md` |
+| implement | One item, as the runner Job | The sweep, when `due_jobs` names implement for the item | [Implement](implement.md) |
+| `fix-checks` | One head and one failed check of a bot pull request | `due_steps` of `watch`: the verdict FAILED, with the class test, lint, types or plan defect | `openspec/specs/roadmap-fix-checks/spec.md` |
+| `fix-conflict` | One base and one head of a bot pull request | `due_steps` of `watch`: the verdict CONFLICT | `openspec/specs/roadmap-fix-conflict/spec.md` |
+| `fix-plan` | One plan pull request with the label `verdict/fix-plan` | The row `fix_plan` of the Service, until the sweep step | [The fix-plan step](stage.md#the-fix-plan-step) |
+
+Until the sweep step (#4574), the poll of the Service does the work of the sweep, and the watch row of the Service starts the fix Jobs (#5027, #5028). Until #5504 builds `due_jobs`, `due_steps` in `src/devops_cli/roadmap/steps/watch.py` is its part for a pull request. A CronWorkflow is not a unit, so only the router and the sweep create units.
+
+## The parts of a unit
+
+- **Name.** A unit name has at most 63 characters, and its input fixes it ([ADR 0022](../adr/0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md)). So a repeated create gets 409.
+- **Engine.** Argo Workflows in namespace `devops` ([ADR 0008](../adr/0008-argo-workflows-run-the-roadmap-jobs-after-a-measured-go.md)): a WorkflowTemplate for each job, CronWorkflows with `schedules`, a mutex for each item and for the intake and implement jobs of each repository, the semaphores `agent`, `research`, `triage` and `steward`, and a deadline on each template. Before the engine step of a job, the job runs as a Job from a suspended CronJob template, and the list of Jobs is its lock.
+- **Admission.** An admission policy admits only the units of the roadmap templates, with arguments only (`k8s/devops/roadmap-service/admissionpolicy.yaml`).
+- **Pod.** Each pod mounts the ConfigMap of the Service, so an edit reaches the next pod and stops no running work. Each pod keeps the label `app.kubernetes.io/name: devops-cli-job`, so the network policies of the stack apply to it.
+- **Keys and token.** Each pod gets only the Secret keys of its job and an installation token with the permissions of its row (`ROW_TOKEN_PERMISSIONS` in `src/devops_cli/github/app_installation.py`, #5498).
+- **Cold start.** The dependencies of the image are in layers before the project source (#4550), and a pod clones with `git clone --filter=blob:none`.
+
+## The contract of a step
+
+- A step is one module and one command, `devops roadmap step <name>`, and every caller uses it.
+- A step writes one JSON result line (#4845). It exits 0 when it is done or has nothing to do, 1 for a typed stop, and 75 to try again later. Only exit 75 gets a retry.
+- With `--dry-run`, a step sends no request.
+- A short step, such as `watch` or `ready`, runs in the sweep, because a pod for each tick costs more than the work.
+- `push` and `open` run in the unit of their producer: stage, implement, `fix-checks` and `fix-conflict`. `push` holds the latest default branch at each push, refuses a push that only catches up, and pushes with `--force-with-lease` on the head that its caller saw. `open` reads the open pull request of the head and the base before it creates one.

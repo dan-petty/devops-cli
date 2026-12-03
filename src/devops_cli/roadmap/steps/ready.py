@@ -1,5 +1,5 @@
 """The roadmap step `ready`: draft readiness and the single wrapper to mark a pull request ready
-(ADR 0021, section 8; #5021).
+(ADR 0049; #5021).
 
 `mark_ready` asks `draft_readiness` before it sends `gh pr ready`, and sends nothing when the answer
 is not ready, so no path marks a draft ready that the one decision refuses (#6123). A caller that

@@ -3,7 +3,7 @@ status: accepted
 date: 2026-10-23
 decision-makers: [owner]
 issue: 1386
-amended-by: ["0021"]
+amended-by: ["0021", "0049"]
 body-hash: b8a57b570ef2222d0f156b1c0bf4a859cf8d9955a5d3a4e691dff82657bad338
 ---
 
@@ -49,3 +49,5 @@ Amended on 2026-11-11 by [ADR 0021](0021-the-roadmap-service-is-a-webhook-router
 2026-11-29: Fact out of date: the Mattermost webhook provider and its /roadmap command are removed (#5257).
 
 2026-11-29: The router records a delivery id per consumer only after that consumer target returns without error, hands each delivery to every subscribed consumer even when one raises, and answers HTTP 500 when any target raised (#4560).
+
+2026-12-03: Amended by ADR 0049, section Decision: the roadmap target creates a unit and sets no due mark, and the next sweep finds the work.

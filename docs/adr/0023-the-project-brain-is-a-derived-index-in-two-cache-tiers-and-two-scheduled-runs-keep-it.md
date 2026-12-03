@@ -5,7 +5,7 @@ decision-makers: [owner]
 issue: 4625
 tracker: 4624
 amends: ["0020", "0021", "0022"]
-amended-by: ["0025"]
+amended-by: ["0025", "0047", "0048"]
 body-hash: 5813f875663094d27ebdd5ee30e3cb8e6398a344852204fd325564628d8967cd
 ---
 
@@ -160,3 +160,7 @@ ADR 0001, ADR 0016 and the rules of ADR 0021 section 3 stay as they are. GitHub 
 2026-11-26: Fact out of date: section 4 says that the mark `brain-repair` is set when the index marker is missing or has an old schema. The sync step of the alternatives round copies each check again when its watermark is missing or has another schema, with no mark and no run of repair (#4676).
 
 2026-11-28: Fact out of date: section 1 says that the digest holds the rings of the tools and the area verdict. The index holds neither, so the digest holds neither (#4682).
+
+2026-12-03: Amended by ADR 0047, sections 3 and 4: Valkey AOF and a k8up backup keep the insights, with no hidden blocks, and no due mark.
+
+2026-12-03: Amended by ADR 0048, sections 1, 3 and 4: each count and USD ceiling is a hard setting, and RowMode replaces the first plan-only runs.

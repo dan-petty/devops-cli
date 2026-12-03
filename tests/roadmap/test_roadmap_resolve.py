@@ -16,10 +16,12 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
 )
 from devops_cli.github.repo_ref import ServiceRow
+from devops_cli.roadmap.adr import AdrStatus, adr_of
 from devops_cli.roadmap.consolidate_apply import CONSOLIDATE_SECTION_START
 from devops_cli.roadmap.resolve import (
     ALLOWED_OWNER_CLASS_SOURCES,
     OWNER_ONLY_CLASSES,
+    OwnerOnlyClass,
     QuestionClass,
     classify_question,
     extract_questions,
@@ -38,6 +40,7 @@ from devops_cli.roadmap.stores.store import (
     install_roadmap_store,
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.paths import REPO_ROOT
 
 REPO = "example/repo"
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
@@ -389,6 +392,16 @@ def test_each_owner_only_class_names_an_allowed_source_and_a_quote() -> None:
     assert OWNER_ONLY_CLASSES
     assert all(entry.source_path in ALLOWED_OWNER_CLASS_SOURCES for entry in OWNER_ONLY_CLASSES)
     assert all(entry.quote.strip() for entry in OWNER_ONLY_CLASSES)
+
+
+@pytest.mark.parametrize("entry", OWNER_ONLY_CLASSES, ids=lambda entry: entry.kind)
+def test_each_owner_only_class_quotes_a_source_in_force(entry: OwnerOnlyClass) -> None:
+    path = REPO_ROOT / entry.source_path.partition(":")[0]
+    text = path.read_text(encoding="utf-8")
+    record = adr_of(path.name, text)
+
+    assert entry.quote in text
+    assert record is None or record.front_matter.status is not AdrStatus.SUPERSEDED
 
 
 def test_the_resolve_marker_is_a_job_comment_marker_of_the_resolve_row() -> None:

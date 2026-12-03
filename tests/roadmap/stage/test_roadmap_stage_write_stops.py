@@ -1,5 +1,5 @@
 """A stop of the Service after each write of the stage job leaves the next round no second
-comment to post (ADR 0021, #4793).
+comment to post (ADR 0049, #4793).
 
 The roadmap is the in-memory store, the GitHub session is the fake, and the run is the stage Job
 of the item (#4559).

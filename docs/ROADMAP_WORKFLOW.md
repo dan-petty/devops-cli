@@ -430,11 +430,11 @@ A rule with no row applies as the guideline says.
 | P1, AW-L1, AW-L2 | [ADR 0020](adr/0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md#2-the-resolver-chain) (the resolver chain; section 5 gives the modes of a decision point) and [ADR 0019](adr/0019-a-decision-step-asks-jev-short-closed-questions-about-evidence-that-tools-extract.md) (the decision steps). The skill [`ask-jev`](../.agents/skills/ask-jev/SKILL.md) gives the model kind for an agent. |
 | P2 | [ADR 0005](adr/0005-review-findings-come-from-tools-not-models.md) |
 | P3, AW-J1 | The pipeline split into jobs, tracker #5482 |
-| P7 | [ADR 0021](adr/0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md#3-valkey-holds-the-shared-state-and-github-stays-the-source-of-truth), section 3: GitHub is the source of truth, and Valkey holds copies, marks, ledgers and caches |
+| P7 | [ADR 0047](adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md#rules-of-the-shared-state), section 3: GitHub is the source of truth, and Valkey holds copies, marks, ledgers and caches |
 | P8, AW-G4 | [SECURITY.md](../SECURITY.md#zero-trust-security--egress-safety-principles), items 11 to 14 |
 | P9 | #5427: a record that picks a tool says how to replace it |
-| P10, AW-J7 | [ADR 0021](adr/0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md#2-each-job-runs-in-a-pod-of-its-own), section 2: only the webhook router and the sweep, a schedule that also reconciles, create units. A unit that makes work due sets a due mark, and a unit name fixed by its input makes a second create get 409. [Stage Jobs](CLUSTER.md#stage-jobs) gives the name of a stage Job. |
-| AW-J2 | [ADR 0021](adr/0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md#rules-of-these-rows), section 8, rule 5 (the modes of a row); [ADR 0020](adr/0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md#5-shadow-first), section 5 (the modes of a decision point) |
+| P10, AW-J7 | [ADR 0049](adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md#units): only the webhook router and the sweep, a schedule that also reconciles, create units. No unit sets a due mark: the next sweep finds the work through `due_jobs`, and a unit name fixed by its input makes a second create get 409. [Stage Jobs](CLUSTER.md#stage-jobs) gives the name of a stage Job. |
+| AW-J2 | [ADR 0048](adr/0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md#row-modes) (the modes of a row); [ADR 0020](adr/0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md#5-shadow-first), section 5 (the modes of a decision point) |
 | AW-J3 | [CONTEXT.md](../CONTEXT.md), Roadmap step |
 | AW-J4 | [ARCHITECTURE.md](../ARCHITECTURE.md#6-sre-reliability-observability--quality-gates), section 6 (Nested Time Limits) |
 | AW-J5 | [CONTEXT.md](../CONTEXT.md), Branch run. #5533 adds more branch runs and a judge. |
@@ -454,7 +454,7 @@ A rule with no row applies as the guideline says.
 | Tool measure | `devops_cli_roadmap_tool_calls_total` counts each call by outcome, and the alert `RoadmapServiceToolUnused` names a tool with no call in 7 days ([Alerts](CLUSTER.md#alerts)) |
 | AW-G1 | #5199 (the shared command gate) and the record of #5241. Until the gate exists, the runner pod is the sandbox ([CONTEXT.md](../CONTEXT.md), Runner). |
 | AW-G2 | [SECURITY.md](../SECURITY.md#zero-trust-security--egress-safety-principles), item 15 |
-| AW-G3 | [ADR 0021](adr/0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md#rules-of-these-rows), section 8, rule 2 |
+| AW-G3 | [ADR 0049](adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md#steps-and-verdicts) |
 | AW-O1 | [docs/TELEMETRY.md](TELEMETRY.md#distributed-tracing--w3c-context-propagation) (LLM Content Gating) and `k8s/README.md` of dan-petty/homelab (Gateway spans) |
 | AW-O2 | The result lines ([job success](roadmap/job-success.md)). #5168 adds the model calls and the cost to each line. |
 | AW-O3 | #4724: read the AI spend from the gateway counter |

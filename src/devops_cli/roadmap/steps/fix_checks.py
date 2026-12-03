@@ -85,7 +85,7 @@ from devops_cli.roadmap.stores.store import (
 from devops_cli.security.sanitizer import mask_secrets
 
 _BOT_SUFFIX: Final[str] = "[bot]"
-# The marker of the comment of the step on a pull request (ADR 0021 section 8).
+# The marker of the comment of the step on a pull request (ADR 0049).
 MARKER: Final[str] = "<!-- devops roadmap fix-checks -->"
 # The distinct heads with a failed check that the step repairs on one pull request.
 _MAX_HEADS: Final[int] = 3

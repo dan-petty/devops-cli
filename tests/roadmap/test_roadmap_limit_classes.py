@@ -357,7 +357,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "CONST_ROADMAP_FIX_CHECKS_JOB_MIN_MARGIN_SECONDS": (
         "guard",
-        "the least time between the step limit of a fix-checks Job and its deadline, by ADR 0021 section 8: the start of a pod takes up to 108 s (#5027)",
+        "the least time between the step limit of a fix-checks Job and its deadline, by ADR 0048: the start of a pod takes up to 108 s (#5027)",
     ),
     "CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS": (
         "other",
@@ -827,7 +827,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "DEFAULT_ROADMAP_MODEL_JOBS": (
         "setting",
-        "new (#5027); the model Jobs of every row together, the semaphore agent of ADR 0021 section 5",
+        "new (#5027); the model Jobs of every row together, the semaphore agent of ADR 0049",
     ),
     "DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES": (
         "setting",
@@ -856,7 +856,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "DEFAULT_ROADMAP_FIX_PLAN_REVISIONS": (
         "setting",
-        "the heads that a fix step pushes to one pull request (ADR 0021 section 8); a setting since #5440",
+        "the heads that a fix step pushes to one pull request (ADR 0048); a setting since #5440",
     ),
     "CONST_ROADMAP_STAGE_GITHUB_INDEX_MAX_ISSUES": (
         "kept",

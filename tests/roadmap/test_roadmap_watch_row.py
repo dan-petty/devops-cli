@@ -1,4 +1,4 @@
-"""Tests for the `watch` row of the status lane (ADR 0021, section 8; #5024).
+"""Tests for the `watch` row of the status lane (ADR 0049; #5024).
 
 Verifies:
 1. 1 GraphQL request per repository and tick.

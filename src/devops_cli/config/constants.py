@@ -3988,7 +3988,7 @@ CONST_ROADMAP_ALTERNATIVES_CLASSIFIER_SEPARATOR: Final[str] = " :: "
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 31 ADRs in force of this repository hold 9078 tokens of options; the cap keeps at least a 1000-token margin.
+# The 33 ADRs in force of this repository hold 9274 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 10700
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
@@ -4117,7 +4117,7 @@ CONST_ROADMAP_IMPLEMENT_FREE_SKIPS: Final[int] = 3
 CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS: Final[int] = 14400
 # The deadline of a fix-checks Job is the time limit of its model step plus this margin (#5027):
 # the start of its pod (up to 108 s), the clone, tier 1, the push and the request that runs at the
-# limit of the step. ADR 0021, section 8, asks at least 300 s.
+# limit of the step. ADR 0048 asks at least 300 s.
 CONST_ROADMAP_FIX_CHECKS_JOB_MARGIN_SECONDS: Final[int] = 1800
 CONST_ROADMAP_FIX_CHECKS_JOB_MIN_MARGIN_SECONDS: Final[int] = 300
 # The wait before the next attempt of a fix unit whose Job left no result line doubles from the
@@ -4210,7 +4210,7 @@ CONST_ROADMAP_PR_CONFLICTS_LEDGER_FILENAME: Final[str] = "pr_conflicts.json"
 CONST_ROADMAP_WATCH_LEDGER_FILENAME: Final[str] = "watch.json"
 # The redeliver row's ledger beside schedule.json: the App hook cursor and pending failed guids (#4560).
 CONST_ROADMAP_REDELIVER_LEDGER_FILENAME: Final[str] = "redeliver.json"
-# Marker on comments posted by the watch row (ADR 0021, section 8; #5024).
+# Marker on comments posted by the watch row (ADR 0049; #5024).
 CONST_ROADMAP_WATCH_MARKER: Final[str] = "<!-- devops roadmap watch -->"
 # The releases that the release_comments row comments on: those published within this many hours
 # of a round, out of the newest `CONST_ROADMAP_RELEASE_COMMENTS_LIST` (#2917).

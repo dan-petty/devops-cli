@@ -1,5 +1,5 @@
-"""The roadmap step `fix-conflict`: settles merge conflicts on open bot pull requests (ADR 0021,
-section 8; #5019).
+"""The roadmap step `fix-conflict`: settles merge conflicts on open bot pull requests (ADR 0049,
+#5019).
 
 Tier 1 (deterministic, no model) settles each stop of the rebase onto the default branch with the
 shared rules of `roadmap/phases/rebase.py`, as implement and fix-checks do. It takes the side of
@@ -452,5 +452,5 @@ def run_fix_conflict(
 def dry_run_fix_conflict(
     repo: str, pull: int
 ) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
-    """Dry-run planned requests for fix-conflict (ADR 0021; #5019). Sees 0 requests."""
+    """Dry-run planned requests for fix-conflict (ADR 0049; #5019). Sees 0 requests."""
     return (), ()

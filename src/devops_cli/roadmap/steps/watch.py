@@ -1,5 +1,5 @@
 """The roadmap step `watch`: one pure function gives the verdict of a pull request, and block mode
-watches the pull request until it settles (ADR 0021, section 8; #5021)."""
+watches the pull request until it settles (ADR 0049; #5021)."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ _SKIP_CI_RE = re.compile(r"\[(?:skip ci|ci skip)\]", re.IGNORECASE)
 # A monitor stops when this many polls in a row fail to read the pull request (#4838).
 _MAX_CONSECUTIVE_READ_FAILURES = 3
 
-# The classes of a failed check that a fix-checks unit takes (ADR 0021, section 8; #5027). A
+# The classes of a failed check that a fix-checks unit takes (ADR 0049; #5027). A
 # `ci_infra` failure, such as a failed `Semantic PR title`, gets no unit.
 FIX_CHECK_CLASSES: Final[frozenset[FailureClass]] = frozenset(
     {FailureClass.TEST, FailureClass.LINT, FailureClass.TYPES, FailureClass.PLAN_DEFECT}
@@ -341,7 +341,7 @@ def _owner_holds(state: WatchState) -> bool:
     """Whether a person or an agent holds the bot pull request against the fix units: its item
     holds a stop, or an owner label claims the item (`claimed`) or the pull request
     (`claim_labels`). The steps `fix-checks` and `fix-conflict` refuse a claimed item, so a unit
-    on it always stops (ADR 0021, section 8; #8177)."""
+    on it always stops (ADR 0049; #8177)."""
     return state.stopped or state.claimed or bool(claim_labels(state.labels))
 
 
@@ -374,7 +374,7 @@ def _conflict_steps(state: WatchState) -> tuple[DueStep, ...]:
 
 
 def due_steps(state: WatchState) -> tuple[DueStep, ...]:
-    """One pure function gives the due steps for a pull request (ADR 0021, section 8; #5024).
+    """One pure function gives the due steps for a pull request (ADR 0049; #5024).
 
     Routes:
     - Live unit active: skipped (returns ())

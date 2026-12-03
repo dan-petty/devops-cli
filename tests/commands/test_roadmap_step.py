@@ -1,4 +1,4 @@
-"""`devops roadmap step`: the group of the roadmap steps (ADR 0021, section 8)."""
+"""`devops roadmap step`: the group of the roadmap steps (ADR 0049)."""
 
 from __future__ import annotations
 

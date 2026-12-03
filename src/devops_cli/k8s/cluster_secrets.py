@@ -67,7 +67,7 @@ DEVOPS_CACHE_VALKEY_ACL_TEMPLATE = (
     "+memory|usage +ping\n"
 )
 # The password of each ACL user of `valkey-roadmap`, the Valkey of the shared state of the roadmap
-# jobs (#7294, ADR 0021 section 3). No Settings option reads them: the pod reads them from the
+# jobs (#7294, ADR 0047). No Settings option reads them: the pod reads them from the
 # aclfile, and a process that sends a user sends its password as `roadmap.state.password`.
 ROADMAP_STATE_VALKEY_BRAIN_KEY = "valkey_roadmap_brain"
 ROADMAP_STATE_VALKEY_AGENT_KEY = "valkey_roadmap_agent"

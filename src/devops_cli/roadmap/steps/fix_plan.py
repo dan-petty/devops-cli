@@ -84,7 +84,7 @@ other findings of its reviews as the advice of the state comment, such as a mino
 comments. Then the step posts one comment with `CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER` and the
 event line of the pull request on the issue: the facts of the attempt and no finding, with one
 sentence that says that the state comment lists the open findings or the advice. The step writes
-only its own record keys (`FixPlanRecordKey`, ADR 0021 section 8).
+only its own record keys (`FixPlanRecordKey`, ADR 0049).
 
 **Budget.** The setting `roadmap.fix_plan.time_budget_seconds` starts with the call (#5363). The
 planner compares the time with it before each plan run and each review run, and starts no run once

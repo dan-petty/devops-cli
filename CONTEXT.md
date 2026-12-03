@@ -151,23 +151,23 @@ The pod of a cluster Job in which the implement job runs its agent. The Service 
 _Avoid_: agent host, worker
 
 **Unit of work**:
-One pod that runs one roadmap job for one item, one issue or one batch of intake candidates (ADR 0021). Only the router and the sweep create a unit. The labels of its repository, its job and its item find it, so an item never gets a second unit. A unit judges its item again at its start, writes its marks and its failure entry, and writes no last success.
+One pod that runs one roadmap job for one item, one issue or one batch of intake candidates (ADR 0049). Only the router and the sweep create a unit. The labels of its repository, its job and its item find it, so an item never gets a second unit. A unit judges its item again at its start, writes its marks and its failure entry, and writes no last success.
 _Avoid_: task, worker, job (a job is what the unit runs)
 
 **Sweep**:
-The reconcile round that a cluster schedule starts every 5 minutes, and that the router or a due mark starts sooner (ADR 0021). It runs the short rows of each repository, creates a unit of work for each long row that has work and no unit, and writes the last success of each job. Until #4574 merges, the poll of the Service does this work.
+The reconcile round that a cluster schedule starts every 5 minutes, and that the router starts sooner (ADR 0049). It runs the short rows of each repository, creates a unit of work for each job that `due_jobs` names and that has no unit, and writes the last success of each job. Until #4574 merges, the poll of the Service does this work.
 _Avoid_: poll, tick, cron
 
-**Due mark**:
-A key in Valkey that makes a job of a repository due before its interval ends (ADR 0021). A unit of work that makes more work due sets it, as intake does for refine and refine does for stage. The router sets it for a sweep that exists, and during a hold. The next sweep reads it and creates the unit. A due mark has a TTL and is never the only copy of a decision.
-_Avoid_: trigger, chain, flag
+**Due jobs**:
+The jobs that are due for one subject, an item or a pull request. One pure function, `due_jobs`, names them from the labels, the record block, the facts of the pull request and the list of units (ADR 0049). The sweep, the router and `devops roadmap explain` call it, and no job writes a due mark. Until #5504 builds it, `due_steps` of the watch step names the due steps of a pull request.
+_Avoid_: due mark, trigger, chain, flag
 
 **Roadmap step**:
-One part of a roadmap job that runs the same way each time, such as `push`, `open`, `watch`, `ready`, `fix-checks` and `fix-conflict` (ADR 0021 section 8). Each is one module and one command of the group that ADR 0021 section 8 names, and every caller uses it. It writes one JSON result line, exits 0 (done, or nothing to do), 1 (a typed stop) or 75 (try again later), and sends no request with `--dry-run`. GitHub state is its first marker, so a second run changes nothing.
+One part of a roadmap job that runs the same way each time, such as `push`, `open`, `watch`, `ready`, `fix-checks` and `fix-conflict` (ADR 0049). Each is one module and one command of the group `devops roadmap step`, and every caller uses it. It writes one JSON result line, exits 0 (done, or nothing to do), 1 (a typed stop) or 75 (try again later), and sends no request with `--dry-run`. GitHub state is its first marker, so a second run changes nothing.
 _Avoid_: step alone (a step is one task group of a plan), action, task
 
 **Step job**:
-A unit of work whose pod runs one roadmap step alone for one pull request: `fix-checks` or `fix-conflict` (ADR 0021 section 8). The watch row creates each unit directly from its due predicate (`due_steps` / `due_jobs`), with no due mark (#5027, #5028, #5482 Phase 3). A short roadmap step, such as `watch` or `ready`, is no step job: it runs in the sweep, because a pod for each tick costs more than the work. `push` and `open` run inside the unit of their producer.
+A unit of work whose pod runs one roadmap step alone for one pull request: `fix-checks` or `fix-conflict` (ADR 0049). The watch row creates each unit directly from its due predicate (`due_steps` / `due_jobs`), with no due mark (#5027, #5028, #5482 Phase 3). A short roadmap step, such as `watch` or `ready`, is no step job: it runs in the sweep, because a pod for each tick costs more than the work. `push` and `open` run inside the unit of their producer.
 _Avoid_: fix job, step pod
 
 **Branch run**:
