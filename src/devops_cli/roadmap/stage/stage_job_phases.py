@@ -115,6 +115,7 @@ from devops_cli.roadmap.stage.stage import (
     job_time_decision,
     openspec_tool,
     parse_filters,
+    plan_defects,
     plan_state_text,
     read_stage_round,
 )
@@ -582,7 +583,8 @@ class StageEnd(StrEnum):
     """How the agent phase ended (#6705): it `ended` the run, the run `unverified` its checks
     (`CompletionUnverifiedEvent`), the time budget ended (`timeout`), a model call failed
     (`provider`), the provider key reached its spend limit (`spend_limit`), or another error of
-    the phase stopped it (`ci_infra`). `publish` trusts none of them as it is."""
+    the phase stopped it (`ci_infra`), or a fault of the checkout or of its tools stopped it before
+    the first model request (`setup`). `publish` trusts none of them as it is."""
 
     ENDED = "ended"
     UNVERIFIED = "unverified"
@@ -590,6 +592,7 @@ class StageEnd(StrEnum):
     PROVIDER = "provider"
     SPEND_LIMIT = "spend_limit"
     CI_INFRA = "ci_infra"
+    SETUP = "setup"
 
 
 class StageOutcome(_Model):
@@ -644,18 +647,13 @@ def stage_task(inputs: StageAgentInput, github: Path, warnings: tuple[str, ...])
 
 
 def _check_branch(clone: Path, inputs: StageAgentInput) -> None:
-    """Raise `RoadmapStageError` unless `clone` is on the plan branch and holds each commit of the
-    base and of `origin/<default>`."""
-    texts = MESSAGES.roadmap
+    """Raise `RoadmapStageError` unless `clone` is on the plan branch. The branch starts at the
+    staged commit, which may lag `origin/<default>` by design: publish pushes on that base."""
     branch = git(clone, "rev-parse", "--abbrev-ref", "HEAD", operation=_GIT_OPERATION)
     if branch != inputs.branch:
         raise RoadmapStageError(
-            texts.stage_agent_wrong_branch.format(branch=branch, wanted=inputs.branch)
+            MESSAGES.roadmap.stage_agent_wrong_branch.format(branch=branch, wanted=inputs.branch)
         )
-    for ref in (inputs.base, f"origin/{inputs.default}"):
-        count = git(clone, "rev-list", "--count", f"HEAD..{ref}", operation=_GIT_OPERATION)
-        if count != "0":
-            raise RoadmapStageError(texts.stage_agent_behind.format(count=count, ref=ref))
 
 
 def _ready_workspace(
@@ -747,7 +745,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     nothing and gives None. Else it makes `out/`, which must not be there yet, makes the checkout
     ready (`_ready_workspace`), runs the stage agent in the clone of `prepare` with no request
     limit, and writes the patch of the change folder and the outcome. A fault of the checkout or
-    of its tools ends the phase as `ci_infra` before any model request. `model` replaces the model
+    of its tools ends the phase as `setup` before any model request. `model` replaces the model
     of the task `stage`.
 
     A SIGTERM raises `AttemptKilled` with the class of the kill, and the phase writes no
@@ -769,6 +767,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     seconds = max(0, int((inputs.deadline - datetime.now(UTC)).total_seconds()))
     time_budget = TimeBudget.start(seconds, BUDGET_SETTING)
     end = StageEnd.ENDED
+    ready = False
     try:
         with (
             sigterm_raises(),
@@ -777,6 +776,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
         ):
             try:
                 env, warnings = _ready_workspace(clone, inputs, home)
+                ready = True
                 agent = build_stage_agent(
                     model,
                     clone,
@@ -794,7 +794,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
             except AttemptKilled as killed:
                 raise AttemptKilled(kill_of(time_budget, killed)) from None
             except (AgentRunError, DevOpsCLIError) as error:
-                end = _end_of(error)
+                end = _end_of(error) if ready else StageEnd.SETUP
                 _log_stop(end, error)
     finally:
         shutil.rmtree(home, ignore_errors=True)
@@ -1040,14 +1040,17 @@ class _Publish:
         reason = texts.stage_publish_agent_end.format(end=end.value)
         if end in (StageEnd.PROVIDER, StageEnd.SPEND_LIMIT):
             return self.refuse(self.failure(FailureClass(end.value), reason))
-        if end is StageEnd.CI_INFRA:
-            return self.agent_ci_infra(at)
+        if end in (StageEnd.CI_INFRA, StageEnd.SETUP):
+            return self.agent_ci_infra(at, counts=end is StageEnd.CI_INFRA)
         return self.stage()
 
-    def agent_ci_infra(self, at: datetime) -> StageJobRun:
-        """Record a `ci_infra` end of the agent with its class and its wait, and count nothing
-        toward the split limit: a fault of the checkout or of a tool is no fault of the plan, and
-        a split does not help it (#8039)."""
+    def agent_ci_infra(self, at: datetime, *, counts: bool = True) -> StageJobRun:
+        """Record a `ci_infra` end of the agent. It counts toward the split limit, in the marks
+        of the check-in: the end that reaches the limit is `plan_defect`, which returns the item
+        for a split (#6705). A `setup` end (`counts` false) counts nothing: a fault of the
+        checkout or of a tool is no fault of the plan, and a split does not help it (#8039)."""
+        count, body = plan_defects(self.target.item) if counts else (0, "")
+        at_limit = counts and count >= self.settings.plan_defect_limit
         check_in(
             self.store,
             self.state.item,
@@ -1055,7 +1058,10 @@ class _Publish:
             job=self.state.job,
             result=StageEnd.CI_INFRA.value,
             now=at,
-            failure=FailureClass.CI_INFRA,
+            failure=FailureClass.PLAN_DEFECT if at_limit else FailureClass.CI_INFRA,
+            marks=None
+            if at_limit or not counts
+            else {StageRecordKey.PLAN_DEFECTS: str(count), StageRecordKey.PLAN_DEFECTS_BODY: body},
         )
         return StageJobRun(StageJobExit.FAILURE, StageEnd.CI_INFRA.value, self.budget)
 
@@ -1304,7 +1310,8 @@ def publish_stage_job(
     - an outcome outside its model, or a state, a patch or a plan file that it refuses, is
       `plan_defect`;
     - `timeout` after the end time of the budget checks in the deadline; before it, it is `ended`;
-    - `provider`, `spend_limit` and `ci_infra` record their class and their wait, with no count;
+    - `provider`, `spend_limit` and `setup` record their class and their wait, with no count;
+    - `ci_infra` counts toward `roadmap.stage.plan_defect_limit` in the marks of the check-in;
     - `ended` and `unverified` give the plan to the writer of `--phase all`, on a clone of
       `publish` at the base. The one push applies the patch of the agent and runs the checks in
       `before_push`: a plan finding is `plan_defect`, a finding of the `ci_infra` list only is

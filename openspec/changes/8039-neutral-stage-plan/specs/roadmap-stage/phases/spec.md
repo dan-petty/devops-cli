@@ -1,19 +1,11 @@
 ## MODIFIED Requirements
 
-### Requirement: The stage Job takes a phase and a run folder
-`devops roadmap stage --job-item <n> --confirm` SHALL take `--phase prepare|agent|publish` and `--work <folder>`, and SHALL need `--job-item`, `--confirm` and `--work`. The command SHALL refuse `--source` with `--phase agent` and with `--phase publish`. The command SHALL refuse a round with no `--job-item`.
+### Requirement: The agent phase hands over only what publish reads
+The agent phase SHALL write the patch of the change folder from the base and a `StageOutcome`. `StageOutcome` SHALL hold the end and fixed count fields, and no text of the model. The end SHALL be `unverified` after `CompletionUnverifiedEvent`, else `ended`, `timeout`, `provider`, `spend_limit`, `ci_infra` or `setup`.
 
-#### Scenario: A phase with no run folder
-- **WHEN** `devops roadmap stage --job-item 1 --confirm --phase agent` runs with no `--work`
-- **THEN** the command exits 1, names `--work` and runs no phase
-
-#### Scenario: A source for publish
-- **WHEN** `devops roadmap stage --job-item 1 --confirm --phase publish --work <folder> --source <clone>` runs
-- **THEN** the command exits 1, names `--source` and runs no phase
-
-#### Scenario: The value all and a round
-- **WHEN** `devops roadmap stage --phase all --job-item 1` runs, or `devops roadmap stage` runs with no `--job-item`
-- **THEN** the command exits 2 as a usage error and runs no phase
+#### Scenario: A script that writes a plan file
+- **WHEN** a stub agent writes a plan file with a script that no edit pattern matches, and ends
+- **THEN** the outcome holds the end `ended`, and the patch holds the file
 
 ## REMOVED Requirements
 
@@ -21,9 +13,9 @@
 **Reason**: The stage agent has one check, `openspec validate <change> --strict`.
 **Migration**: The requirement "The stage agent is stock Coder with the one check" replaces it.
 
-### Requirement: Publish counts only the ci_infra end of the agent toward the split limit
-**Reason**: A `ci_infra` end of the agent is a fault of the checkout or of a tool, and a split of the item does not help it.
-**Migration**: The requirement "Publish counts no end of the agent toward the split limit" replaces it.
+### Requirement: Coder prompt names the snapshot files
+**Reason**: The prompt is neutral and names no path of this repository. The task text names the folder of the GitHub snapshot.
+**Migration**: The requirement "The stage prompt is neutral" replaces it.
 
 ## ADDED Requirements
 
@@ -42,7 +34,7 @@ The stage prompt SHALL name no devops-cli command, path or module, and SHALL rea
 - **THEN** the files hold no `uv run devops`, no `src/devops_cli` and no `devops_cli` module name, and they name the three documents and the INFO rule
 
 ### Requirement: The agent phase prepares the workspace
-Before the first model request, the agent phase SHALL check that the checkout is on the issue branch at the latest base commit and that `pre-commit --version` exits 0. When the checkout holds `.pre-commit-config.yaml`, it SHALL install the hooks with `pre-commit install --install-hooks` from the trusted copy of the configuration, in the environment of the agent shell.
+Before the first model request, the agent phase SHALL check that the checkout is on the issue branch and that `pre-commit --version` exits 0. When the checkout holds `.pre-commit-config.yaml`, it SHALL install the hooks with `pre-commit install --install-hooks` from the trusted copy of the configuration, in the environment of the agent shell.
 
 #### Scenario: A clean clone
 - **WHEN** a test runs the workspace setup on a clean clone of a fake remote
@@ -52,12 +44,16 @@ Before the first model request, the agent phase SHALL check that the checkout is
 - **WHEN** a test runs the workspace setup on a checkout of another branch
 - **THEN** the phase ends before any model request
 
-### Requirement: A missing pre-commit ends the phase as an infrastructure fault
-A missing `pre-commit` SHALL end the agent phase as `ci_infra` before any model request, and the end SHALL NOT count toward the plan defect limit.
+### Requirement: A fault of the setup ends the phase as an infrastructure fault
+A missing `pre-commit`, a wrong branch and a failed hook install SHALL end the agent phase as `setup` before any model request. `publish` SHALL record a `setup` end with the class `ci_infra` and its wait, and SHALL NOT count it toward the plan defect limit. A `ci_infra` end of the agent run SHALL count as before.
 
 #### Scenario: A missing pre-commit
 - **WHEN** a test runs the workspace setup with no `pre-commit` on the path
-- **THEN** the phase ends as `ci_infra` before any model request and the end adds nothing to the count of the plan defect limit
+- **THEN** the phase ends as `setup` before any model request
+
+#### Scenario: A setup end at the limit
+- **WHEN** the outcome holds the end `setup` on the third run on one body, with the limit 3
+- **THEN** `publish` records `ci_infra`, the item stays out of New and the count of plan defects does not change
 
 ### Requirement: A missing Makefile or make target warns
 The agent phase SHALL log the `repository_warnings` text for a repository with no Makefile or with no `install`, `lint`, `test` or `build` target, SHALL give the text to the agent in the task, and SHALL NOT fail the run for it.
@@ -83,10 +79,3 @@ The implement job, the review step, the held check and `implement_parallel` SHAL
 #### Scenario: A plan with repository-native commands
 - **WHEN** a test gives the implement judge a change whose tasks run `make test`, with no `design.md`
 - **THEN** the judge accepts the change and names no plan-shape error
-
-### Requirement: Publish counts no end of the agent toward the split limit
-`publish` SHALL record an end `provider`, `spend_limit` or `ci_infra` of the agent with its class and its wait, and SHALL NOT count it toward `roadmap.stage.plan_defect_limit`. `SPLIT_CLASSES` and `check_in` SHALL keep their behavior.
-
-#### Scenario: A ci_infra end at the limit
-- **WHEN** the outcome holds the end `ci_infra` on the third run on one body, with the limit 3
-- **THEN** `publish` records `ci_infra`, the item stays out of New and the count of plan defects does not change

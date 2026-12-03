@@ -97,8 +97,8 @@ def build_stage_agent(
     log: StageRunLog,
 ) -> Agent[None, str]:
     """The stage agent, as the module says, in the clone `clone`. `env` is the environment of
-    its commands, `instructions` the prompt of the task, `window` the context window of the task, `deadline` the end time of the time budget, and
-    `log` what the hooks record."""
+    its commands, `instructions` the prompt of the task, `window` the context window of the task,
+    `deadline` the end time of the time budget, and `log` what the hooks record."""
     coder = Coder[None](instructions=instructions, repo_context=False, sub_agents=False)
     tuned = cast("AbstractCapability[None]", coder.visit_and_replace(windowed(window)))
     return Agent(

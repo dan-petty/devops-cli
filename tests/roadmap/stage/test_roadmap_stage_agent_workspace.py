@@ -124,31 +124,43 @@ def test_a_ready_checkout_runs_the_model_after_the_version_and_the_hook_install(
     assert "--install-hooks" in pre_commit.calls[1]
 
 
-@pytest.mark.parametrize("fault", ["branch", "behind"])
-def test_a_wrong_branch_or_a_checkout_behind_origin_ends_the_phase_before_any_model_request(
+def test_a_wrong_branch_ends_the_phase_before_any_model_request(
     store: InMemoryRoadmapStore,
     stage_repo: StageRepo,
     process_fake: ProcessFake,
     tmp_path: Path,
-    fault: str,
 ) -> None:
     pre_commit = PreCommit(process_fake)
     folders = _prepared(store, stage_repo, tmp_path, track={})
-    clone = _clone(folders)
-    if fault == "branch":
-        run_git(clone, "switch", "-q", "-c", "other")
-    else:
-        stage_repo.track({"NEWS.md": "news\n"})
-        run_git(clone, "fetch", "-q", "origin")
+    run_git(_clone(folders), "switch", "-q", "-c", "other")
     script = ModelScript(say("done"))
 
     outcome = _agent(folders, script)
 
     assert outcome is not None
-    assert (outcome.end, script.seen, pre_commit.calls) == (StageEnd.CI_INFRA, [], [])
+    assert (outcome.end, script.seen, pre_commit.calls) == (StageEnd.SETUP, [], [])
 
 
-def test_a_missing_pre_commit_ends_the_phase_as_ci_infra_before_any_model_request(
+def test_a_checkout_behind_origin_runs_the_model(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """The plan branch starts at the staged commit, and the default branch may move after it."""
+    PreCommit(process_fake)
+    folders = _prepared(store, stage_repo, tmp_path, track={})
+    stage_repo.track({"NEWS.md": "news\n"})
+    run_git(_clone(folders), "fetch", "-q", "origin")
+    script = ModelScript(say("done"))
+
+    outcome = _agent(folders, script)
+
+    assert outcome is not None
+    assert (outcome.end, len(script.seen)) == (StageEnd.ENDED, 1)
+
+
+def test_a_missing_pre_commit_ends_the_phase_as_setup_before_any_model_request(
     store: InMemoryRoadmapStore,
     stage_repo: StageRepo,
     process_fake: ProcessFake,
@@ -164,9 +176,9 @@ def test_a_missing_pre_commit_ends_the_phase_as_ci_infra_before_any_model_reques
     outcome = _agent(folders, script)
 
     assert outcome is not None
-    assert (outcome.end, script.seen) == (StageEnd.CI_INFRA, [])
+    assert (outcome.end, script.seen) == (StageEnd.SETUP, [])
     assert [call[0] for call in pre_commit.calls] == ["--version"]
-    assert "ci_infra" in _log(capsys)
+    assert "setup" in _log(capsys)
 
 
 def test_the_hooks_are_installed_from_the_configuration_of_the_base_commit(
@@ -205,7 +217,7 @@ def test_a_repository_with_no_hook_configuration_installs_no_hook_and_goes_on(
     assert CONST_PRE_COMMIT_CONFIG_FILENAME in _log(capsys)
 
 
-def test_a_failed_hook_install_ends_the_phase_as_ci_infra_before_any_model_request(
+def test_a_failed_hook_install_ends_the_phase_as_setup_before_any_model_request(
     store: InMemoryRoadmapStore,
     stage_repo: StageRepo,
     process_fake: ProcessFake,
@@ -226,7 +238,7 @@ def test_a_failed_hook_install_ends_the_phase_as_ci_infra_before_any_model_reque
     outcome = _agent(folders, script)
 
     assert outcome is not None
-    assert (outcome.end, script.seen) == (StageEnd.CI_INFRA, [])
+    assert (outcome.end, script.seen) == (StageEnd.SETUP, [])
 
 
 @pytest.mark.parametrize(

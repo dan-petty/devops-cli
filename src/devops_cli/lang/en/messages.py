@@ -4088,10 +4088,6 @@ class RoadmapMessages:
         "The checkout of the agent is on the branch {branch}, and the plan branch is {wanted}. "
         "The agent phase made no model request."
     )
-    stage_agent_behind: str = (
-        "The checkout of the agent lacks {count} commit(s) of {ref}. The agent phase made no "
-        "model request."
-    )
     stage_agent_pre_commit_missing: str = (
         "`pre-commit --version` exited with status {status}: {output}. The agent phase made no "
         "model request."
