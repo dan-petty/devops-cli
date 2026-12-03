@@ -655,8 +655,10 @@ def _apply_item_resolve(
         ResolveRecordKey.COMMENTED_AT: now.isoformat(),
         ResolveRecordKey.FAILED_REASON: None,
     }
-    if last_answers_hash(comments) != answers_hash:
-        store.comment(item.number, render_answers_comment(item, answers))
+    if last_answers_hash(comments) != answers_hash and store.comment(
+        item.number, render_answers_comment(item, answers)
+    ):
+        # A repeat that the store refuses (#4793) posts nothing, so it counts nothing.
         emit_answer_counts(answers)
     if item.job_record.get(ResolveRecordKey.ANSWERS_HASH) != answers_hash:
         # The useful share counts only an item with a kept answer, from the time of its answers.
