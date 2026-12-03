@@ -8,6 +8,8 @@ Kind: feature. Reads: `.data/agent/243-owner-steps.sh`, `src/devops_cli/tf/acces
   - Verification: `$ uv run devops ci test tests/tf/test_converge.py` fails before the implementation with an import error, and passes after it
 - [x] 1.2 Add `devops tf converge <root>` and `src/devops_cli/tf/converge.py`
   - Verification: `$ uv run devops ci test tests/tf tests/commands/test_tf.py tests/commands/test_tf_dry_run.py tests/github/test_gh_api_agent_guard.py` passes
+- [x] 1.3 Close the review defects of the first draft: check the exit code of `git fetch`, accept only an origin on `github.com`, compare `before` and `after` of the allowed change, require a `quality` in force with the conditions of `main`, count an ignored file as dirt, keep the backup outside every checkout, refuse a plan text with no `format_version`, state that the move stays done after a later stop, and test a half-failed run
+  - Verification: `$ uv run devops ci test tests/tf/test_converge.py` passes, and each of these tests fails against the first draft
 
 ## 2. Documents
 

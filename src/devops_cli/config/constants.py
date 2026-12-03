@@ -2784,13 +2784,18 @@ CONST_TF_CONVERGE_QUALITY_RULESET: Final[str] = "quality"
 CONST_TF_CONVERGE_MAIN_RULESET: Final[str] = "main"
 # The one resource whose change a plan may hold: the ruleset `main` of danielpetty.com holds a rule
 # of required status checks with no check, which the provider cannot write, so the plan removes it
-# (dan-petty/infra#382). The rule enforces nothing. Any other change, any add and any destroy stop
+# (dan-petty/infra#382). The rule enforces nothing. The change must be that removal and nothing
+# else: any other field of the ruleset that differs, any other change, any add and any destroy stop
 # the command.
 CONST_TF_CONVERGE_ALLOWED_CHANGES: Final[frozenset[str]] = frozenset(
     {'module.repository["danielpetty.com"].github_repository_ruleset.main'}
 )
-# The folder of the saved JSON of each ruleset that the command changes, under the main worktree.
-CONST_TF_CONVERGE_BACKUP_DIR: Final[str] = ".data/agent/ruleset-backup"
+# The only host of the origin of a checkout, over https or ssh. A clone of another host, or a local
+# path, can hold other code under the name dan-petty/infra.
+CONST_TF_CONVERGE_HOST: Final[str] = "github.com"
+# The folder of the saved JSON of each ruleset that the command changes, under the user data root.
+# It lies outside every checkout, so a saved file never makes the tree of the root dirty.
+CONST_TF_CONVERGE_BACKUP_DIR: Final[str] = "ruleset-backup"
 # The namespace of the Kubernetes backend that holds the state (ADR 0041).
 CONST_TF_CONVERGE_STATE_NAMESPACE: Final[str] = "tofu-state"
 CONST_TF_CONVERGE_KUBECONFIG: Final[str] = ".kube/config"

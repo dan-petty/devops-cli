@@ -4,15 +4,18 @@ The owner decided on 2026-12-03 that an agent may apply the GitHub settings root
 merges the pull request that changes it: the merge is the approval (ADR 0046). The run keeps the shape of the owner steps of dan-petty/infra#243 and each step is safe
 to run twice:
 
-1. Preflight: the root is one of `CONST_TF_CONVERGE_ROOTS`, the checkout holds its repository on
-   branch `main` at `origin/main` with a clean tree, the GitHub token is valid, and the current
-   kube context reaches the state.
+1. Preflight: the root is one of `CONST_TF_CONVERGE_ROOTS`, the checkout holds its repository (an
+   origin on `CONST_TF_CONVERGE_HOST` over https or ssh) on branch `main`, `git fetch` worked and
+   HEAD is `origin/main`, the tree is clean with no ignored file, the GitHub token is valid, and
+   the current kube context reaches the state.
 2. The move: each repository of the root whose live ruleset `main` holds `code_quality` or
    `code_coverage` gets a ruleset `quality` with those rules first, and then `main` loses them. The
-   provider cannot hold these rules (integrations/terraform-provider-github#3664), so a plan would
-   drop them. The old `main` is saved first.
+   provider cannot hold these rules (integrations/terraform-provider-github#3664), so a plan made
+   before the move would drop them. The old `main` is saved first, outside the checkout. The move
+   stays done when a later step stops, and each rule stays in force at every moment.
 3. `tofu init`, `tofu plan -out` of a plan file that this run makes, and a check of the counts of
-   the plan: 0 to add, 0 to destroy, and a change only of `CONST_TF_CONVERGE_ALLOWED_CHANGES`.
+   the plan: 0 to add, 0 to destroy, and a change only of `CONST_TF_CONVERGE_ALLOWED_CHANGES`, and
+   only the removal of its empty rule.
 4. `tofu apply` of that saved plan, only after the check passed, and a drift check that must find
    no difference.
 
@@ -37,6 +40,7 @@ from devops_cli.config.constants import (
     CONST_TF_CONVERGE_ALLOWED_CHANGES,
     CONST_TF_CONVERGE_BACKUP_DIR,
     CONST_TF_CONVERGE_BRANCH,
+    CONST_TF_CONVERGE_HOST,
     CONST_TF_CONVERGE_KUBECONFIG,
     CONST_TF_CONVERGE_MAIN_RULESET,
     CONST_TF_CONVERGE_MOVED_RULES,
@@ -46,7 +50,7 @@ from devops_cli.config.constants import (
     CONST_TF_CONVERGE_STATE_NAMESPACE,
 )
 from devops_cli.core.process import run_subprocess
-from devops_cli.core.repo import resolve_data_path
+from devops_cli.core.repo import user_data_root
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import DevOpsCLIError, TFConvergeError
 from devops_cli.lang import ERRORS, MESSAGES
@@ -60,8 +64,16 @@ if TYPE_CHECKING:
 _REPOSITORIES_FILE: Final[str] = "repositories.yaml"
 # A value that the person or a template left in place of a real one, such as `<token>` or `...`.
 _PLACEHOLDER: Final = re.compile(r"<|\.\.\.")
-# The `owner/name` that ends a remote URL: `https://host/owner/name.git` and `git@host:owner/name`.
-_ORIGIN: Final = re.compile(r"[:/]([\w.-]+/[\w.-]+?)(?:\.git)?$")
+# The `owner/name` of a remote URL on the one allowed host, over https or ssh:
+# `https://github.com/owner/name.git`, `ssh://git@github.com/owner/name` and `git@github.com:owner/name`.
+# Any other host, scheme or local path gives no match, so a clone of other code cannot pass.
+_HOST: Final[str] = re.escape(CONST_TF_CONVERGE_HOST)
+_ORIGIN: Final = re.compile(
+    rf"^(?:https://(?:[^@/\s]+@)?{_HOST}/|ssh://(?:[^@/\s]+@)?{_HOST}/|[\w.-]+@{_HOST}:)"
+    r"([\w.-]+/[\w.-]+?)(?:\.git)?/?$"
+)
+# The user and the password of a URL, which an error message must not print.
+_USERINFO: Final = re.compile(r"//[^@/\s]*@")
 _BINARY: Final[str] = "tofu"
 _NO_PROMPT: Final[tuple[str, ...]] = ("-input=false",)
 
@@ -78,6 +90,17 @@ class PlanCounts:
     added: tuple[str, ...] = ()
     changed: tuple[str, ...] = ()
     destroyed: tuple[str, ...] = ()
+    # The before and after of each change, by address, for the check of what changes.
+    details: Mapping[str, PlannedChange] = field(default_factory=dict, compare=False)
+
+
+@dataclass(frozen=True)
+class PlannedChange:
+    """The `before`, `after` and `after_unknown` of one resource change of a plan."""
+
+    before: Any = None
+    after: Any = None
+    after_unknown: Any = None
 
 
 @dataclass(frozen=True)
@@ -128,7 +151,9 @@ def parse_plan_counts(payload: str | Mapping[str, Any]) -> PlanCounts:
 
     A replace holds the actions delete and create, so it counts as one add and one destroy. An
     import with no change holds the action `no-op` and counts only as an import. Text that is not
-    a plan stops the run: no count is better than a guessed one.
+    a plan stops the run: no count is better than a guessed one. A plan holds the key
+    `format_version` and one of `resource_changes` and `planned_values`, so `{}` and any other
+    object of no plan is refused, not counted as zero.
     """
     try:
         data = json.loads(payload) if isinstance(payload, str) else dict(payload)
@@ -146,7 +171,17 @@ def parse_plan_counts(payload: str | Mapping[str, Any]) -> PlanCounts:
             ),
             step="show",
         )
+    if "format_version" not in data or not ({"resource_changes", "planned_values"} & data.keys()):
+        raise TFConvergeError(
+            ERRORS.tf.converge_step_failed.format(
+                step="show",
+                code=0,
+                detail="the saved plan holds no format_version and no resource_changes or planned_values",
+            ),
+            step="show",
+        )
     imports = 0
+    details: dict[str, PlannedChange] = {}
     added: list[str] = []
     changed: list[str] = []
     destroyed: list[str] = []
@@ -155,6 +190,11 @@ def parse_plan_counts(payload: str | Mapping[str, Any]) -> PlanCounts:
         actions = change.get("actions") or []
         address = str(item.get("address", ""))
         imports += bool(change.get("importing"))
+        details[address] = PlannedChange(
+            before=change.get("before"),
+            after=change.get("after"),
+            after_unknown=change.get("after_unknown"),
+        )
         if "create" in actions:
             added.append(address)
         if "update" in actions:
@@ -169,19 +209,83 @@ def parse_plan_counts(payload: str | Mapping[str, Any]) -> PlanCounts:
         added=tuple(added),
         changed=tuple(changed),
         destroyed=tuple(destroyed),
+        details=details,
     )
+
+
+def _known(value: Any, unknown: Any) -> Any:
+    """`value` without the parts that the plan marks as unknown after the apply (`after_unknown`),
+    such as an etag or a node id that the provider fills in."""
+    if unknown is True:
+        return None
+    if isinstance(value, dict) and isinstance(unknown, dict):
+        return {
+            k: _known(v, unknown.get(k)) for k, v in value.items() if unknown.get(k) is not True
+        }
+    if isinstance(value, list) and isinstance(unknown, list):
+        return [_known(v, unknown[i] if i < len(unknown) else None) for i, v in enumerate(value)]
+    return value
+
+
+def _compact(value: Any) -> Any:
+    """`value` with no null, no empty list and no empty object, so a field that is absent, null
+    or empty counts the same on both sides of a comparison."""
+    if isinstance(value, dict):
+        kept = {k: _compact(v) for k, v in value.items()}
+        return {k: v for k, v in kept.items() if v not in (None, [], {})}
+    if isinstance(value, list):
+        return [_compact(v) for v in value]
+    return value
+
+
+def _without_empty_checks(value: Any) -> Any:
+    """`value` with each entry of `required_status_checks` that names no check removed. This is
+    the empty rule of dan-petty/infra#382."""
+    if isinstance(value, dict):
+        return {
+            k: (
+                [c for c in v if not _empty_check(c)]
+                if k == "required_status_checks" and isinstance(v, list)
+                else _without_empty_checks(v)
+            )
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_without_empty_checks(v) for v in value]
+    return value
+
+
+def _empty_check(entry: Any) -> bool:
+    return isinstance(entry, dict) and not entry.get("required_check")
+
+
+def removes_only_the_empty_rule(change: PlannedChange) -> bool:
+    """True when `change` removes the rule of required status checks that names no check, and
+    changes no other field of the ruleset: `enforcement`, `conditions`, `bypass_actors` and every
+    other rule stay as they are. A change of any of them, or a change that removes no empty rule,
+    is False."""
+    before = _known(change.before, change.after_unknown)
+    after = _known(change.after, change.after_unknown)
+    stripped = _without_empty_checks(before)
+    return bool(stripped != before and _compact(stripped) == _compact(after))
 
 
 def refused_resources(
     counts: PlanCounts, allowed: Iterable[str] = CONST_TF_CONVERGE_ALLOWED_CHANGES
 ) -> list[str]:
-    """The resources of a plan that the rule does not allow: each add, each destroy, and each
-    change whose address is not in `allowed`. An import is no setting change, so it is allowed."""
+    """The resources of a plan that the rule does not allow: each add, each destroy, each change
+    whose address is not in `allowed`, and each change at an allowed address that is not the
+    removal of the empty rule. An import is no setting change, so it is allowed."""
     permitted = set(allowed)
     return [
         *(f"add {address}" for address in counts.added),
         *(f"destroy {address}" for address in counts.destroyed),
-        *(f"change {address}" for address in counts.changed if address not in permitted),
+        *(
+            f"change {address}"
+            for address in counts.changed
+            if address not in permitted
+            or not removes_only_the_empty_rule(counts.details.get(address, PlannedChange()))
+        ),
     ]
 
 
@@ -252,14 +356,26 @@ def _parameters(rule: Mapping[str, Any]) -> Any:
     return rule.get("parameters") or {}
 
 
-def _missing_from(quality: Mapping[str, Any], rules: Sequence[Mapping[str, Any]]) -> list[str]:
-    """The types of `rules` that `quality` does not hold with the same parameters."""
+def _quality_problems(
+    quality: Mapping[str, Any], main: Mapping[str, Any], rules: Sequence[Mapping[str, Any]]
+) -> list[str]:
+    """What an existing `quality` lacks to take over `rules` from `main` with no gap: each rule type
+    that it does not hold with the same parameters, enforcement other than `active`, branch
+    conditions other than those of `main`, and any bypass actor. Empty means it is safe to remove
+    the rules from `main`."""
     held = {rule.get("type"): _parameters(rule) for rule in quality.get("rules") or []}
-    return [
+    problems = [
         str(rule["type"])
         for rule in rules
         if rule["type"] not in held or held[rule["type"]] != _parameters(rule)
     ]
+    if quality.get("enforcement") != "active":
+        problems.append(f"enforcement {quality.get('enforcement')} (needs active)")
+    if quality.get("conditions") != main.get("conditions"):
+        problems.append("conditions that differ from main")
+    if quality.get("bypass_actors"):
+        problems.append("a bypass actor")
+    return problems
 
 
 def _named(rulesets: Iterable[Mapping[str, Any]], name: str) -> Mapping[str, Any] | None:
@@ -275,7 +391,9 @@ def move_rules(session: GitHubSession, owner: str, repo: str, backup_dir: Path) 
     A repository whose `main` holds neither rule is skipped, so a second run changes nothing. The
     old `main` goes to `backup_dir` before the first write. `quality` is created first and `main`
     is written second, so no rule is ever missing from both. An existing `quality` that does not
-    hold each moved rule with the same parameters stops the run before any write.
+    hold each moved rule with the same parameters, in force, on the branches of `main` and with no
+    bypass actor, stops the run before any write: removing the rules from `main` would leave the
+    branch with less protection than before.
     """
     base = f"/repos/{owner}/{repo}/rulesets"
     listing = list(session.paginate(base))
@@ -289,11 +407,11 @@ def move_rules(session: GitHubSession, owner: str, repo: str, backup_dir: Path) 
     types = tuple(str(rule["type"]) for rule in rules)
     existing = _named(listing, CONST_TF_CONVERGE_QUALITY_RULESET)
     if existing is not None:
-        missing = _missing_from(session.rest("GET", f"{base}/{existing['id']}"), rules)
-        if missing:
+        problems = _quality_problems(session.rest("GET", f"{base}/{existing['id']}"), main, rules)
+        if problems:
             raise TFConvergeError(
                 ERRORS.tf.converge_quality_incomplete.format(
-                    ruleset=CONST_TF_CONVERGE_QUALITY_RULESET, repo=repo, rules=", ".join(missing)
+                    ruleset=CONST_TF_CONVERGE_QUALITY_RULESET, repo=repo, rules=", ".join(problems)
                 ),
                 step="move",
             )
@@ -357,33 +475,60 @@ def allowed_root(root: Path) -> tuple[str, Path]:
     return relative, checkout
 
 
+def _dirty_paths(checkout: Path) -> list[str]:
+    """The paths that make the tree not clean: a change, an untracked file, and an ignored file.
+    An ignored file counts, because OpenTofu reads `terraform.tfvars` and `*.auto.tfvars`, which
+    the `.gitignore` of the repository ignores. The folder `.terraform` of `tofu init` is not
+    listed."""
+    lines = _git(
+        checkout, "status", "--porcelain", "--untracked-files=all", "--ignored"
+    ).splitlines()
+    return [
+        line[3:]
+        for line in lines
+        if not (line.startswith("!! ") and ".terraform" in Path(line[3:]).parts)
+    ]
+
+
 def require_checkout(checkout: Path, relative: str, *, fetch: bool) -> None:
     """Stop unless the checkout is the repository of the root, on branch `main`, at the HEAD of
     `origin/main`, with a clean tree."""
     expected = CONST_TF_CONVERGE_ROOTS[relative]
-    found = _ORIGIN.search(_git(checkout, "remote", "get-url", CONST_TF_CONVERGE_REMOTE))
-    origin = found.group(1) if found else ""
-    if origin.casefold() != expected.casefold():
+    url = _git(checkout, "remote", "get-url", CONST_TF_CONVERGE_REMOTE)
+    found = _ORIGIN.search(url)
+    if found is None or found.group(1).casefold() != expected.casefold():
         raise TFConvergeError(
             ERRORS.tf.converge_origin_refused.format(
-                root=relative, origin=origin or "none", expected=expected
+                root=relative,
+                origin=_USERINFO.sub("//", url) or "none",
+                expected=f"{expected} on {CONST_TF_CONVERGE_HOST}",
             ),
             step="preflight",
         )
     remote_ref = f"{CONST_TF_CONVERGE_REMOTE}/{CONST_TF_CONVERGE_BRANCH}"
     if fetch:
-        run_subprocess(
+        fetched = run_subprocess(
             ["git", "fetch", "--quiet", CONST_TF_CONVERGE_REMOTE, CONST_TF_CONVERGE_BRANCH],
             cwd=checkout,
             quiet=True,
         )
+        if fetched.returncode != 0:
+            raise TFConvergeError(
+                ERRORS.tf.converge_checkout_refused.format(
+                    branch=CONST_TF_CONVERGE_BRANCH,
+                    remote=CONST_TF_CONVERGE_REMOTE,
+                    reason=f"git fetch failed, so {remote_ref} may be old: "
+                    + (fetched.stderr or "no output").strip()[-200:],
+                ),
+                step="preflight",
+            )
     reason = ""
     if _git(checkout, "rev-parse", "--abbrev-ref", "HEAD") != CONST_TF_CONVERGE_BRANCH:
         reason = f"the checkout is not on branch {CONST_TF_CONVERGE_BRANCH}"
     elif (head := _git(checkout, "rev-parse", "HEAD")) != _git(checkout, "rev-parse", remote_ref):
         reason = f"HEAD {head[:12] or 'unknown'} is not {remote_ref}"
-    elif _git(checkout, "status", "--porcelain", "--untracked-files=all"):
-        reason = "the tree holds changes or untracked files"
+    elif dirty := _dirty_paths(checkout):
+        reason = f"the tree holds changes, untracked or ignored files ({', '.join(dirty[:3])})"
     if reason:
         raise TFConvergeError(
             ERRORS.tf.converge_checkout_refused.format(
@@ -514,6 +659,13 @@ def require_no_drift(context: ConvergeContext) -> None:
         )
 
 
+def backup_folder() -> Path:
+    """The folder of the saved rulesets: under the user data root, never in a checkout. A folder
+    in the checkout of dan-petty/infra, which does not ignore `.data`, would make the tree dirty
+    and refuse the next run."""
+    return user_data_root() / CONST_TF_CONVERGE_BACKUP_DIR
+
+
 def converge(
     directory: Path,
     *,
@@ -538,7 +690,7 @@ def converge(
         env=env,
     )
     print_info(MESSAGES.tf.converge_header.format(root=context.root), prefix=False)
-    folder = backup_dir or resolve_data_path(Path(CONST_TF_CONVERGE_BACKUP_DIR))
+    folder = backup_dir or backup_folder()
     moves = tuple(
         _report(move_rules(session, context.owner, repo, folder)) for repo in context.repositories
     )

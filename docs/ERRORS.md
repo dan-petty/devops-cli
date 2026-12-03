@@ -163,7 +163,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `SubprocessError` | `SUBPROCESS_FAILED` | `1` | Tools | Raised when an external subprocess command exits with a non-zero code or fails execution. |
 | `TFAccessRefusedError` | `TF_ACCESS_REFUSED` | `1` | Tf | An agent attempted apply, destroy, or state mutation without explicit `apply` access. |
 | `TFBudgetError` | `TF_BUDGET_BELOW_FLOOR` | `1` | Tf | Remaining GitHub REST core quota is below the pre-plan safety floor. |
-| `TFConvergeError` | `TF_CONVERGE_STOPPED` | `1` | Tf | `devops tf converge` stopped at a step, before it changed anything that it could not undo. |
+| `TFConvergeError` | `TF_CONVERGE_STOPPED` | `1` | Tf | `devops tf converge` stopped at a step. A stop before `tofu apply` leaves the state as it was. The move of the rules to `quality` runs before the plan, and it stays done, for each repository that it finished: every rule stays in force, and the run is safe to start again. |
 | `TFError` | `TF_ERROR` | `1` | Tf | Base exception for OpenTofu wrapper guard failures. |
 | `TaskPromptNotFoundError` | `TASK_PROMPT_NOT_FOUND` | `1` | Ai | Raised when a prompt name is not a file of the `ai/tasks/` folder of the package. |
 | `TelemetryError` | `TELEMETRY_ERROR` | `1` | Telemetry | Base exception for telemetry, tracing, and metric collection errors. |

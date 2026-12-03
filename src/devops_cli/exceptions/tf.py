@@ -30,7 +30,9 @@ class TFBudgetError(TFError):
 
 
 class TFConvergeError(TFError):
-    """`devops tf converge` stopped at a step, before it changed anything that it could not undo."""
+    """`devops tf converge` stopped at a step. A stop before `tofu apply` leaves the state as it was.
+    The move of the rules to `quality` runs before the plan, and it stays done, for each repository
+    that it finished: every rule stays in force, and the run is safe to start again."""
 
     error_code = "TF_CONVERGE_STOPPED"
 

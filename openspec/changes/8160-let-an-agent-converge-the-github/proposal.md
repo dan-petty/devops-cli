@@ -9,8 +9,11 @@ The owner decided on 2026-12-03 that an agent may apply the GitHub settings root
 ## What Changes
 
 - Add `devops tf converge <root>` in `src/devops_cli/tf/converge.py` and `src/devops_cli/commands/tf.py`. It runs in order: preflight, the move of `code_quality` and `code_coverage` from the ruleset `main` to the ruleset `quality` of each repository of the root, `tofu init`, `tofu plan -out`, a check of the plan counts, `tofu apply` of the saved plan, and a drift check. Each step is safe to run twice.
-- The command runs only on `tf/github/dan-petty`, from a checkout of dan-petty/infra on `main` at `origin/main` with a clean tree. This holds for a person and for an agent.
-- The plan counts come from `tofu show -json` of the saved plan. The command stops unless the plan holds 0 to add, 0 to destroy, and a change only of the ruleset `main` of `danielpetty.com`.
+- The command runs only on `tf/github/dan-petty`, from a checkout of dan-petty/infra on `main` at `origin/main` with a clean tree. This holds for a person and for an agent. The origin is a URL on `github.com` over https or ssh. The command runs `git fetch` and stops when it fails. An ignored file other than `.terraform` makes the tree not clean, because OpenTofu reads `terraform.tfvars` and `*.auto.tfvars`.
+- The plan counts come from `tofu show -json` of the saved plan. The command stops unless the plan holds 0 to add, 0 to destroy, and one change: the removal of the empty rule of required status checks from the ruleset `main` of `danielpetty.com`. It compares `before` and `after` of that change. A text with no `format_version` and no `resource_changes` or `planned_values` is no plan and stops the run.
+- An existing ruleset `quality` must be in force (`enforcement` `active`), have the conditions of `main`, hold each moved rule with the same parameters and have no bypass actor. Else the move stops before it writes.
+- The move runs before the plan, because the provider cannot hold the moved rules, so a plan made before it is not the plan to apply. A stop after the move leaves it done, and the messages and ADR 0046 say so. The old `main` goes to the folder `ruleset-backup` of the user data root, outside every checkout.
+- AGENTS.md names the exception in the closing sentence of its rules, with the smallest wording that fits `CONST_AGENTS_MD_MAX_CHARS` (4,500 characters); no other sentence of AGENTS.md changes.
 - The REST calls of the move go through the GitHub session of the process, inside `converge.py`. `devops gh api` and `devops tf apply` keep their refusal for an agent.
 - `read_plan_drift` takes an optional `env`, so the drift check of the command gets the token and the backend settings.
 - Add ADR 0046, which amends ADR 0041 (the body of ADR 0041 already holds 999 of the 1,000 words that a record may hold, so the amendment is a record of its own), and amend AGENTS.md, SECURITY.md, and the generated `docs/commands/tf.md`, `docs/CLI_REFERENCE.md` and `docs/ERRORS.md`.
@@ -44,7 +47,7 @@ None.
 
 ## Existing Tool Considered
 
-OpenTofu plans, applies and finds drift, and the command calls it: `tofu init`, `tofu plan -out`, `tofu show -json`, `tofu apply`. The ruleset move has no open tool: the provider cannot hold `code_quality` and `code_coverage` (integrations/terraform-provider-github#3664), and `gh api` is the guarded path. The command uses the typed REST session that `devops gh` uses, so it adds no dependency. Cost of the build: about 450 lines of code and 46 tests, one session.
+OpenTofu plans, applies and finds drift, and the command calls it: `tofu init`, `tofu plan -out`, `tofu show -json`, `tofu apply`. The ruleset move has no open tool: the provider cannot hold `code_quality` and `code_coverage` (integrations/terraform-provider-github#3664), and `gh api` is the guarded path. The command uses the typed REST session that `devops gh` uses, so it adds no dependency. Cost of the build: about 550 lines of code and 100 tests, one session.
 
 ## Dependencies
 
