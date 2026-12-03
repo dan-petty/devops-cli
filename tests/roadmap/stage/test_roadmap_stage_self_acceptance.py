@@ -123,7 +123,7 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
                 "In `tests/roadmap/stage/test_roadmap_stage_paths.py`, write "
                 "`test_a_manifest_plan_that_omits_its_test_is_refused` first: `check_gates` gives "
                 "one `paths` problem for a group that changes `k8s/logging/networkpolicy.yaml` when "
-                "the record names a test and the plan lists only the manifest"
+                "the record names a test and the plan lists only the manifest, and it fails on the base"
             ),
             "implementation": (
                 "Add the keyword `manifest_references` to `check_gates` and `check_proposal` in "

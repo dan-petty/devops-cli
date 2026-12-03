@@ -261,10 +261,7 @@ _ISSUE_DEPENDENCY: Final[re.Pattern[str]] = re.compile(r"^#(?P<number>[0-9]+):")
 _SENTENCE_END: Final[str] = f"{string.whitespace}."
 REGENERATE_DOCUMENTS: Final[str] = "uv run devops docs generate"
 # The gate files whose changes must quote the defect the gate refuses (#3386).
-GATE_DEFECT_PATHS: Final[tuple[str, ...]] = (
-    "src/devops_cli/roadmap/stage/stage_eval_gates.py",
-    "src/devops_cli/roadmap/stage/stage_change.py",
-)
+GATE_DEFECT_PATHS: Final[tuple[str, ...]] = ("src/devops_cli/roadmap/stage/stage_change.py",)
 _FAILS_ON_BASE: Final[str] = "fails on the base"
 _SKIP_WORD: Final[re.Pattern[str]] = re.compile(r"\bskips?\b", re.IGNORECASE)
 _NON_GOAL: Final[str] = "non-goal"

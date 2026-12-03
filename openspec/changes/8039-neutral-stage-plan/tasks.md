@@ -26,7 +26,7 @@ Kind: behavior
 - [ ] 2.1 Delete the `STAGE_EVAL` blocker and `STAGE_CHANGE_TRIGGER_PATHS` of `devops pr ready` with their tests, as the first commit of the stage.
   - Verification: `$ ! git grep -n -E 'STAGE_EVAL|STAGE_CHANGE_TRIGGER_PATHS' -- src tests ':!tests/fixtures'`
 - [ ] 2.2 Write failing tests: `devops roadmap stage` takes only `--job-item`, `--phase prepare|agent|publish` and `--work`; a plan pull request with a failed check or a conflict gets `fix-checks` or `fix-conflict` and never `fix-plan`; a stored record with `fix_plan` keys, a `fix-plan` row name and a `fix_plan` job result is read without an error.
-  - Verification: `$ uv run devops ci test tests/commands tests/roadmap/review tests/roadmap/test_job_result.py`
+  - Verification: `$ uv run devops ci test tests/commands/test_roadmap_stage_options.py tests/commands/test_roadmap_step_fix_checks.py tests/commands/test_roadmap_step_fix_conflict.py tests/roadmap/test_roadmap_fix_checks_row.py tests/roadmap/test_roadmap_watch_fix_conflict.py tests/roadmap/stores/test_roadmap_store_removed_rows.py tests/roadmap/test_job_result.py`
 - [ ] 2.3 Delete the row and step `fix-plan`, the row `plan_drift`, the label `verdict/fix-plan` and every reader of it, and the dead `stage_ready.py`.
   - Verification: `$ ! git grep -n -E 'plan_drift|FIX_PLAN_LABEL|RoadmapFixPlanConfig|steps.fix_plan' -- src/devops_cli/roadmap tests/roadmap tests/commands .github k8s`
 - [ ] 2.4 Delete the legacy planner of `stage.py`, the round mode and `--phase all` of `devops roadmap stage`, `run_stage_job`, the toolbox, the stage tools, the stage evals with their golden set, the decision point `stage.verify_screen` and the modules and tests that only they reach. Delete a module only after `git grep` finds no importer.
