@@ -34,6 +34,7 @@ from devops_cli.k8s.service_proxy import (
 from devops_cli.sandbox.models import ProbeProtocol
 from devops_cli.sandbox.probe import run_sandbox_probes
 from devops_cli.telemetry.collector import collector_endpoint
+from tests.support.fakes.dns import DnsFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.kubernetes import FakeCluster, node, service
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
@@ -484,9 +485,15 @@ def test_cluster_host_decodes_ipv6_zone_and_keeps_other_hosts_unchanged(
 
 def test_collector_endpoint_and_probe_preserve_single_percent_in_ipv6_zone(
     process_fake: ProcessFake,
+    web: WebFake,
+    dns: DnsFake,
 ) -> None:
     """`collector_endpoint` and `run_sandbox_probes` keep single-encoded `%25` without turning it
-    into `%2525` when `urllib` parses `[fe80::1%25eth0]` (#8035)."""
+    into `%2525` when `urllib` parses `[fe80::1%25eth0]` (#8035).
+
+    The fake HTTP transport and the fake name lookup stand in for the network, so the guarded
+    lookup of the scoped literal never reads it as a DNS name (#8128).
+    """
     svc = {"spec": {"type": "NodePort", "ports": [{"port": 4318, "nodePort": 30080}]}}
     process_fake.answer(lambda call: "service" in call.argv, ProcessAnswer(stdout=json.dumps(svc)))
     process_fake.answer(
@@ -501,10 +508,13 @@ def test_collector_endpoint_and_probe_preserve_single_percent_in_ipv6_zone(
         timeout=5.0,
     )
 
+    lookup = dns.lookups_of("fe80::1%eth0")[0]
+
     assert (endpoint, report.results[0].target) == (
         "http://[fe80::1%25eth0]:30080",
         "http://[fe80::1%25eth0]:8080/health",
     )
+    assert (lookup.host, lookup.port) == ("fe80::1%eth0", 8080)
 
 
 def test_k8s_dial_hostname_reads_decode_ipv6_zone() -> None:
