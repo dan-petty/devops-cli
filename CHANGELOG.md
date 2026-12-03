@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.0](https://github.com/dan-petty/devops-cli/compare/v0.272.0...v0.273.0) (2026-12-03)
+
+
+### Features
+
+* **terraform:** let an agent converge the GitHub settings root ([#8164](https://github.com/dan-petty/devops-cli/issues/8164)) ([2779bbb](https://github.com/dan-petty/devops-cli/commit/2779bbb28264534f69c98647163ae04f8c5b224f))
+
+
+### Bug Fixes
+
+* **roadmap:** start no fix-checks Job on a claimed pull request ([#8181](https://github.com/dan-petty/devops-cli/issues/8181)) ([55606e7](https://github.com/dan-petty/devops-cli/commit/55606e7a147a1f08b6f1fad8a94a61f456350110)), closes [#8177](https://github.com/dan-petty/devops-cli/issues/8177)
+
 ## [0.272.0](https://github.com/dan-petty/devops-cli/compare/v0.271.11...v0.272.0) (2026-12-03)
 
 
