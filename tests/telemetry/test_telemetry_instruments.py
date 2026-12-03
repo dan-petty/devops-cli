@@ -121,8 +121,11 @@ def _queries(dashboard: Path) -> list[str]:
                 return
             if "expr" in node:
                 found.append(node["expr"])
-            for value in node.values():
-                walk(value)
+            # Annotation queries draw events, such as syncs and alerts: they are not panel
+            # queries (#5261).
+            for key, value in node.items():
+                if key != "annotations":
+                    walk(value)
         elif isinstance(node, list):
             for value in node:
                 walk(value)

@@ -1,6 +1,36 @@
 {
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "Deploys",
+        "enable": true,
+        "iconColor": "text",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "hide": false,
+        "builtIn": 0,
+        "placement": "inControlsMenu",
+        "expr": "sum by (name) (increase(argocd_app_sync_total{phase=\"Succeeded\", name=~\"devops|llm\"}[2m])) > 0",
+        "titleFormat": "{{name}} sync",
+        "step": "60s"
+      },
+      {
+        "name": "Incidents",
+        "enable": true,
+        "iconColor": "text",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "hide": false,
+        "builtIn": 0,
+        "placement": "inControlsMenu",
+        "expr": "ALERTS{alertstate=\"firing\", severity=\"critical\"}",
+        "titleFormat": "{{alertname}}"
+      }
+    ]
   },
   "editable": true,
   "fiscalYearStartMonth": 0,
