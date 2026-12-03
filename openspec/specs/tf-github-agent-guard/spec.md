@@ -26,3 +26,75 @@ Non-dry-run agent plans on `tf/github` SHALL mint a read-only `devops-settings-r
 #### Scenario: Reader credentials protect agent plans without fallback
 - **WHEN** reader credentials are configured for an agent plan
 - **THEN** `tofu plan` receives the reader `GITHUB_TOKEN`, while incomplete reader credentials exit 1 with zero `tofu` calls and `--dry-run` sends zero requests
+
+### Requirement: Converge command stops unless the checkout and the services are right
+`devops tf converge <root>` SHALL run on `tf/github/dan-petty` only, for a person and for an agent, from a clean checkout of dan-petty/infra on branch `main` at `origin/main`. It SHALL exit 1 and name the failed condition, before any write, when the root, the origin, the fetch, the branch, the HEAD, the tree, the GitHub token or the reach of the namespace `tofu-state` fails.
+
+#### Scenario: A condition fails
+- **WHEN** the checkout is on another branch, behind or ahead of `origin/main`, dirty, or the root is another folder
+- **THEN** the command exits 1 naming the condition, and no request writes to GitHub and no `tofu` command runs
+
+#### Scenario: The origin is not GitHub
+- **WHEN** the origin of the checkout is a local path, another host, or another scheme than https and ssh, even when its path ends in `dan-petty/infra`
+- **THEN** the command exits 1, names the origin with no user or password, and writes nothing
+
+#### Scenario: The fetch fails
+- **WHEN** `git fetch origin main` exits with a code other than 0
+- **THEN** the command exits 1 naming the failed fetch, because `origin/main` can be old, and writes nothing
+
+#### Scenario: An ignored file is in the tree
+- **WHEN** `git status --ignored` lists a file such as `terraform.tfvars` or `x.auto.tfvars`, and the file is not under the folder `.terraform`
+- **THEN** the command exits 1 naming the file, because OpenTofu reads it and it can change the plan
+
+#### Scenario: A dry run
+- **WHEN** a person or an agent runs `devops tf converge tf/github/dan-petty --dry-run`
+- **THEN** the command checks the checkout with local git reads, prints the requests of a run, and makes no request and starts no `tofu` command
+
+### Requirement: Converge command applies only a checked plan of its own run
+The command SHALL run in order: the move of `code_quality` and `code_coverage` to the ruleset `quality` of each repository, `tofu init`, `tofu plan -out` of a file that the run makes, a check of the plan, `tofu apply` of that file, and a drift check. The apply SHALL start only after the check passed: 0 to add, 0 to destroy, and one change, the removal of the empty rule of required status checks from the ruleset `main` of `danielpetty.com`.
+
+#### Scenario: An agent converges the root from a clean main
+- **WHEN** an agent runs `devops tf converge tf/github/dan-petty` on a clean checkout of `main` at `origin/main`, and the plan holds only imports
+- **THEN** the run creates `quality` before it writes `main` for each repository whose `main` holds a moved rule, runs `init`, `plan`, `show`, `apply` of the plan file of the plan step and the drift check in that order, and exits 0
+
+#### Scenario: The plan holds another count
+- **WHEN** the plan holds an add, a destroy, a replace, or a change of a resource other than the ruleset `main` of `danielpetty.com`
+- **THEN** the command exits 1 naming the resources, and `tofu apply` does not run
+
+#### Scenario: The ruleset change is more than the removal of the empty rule
+- **WHEN** the change of the ruleset `main` of `danielpetty.com` sets `enforcement` other than `active`, adds a bypass actor, changes its conditions or another rule, or removes no empty rule
+- **THEN** the command exits 1 naming the ruleset, and `tofu apply` does not run
+
+#### Scenario: The text is no plan
+- **WHEN** `tofu show -json` gives text with no `format_version` and no `resource_changes` or `planned_values`
+- **THEN** the command exits 1 and does not count the text as zero changes
+
+#### Scenario: A second run
+- **WHEN** every repository already holds `quality` and a `main` with no moved rule
+- **THEN** the move writes nothing to GitHub
+
+### Requirement: Converge move keeps each rule in force and can run again
+The move SHALL create `quality` before it edits `main`, save the old `main` under the user data root before the first write, and stop before any write when an existing `quality` does not protect what `main` protects. A stop after the move SHALL leave it done and SHALL say so.
+
+#### Scenario: An existing quality is not in force
+- **WHEN** a `quality` exists with enforcement other than `active`, other conditions than `main`, a bypass actor, a missing moved rule, or a moved rule with other parameters
+- **THEN** the command exits 1 naming the difference, and writes nothing to that repository
+
+#### Scenario: A write fails half way
+- **WHEN** the creation of `quality` succeeded and the edit of `main` failed, or the edit succeeded and the read back still shows a moved rule
+- **THEN** each moved rule is in force in `main` or in `quality`, and the next run writes only the missing edit of `main`
+
+#### Scenario: A later step stops the run
+- **WHEN** `tofu init`, `tofu plan` or the counts check stops the run after the move
+- **THEN** the message says that the move stays done, and the next run applies without a second write to a ruleset
+
+#### Scenario: The backup is outside the checkout
+- **WHEN** the command runs from inside a checkout of dan-petty/infra
+- **THEN** it saves the old `main` under the user data root, and the tree of the checkout stays clean for the next run
+
+### Requirement: Converge command keeps the generic refusals
+`devops tf apply`, `devops tf destroy` and `devops gh api` SHALL keep their refusal for an agent. The REST calls of the move SHALL use the GitHub session inside the converge command.
+
+#### Scenario: The generic guards stay
+- **WHEN** an agent runs `devops gh api` with `PUT repos/o/r/rulesets/1`, or `devops tf apply` on `tf/github/dan-petty`
+- **THEN** each command refuses as before
