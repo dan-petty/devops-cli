@@ -87,11 +87,11 @@ dependencies = [
     "jq==1.13.0",
     "numpy==2.5.5",
     "pytrec-eval-terrier==0.5.11",
-    "boto3==1.44.17",
-    "botocore==1.44.17",
+    "boto3==1.44.18",
+    "botocore==1.44.18",
     "python-ulid==4.2.0",
     "loky==3.7.0",
-    "playwright==1.65.1",
+    "playwright==1.65.3",
 ]
 
 [project.optional-dependencies]
@@ -158,7 +158,7 @@ coverage = [
 ]
 # The docs site builder (#5152). Zensical is a beta from 0.1.0, so the pin is exact.
 docs = [
-    "zensical==0.1.4",
+    "zensical==0.1.5",
 ]
 
 # The one form of a commit message and of a pull request title: Conventional Commits with the
