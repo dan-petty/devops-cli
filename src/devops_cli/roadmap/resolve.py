@@ -120,30 +120,27 @@ OWNER_ONLY_CLASSES: Final[tuple[OwnerOnlyClass, ...]] = (
         quote="**Only a person** merges pull requests",
     ),
     OwnerOnlyClass(
-        kind="secrets",
-        description="Creating, rotating, or configuring secrets and credentials.",
+        kind="secret values",
+        description=(
+            "Typing or reading the value of a secret that an agent would see, or replacing a "
+            "credential that someone printed, pasted or committed."
+        ),
         source_path="AGENTS.md:21",
-        quote="changes secrets, repository settings and hardware",
-    ),
-    OwnerOnlyClass(
-        kind="repository settings",
-        description="Modifying repository or branch-protection settings.",
-        source_path="AGENTS.md:21",
-        quote="changes secrets, repository settings and hardware",
+        quote="sees a secret value",
     ),
     OwnerOnlyClass(
         kind="hardware",
         description="Purchasing, wiring, or provisioning physical hardware.",
         source_path="AGENTS.md:21",
-        quote="changes secrets, repository settings and hardware",
+        quote="works on hardware",
     ),
     OwnerOnlyClass(
-        kind="hosts",
-        description="Assigning production hosts, cluster hostnames, or host inventory.",
+        kind="config edits",
+        description="Editing the user configuration file config.yaml.",
         source_path="CONTRIBUTING.md",
         quote=(
             "Ask the owner only a question that only the owner can answer: "
-            "a merge, a secret, a setting, a host or a release."
+            "a merge, a secret value, hardware, a release or an edit of `config.yaml`."
         ),
     ),
     OwnerOnlyClass(
@@ -191,17 +188,14 @@ _OWNER_PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
             re.IGNORECASE,
         ),
     ),
+    # A rotation that seals a value no agent sees is an agent step (SECURITY.md, Agent Steps):
+    # only a value that an agent would see, or a credential that someone exposed, stays here.
     (
-        "secrets",
+        "secret values",
         re.compile(
-            r"\b(?:secret|credentials?|api\s+key|signing\s+key|token\s+value|rotate\s+key)\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "repository settings",
-        re.compile(
-            r"\b(?:repository\s+settings?|repo\s+settings?|branch\s+protection|ruleset)\b",
+            r"\b(?:(?:secret|token|key|credential)\s+values?"
+            r"|values?\s+of\s+(?:the\s+|a\s+)?(?:secret|token|credential|(?:api\s+|signing\s+)?key)"
+            r"|(?:exposed|leaked|printed|pasted|committed)\s+(?:secret|token|credential|key)s?)\b",
             re.IGNORECASE,
         ),
     ),
@@ -234,9 +228,9 @@ _OWNER_PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
         ),
     ),
     (
-        "hosts",
+        "config edits",
         re.compile(
-            r"\b(?:assign\s+host|ssh\s+host|host\s+inventory|production\s+host|which\s+cluster\s+host)\b",
+            r"\b(?:add|adds|change|changes|edit|edits|set|sets)\b[^.?!]*\bconfig\.yaml\b",
             re.IGNORECASE,
         ),
     ),
