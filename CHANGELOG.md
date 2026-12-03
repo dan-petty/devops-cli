@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.10](https://github.com/dan-petty/devops-cli/compare/v0.273.9...v0.273.10) (2026-12-03)
+
+
+### Bug Fixes
+
+* **k8s:** replace the roadmap key in one run and fix its models ([#8216](https://github.com/dan-petty/devops-cli/issues/8216)) ([19a2ce0](https://github.com/dan-petty/devops-cli/commit/19a2ce0e661ebebb80b8f053507e774d1e207582)), closes [#8157](https://github.com/dan-petty/devops-cli/issues/8157)
+* **roadmap:** give every runner Job one row of 4 CPUs and 11Gi ([#8219](https://github.com/dan-petty/devops-cli/issues/8219)) ([e9cdeb9](https://github.com/dan-petty/devops-cli/commit/e9cdeb96c8f36aed55a92c5e0db69e1db26ca465)), closes [#8213](https://github.com/dan-petty/devops-cli/issues/8213)
+
 ## [0.273.9](https://github.com/dan-petty/devops-cli/compare/v0.273.8...v0.273.9) (2026-12-03)
 
 
