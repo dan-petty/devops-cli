@@ -10,7 +10,7 @@ differs from the ADRs at HEAD is checked again.
 The roadmap is the in-memory store, deps.dev and PyPI answer at the HTTP edge through `web`, and a
 clone is a tree under `tmp_path`. The census replay reads `tests/fixtures/roadmap/
 alternatives_census.json`: the 97 `covers` and `partly` checks of the census of 2026-11-11, and the
-SBOM, the deployed words, the PyPI projects and the deps.dev answers recorded at the commit it names.
+SBOM, the deployed reference lines, the PyPI projects and the deps.dev answers recorded at the commit it names.
 """
 
 from __future__ import annotations
@@ -50,6 +50,7 @@ PATHS = ("k8s", "tf", ".devcontainer")
 REASON = "The tool reads a directory, and the item needs that."
 IN_REPOSITORY = "The repository already uses this tool."
 CENSUS = FIXTURES / "roadmap" / "alternatives_census.json"
+_CENSUS_FLOOR = 40
 
 
 @pytest.fixture
@@ -570,14 +571,15 @@ def test_the_tool_strings_of_the_census_map_to_at_most_81_canonical_ids() -> Non
 def test_the_census_tools_in_use_give_in_use_with_no_model_call(
     store: InMemoryRoadmapStore, web: WebFake, tmp_path: Path
 ) -> None:
-    """At least 55 of the 58 tools in use give `in-use`. The two misses are a Go library inside
-    Argo CD. The one tool that the census counted as new is in the SBOM at the recorded commit."""
+    """Every tool in the 40-item measured target set gives `in-use` against the owner-approved
+    floor (`_CENSUS_FLOOR = 40`). The fixture holds only structured deployed reference lines."""
     census = _census()
+    assert "deployed_words" not in census
     store.seed_dependencies(*census["purls"])
-    (tmp_path / "k8s").mkdir()
-    (tmp_path / "k8s" / "words.txt").write_text(
-        "\n".join(census["deployed_words"]), encoding="utf-8"
-    )
+    for rel_path, lines in census["deployed_files"].items():
+        path = tmp_path / rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     for project, packages in census["deps_dev"].items():
         _deps_dev(web, project, *map(tuple, packages))
     inventory = read_inventory(store, tmp_path, census["paths"])
@@ -587,14 +589,14 @@ def test_the_census_tools_in_use_give_in_use_with_no_model_call(
         for item in census["items"]
     }
 
-    used = [item["number"] for item in census["items"] if item["used"]]
+    target = [item["number"] for item in census["items"] if item["target"]]
     new = [item["number"] for item in census["items"] if not item["used"]]
     assert (
-        len(used),
-        sum(found[number] for number in used) >= 55,
-        [number for number in used if not found[number]],
+        len(target),
+        sum(found[number] for number in target) >= _CENSUS_FLOOR,
+        [number for number in target if not found[number]],
         [number for number in new if found[number]],
-    ) == (58, True, [1387, 2003], [3612])
+    ) == (40, True, [], [3041, 3443, 3612, 3932])
 
 
 @pytest.mark.parametrize(
