@@ -645,7 +645,12 @@ class InMemoryRoadmapStore(RoadmapStore):
         """Add issue `child` as a sub-issue of issue `parent`."""
         parent_issue = self._require_issue(parent, "roadmap.add_sub_issue")
         child_issue = self._require_issue(child, "roadmap.add_sub_issue")
-        self._update_issue(parent_issue, sub_issues=parent_issue.sub_issues + 1)
+        closed = int(child_issue.state is GitHubState.CLOSED)
+        self._update_issue(
+            parent_issue,
+            sub_issues=parent_issue.sub_issues + 1,
+            sub_issues_completed=parent_issue.sub_issues_completed + closed,
+        )
         self._update_issue(child_issue, parent=parent)
         self._log("add_sub_issue", parent, value=str(child))
 

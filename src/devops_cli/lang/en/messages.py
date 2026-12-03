@@ -3012,7 +3012,7 @@ class RoadmapMessages:
     explain_tracker_related: str = "Related open issues: {issues}."
     explain_tracker_related_item: str = "#{number} ({status}): {title}"
     return_tracker_refused: str = (
-        "Issue #{number} is a tracker (`type/epic` or has sub-issues), so it cannot be returned "
+        "Issue #{number} is a tracker (`type/epic` or has open sub-issues), so it cannot be returned "
         "to New; refine and stage skip trackers because their sub-issues deliver them. {guidance}"
     )
     return_tracker_open_work: str = "Work its open sub-issues or related issues instead: {issues}."
@@ -3145,7 +3145,7 @@ class RoadmapMessages:
     )
     refine_held_closed: str = "The issue is closed: refine changes only open items."
     refine_left_tracker: str = (
-        "The item is a tracker: it has sub-issues or the label type/epic. Its sub-issues deliver "
+        "The item is a tracker: it has open sub-issues or the label type/epic. Its sub-issues deliver "
         "it, so refine leaves it alone."
     )
     # Why a refine round leaves an item that an account that the jobs do not trust opened
@@ -3914,7 +3914,7 @@ class RoadmapMessages:
         "The item has the label needs-split. Refine proposed a split, and a person makes it first."
     )
     stage_left_tracker: str = (
-        "The item is a tracker: it has sub-issues or the label type/epic. Its sub-issues deliver "
+        "The item is a tracker: it has open sub-issues or the label type/epic. Its sub-issues deliver "
         "it, so it gets no plan of its own."
     )
     stage_left_author: str = (

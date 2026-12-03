@@ -2254,7 +2254,7 @@ class RoadmapCommandHelp:
     return_item: str = (
         "Return a leaf item to New with an evidence comment, handing it back to refinement when it "
         "cannot be built as specified or needs a refactor beyond its scope. Refuses trackers "
-        "(type/epic or items with sub-issues), whose open sub-issues or related issues should be "
+        "(type/epic or items with open sub-issues), whose open sub-issues or related issues should be "
         "worked instead. The item gets the label status/new in place of its other status/* label."
     )
     return_item_arg: str = "The issue or item number to return to New."

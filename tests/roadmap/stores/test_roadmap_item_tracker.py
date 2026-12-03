@@ -60,6 +60,23 @@ def test_is_tracker_is_true_for_open_sub_issues_and_for_the_epic_label(
     assert _item(labels=labels, sub_issues=sub_issues, completed=completed).is_tracker is tracker
 
 
+@pytest.mark.parametrize(
+    ("labels", "sub_issues", "completed", "parent"),
+    [
+        (BUG, 2, 1, True),
+        (BUG, 1, 1, True),
+        (("type/epic",), 0, 0, True),
+        (BUG, 0, 0, False),
+    ],
+    ids=["open-and-closed", "only-closed", "epic-label", "plain"],
+)
+def test_is_parent_counts_closed_sub_issues(
+    labels: tuple[str, ...], sub_issues: int, completed: int, parent: bool
+) -> None:
+    """The dependency rule reads the total: a parent with only closed sub-issues is a parent."""
+    assert _item(labels=labels, sub_issues=sub_issues, completed=completed).is_parent is parent
+
+
 def _seed(store: InMemoryRoadmapStore, title: str, *, sub_issues: int = 0, closed: int = 0) -> int:
     return store.seed_issue(
         title,

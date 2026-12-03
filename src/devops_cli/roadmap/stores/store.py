@@ -673,6 +673,13 @@ class Item(BaseModel):
             self.sub_issues > self.sub_issues_completed or CONST_ROADMAP_EPIC_LABEL in self.labels
         )
 
+    @property
+    def is_parent(self) -> bool:
+        """Whether the Item has a sub-issue, open or closed, or the label `type/epic`. The
+        dependency rule reads this test: a parent with only closed sub-issues is delivered, so it
+        holds no dependent back (#6450, #8218)."""
+        return self.sub_issues > 0 or CONST_ROADMAP_EPIC_LABEL in self.labels
+
 
 class ItemTree:
     """The sub-issue links of the Items of one read (#6450): the parent of each Item, and the open

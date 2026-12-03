@@ -75,7 +75,7 @@ def open_blockers(
         dependency = found(number)
         if dependency is None or dependency.state is not GitHubState.OPEN:
             continue
-        if not dependency.is_tracker:
+        if not dependency.is_parent:
             blockers[number] = None
             continue
         ancestors = tree.ancestors(item)
@@ -98,7 +98,7 @@ def _open_work(
     for sub_issue in tree.open_sub_issues(tracker):
         if sub_issue.number in skipped:
             continue
-        if sub_issue.is_tracker:
+        if sub_issue.is_parent:
             yield from _open_work(sub_issue.number, tree, skipped, expanded)
         else:
             yield sub_issue.number
@@ -183,7 +183,7 @@ def _sub_issue_numbers(item: Item, tree: ItemTree, skipped: set[int]) -> tuple[i
     expanded: set[int] = set()
     numbers: list[int] = []
     for child in tree.open_sub_issues(item.number):
-        if not child.is_tracker:
+        if not child.is_parent:
             numbers.append(child.number)
             continue
         leaves = list(_open_work(child.number, tree, skipped, expanded))
