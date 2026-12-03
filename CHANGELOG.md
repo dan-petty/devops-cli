@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.271.11](https://github.com/dan-petty/devops-cli/compare/v0.271.10...v0.271.11) (2026-12-03)
+
+
+### Bug Fixes
+
+* **k8s:** give the probe exec call headroom over curl max-time ([#8165](https://github.com/dan-petty/devops-cli/issues/8165)) ([51f3db7](https://github.com/dan-petty/devops-cli/commit/51f3db7a18e11efc2035b94bdb7ccd178489e29b)), closes [#8163](https://github.com/dan-petty/devops-cli/issues/8163)
+
 ## [0.271.10](https://github.com/dan-petty/devops-cli/compare/v0.271.9...v0.271.10) (2026-12-03)
 
 
