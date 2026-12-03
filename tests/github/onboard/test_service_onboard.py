@@ -43,6 +43,11 @@ _REFINE_SECTION = (
     f"{CONST_ROADMAP_REFINE_END_MARKER}"
 )
 _RECORD = {"Status": "New", "refine.next_step": "person"}
+# The two forms of a body in which other jobs wrote: the record alone, and the section of refine
+# with the record.
+_WITH_AND_WITHOUT_SECTION = pytest.mark.parametrize(
+    "section", ["", _REFINE_SECTION], ids=["record", "section-and-record"]
+)
 
 
 def _post_json(harness: OnboardHarness, path_suffix: str) -> list[dict[str, Any]]:
@@ -174,7 +179,7 @@ def test_second_unchanged_round_sends_zero_writes_and_changed_rows_patch_issue(
     assert f"POST /repos/{REPO}/issues" not in writes
 
 
-@pytest.mark.parametrize("section", ["", _REFINE_SECTION], ids=["record", "section-and-record"])
+@_WITH_AND_WITHOUT_SECTION
 def test_an_unchanged_report_sends_no_write_after_other_jobs_wrote_in_the_issue(
     onboard_github: OnboardHarness, section: str
 ) -> None:
@@ -196,8 +201,9 @@ def test_an_unchanged_report_sends_no_write_after_other_jobs_wrote_in_the_issue(
     assert (second.issue_number, second.issue_action) == (first.issue_number, "none")
 
 
-def test_a_changed_report_keeps_the_record_and_the_section_of_refine(
-    onboard_github: OnboardHarness,
+@_WITH_AND_WITHOUT_SECTION
+def test_a_changed_report_keeps_what_other_jobs_wrote_in_the_issue(
+    onboard_github: OnboardHarness, section: str
 ) -> None:
     session = get_github_session()
     settings = load_settings()
@@ -213,8 +219,8 @@ def test_a_changed_report_keeps_the_record_and_the_section_of_refine(
     run_onboard_for_repo(REPO, session=session, settings=settings, workdir=onboard_github.workdir)
     new_report = issue["body"]
     assert new_report != old_report
-    # The issue holds the old report again, with the section of refine and the roadmap record.
-    issue["body"] = _as_other_jobs_write(old_report, _REFINE_SECTION)
+    # The issue holds the old report again, with the text that the other jobs wrote.
+    issue["body"] = _as_other_jobs_write(old_report, section)
     onboard_github.api.sent.clear()
 
     changed = run_onboard_for_repo(
@@ -223,7 +229,7 @@ def test_a_changed_report_keeps_the_record_and_the_section_of_refine(
 
     assert changed.issue_action == "updated"
     assert onboard_github.writes() == [f"PATCH /repos/{REPO}/issues/{first.issue_number}"]
-    assert issue["body"] == _as_other_jobs_write(new_report, _REFINE_SECTION)
+    assert issue["body"] == _as_other_jobs_write(new_report, section)
 
 
 def test_complete_repository_sends_zero_writes(onboard_github: OnboardHarness, config: Any) -> None:
