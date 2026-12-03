@@ -390,6 +390,7 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_STATE_USER",  # #7294
         "DEVOPS_CLI_ROADMAP_STATE_PASSWORD",  # #7294
         "DEVOPS_CLI_INFRA_SSH_PRIVATE_KEY",  # #7428
+        "DEVOPS_CLI_HEALTHCHECKS_PING_URL",  # #4999
         "DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_BURN_RATE",  # #4714
         "DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_BURN_RATE_HOURS",  # #4714
         "DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_MIN_EVENTS",  # #4714
@@ -443,6 +444,7 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "qdrant.read_only_api_key": "qdrant_read_only_api_key",  # #3823
     "mattermost.alerts_hook": "mattermost_alerts_hook",  # #1392
     "mattermost.deploys_hook": "mattermost_deploys_hook",  # #1393
+    "healthchecks.ping_url": "healthchecks_ping_url",  # #4999
     "mcp.token": "mcp_token",  # #3219
     "mcp.stage_token": "mcp_stage_token",  # #3221
     "mcp.implement_token": "mcp_implement_token",  # #3221
