@@ -195,19 +195,19 @@ A load of a shared snapshot SHALL stop when it passes `DEFAULT_BRAIN_SNAPSHOT_LO
 - **THEN** the `valkey_server` fake gets one `HSCAN`, both loads give no snapshot, and the budget counter rises by two
 
 ### Requirement: The tool facts come from the shared cache
-A second read of the same PyPI package or the same deps.dev project within the TTL SHALL come from the shared or the in-process tier and SHALL send no request to PyPI or deps.dev. A failed source read SHALL keep nothing.
+A second read of the same deps.dev package or the same deps.dev project within the TTL SHALL come from the shared or the in-process tier and SHALL send no request to deps.dev. A failed source read SHALL keep nothing.
 
 #### Scenario: PyPI fact reuse across processes
-- **WHEN** two `pypi_package` calls for `Scanner` and `scanner` run with an empty in-process tier between them on one `valkey_server` fake
-- **THEN** the `web` fake receives one request to PyPI, and both calls return the same facts
+- **WHEN** two `deps_dev_package` reads for the pairs PYPI and Scanner and PYPI and scanner run with an empty in-process tier between them on one `valkey_server` fake
+- **THEN** the `web` fake receives two requests to deps.dev (one package request and one version request), and both calls return the same facts
 
 #### Scenario: deps.dev fact reuse
-- **WHEN** two inventory reads link the packages of `github.com/example/tool` with an empty in-process tier between them
+- **WHEN** two inventory reads link the packages of the project github.com/example/tool with an empty in-process tier between them
 - **THEN** the `web` fake receives one request to deps.dev
 
 #### Scenario: A failed PyPI read
-- **WHEN** PyPI answers 503 for a package, and then 200
-- **THEN** the first call answers the failure as text, and the second call sends a request and returns the facts
+- **WHEN** the deps.dev read answers 503 for the pair PYPI and httpx, and then 200
+- **THEN** the first call answers the failure as text, and the second call sends the package and version requests to deps.dev and returns the facts
 
 ### Requirement: The brain counters have bounded labels
 The counters `devops_cli_brain_reads_total`, `devops_cli_brain_writes_total`, `devops_cli_valkey_cache_errors_total` and `devops_cli_brain_github_requests_saved_total` SHALL take each label value from a fixed set in the source, and SHALL NOT hold a repository name, a key, an issue number or a package name.

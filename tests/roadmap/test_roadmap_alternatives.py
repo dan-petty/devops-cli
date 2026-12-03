@@ -2,7 +2,7 @@
 agent run, what the job validates in the reply, and what a run writes to the issue.
 
 The roadmap is the in-memory store. pydantic-ai's `FunctionModel` answers each model request from a
-script, so no test reaches a model. Firecrawl and PyPI are answered at the HTTP edge by `web`.
+script, so no test reaches a model. Firecrawl and deps.dev are answered at the HTTP edge by `web`.
 """
 
 from __future__ import annotations
@@ -40,7 +40,6 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_DEPS_DEV_PROJECT_URL,
     DEFAULT_FIRECRAWL_SEARCH_URL,
-    DEFAULT_PYPI_PACKAGE_URL,
 )
 from devops_cli.exceptions.git import GitHubOperationError, GitHubRateLimitError
 from devops_cli.exceptions.roadmap import RoadmapAlternativesError
@@ -89,7 +88,7 @@ from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import REPO_ROOT
-from tests.support.roadmap_alternatives import apply_alternatives
+from tests.support.roadmap_alternatives import apply_alternatives, record_deps_dev_package
 from tests.support.scripted_model import Script, call
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -562,7 +561,7 @@ def test_the_search_stops_at_its_limit_and_remembers_what_it_ran(
         [(f"query {n}", 1) for n in range(CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES)],
         {SEARCH_URL},
         CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES,
-        ["search_web", "github_repository", "pypi_package", "read_comment"],
+        ["search_web", "github_repository", "deps_dev_package", "read_comment"],
     )
 
 
@@ -582,7 +581,7 @@ def test_a_search_result_can_be_fetched_with_fetch_page_when_the_tool_is_given(
     assert [tool.name for tool in tools.tools()] == [
         "search_web",
         "github_repository",
-        "pypi_package",
+        "deps_dev_package",
         "read_comment",
         "fetch_page",
         "research_lookup",
@@ -591,7 +590,7 @@ def test_a_search_result_can_be_fetched_with_fetch_page_when_the_tool_is_given(
     assert [tool.name for tool in AlternativesTools(store=store).tools()] == [
         "search_web",
         "github_repository",
-        "pypi_package",
+        "deps_dev_package",
         "read_comment",
     ]
 
@@ -620,7 +619,7 @@ def test_a_check_with_a_browser_url_fetches_a_page_that_its_search_returned(
         [
             "search_web",
             "github_repository",
-            "pypi_package",
+            "deps_dev_package",
             "read_comment",
             "fetch_page",
             "research_lookup",
@@ -759,7 +758,7 @@ def test_the_two_fact_tools_share_one_read_limit(store: InMemoryRoadmapStore, we
 
     reads = CONST_ROADMAP_ALTERNATIVES_MAX_FACT_READS
     answers = [tools.github_repository("example/scanner") for _ in range(reads + 1)]
-    after = tools.pypi_package("scanner")
+    after = tools.deps_dev_package("PYPI", "scanner")
 
     assert (
         answers[0] == answers[reads - 1],
@@ -776,156 +775,161 @@ def test_the_two_fact_tools_share_one_read_limit(store: InMemoryRoadmapStore, we
     )
 
 
-def _pypi(
-    web: WebFake,
-    name: str,
-    *,
-    uploads: list[str],
-    license_expression: str | None,
-    license_text: str | None = None,
-    classifiers: list[str] | None = None,
-) -> None:
-    payload = {
-        "info": {
-            "name": name,
-            "version": "2.0.0",
-            "license": license_text,
-            "license_expression": license_expression,
-            "classifiers": classifiers or [],
-            "package_url": f"https://pypi.org/project/{name}/",
-        },
-        "urls": [{"upload_time_iso_8601": stamp} for stamp in uploads],
-    }
-    web.content(DEFAULT_PYPI_PACKAGE_URL.format(name=name), json.dumps(payload).encode())
+_PACKAGES = [
+    pytest.param("CARGO", "serde", "Apache-2.0 OR MIT", id="cargo"),
+    pytest.param("PYPI", "httpx", "BSD-3-Clause", id="pypi"),
+]
 
 
-def test_a_pypi_read_answers_with_the_latest_upload_and_remembers_it(
-    store: InMemoryRoadmapStore, web: WebFake
+@pytest.mark.parametrize(("system", "name", "license_name"), _PACKAGES)
+def test_the_package_tool_returns_the_latest_version_and_the_license_of_cargo_and_pypi(
+    store: InMemoryRoadmapStore, web: WebFake, system: str, name: str, license_name: str
 ) -> None:
-    _pypi(
+    record_deps_dev_package(
         web,
-        "scanner",
-        uploads=["2026-10-20T01:00:00.123456Z", "2026-10-20T01:00:30.000000Z"],
-        license_expression="Apache-2.0",
+        system,
+        name,
+        version="3.1.0",
+        published="2026-10-20T01:00:30Z",
+        licenses=[license_name],
     )
     tools = AlternativesTools(store=store)
 
-    answer = tools.pypi_package("scanner")
+    answer = tools.deps_dev_package(system, name)
 
-    facts = tools.facts["https://pypi.org/project/scanner"]
-    assert (answer, facts.license, facts.last_activity, facts.archived) == (
+    url = f"https://deps.dev/{system.lower()}/{name}"
+    facts = tools.facts[url]
+    assert (answer, facts.license, facts.last_activity, facts.archived, tools.allowed_urls) == (
         "\n".join(
-            [
-                "https://pypi.org/project/scanner/",
-                "License: Apache-2.0",
-                "Latest version: 2.0.0",
-                "Latest upload: 2026-10-20",
-            ]
+            [url, f"License: {license_name}", "Latest version: 3.1.0", "Published: 2026-10-20"]
         ),
-        "Apache-2.0",
+        license_name,
         datetime(2026, 10, 20, 1, 0, 30, tzinfo=UTC),
         False,
-    )
-
-
-@pytest.mark.usefixtures("shared_valkey")
-def test_a_second_pypi_read_of_one_package_sends_no_request(
-    store: InMemoryRoadmapStore, web: WebFake
-) -> None:
-    """PyPI fact reuse across processes (#4668): `Scanner`, then `scanner` with the memory tier of
-    the process empty, as in a new process. The second read comes from the shared tier."""
-    from devops_cli.valkey.tiered import reset_tiered_mappings
-
-    _pypi(web, "Scanner", uploads=[NOW.isoformat()], license_expression="MIT")
-
-    first = AlternativesTools(store=store).pypi_package("Scanner")
-    reset_tiered_mappings()
-    second = AlternativesTools(store=store).pypi_package("scanner")
-
-    assert (first == second, web.requested) == (
-        True,
-        [DEFAULT_PYPI_PACKAGE_URL.format(name="Scanner")],
-    )
-
-
-@pytest.mark.usefixtures("shared_valkey")
-def test_a_failed_pypi_read_keeps_nothing(store: InMemoryRoadmapStore, web: WebFake) -> None:
-    """PyPI answers 503 and then 200: the failure is not kept, so the second call reads PyPI and
-    gives the facts (#4668)."""
-    url = DEFAULT_PYPI_PACKAGE_URL.format(name="scanner")
-    web.respond("GET", url, 503)
-    failed = AlternativesTools(store=store).pypi_package("scanner")
-    web.method_routes.clear()
-    _pypi(web, "scanner", uploads=[NOW.isoformat()], license_expression="MIT")
-
-    answer = AlternativesTools(store=store).pypi_package("scanner")
-
-    assert (failed, "License: MIT" in answer.splitlines(), web.requested) == (
-        "The read failed: HTTPStatusError.",
-        True,
-        [url, url],
+        {url},
     )
 
 
 @pytest.mark.parametrize(
-    ("fields", "license_name"),
+    ("licenses", "answer_text", "license_name"),
     [
-        pytest.param(
-            {"license_expression": "MIT", "license_text": "Apache-2.0"}, "MIT", id="expression"
-        ),
-        pytest.param(
-            {"license_expression": None, "license_text": "Apache-2.0"}, "Apache-2.0", id="text"
-        ),
-        pytest.param(
-            {
-                "license_expression": None,
-                "license_text": "A long licence text.\n" * 20,
-                "classifiers": ["Topic :: Utilities", "License :: OSI Approved :: MIT License"],
-            },
-            "MIT License",
-            id="classifier-when-the-text-is-a-whole-licence",
-        ),
-        pytest.param(
-            {"license_expression": None, "license_text": "", "classifiers": []},
-            "not stated",
-            id="not-stated",
-        ),
+        pytest.param(["MIT", "Apache-2.0"], "MIT, Apache-2.0", "MIT, Apache-2.0", id="two"),
+        pytest.param([], "not stated", None, id="not-stated"),
     ],
 )
-def test_a_pypi_read_gives_the_license_a_package_states_in_any_of_its_fields(
-    store: InMemoryRoadmapStore, web: WebFake, fields: dict[str, Any], license_name: str
+def test_the_package_tool_gives_each_license_that_the_version_record_holds(
+    store: InMemoryRoadmapStore,
+    web: WebFake,
+    licenses: list[str],
+    answer_text: str,
+    license_name: str | None,
 ) -> None:
-    _pypi(web, "scanner", uploads=[NOW.isoformat()], **fields)
+    record_deps_dev_package(web, "PYPI", "scanner", licenses=licenses)
     tools = AlternativesTools(store=store)
 
-    answer = tools.pypi_package("scanner")
+    answer = tools.deps_dev_package("PYPI", "scanner")
 
-    assert f"License: {license_name}" in answer.splitlines()
-    assert tools.facts["https://pypi.org/project/scanner"].license == (
-        None if license_name == "not stated" else license_name
+    assert f"License: {answer_text}" in answer.splitlines()
+    assert tools.facts["https://deps.dev/pypi/scanner"].license == license_name
+
+
+def test_the_package_tool_takes_the_system_in_any_case_and_a_name_with_slashes(
+    store: InMemoryRoadmapStore, web: WebFake
+) -> None:
+    record_deps_dev_package(web, "NPM", "@types/node", licenses=["MIT"])
+    tools = AlternativesTools(store=store)
+
+    answer = tools.deps_dev_package(" npm ", "@types/node")
+
+    assert answer.splitlines()[0] == "https://deps.dev/npm/%40types%2Fnode"
+    assert web.requested[0] == "https://api.deps.dev/v3/systems/NPM/packages/%40types%2Fnode"
+
+
+@pytest.mark.usefixtures("shared_valkey")
+def test_a_second_read_of_one_package_sends_no_request(
+    store: InMemoryRoadmapStore, web: WebFake
+) -> None:
+    """Package fact reuse across processes (#4668): `Scanner`, then `scanner` with the memory tier
+    of the process empty, as in a new process. The cold read sends the package request and the
+    version request, and the warm read sends none."""
+    from devops_cli.config.defaults import (
+        DEFAULT_DEPS_DEV_PACKAGE_URL,
+        DEFAULT_DEPS_DEV_VERSION_URL,
+    )
+    from devops_cli.valkey.tiered import reset_tiered_mappings
+
+    record_deps_dev_package(web, "PYPI", "Scanner", licenses=["MIT"])
+
+    first = AlternativesTools(store=store).deps_dev_package("PYPI", "Scanner")
+    reset_tiered_mappings()
+    second = AlternativesTools(store=store).deps_dev_package("PYPI", "scanner")
+
+    assert (first.splitlines()[1:] == second.splitlines()[1:], web.requested) == (
+        True,
+        [
+            DEFAULT_DEPS_DEV_PACKAGE_URL.format(system="PYPI", name="Scanner"),
+            DEFAULT_DEPS_DEV_VERSION_URL.format(system="PYPI", name="Scanner", version="2.0.0"),
+        ],
     )
 
 
-def test_a_pypi_package_that_does_not_exist_or_fails_to_read_is_answered_as_text(
+@pytest.mark.usefixtures("shared_valkey")
+def test_a_failed_package_read_keeps_nothing(store: InMemoryRoadmapStore, web: WebFake) -> None:
+    """deps.dev answers 503 and then 200: the failure is not kept, so the second call reads
+    deps.dev again and gives the facts (#4668)."""
+    from devops_cli.config.defaults import DEFAULT_DEPS_DEV_PACKAGE_URL
+
+    url = DEFAULT_DEPS_DEV_PACKAGE_URL.format(system="PYPI", name="scanner")
+    web.respond("GET", url, 503)
+    failed = AlternativesTools(store=store).deps_dev_package("PYPI", "scanner")
+    web.method_routes.clear()
+    record_deps_dev_package(web, "PYPI", "scanner", licenses=["MIT"])
+
+    answer = AlternativesTools(store=store).deps_dev_package("PYPI", "scanner")
+
+    assert (failed, "License: MIT" in answer.splitlines()) == (
+        "The read failed: HTTPStatusError.",
+        True,
+    )
+    assert web.requested[0] == url
+
+
+def test_a_package_that_does_not_exist_or_fails_to_read_is_answered_as_text(
     store: InMemoryRoadmapStore, web: WebFake, caplog: pytest.LogCaptureFixture
 ) -> None:
-    web.respond("GET", DEFAULT_PYPI_PACKAGE_URL.format(name="broken"), 503)
+    from devops_cli.config.defaults import DEFAULT_DEPS_DEV_PACKAGE_URL
+
+    web.respond("GET", DEFAULT_DEPS_DEV_PACKAGE_URL.format(system="PYPI", name="broken"), 503)
     tools = AlternativesTools(store=store)
+    bad_name = (
+        "Give a deps.dev system, one of PYPI, CARGO, NPM, GO, MAVEN, NUGET and RUBYGEMS, "
+        "and a package name, as `PYPI` and `httpx`."
+    )
 
     with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.alternatives"):
-        answers = [tools.pypi_package(name) for name in ("none-such", "broken", "../x", "a b")]
+        answers = [
+            tools.deps_dev_package("PYPI", "none-such"),
+            tools.deps_dev_package("PYPI", "broken"),
+            *(tools.deps_dev_package("PYPI", name) for name in ("../x", "a b", "a?b", "")),
+            tools.deps_dev_package("CONDA", "numpy"),
+        ]
 
     assert (
         answers,
         [r.getMessage() for r in caplog.records if r.name == "devops_cli.roadmap.alternatives"],
+        tools.fact_reads,
     ) == (
         [
-            "PyPI has no package none-such.",
+            "deps.dev has no package none-such in the system PYPI.",
             "The read failed: HTTPStatusError.",
-            "Give the package name as PyPI spells it.",
-            "Give the package name as PyPI spells it.",
+            bad_name,
+            bad_name,
+            bad_name,
+            bad_name,
+            bad_name,
         ],
-        ["A PyPI read of the alternatives check failed: HTTPStatusError."],
+        ["A deps.dev package read of the alternatives check failed: HTTPStatusError."],
+        2,
     )
 
 
@@ -3005,15 +3009,19 @@ def test_the_job_sets_maintained_from_the_facts_a_tool_read(
     assert (tool.maintained, tool.license) == (maintained, "MIT")
 
 
-def test_a_pypi_package_is_maintained_when_its_latest_upload_is_recent(
+def test_a_package_is_maintained_when_its_default_version_is_recent(
     store: InMemoryRoadmapStore, web_key: None, web: WebFake
 ) -> None:
-    _pypi(web, "scanner", uploads=[_days_ago(100).isoformat()], license_expression="MIT")
+    record_deps_dev_package(
+        web, "PYPI", "scanner", published=_days_ago(100).isoformat(), licenses=["MIT"]
+    )
     _item(store)
-    url = "https://pypi.org/project/scanner"
-    reply = _covers(tool_url=f"{url}/", sources=[])
+    url = "https://deps.dev/pypi/scanner"
+    reply = _covers(tool_url=url, sources=[])
 
-    plan = _plan(store, Script(_SEARCH, call("pypi_package", name="scanner"), reply))
+    plan = _plan(
+        store, Script(_SEARCH, call("deps_dev_package", system="PYPI", name="scanner"), reply)
+    )
 
     tool = plan.checks[0].tool
     assert (tool.maintained, tool.url) == (True, url)
@@ -3926,6 +3934,75 @@ def test_the_prompt_requires_a_read_before_a_lack() -> None:
         "source or documentation" in lacks_line,
         "leave `lacks` empty" in lacks_line,
     ) == (True, True, True)
+
+
+_SYSTEM_PURLS = [
+    pytest.param("pypi", "PYPI", "pkg:pypi/httpx@0.28.1", id="pypi"),
+    pytest.param("cargo", "CARGO", "pkg:cargo/serde@1.0.0", id="cargo"),
+    pytest.param("npm", "NPM", "pkg:npm/%40types/node@22.0.0", id="npm"),
+    pytest.param("golang", "GO", "pkg:golang/github.com/spf13/cobra@v1.8.0", id="go"),
+    pytest.param("maven", "MAVEN", "pkg:maven/org.apache.commons/commons-lang3@3.14.0", id="maven"),
+    pytest.param("nuget", "NUGET", "pkg:nuget/Newtonsoft.Json@13.0.3", id="nuget"),
+    pytest.param("gem", "RUBYGEMS", "pkg:gem/rails@7.1.0", id="gem"),
+]
+
+
+@pytest.mark.parametrize(("kind", "system", "purl"), _SYSTEM_PURLS)
+def test_a_run_with_no_clone_takes_its_package_systems_from_the_inventory(
+    store: InMemoryRoadmapStore, kind: str, system: str, purl: str
+) -> None:
+    from devops_cli.roadmap.inventory import read_inventory
+
+    assert alternatives._DEPS_DEV_SYSTEMS[kind] == system
+    store.seed_dependencies(purl, "pkg:githubactions/actions/checkout@v4", "pkg:docker/nginx@1")
+
+    systems = alternatives.package_systems_of(read_inventory(store, None, ()), None)
+
+    assert systems == (system,)
+
+
+def test_the_package_systems_join_the_profile_of_the_clone_and_the_inventory(
+    store: InMemoryRoadmapStore, tmp_path: Path
+) -> None:
+    from devops_cli.roadmap.inventory import read_inventory
+
+    (tmp_path / "Cargo.toml").write_text("", encoding="utf-8")
+    store.seed_dependencies("pkg:pypi/httpx@0.28.1", "pkg:cargo/serde@1.0.0")
+
+    systems = alternatives.package_systems_of(read_inventory(store, tmp_path, ()), tmp_path)
+
+    assert (systems, alternatives.package_systems_of(None, None)) == (("CARGO", "PYPI"), ())
+
+
+def test_the_alternatives_prompt_names_the_systems_of_the_repository_and_no_pypi_tool() -> None:
+    rust = alternatives.alternatives_prompt(("CARGO",))
+    none = alternatives.alternatives_prompt(())
+
+    assert (
+        "CARGO" in rust,
+        "PYPI" in rust,
+        "pypi_package" in rust + none,
+        "`deps_dev_package`" in rust,
+        "{{" in rust + none,
+        "The package systems of this project: none." in none,
+    ) == (True, False, False, True, False, True)
+
+
+def test_a_check_gives_the_model_a_prompt_with_the_package_systems_of_the_sbom(
+    store: InMemoryRoadmapStore, web_key: None
+) -> None:
+    store.seed_dependencies("pkg:cargo/serde@1.0.0")
+    _item(store)
+    script = Script(_SEARCH, AlternativesReply(reason=REASON, verdict=Verdict.NONE))
+
+    _plan(store, script)
+
+    instructions = script.instructions[0] or ""
+    assert ("CARGO" in instructions, "PYPI" in instructions, "pypi_package" in instructions) == (
+        True,
+        False,
+        False,
+    )
 
 
 @pytest.mark.parametrize("verdict", [Verdict.COVERS, Verdict.PARTLY])

@@ -40,6 +40,7 @@ def test_an_ansible_cfg_makes_the_type_and_gives_the_layout(tmp_path: Path) -> N
             "offline_group": "offline",
         },
         "kubernetes": {"dir": "k8s"},
+        "package_systems": [],
     }
     assert resolved.sources == {
         "extends": "detected: ansible.cfg",
@@ -79,6 +80,51 @@ def test_the_values_to_declare_are_those_that_differ_from_the_template(tmp_path:
         "ansible.roles_path": ["ansible/roles"],
         "kubernetes.dir": "k8s",
     }
+
+
+def test_the_profile_names_the_package_systems_of_a_rust_repository(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "Cargo.toml").write_text('[package]\nname = "tool"\n', encoding="utf-8")
+
+    resolved = resolve_profile(root)
+
+    assert (resolved.profile.package_systems, resolved.sources, resolved.profile.extends) == (
+        ["CARGO"],
+        {"package_systems": "detected: Cargo.toml"},
+        None,
+    )
+
+
+def test_each_manifest_at_the_root_gives_its_package_system(tmp_path: Path) -> None:
+    from devops_cli.config.constants import CONST_PROJECT_PACKAGE_SYSTEMS
+
+    systems = {}
+    for manifest, system in CONST_PROJECT_PACKAGE_SYSTEMS:
+        root = tmp_path / system
+        root.mkdir()
+        (root / manifest).write_text("", encoding="utf-8")
+        systems[system] = resolve_profile(root).profile.package_systems
+
+    assert systems == {
+        "PYPI": ["PYPI"],
+        "CARGO": ["CARGO"],
+        "NPM": ["NPM"],
+        "GO": ["GO"],
+    }
+
+
+def test_a_repository_with_two_manifests_names_both_systems(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    for manifest in ("pyproject.toml", "package.json"):
+        (root / manifest).write_text("", encoding="utf-8")
+
+    resolved = resolve_profile(root)
+
+    assert (resolved.profile.package_systems, resolved.profile.extends) == (
+        ["PYPI", "NPM"],
+        ProjectType.ANSIBLE_K8S,
+    )
 
 
 def test_a_repository_with_no_marker_has_no_type(tmp_path: Path) -> None:

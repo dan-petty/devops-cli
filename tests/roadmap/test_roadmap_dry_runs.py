@@ -13,6 +13,7 @@ import json
 import socket
 from collections.abc import Callable, Iterator
 from typing import Any, Final
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -553,7 +554,7 @@ def test_intakes_dry_run_shows_the_exact_gh_command_of_every_store_request() -> 
 
 def test_the_alternatives_dry_run_lists_the_gh_command_and_the_url_of_each_request() -> None:
     """The plan names the exact `gh` command of each GitHub request, and the method and the URL
-    of the web search of the first configured provider and of each PyPI request (#2650, #3925)."""
+    of the web search of the first configured provider and of each deps.dev request (#2650, #3925, #4654)."""
     from devops_cli.roadmap.alternatives import AlternativesPlan, dry_run_alternatives
 
     plan = dry_run_alternatives(REPO, item=7)
@@ -563,12 +564,30 @@ def test_the_alternatives_dry_run_lists_the_gh_command_and_the_url_of_each_reque
         plan.dry_run,
         plan.has_writes,
         ("POST", "https://html.duckduckgo.com/html/") in argvs,
-        ("GET", "https://pypi.org/pypi/<package>/json") in argvs,
+        ("GET", "https://api.deps.dev/v3/systems/<system>/packages/<package>") in argvs,
+        (
+            "GET",
+            "https://api.deps.dev/v3/systems/<system>/packages/<package>/versions/<version>",
+        )
+        in argvs,
+        any(urlsplit(part).hostname == "pypi.org" for argv in argvs for part in argv),
         ("gh", "api", "repos/<owner/name>") in argvs,
         ("gh", "api", "repos/<owner/name>/releases/latest") in argvs,
         ("gh", "api", f"repos/{REPO}/issues/7") in argvs,
         {request.method for request in plan.requests if not request.argv},
-    ) == (AlternativesPlan, True, True, True, True, True, True, True, {"model call"})
+    ) == (
+        AlternativesPlan,
+        True,
+        True,
+        True,
+        True,
+        True,
+        False,
+        True,
+        True,
+        True,
+        {"model call"},
+    )
 
 
 def test_the_alternatives_dry_run_lists_the_get_of_the_searxng_search_when_it_is_first(

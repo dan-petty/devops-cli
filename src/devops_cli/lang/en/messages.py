@@ -3465,9 +3465,12 @@ class RoadmapMessages:
     alternatives_search_limit: str = "The search limit for this item is reached."
     alternatives_fact_limit: str = "The fact read limit for this item is reached."
     alternatives_bad_repository: str = "Give the repository as owner/name."
-    alternatives_bad_package: str = "Give the package name as PyPI spells it."
+    alternatives_bad_package: str = (
+        "Give a deps.dev system, one of PYPI, CARGO, NPM, GO, MAVEN, NUGET and RUBYGEMS, "
+        "and a package name, as `PYPI` and `httpx`."
+    )
     alternatives_no_repository: str = "GitHub has no repository {name}."
-    alternatives_no_package: str = "PyPI has no package {name}."
+    alternatives_no_package: str = "deps.dev has no package {name} in the system {system}."
     alternatives_read_failed: str = "The read failed: {error}."
     alternatives_fact_license: str = "License: {license}"
     alternatives_fact_push: str = "Last push: {date}"
@@ -3475,7 +3478,7 @@ class RoadmapMessages:
     alternatives_fact_stars: str = "Stars: {stars}"
     alternatives_fact_release: str = "Latest release: {release}"
     alternatives_fact_version: str = "Latest version: {version}"
-    alternatives_fact_upload: str = "Latest upload: {date}"
+    alternatives_fact_published: str = "Published: {date}"
     alternatives_not_stated: str = "not stated"
     alternatives_never: str = "never"
     alternatives_no_release: str = "none"
@@ -5860,6 +5863,7 @@ class RoadmapMessages:
             "query": "<search query>",
             "repository": "<owner/name>",
             "package": "<package>",
+            "system": "<system>",
             "owner": "<owner>",
             "name": "<name>",
             "version": "<version>",
@@ -5924,7 +5928,8 @@ class RoadmapMessages:
             "web_search": "a web search for {subject}",
             "repository_facts": "the repository {subject}",
             "latest_release": "the latest release of {subject}",
-            "pypi_package": "the PyPI record of the package {subject}",
+            "deps_dev_package": "the deps.dev record of the package {subject}",
+            "deps_dev_version": "the deps.dev record of the default version of the package {subject}",
             "sbom": "the SBOM that the dependency graph exports",
             "deps_dev_project": "the packages that deps.dev links to the project {subject}",
             "deps_dev_dependents": "the packages that depend on the package {subject}",
@@ -5964,7 +5969,6 @@ class RoadmapMessages:
     plan_methods: dict[str, str] = field(
         default_factory=lambda: {
             "search": "{provider} search",
-            "pypi": "PyPI read",
             "deps_dev": "deps.dev read",
             "documentation": "documentation read",
             "mcp": "MCP tool call",
