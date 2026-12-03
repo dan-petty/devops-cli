@@ -460,7 +460,6 @@ def test_idle_records_zero_or_one_store_calls(
         retitle=TWENTY_MINUTES_AGO,
         stage=TWENTY_MINUTES_AGO,
         implement=recent,
-        plan_drift=recent,
         watch=recent,
         release_comments=recent,
         redeliver=recent,

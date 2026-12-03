@@ -1239,10 +1239,6 @@ DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS: int = 6
 DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS: int = 60
 DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS: int = 400_000
 DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD: float = 0.10
-# How often the plan_drift row is due on its own, besides its first run (#3968). A round fetches
-# the head of each open plan pull request and runs the plan gates on it, so it is heavier than a
-# stage_ready round.
-DEFAULT_ROADMAP_PLAN_DRIFT_INTERVAL_MINUTES: int = 37
 # How often the watch row is due on its own, besides its first run (ADR 0049; #5024).
 DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES: int = 3
 # How often the release_comments row is due on its own, besides its first run (#2917). Image

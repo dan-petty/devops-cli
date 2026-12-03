@@ -1588,7 +1588,7 @@ class RoadmapStageConfig(RowCadenceConfig):
         default=False,
     )
     jev_completeness: Annotated[bool, Variable()] = Field(
-        description="Whether the stage_ready row asks TypeSafe Jev if a green plan draft delivers each acceptance criterion of its issue, before it marks the draft ready. A criterion in doubt, a weak test score or an error of Jev keeps the draft a draft and posts one note; the check never marks a draft ready, merges or closes",
+        description="Whether the watch row asks TypeSafe Jev if a green plan draft delivers each acceptance criterion of its issue, before it marks the draft ready. A criterion in doubt, a weak test score or an error of Jev keeps the draft a draft and posts one note; the check never marks a draft ready, merges or closes",
         default=False,
     )
     jev_shadow: Annotated[bool, Variable()] = Field(

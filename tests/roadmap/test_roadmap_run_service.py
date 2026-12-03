@@ -61,7 +61,6 @@ def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
         [
             "metrics",
             "implement",
-            "plan_drift",
             "watch",
             "stage",
             "cleanup",

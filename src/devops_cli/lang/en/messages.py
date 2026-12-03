@@ -4516,7 +4516,6 @@ class RoadmapMessages:
     stage_applied_rejected: str = "Returned {rejected} item(s) to New after a rejected plan."
     stage_failed: str = "the stage job failed for {count} item(s): {items}"
     stage_failed_item: str = "#{number} ({error}{reason})"
-    stage_ready_failed: str = "the stage_ready row failed for {count} pull request(s): {items}"
     stage_ready_needs_fix: str = (
         "The stage_ready row leaves pull request #{pull} a draft. It holds the label "
         "`verdict/fix-plan`, because the model review of its plan found an open finding. Fix the "
@@ -5283,26 +5282,6 @@ class RoadmapMessages:
     )
     cleanup_failed: str = "The cleanup of {count} item(s) failed: {items}."
     cleanup_sigterm: str = "SIGTERM stopped the cleanup. The next round runs it again."
-    plan_drift_round: str = (
-        "The plan drift row of {repo} checked {checked} plan pull request(s) and labelled "
-        "{failing}."
-    )
-    plan_drift_comment_intro: str = (
-        "The default branch no longer passes the plan check of this pull request:"
-    )
-    plan_drift_comment_item: str = "- {problem}"
-    plan_drift_comment_cleared: str = (
-        "The plan check of this pull request passes again on the default branch. The drift row "
-        "removes the label `verdict/fix-plan` only when it added the label and the last plan "
-        "comment lists no open finding."
-    )
-    plan_drift_failed: str = (
-        "The plan drift row of {repo} labelled pull request #{pull} with {problems} problem(s)."
-    )
-    plan_drift_no_issue: str = (
-        "Plan pull request #{pull} of {repo} plans #{issue}, which is no issue of the repository "
-        "now. The plan drift row leaves the pull request out."
-    )
     stage_problem_eval_live: str = (
         "Group {group} changes the stage prompt `{path}`, so a task must run the live score "
         "`{command} <n>` with the words score, before and after."

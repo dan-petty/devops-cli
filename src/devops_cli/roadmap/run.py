@@ -1,6 +1,6 @@
 """Roadmap job evaluation, scheduling, checkout management, and execution.
 
-The due table runs the rows that call no model, metrics, implement, plan_drift, watch, stage, open,
+The due table runs the rows that call no model, metrics, implement, watch, stage, open,
 release_comments, onboard, github_status and cloudflare_status, before the rows that call it,
 intake, retitle, fix_plan, refine and alternatives, so a burst of candidates never holds back the
 metrics (#1360), and a slow model never holds back the implement, watch or stage row
@@ -109,7 +109,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_INTAKE_LIMIT,
     DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES,
-    DEFAULT_ROADMAP_PLAN_DRIFT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES,
@@ -173,7 +172,6 @@ from devops_cli.roadmap.release_feed import GitHubReleaseFeed, ReleaseInfo
 from devops_cli.roadmap.release_roll import cluster_digests, publishes_release_images
 from devops_cli.roadmap.retitle import apply_retitle, build_retitle_model, plan_retitle
 from devops_cli.roadmap.service_stop import service_stopping, stop_before
-from devops_cli.roadmap.stage.plan_drift import run_plan_drift
 
 # `stage` imports the model client, which imports pydantic_ai too: import it here for the same
 # reason (#2659).
@@ -1030,23 +1028,6 @@ def _run_implement_adapter(
     return JobOutcome()
 
 
-def _run_plan_drift_adapter(
-    store: RoadmapStore,
-    repo: str = "",
-    clone_path: Path | None = None,
-    **_: Any,
-) -> JobOutcome:
-    """Label, comment or clear each open plan pull request that the default branch broke
-    (#3968). The row calls no model."""
-    result = run_plan_drift(store, repo=repo, source=_job_clone("plan_drift", clone_path))
-    logger.info(
-        MESSAGES.roadmap.plan_drift_round.format(
-            repo=repo, checked=len(result.checked), failing=len(result.failing)
-        )
-    )
-    return JobOutcome()
-
-
 def _run_watch_adapter(
     store: RoadmapStore,
     *,
@@ -1307,13 +1288,6 @@ STATUS_LANE_ROWS: tuple[JobRow, ...] = (
         interval=timedelta(minutes=DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES),
         batch_keys=CONST_ROADMAP_STAGE_BATCH_KEYS,
         runner=_run_implement_adapter,
-        needs_clone=True,
-        first_run_due=True,
-    ),
-    JobRow(
-        name="plan_drift",
-        interval=timedelta(minutes=DEFAULT_ROADMAP_PLAN_DRIFT_INTERVAL_MINUTES),
-        runner=_run_plan_drift_adapter,
         needs_clone=True,
         first_run_due=True,
     ),
@@ -1693,13 +1667,12 @@ def build_stub_table(
     include_alternatives: bool | None = None,
     include_stage: bool | None = None,
     include_implement: bool | None = None,
-    include_plan_drift: bool | None = None,
     include_watch: bool | None = None,
     include_release_comments: bool | None = None,
     include_retitle: bool | None = None,
 ) -> tuple[JobRow, ...]:
     """The due table's rows, in its order, each running `runners`' stub for its job: metrics,
-    implement, plan_drift, watch, stage, cleanup, open, release_comments, github_status,
+    implement, watch, stage, cleanup, open, release_comments, github_status,
     cloudflare_status, intake, retitle, fix_plan, refine and alternatives.
     Intake is always in; the others are added when asked for or given a stub."""
     r = runners or {}
@@ -1708,7 +1681,6 @@ def build_stub_table(
     add_metrics = include_metrics if include_metrics is not None else ("metrics" in r)
     add_stage = include_stage if include_stage is not None else ("stage" in r)
     add_implement = include_implement if include_implement is not None else ("implement" in r)
-    add_plan_drift = include_plan_drift if include_plan_drift is not None else ("plan_drift" in r)
     add_watch = include_watch if include_watch is not None else ("watch" in r)
     add_release_comments = (
         include_release_comments
@@ -1724,7 +1696,6 @@ def build_stub_table(
         "retitle": add_retitle,
         "stage": add_stage,
         "implement": add_implement,
-        "plan_drift": add_plan_drift,
         "watch": add_watch,
         "release_comments": add_release_comments,
         "onboard": "onboard" in r,

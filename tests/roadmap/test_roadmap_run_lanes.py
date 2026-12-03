@@ -379,7 +379,6 @@ def test_the_implement_row_is_due_on_the_status_lane_by_its_interval_and_by_no_h
 
     fresh = {
         "metrics": NOW - timedelta(minutes=1),
-        "plan_drift": NOW - timedelta(minutes=1),
         "watch": NOW - timedelta(minutes=1),
         "stage": NOW - timedelta(minutes=1),
         "cleanup": NOW - timedelta(minutes=1),
@@ -400,7 +399,6 @@ def test_the_implement_row_is_due_on_the_status_lane_by_its_interval_and_by_no_h
         (
             "metrics",
             "implement",
-            "plan_drift",
             "watch",
             "stage",
             "cleanup",
@@ -461,7 +459,6 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
         (
             "metrics",
             "implement",
-            "plan_drift",
             "watch",
             "stage",
             "cleanup",
@@ -481,7 +478,6 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
             "alternatives": later.isoformat(),
             "metrics": NOW.isoformat(),
             "implement": NOW.isoformat(),
-            "plan_drift": NOW.isoformat(),
             "watch": NOW.isoformat(),
             "stage": NOW.isoformat(),
             "cleanup": NOW.isoformat(),

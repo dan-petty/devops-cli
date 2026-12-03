@@ -7,8 +7,8 @@ is `docs(spec): plan #<issue> <summary>` (a plan is no fix: #2714) and whose bod
 `Plans #<issue>`. The reply schema holds no limit on the length of the body text: a text over its
 room in the plan form gets a shorter text from one turn of the body rewrite (`pull_retry`), and
 the proposal keeps the full text (#6319). The job never changes the item's Status. The staged
-branch and the draft are the record. The job does not mark the draft ready: the row `stage_ready`
-of the Service does, when the checks of the draft have passed (`stage_ready`).
+branch and the draft are the record. The job does not mark the draft ready: the row `watch`
+of the Service does, when the checks of the draft have passed.
 
 **Selection.** `--filter family=value` is repeatable over the label families `status`,
 `priority`, `type`, `value` and `effort`. The values of one family are alternatives, and the
@@ -4414,7 +4414,7 @@ def write_each(
 ) -> None:
     """Run each write. A write that fails adds a `StageFailure` and the next write still runs.
     Rejected GitHub credentials and the stop of the Service stop the run (#2753), and so does
-    each class in `also_stop`. The row `stage_ready` runs its pull requests the same way (#2865).
+    each class in `also_stop`. The row `watch` runs its pull requests the same way (#2865).
     An item that is no issue of the repository now is left out: its write is neither done nor
     failed, and the store dropped its record and logged it (#7337)."""
     stop = (*_STOP_THE_RUN, *also_stop)

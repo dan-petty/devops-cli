@@ -15,7 +15,7 @@ For each item that a label filter names, the job does these things in order:
 
 The job writes each item when the item is planned, and it plans the next item after that. A stop of the Service loses at most the item in progress. A stage Job, before its plan, removes the staged branch of its own item if the item is closed, and writes its own rejected plan. The `cleanup` row does this for every other item (#5026). It writes the rejection of a selected item after the plan of that item and before the push. It reads the paths that moved on the default branch for one item, just before its push.
 
-The Status of the item stays Ready. The job does not mark the pull request ready. The Service does it, in its row `stage_ready`, when all checks of the draft have passed.
+The Status of the item stays Ready. The job does not mark the pull request ready. The Service does it, in its row `watch`, when all checks of the draft have passed.
 
 The overlap read is one GraphQL request for each 100 open pull requests. The context lists each pull request whose files meet a path that the item body cites, with its number, title, state, plan mark and shared paths, and each other file that holds a cited metric name. The prompt writes each entry into `## Dependencies`, and the gate refuses a plan with an empty `dependencies` field when the context lists an overlap. The comment of the run states the number of GraphQL requests.
 
