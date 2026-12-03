@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.5](https://github.com/dan-petty/devops-cli/compare/v0.273.4...v0.273.5) (2026-12-03)
+
+
+### Bug Fixes
+
+* **terraform:** pass the kube backend env to tf commands ([#8208](https://github.com/dan-petty/devops-cli/issues/8208)) ([#8209](https://github.com/dan-petty/devops-cli/issues/8209)) ([fca2e92](https://github.com/dan-petty/devops-cli/commit/fca2e9270d017e768a271a1f799967c9f949e738))
+
 ## [0.273.4](https://github.com/dan-petty/devops-cli/compare/v0.273.3...v0.273.4) (2026-12-03)
 
 
