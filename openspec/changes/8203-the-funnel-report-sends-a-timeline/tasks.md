@@ -4,9 +4,9 @@
 
 Kind: behavior. Reads: `src/devops_cli/roadmap/job_funnel.py`, `src/devops_cli/roadmap/pr_verdict.py`, `tests/roadmap/test_job_funnel.py`. Changes: `src/devops_cli/roadmap/job_funnel.py`, `src/devops_cli/commands/roadmap_eval_funnel.py`, `tests/roadmap/test_job_funnel.py`, `tests/commands/test_roadmap_eval_funnel.py`.
 
-- [ ] 1.1 Add tests of `read_repo_funnel_items` in `tests/roadmap/test_job_funnel.py` over a fake GitHub session that answers `POST /graphql` and counts each request: a window of 250 issues takes at most 10 requests, a window whose answer holds 1,000 results reads the earlier date slice, a cross-referenced event of another repository gives the item no pull request, and the plan and delivery pull requests of the item keep their dates
+- [ ] 1.1 Update the `read_repo_funnel_items` tests in `tests/roadmap/test_job_funnel.py` and add coverage over a fake GitHub session that answers `POST /graphql` and counts each request: a window of 250 issues takes at most 10 requests, a window whose answer holds more than 1,000 results reads the earlier date slice, a cross-referenced event of another repository or a non-`PullRequest` source gives the item no pull request, and the plan and delivery pull requests of the item keep their dates
   - Verification: `$ uv run devops ci test tests/roadmap/test_job_funnel.py` fails on the base
-- [ ] 1.2 In `read_repo_funnel_items` of `src/devops_cli/roadmap/job_funnel.py`, read the window with GraphQL searches of 100 issues that hold the labeled, unlabeled and cross-referenced events and the source pull request of each reference, continue a timeline past one page by node ID, and delete `_read_issues_since`, `_read_pulls_since`, `_resolve_pulls_for_refs`, `_read_delivery_timelines`, `_needs_pr_timeline`, `_collect_cross_ref_prs`, `_has_head_ref`, `_is_outside_reference` and `_named_repository`, with the docstring of `src/devops_cli/commands/roadmap_eval_funnel.py`
+- [ ] 1.2 In `read_repo_funnel_items` of `src/devops_cli/roadmap/job_funnel.py`, read the window with GraphQL searches of 100 issues that hold the labeled, unlabeled and cross-referenced events and the source pull request of each reference, map GraphQL `Issue` and `PullRequest` states to `open` and `closed`, continue a timeline past one page by node ID, delete `_read_issues_since`, `_read_pulls_since`, `_resolve_pulls_for_refs`, `_read_delivery_timelines`, `_needs_pr_timeline`, `_collect_cross_ref_prs`, `_has_head_ref`, `_is_outside_reference`, `_named_repository` and unused REST imports, and update the docstring of `src/devops_cli/commands/roadmap_eval_funnel.py`
   - Verification: `$ uv run devops ci test tests/roadmap/test_job_funnel.py` passes
 - [ ] 1.3 In `tests/commands/test_roadmap_eval_funnel.py`, answer the reads of the funnel with `POST /graphql` and hold the GraphQL quota, and keep each expected report of the JSON and the text test
   - Verification: `$ uv run devops ci test tests/commands/test_roadmap_eval_funnel.py` passes
@@ -15,7 +15,7 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/job_funnel.py`, `src/devops_cli/r
 
 Kind: behavior. Reads: `src/devops_cli/roadmap/job_funnel.py`, `src/devops_cli/dry_run/requests.py`, `tests/roadmap/test_job_funnel.py`, `tests/roadmap/refine/test_roadmap_refine_tracker.py`, `tests/commands/test_gh_cmd.py`. Changes: `src/devops_cli/roadmap/job_funnel.py`, `src/devops_cli/lang/en/messages.py`, `src/devops_cli/lang/en/help.py`, `docs/commands/roadmap.md`, `tests/commands/test_roadmap_eval_funnel.py`.
 
-- [ ] 2.1 Add a test of `--dry-run` in `tests/commands/test_roadmap_eval_funnel.py` that asserts the printed plan names one GraphQL search for each repository and no `/issues/<number>/timeline` request
+- [ ] 2.1 Update `test_dry_run_prints_queries_and_sends_no_request` in `tests/commands/test_roadmap_eval_funnel.py` to assert the printed plan names one GraphQL search for each repository and no `/issues/<number>/timeline` request
   - Verification: `$ uv run devops ci test tests/commands/test_roadmap_eval_funnel.py` fails on the base
 - [ ] 2.2 In `plan_funnel_github_requests` of `src/devops_cli/roadmap/job_funnel.py`, plan the GraphQL search of the window with its page and slice repeat, and change the dry-run message of `src/devops_cli/lang/en/messages.py` and the `--dry-run` help of `src/devops_cli/lang/en/help.py` to name GraphQL
   - Verification: `$ uv run devops ci test tests/commands/test_roadmap_eval_funnel.py` passes
@@ -38,4 +38,4 @@ Kind: other. Reads: `docs/roadmap/job-success.md`. Changes: `docs/roadmap/job-su
 ## Workflow follow-up
 
 - Pending a person: run `uv run devops roadmap eval funnel --repo dan-petty/devops-cli --since <14 days before the run> --json` against GitHub and Loki after the merge, and write the run time and the number of requests in the delivery pull request.
-- Pending a person: review the diff in tuicr (tuicr -r 44fd2b033bdcb9064f28c6b12c41c804dd5a33c1..HEAD).
+- Pending a person: review the diff in tuicr (tuicr -r 3a671b50b048169e6d649df54a1bcf72032328da..HEAD).

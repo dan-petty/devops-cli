@@ -11,7 +11,7 @@
 
 #### Scenario: A window past the search limit
 
-- **WHEN** the search answer of a window holds 1,000 results and the earlier date slice holds more issues
+- **WHEN** the search answer of a window holds more than 1,000 results and the earlier date slice holds more issues
 - **THEN** the reader sends the search for the earlier date slice and reads each issue of the window once
 
 ### Requirement: The same report for the same data
