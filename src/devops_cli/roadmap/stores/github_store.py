@@ -132,6 +132,7 @@ from devops_cli.roadmap.stores.store import (
     closed_body,
     decode_job_record,
     find_milestone,
+    is_fixed_since,
     item_of,
     milestone_edits,
     milestone_order,
@@ -636,7 +637,14 @@ _REFERENCE_FACTS = TypeAdapter(_ReferenceFactsPayload)
 _SEARCH_ITEMS = "items"
 # The SPDX reference type of a package URL.
 _PURL_REFERENCE = "purl"
+
+
+class _PullFilePayload(BaseModel):
+    filename: str
+
+
 _COMMENT = TypeAdapter(_CommentPayload)
+_PULL_FILE = TypeAdapter(_PullFilePayload)
 _POSTED_COMMENT = TypeAdapter(_PostedCommentPayload)
 _TIMELINE = TypeAdapter(_TimelinePayload)
 _WORKFLOW_RUN = TypeAdapter(_WorkflowRunPayload)
@@ -807,6 +815,11 @@ def issue_events_endpoint(repo: str, number: int) -> str:
 
 def comments_endpoint(repo: str, number: Number) -> str:
     return f"repos/{repo}/issues/{number}/comments"
+
+
+def pull_files_endpoint(repo: str, number: Number) -> str:
+    """The REST listing of the files that pull request `number` changed (#5509)."""
+    return f"repos/{repo}/pulls/{number}/files"
 
 
 def repository_comments_endpoint(repo: str, since: datetime | None) -> str:
@@ -1452,6 +1465,18 @@ class GitHubRoadmapStore(RoadmapStore):
             number, comments_endpoint(self._repo, number), _COMMENT, f"#{number} comments"
         )
         return [comment.comment() for comment in listing]
+
+    def fixed_before(self, since: datetime) -> list[IssueRecord]:
+        """The issues closed as completed and the pull requests merged at or after `since`, from
+        the listing that the store reads once, so the search adds no request (#5509)."""
+        return [issue for issue in self._every_issue() if is_fixed_since(issue, since)]
+
+    def pull_paths(self, number: int) -> tuple[str, ...]:
+        """The paths that pull request `number` changed, one listing of its files."""
+        listing = self._listing(
+            pull_files_endpoint(self._repo, number), _PULL_FILE, f"#{number} files"
+        )
+        return tuple(file.filename for file in listing)
 
     def comments_since(self, since: datetime | None) -> Iterator[IssueComment]:
         """The comments of the repository, newest first, one page of 100 at a time as the caller

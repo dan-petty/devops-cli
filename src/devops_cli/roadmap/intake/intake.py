@@ -105,7 +105,7 @@ import logging
 import string
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import cached_property
 from urllib.parse import urlsplit
@@ -118,6 +118,7 @@ from devops_cli.config.constants import (
     CONST_MAX_ERROR_DETAIL_LENGTH,
     CONST_ROADMAP_CRITICAL_PRIORITY,
     CONST_ROADMAP_EVIDENCE_PATTERNS,
+    CONST_ROADMAP_INTAKE_FIXED_WINDOW_DAYS,
     CONST_ROADMAP_INTAKE_REASON_MARKER,
     CONST_ROADMAP_LABELS_PATH,
     CONST_ROADMAP_MODEL_PRIORITIES,
@@ -153,6 +154,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import issue_references, text_of_a_person
 from devops_cli.roadmap.commit_title import commit_scope, commit_summary, commit_type
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
+from devops_cli.roadmap.intake.intake_flag import DuplicateFlag, recorded_flag, shares_path
 from devops_cli.roadmap.intake.intake_model import (
     IntakeModel,
     ModelEvidence,
@@ -358,7 +360,8 @@ class IntakeDecision:
     change, with `duplicate_reason`, for a person to judge (#2218). `related` is the item a
     placed candidate is related to but does not duplicate, with `related_reason` (#1755).
     `shadow` is the mark of the shadow observation of Jev, which the placement records in the job
-    record of the issue (#4395).
+    record of the issue (#4395). `flag` is the flag `intake.duplicate_of` that the placement
+    records when the model names a fix that landed before as the same change (#5509).
     """
 
     subject: Subject
@@ -379,6 +382,7 @@ class IntakeDecision:
     reasons: tuple[tuple[str, str, str], ...] = ()
     parent: int | None = None
     shadow: str | None = None
+    flag: DuplicateFlag | None = None
     fallbacks: int = 0
     tokens: int = 0
 
@@ -625,6 +629,8 @@ class _Run:
     issues: list[IssueRecord]
     items: dict[int, Item]
     timing: IntakeTiming = field(default_factory=IntakeTiming)
+    fixed: list[IssueRecord] = field(default_factory=list)
+    now: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     @cached_property
     def descriptions(self) -> dict[str, str]:
@@ -805,6 +811,8 @@ class _Entry:
     body: str
     state: str
     done: bool = False
+    fixed: bool = False
+    pull_request: bool = False
 
     @property
     def text(self) -> str:
@@ -841,7 +849,7 @@ def _comparison(run: _Run, *, agent_candidates: bool) -> list[_Entry]:
     `agent_candidates`, for a new candidate, also the open agent candidates. Each entry holds the
     text that a person wrote, without the block of the alternatives job and the section of refine,
     as the consolidation job compares it: the text of a job is no sign of a duplicate (#6195)."""
-    return [
+    entries = [
         _Entry(
             issue.number,
             issue.title,
@@ -851,6 +859,19 @@ def _comparison(run: _Run, *, agent_candidates: bool) -> list[_Entry]:
         )
         for issue in run.issues
         if _compared(issue, run, agent_candidates=agent_candidates)
+    ]
+    known = {entry.number for entry in entries}
+    return entries + [
+        _Entry(
+            issue.number,
+            issue.title,
+            text_of_a_person(issue.body).strip(),
+            issue.state.value,
+            fixed=True,
+            pull_request=issue.pull_request,
+        )
+        for issue in run.fixed
+        if issue.number not in known and not issue.sub_issues
     ]
 
 
@@ -1008,6 +1029,8 @@ class _Judgement:
     related: int | None = None
     reason: str = ""
     notes: tuple[str, ...] = ()
+    fixed: bool = False
+    pull_request: bool = False
 
 
 def _related(
@@ -1041,7 +1064,13 @@ def _judge(
         related = _Judgement(related=named, reason=said, notes=(unnamed,))
         return related, subject
     reason = MESSAGES.roadmap.intake_duplicate_reason.format(change=change, reason=said)
-    return _Judgement(possible_duplicate=named, reason=reason.strip()), subject
+    judged = _Judgement(
+        possible_duplicate=named,
+        reason=reason.strip(),
+        fixed=entry.fixed,
+        pull_request=entry.pull_request,
+    )
+    return judged, subject
 
 
 def _resolve_raw(
@@ -1339,8 +1368,32 @@ class _Planner:
                 )
         except (UnusableProposalError, _InvalidProposal) as exc:
             return self._skipped(subject, str(exc), ())
+        judgement = self._checked_paths(subject, judgement)
         shadow = _shadow_mark(self.run.model, request, raw, judgement)
         return self._place(subject, proposal, judgement, shadow)
+
+    def _checked_paths(self, subject: Subject, judgement: _Judgement) -> _Judgement:
+        """A merged pull request flags only when it changed a path that the candidate names
+        (#5509). Else the verdict stays a possible duplicate with no flag."""
+        named = judgement.possible_duplicate
+        if named is None or not (judgement.fixed and judgement.pull_request):
+            return judgement
+        changed = self.run.store.pull_paths(named)
+        if shares_path(f"{subject.title}\n{subject.body}", changed):
+            return judgement
+        note = MESSAGES.roadmap.intake_note_no_shared_path.format(number=named)
+        return replace(judgement, fixed=False, notes=(*judgement.notes, note))
+
+    def _flag(self, subject: Subject, judgement: _Judgement) -> DuplicateFlag | None:
+        """The flag to record for the candidate: the one it holds already for the same fix, so a
+        new read does not restart the hold, else a flag of now."""
+        named = judgement.possible_duplicate
+        if named is None or not judgement.fixed:
+            return None
+        held = recorded_flag(subject.item) if subject.item is not None else None
+        if held is not None and held.number == named:
+            return held
+        return DuplicateFlag(number=named, time=self.run.now)
 
     def _skipped(self, subject: Subject, reason: str, notes: tuple[str, ...]) -> IntakeDecision:
         """A candidate with no usable proposal: nothing is written."""
@@ -1382,6 +1435,7 @@ class _Planner:
             related_reason=judgement.reason if judgement.related is not None else "",
             parent=parent,
             shadow=shadow,
+            flag=self._flag(subject, judgement),
             fallbacks=getattr(self.run.model, "fallbacks", 0),
         )
 
@@ -1423,8 +1477,10 @@ def plan_intake(
     active_timing = timing if timing is not None else IntakeTiming()
     if new is not None:
         new.refuse_secrets()
+    at = now or datetime.now(UTC)
     with active_timing.phase("read", repo):
         raw_issues = store.issues()
+        fixed = store.fixed_before(at - timedelta(days=CONST_ROADMAP_INTAKE_FIXED_WINDOW_DAYS))
     with active_timing.phase("parse", repo):
         listed = roadmap_issues(raw_issues)
         run = _Run(
@@ -1435,6 +1491,8 @@ def plan_intake(
             issues=listed,
             items={item.number: item for item in select_items(listed)},
             timing=active_timing,
+            fixed=fixed,
+            now=at,
         )
         subjects, missing, others = _subjects(run, issues, new)
         held = _held(subjects, failed or {}, now)
@@ -1554,8 +1612,12 @@ def _apply_placement(
             store.set_fields(item, dict(decision.fields))
     if decision.comment:
         store.comment(number, decision.comment)
-    marks = {IntakeRecordKey.JEV_SHADOW: decision.shadow} if decision.shadow else None
-    store.set_field(item, ItemField.PRIORITY, priority, marks=marks)
+    marks: dict[IntakeRecordKey, str] = {}
+    if decision.shadow:
+        marks[IntakeRecordKey.JEV_SHADOW] = decision.shadow
+    if decision.flag is not None:
+        marks[IntakeRecordKey.DUPLICATE_OF] = decision.flag.encoded()
+    store.set_field(item, ItemField.PRIORITY, priority, marks=marks or None)
     return number
 
 

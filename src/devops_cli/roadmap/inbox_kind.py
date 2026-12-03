@@ -20,6 +20,7 @@ class InboxKind(StrEnum):
     ALTERNATIVES = "alternatives"
     FAILED = "failed"
     STAGE_RETRY = "stage_retry"
+    DUPLICATE_FLAG = "duplicate_flag"
     DRAFT = "draft"
     CLAIM = "claim"
     LABELS = "labels"

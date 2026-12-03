@@ -185,6 +185,7 @@ from devops_cli.roadmap.dependencies import open_blockers, open_dependency
 from devops_cli.roadmap.digest_clears import has_digest_clear
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.implement.record_clear import run_clear_marks
+from devops_cli.roadmap.intake.intake_flag import flag_holds
 from devops_cli.roadmap.item_comments import HeldComment, RequestForm, fit_comments, held_comments
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from devops_cli.roadmap.owner_question import OwnerQuestion, QuestionOption
@@ -709,6 +710,7 @@ class _Judge:
                 else [
                     (kind.RECORDED_SPLIT, self._recorded_split),
                     (kind.FAILED_LATELY, self._failed_lately),
+                    (kind.FLAGGED, self._flagged),
                 ]
             ),
             (kind.HELD, self._held),
@@ -846,6 +848,14 @@ class _Judge:
         if restaged_now(item) and read is not None and read.problems:
             return MESSAGES.roadmap.plan_check_failed.format(count=len(read.problems))
         return reason
+
+    def _flagged(self, item: Item) -> str | None:
+        """Intake flagged the item as fixed before (#5509): the job leaves it out for the days of
+        the hold, counted from the flag. A person who names the item overrules the hold."""
+        flag = flag_holds(item, self._now)
+        if flag is None:
+            return None
+        return MESSAGES.roadmap.stage_left_flagged.format(number=flag.number)
 
     def _stage_job(self, item: Item) -> str | None:
         """A stage Job works on the item (#4559): the list of the Jobs of the Service shows one

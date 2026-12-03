@@ -192,7 +192,8 @@ def _operations(plan: IntakePlan) -> list[tuple[str, bool]]:
 
 def _in_order(ran: list[str], planned: list[tuple[str, bool]]) -> bool:
     """Whether the run's operations follow the plan's, skipping only conditional ones."""
-    remaining = iter(ran)
+    # `fixed_before` reads the listing that `issues` read: it makes no request of its own (#5509).
+    remaining = iter(operation for operation in ran if operation != "fixed_before")
     current = next(remaining, None)
     for operation, always in planned:
         if operation == current:

@@ -499,9 +499,13 @@ class IntakeRecordKey(StrEnum):
     observation of Jev for the proposal of the Item (`ShadowObservation`), as compact JSON. It
     holds the time of the proposal and, for each field, the answer of Jev, its probability and the
     answer of the triage model. It holds no text of the issue. Intake writes it in the same write
-    as the Priority, only while `roadmap.intake.jev` is `shadow`."""
+    as the Priority, only while `roadmap.intake.jev` is `shadow`. `intake.duplicate_of` holds the
+    issue or the pull request that fixed the Item before (#5509), with the time of the flag, as
+    compact JSON (`DuplicateFlag` of `intake_flag.py`). Intake writes it in the same write as the
+    Priority."""
 
     JEV_SHADOW = "intake.jev_shadow"
+    DUPLICATE_OF = "intake.duplicate_of"
 
 
 class ConsolidateRecordKey(StrEnum):
@@ -1431,11 +1435,24 @@ def select_candidates(issues: Iterable[IssueRecord]) -> list[Candidate]:
 # ── Interface ─────────────────────────────────────────────────────────────────
 
 
+def is_fixed_since(issue: IssueRecord, since: datetime) -> bool:
+    """Whether `issue` is a fix that landed at or after `since`: a pull request that merged, or an
+    issue closed as completed (#5509)."""
+    if issue.pull_request:
+        return issue.merged_at is not None and issue.merged_at >= since
+    return (
+        issue.state is GitHubState.CLOSED
+        and issue.state_reason == CloseReason.COMPLETED
+        and issue.closed_at is not None
+        and issue.closed_at >= since
+    )
+
+
 class IntakeReads(Protocol):
     """What the plan of intake reads from a roadmap, and nothing more (#3744).
 
     `RoadmapStore` has all of these reads. A plan takes this narrower type, so the type checker
-    shows that a plan writes nothing and that a roadmap which answers these five reads, such as
+    shows that a plan writes nothing and that a roadmap which answers these seven reads, such as
     the one of the duplicate evaluation, is enough for it.
     """
 
@@ -1454,6 +1471,13 @@ class IntakeReads(Protocol):
 
     def evidence_holds(self, evidence: Evidence) -> bool:
         """Whether GitHub confirms the evidence."""
+
+    def fixed_before(self, since: datetime) -> list[IssueRecord]:
+        """The issues closed as completed and the pull requests merged at or after `since`,
+        Item or not (#5509)."""
+
+    def pull_paths(self, number: int) -> tuple[str, ...]:
+        """The paths that pull request `number` changed."""
 
 
 @runtime_checkable
@@ -1678,6 +1702,13 @@ class RoadmapStore(Protocol):
     def evidence_holds(self, evidence: Evidence) -> bool:
         """Whether GitHub confirms the evidence: the advisory exists, the run of this repository
         failed, or the commit exists in this repository."""
+
+    def fixed_before(self, since: datetime) -> list[IssueRecord]:
+        """The issues closed as completed and the pull requests merged at or after `since`,
+        Item or not (#5509)."""
+
+    def pull_paths(self, number: int) -> tuple[str, ...]:
+        """The paths that pull request `number` changed."""
 
     def repository_facts(self, full_name: str) -> RepositoryFacts | None:
         """The facts of the repository `full_name` (`owner/name`), which need not be this one,

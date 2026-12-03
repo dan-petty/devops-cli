@@ -653,6 +653,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_RUN_TRACE_ARGUMENT_CHARS": ("kept", "the argument of a tool call in a trace"),
     "CONST_ROADMAP_INBOX_CLAIM_DAYS": ("other", "the age at which a claim of an item ends"),
     "CONST_ROADMAP_INBOX_LABEL_NAMES": ("kept", "labels of an item in the inbox"),
+    "CONST_ROADMAP_INTAKE_FIXED_WINDOW_DAYS": (
+        "window",
+        "age of a fix that intake compares with a candidate (#5509)",
+    ),
+    "CONST_ROADMAP_INTAKE_FLAG_HOLD_DAYS": (
+        "kept",
+        "how long the stage job leaves out an item that intake flagged as fixed before (#5509)",
+    ),
     "DEFAULT_ROADMAP_INTAKE_SHORTLIST": (
         "kept",
         "candidates the model judges; sized with the embedding model of intake",

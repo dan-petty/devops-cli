@@ -15,9 +15,11 @@ from devops_cli.exceptions.git import GitHubFileNotFoundError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.inbox import Inbox, InboxKind, InboxLine, read_inbox, render_inbox
+from devops_cli.roadmap.intake.intake_flag import DuplicateFlag
 from devops_cli.roadmap.stores.store import (
     GitHubState,
     ImplementRecordKey,
+    IntakeRecordKey,
     ItemField,
     OwnerQuestionRecordKey,
     RefineRecordKey,
@@ -854,3 +856,43 @@ def test_trackers_with_refine_or_owner_waits_produce_no_inbox_lines(
     )
     assert refine_wait_on_person(epic_item) is None
     assert refine_wait_on_person(sub_item) is None
+
+
+# ── The item that intake flagged as fixed before (#5509) ─────────────────────────────────
+
+
+def _flagged(store: InMemoryRoadmapStore, *, days: int, **marks: str) -> int:
+    flag = DuplicateFlag(number=99, time=NOW - timedelta(days=days))
+    return _item(
+        store,
+        "flagged item",
+        fields={ItemField.STATUS: "Ready"},
+        marks={IntakeRecordKey.DUPLICATE_OF: flag.encoded(), **marks},
+    )
+
+
+def test_an_item_whose_hold_of_7_days_ended_has_one_line_for_an_agent_review(
+    store: InMemoryRoadmapStore,
+) -> None:
+    flagged = _flagged(store, days=7)
+
+    inbox = _read(store)
+    lines = _lines(inbox, InboxKind.DUPLICATE_FLAG)
+
+    assert [(line.number, line.subject) for line in lines] == [
+        (flagged, "flagged item: intake flagged the item as fixed before by #99")
+    ]
+    assert f"devops roadmap explain {flagged} --repo {REPO}" in lines[0].clear
+    assert "Items that intake flagged as fixed before" in render_inbox(inbox, repo=REPO)
+
+
+def test_an_item_that_the_hold_still_keeps_has_no_line(store: InMemoryRoadmapStore) -> None:
+    _flagged(store, days=6)
+
+    assert _lines(_read(store), InboxKind.DUPLICATE_FLAG) == []
+
+
+def test_a_flagged_item_with_a_plan_has_no_line(store: InMemoryRoadmapStore) -> None:
+    _flagged(store, days=9, **{StageRecordKey.PR: "12"})
+
+    assert _lines(_read(store), InboxKind.DUPLICATE_FLAG) == []

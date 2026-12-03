@@ -4598,6 +4598,9 @@ class RoadmapMessages:
     )
     # The stage row of the Service submits the stage Jobs (#4559).
     stage_left_stage_job: str = "Stage Job {job} works on the item."
+    stage_left_flagged: str = (
+        "Intake flagged the item as fixed before by #{number}: the job waits for the hold to end."
+    )
     stage_round_no_repo: str = (
         "The stage row has no repository, so it lists no stage Job and creates none."
     )
@@ -5781,6 +5784,7 @@ class RoadmapMessages:
             "refine": "New items that wait on a person in refine",
             "failed": "New items whose refine job failed",
             "stage_retry": "Ready items whose stage job failed",
+            "duplicate_flag": "Items that intake flagged as fixed before",
             "split": "New items with a split that no person has applied",
             "alternatives": "New items with a covering tool that refine decided on",
             "draft": "Drafts of jobs that are old or have a failed check",
@@ -5813,6 +5817,7 @@ class RoadmapMessages:
                 "{title}: the refine job failed on {checks} in {tries} tries. Last error: {error}"
             ),
             "stage_retry": "{title}: the stage job failed with the class {failure_class}",
+            "duplicate_flag": "{title}: intake flagged the item as fixed before by #{flagged}",
             "split": "{title}: refine proposed a split, not applied",
             "alternatives": "{title}: refine decided on a covering tool: {tool}",
             "claim": "{title} (claimed by {owner})",
@@ -5879,6 +5884,12 @@ class RoadmapMessages:
             "failed": (
                 "Fix the cause of the error. A body edit makes refine try again. "
                 "`devops roadmap explain {number} --repo {repo}` says what refine waits for."
+            ),
+            "duplicate_flag": (
+                "An agent reviews the flag: `devops roadmap explain {number} --repo {repo}` "
+                "says what holds the item, and #{flagged} says what it fixed. Close the item as "
+                "completed when #{flagged} delivers it. Else no action: the stage job takes the "
+                "item now that the hold of 7 days ended."
             ),
             "stage_retry": (
                 "No action: the stage job takes the item again when the wait of the class ends. "
@@ -6240,6 +6251,10 @@ class RoadmapMessages:
         "the model named #{number} as the original but named no change that both items "
         "ask for, so the candidate is not a duplicate: intake places it and names #{number} as "
         "related."
+    )
+    intake_note_no_shared_path: str = (
+        "the model named #{number}, a merged pull request, as the original, but it changed no path "
+        "that the candidate names, so intake records no flag."
     )
     intake_note_related_rejected: str = (
         "the model named #{number} as related, which is not one of the nearest items, so it "

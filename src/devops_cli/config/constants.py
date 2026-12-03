@@ -4204,6 +4204,11 @@ CONST_ROADMAP_IMPLEMENT_VERIFY_CHARS: Final[int] = 2000
 CONST_ROADMAP_RUN_STATE_FILENAME: Final[str] = "schedule.json"
 # The Service's intake record beside schedule.json: what intake decided and left (#1360).
 CONST_ROADMAP_INTAKE_RECORD_FILENAME: Final[str] = "intake.json"
+# The window of the fixed-before search of intake (#5509): an issue closed as completed or a pull
+# request merged in the last 90 days is a candidate of the duplicate check.
+CONST_ROADMAP_INTAKE_FIXED_WINDOW_DAYS: Final[int] = 90
+# How long the stage job leaves out an item that intake flagged as fixed before (#5509).
+CONST_ROADMAP_INTAKE_FLAG_HOLD_DAYS: Final[int] = 7
 # The record beside schedule.json of the queue that the last round of each row with a cadence
 # counted, which the next round reads for the backlog rule (#5470).
 CONST_ROADMAP_ROW_QUEUES_FILENAME: Final[str] = "queues.json"

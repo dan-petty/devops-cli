@@ -58,6 +58,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.output import format_duration
 from devops_cli.roadmap.follow import follow_command
 from devops_cli.roadmap.inbox_kind import COUNTED_KINDS, InboxKind
+from devops_cli.roadmap.intake.intake_flag import flag_holds, recorded_flag
 from devops_cli.roadmap.planned import planned_count, planned_limit_priorities
 from devops_cli.roadmap.pull_labels import declared_specs
 from devops_cli.roadmap.refine.refine import NextStep
@@ -398,6 +399,39 @@ def _stage_retry_lines(items: Iterable[Item], repo: str, now: datetime) -> list[
     return lines
 
 
+def _duplicate_flag_lines(items: Iterable[Item], repo: str, now: datetime) -> list[InboxLine]:
+    """One line for each open item that intake flagged as fixed before (#5509), when the hold of
+    the stage job ended and the item holds no plan yet. An agent reviews the flag: the line asks no
+    person."""
+    texts = MESSAGES.roadmap
+    lines: list[InboxLine] = []
+    for item in items:
+        flag = recorded_flag(item)
+        if (
+            flag is None
+            or flag_holds(item, now) is not None
+            or item.job_record.get(StageRecordKey.PR)
+        ):
+            continue
+        subject = texts.inbox_subjects["duplicate_flag"].format(
+            title=item.title, flagged=flag.number
+        )
+        clear = texts.inbox_clears["duplicate_flag"].format(
+            number=item.number, repo=repo, flagged=flag.number
+        )
+        lines.append(
+            InboxLine(
+                InboxKind.DUPLICATE_FLAG,
+                item.number,
+                _age(now, flag.time),
+                subject,
+                clear,
+                item=item.number,
+            )
+        )
+    return lines
+
+
 def _owner_lines(items: Iterable[Item], now: datetime) -> list[InboxLine]:
     """One line for each open non-tracker item whose job record holds an owner question that no
     trusted reply answered (#3077, #6446). The open frame is the marker of the wait, so no status
@@ -535,6 +569,7 @@ def read_inbox(
         *_alternatives_lines(items, now),
         *_failed_lines(items, repo, now),
         *_stage_retry_lines(items, repo, now),
+        *_duplicate_flag_lines(items, repo, now),
         *_owner_lines(items, now),
         *_claim_lines(items, pulls, repo, now),
         *_label_lines(store, repo, now),
