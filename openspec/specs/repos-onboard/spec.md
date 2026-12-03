@@ -650,7 +650,7 @@ The `onboard` row SHALL run `onboard_repository` with `confirm=True`, `only=froz
 - **THEN** `ci/repository-template` holds the file of the default branch, and `kept_files` names `.pre-commit-config.yaml`
 
 ### Requirement: Marker-identified onboarding issue is idempotent and redacted
-When missing dependencies or person steps remain, the `onboard` row SHALL open one issue holding `CONST_ROADMAP_ONBOARD_ISSUE_MARKER`, update that existing open issue when its rendered body changes, send zero writes when unchanged or when every row is present, keep `not readable` states non-failing with zero writes, and redact any secrets with `mask_secrets`.
+When missing dependencies or person steps remain, the `onboard` row SHALL keep one open issue holding `CONST_ROADMAP_ONBOARD_ISSUE_MARKER`. It SHALL compare its rendered text with the body up to the first job block, without the roadmap record, and write only when they differ. A write SHALL replace that text and keep the job blocks and the record. The row SHALL send zero writes when every row is present, keep `not readable` states non-failing, and redact secrets with `mask_secrets`.
 
 #### Scenario: Idempotent second round and updated round
 - **WHEN** `run_onboard_for_repo` runs on an un-onboarded repo, runs a second time unchanged, and then runs after the repository's missing rows change
@@ -659,6 +659,14 @@ When missing dependencies or person steps remain, the `onboard` row SHALL open o
 #### Scenario: Unreadable baseline due to missing copier binary
 - **WHEN** `copier` is unavailable on `PATH` during `run_onboard_for_repo`
 - **THEN** no exception fails the row, no label or PR write is sent, and the onboarding issue lists the `not readable` status and `uv tool install copier` person step without secret values.
+
+#### Scenario: An unchanged round after other jobs wrote in the issue
+- **WHEN** the onboarding issue of the fake repository holds the text of the row and a roadmap record, with or without a section of refine, and `run_onboard_for_repo` runs with no change of the repository
+- **THEN** the round sends zero write requests.
+
+#### Scenario: A changed round keeps the section of refine and the record
+- **WHEN** the onboarding issue of the fake repository holds an old text of the row, a section of refine and a roadmap record, and `run_onboard_for_repo` runs after the missing rows of the repository change
+- **THEN** the round sends 1 `PATCH /repos/{repo}/issues/{number}`, and the body holds the new text of the row once, the section of refine once and the roadmap record once.
 
 ### Requirement: Row 10 reports required check entry differences
 When `required_status_checks` check `context` names match the live ruleset with no dropped checks but entries differ on sub-fields or contain duplicate live entries, row 10 SHALL emit concise entry change lines instead of dumping the full `rules` list.

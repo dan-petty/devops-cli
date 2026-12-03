@@ -19,6 +19,8 @@ from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
 from devops_cli.github.onboard.model import OnboardOptions, OnboardReport, PersonStep, Row, RowState
 from devops_cli.github.onboard.run import onboard_repository
 from devops_cli.github.repo_ref import RepoRef
+from devops_cli.roadmap.body_hash import block_marker_spans
+from devops_cli.roadmap.stores.store import record_block, split_record, with_record
 from devops_cli.security.sanitizer import mask_secrets
 
 if TYPE_CHECKING:
@@ -190,23 +192,43 @@ def _apply_and_recheck(
     return final_report, tuple(missing), tuple(kept_files)
 
 
+def _own_text_and_job_blocks(body: str) -> tuple[str, str]:
+    """The text of the onboard job in `body`, which holds no record block, and the text after it:
+    `body` from its first job block on, empty when `body` holds no job block (#7967). Refine and
+    the alternatives job write their blocks at the end of the body, after the text of this job."""
+    spans = block_marker_spans(body)
+    cut = spans[0][1] if spans else len(body)
+    return body[:cut], body[cut:]
+
+
 def _sync_onboarding_issue(
-    session: GitHubSession, repo: str, body: str
+    session: GitHubSession, repo: str, rendered: str
 ) -> tuple[int, Literal["none", "created", "updated"]]:
-    """Create or update the single marker-identified onboarding issue when its body changes."""
+    """Create the single marker-identified onboarding issue with the text `rendered`, or write
+    `rendered` in the open one when the text of the job there differs.
+
+    Intake and refine write the roadmap record and their blocks in the body of the issue. The job
+    compares and replaces only its own text, and the write keeps the job blocks and the record.
+    So a round with unchanged text sends no write, and refine does not judge the item again
+    (#7967)."""
     existing = _find_open_onboarding_issue(session, repo)
     if existing is None:
         created = session.rest(
             "POST",
             f"/repos/{repo}/issues",
-            body={"title": CONST_ROADMAP_ONBOARD_ISSUE_TITLE, "body": body, "labels": []},
+            body={"title": CONST_ROADMAP_ONBOARD_ISSUE_TITLE, "body": rendered, "labels": []},
         )
         return int(created["number"]), "created"
     number = int(existing["number"])
-    if str(existing.get("body") or "") != body:
-        session.rest("PATCH", f"/repos/{repo}/issues/{number}", body={"body": body})
-        return number, "updated"
-    return number, "none"
+    live, held = split_record(str(existing.get("body") or ""), issue=f"{repo}#{number}")
+    own_text, job_blocks = _own_text_and_job_blocks(live)
+    if own_text.strip() == rendered.strip():
+        return number, "none"
+    # The job blocks follow one empty line, as refine writes its section.
+    text = f"{rendered.rstrip()}\n\n{job_blocks}" if job_blocks else rendered
+    body = with_record(text, record_block(held, {}, number=number))
+    session.rest("PATCH", f"/repos/{repo}/issues/{number}", body={"body": body})
+    return number, "updated"
 
 
 def _run_with_workdir(

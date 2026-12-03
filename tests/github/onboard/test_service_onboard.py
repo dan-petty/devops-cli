@@ -14,6 +14,8 @@ import pytest
 from devops_cli.config.constants import (
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
+    CONST_ROADMAP_REFINE_END_MARKER,
+    CONST_ROADMAP_REFINE_START_MARKER,
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES
 from devops_cli.config.settings import load_settings
@@ -24,6 +26,7 @@ from devops_cli.github.onboard.service_onboard import (
 )
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.run import STATUS_LANE_ROWS, run_due_jobs
+from devops_cli.roadmap.stores.store import encode_job_record, with_record
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.github_repository import (
     APP_SETTINGS,
@@ -35,6 +38,12 @@ from tests.support.github_repository import (
 )
 from tests.support.roadmap_run import POLL_KEY, lane_table
 
+_REFINE_SECTION = (
+    f"{CONST_ROADMAP_REFINE_START_MARKER}\n## Proposed design\n\nThe design of refine.\n"
+    f"{CONST_ROADMAP_REFINE_END_MARKER}"
+)
+_RECORD = {"Status": "New", "refine.next_step": "person"}
+
 
 def _post_json(harness: OnboardHarness, path_suffix: str) -> list[dict[str, Any]]:
     return [
@@ -42,6 +51,13 @@ def _post_json(harness: OnboardHarness, path_suffix: str) -> list[dict[str, Any]
         for req in harness.api.sent
         if req.method == "POST" and req.url.path.endswith(path_suffix)
     ]
+
+
+def _as_other_jobs_write(report: str, section: str) -> str:
+    """The body of the onboarding issue after intake and refine wrote in it: the report, the
+    section of refine when `section` holds one, and the roadmap record at the end."""
+    text = f"{report.rstrip()}\n\n{section}" if section else report
+    return with_record(text, encode_job_record({}, _RECORD))
 
 
 def test_onboard_row_lives_on_status_lane_without_clone() -> None:
@@ -156,6 +172,58 @@ def test_second_unchanged_round_sends_zero_writes_and_changed_rows_patch_issue(
     assert third.issue_action == "updated"
     assert f"PATCH /repos/{REPO}/issues/{first.issue_number}" in writes
     assert f"POST /repos/{REPO}/issues" not in writes
+
+
+@pytest.mark.parametrize("section", ["", _REFINE_SECTION], ids=["record", "section-and-record"])
+def test_an_unchanged_report_sends_no_write_after_other_jobs_wrote_in_the_issue(
+    onboard_github: OnboardHarness, section: str
+) -> None:
+    session = get_github_session()
+    settings = load_settings()
+    first = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    assert first.issue_number is not None
+    issue = onboard_github.state.issues[first.issue_number - 1]
+    issue["body"] = _as_other_jobs_write(issue["body"], section)
+    onboard_github.api.sent.clear()
+
+    second = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+
+    assert onboard_github.writes() == []
+    assert (second.issue_number, second.issue_action) == (first.issue_number, "none")
+
+
+def test_a_changed_report_keeps_the_record_and_the_section_of_refine(
+    onboard_github: OnboardHarness,
+) -> None:
+    session = get_github_session()
+    settings = load_settings()
+    first = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    assert first.issue_number is not None
+    issue = onboard_github.state.issues[first.issue_number - 1]
+    old_report = issue["body"]
+    # The missing rows of the repository change, so the next round writes a new report.
+    onboard_github.state.onboard(release_flow=True)
+    onboard_github.state.commits[onboard_github.state.refs["main"]].pop(CONST_OPENSPEC_CONFIG_PATH)
+    run_onboard_for_repo(REPO, session=session, settings=settings, workdir=onboard_github.workdir)
+    new_report = issue["body"]
+    assert new_report != old_report
+    # The issue holds the old report again, with the section of refine and the roadmap record.
+    issue["body"] = _as_other_jobs_write(old_report, _REFINE_SECTION)
+    onboard_github.api.sent.clear()
+
+    changed = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+
+    assert changed.issue_action == "updated"
+    assert onboard_github.writes() == [f"PATCH /repos/{REPO}/issues/{first.issue_number}"]
+    assert issue["body"] == _as_other_jobs_write(new_report, _REFINE_SECTION)
 
 
 def test_complete_repository_sends_zero_writes(onboard_github: OnboardHarness, config: Any) -> None:
