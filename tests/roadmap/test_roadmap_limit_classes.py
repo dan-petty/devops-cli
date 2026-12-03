@@ -556,6 +556,19 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "the end of the output of openspec validate in a reason, read by a person",
     ),
+    # ── The shared keys of valkey-roadmap (#4563) ─────────────────────────────────────────
+    "CONST_ROADMAP_DELIVERY_MARK_SECONDS": (
+        "kept",
+        "the 24 hours in which GitHub can send a delivery again; a later repeat is a new delivery",
+    ),
+    "CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS": (
+        "other",
+        "the most time before a waiting request reads the windows again; it cuts no request",
+    ),
+    "CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS": (
+        "other",
+        "the least wait for a full window, so a request does not read it again at once",
+    ),
     # ── Jev completeness check of a draft (#4308) ─────────────────────────────────────────
     "CONST_ROADMAP_JEV_MAX_CRITERIA": (
         "kept",

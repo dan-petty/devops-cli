@@ -1,0 +1,80 @@
+# Spec Delta
+
+## Purpose
+
+The keys that each pod of one GitHub App installation shares in `valkey-roadmap`: the moving windows of its GitHub requests, the GraphQL hold, the halt of the identity, the sentinel of the store, the clock skew of a caller and the marks of the webhook deliveries (ADR 0047).
+
+## ADDED Requirements
+
+### Requirement: Pods share the request windows of an installation
+`RequestWindows` SHALL count each GitHub request of an installation in one moving window of an hour, and each request that makes content also in one window of a minute and one of an hour, with `limits` on the pool of the `ValkeyClient` under `roadmap:v1:limits`. A request SHALL take a place in each window that counts it, or wait until each of them has room. A 304 SHALL keep its place.
+
+#### Scenario: Two pods share one hourly window
+- **WHEN** two clients on one fake server each admit requests until the hourly limit of 3 is reached, and the second client is closed
+- **THEN** the next request of the second client raises `ServiceStoppingError`, and both clients read 3 requests in the window
+
+#### Scenario: A request that makes content waits for the minute window of the other pod
+- **WHEN** one client admits 2 requests that make content with a minute limit of 2, and the other client admits one more
+- **THEN** the other client waits more than 60 seconds of the clock fixture, each wait is at most 1 second, and the hourly content window then holds 3 requests
+
+#### Scenario: The windows use the pool of the client
+- **WHEN** a client whose fake connection records each command admits one request
+- **THEN** the client sent `EVALSHA`, and the only window key is `roadmap:v1:limits:LIMITER/<installation>/all/3/1/hour`
+
+### Requirement: A stop ends the wait for a window
+After `close`, a request that would wait for a window SHALL raise `ServiceStoppingError`. After `cut`, each request SHALL raise it, also one that the windows have room for.
+
+#### Scenario: A cut refuses a request that has room
+- **WHEN** a test cuts the windows and admits one request
+- **THEN** the request raises `ServiceStoppingError`, and the window holds 0 requests
+
+### Requirement: A GraphQL hold of one pod holds each pod until its reset
+`SharedState.hold_graphql` SHALL write `roadmap:v1:hold:graphql:<installation>` that expires at the reset, and SHALL move the expiry only to a later reset. `round_hold` SHALL give `graphql` while the key exists.
+
+#### Scenario: The hold of one pod stops the rounds of the other
+- **WHEN** one client holds until a reset 120 seconds away, the other client gives a reset 60 seconds earlier, and the clock then moves 121 seconds
+- **THEN** the first hold is new, the earlier reset changes nothing, the other client reads `graphql` and the reset before the move, and no hold after it
+
+### Requirement: A halt stays until a confirmed clear
+`SharedState.halt` SHALL write `roadmap:v1:halt:<installation>` with no TTL and SHALL keep the first reason. `devops roadmap halt` SHALL show the reason. `devops roadmap halt --clear` SHALL delete the key only with `--confirm`, and `--dry-run` SHALL print the Valkey command and send none.
+
+#### Scenario: A halt outlives a restart
+- **WHEN** one client halts the installation two times, and a new client reads it
+- **THEN** the new client reads `halt` and the first reason, its first clear gives True, its second clear gives False, and the round hold is then None
+
+#### Scenario: The clear needs confirmation
+- **WHEN** `devops roadmap halt --installation 4563 --clear` runs on a halted installation, and then the same command with `--confirm`
+- **THEN** the first run exits 0, names `--confirm` and keeps the key, and the second run exits 0 and deletes the key
+
+### Requirement: A coordination key fails closed
+Each read or write of a request window, the GraphQL hold, the halt or the sentinel SHALL raise `SharedStateUnavailableError` with exit status 75 and the error code `SHARED_STATE_UNAVAILABLE` when the store does not answer. `round_hold` SHALL raise it when the store holds no `roadmap:v1:sentinel`. `write_sentinel` SHALL write the sentinel only when it is missing.
+
+#### Scenario: A store that does not answer
+- **WHEN** the fake server stops, and a test calls `round_hold`, `admit`, `clock_skew` and `clear_halt`
+- **THEN** each call raises `SharedStateUnavailableError` with exit status 75
+
+#### Scenario: A store with no sentinel
+- **WHEN** a client calls `round_hold` on an empty store, then `write_sentinel` two times, then `round_hold`
+- **THEN** the first call raises `SharedStateUnavailableError` with exit status 75 and the key in its details, the writes give True and False, and the last call gives None
+
+#### Scenario: The command exits 75
+- **WHEN** the store of `roadmap_state_tier()` does not answer, and `devops roadmap halt --installation 4563` runs
+- **THEN** the command exits 75
+
+### Requirement: The clock skew of a caller is measured
+`SharedState.clock_skew` SHALL give the seconds by which the clock of the caller is ahead of `TIME` of the store.
+
+#### Scenario: A caller clock 30 seconds ahead
+- **WHEN** a client whose clock is 30 seconds ahead of the clock fixture measures the skew
+- **THEN** the skew is 30.0 seconds
+
+### Requirement: A delivery mark is shared and falls back to the process
+`DeliveryMarks` SHALL write the mark of a delivery that a consumer accepted to `roadmap:v1:delivery:<id>:<consumer>` with a TTL of 86400 seconds, and to a local cache of the process. A read SHALL find a mark in the local cache or in the store. While the store does not answer, a mark SHALL stay in the local cache, and no call SHALL raise.
+
+#### Scenario: Two routers share a mark
+- **WHEN** one router marks a delivery for the consumer `roadmap`, and a second router reads it
+- **THEN** the second router finds the mark for `roadmap`, finds none for another consumer or another delivery, and the key has a TTL of 86400
+
+#### Scenario: The store does not answer
+- **WHEN** the fake server stops, and one router marks a delivery
+- **THEN** that router finds the mark, and a second router finds none

@@ -92,6 +92,7 @@ dependencies = [
     "python-ulid==4.2.0",
     "loky==3.7.0",
     "playwright==1.65.3",
+    "limits[valkey]==5.8.0",
 ]
 
 [project.optional-dependencies]

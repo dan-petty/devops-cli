@@ -2818,6 +2818,26 @@ class ServeMessages:
     budget_cut: str = (
         "The Service is stopping and its drain wait is over, so the request does not go to GitHub."
     )
+    # Raised when a request would wait for a full shared request window and the process stops
+    # (#4563).
+    shared_windows_closed: str = (
+        "The process is stopping, so the request does not wait for the shared request windows "
+        "of installation {installation}."
+    )
+    # Raised when a coordination key of valkey-roadmap fails: the caller fails closed (#4563).
+    shared_state_unavailable: str = (
+        "valkey-roadmap did not answer for {what} ({kind}: {error}). A coordination key fails "
+        "closed, so no round starts."
+    )
+    # Raised when no store holds the coordination keys (#4563).
+    shared_state_unconfigured: str = (
+        "roadmap.state.url names no Valkey, so no coordination key is shared and no round starts."
+    )
+    # Raised when valkey-roadmap holds no sentinel: the store lost its data (#4563).
+    shared_state_sentinel_missing: str = (
+        "valkey-roadmap holds no {key}: the store lost its data, or nobody set it up. Each "
+        "coordination key fails closed until the sentinel is written again."
+    )
     # Logged once, at the info level, when the drain wait ends with rounds in flight (#4485).
     drain_cut: str = (
         "The drain wait of {seconds} s is over and {active} round(s) are still in flight: the "
@@ -2962,6 +2982,14 @@ class RoadmapMessages:
     claim_no_owner: str = "none"
     claim_plan: str = "Item #{number}: {title}\nOwner: {current} -> {target}"
     claim_plan_only: str = "Plan only: pass --confirm to apply."
+    # `devops roadmap halt` (#4563).
+    halt_none: str = "Installation {installation} has no halt ({key})."
+    halt_shown: str = "Installation {installation} is halted ({key}): {record}"
+    halt_clear_plan: str = "Plan only: pass --confirm to delete {key}."
+    halt_cleared: str = "Deleted {key}: rounds of installation {installation} can start again."
+    halt_no_installation: str = (
+        "No installation to read: pass --installation, or set service.github_app.installation_id."
+    )
     claim_done: str = "Item #{number} is claimed by {owner}."
     claim_released: str = "Item #{number} has no owner."
     claim_unchanged: str = "Item #{number} has the owner {owner} already. Nothing was written."

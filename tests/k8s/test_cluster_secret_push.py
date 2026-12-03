@@ -72,7 +72,13 @@ SEARXNG_SECRET = "searxng-keyring-value-0001"
 SEARXNG_METRICS_PASSWORD = "searxng-metrics-keyring-value-0001"
 MCP_TOKEN = "mcp-keyring-value-0001"
 # The keyring entries of the users of valkey-roadmap, whose passwords a push generates (#7294).
-VALKEY_ROADMAP_KEYS = ("valkey_roadmap_brain", "valkey_roadmap_agent", "valkey_roadmap_metrics")
+VALKEY_ROADMAP_KEYS = (
+    "valkey_roadmap_brain",
+    "valkey_roadmap_agent",
+    "valkey_roadmap_metrics",
+    "valkey_roadmap_router",
+    "valkey_roadmap_sweep",
+)
 FULL_KEYRING = {
     LLM_GATEWAY_MASTER_KEY: GATEWAY_KEY,
     "qdrant_api_key": QDRANT_KEY,
@@ -300,7 +306,14 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
                 "users.acl",
             ],
             "cloudflared/cloudflared-token": ["token"],
-            "devops/valkey-roadmap-auth": ["agent", "brain", "metrics", "users.acl"],
+            "devops/valkey-roadmap-auth": [
+                "agent",
+                "brain",
+                "metrics",
+                "router",
+                "sweep",
+                "users.acl",
+            ],
             "research/searxng": ["SEARXNG_SECRET"],
             "research/searxng-metrics-auth": ["password", "username"],
             "devops/mcp-server": ["DEVOPS_CLI_MCP_TOKEN"],

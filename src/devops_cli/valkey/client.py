@@ -214,6 +214,21 @@ class ValkeyClient:
         with _valkey_failures(self.host, self.port, self.timeout):
             return command(*args, **kwargs)
 
+    @property
+    def connection_pool(self) -> valkey.ConnectionPool:
+        """The pool of the client's vetted connections. A library that sends its own commands,
+        such as the moving windows of `limits`, takes this pool, so it dials no address that the
+        client did not vet (#4563)."""
+        pool: valkey.ConnectionPool = self._valkey.connection_pool
+        return pool
+
+    def call[T](self, command: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+        """Run one call of a library that sends commands on `connection_pool`, raising
+        ValkeyError subclasses for the failures of valkey-py, as each command of the client
+        does."""
+        result: T = self._call(command, *args, **kwargs)
+        return result
+
     def execute(self, *parts: Any) -> Any:
         """Send one command and return its reply as the server sent it."""
         return self._call(self._raw.execute_command, *parts)

@@ -8,6 +8,7 @@ without touching a real cluster.
 from __future__ import annotations
 
 import json
+import string
 from typing import Any
 
 import pytest
@@ -489,6 +490,24 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
         ),
         (
             "devops/valkey-roadmap-auth",
+            "router",
+            "devops",
+            True,
+            SecretGenerator(encoding="urlsafe", nbytes=32, prefix=""),
+            None,
+            ("deployment/valkey-roadmap", "deployment/roadmap-service"),
+        ),
+        (
+            "devops/valkey-roadmap-auth",
+            "sweep",
+            "devops",
+            True,
+            SecretGenerator(encoding="urlsafe", nbytes=32, prefix=""),
+            None,
+            ("deployment/valkey-roadmap", "deployment/roadmap-service"),
+        ),
+        (
+            "devops/valkey-roadmap-auth",
             "users.acl",
             "devops",
             True,
@@ -712,27 +731,34 @@ def test_valkey_role_passwords_and_derived_aclfile(
 def test_valkey_roadmap_user_passwords_and_derived_aclfile(
     cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
 ) -> None:
-    """The plan generates one hex password for each user of `valkey-roadmap` and builds the
-    aclfile of Secret devops/valkey-roadmap-auth from them. The aclfile turns the user `default`
-    off: `brain` reads and writes the brain keys, `agent` only reads them, and `metrics` holds
-    the commands of an exporter scrape and no key. A second plan changes nothing (#7294)."""
+    """The plan generates one password for each user of `valkey-roadmap` and builds the aclfile
+    of Secret devops/valkey-roadmap-auth from them. The aclfile turns the user `default` off:
+    `brain` reads and writes the brain keys, `agent` only reads them, and `metrics` holds the
+    commands of an exporter scrape and no key (#7294). `router`, the user of the Service pod,
+    reads and writes the brain keys, the coordination keys, the delivery marks and the pause of
+    the Service. `sweep`, the user of a Job, reads and writes the request windows, the hold and
+    the halt, and reads the brain keys and the sentinel (#4563). A second plan changes nothing."""
     backend = _install(monkeypatch, cluster, keyring_store, values={})
     (row,) = [s for s in load_cluster_secrets_table() if s.ref == "devops/valkey-roadmap-auth"]
     plan = plan_push([row], PushOptions(context="test-ctx"))
     values = {entry.entry.key: entry.value or "" for entry in plan.secrets[0].entries}
-    users = ("brain", "agent", "metrics")
+    users = ("brain", "agent", "metrics", "router", "sweep")
     passwords = [values.get(key, "") for key in users]
+    hex_digits = set("0123456789abcdef")
+    urlsafe = set(string.ascii_letters + string.digits + "-_")
     assert (
         list(values),
         [len(password) for password in passwords],
-        [password for password in passwords if not set(password) <= set("0123456789abcdef")],
+        [password for password in passwords[:3] if not set(password) <= hex_digits],
+        [password for password in passwords[3:] if not set(password) <= urlsafe],
         len(set(passwords)),
         values.get("users.acl", "").splitlines(),
     ) == (
         [*users, "users.acl"],
-        [64, 64, 64],
+        [64, 64, 64, 43, 43],
         [],
-        3,
+        [],
+        5,
         [
             "user default off",
             f"user brain on >{values.get('brain')} ~roadmap:v1:brain-* +@all -@dangerous",
@@ -741,6 +767,12 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
             f"user metrics on >{values.get('metrics')} +info +config|get +latency|latest "
             "+latency|histogram +slowlog|len +slowlog|get +commandlog|len +command|info "
             "+client|setname",
+            f"user router on >{values.get('router')} ~roadmap:v1:brain-* ~roadmap:v1:limits:* "
+            "~roadmap:v1:hold:* ~roadmap:v1:halt:* ~roadmap:v1:delivery:* ~roadmap:v1:sentinel "
+            "~roadmap:pause +@all -@dangerous",
+            f"user sweep on >{values.get('sweep')} ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
+            "~roadmap:v1:halt:* %R~roadmap:v1:sentinel %R~roadmap:v1:brain-* "
+            "+@all -@dangerous",
         ],
     )
 

@@ -78,6 +78,7 @@ from devops_cli.exceptions.roadmap import (
     RoadmapStatusLostError,
     RoadmapTimeBudgetError,
     ServiceStoppingError,
+    SharedStateUnavailableError,
     ended_by_stop,
 )
 from devops_cli.exceptions.sandbox import (
@@ -234,6 +235,7 @@ __all__ = [
     "ServiceRequestError",
     "ServiceStatusError",
     "ServiceStoppingError",
+    "SharedStateUnavailableError",
     "StoreError",
     "StoreImmutablePathError",
     "SubprocessError",

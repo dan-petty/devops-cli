@@ -72,18 +72,29 @@ DEVOPS_CACHE_VALKEY_ACL_TEMPLATE = (
 ROADMAP_STATE_VALKEY_BRAIN_KEY = "valkey_roadmap_brain"
 ROADMAP_STATE_VALKEY_AGENT_KEY = "valkey_roadmap_agent"
 ROADMAP_STATE_VALKEY_METRICS_KEY = "valkey_roadmap_metrics"
-# The aclfile of `valkey-roadmap`, built from the three passwords (#7294). The instance has no old
+ROADMAP_STATE_VALKEY_ROUTER_KEY = "valkey_roadmap_router"
+ROADMAP_STATE_VALKEY_SWEEP_KEY = "valkey_roadmap_sweep"
+# The aclfile of `valkey-roadmap`, built from the five passwords (#7294, #4563). The instance has no old
 # client, so the user `default` is off from the first start. `brain` reads and writes the keys of
 # the brain index (`roadmap:v1:brain-*`, ADR 0023 section 3) and `agent` only reads them, with
 # read commands only. `metrics` holds no key pattern and each command that redis_exporter sends
 # at a scrape of Valkey: the scrape of v1.99.0 against Valkey 9.2.1 sends these nine, and the
-# aclfile refuses each other command (#6600).
+# aclfile refuses each other command (#6600). `router` is the user of the Service pod (#4563): it
+# writes the brain index, the request windows, the GraphQL hold, the halt, the delivery marks,
+# the sentinel and the maintenance pause of the Service (`CONST_ROADMAP_PAUSE_KEY`). `sweep` is the
+# user of a Job that sends GitHub requests: it writes the request windows, the hold and the halt,
+# and only reads the sentinel and the brain index.
 ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "user default off\n"
     "user brain on >{brain} ~roadmap:v1:brain-* +@all -@dangerous\n"
     "user agent on >{agent} %R~roadmap:v1:brain-* +@read +@connection -@dangerous\n"
     "user metrics on >{metrics} +info +config|get +latency|latest +latency|histogram "
     "+slowlog|len +slowlog|get +commandlog|len +command|info +client|setname\n"
+    "user router on >{router} ~roadmap:v1:brain-* ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
+    "~roadmap:v1:halt:* ~roadmap:v1:delivery:* ~roadmap:v1:sentinel ~roadmap:pause "
+    "+@all -@dangerous\n"
+    "user sweep on >{sweep} ~roadmap:v1:limits:* ~roadmap:v1:hold:* ~roadmap:v1:halt:* "
+    "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-* +@all -@dangerous\n"
 )
 # LiteLLM refuses a master key without this prefix.
 LITELLM_KEY_PREFIX = "sk-"
@@ -293,12 +304,19 @@ _ROADMAP_STATE_VALKEY_GENERATOR = SecretGenerator("hex", 32)
 _ROADMAP_STATE_VALKEY_BRAIN = KeyringSource(ROADMAP_STATE_VALKEY_BRAIN_KEY)
 _ROADMAP_STATE_VALKEY_AGENT = KeyringSource(ROADMAP_STATE_VALKEY_AGENT_KEY)
 _ROADMAP_STATE_VALKEY_METRICS = KeyringSource(ROADMAP_STATE_VALKEY_METRICS_KEY)
+# The users that #4563 adds take URL-safe passwords, as the token of the MCP server does (owner
+# decision of 2026-11-11 in #4563).
+_ROADMAP_STATE_VALKEY_URLSAFE_GENERATOR = SecretGenerator("urlsafe", 32)
+_ROADMAP_STATE_VALKEY_ROUTER = KeyringSource(ROADMAP_STATE_VALKEY_ROUTER_KEY)
+_ROADMAP_STATE_VALKEY_SWEEP = KeyringSource(ROADMAP_STATE_VALKEY_SWEEP_KEY)
 _ROADMAP_STATE_VALKEY_ACL = DerivedSource(
     ROADMAP_STATE_VALKEY_ACL_TEMPLATE,
     {
         "brain": _ROADMAP_STATE_VALKEY_BRAIN,
         "agent": _ROADMAP_STATE_VALKEY_AGENT,
         "metrics": _ROADMAP_STATE_VALKEY_METRICS,
+        "router": _ROADMAP_STATE_VALKEY_ROUTER,
+        "sweep": _ROADMAP_STATE_VALKEY_SWEEP,
     },
 )
 
@@ -589,6 +607,16 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 "metrics",
                 _ROADMAP_STATE_VALKEY_METRICS,
                 generator=_ROADMAP_STATE_VALKEY_GENERATOR,
+            ),
+            SecretEntry(
+                "router",
+                _ROADMAP_STATE_VALKEY_ROUTER,
+                generator=_ROADMAP_STATE_VALKEY_URLSAFE_GENERATOR,
+            ),
+            SecretEntry(
+                "sweep",
+                _ROADMAP_STATE_VALKEY_SWEEP,
+                generator=_ROADMAP_STATE_VALKEY_URLSAFE_GENERATOR,
             ),
             SecretEntry("users.acl", _ROADMAP_STATE_VALKEY_ACL),
         ),
