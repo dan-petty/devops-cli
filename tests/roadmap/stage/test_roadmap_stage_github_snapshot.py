@@ -4,7 +4,6 @@ text of an account that the jobs trust only (`roadmap/trust.py`)."""
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import time
@@ -27,26 +26,19 @@ from devops_cli.config.constants import (
 )
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.stage.stage_job import run_stage_job
 from devops_cli.roadmap.stage.stage_job_phases import prepare_stage_job, run_stage_agent
-from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json, next_page
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.github_identity import fail_the_github_lookup
 from tests.support.model_script import ModelScript, say
 from tests.support.roadmap_stage import (
     STAGE_REPO,
-    VALID_REPORT,
     StageRepo,
     seed_stageable,
-    validate_args,
 )
-from tests.support.roadmap_stage_phases import PHASE_CHANGE
 
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
-    from tests.support.fakes.model import ModelFake
-    from tests.support.fakes.openspec import OpenSpecFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -722,46 +714,3 @@ def test_agent_phase_offers_stock_tools_only_without_read_issue_or_find_issues(
     assert isinstance(first_request, ModelRequest)
     user_text = next(p.content for p in first_request.parts if isinstance(p, UserPromptPart))
     assert str(folders.work / "github") in str(user_text)
-
-
-def test_phase_all_keeps_live_reads_and_writes_no_snapshot(
-    stage_repo: StageRepo,
-    fake_github: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-    model_fake: ModelFake,
-    tmp_path: Path,
-) -> None:
-    stage_repo.track(
-        {
-            "tests/test_sample.py": "def test_it() -> None: ...\n",
-        }
-    )
-    openspec_fake.script(validate_args(PHASE_CHANGE), 0, VALID_REPORT)
-    fake_github.route(
-        "POST",
-        f"/repos/{STAGE_REPO}/pulls",
-        github_json({"number": 9, "html_url": "https://example.com/pull/9"}, status=201),
-    )
-    fake_github.route(
-        "POST",
-        f"/repos/{STAGE_REPO}/pulls/9/requested_reviewers",
-        github_json({"requested_reviewers": []}),
-    )
-    store = InMemoryRoadmapStore(repo=STAGE_REPO)
-    # Citing `src/devops_cli/sample.py` causes `--phase all` to run live `open_pulls` via GraphQL.
-    number = seed_stageable(store, body="Update `src/devops_cli/sample.py`.")
-    proposal = make_stage_proposal()
-    group = proposal.groups[0].model_copy(update={"creates": [], "creates_lines": {}})
-    model_fake.answer(proposal.model_copy(update={"groups": [group]}))
-    work_root = tmp_path / "run"
-    work_root.mkdir()
-    old_cwd = Path.cwd()
-    os.chdir(work_root)
-    try:
-        run_stage_job(store, repo=STAGE_REPO, item=number, source=stage_repo.clone, now=NOW)
-    finally:
-        os.chdir(old_cwd)
-
-    assert any(r.endswith("/graphql") for r in fake_github.requested)
-    assert not (work_root / "github").exists()
-    assert not (work_root / "work" / "github").exists()

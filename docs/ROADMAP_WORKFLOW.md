@@ -296,44 +296,9 @@ A verification command of a plan starts with a program of `VERIFICATION_FIRST_WO
 
 Before the planner writes a change, the stage job reads the open pull requests of the repository and the files that each one changes, in one GraphQL request for each 100 open pull requests. It lists each pull request whose files meet a path that the item body cites, with its number, title, state, plan mark and shared paths. For each metric name that the item body cites and that `INSTRUMENTS` holds, it lists the other files that hold the name at the staged commit. The stage prompt tells the planner to write each entry into `dependencies`, and the gate refuses a plan whose `dependencies` field is empty when the context lists an overlap. The comment of the staged item states the number of GraphQL requests.
 
-## Measure the stage job
+## The model of each job
 
-The stage job has a golden set: the plans of 2026-11-01 and later plans, each with the defects a review found in it, and the good plans, which have none. It lives in `tests/fixtures/roadmap_eval/stage/`, one folder for each plan. A change of the stage prompt or of the checks needs a measure, and this set gives it.
-
-Run the live eval on demand. It calls a model through the gateway and is no part of `devops ci`:
-
-```text
-uv run devops roadmap eval stage --model <model>
-uv run devops roadmap eval stage --model <model> --no-toolbox
-uv run devops roadmap eval stage --toolset extended
-uv run devops roadmap eval stage compare base extended
-uv run devops roadmap eval stage compare base extended --runs 3 --verify
-uv run devops roadmap eval stage compare base extended --dry-run
-uv run devops roadmap eval stage --case 2260 --dry-run
-uv run devops roadmap eval stage --replay
-```
-
-- **The live run** plans each case with the real stage planner and a checkout of the commit the plan was staged on. The planner has the read-only toolbox of the job (#3037): it reads the files of that commit, searches them, reads the git log and the base specs, and then gives its plan. The facts context of the request takes the failure classes, the runner tools and `NOT_IN_RUNNER` from the installed modules, because the runner image is the devops-cli image for every repository (#4628). It takes the Dockerfile packages and the pod security settings only from a commit that holds `runner_tools.py`. The run reads each of those files at the case commit and then in the checkout of the run, because the cases are frozen at commits that can lack them (#4207). The job reads the staged commit only, and it leaves out an image fact that the commit does not hold. It prints one row for each type of defect, a score, and each case with its outcome and masked reason (`gateway_429`, `timeout`, `provider`, or `schema_refusal` when failed). It stores the same report as JSON under the data directory, in `roadmap_eval/stage/`. `--no-toolbox` plans with one call and no tool, as the job did before the toolbox. Both modes print the same table and store a report of the same shape. A case whose `base_commit` is `NO_COMMIT` (forty zeros) holds no commit, because the change of its plan was never merged as that plan. The live run leaves it out and names it in the report (`left_out`), and it does not change the exit code. A commit that git cannot check out ends only its own case as `failed`, and the report of the other cases is stored.
-- **How to read the score.** The planner sends a refused reply back, so the plan it ends with always passes the gates. The score therefore judges the first reply of the model. For a type of defect that a gate catches, `Cases` counts the plans that had it, `Avoided` counts the first replies that passed the gate, `Caught` counts the first replies that the gate refused, and `Rate` is `Avoided` over `Cases`. A type that no gate judges yet shows its count and a dash, because only a reviewer can judge it. `Score` is the share of avoided defects over all scored rows. A first reply that breaks the schema is sent back inside the client, so the run cannot see it. The `kind` row therefore shows its count and a dash too, and the replay measures that gate. A case whose model breaks the schema twice ends `failed`, and it counts as neither avoided nor caught.
-- **The replay** calls no model and reads no git. It runs the recorded plans through the gates and lists, for each gate, the known defects it catches. The `paths` gate is `check_proposal`, the check that the job runs on a reply: the path rule, the rule that a manifest plan names the tests of the manifest (#3972), the rule that a behavior group names an existing test of each module that it changes (#3414), the rules of the spec delta (#3013) with the capabilities of the case, the rule that refuses a read of a missing field of a named Pydantic model and names the module (#3344), and the form of the `verify` commands and of the new test files (#3015). It is one gate, as the job runs it, so it judges the defects of the types `missing_path`, `spec_delta_wrong` and `verify_form`; a defect that it refuses for another reason than a missing path holds the text of the problem as its `message`. The `criteria` gate (#3019) checks that the `criteria` list of the reply maps each acceptance criterion of the issue to a group or to `pending-person`. An acceptance criterion is a top-level item of the list under the heading `Acceptance criteria` in the text that a person wrote, before the refine block; an issue with no such list has none. The check reads the whole issue body, and a refused reply names the exact text to copy. A recorded plan has no `criteria` list, so the replay does not judge it, and its dropped-criterion defects have the gate `none`; the run of the model judges the gate on the first reply. It exits 1 when a gate stops refusing a known-bad plan, or refuses a good plan. The test suite runs it on the whole set. A defect for a gate that does not exist yet is marked `pending`: the replay lists it and fails nothing. No defect has this mark now. When a gate lands, its pull request sets the gate in the case files, and the replay checks it from then on. A recorded plan cannot show some defects of a type that a gate catches: the facts of a case hold a thinned tree and no text of the base specs, and the replay reads no code and no git. Such a defect has the gate `none` and a `reason` in `case.json`. This holds for the code that a plan ignores (`ignores_existing_code`: #3012 gives that code to the model as input and checks nothing on the reply) and for the order of the work (`task_order`: #3017 refuses only a path that a later group creates). The report prints, for each type of defect, the defects that a gate caught and missed, and the defects that no gate judges, and then the share of all the known defects that a gate judges. A change of a gate states these counts before and after.
-- **The comparison of the toolsets.** `devops roadmap eval stage compare <toolset> <toolset> ...` plans the same cases with each named toolset and prints one table. A row gives the gate defects, the verification defects, the tool calls, the requests, the input tokens, the output tokens, the elapsed time and the cost, so an agent chooses a toolset from the measured defects, then the cost, then the time, and a second agent checks the choice against the table (#3239). The command runs each case three times by default (`--runs`), because the reply of a model differs between runs, and one line for each case states its number of runs and the minimum and the maximum of each measured value. It prints one delta line for each toolset after the first, as `<toolset> - <first toolset>`, and the table keeps the raw values. The cost of a row comes from the AI spend pricing registry, and a model that the registry holds no price for shows `unpriced`. The verification column shows `not run` unless `--verify` asks for the verification pass. The comparison reads the golden cases and the staged-item replay cases of `tests/fixtures/roadmap_eval/staged/`, in the same case format, and `--staged-cases` names another folder. `--dry-run` makes no model call and states the cases, the runs, the toolsets and an estimated cost. A live comparison calls a model through the gateway, so a person approves it. The MCP server publishes no tool for `roadmap eval stage`, because the command is no row of `CONST_MCP_EXPOSURE_TABLE`.
-- **The comparison of two planner inputs.** `devops roadmap eval stage --arm B` adds the text of [docs/roadmap/stage-guide.md](roadmap/stage-guide.md) to the instructions of each plan call, and `--arm A`, the default, plans from the input of the job (#5501). `--guide <path>` reads another guide file. Each result row of the stored report names its arm, the problems of each gate in its first reply and the problems of the plan check rules in its first reply. `devops roadmap eval stage arms <report> ...` pairs the cases of the two arms, counts a case as a pass when its first reply has no gate problem and no plan check problem, and prints the exact two-sided McNemar p and the lift of arm B in points. The rules of the title and the body of the pull request are not part of the measure. The option applies to the live run only.
-- **The rule for a new gate.** A plan or a pull request that adds a gate to the stage job gives two results before it merges. The first is the refusals of the gate over the merged plans: run `uv run devops roadmap plan-recheck --source . --branch HEAD` in the checkout of the branch, copy the lines under the name of the gate (a member of `ProposalGate`), and mark each one as a hit or as a false refusal. A refusal on a merged plan is a case to review, not a proven false refusal. The second is a replay of the defect that the gate cites, with `uv run devops roadmap eval stage --replay`. The pull request states both in a comment. `plan-recheck` gives the gates no premise probe, no open pull request, no recorded search and no plan of another open item, and it measures no group, so a gate that needs one of these shows no hit in it ([the plan-recheck page](roadmap/plan-recheck.md) lists the rest).
-- **The rule.** A pull request that changes the stage prompt (`roadmap_stage_change.md`) or a check of the stage job (`check_proposal` and the gates it calls) states the score of the same model before and after the change. Use one model for both runs, and say which. To measure the toolbox, run the same model with and without `--no-toolbox` on the whole set, and state both scores. The stage job refuses a plan that changes `src/devops_cli/ai/tasks/roadmap_stage_change.md` unless one group task holds `uv run devops roadmap eval stage --limit <n>` with the words `score`, `before` and `after`, because the replay calls no model and cannot move the score of a prompt change. It refuses a plan that changes `src/devops_cli/roadmap/stage/stage_change.py`, `src/devops_cli/roadmap/stage/stage_form.py`, `src/devops_cli/roadmap/stage/stage_paths.py`, `src/devops_cli/roadmap/stage/stage_criteria.py`, `src/devops_cli/roadmap/stage/stage_meta_text.py` or `src/devops_cli/roadmap/stage/stage_eval_gates.py` unless one group task holds `uv run devops roadmap eval stage --replay` with those words, and a plan that changes both paths needs both commands. `check_proposal` in `src/devops_cli/roadmap/stage/stage_change.py` holds the rule.
-
-### What an acceptable stage score is
-
-A plan is acceptable when a person merges it without rework. The golden set measures this before a plan reaches a person. A model, a prompt or a cap is acceptable for the stage job when the golden set shows all of these:
-
-- **Recall.** After the gates and the verification pass, the job finds at least 90% of the known defects of the severities `blocker` and `major`. `devops roadmap eval verify` prints this recall and the floor, which is `CONST_ROADMAP_VERIFY_RECALL_FLOOR` (0.9), and states whether the recall reaches it. The verification pass returns a plan `roadmap.stage.verify_repair_rounds` repair rounds (default 2, #3039), and one more round while the last review fixes more earlier findings than it adds, up to `roadmap.stage.verify_repair_rounds_ceiling` rounds (default 4, #5066, #5409, #5440).
-- **Good plans.** The verification pass makes no finding on the good plans of the golden set. `devops roadmap eval verify` prints the mean of the findings that would return a good plan to the planner, for each good plan that it verified, and the ceiling, which is `CONST_ROADMAP_VERIFY_GOOD_RETURNING_CEILING`, and states whether the mean passes it (#5411). Only a blocker or a major finding returns a plan, so a minor or a nit finding does not count. A pass that finds more defects must not get there by returning good plans.
-- **Live plans.** At least 80% of the plan pull requests that the job opens in 28 days are merged without a hold. Measure the merged pull requests and record the share.
-
-A cheaper model or a lower cap must keep the score of the baseline on the same eval. The score of the current model is no bar, because that model fails the live plans that a person reviewed on 2026-11-02.
-
-### The model of the stage planner
-
-The setting `ai.tasks.stage.model` sets the model of the stage planner, of the call that splits the groups, and of `devops roadmap eval stage`. The variable is `DEVOPS_CLI_AI_TASK_STAGE_MODEL`. A field of `ai.tasks.stage` that is not set takes the value of `ai`, and of no other task.
+The setting `ai.tasks.stage.model` sets the model of the stage planner, and of the call that splits the groups. The variable is `DEVOPS_CLI_AI_TASK_STAGE_MODEL`. A field of `ai.tasks.stage` that is not set takes the value of `ai`, and of no other task.
 
 Each model role of a roadmap job has a task of its own in `ai.tasks`, so a model trial moves exactly one job (#5903):
 
@@ -344,44 +309,10 @@ Each model role of a roadmap job has a task of its own in `ai.tasks`, so a model
 | `refine`, `refine_review` | The proposal and the investigation of refine, and the review of a proposal for an item of a bot |
 | `alternatives` | The alternatives check |
 | `consolidate` | The judge of `devops roadmap consolidate` |
-| `stage`, `stage_review` | The stage planner and its verification pass, `devops roadmap eval stage` and `eval verify` |
+| `stage`, `stage_review` | The stage agent and its review |
 | `implement`, `implement_split` | The steps of the implement job, and the call that splits a task group |
 
-A new step job adds a task of its own. A new job starts on `openrouter/deepseek/deepseek-v4.1-flash-1017`, and an agent tries it on `local/qwen3.8:27b` only after its grade reaches 80%. No roadmap job reads the tasks `analysis`, `verification` and `triage`. Each job task has the variables `DEVOPS_CLI_AI_TASK_<TASK>_PROVIDER`, `_MODEL`, `_REASONING_EFFORT`, `_OLLAMA_URLS`, `_CONTEXT_WINDOW` and `_MAX_TOKENS`, so a trial of a model with a larger window needs no change of the config file. An agent changes these settings in the deployed config only with a pull request of `k8s/devops/configmap.yaml` that cites the eval of [Find the cheapest model that is acceptable](#find-the-cheapest-model-that-is-acceptable), and a person merges it.
-
-### Find the cheapest model that is acceptable
-
-Measure first. Park each cost change, such as a budget (#3066), the model ladder (#3060) and a lower cap, until the baseline passes: a cap set before the baseline hides the cause of a failure.
-
-1. **The baseline.** Run the eval with a hosted model that is likely to pass and that no hold of the owner covers ([SECURITY.md](../SECURITY.md), Hosted Models). Run it with the toolbox and without it, and run the verification eval with the same model. Each report holds the tokens and the spend in USD of its run, and the file is under `roadmap_eval/stage/` or `roadmap_eval/verify/` in the data directory.
-
-   ```text
-   uv run devops roadmap eval stage --model <baseline-model>
-   uv run devops roadmap eval stage --model <baseline-model> --no-toolbox
-   uv run devops roadmap eval verify --model <baseline-model> --source <repository>
-   ```
-
-2. **The gap.** Run the same commands with the current model. The difference of the two scores is the gap, as a number.
-3. **The cheaper models.** Only when the baseline passes, try a cheaper model or a lower cap, one change at a time, with the same eval. Keep a change only when the score holds. Record the score and the spend in the pull request.
-4. **The live setting.** An agent opens the pull request that sets `ai.tasks.stage.model` in `k8s/devops/configmap.yaml` to the cheapest model that passes. A second agent checks the reports against each bar above, and a person merges the pull request.
-
-A run makes at least one model call for each case of the set. With the toolbox it makes more, because each tool call is one more request that holds the whole earlier text. Read the spend of a first run from its report before a second run.
-
-### Measure the verification pass
-
-After the gates, the stage job asks a model of the task `ai.tasks.stage_review` to review the plan with the issue, the start of each file that the plan cites (#3153) and the read tools of the planner (#3039). The same golden set measures it:
-
-```text
-uv run devops roadmap eval verify --model <model> --source <repository>
-uv run devops roadmap eval verify --model <model> --source <repository> --resume <report>
-uv run devops roadmap eval verify --case 2260 --dry-run
-```
-
-- **The cost.** An agent run reads until it has its findings, so the cost of a run depends on the model. On 2026-11-05 one case with the local verification model used 27 model requests, 18 tool calls and 578,119 input tokens in about 6 minutes, so a run of the whole set costs that amount times the number of cases. `--dry-run` lists the runs and not the tokens.
-- **The run** reads the files that each recorded plan cites from the commit it was staged on, so `--source` must be a repository that holds those commits. It runs the pass of each case as an agent with the read tools of the planner, on the checkout of the case (#3039). It leaves out a case that holds no commit and names it in the report (`left_out`). It matches each finding to one labeled defect of the same type, the most serious defect first, and prints the recall of all labeled defects, the recall of the blocker and major ones with the floor, the recall for each type, and the findings on the good plans with the ceiling of those that return a good plan. The match does not read the severity of a finding. It stores the report, with the findings of each case, as JSON under the data directory, in `roadmap_eval/verify/`.
-- **A stopped run.** The run creates its own report file when it starts: a unique part follows the time stamp in the name, so two runs that start in the same second get two files (#4488). The run writes the file again when each case ends, so a stop keeps the cases that ended. `--resume <report>` runs only the cases that the report lacks or that failed in it, keeps the other cases, and updates the same file (#4344). The model of the run must be the model of the report. A report from before #5410 names the place of each finding as text, and a report from before #5411 gives no finding a severity, so `devops roadmap eval verify --resume` and `devops roadmap eval screen --reviewer` refuse it: the command exits 1 and names the file. Run the eval again to get a report in the new form. To split the set between processes, give each process its own `--case` options, and resume each process from its own file.
-- **How to read the score.** The match is by type and not by text, so a finding of the right type on the wrong spot counts. Read the findings in the report before you trust a high recall. A finding on a good plan is a false alarm. The score also counts those that would send the plan back to the planner.
-- **The rule.** A pull request that changes the verification prompt (`roadmap_stage_verify.md` or `roadmap_stage_verify_tools.md`) or the model of the task states the score of the model before and after the change. The golden set scores the first review of a plan only. The prompt of a later review (`roadmap_stage_verify_later.md`, #5409) does not change that score, so a pull request that changes it replays the review rounds of real plans and states the open counts of each round before and after the change.
+A new step job adds a task of its own. A new job starts on `openrouter/deepseek/deepseek-v4.1-flash-1017`, and an agent tries it on `local/qwen3.8:27b` only after its grade reaches 80%. No roadmap job reads the tasks `analysis`, `verification` and `triage`. Each job task has the variables `DEVOPS_CLI_AI_TASK_<TASK>_PROVIDER`, `_MODEL`, `_REASONING_EFFORT`, `_OLLAMA_URLS`, `_CONTEXT_WINDOW` and `_MAX_TOKENS`, so a trial of a model with a larger window needs no change of the config file. An agent changes these settings in the deployed config only with a pull request of `k8s/devops/configmap.yaml`, and a person merges it.
 
 ## Checks of the implement job
 
@@ -413,7 +344,6 @@ The open gaps of the agentic jobs are sub-issues of tracker #5543, or reference 
 
 ### The targets that devops-cli adds
 
-- **Stage.** The golden set and the live plans: [What an acceptable stage score is](#what-an-acceptable-stage-score-is).
 - **Outer bounds.** The SLOs of the Service and of the LLM gateway (#4709). The admission policy of the runner Jobs sets the ceiling of a Job deadline ([Runner Jobs](CLUSTER.md#runner-jobs)), and the settings model refuses a limit above its bound.
 
 ### Where devops-cli applies each rule
@@ -437,14 +367,8 @@ A rule with no row applies as the guideline says.
 | AW-M1 to AW-M3 | [The success of the roadmap jobs](roadmap/job-success.md) |
 | AW-M4 | #5494: the funnel of each item cohort |
 | AW-T1 to AW-T4 | The settings `roadmap.implement.*` and `roadmap.stage.*` ([docs/CONFIGURATION.md](CONFIGURATION.md)). A trial record goes in a comment on the grade issue of the job that #5173 files, and on tracker #5164 until that issue exists. |
-| AW-T5 | The extra round of the stage verification pass ([What an acceptable stage score is](#what-an-acceptable-stage-score-is)) and `roadmap.stage.gate_return_extensions`. #4843 adds a fixable check before each refusal. |
 | AW-T7 | [Go-live check](CLUSTER.md#go-live-check) |
-| AW-L3 | [Find the cheapest model that is acceptable](#find-the-cheapest-model-that-is-acceptable) |
 | AW-L4 | [SECURITY.md](../SECURITY.md#zero-trust-security--egress-safety-principles), item 13: the hosted groups and the hold on a hosted model. The task `ai.tasks.implement` names the model of `implement`. |
-| AW-C1 | [The window of the plan run](roadmap/stage.md#the-window-of-the-plan-run) |
-| AW-C3 | [Feasibility](roadmap/stage.md#feasibility): the stage trace gate. #5466 proposes to count the text that the request gives. |
-| AW-C4 | [Measure the verification pass](#measure-the-verification-pass) |
-| AW-U1 | [The tools of the planner](roadmap/stage.md#the-tools-of-the-planner) |
 | AW-U4 | `devops gh` uses the command names of `gh` |
 | Tool measure | `devops_cli_roadmap_tool_calls_total` counts each call by outcome, and the alert `RoadmapServiceToolUnused` names a tool with no call in 7 days ([Alerts](CLUSTER.md#alerts)) |
 | AW-G1 | #5199 (the shared command gate) and the record of #5241. Until the gate exists, the runner pod is the sandbox ([CONTEXT.md](../CONTEXT.md), Runner). |
@@ -454,9 +378,8 @@ A rule with no row applies as the guideline says.
 | AW-O2 | The result lines ([job success](roadmap/job-success.md)). #5168 adds the model calls and the cost to each line. |
 | AW-O3 | #4724: read the AI spend from the gateway counter |
 | Spans | The traces of the jobs are in Tempo. No command prints the trace of a job. |
-| AW-E1 | [Measure the stage job](#measure-the-stage-job) |
-| AW-E3 | `devops roadmap eval stage --replay` and `devops roadmap plan-recheck` call no model |
-| Evals | [Prompt Benchmarking](SELF_IMPROVEMENT.md#prompt-benchmarking) gives pass@k and pass^k. `src/devops_cli/roadmap/duplicate_eval.py` and `src/devops_cli/roadmap/stage/stage_verify_eval.py` use Pydantic Evals. |
+| Evals | [Prompt Benchmarking](SELF_IMPROVEMENT.md#prompt-benchmarking) gives pass@k and pass^k. `src/devops_cli/roadmap/duplicate_eval.py` uses Pydantic Evals. |
+| AW-E3 | `devops roadmap plan-recheck` calls no model |
 | Dashboards | [The chart rules](DESIGN.md#chart-rules) |
 
 ## Planned changes

@@ -131,8 +131,6 @@ Each refusal of a `new-plan` folder prints with the name of its gate, in square 
 | `dependencies` | An open pull request that changes a cited path and that `dependencies` does not name. |
 | `creates` | A path that the plan of another open item creates too. |
 
-The replay of [the stage job](../ROADMAP_WORKFLOW.md#measure-the-stage-job) runs all of the gates
-of `ProposalGate` as its one gate `paths`. So the names here are finer than the names of the replay.
 The report ends with the number of refusals for each gate. A person who adds a gate adds a member
 to `ProposalGate`, and the report then shows the hits of that gate under its name.
 

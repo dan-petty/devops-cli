@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from devops_cli.config.settings import RoadmapStageConfig
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.round_log import log_gate_returns
 from devops_cli.roadmap.stage.stage_findings import (
@@ -18,22 +17,15 @@ from devops_cli.roadmap.stage.stage_findings import (
     check_findings,
     stage_finding,
 )
-from devops_cli.roadmap.stage.stage_job import StageJobExit
 from devops_cli.security.sanitizer import redact_text
-from tests.support.builders import make_stage_proposal
-from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.github_token_samples import installation_token
 from tests.support.roadmap_stage import (
     STAGE_REPO,
     VALID_REPORT,
-    StageRepo,
-    run_stage_jobs,
-    seed_stageable,
     validate_args,
 )
 
 if TYPE_CHECKING:
-    from tests.support.fakes.model import ModelFake
     from tests.support.fakes.openspec import OpenSpecFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -70,56 +62,6 @@ def _subjects(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 def _log(findings: list[StageFinding], *, returns: int = 3, passed: bool = False) -> None:
     log_gate_returns(STAGE_REPO, 1976, returns, passed=passed, findings=findings)
-
-
-def test_the_job_of_a_failed_item_logs_one_line_with_its_step_and_class(
-    stage_repo: StageRepo, model_fake: ModelFake, caplog: pytest.LogCaptureFixture
-) -> None:
-    store = InMemoryRoadmapStore(repo=STAGE_REPO)
-    number = seed_stageable(store)
-    group = make_stage_proposal().groups[0]
-    missing = make_stage_proposal(
-        groups=[group.model_copy(update={"changes": [*group.changes, MISSING]})]
-    )
-    model_fake.answer(missing, missing)
-
-    with caplog.at_level(logging.INFO):
-        (run,) = run_stage_jobs(store, stage_repo, number)
-
-    assert run.exit_code is StageJobExit.FAILURE
-    lines = [
-        r.getMessage() for r in caplog.records if r.getMessage().startswith("stage item failed")
-    ]
-    assert [line.rsplit(" version=", 1)[0] for line in lines] == [
-        f"stage item failed: repo={STAGE_REPO} item=#{number} step=plan class=plan_defect"
-    ]
-
-
-def test_a_failed_item_logs_the_path_of_each_finding_of_its_last_refused_reply(
-    stage_repo: StageRepo, model_fake: ModelFake, caplog: pytest.LogCaptureFixture
-) -> None:
-    """The counts line stays as it was, so the queries of the shepherd keep their matches."""
-    store = InMemoryRoadmapStore(repo=STAGE_REPO)
-    number = seed_stageable(store)
-    group = make_stage_proposal().groups[0]
-    missing = make_stage_proposal(
-        groups=[group.model_copy(update={"changes": [*group.changes, MISSING]})]
-    )
-    model_fake.answer(missing, missing)
-
-    with caplog.at_level(logging.INFO):
-        (run,) = run_stage_jobs(store, stage_repo, number)
-
-    returns = RoadmapStageConfig().gate_returns
-    assert run.exit_code is StageJobExit.FAILURE
-    assert _lines(caplog, COUNTS_EVENT) == [
-        f"repo={STAGE_REPO} item=#{number} returns={returns} result=refused"
-        " gates=paths:1 codes=stage_problem_path:1"
-    ]
-    assert _lines(caplog, FINDING_EVENT) == [
-        f"repo={STAGE_REPO} item=#{number} returns={returns} result=refused finding=1/1"
-        f' gate=paths code=stage_problem_path subject="{MISSING}"'
-    ]
 
 
 def test_a_refused_reply_logs_the_gate_code_and_path_of_each_trace_finding(

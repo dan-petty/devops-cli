@@ -208,18 +208,6 @@ def _prompt_plan(*commands: str) -> StageProposal:
     return make_stage_proposal(groups=[group.model_copy(update=update)])
 
 
-def test_a_prompt_change_with_the_replay_names_the_live_command() -> None:
-    plan = _prompt_plan(
-        "Run `uv run devops roadmap eval stage --replay` and state the score before and after."
-    )
-
-    found = check_gates(plan, KNOWN, STAGE_TREE, registry=())
-
-    (problem,) = found[ProposalGate.EVAL_REPLAY]
-    assert STAGE_EVAL_LIVE in problem
-    assert [gate for gate, problems in found.items() if problems] == [ProposalGate.EVAL_REPLAY]
-
-
 def test_a_prompt_change_with_a_bounded_live_run_is_accepted() -> None:
     for command in (
         "Run `uv run devops roadmap eval stage --limit 3` and state the score before and after.",

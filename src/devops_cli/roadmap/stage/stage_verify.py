@@ -22,8 +22,7 @@ plan does not change. Each open finding returns the plan to the planner (#5059).
 more for each review that fixes more earlier findings than it adds, up to
 `roadmap.stage.verify_repair_rounds_ceiling` rounds (`repair_round_due`, #3039, #5066, #5409,
 #5440). Every other finding is advice: the job lists it in
-its comment. The pass never merges and never marks a pull request ready. `devops roadmap eval
-verify` scores the first review of a plan on the golden set (`stage_verify_eval`).
+its comment. The pass never merges and never marks a pull request ready.
 
 A review after a repair is a later review (#5409). Its request also holds `earlier`, the open
 findings of the review before it, and `answer`, the blocks of lines of the plan that the revision
