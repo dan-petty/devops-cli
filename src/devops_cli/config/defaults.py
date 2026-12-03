@@ -1231,6 +1231,14 @@ DEFAULT_ROADMAP_FIX_PLAN_TIME_BUDGET_SECONDS: int = 3600
 # heads of one pull request by default.
 DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS: int = 2
 DEFAULT_ROADMAP_FIX_PLAN_REVISIONS: int = 3
+# The limits of the answer step of `devops roadmap resolve` (#4808): 6 questions an item, 60
+# requests and tool calls and 400,000 tokens for the answer run of one item, and 0.10 USD a run.
+# They are settings (ADR 0048). The USD cap is a hard ceiling: the settings load refuses a value
+# above its default.
+DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS: int = 6
+DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS: int = 60
+DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS: int = 400_000
+DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD: float = 0.10
 # How often the plan_drift row is due on its own, besides its first run (#3968). A round fetches
 # the head of each open plan pull request and runs the plan gates on it, so it is heavier than a
 # stage_ready round.

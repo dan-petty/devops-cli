@@ -374,14 +374,21 @@ def resolve_cmd(
             print_error(problem)
             raise typer.Exit(1)
     from devops_cli.ai.client.factory import get_task_model
+    from devops_cli.config.settings import load_settings
     from devops_cli.roadmap.refine.refine import inspect_checkout
     from devops_cli.roadmap.resolve_answer import AgentAnswerer, CheckoutSources, SpendCap
 
     with _exit_on_failure("Could not resolve open questions"):
+        limits = load_settings().roadmap.resolve
         sha = inspect_checkout(source, target)
         _, store = _open_store(target)
         answerer = AgentAnswerer(
-            model=get_task_model("refine"), source=source, sha=sha, cap=SpendCap()
+            model=get_task_model("refine"),
+            source=source,
+            sha=sha,
+            cap=SpendCap(limit_usd=limits.run_cap_usd),
+            max_tool_calls=limits.max_tool_calls,
+            max_tokens=limits.max_tokens,
         )
         reader = CheckoutSources(source=source, sha=sha, store=store, repo=target)
         result = job.run_resolve(
@@ -392,6 +399,7 @@ def resolve_cmd(
             item_number=item,
             limit=limit,
             plan_only=plan_only,
+            max_questions=limits.max_questions,
         )
     write_stdout(job.render_resolve_plan(result) + "\n")
 

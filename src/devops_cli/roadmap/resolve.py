@@ -31,6 +31,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STATUS_BLOCKED,
     CONST_ROADMAP_STATUS_IN_PROGRESS,
 )
+from devops_cli.config.defaults import DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS
 from devops_cli.core.repo import find_repo_root
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.lang import MESSAGES
@@ -630,7 +631,7 @@ def _apply_item_resolve(
 ) -> None:
     """Record the answers of `item`, post one comment when its answers hash changed, then record
     the input hash. Each write reads its marker first, so a run that stopped after any write
-    writes nothing twice (ADR 0021, rule 6)."""
+    writes nothing twice (ADR 0047, rule 4)."""
     from devops_cli.roadmap.resolve_answer import (
         emit_answer_counts,
         last_answers_hash,
@@ -723,8 +724,10 @@ def run_resolve(
     limit: int | None = None,
     plan_only: bool = False,
     now: datetime | None = None,
+    max_questions: int = DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
 ) -> ResolveResult:
-    """Find, classify and answer open questions on eligible items of `repo`, and record them. A run
+    """Find, classify and answer open questions on eligible items of `repo`, and record them. Each
+    item gets answers for at most `max_questions` questions. A run
     that reaches its spend cap stops before the next item, with `stopped="spend_cap"`. An item
     whose answer run stopped gets the mark `resolve.failed_reason` and no input hash, so a later
     run tries it again."""
@@ -753,7 +756,13 @@ def run_resolve(
         extracted = extract_questions(candidate, comments)
         classified = tuple(classify_question(q.text, source=q.source) for q in extracted)
         try:
-            answers = answer_item(candidate, classified, answerer=answerer, reader=reader)
+            answers = answer_item(
+                candidate,
+                classified,
+                answerer=answerer,
+                reader=reader,
+                max_questions=max_questions,
+            )
         except SpendCapReachedError:
             stopped = "spend_cap"
             break

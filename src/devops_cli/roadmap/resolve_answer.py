@@ -34,12 +34,11 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai.exceptions import UsageLimitExceeded
 
-from devops_cli.config.constants import (
-    CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
-    CONST_ROADMAP_RESOLVE_MAX_QUESTIONS,
-    CONST_ROADMAP_RESOLVE_MAX_TOKENS,
-    CONST_ROADMAP_RESOLVE_MAX_TOOL_CALLS,
-    CONST_ROADMAP_RESOLVE_RUN_CAP_USD,
+from devops_cli.config.constants import CONST_ROADMAP_RESOLVE_COMMENT_MARKER
+from devops_cli.config.defaults import (
+    DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
+    DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS,
+    DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS,
 )
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.agent_run import ToolOutcome
@@ -277,7 +276,7 @@ class AnswerEntry:
         return (self.answer_class or self.question.question_class).value
 
     def record(self) -> dict[str, Any]:
-        """The entry as the job record holds it (ADR 0021): the question hash, the class, the
+        """The entry as the job record holds it (ADR 0049): the question hash, the class, the
         result, the answer hash and the sources."""
         return {
             "source": self.question.source,
@@ -403,11 +402,12 @@ def answer_item(
     *,
     answerer: Answerer,
     reader: SourceReader,
+    max_questions: int = DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
 ) -> ItemAnswers:
-    """The answers of the first `CONST_ROADMAP_RESOLVE_MAX_QUESTIONS` questions of `item`. The
-    model runs only for an `ANSWERABLE` or an `OWNER` question. The first question that gets no
+    """The answers of the first `max_questions` questions of `item` (`roadmap.resolve.max_questions`).
+    The model runs only for an `ANSWERABLE` or an `OWNER` question. The first question that gets no
     answer gets the owner frame; a later one waits for a later round, as in refine (#3077)."""
-    questions = tuple(classified[:CONST_ROADMAP_RESOLVE_MAX_QUESTIONS])
+    questions = tuple(classified[:max_questions])
     proposals: dict[int, ProposedAnswer] = {}
     if any(q.question_class in {QuestionClass.ANSWERABLE, QuestionClass.OWNER} for q in questions):
         reply = answerer.answer(item, questions)
@@ -494,10 +494,10 @@ class SpendCapReachedError(UsageLimitExceeded):
 
 @dataclass
 class SpendCap:
-    """The spend of one run and its cap. `observe` reads each recorded model call; the estimate
-    of the next call is the cost of the largest call of the run."""
+    """The spend of one run and its cap, `roadmap.resolve.run_cap_usd`. `observe` reads each
+    recorded model call; the estimate of the next call is the cost of the largest call of the run."""
 
-    limit_usd: float = CONST_ROADMAP_RESOLVE_RUN_CAP_USD
+    limit_usd: float
     spent_usd: float = 0.0
     largest_call_usd: float = 0.0
     stopped: bool = False
@@ -538,12 +538,16 @@ class SpendCap:
 @dataclass
 class AgentAnswerer:
     """The answer run and the challenger, on the model of the task `refine`, whose investigation
-    tools the run uses at commit `sha` of the checkout at `source`, with no web tool."""
+    tools the run uses at commit `sha` of the checkout at `source`, with no web tool. The answer
+    run of one item stops at `max_tool_calls` requests or tool calls, or at `max_tokens` tokens
+    (`roadmap.resolve`)."""
 
     model: Any
     source: Path
     sha: str
     cap: SpendCap
+    max_tool_calls: int = DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS
+    max_tokens: int = DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS
     tools: InvestigationTools = field(init=False)
 
     def __post_init__(self) -> None:
@@ -589,9 +593,9 @@ class AgentAnswerer:
                 self.tools,
                 AnswerReply,
                 limits=UsageLimits(
-                    request_limit=CONST_ROADMAP_RESOLVE_MAX_TOOL_CALLS,
-                    tool_calls_limit=CONST_ROADMAP_RESOLVE_MAX_TOOL_CALLS,
-                    total_tokens_limit=CONST_ROADMAP_RESOLVE_MAX_TOKENS,
+                    request_limit=self.max_tool_calls,
+                    tool_calls_limit=self.max_tool_calls,
+                    total_tokens_limit=self.max_tokens,
                 ),
                 window=task_window("refine"),
                 record_metrics=False,

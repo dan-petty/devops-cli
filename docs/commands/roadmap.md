@@ -115,7 +115,7 @@ devops roadmap retitle [OPTIONS]
 
 ## `devops roadmap resolve`
 
-**Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above 0.10 USD. A run without --plan needs a stored gold-set score of 52 of 58.**
+**Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored gold-set score of 52 of 58.**
 
 ```bash
 devops roadmap resolve [OPTIONS]

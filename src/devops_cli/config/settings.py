@@ -192,6 +192,10 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RESEARCH_ANSWER_EXPIRY_DAYS,
     DEFAULT_ROADMAP_RESEARCH_MAX_CALLS_PER_RUN,
+    DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
+    DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS,
+    DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS,
+    DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD,
     DEFAULT_ROADMAP_REVIEW_INFRA_WAIT_HOURS,
     DEFAULT_ROADMAP_REVIEW_MODE,
     DEFAULT_ROADMAP_REVIEW_ROUNDS,
@@ -2295,6 +2299,37 @@ class RoadmapResearchConfig(BaseModel):
     )
 
 
+class RoadmapResolveConfig(BaseModel):
+    """The limits of the answer step of `devops roadmap resolve` (#4808, ADR 0048)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    max_questions: Annotated[int, Variable()] = Field(
+        description="The most open questions of one item that one run of `devops roadmap resolve` answers, in the order of the item. A later question waits for a later run. The settings load refuses a value above 4 times the default",
+        default=DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
+    )
+    max_tool_calls: Annotated[int, Variable()] = Field(
+        description="The most model requests, and the most tool calls, of the answer run of one item. A run that reaches the limit stops, and the item gets no answer in that run. The settings load refuses a value above 4 times the default",
+        default=DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS,
+    )
+    max_tokens: Annotated[int, Variable()] = Field(
+        description="The most tokens of the answer run of one item. A run that reaches the limit stops, and the item gets no answer in that run. The settings load refuses a value above 4 times the default",
+        default=DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS,
+    )
+    run_cap_usd: Annotated[float, Variable()] = Field(
+        description="The most USD that one run of `devops roadmap resolve` spends on model calls. The run stops before a model call that would take its spend above the cap. It is a hard ceiling (ADR 0048): the settings load refuses a value above the default, so a higher cap is a pull request that gives the spend for each success",
+        default=DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD,
+        gt=0,
+        le=DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD,
+    )
+
+
 class RoadmapPagesHealthConfig(BaseModel):
     """What the step `pages-health` does (#5154)."""
 
@@ -2384,6 +2419,7 @@ class RoadmapConfig(BaseModel):
     project_review: RoadmapProjectReviewConfig = Field(default_factory=RoadmapProjectReviewConfig)
     refine: RoadmapRefineConfig = Field(default_factory=RoadmapRefineConfig)
     research: RoadmapResearchConfig = Field(default_factory=RoadmapResearchConfig)
+    resolve: RoadmapResolveConfig = Field(default_factory=RoadmapResolveConfig)
     model_jobs: Annotated[int, Variable()] = Field(
         description="The most model Jobs that run at once in the cluster, for every repository together: the implement, stage and fix-checks Jobs (#5027, ADR 0049). A fix-checks Job that finds no free place is created suspended, and the implement and stage rows leave its place free, so a fix Job goes before a new implement or stage Job. `roadmap.stage.jobs` and the one implement Job of each repository still hold inside this limit",
         default=DEFAULT_ROADMAP_MODEL_JOBS,

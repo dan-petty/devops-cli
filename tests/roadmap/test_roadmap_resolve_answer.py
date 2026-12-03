@@ -10,8 +10,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from devops_cli.config.constants import CONST_ROADMAP_RESOLVE_COMMENT_MARKER
+from devops_cli.config.defaults import DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD
+from devops_cli.config.settings import RoadmapResolveConfig
 from devops_cli.roadmap.owner_question import frame_hash
 from devops_cli.roadmap.resolve import ClassifiedQuestion, QuestionClass, run_resolve
 from devops_cli.roadmap.resolve_answer import (
@@ -302,7 +305,9 @@ def test_the_answer_step_gives_its_agent_only_the_read_only_tools(
     git_repo: Path,  # noqa: F811
     model_fake: ModelFake,
 ) -> None:
-    answerer = AgentAnswerer(model=model_fake, source=git_repo, sha=REFINE_HEAD_SHA, cap=SpendCap())
+    answerer = AgentAnswerer(
+        model=model_fake, source=git_repo, sha=REFINE_HEAD_SHA, cap=SpendCap(limit_usd=0.10)
+    )
 
     assert {tool.name for tool in answerer.tools.tools()} == {
         "search_code",
@@ -319,7 +324,9 @@ def test_the_agent_answerer_returns_the_reply_of_the_model(
 ) -> None:
     model_fake.answer(_path_answer("src/sample.py:1", "def hello_world():"))
     model_fake.answer(Refutation(refuted=True, reason="The line names no timeout."))
-    answerer = AgentAnswerer(model=model_fake, source=git_repo, sha=REFINE_HEAD_SHA, cap=SpendCap())
+    answerer = AgentAnswerer(
+        model=model_fake, source=git_repo, sha=REFINE_HEAD_SHA, cap=SpendCap(limit_usd=0.10)
+    )
 
     reply = answerer.answer(_item(), (_question("Which timeout?", QuestionClass.ANSWERABLE),))
     refuted = answerer.refutes("Use 30 s.", ("def hello_world():",))
@@ -328,6 +335,48 @@ def test_the_agent_answerer_returns_the_reply_of_the_model(
     assert reply.answers[0].sources[0].ref == "src/sample.py:1"
     assert refuted is True
     assert "Which timeout?" in model_fake.calls[0].prompt
+
+
+def test_an_item_gets_answers_for_at_most_the_questions_of_its_setting() -> None:
+    reader = _Reader(files={"src/app.py": "import os\nTIMEOUT = 30\n"})
+
+    answers = answer_item(
+        _item(),
+        (
+            _question("Which timeout applies?", QuestionClass.ANSWERABLE),
+            _question("Which retry count applies?", QuestionClass.ANSWERABLE),
+        ),
+        answerer=_Answerer(_path_answer("src/app.py:2", "TIMEOUT = 30")),
+        reader=reader,
+        max_questions=1,
+    )
+
+    assert [entry.question.text for entry in answers.entries] == ["Which timeout applies?"]
+
+
+def test_an_answer_run_above_its_token_setting_stops_with_no_reply(
+    git_repo: Path,  # noqa: F811
+    model_fake: ModelFake,
+) -> None:
+    model_fake.answer(_path_answer("src/sample.py:1", "def hello_world():"))
+    answerer = AgentAnswerer(
+        model=model_fake,
+        source=git_repo,
+        sha=REFINE_HEAD_SHA,
+        cap=SpendCap(limit_usd=0.10),
+        max_tokens=1,
+    )
+
+    reply = answerer.answer(_item(), (_question("Which timeout?", QuestionClass.ANSWERABLE),))
+
+    assert reply is None
+    assert model_fake.call_count == 1
+
+
+def test_the_settings_load_refuses_a_resolve_spend_cap_above_its_default() -> None:
+    """A USD ceiling stays hard (ADR 0048): a higher cap is a pull request, not a setting."""
+    with pytest.raises(ValidationError, match="run_cap_usd"):
+        RoadmapResolveConfig(run_cap_usd=DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD * 2)
 
 
 def test_the_checkout_reader_reads_a_file_and_a_comment_at_the_pin(

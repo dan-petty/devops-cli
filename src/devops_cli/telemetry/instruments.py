@@ -542,7 +542,7 @@ ROADMAP_RESOLVE_USEFUL_TOTAL = Instrument(
     "devops_cli_roadmap_resolve_useful_total",
     InstrumentKind.COUNTER,
     "1",
-    "Items with an answers comment of devops roadmap resolve, counted once 7 days after the "
+    "Items with at least one kept answer of devops roadmap resolve, counted once 7 days after the "
     "answer, by useful: true when the status of the item changed or the item closed within the 7 "
     "days, else false. The useful share is the true count over the sum",
 )

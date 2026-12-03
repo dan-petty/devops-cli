@@ -13,6 +13,8 @@
   - Verification: `$ uv run devops ci test tests/roadmap/test_roadmap_resolve_answer.py tests/roadmap/test_roadmap_resolve.py`
 - [x] 2.2 Wire the step into `run_resolve`, add `resolve_measure.py`, the record keys, the two counters, the dry-run requests and the option `--source`
   - Verification: `$ uv run devops ci test tests/roadmap/test_roadmap_resolve_answer.py tests/roadmap/test_roadmap_resolve.py`
+- [x] 2.3 Make the limits of the step settings of `roadmap.resolve` (ADR 0048), with the USD cap as a hard ceiling, and give each other number a class in the limit table
+  - Verification: `$ uv run devops ci test tests/roadmap/test_roadmap_resolve_answer.py tests/roadmap/test_roadmap_limit_classes.py tests/security/test_config_declarations.py`
 
 ## 3. Documents
 

@@ -63,7 +63,11 @@ The answer step SHALL run one challenger call for each answer of class `K_BP` an
 - **THEN** the result is `refuted`, the step keeps no answer, and the item gets the owner frame.
 
 ### Requirement: Per-run spend cap
-A run MUST stop before a model call that would take its spend above 0.10 USD. The estimate of the next call SHALL be the largest call of the run.
+A run MUST stop before a model call that would take its spend above the setting `roadmap.resolve.run_cap_usd`, 0.10 USD by default. The settings load MUST refuse a value above the default, because a USD ceiling stays hard (ADR 0048). The estimate of the next call SHALL be the largest call of the run.
+
+#### Scenario: The settings refuse a higher cap
+- **WHEN** a unit test sets `roadmap.resolve.run_cap_usd` to 2 times its default
+- **THEN** the settings load refuses the value.
 
 #### Scenario: The next call goes above the cap
 - **WHEN** a unit test gives the cap a run spend of 0.09 USD and a next call of 0.02 USD
@@ -72,6 +76,17 @@ A run MUST stop before a model call that would take its spend above 0.10 USD. Th
 #### Scenario: The cap stops the run
 - **WHEN** the answer run of an item reaches the cap
 - **THEN** `run_resolve` ends with `stopped="spend_cap"` and writes nothing for that item.
+
+### Requirement: Answer step limits are settings
+Each item SHALL get answers for at most `roadmap.resolve.max_questions` questions, 6 by default. The answer run of one item MUST stop at `roadmap.resolve.max_tool_calls` requests or tool calls, 60 by default, or at `roadmap.resolve.max_tokens` tokens, 400,000 by default. The settings load SHALL refuse a value above 4 times its default (ADR 0048).
+
+#### Scenario: An item with more questions than the setting
+- **WHEN** a unit test gives an item two answerable questions and `max_questions` 1
+- **THEN** the step answers only the first question.
+
+#### Scenario: An answer run at its token setting
+- **WHEN** the answer run of an item reaches `max_tokens`
+- **THEN** the run stops and gives no reply.
 
 ### Requirement: One comment for each answers hash
 The answer step SHALL post one marked comment that holds the hash of the answers when the hash differs from the hash of the last marked comment of the item, and MUST post no comment when the two are equal.

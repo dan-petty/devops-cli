@@ -11,7 +11,7 @@
 - A post-check refuses an answer that gives an agent a step that AGENTS.md keeps for a person: a merge, a secret value, hardware, a release, an edit of `config.yaml` or a lower threshold. A repository setting (`devops tf converge`) and a homelab node (`devops infra`) are agent steps, so the post-check passes them.
 - One challenger call tests each best-practice answer and each recommendation of an owner frame.
 - An `OWNER` question gets the owner frame of #3077 and no answer. A `P_STEP` question becomes the criterion "Pending a person after the merge".
-- A run stops before a model call that would take its spend above 0.10 USD.
+- A run stops before a model call that would take its spend above 0.10 USD. The limits of the step are settings of `roadmap.resolve` (ADR 0048): 6 questions an item, 60 requests and tool calls and 400,000 tokens an answer run, and the USD cap, which is a hard ceiling.
 - The comment of an item holds the hash of its answers, and a round posts a comment only when the hash changes.
 - The counter `devops_cli_roadmap_resolve_answers_total{class,result}` counts each question. The counter `devops_cli_roadmap_resolve_useful_total{useful}` counts each answered item once, 7 days after its answer.
 - A run without `--plan` starts only with a stored gold-set score that passes the bar of #4808. The option `--source` names the checkout.

@@ -952,6 +952,43 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "unsilenced critical Alertmanager alert firing duration trigger (#5477)",
     ),
+    # ── Resolve answer step (#4808) ───────────────────────────────────────────────────────
+    "DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS": (
+        "setting",
+        "the questions of one item that one run answers; a later question waits for a later run",
+    ),
+    "DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS": (
+        "setting",
+        "the loop guard of the answer run of one item; requests and tool calls",
+    ),
+    "DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS": (
+        "setting",
+        "the tokens of the answer run of one item",
+    ),
+    "DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD": (
+        "setting",
+        "a hard USD ceiling of one run (ADR 0048); the settings load refuses a higher value",
+    ),
+    "CONST_ROADMAP_RESOLVE_GOLD_ANSWERS": (
+        "other",
+        "the size of the gold set that the live-run gate scores; cuts no run",
+    ),
+    "CONST_ROADMAP_RESOLVE_GOLD_MIN_MATCHES": (
+        "other",
+        "the policy bar of the live-run gate: gold answers that must match",
+    ),
+    "CONST_ROADMAP_RESOLVE_GOLD_P_STEPS": (
+        "other",
+        "the person steps of the gold set that must each become a criterion",
+    ),
+    "CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS": (
+        "other",
+        "the owner questions of the gold set that must get no answer",
+    ),
+    "CONST_ROADMAP_RESOLVE_USEFUL_DAYS": (
+        "other",
+        "the window of the useful-share metric after an answer; cuts no run",
+    ),
 }
 
 
