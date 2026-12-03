@@ -76,3 +76,10 @@ Every hand-written hosted UI map in `src/devops_cli/design/css/hosted/` MUST rea
 #### Scenario: All nine hosted UIs are documented with upstream sources
 - **WHEN** `tests/design/test_design_spec.py` inspects the `"Hosted service UIs"` row and inventory table in `docs/DESIGN.md`
 - **THEN** all nine service names appear with non-empty options, HTTP(S) upstream documentation links, and decisions
+
+### Requirement: The docs dark token CSS holds the package dark values
+The token build SHALL write docs/assets/css/tokens-dark-docs.css from the config design/sd/dark-docs.json under the selector [data-md-color-scheme="slate"], and that file SHALL hold the same token names and values as src/devops_cli/design/tokens-dark.css.
+
+#### Scenario: The docs dark file and the package dark file
+- **WHEN** A test reads each declaration of the docs dark token CSS and of the package dark token CSS
+- **THEN** The docs file holds the slate selector, and each of its 38 token names and values equals the package file
