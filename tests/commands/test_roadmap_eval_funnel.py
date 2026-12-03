@@ -20,8 +20,6 @@ from tests.support.roadmap_job_grades import LOKI_URL, STAGE_STREAM
 Cli = Callable[..., Any]
 
 _REPO = "example/app"
-# The name that GitHub gives for the repository of an item and of the source of a reference.
-_REPOSITORY_URL = f"https://api.github.com/repos/{_REPO}"
 
 
 def _hold_core_quota() -> None:
@@ -39,7 +37,6 @@ def _issue_item(
         "state": state,
         "created_at": "2026-11-17T08:00:00Z",
         "updated_at": updated_at,
-        "repository_url": _REPOSITORY_URL,
     }
 
 
@@ -226,7 +223,6 @@ def test_cli_json_reports_cohorts_paths_loki_and_missing_lines(
                             "state": "closed",
                             "draft": False,
                             "created_at": "2026-11-17T12:00:00Z",
-                            "repository_url": _REPOSITORY_URL,
                             "pull_request": {"merged_at": "2026-11-17T13:00:00Z"},
                         },
                     },
@@ -242,7 +238,6 @@ def test_cli_json_reports_cohorts_paths_loki_and_missing_lines(
                             "state": "closed",
                             "draft": False,
                             "created_at": "2026-11-17T14:00:00Z",
-                            "repository_url": _REPOSITORY_URL,
                             "pull_request": {"merged_at": "2026-11-17T17:00:00Z"},
                         },
                     },
@@ -276,7 +271,6 @@ def test_cli_json_reports_cohorts_paths_loki_and_missing_lines(
                             "state": "open",
                             "draft": False,
                             "created_at": "2026-11-18T12:00:00Z",
-                            "repository_url": _REPOSITORY_URL,
                             "pull_request": {"merged_at": None},
                         },
                     },
@@ -292,7 +286,6 @@ def test_cli_json_reports_cohorts_paths_loki_and_missing_lines(
                             "state": "closed",
                             "draft": False,
                             "created_at": "2026-11-18T13:00:00Z",
-                            "repository_url": _REPOSITORY_URL,
                             "pull_request": {"merged_at": "2026-11-18T16:00:00Z"},
                         },
                     },

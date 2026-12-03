@@ -27,17 +27,29 @@ from tests.support.roadmap_job_grades import LOKI_URL, SERVICE_STREAM, STAGE_STR
 
 _REPO = "example/app"
 _OTHER_REPO = "example/tools"
+# The name of `_REPO` before a rename. GitHub answers a request for it with the data of `_REPO`.
+_OLD_REPO = "example/old-app"
 _SINCE = datetime(2026, 11, 1, tzinfo=UTC)
 _NOW = datetime(2026, 11, 24, 12, 0, tzinfo=UTC)
 _API = "https://api.github.com"
-_ISSUES_URL = (
-    f"{_API}/repos/{_REPO}/issues?state=all&sort=updated&direction=desc"
-    f"&since=2026-11-01T00:00:00Z&per_page={DEFAULT_GH_REST_PER_PAGE}"
-)
-_PULLS_URL = (
-    f"{_API}/repos/{_REPO}/pulls?state=all&sort=updated&direction=desc"
-    f"&per_page={DEFAULT_GH_REST_PER_PAGE}"
-)
+
+
+def _issues_url(asked: str) -> str:
+    return (
+        f"{_API}/repos/{asked}/issues?state=all&sort=updated&direction=desc"
+        f"&since=2026-11-01T00:00:00Z&per_page={DEFAULT_GH_REST_PER_PAGE}"
+    )
+
+
+def _pulls_url(asked: str) -> str:
+    return (
+        f"{_API}/repos/{asked}/pulls?state=all&sort=updated&direction=desc"
+        f"&per_page={DEFAULT_GH_REST_PER_PAGE}"
+    )
+
+
+_ISSUES_URL = _issues_url(_REPO)
+_PULLS_URL = _pulls_url(_REPO)
 
 
 def _ts(year: int, month: int, day: int, hour: int = 12, minute: int = 0) -> datetime:
@@ -89,8 +101,8 @@ def _step(cohort: Any, name: str, *, path: FunnelPath | None = None) -> Any:
     return next(s for s in cohort.steps if s.step == name and s.path == path)
 
 
-def _timeline_url(number: int) -> str:
-    return f"{_API}/repos/{_REPO}/issues/{number}/timeline?per_page={DEFAULT_GH_REST_PER_PAGE}"
+def _timeline_url(number: int, asked: str = _REPO) -> str:
+    return f"{_API}/repos/{asked}/issues/{number}/timeline?per_page={DEFAULT_GH_REST_PER_PAGE}"
 
 
 def _listed_issue(number: int, *, created_at: datetime) -> dict[str, Any]:
@@ -155,10 +167,10 @@ def _listed_pull(
     }
 
 
-def _ready_item(number: int) -> FunnelItem:
+def _ready_item(number: int, asked: str = _REPO) -> FunnelItem:
     """The item that `_route_ready_item` gives, with no pull request."""
     return FunnelItem(
-        repo=_REPO,
+        repo=asked,
         number=number,
         created_at=_ts(2026, 11, 17, 9),
         new_at=_ts(2026, 11, 17, 10),
@@ -168,15 +180,19 @@ def _ready_item(number: int) -> FunnelItem:
     )
 
 
-def _route_ready_item(api: GitHubApiFake, number: int, *references: dict[str, Any]) -> None:
+def _route_ready_item(
+    api: GitHubApiFake, number: int, *references: dict[str, Any], asked: str = _REPO
+) -> None:
     """Give `_REPO` one item that became Ready on 2026-11-17, with `references` in its
-    timeline."""
+    timeline. The caller requests the repository by the name `asked`."""
     api.route(
-        "GET", _ISSUES_URL, github_json([_listed_issue(number, created_at=_ts(2026, 11, 17, 9))])
+        "GET",
+        _issues_url(asked),
+        github_json([_listed_issue(number, created_at=_ts(2026, 11, 17, 9))]),
     )
     api.route(
         "GET",
-        _timeline_url(number),
+        _timeline_url(number, asked),
         github_json(
             [
                 _labeled(_ts(2026, 11, 17, 10), "status/new"),
@@ -609,3 +625,91 @@ def test_reference_from_the_repository_of_the_item_gives_its_plan_and_delivery(
         f"GET {_PULLS_URL}",
         f"GET {_timeline_url(301)}",
     ]
+
+
+def test_item_of_a_renamed_repository_keeps_its_pull_request(github_api: GitHubApiFake) -> None:
+    """The repository of the item is the name that GitHub gives, not the name of the caller. When
+    the caller uses the name from before a rename, each answer holds the new name, and a
+    reference from the repository of the item stays the plan pull request of the item."""
+    _route_ready_item(
+        github_api,
+        7,
+        _reference(
+            _REPO, 300, "docs(spec): plan #7 report the totals", created_at=_ts(2026, 11, 17, 12)
+        ),
+        _reference(
+            _OTHER_REPO,
+            207,
+            "feat(tools): use the report of the app",
+            created_at=_ts(2026, 11, 17, 12),
+            merged_at=_ts(2026, 11, 17, 13),
+        ),
+        asked=_OLD_REPO,
+    )
+    github_api.route(
+        "GET",
+        _pulls_url(_OLD_REPO),
+        github_json(
+            [
+                _listed_pull(
+                    300,
+                    "docs(spec): plan #7 report the totals",
+                    head_ref="docs/openspec/7-report-the-totals",
+                    created_at=_ts(2026, 11, 17, 12),
+                    merged_at=_ts(2026, 11, 17, 13),
+                )
+            ]
+        ),
+    )
+
+    items = read_repo_funnel_items(RepoRef(_OLD_REPO), since=_SINCE)
+
+    plan = FunnelPull(
+        number=300,
+        title="docs(spec): plan #7 report the totals",
+        head_ref="docs/openspec/7-report-the-totals",
+        state="closed",
+        draft=False,
+        created_at=_ts(2026, 11, 17, 12),
+        merged_at=_ts(2026, 11, 17, 13),
+        ready_at=_ts(2026, 11, 17, 12),
+    )
+    assert items == [_ready_item(7, _OLD_REPO).model_copy(update={"plan_pr": plan})]
+    assert github_api.requested == [
+        f"GET {_issues_url(_OLD_REPO)}",
+        f"GET {_timeline_url(7, _OLD_REPO)}",
+        f"GET {_pulls_url(_OLD_REPO)}",
+    ]
+
+
+def test_reference_that_names_no_repository_is_read_by_its_number(
+    github_api: GitHubApiFake,
+) -> None:
+    """A source that names no repository is compared by its number only, as `answers_request`
+    compares an answer: it stays a pull request of the item."""
+    _route_ready_item(
+        github_api,
+        7,
+        _cross_ref_pr(
+            300,
+            "docs(spec): plan #7 report the totals",
+            created_at=_ts(2026, 11, 17, 12),
+            head_ref="docs/openspec/7-report-the-totals",
+            merged_at=_ts(2026, 11, 17, 13),
+        ),
+    )
+
+    items = read_repo_funnel_items(RepoRef(_REPO), since=_SINCE)
+
+    plan = FunnelPull(
+        number=300,
+        title="docs(spec): plan #7 report the totals",
+        head_ref="docs/openspec/7-report-the-totals",
+        state="closed",
+        draft=False,
+        created_at=_ts(2026, 11, 17, 12),
+        merged_at=_ts(2026, 11, 17, 13),
+        ready_at=_ts(2026, 11, 17, 12),
+    )
+    assert items == [_ready_item(7).model_copy(update={"plan_pr": plan})]
+    assert github_api.requested == [f"GET {_ISSUES_URL}", f"GET {_timeline_url(7)}"]

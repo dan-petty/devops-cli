@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- `read_repo_funnel_items` in `src/devops_cli/roadmap/job_funnel.py` keeps a `cross-referenced` event in the timeline of an item only when GitHub names the same repository for the source of the event and for the item.
+- `read_repo_funnel_items` in `src/devops_cli/roadmap/job_funnel.py` removes a `cross-referenced` event from the timeline of an item when GitHub names one repository for the source of the event and another repository for the item.
 - The command sends no request for the number of a source of another repository, and such a source is no plan pull request and no delivery pull request of the item.
 - The change adds no gate, no cap and no retry, and it does not catch the HTTP 404.
 - The change carries a spec delta: the report of a command changes.
@@ -25,7 +25,7 @@ None.
 ## Impact
 
 - Code: `src/devops_cli/roadmap/job_funnel.py`
-- Tests: `tests/roadmap/test_job_funnel.py`, and `tests/commands/test_roadmap_eval_funnel.py`, whose GitHub answers now hold `repository_url` as the answers of GitHub do. Its expected report does not change.
+- Tests: `tests/roadmap/test_job_funnel.py`. The tests of the command in `tests/commands/test_roadmap_eval_funnel.py` do not change: their answers name no repository, and the reader compares such an answer by its number only.
 - Documents: none. The section "The item cohort funnel" of `docs/roadmap/job-success.md` holds no sentence about the source of a pull request.
 
 ## Feasibility
@@ -38,4 +38,4 @@ None.
 
 ## Existing Tool Considered
 
-`answered_repository` of `src/devops_cli/github/issue_answer.py` reads the repository of an issue answer from `repository_url`, `url` and `html_url`, and `RepoRef` compares two names with no regard to case. The change uses both and adds no library. The fake `GitHubApiFake` of `tests/support/fakes/github.py` answers a request with no route as GitHub answers it, with HTTP 404, so the tests need no new double. The change deletes no internal code.
+`answered_repository` of `src/devops_cli/github/issue_answer.py` reads the repository of an issue answer from `repository_url`, `url` and `html_url`, and `RepoRef` compares two names with no regard to case. The change uses both and adds no library. For an answer that names no repository, the change follows the convention of `answers_request` of the same module. The fake `GitHubApiFake` of `tests/support/fakes/github.py` answers a request with no route as GitHub answers it, with HTTP 404, so the tests need no new double. The change deletes no internal code.

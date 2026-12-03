@@ -448,8 +448,8 @@ def parse_issue_timeline(
     """Extract an item's latest active `status/ready` cohort and PR milestones from its timeline.
 
     Each `cross-referenced` event of `events` comes from the repository of the item:
-    `read_repo_funnel_items` removes each other reference, because `pulls_by_number` and
-    `pr_timelines` hold the numbers of that one repository."""
+    `read_repo_funnel_items` removes each reference that names another repository, because
+    `pulls_by_number` and `pr_timelines` hold the numbers of that one repository."""
     pulls_map = pulls_by_number or {}
     pr_map = pr_timelines or {}
 
@@ -891,7 +891,11 @@ def _is_outside_reference(event: Mapping[str, Any], home: RepoRef | None) -> boo
 
     A number of another repository names another issue or pull request in `home`, or none. The
     plan pull request and the delivery pull request of an item are always in the repository of
-    the item, so the funnel reads no reference from outside it (#8178)."""
+    the item, so the funnel reads no reference from outside it (#8178).
+
+    An answer that names no repository is compared by its number only, as `answers_request` of
+    `devops_cli.github.issue_answer` compares it: when the source or the item names none, the
+    source stays. GitHub names the repository of each issue that it gives."""
     if event.get("event") != "cross-referenced":
         return False
     source = event.get("source")
@@ -899,7 +903,7 @@ def _is_outside_reference(event: Mapping[str, Any], home: RepoRef | None) -> boo
     if not isinstance(src_issue, Mapping):
         return False
     named = _named_repository(src_issue)
-    return named is None or named != home
+    return named is not None and home is not None and named != home
 
 
 def _collect_cross_ref_prs(events: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -977,8 +981,8 @@ def read_repo_funnel_items(
 ) -> list[FunnelItem]:
     """Read issues, timelines, PR heads, and delivery `ready_for_review` events via `GitHubSession`.
 
-    A `cross-referenced` event stays in the timeline of an item only when GitHub names the same
-    repository for its source and for the item."""
+    A `cross-referenced` event leaves the timeline of an item when GitHub names one repository
+    for its source and another for the item."""
     if session is None:
         from devops_cli.github.session import get_github_session
 
