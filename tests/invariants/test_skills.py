@@ -4,6 +4,7 @@ reaches one agent."""
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 import pytest
@@ -35,9 +36,12 @@ def test_every_project_skill_holds_the_same_text_in_each_root(skill: str) -> Non
 
 async def _skipped(folder: Path, root: str) -> list[str]:
     """One message for each `SKILL.md` of `root` that the skill loader of a Job agent leaves out
-    (`src/devops_cli/roadmap/phases/agent.py`). The loader parses the frontmatter with PyYAML."""
+    (`src/devops_cli/roadmap/phases/agent.py`). The loader parses the frontmatter with PyYAML. A
+    Python warning of the load is an error."""
     skills = Skills[None](root, missing_directories="skip")
-    catalog = await skills.load(LocalWorkspaceBackend(folder))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        catalog = await skills.load(LocalWorkspaceBackend(folder))
     return [entry.message for entry in catalog.skipped]
 
 

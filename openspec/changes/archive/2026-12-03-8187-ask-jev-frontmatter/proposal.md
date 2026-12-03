@@ -24,7 +24,7 @@ None.
 
 - Skill documents: `.agents/skills/ask-jev/SKILL.md`, `.claude/skills/ask-jev/SKILL.md`, `.kilocode/skills/ask-jev/SKILL.md`.
 - Tests: `tests/invariants/test_skills.py`.
-- The agent of a stage Job or an implement Job gets the skill `ask-jev` in its catalog after the next image release.
+- The agent of an implement Job or a fix-checks Job gets the skill `ask-jev` in its catalog. The loader reads the clone of the repository in the Job, so the first Job whose branch holds this change gets the skill. No image release is necessary.
 - The change fits one pull request.
 
 ## Feasibility
@@ -33,7 +33,7 @@ None.
 - `yq --front-matter=extract '.name'` (yq v4.54.3) fails for 3 of the 25 files, the three copies of `ask-jev`: "go-yaml load error in scanner at L3.C87: mapping values are not allowed in this context". The three copies are one blob (`9a547289`).
 - `Skills(root, missing_directories="skip").load(LocalWorkspaceBackend(<checkout>))` of pydantic-ai-harness 0.77.0 gives one `skipped` entry for each root at `origin/main`: "Skipping .../ask-jev/SKILL.md: Invalid YAML frontmatter ... mapping values are not allowed here". With the value in quotes it gives none.
 - No command writes the three copies from one source: `git grep -n kilocode -- src/devops_cli` finds only editor extension names in `templates/devcontainer.json.j2`. `tests/invariants/test_skills.py` holds the copies equal.
-- The same load gives one `advice` line for `.agents/skills` and `.claude/skills`: "Ignoring unsupported Agent Skill behavioral frontmatter fields: openspec-apply-change: allowed-tools; ...". OpenSpec writes these four skills, and the loader reads them. So the check reads `skipped` and does not make each warning an error.
+- The same load gives one `advice` line for `.agents/skills` and `.claude/skills`: "Ignoring unsupported Agent Skill behavioral frontmatter fields: openspec-apply-change: allowed-tools; ...". OpenSpec writes these four skills, and the loader reads them. So the check reads `skipped` and makes each Python warning of the load an error. It does not read `advice`.
 
 ## Existing Tool Considered
 
