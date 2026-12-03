@@ -514,13 +514,15 @@ facts:
     query: >-
       count by (namespace, container, reason) (max_over_time((
       kube_pod_init_container_status_terminated_reason{namespace="devops"} or
-      kube_pod_container_status_terminated_reason{namespace="devops"})[{range}:5m]) == 1)
+      kube_pod_container_status_terminated_reason{namespace="devops"} or
+      kube_pod_container_status_last_terminated_reason{namespace="devops"})[{range}:5m]) == 1)
     shape: rows
     base: 'kube_pod_container_info{namespace="devops"}'
     base_reason: >-
-      kube-state-metrics gives the end reason of a container only for a container that ended, and
-      of an init container, such as the agent of a runner Job, in its own metric. The query reads
-      both. kube_pod_container_info shows that it reads the namespace.
+      kube-state-metrics gives the end reason of an init container, such as the agent of a runner
+      Job, in its own metric, and the last end reason of a container that restarted, such as the
+      Service, in another. The query reads both and the end reason of a container that ended.
+      kube_pod_container_info shows that it reads the namespace.
     unit: containers
     definition: >-
       The containers and init containers of namespace devops by the reason of their end (SRE

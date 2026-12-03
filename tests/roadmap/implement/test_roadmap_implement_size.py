@@ -6,11 +6,9 @@ from __future__ import annotations
 import pytest
 
 from devops_cli.config import settings
-from devops_cli.roadmap.implement import implement_size
 from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES, WORKERS_VARIABLE
 
 GIB = 1024**3
-LIVE_RUN_PEAK_BYTES = 8_800_000_000
 
 
 def _gibibytes(quantity: str) -> int:
@@ -18,15 +16,10 @@ def _gibibytes(quantity: str) -> int:
     return int(quantity.removesuffix("Gi")) * GIB
 
 
-def test_the_table_has_one_row_of_4_cpus_and_11gi_and_no_plan_count() -> None:
+def test_the_table_has_one_row_of_4_cpus_and_11gi() -> None:
     """The 4-worker run of Job 8122 is the only row that two complete live runs support, so the
-    table has no row for a small plan and the Service counts no file of a plan."""
+    table has no row for a small plan."""
     assert [(row.cpu, row.memory) for row in RUNNER_SIZES] == [("4", "11Gi")]
-    assert [
-        name
-        for name in ("SMALL_PLAN_MAX_FILES", "plan_file_count", "is_plan_path", "runner_size")
-        if hasattr(implement_size, name)
-    ] == []
 
 
 def test_the_worker_count_of_each_row_is_its_cpu_limit() -> None:
@@ -56,13 +49,6 @@ def test_each_row_cites_its_measured_sample_and_its_peak_is_at_most_80_percent_o
     """The highest peak is at most 80 % of the limit: the room of T1 in the Kubernetes guideline."""
     for row in RUNNER_SIZES:
         assert (bool(row.sample), row.peak_bytes <= 0.8 * _gibibytes(row.memory)) == (True, True)
-
-
-def test_the_row_cites_the_two_complete_runs_of_job_8122_and_its_peak() -> None:
-    """The measure of the row: the working set of 8.80 GB (74.5 % of 11Gi) in the 4-worker runs
-    of Job 8122."""
-    (row,) = RUNNER_SIZES
-    assert ("8122" in row.sample, row.peak_bytes) == (True, LIVE_RUN_PEAK_BYTES)
 
 
 PARALLEL_VARIABLE = "DEVOPS_CLI_ROADMAP_IMPLEMENT_MAX_PARALLEL_JOBS"

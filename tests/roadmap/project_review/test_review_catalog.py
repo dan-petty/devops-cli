@@ -595,13 +595,14 @@ def _terminated(metric: str, namespace: str, container: str, reason: str) -> dic
 
 
 @pytest.mark.live("promtool")
-def test_the_oom_kills_fact_reads_an_init_container_and_a_container_of_namespace_devops(
+def test_the_oom_kills_fact_reads_init_containers_and_restarted_containers_of_namespace_devops(
     tmp_path: Path,
 ) -> None:
     """The container `agent` of a runner Job is an init container, and kube-state-metrics gives
     no `kube_pod_container_status_last_terminated_reason` series for an init container, so the
-    fact reads the end state of both kinds (#8213). A container of another namespace is not in
-    the answer."""
+    fact reads the end state of both kinds (#8213). A container that restarted, such as `service`,
+    is running at the sample and has only the last end reason. A container of another namespace
+    is not in the answer."""
     hour = ReviewWindow(
         kind=WindowKind.PERIOD,
         id="w",
@@ -615,14 +616,18 @@ def test_the_oom_kills_fact_reads_an_init_container_and_a_container_of_namespace
     query = render_query(fact.query, window_placeholders(hour, "example/project", NAMESPACES))
     init = "kube_pod_init_container_status_terminated_reason"
     app = "kube_pod_container_status_terminated_reason"
+    last = "kube_pod_container_status_last_terminated_reason"
     series = [
         _terminated(init, "devops", "agent", "OOMKilled"),
+        _terminated(last, "devops", "service", "OOMKilled"),
+        _terminated(last, "other", "service", "Error"),
         _terminated(app, "devops", "publish", "Completed"),
         _terminated(app, "other", "service", "OOMKilled"),
     ]
     expected = [
         {"labels": '{container="agent", namespace="devops", reason="OOMKilled"}', "value": 1},
         {"labels": '{container="publish", namespace="devops", reason="Completed"}', "value": 1},
+        {"labels": '{container="service", namespace="devops", reason="OOMKilled"}', "value": 1},
     ]
     unit_tests = tmp_path / "oom_kills.yaml"
     unit_tests.write_text(

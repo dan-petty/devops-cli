@@ -17,19 +17,19 @@ The review fact `prometheus.oom_kills_devops` reads `kube_pod_container_status_l
 - `RUNNER_SIZES` holds one row: 4 CPUs and 11Gi, the request equal to the limit (#7422), 4 workers. Its sample is the two complete runs of Job 8122, and `peak_bytes` is `int(8.80 * 10**9)`, which is at most 80 % of 11Gi.
 - `SMALL_PLAN_MAX_FILES`, `plan_file_count`, `is_plan_path`, `runner_size` and the field `max_files` leave `implement_size.py`. The implement round reads no plan to size a Job. `fix_checks_row.py` uses the one row for fix-checks and fix-conflict Jobs.
 - The admission policy `roadmap-service-jobs` admits 4 CPUs with 11Gi for `agent` and no other size. The table and the policy change in this one pull request.
-- The query of `prometheus.oom_kills_devops` joins `kube_pod_init_container_status_terminated_reason` and `kube_pod_container_status_terminated_reason` with `or`, over a subquery `[{range}:5m]`.
+- The query of `prometheus.oom_kills_devops` joins `kube_pod_init_container_status_terminated_reason`, `kube_pod_container_status_terminated_reason` and `kube_pod_container_status_last_terminated_reason` with `or`, over a subquery `[{range}:5m]`.
 - `docs/CLUSTER.md` says that the table has one row.
 - This change adds no gate, cap or retry.
 
 ## Capabilities
 
-- `roadmap-implement-job/runner-job`: MODIFIED requirement "The Service sizes the runner Job from the plan"; REMOVED requirement "The files of a plan are the paths in its tasks".
+- `roadmap-implement-job/runner-job`: RENAMED and MODIFIED requirement "The Service sizes the runner Job from the plan" (new name "The Service gives the runner Job one row of resources"); REMOVED requirement "The files of a plan are the paths in its tasks".
 
 ## Impact
 
 - Each runner Job of the Service (implement, fix-checks, fix-conflict, infra plan and apply) requests 4 CPUs and 11Gi. The cluster has 107 GiB of free request, so 8 such pods fit. `roadmap.model_jobs` is 6 and `roadmap.implement.max_parallel_jobs` is 1 for each repository, so at most 66 GiB are in use at once.
 - A Job of a Node repository now requests more than it needs. The cost is a place on the node, not a failure.
-- The review reports an OOM kill of an init container, and still reports the `Completed` and `Error` ends as before.
+- The review reports an OOM kill of an init container, and still reports the `Completed` and `Error` ends and the kills of a container that restarted as before.
 - A running Job of the old row keeps its size, because the admission policy admits an update that keeps the pod template.
 
 ## Feasibility
@@ -38,7 +38,7 @@ The premise holds on `origin/main` at `bf4f26b5b`:
 
 - `src/devops_cli/roadmap/implement/implement_size.py` holds the two rows, `SMALL_PLAN_MAX_FILES = 10`, `plan_file_count` and `runner_size`. `implement_submit.py` sizes each Job with `runner_size(plan_file_count(tasks))`.
 - `k8s/devops/roadmap-service/admissionpolicy.yaml` admits `2`/`5Gi` and `4`/`11Gi`.
-- `catalog.yaml` reads `kube_pod_container_status_last_terminated_reason` for `prometheus.oom_kills_devops`. A live query over 7 days of the new form returned `agent OOMKilled 1`, `agent Error 5` and many `Completed` rows.
+- `catalog.yaml` reads `kube_pod_container_status_last_terminated_reason` for `prometheus.oom_kills_devops`. A live query over 7 days of the form with the three metrics returned `agent OOMKilled 1`, `agent Error 5`, `service OOMKilled 9`, `service Error 4` and many `Completed` rows.
 - The new test of the query fails on this base: the old query returns no row for an init container.
 - No open pull request and no branch of origin holds this issue.
 
