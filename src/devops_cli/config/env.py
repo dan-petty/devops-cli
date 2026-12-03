@@ -177,6 +177,12 @@ CREDENTIALS: tuple[Credential, ...] = (
         "Mattermost incoming webhook token for the alerts channel (stored in OS keyring)",
     ),
     Credential(
+        "healthchecks.ping_url",
+        "Ping URL of the outside Healthchecks check that receives the Alertmanager Watchdog "
+        "heartbeat; `devops k8s push-secrets` writes it to Secret "
+        "monitoring/alertmanager-healthchecks (stored in OS keyring)",
+    ),
+    Credential(
         "mattermost.deploys_hook",
         "Mattermost incoming webhook token for the deploys channel (stored in OS keyring)",
     ),

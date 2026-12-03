@@ -180,6 +180,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_GRAFANA_PASSWORD` | `grafana.password` | 🔒 Yes | Grafana admin password (stored in OS keyring) |
 | `DEVOPS_CLI_GRAFANA_TOKEN` | `grafana.token` | 🔒 Yes | Grafana API token (stored in OS keyring) |
 | `DEVOPS_CLI_GRAFANA_URL` | `grafana.url` | No | Grafana service URL |
+| `DEVOPS_CLI_HEALTHCHECKS_PING_URL` | `healthchecks.ping_url` | 🔒 Yes | Ping URL of the outside Healthchecks check that receives the Alertmanager Watchdog heartbeat; `devops k8s push-secrets` writes it to Secret monitoring/alertmanager-healthchecks (stored in OS keyring) |
 | `DEVOPS_CLI_INFRA_DRAIN_TIMEOUT_SECONDS` | `infra.drain_timeout_seconds` | No | The time in seconds that the drain of one node may take. A pod on the node with a longer grace period makes the bound its grace period and 60 s more |
 | `DEVOPS_CLI_INFRA_NODE_READY_TIMEOUT_SECONDS` | `infra.node_ready_timeout_seconds` | No | The longest time in seconds that `devops infra` waits for a node to be Ready again |
 | `DEVOPS_CLI_INFRA_PLAN_MAX_AGE_HOURS` | `infra.plan_max_age_hours` | No | The age in hours after which a plan of an infra repo is too old to apply |

@@ -306,6 +306,7 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             ("deployment/grafana", "deployment/grafana-image-renderer"),
         ),
         ("monitoring/alertmanager-mattermost", "url", "infra", False, None, None, ()),
+        ("monitoring/alertmanager-healthchecks", "url", "infra", False, None, None, ()),
         ("argocd/argocd-notifications-secret", "github-appID", "infra", True, None, None, ()),
         (
             "argocd/argocd-notifications-secret",
