@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.11](https://github.com/dan-petty/devops-cli/compare/v0.273.10...v0.273.11) (2026-12-03)
+
+
+### Bug Fixes
+
+* **agents:** give the top-level instruction steps to agents ([#8243](https://github.com/dan-petty/devops-cli/issues/8243)) ([3fc4df4](https://github.com/dan-petty/devops-cli/commit/3fc4df42666222be7b5f9bf6453987549fc6adad))
+* **repos:** give the Service onboard round copier and its token ([#8234](https://github.com/dan-petty/devops-cli/issues/8234)) ([1cccf85](https://github.com/dan-petty/devops-cli/commit/1cccf8574398d45a347f519e9cc3eb9834dfdb36))
+* **roadmap:** count open sub-issues in the tracker test ([#8226](https://github.com/dan-petty/devops-cli/issues/8226)) ([c303919](https://github.com/dan-petty/devops-cli/commit/c303919b74a2df8352d52f6f8d140e0c2b95bb85))
+* **roadmap:** the owner classes of resolve follow the agent steps ([#8254](https://github.com/dan-petty/devops-cli/issues/8254)) ([cc417db](https://github.com/dan-petty/devops-cli/commit/cc417db57f6525f14ea5230df47f3cb475eb8163))
+
+
+### Code Refactoring
+
+* **roadmap:** supersede ADR 0021 with three job records ([#8240](https://github.com/dan-petty/devops-cli/issues/8240)) ([4b0185d](https://github.com/dan-petty/devops-cli/commit/4b0185d9a858a697bf737c41044a163526d7bb5c)), closes [#5245](https://github.com/dan-petty/devops-cli/issues/5245) [#5246](https://github.com/dan-petty/devops-cli/issues/5246) [#5502](https://github.com/dan-petty/devops-cli/issues/5502)
+
 ## [0.273.10](https://github.com/dan-petty/devops-cli/compare/v0.273.9...v0.273.10) (2026-12-03)
 
 
