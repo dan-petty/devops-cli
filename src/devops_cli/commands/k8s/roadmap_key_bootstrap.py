@@ -165,8 +165,10 @@ def _gateway(gateway_url: str | None, master_key: str) -> _Gateway:
 
 
 def _key_id(key: str) -> str:
-    """The id of `key` on the gateway, its SHA-256 hash. It names a key and is no secret."""
-    return hashlib.sha256(key.encode()).hexdigest()
+    """The id of `key` on the gateway, its SHA-256 hash. LiteLLM names a key by this hash and
+    advises it for `GET /key/info`, so the key stays out of the URL and the access log. The hash
+    names a key: it is no password hash and protects no value."""
+    return hashlib.sha256(key.encode(), usedforsecurity=False).hexdigest()
 
 
 def _mint(
