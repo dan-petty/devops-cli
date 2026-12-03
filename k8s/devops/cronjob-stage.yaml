@@ -294,12 +294,16 @@ spec:
             - name: prepare-home
               emptyDir:
                 sizeLimit: 2Gi
+            # The checks of a repository write their temporary files here. The first live stage Job
+            # (2026-12-03, #7971) passed 1 GiB in the `agent` phase and the kubelet evicted the pod.
+            # The `agent` of cronjob-runner.yaml has the same size (#7953).
             - name: agent-tmp
               emptyDir:
-                sizeLimit: 1Gi
+                sizeLimit: 4Gi
+            # The uv cache: 1.16 GB measured on 2026-11-22 (#3700), so 1 GiB is too small.
             - name: agent-home
               emptyDir:
-                sizeLimit: 1Gi
+                sizeLimit: 4Gi
             # The new repository of publish, about 160 MB for devops-cli (#6743).
             - name: publish-tmp
               emptyDir:
