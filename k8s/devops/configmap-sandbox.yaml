@@ -93,21 +93,6 @@ data:
         stage:
           model: openrouter/deepseek/deepseek-v4.1-flash-1017
           context_window: 256000
-        # The review run of a plan has the read tools of the planner, so it takes the default
-        # window of 32,768 tokens when it sets none. The run ends its tools at three quarters of
-        # the window, which is 24,576 tokens: too soon for the first request and 8 tool calls
-        # (#3911). A run that the window ends too soon fails the item.
-        stage_review:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
-          context_window: 256000
-        # The step fix-plan repairs a plan with the stage planner and its review, on tasks of its
-        # own, so a trial of the stage job does not move it.
-        fix_plan:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
-          context_window: 256000
-        fix_plan_review:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
-          context_window: 256000
         # Refine ran a trial on the local model from 2026-11-16, and returned to DeepSeek on the
         # same day: 2 of its first 8 runs ended with no structured reply (UnexpectedModelBehavior).
         refine:
@@ -190,10 +175,7 @@ data:
     # task groups that each fit `step_tokens`. `limit` applies only to a `devops roadmap stage`
     # run that a person starts. At `planned_limit` open Planned items it plans only items with the priority
     # P0-Critical or P1-High. A repository's ConfigMap changes the filter; an entry is
-    # `family=value` over status, priority, type, value or effort. The `toolset` names the tools
-    # of a plan run: `extended` adds `references`, `read_issue` and `find_issues`, which read
-    # GitHub with the token of the Service; `base` has the nine tools that read the staged
-    # commit only.
+    # `family=value` over status, priority, type, value or effort.
     roadmap:
       # The MCP server that the stage and implement jobs call at `<url>/<role>/mcp`. A job adds
       # the remote tools of its role only when `roadmap.stage.mcp` or `roadmap.implement.mcp` is
@@ -232,7 +214,6 @@ data:
         limit: 3
         planned_limit: 20
         step_tokens: 64000
-        toolset: extended
         # The stage Jobs that run at once in the cluster, for every repository together (#4559).
         # Each Job plans one item in a pod of its own, with one model call in flight.
         jobs: 1
@@ -243,34 +224,15 @@ data:
         # costs about 6 counted GitHub requests.
         backlog_interval_minutes: 4
         backlog_threshold: 10
-        # The limits that end a stage attempt (#5440) are twice the code defaults, by the owner
+        # The limit that ends a stage attempt (#5440) is twice the code default, by the owner
         # decision of 2026-11-13 for the jobs under 80%, and again on 2026-11-16 (#5583).
-        # `gate_returns` is 8 since 2026-11-19: from 2026-11-16, 5 of the 6 gate refusals ended at
-        # return 6, and stage passed 49% of its attempts in 7 days. The settings refuse a value
-        # above 12.
-        verify_repair_rounds: 4
-        verify_repair_rounds_ceiling: 8
-        gate_returns: 8
-        gate_return_extensions: 2
         plan_defect_limit: 6
-        max_requests: 500
-        max_tool_calls: 400
       # What TypeSafe Jev does in intake (#4395, ADR 0019): `off` makes no request, `shadow` keeps
       # the triage model for every label and records the Jev answers in the job record of each
       # issue (`devops roadmap eval jev --from-shadow` reads them), `on` lets Jev decide. Jev
       # must not decide yet.
       intake:
         jev: "off"
-      # The row fix_plan repairs one plan pull request with the label verdict/fix-plan in a round
-      # (#5061, ADR 0021 section 8). `off` sends no request, `plan` logs the pull request that it
-      # would take and writes nothing, and `on` revises the plan with the models of the tasks
-      # fix_plan and fix_plan_review and pushes a better revision. Each new row starts in `plan`, and a person sets `on`.
-      fix_plan:
-        mode: plan
-        # The limits of an attempt, twice the code defaults (#5583).
-        time_budget_seconds: 7200
-        head_attempts: 4
-        revisions: 6
       # The row open opens the pull request of a pushed delivery branch that the job record of an
       # open item names and that has no pull request (#5974). `off` sends no request, `plan` logs
       # each branch and writes nothing, and `on` runs the open step, which checks the title, the
@@ -299,13 +261,6 @@ data:
       # implement, stage and fix-checks Jobs, with the fix-checks Jobs first (#6017). The owner
       # chose 6 on 2026-11-16. The code default is 2.
       model_jobs: 6
-      # The mode of each decision point (ADR 0020): `off`, `shadow` or `on`. The verify screen
-      # (`stage.verify_screen`) asks the decision model before the model review of a plan. In
-      # `shadow` the review always runs and the log records the band and the result of the review.
-      # A point asks no model while `ai.decision_model` is empty. Turn a point `on` only after a
-      # person reads its shadow records and its fit.
-      decisions:
-        stage.verify_screen: shadow
       # The alternatives row takes `first_pass_limit` items in a round while an item has no
       # check, and `limit` items after, when every item has a check and a round only rechecks.
       alternatives:
