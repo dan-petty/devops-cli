@@ -46,9 +46,8 @@ create, and creates no Job for an item that this judge leaves out (#8001). It
 creates one Job for the first of the rest, from CronJob `devops-cli-runner` through the launcher seam
 (`job_launcher.launch`), with the item's arguments and a token for the one repository
 (`service.github_app.token_repository`). The record
-of the item then names the Job. The Job has the CPU and the memory of the row of the size table
-that fits the number of files in the tasks of the plan, each limit equal to its request
-(`implement_size.py`, #3193, #7422).
+of the item then names the Job. The Job has the CPU and the memory of the row of the size table,
+each limit equal to its request (`implement_size.py`, #3193, #7422, #8213).
 
 **Clear.** After the report, the round clears the stop of each item that the Service set Blocked
 when a person asked for a retry, when the stop is `job` and a continuation is left (#3721), or when
@@ -142,7 +141,7 @@ from devops_cli.roadmap.implement.implement import (
 )
 from devops_cli.roadmap.implement.implement_deadline import manage_deadlines
 from devops_cli.roadmap.implement.implement_parallel import change_files, conflicts
-from devops_cli.roadmap.implement.implement_size import RunnerSize, plan_file_count, runner_size
+from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import RunnerUnit, is_service_poll_paused, launch, model_slots
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from devops_cli.roadmap.plan_read import tasks_at, tree_files
@@ -616,22 +615,12 @@ def _report_ended(
     return tuple(reported)
 
 
-def _size_of(source: Path | str, planned: PlannedChanges, target: ImplementTarget) -> RunnerSize:
-    """The row of the size table for the plan of `target`. The plan is on the default branch for a
-    Planned item and on the branch of the item for a Staged one. Raises `GitOperationError` when
-    git cannot read it."""
-    rev = f"origin/{planned.default if target.planned else target.branch}"
-    tasks = tasks_at(Path(source), rev, target.item.number, operation=GIT_OPERATION)
-    return runner_size(plan_file_count(tasks))
-
-
 def _create(
     store: RoadmapStore,
     jobs: ClusterJobs,
     repo: str,
     target: ImplementTarget,
     label: str,
-    size: RunnerSize,
 ) -> str | None:
     """Claim the item and record the Job on it, then create the Job. The record comes first: a
     record that fails after the create would leave a Job that no item names, and a Job that dies
@@ -661,7 +650,7 @@ def _create(
         repo=ref,
         item=number,
         args=("roadmap", "implement", "--repo", repo, "--item", str(number), "--confirm"),
-        size=size,
+        size=RUNNER_SIZES[0],
         name=name,
         deadline=settings.deadline_extension_seconds,
         labels={
@@ -832,8 +821,7 @@ def _create_if_taken(
     )
     if now.selected:
         (target,) = now.selected
-        size = _size_of(source, planned, target)
-        name = _create(store, api, repo, target, label, size)
+        name = _create(store, api, repo, target, label)
         return name, name is None
     held = store.item(number)
     if held is not None and claimed_by(held) is not None:

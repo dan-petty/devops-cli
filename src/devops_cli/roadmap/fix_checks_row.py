@@ -10,8 +10,8 @@ named `RepoRef.unit_name(FIX_CHECKS, "<pr>:<head>:<check>", item)`, so the same 
 give the same name and a second create gets 409. The Job runs `devops roadmap step fix-checks
 --repo <owner/name> --pull <pr> --head <head> --check <check>`, with `--confirm` in mode `on`, and
 without it in mode `plan`, where the step logs the action that it would take and writes nothing.
-The Job has the large row of the size table: it runs the check of a whole pull request again, and
-the row reads no plan. Its deadline is `fix_checks_deadline`.
+The Job has the row of the size table: it runs the check of a whole pull request again. Its
+deadline is `fix_checks_deadline`.
 
 **One Job for each pull request.** While a fix Job of a pull request runs or waits, no unit of that
 pull request gets a Job (#6018). Thus two checks that fail on one head do not hold two model
@@ -151,8 +151,7 @@ _RESULT_CONTAINERS: Final[tuple[str, ...]] = (
 # The `job` value of the result line of each step (`FixChecksReport.to_json`, `FixConflictReport`).
 _STEP_JOB: Final[str] = "fix_checks"
 _CONFLICT_STEP_JOB: Final[str] = "fix_conflict"
-_SMALL = RUNNER_SIZES[0]
-_LARGE = RUNNER_SIZES[-1]
+_ROW = RUNNER_SIZES[0]
 # The units that the record of one item keeps, the last written first to go after the others.
 _MAX_UNITS: Final[int] = 8
 # Fix-conflict results that end resolution of a conflicting head without retry (#5028).
@@ -338,7 +337,7 @@ def fix_unit(
         repo=ref,
         item=due.item,
         args=fix_args(repo, due, confirm=confirm),
-        size=_LARGE,
+        size=_ROW,
         name=ref.unit_name(ServiceRow.FIX_CHECKS, _attempt_key(due, attempt), due.item),
         deadline=fix_checks_deadline(load_settings().roadmap.implement),
         annotations={
@@ -360,7 +359,7 @@ def fix_conflict_unit(
         repo=ref,
         item=due.item,
         args=fix_conflict_args(repo, due, confirm=confirm),
-        size=_SMALL,
+        size=_ROW,
         name=ref.unit_name(ServiceRow.FIX_CONFLICT, _attempt_key(due, attempt), due.item),
         deadline=fix_checks_deadline(load_settings().roadmap.implement),
         annotations={
