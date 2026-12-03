@@ -113,8 +113,10 @@ from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.exceptions.roadmap import RoadmapImplementError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
+    BRANCH_ANNOTATION,
     ITEM_LABEL,
     RUNNER_TEMPLATE,
+    WORKTREE_ANNOTATION,
     image_digest,
     repository_label,
     runner_job_name,
@@ -621,6 +623,7 @@ def _create(
     repo: str,
     target: ImplementTarget,
     label: str,
+    source: Path | str,
 ) -> str | None:
     """Claim the item and record the Job on it, then create the Job. The record comes first: a
     record that fails after the create would leave a Job that no item names, and a Job that dies
@@ -658,7 +661,9 @@ def _create(
             ITEM_LABEL: str(number),
         },
         annotations={
-            CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT: str(int(datetime.now(UTC).timestamp()))
+            CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT: str(int(datetime.now(UTC).timestamp())),
+            BRANCH_ANNOTATION: target.branch,
+            WORKTREE_ANNOTATION: str(source),
         },
     )
     try:
@@ -821,7 +826,7 @@ def _create_if_taken(
     )
     if now.selected:
         (target,) = now.selected
-        name = _create(store, api, repo, target, label)
+        name = _create(store, api, repo, target, label, source)
         return name, name is None
     held = store.item(number)
     if held is not None and claimed_by(held) is not None:

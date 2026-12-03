@@ -79,6 +79,20 @@ def _label_values(name: str, label: str) -> set[str]:
     return {value for labels in _series(name) for key, value in labels if key == label}
 
 
+def test_no_service_series_carries_an_item_branch_or_worktree_label() -> None:
+    """The Job panels of the Service dashboard read the item, branch and worktree of a Job from the
+    kube-state-metrics series. A Service series with such a label would have one value for each
+    item or branch, which is an unbounded set (#4621)."""
+    _manager(REPOS)
+
+    samples = [sample for family in GLOBAL_METRICS.registry.collect() for sample in family.samples]
+    unbounded = {"item", "branch", "worktree"}
+    assert (
+        any(sample.name == CONST_SERVICE_METRIC_JOBS for sample in samples),
+        sorted({key for sample in samples for key in sample.labels} & unbounded),
+    ) == (True, [])
+
+
 def test_each_failure_class_exists_at_zero_for_each_repository() -> None:
     _manager(REPOS)
 

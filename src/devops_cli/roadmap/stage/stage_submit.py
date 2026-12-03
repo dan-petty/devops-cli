@@ -80,6 +80,7 @@ from devops_cli.k8s.cluster_job import (
     OWNER_LABEL,
     REPO_LABEL,
     STAGE_TEMPLATE,
+    stage_job_annotations,
     stage_job_env,
     stage_job_labels,
     stage_job_name,
@@ -95,6 +96,7 @@ from devops_cli.roadmap.round_log import log_failed_item
 from devops_cli.roadmap.stage.stage import (
     StageFailure,
     StagePlan,
+    StageTarget,
     StageWriter,
     emit_stage_results,
     parse_filters,
@@ -305,15 +307,17 @@ def _submit(
     store: RoadmapStore,
     api: ClusterJobs,
     repo: str,
-    item: Item,
+    target: StageTarget,
     name: str,
     cronjob: dict[str, Any],
     now: datetime,
+    source: Path,
 ) -> str | None:
-    """Check `item` out for the Job `name`, then create the Job. The check-out comes first: a
+    """Check the item of `target` out for the Job `name`, then create the Job. The check-out comes first: a
     round that dies between the two leaves a check-out of a Job that does not exist, which the
     next round recovers as `evicted`. `created`, `existed` for a create that got 409, or None, with
     nothing written, when an agent or a person claimed the item since the read."""
+    item = target.item
     ref = RepoRef(repo)
     seconds = int(cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"])
     deadline = (now + timedelta(seconds=seconds)).astimezone(UTC)
@@ -330,6 +334,7 @@ def _submit(
             template=STAGE_TEMPLATE,
             env=stage_job_env(ref, name, deadline),
             labels=stage_job_labels(ref, item.number),
+            annotations=stage_job_annotations(target.branch, str(source)),
             name=name,
             cronjob=cronjob,
         )
@@ -393,7 +398,7 @@ def run_stage_round(
             if old is not None and old.state is not JobState.RUNNING and name not in deleted:
                 api.delete_job(name)
                 deleted.append(name)
-            result = _submit(store, api, repo, target.item, name, cronjob, at)
+            result = _submit(store, api, repo, target, name, cronjob, at, Path(source))
         except GitHubNotAnIssueError as gone:
             gone.require_issue(target.item.number)
             continue

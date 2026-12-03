@@ -50,6 +50,11 @@ OWNER_LABEL = "roadmap.devops-cli/owner"
 REPO_LABEL = "roadmap.devops-cli/repo"
 ITEM_LABEL = "roadmap.devops-cli/item"
 REPOSITORY_ANNOTATION = "roadmap.devops-cli/repository"
+# The branch of the item and the clone path of the round that submits the Job (#4621). They are
+# annotations, not labels: a branch holds characters that a label value refuses, and the
+# Service dashboard reads them from `kube_job_annotations`.
+BRANCH_ANNOTATION = "roadmap.devops-cli/branch"
+WORKTREE_ANNOTATION = "roadmap.devops-cli/worktree"
 # The input key of a fix unit (`<pr>:<head>:<check>`), its attempt, and the outcome that the
 # Service read from the result line of an ended unit (#5027).
 UNIT_KEY_ANNOTATION = "roadmap.devops-cli/unit-key"
@@ -157,6 +162,12 @@ def stage_job_labels(repo: RepoRef, item: int) -> dict[str, str]:
         REPO_LABEL: repo.repo_label,
         ITEM_LABEL: str(item),
     }
+
+
+def stage_job_annotations(branch: str, worktree: str) -> dict[str, str]:
+    """The annotations of the stage Job of an item and of its pod: the branch of the item and the
+    clone path of the round that submits the Job (#4621)."""
+    return {BRANCH_ANNOTATION: branch, WORKTREE_ANNOTATION: worktree}
 
 
 def stage_jobs_selector() -> dict[str, str]:

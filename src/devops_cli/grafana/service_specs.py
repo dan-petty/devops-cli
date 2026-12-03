@@ -111,6 +111,9 @@ class ServiceSpec(BaseModel):
     slo_window_days: int = Field(default=30, gt=0)
     saturation: tuple[Resource, ...] = Field(default=("memory", "cpu"), min_length=1, max_length=2)
     logs: bool = True
+    # The row Service jobs: the table of the Jobs of the Roadmap Service with their branch,
+    # clone and state, and the Work log of the selected Job (#4621).
+    jobs: bool = False
     profiles: tuple[ProfileType, ...] = ()
 
     @model_validator(mode="after")
