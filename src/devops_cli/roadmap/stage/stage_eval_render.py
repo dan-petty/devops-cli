@@ -167,8 +167,18 @@ def score_json(
         "case_runs": [
             {
                 "name": run.name,
+                "arm": run.arm,
                 "outcome": str(run.outcome),
                 "reason": mask_secrets(run.reason),
+                "first": None
+                if run.first is None
+                else {
+                    str(gate): [mask_secrets(problem) for problem in problems]
+                    for gate, problems in run.first.items()
+                },
+                "plan_check": None
+                if run.first_plan_check is None
+                else [mask_secrets(line) for line in run.first_plan_check],
             }
             for run in score.case_runs
         ],

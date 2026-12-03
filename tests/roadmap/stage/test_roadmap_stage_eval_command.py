@@ -343,7 +343,16 @@ def test_a_live_run_with_a_failed_case_exits_1(
     assert (
         report["case_runs"]
         == stored["case_runs"]
-        == [{"name": "live-case", "outcome": "failed", "reason": "provider: the model is down"}]
+        == [
+            {
+                "name": "live-case",
+                "arm": "A",
+                "outcome": "failed",
+                "reason": "provider: the model is down",
+                "first": None,
+                "plan_check": None,
+            }
+        ]
     )
 
 

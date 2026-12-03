@@ -1890,7 +1890,9 @@ class RoadmapCommandHelp:
     eval_stage_form: str = (
         "The form `compare <toolset>...`: run two or more toolsets over the same cases and print "
         "one table with the defects, the tool calls, the requests, the tokens, the time and the "
-        "cost of each toolset, and one delta line against the first."
+        "cost of each toolset, and one delta line against the first. The form `arms <report>...`: "
+        "read stored reports, pair the cases of arm A and arm B, and print the exact McNemar p "
+        "and the lift of arm B."
     )
     eval_stage_case: str = (
         "Run only this case, by folder name or issue number. Repeat the option for more cases."
@@ -1918,6 +1920,14 @@ class RoadmapCommandHelp:
     eval_stage_no_toolbox: str = (
         "Plan each case with one model call and no tool, as the job did before the toolbox. "
         "Run the same model with and without this option to compare the two scores."
+    )
+    eval_stage_arm: str = (
+        "The planner input of the live run. A is the input of the job. B adds the guide text of "
+        "`docs/roadmap/stage-guide.md` to the instructions of the planner. Each result row names "
+        "its arm. Default: A."
+    )
+    eval_stage_guide: str = (
+        "The guide file that arm B reads. Default: `docs/roadmap/stage-guide.md`."
     )
     eval_stage_replay: str = (
         "Make no model call. Run the recorded plans through the gates and report which known "

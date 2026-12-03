@@ -3,7 +3,8 @@
 The command runs the real stage code on each case of `tests/fixtures/roadmap_eval/stage/` with the
 model of the `stage` task, or with `--model`, and prints a score for each type of defect. The
 model plans with the read-only toolbox of the job; `--no-toolbox` plans with one call and no tool,
-so two runs of one model compare (#3037). It
+so two runs of one model compare (#3037). `--arm B` adds the guide text to the planner input, and
+the form `arms` pairs the arms of stored reports (#5501). It
 stores the score as JSON under the data directory. `--replay` makes no model call: it runs the
 recorded plans through the deterministic gates and reports the defects each gate catches.
 """
@@ -16,7 +17,7 @@ from typing import Annotated, Any
 
 import typer
 
-from devops_cli.config.defaults import StageToolset
+from devops_cli.config.defaults import StageArm, StageToolset
 from devops_cli.core.repo import find_repo_root, resolve_store_path
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_request_plan
 from devops_cli.exceptions import ValidationError
@@ -107,6 +108,8 @@ def _run(
     dry_run: bool,
     as_json: bool,
     toolbox: bool,
+    arm: StageArm,
+    guide: Path | None,
 ) -> None:
     from devops_cli.ai.client import get_llm_client
     from devops_cli.ai.spend.ledger import observe_llm_calls
@@ -118,6 +121,7 @@ def _run(
         load_cases,
         select_cases,
     )
+    from devops_cli.roadmap.stage.stage_eval_guide import load_guide
     from devops_cli.roadmap.stage.stage_eval_render import (
         planned_calls,
         render_score,
@@ -144,12 +148,21 @@ def _run(
             [note] if (note := left_out_note(left_out)) else [],
         )
         return
+    guide_text = load_guide(guide) if arm == "B" else ""
     client = get_llm_client(task="stage", settings=settings, model=model)
     name = model or settings.ai.for_task("stage").model
     planner = _eval_model(model, "stage") if toolbox else None
     usage = RunUsage()
     with observe_llm_calls(usage.add):
-        runs = run_cases(cases, client, source or find_repo_root(), toolbox=planner, toolset=chosen)
+        runs = run_cases(
+            cases,
+            client,
+            source or find_repo_root(),
+            toolbox=planner,
+            toolset=chosen,
+            arm=arm,
+            guide=guide_text,
+        )
     score = score_runs(name, cases, runs, left_out=left_out, toolset=chosen)
     now = datetime.now(UTC)
     report = score_json(
@@ -164,6 +177,21 @@ def _run(
     if failed:
         print_error(MESSAGES.roadmap.stage_eval_failed.format(failed=failed))
         raise typer.Exit(1)
+
+
+def _arms(reports: tuple[str, ...], *, as_json: bool) -> None:
+    """Pair the rows of arm A and arm B in the stored reports and print the exact McNemar p."""
+    from devops_cli.roadmap.stage.stage_eval_arms import (
+        arms_json,
+        compare_arms,
+        read_rows,
+        render_arms,
+    )
+
+    if not reports:
+        raise ValidationError(MESSAGES.roadmap.stage_eval_arms_no_report, field="arms")
+    result = compare_arms(read_rows([Path(report) for report in reports]))
+    write_stdout(arms_json(result) if as_json else render_arms(result))
 
 
 def _compare(
@@ -288,10 +316,20 @@ def eval_stage_cmd(
     no_toolbox: Annotated[
         bool, typer.Option("--no-toolbox", help=HELP.roadmap.eval_stage_no_toolbox)
     ] = False,
+    arm: Annotated[StageArm, typer.Option("--arm", help=HELP.roadmap.eval_stage_arm)] = "A",
+    guide: Annotated[
+        Path | None, typer.Option("--guide", help=HELP.roadmap.eval_stage_guide)
+    ] = None,
 ) -> None:
     """Score the stage job on the golden set: the live run, or the replay through the gates."""
     names = tuple(case or ())
     words = tuple(form or ())
+    if words and words[0] == "arms":
+        _arms(words[1:], as_json=as_json)
+        return
+    live = not (words or record or replay)
+    if arm != "A" and not live:
+        raise ValidationError(MESSAGES.roadmap.stage_eval_arm_live_only, field="arm")
     if words:
         if words[0] != "compare":
             raise ValidationError(
@@ -328,4 +366,6 @@ def eval_stage_cmd(
         dry_run=dry_run or is_dry_run(),
         as_json=as_json,
         toolbox=not no_toolbox,
+        arm=arm,
+        guide=guide,
     )
