@@ -1,3 +1,11 @@
+# The OpenSpec config of this repository. This file tells devops-cli that the repository plans each
+# roadmap item as an OpenSpec change in openspec/changes/<issue>-<slug>/. The stage job of devops-cli
+# writes each change with the context and the rules of this file, and `devops pr create` asks each
+# pull request body for its lines `Closes` and `Change:`. The template of dan-petty/github-workflows
+# gives the rules of the jobs of devops-cli, and no fact of this repository: an agent writes the
+# first line of context from README.md, in at most 300 characters. A second agent compares the line
+# with README.md in one comment; after 2 failed retries the first agent stops and comments the
+# evidence.
 schema: spec-driven
 # The skills stay in the repository, so a cloud agent or a fresh clone reads them (ADR 0010).
 # OpenSpec 2.1 reads this choice and does not ask it again.
@@ -37,13 +45,13 @@ rules:
     - >-
       Write the tasks of the one pull request in "## <n>. <Group title>" groups. The pull request that closes the issue leaves no task unticked.
     - >-
-      Give each group a kind. A `behavior` group adds or changes what the code does: order its tasks as failing test, then implementation, and name each task's verification command on a nested line under the task that starts with `Verification:` and holds the command in one code span, with `$ ` before the command (the implement step runs only the code spans that start with `$ `, and reads every other code span of the line as prose), such as `uv run devops ci test tests/roadmap/test_<feature>.py`, where the folder under `tests/` mirrors the package of the code under `src/devops_cli/`. Every other group (documents, manifests, workflows, a deletion or a refactor that keeps behavior, test-only edits, data) has no test: it gives its work with a verification command that can run again, such as `uv run devops ci docs`, `uv run devops ci --check --only k8s`, `uv run devops openspec check` or `! git grep -n <name> src/ tests/` (a command that exits 0 when it finds nothing), or the steps of a repeatable manual check. A documentation task comes last, in a group that changes a document. A group that names no verification command is ticked by the job when its exit checks pass.
+      Give each group a kind. A `behavior` group adds or changes what the code does: order its tasks as failing test, then implementation, and name each task's verification command on a nested line under the task that starts with `Verification:` and holds the command in one code span, with `$ ` before the command (the implement step runs only the code spans that start with `$ `, and reads every other code span of the line as prose), such as `uv run devops ci test tests/roadmap/test_<feature>.py`, where the folder under `tests/` mirrors the package of the code under `src/devops_cli/`. Every other group (documents, manifests, workflows, a deletion or a refactor that keeps behavior, test-only edits, data) has no test: it gives its work with a verification command that can run again, such as `uv run devops ci docs`, `uv run devops ci --check --only k8s`, `uv run devops openspec check` or `! git grep -n <name> src/ tests/` (a command that exits 0 when it finds nothing), or the steps of a repeatable check that an agent runs. A documentation task comes last, in a group that changes a document. A group that names no verification command is ticked by the job when its exit checks pass.
     - >-
       Delete obsolete code and its tests in the group that replaces them.
     - >-
       A group that changes a command, an option or a message under `src/devops_cli/commands/` or `src/devops_cli/lang/` regenerates the documentation with `devops docs generate`. A group that changes only a document does not. No group edits CHANGELOG.md: the pull request title is the changelog line.
     - >-
-      Work the item will not do is a plain bullet, with no checkbox, naming its follow-up issue under "## Workflow follow-up". A check only a person can run is a plain bullet starting "Pending a person:". A change that alters a path under `src/` ends with the plain bullet "Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD)." A change with no path under `src/` has no such bullet.
+      Work the item will not do is a plain bullet, with no checkbox, naming its follow-up issue under "## Workflow follow-up". An agent runs each check that a command can do, also of a repository setting or a homelab node, as a task with a verification command; after 2 failed retries it stops and comments the evidence. A second agent compares the result with the acceptance criteria in one comment, and a step that cannot be undone also gets a comparison of 2 options against a named best-practice source before it runs. Only a check that needs work on hardware, a secret value that an agent would see, the login of a person at a provider, or a merge that AGENTS.md gives to a person is a plain bullet starting "Pending a person:" that names this reason. A change that alters a path under `src/` ends with the plain bullet "Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD)." A change with no path under `src/` has no such bullet.
 
 operations:
   apply:
