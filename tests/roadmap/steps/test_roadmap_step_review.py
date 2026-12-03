@@ -237,6 +237,17 @@ def test_an_incomplete_delivery_needs_a_fix() -> None:
     assert (judged.verdict, judged.reason) == (Verdict.NEEDS_FIX, "Task group 1 is not ticked.")
 
 
+def test_a_delivery_with_an_unmapped_criterion_needs_a_fix_and_names_it() -> None:
+    judged = rule_judgement(_facts(unmapped=("The unit posts a COMMENT review.",)))
+
+    assert judged is not None
+    assert not isinstance(judged, Waiting)
+    assert (judged.verdict, judged.evidence) == (
+        Verdict.NEEDS_FIX,
+        ("criterion `The unit posts a COMMENT review.`",),
+    )
+
+
 def test_a_green_complete_pull_request_goes_to_the_model() -> None:
     assert rule_judgement(_facts()) is None
 
@@ -344,13 +355,19 @@ class World:
     closes_before_withdraw: list[int] = field(default_factory=list)
     ready: list[tuple[str, ...]] = field(default_factory=list)
 
-    def item(self, *labels: str, record: dict[Any, str | None] | None = None, **seed: Any) -> int:
+    def item(
+        self,
+        *labels: str,
+        record: dict[Any, str | None] | None = None,
+        body: str = BODY,
+        **seed: Any,
+    ) -> int:
         number = self.store.seed_issue(
-            "Add the sample", body=BODY, labels=["priority/p2-medium", *labels], **seed
+            "Add the sample", body=body, labels=["priority/p2-medium", *labels], **seed
         )
         held = self.store.item(number)
         assert held is not None
-        marks: dict[Any, str | None] = {StageRecordKey.TEXT_HASH: body_hashes(BODY)[0]}
+        marks: dict[Any, str | None] = {StageRecordKey.TEXT_HASH: body_hashes(body)[0]}
         self.store.set_marks(held, marks | (record or {}))
         return number
 
@@ -437,6 +454,10 @@ class World:
         self.api.route(
             "POST", f"/repos/{REPO}/issues/{number}/comments", github_json({"id": 1}, status=201)
         )
+        self.api.route("GET", f"/repos/{REPO}/pulls/{number}/reviews?per_page=100", github_json([]))
+        self.api.route(
+            "POST", f"/repos/{REPO}/pulls/{number}/reviews", github_json({"id": 1}, status=201)
+        )
         self.api.route("PATCH", f"/repos/{REPO}/pulls/{number}", github_json({}))
 
         def ready(call: ProcessCall) -> subprocess.CompletedProcess[str]:
@@ -503,6 +524,14 @@ class World:
             json.loads(request.content)["body"]
             for request in self.api.sent
             if request.method == "POST" and request.url.path.endswith("/comments")
+        ]
+
+    def reviews(self) -> list[dict[str, Any]]:
+        """The bodies of the reviews that the step posted, each as GitHub received it."""
+        return [
+            json.loads(request.content)
+            for request in self.api.sent
+            if request.method == "POST" and request.url.path.endswith("/reviews")
         ]
 
     def closed(self) -> list[int]:
@@ -619,14 +648,109 @@ def test_mergeable_marks_the_draft_ready_labels_comments_and_counts_a_round(worl
     )
     assert world.ready == [("pr", "ready", str(pull), "--repo", REPO)]
     assert world.labels(pull) == ("verdict/mergeable",)
-    [comment] = world.comments()
-    assert "**Verdict: Mergeable** (`verdict/mergeable`), review 1 of 3" in comment
+    [review] = world.reviews()
+    assert world.comments() == []
+    assert (review["event"], review["commit_id"]) == ("COMMENT", HEAD)
+    assert "**Verdict: Mergeable** (`verdict/mergeable`), review 1 of 3" in review["body"]
     record = world.record(item)
     assert (record["review.pull"], record["review.rounds"], record["review.verdict"]) == (
         str(pull),
         "1",
         "mergeable",
     )
+
+
+CRITERIA_BODY = (
+    "## Problem\n\nThe sample does not work.\n\n"
+    "### Acceptance Criteria\n\n"
+    "- [ ] A test: a head with a record gets no second review.\n"
+    "- [ ] A test: the fourth round is refused.\n"
+)
+FIRST_TEST = "tests/roadmap/test_sample.py"
+
+
+def _criteria_pull(world: World, *, kind: PullKind, named: str) -> int:
+    """A pull request of an item with two acceptance criteria, whose diff changes a test file that
+    holds the text `named`."""
+    item = world.item(body=CRITERIA_BODY)
+    folder = (
+        f"openspec/changes/{item}-sample"
+        if kind is PullKind.PLAN
+        else f"openspec/changes/archive/2026-11-16-{item}-sample"
+    )
+    pull = world.pull(item, kind=kind, files=[CODE, FIRST_TEST, f"{folder}/tasks.md"])
+    route_file(world.api, REPO, FIRST_TEST, HEAD, f"# {named}\n")
+    return pull
+
+
+def test_a_delivery_whose_diff_names_only_one_criterion_needs_a_fix(world: World) -> None:
+    pull = _criteria_pull(
+        world, kind=PullKind.DELIVERY, named="A test: a head with a record gets no second review."
+    )
+    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
+
+    report = world.run(pull, judge, mode="plan")
+
+    assert (report.verdict, report.evidence, judge.cases) == (
+        Verdict.NEEDS_FIX,
+        ("criterion `A test: the fourth round is refused.`",),
+        [],
+    )
+
+
+def test_a_delivery_whose_diff_names_each_criterion_goes_on_to_the_model(world: World) -> None:
+    named = (
+        "A test: a head with a record   gets no second review.\n"
+        "# a TEST: the fourth round is refused."
+    )
+    pull = _criteria_pull(world, kind=PullKind.DELIVERY, named=named)
+    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
+
+    report = world.run(pull, judge, mode="plan")
+
+    assert (report.verdict, len(judge.cases)) == (Verdict.MERGEABLE, 1)
+
+
+def test_a_plan_is_not_checked_for_the_criteria_of_its_issue(world: World) -> None:
+    pull = _criteria_pull(world, kind=PullKind.PLAN, named="nothing of the issue")
+    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
+
+    report = world.run(pull, judge, mode="plan")
+
+    assert (report.verdict, len(judge.cases)) == (Verdict.MERGEABLE, 1)
+
+
+def test_a_head_that_holds_the_review_of_the_step_gets_no_second_review(world: World) -> None:
+    """A call that ended after the review and before the record writes no second review."""
+    item = world.item()
+    pull = world.pull(item)
+    marker = f"<!-- devops roadmap review: {pull}:{HEAD}:{body_hashes(BODY)[0][:12]} -->"
+    world.api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pull}/reviews?per_page=100",
+        github_json([{"id": 3, "body": f"{marker}\nVerdict.", "user": {"login": BOT}}]),
+    )
+
+    report = world.run(pull, mode="on", confirm=True)
+
+    assert (report.result, world.reviews()) == (ReviewResult.JUDGED, [])
+
+
+def test_a_review_of_a_person_with_the_marker_does_not_stop_the_review_of_the_step(
+    world: World,
+) -> None:
+    item = world.item()
+    pull = world.pull(item)
+    marker = f"<!-- devops roadmap review: {pull}:{HEAD}:{body_hashes(BODY)[0][:12]} -->"
+    world.api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pull}/reviews?per_page=100",
+        github_json([{"id": 3, "body": marker, "user": {"login": "someone"}}]),
+    )
+
+    world.run(pull, mode="on", confirm=True)
+
+    assert len(world.reviews()) == 1
 
 
 def test_a_second_call_on_the_same_head_and_text_is_skipped(world: World) -> None:
@@ -653,9 +777,12 @@ def test_a_failed_check_leaves_fix_checks_with_no_model_call(world: World) -> No
         "verdict/fix-implementation",
     )
     assert judge.cases == []
-    [comment] = world.comments()
-    assert "check `Static Analysis` failed" in comment
-    assert "fix-checks" in comment
+    [review] = world.reviews()
+    assert review["event"] == "COMMENT"
+    assert "check `Static Analysis` failed" in review["body"]
+    assert "fix-checks" in review["body"]
+    assert world.comments() == []
+    assert {"APPROVE", "REQUEST_CHANGES"}.isdisjoint(sent["event"] for sent in world.reviews())
     assert world.ready == []
     assert world.labels(pull) == ("verdict/fix-implementation",)
 
@@ -730,8 +857,8 @@ def test_a_discard_of_the_model_alone_labels_and_comments_and_leaves_the_close_t
     )
     assert report.action.startswith("an agent decides the discard")
     assert (world.closed(), world.withdrawn, world.labels(pull)) == ([], [], (label,))
-    [comment] = world.comments()
-    assert "an agent decides the discard" in comment
+    [review] = world.reviews()
+    assert "an agent decides the discard" in review["body"]
     held = world.store.item(item)
     assert held is not None
     assert held.status != "New"
@@ -792,19 +919,10 @@ def test_a_discard_writes_its_verdict_on_the_issue_and_links_it_from_the_pull_re
     world: World,
 ) -> None:
     """The jobs and refine read the comments of the issue, not those of the pull request, so the
-    return comment holds the reason and the evidence of the review, and the comment of the step
-    on the pull request becomes a link to it (#6194)."""
+    return comment holds the reason and the evidence of the review. The verdict is a review of the
+    pull request, and a comment on it links to the return comment (#6194, #5521)."""
     item = world.item(record={ImplementRecordKey.BRANCH: "feat/0-other"})
     pull = world.pull(item)
-    keyed = f"<!-- devops roadmap review: {HEAD} -->"
-    listing = f"/repos/{REPO}/issues/{pull}/comments?per_page=100"
-    world.api.route(
-        "GET",
-        listing,
-        github_json([]),
-        github_json([{"id": 7, "body": keyed, "user": {"login": BOT}}]),
-    )
-    world.api.route("PATCH", f"/repos/{REPO}/issues/comments/7", github_json({"id": 7}))
     judgement = Judgement(
         Verdict.DISCARD_IMPLEMENTATION,
         "The work cannot be fixed.",
@@ -816,15 +934,11 @@ def test_a_discard_writes_its_verdict_on_the_issue_and_links_it_from_the_pull_re
     )
 
     (returned,) = [c for c in world.store.comments_on(item) if "review discarded" in c.body]
-    (posted,) = world.comments()
-    (linked,) = [
-        json.loads(request.content)["body"]
-        for request in world.api.sent
-        if request.method == "PATCH" and request.url.path.endswith("/comments/7")
-    ]
+    (review,) = world.reviews()
+    (linked,) = world.comments()
     assert (
         [text in returned.body for text in (judgement.reason, *judgement.evidence)],
-        judgement.reason in posted,
+        judgement.reason in review["body"],
         returned.url is not None and returned.url in linked,
         judgement.reason in linked,
     ) == ([True, True], True, True, False)

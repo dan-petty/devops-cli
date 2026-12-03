@@ -38,6 +38,7 @@ from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.implement.implement_pull import Answer, ChangeFacts, Draft, DraftKind
 from devops_cli.roadmap.pr_verdict import PullKind, pull_kind
 from devops_cli.roadmap.stage.stage_change import safe_text
+from devops_cli.roadmap.stage.stage_criteria import acceptance_criteria, one_line
 from devops_cli.roadmap.steps.fix_plan import comment_open_findings, plan_comment
 from devops_cli.roadmap.steps.ready import draft_readiness
 from devops_cli.roadmap.stores.store import (
@@ -56,6 +57,8 @@ if TYPE_CHECKING:
 # The most characters of one text of the model in a comment, and the most evidence lines.
 TEXT_CHARS: Final[int] = 600
 EVIDENCE_LINES: Final[int] = 10
+# The most files of the diff that the criterion check reads at the head.
+_CRITERIA_FILES: Final[int] = 40
 # The commits of the base branch that the read of the related work walks back to the merge base.
 _HISTORY_DEPTH: Final[int] = 50
 _PAGE: Final[int] = 100
@@ -109,7 +112,8 @@ class ReviewFacts:
     the item is not the text that the plan came from, `folder` the change folder of the item in the
     diff, `findings` the open findings of the last plan comment, `threads` the place of each
     unresolved review thread, `incomplete` the reason of `draft_readiness` when it refuses, and
-    `ready_by` the login that last marked the pull request ready for review, or None."""
+    `ready_by` the login that last marked the pull request ready for review, or None, and
+    `unmapped` the acceptance criteria of the issue that no file of the diff names (#5521)."""
 
     pull: int
     kind: PullKind
@@ -130,6 +134,7 @@ class ReviewFacts:
     threads: tuple[str, ...] = ()
     incomplete: str | None = None
     ready_by: str | None = None
+    unmapped: tuple[str, ...] = ()
 
 
 class ReplyVerdict(StrEnum):
@@ -391,6 +396,38 @@ def _incomplete(
     return str(readiness.reason) if readiness.answer is Answer.REFUSE else None
 
 
+def _names_criteria(path: str) -> bool:
+    """Whether a file of the diff can name a criterion: a Markdown file of the plan or the specs
+    under `openspec/`, or a Python test under `tests/`."""
+    return (path.startswith("openspec/") and path.endswith(".md")) or (
+        path.startswith("tests/") and path.endswith(".py")
+    )
+
+
+def unmapped_criteria(
+    client: GitHubClient,
+    repo: str,
+    status: PullStatus,
+    item: Item,
+    kind: PullKind,
+    files: Sequence[str],
+) -> tuple[str, ...]:
+    """The acceptance criteria of the issue of a delivery that no file of the diff names, in the
+    order of the issue (#5521). A file names a criterion when its text holds the text of the
+    criterion with white space folded and case ignored. A plan is not checked: the stage job
+    checks its `## Criteria`."""
+    if kind is not PullKind.DELIVERY:
+        return ()
+    criteria = acceptance_criteria(item.body)
+    if not criteria:
+        return ()
+    named = [path for path in files if _names_criteria(path)][:_CRITERIA_FILES]
+    text = one_line(
+        "\n".join(client.get_file_at(repo, path, status.head_sha) or "" for path in named)
+    ).casefold()
+    return tuple(each for each in criteria if one_line(each).casefold() not in text)
+
+
 def read_facts(
     store: RoadmapStore, repo: str, pull: int, status: PullStatus, item: Item
 ) -> ReviewFacts:
@@ -427,6 +464,7 @@ def read_facts(
         threads=graph.threads,
         incomplete=_incomplete(client, repo, status, item, kind, folder),
         ready_by=graph.ready_by,
+        unmapped=unmapped_criteria(client, repo, status, item, kind, files),
     )
 
 

@@ -2119,7 +2119,7 @@ class RoadmapReviewConfig(BaseModel):
         default=DEFAULT_ROADMAP_JOB_TOOLSET,
     )
     mode: Annotated[RowMode, Variable()] = Field(
-        description="What the step `devops roadmap step review` does (ADR 0048). `off` sends no request. `plan` reads the facts of the pull request, asks the model when the facts leave the verdict open, logs the verdict and the action, and writes nothing, also with `--confirm`. `on` with `--confirm` writes the verdict label and the comment and takes the next action: mark the draft ready, leave the due fix, or close the pull request and return the item",
+        description="What the step `devops roadmap step review` does (ADR 0048). `off` sends no request. `plan` reads the facts of the pull request, asks the model when the facts leave the verdict open, logs the verdict and the action, and writes nothing, also with `--confirm`. `on` with `--confirm` writes the verdict label and one COMMENT review and takes the next action: mark the draft ready, leave the due fix, or close the pull request and return the item",
         default=DEFAULT_ROADMAP_REVIEW_MODE,
     )
     rounds: Annotated[int, Variable()] = Field(

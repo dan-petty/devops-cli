@@ -356,6 +356,17 @@ class IssueComment(BaseModel):
     author: str = Field(default="", validation_alias=AliasPath("user", "login"))
 
 
+class PullReview(BaseModel):
+    """One review of a pull request: its ID, its text and the login of its author, which is empty
+    when GitHub reports the author as null (#5521)."""
+
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    id: int
+    body: str = ""
+    author: str = Field(default="", validation_alias=AliasPath("user", "login"))
+
+
 class _IssueEvent(BaseModel):
     event: str
     commit_id: str | None = None
@@ -647,6 +658,21 @@ class GitHubClient:
         that a caller can change it later. GitHub keeps the comments of a pull request on its
         issue (#2665)."""
         return self.comment_on_issue(repo, number, body)
+
+    def review_pull(self, repo: str, number: int, body: str, commit_id: str) -> int:
+        """Post `body` as one review of the pull request `number` at the commit `commit_id`, and
+        return the id of the review. The event is always `COMMENT`: the method takes no event, so no
+        caller approves or asks for changes, and only a person merges (#5521)."""
+        path = _repo_path(repo, f"pulls/{number}/reviews")
+        answer = self._session.rest(
+            "POST", path, body={"body": body, "event": "COMMENT", "commit_id": commit_id}
+        )
+        return _read_as(PullReview, answer, path=path).id
+
+    def list_pull_reviews(self, repo: str, number: int) -> list[PullReview]:
+        """Every review of the pull request `number`, oldest first, all pages read."""
+        path = _repo_path(repo, f"pulls/{number}/reviews?per_page={DEFAULT_GH_REST_PER_PAGE}")
+        return [_read_as(PullReview, item, path=path) for item in self._session.paginate(path)]
 
     def close_pull(self, repo: str, number: int) -> None:
         """Close the pull request `number` without a merge."""
