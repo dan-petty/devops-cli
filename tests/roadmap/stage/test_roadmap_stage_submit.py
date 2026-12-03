@@ -470,13 +470,16 @@ def test_the_created_job_has_no_owner_reference_and_names_its_item_and_itself(
     _round(store, stage_repo)
 
     (job,) = _creates(kube)
-    (container,) = job["spec"]["template"]["spec"]["containers"]
+    pod = job["spec"]["template"]["spec"]
+    containers = [*pod["initContainers"], *pod["containers"]]
+    container = containers[-1]
     env = {entry["name"]: entry.get("value") for entry in container["env"]}
     otel_entries = [e for e in container["env"] if e["name"] == "OTEL_RESOURCE_ATTRIBUTES"]
+    stage_args = ["roadmap", "stage", "--repo", STAGE_REPO, "--job-item", "1", "--confirm"]
     assert (
         "ownerReferences" in job["metadata"],
         job["metadata"]["labels"]["roadmap.devops-cli/item"],
-        container["args"],
+        [(c["name"], c["args"]) for c in containers],
         env["DEVOPS_CLI_ROADMAP_STAGE_JOB"],
         env["DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE"],
         len(otel_entries),
@@ -486,7 +489,10 @@ def test_the_created_job_has_no_owner_reference_and_names_its_item_and_itself(
     ) == (
         False,
         "1",
-        ["roadmap", "stage", "--repo", STAGE_REPO, "--job-item", "1", "--confirm"],
+        [
+            (name, [*stage_args, "--phase", name, "--work", "/run/roadmap"])
+            for name in ("prepare", "agent", "publish")
+        ],
         _name(store),
         _record(store)["stage.job_deadline"],
         1,

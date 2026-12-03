@@ -139,10 +139,14 @@ _INFRA_ATTEMPTS: Final = 10
 _INFRA_SHARE: Final = 0.20
 
 # The streams of the result lines (`docs/roadmap/job-success.md`), by the container of each unit
-# that writes them: the Service, a stage Job (#4559) and a fix-plan Job (#5363). A runner pod and
-# the other pods that run a coding agent stay out, because their logs hold the output of tests. A
-# stream that OpenTelemetry exports has no label `namespace`, so no line counts twice (#5556).
-RESULT_LINE_SELECTOR: Final = '{namespace="devops", container=~"service|stage|fix-plan"}'
+# that writes them: the Service, a stage Job (#4559, on the containers `prepare` and `publish`
+# since #6814) and a fix-plan Job (#5363). The container `agent` of a stage Job, a runner pod and
+# the other pods that run a coding agent stay out, because their logs hold the output of tests;
+# the Service logs the result line of a runner Job itself, and a runner Job writes none. A stream
+# that OpenTelemetry exports has no label `namespace`, so no line counts twice (#5556).
+RESULT_LINE_SELECTOR: Final = (
+    '{namespace="devops", container=~"service|stage|fix-plan|prepare|publish"}'
+)
 # The base of each query that reads the result lines, also on the dashboard: the Service logs a
 # line as JSON with the line in `message`, and a Job pod logs the plain line. `json` gives the
 # message, or an error label for a plain line, which `drop` removes so that Loki does not refuse
