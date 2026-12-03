@@ -7,7 +7,7 @@ from typing import Annotated
 
 import httpx2
 import typer
-import yaml
+from pydantic import ValidationError
 
 import devops_cli.commands.k8s.cluster_runtime as runtime
 from devops_cli.commands.k8s.cluster_secret_push import run_push
@@ -15,7 +15,7 @@ from devops_cli.config.defaults import DEFAULT_AI_GATEWAY_URL, DEFAULT_HTTP_TIME
 from devops_cli.config.env import credential
 from devops_cli.config.os_keyring import keyring_read, keyring_write
 from devops_cli.config.settings import AIConfig, AITasksConfig, load_settings
-from devops_cli.config.yaml_errors import parse_config_yaml, yaml_load_errors
+from devops_cli.config.yaml_errors import load_yaml, parse_config_yaml
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
 from devops_cli.exceptions.k8s import ClusterSecretPushError
 from devops_cli.http.egress import EgressLevel
@@ -32,31 +32,58 @@ KEYRING_ENTRY = credential("roadmap_service.llm_key").keyring_name
 TARGET_REF = "devops/roadmap-service-llm-key"
 
 
+# The start of each error of `_service_models`. The command reads the names before any request.
+_NO_MODEL_NAMES = "No key was minted. Cannot read the model names of the Service configuration"
+
+
+def _service_ai_section(path: Path) -> object:
+    """The section `ai` of the Service configuration in the ConfigMap manifest `path`, or None
+    when the manifest holds none. `load_yaml` reads the manifest and the config in it, so each
+    text that is not YAML gets one form of error: its line and column, and no text of the file."""
+    manifest = load_yaml(
+        lambda: parse_config_yaml(path.read_text(encoding="utf-8")),
+        name=str(path),
+        action=_NO_MODEL_NAMES,
+    )
+    data = manifest.get("data") if isinstance(manifest, dict) else None
+    text = data.get(_CONFIG_KEY) if isinstance(data, dict) else None
+    if not isinstance(text, str):
+        return None
+    config = load_yaml(
+        lambda: parse_config_yaml(text), name=f"{_CONFIG_KEY} of {path}", action=_NO_MODEL_NAMES
+    )
+    return config.get("ai") if isinstance(config, dict) else None
+
+
 def _service_models(product_dir: Path | None) -> list[str]:
     """Each model that the Service configuration names: `ai.model`, `ai.decision_model` and the
     model of each task of `ai.tasks`, sorted, with each name one time.
 
     The source is `configmap.yaml` of the product base, from which ConfigMap `devops-cli-config`
     comes. `AIConfig` reads its section `ai`, so the list also holds the code default of a task
-    that the file does not set, and a new task needs no change here (#8175).
+    that the file does not set, and a new task needs no change here (#8175). Each error names the
+    file and its cause: no file, no YAML, no section `ai`, or the setting that `AIConfig` refuses.
     """
     path = resolve_product_root(product_dir) / _TEMPLATE_FILENAME
-    # A file that is absent, a manifest or a config that is no YAML mapping with the section, and
-    # a section that `AIConfig` refuses: its `ValidationError` is a `ValueError`.
-    unreadable: tuple[type[Exception], ...] = (
-        OSError,
-        TypeError,
-        yaml.YAMLError,
-        *yaml_load_errors(),
-    )
     try:
-        manifest = yaml.safe_load(path.read_text(encoding="utf-8"))
-        ai = AIConfig.model_validate(parse_config_yaml(manifest["data"][_CONFIG_KEY])["ai"])
-    except unreadable as exc:
+        section = _service_ai_section(path)
+    except OSError as exc:
         raise ClusterSecretPushError(
-            f"Cannot read the model names of the Service configuration from {path} "
-            f"({type(exc).__name__}). Run the command in a checkout of devops-cli, or give "
-            f"{PRODUCT_OPTION} or --models. No key was minted."
+            f"{_NO_MODEL_NAMES}: {path} ({type(exc).__name__}). Run the command in a checkout "
+            f"of devops-cli, or give {PRODUCT_OPTION} or --models."
+        ) from exc
+    if not isinstance(section, dict):
+        raise ClusterSecretPushError(
+            f"{_NO_MODEL_NAMES}: {path} holds no section ai in {_CONFIG_KEY}."
+        )
+    try:
+        ai = AIConfig.model_validate(section)
+    except ValidationError as exc:
+        # `AIConfig` hides the input, so the error holds the setting and the reason only.
+        refused = exc.errors(include_url=False, include_input=False)[0]
+        setting = ".".join(("ai", *(str(part) for part in refused["loc"])))
+        raise ClusterSecretPushError(
+            f"{_NO_MODEL_NAMES}: {path} sets {setting}: {refused['msg']}."
         ) from exc
     tasks = (getattr(ai.tasks, task).model for task in AITasksConfig.model_fields)
     return sorted({name for name in (ai.model, ai.decision_model, *tasks) if name})
@@ -206,11 +233,15 @@ def bootstrap_roadmap_key(
 
     # A key that permits no model of the Service stops each call of the Service (#8175), so the
     # list is read before any request, and a list that cannot be read mints no key.
-    model_list = (
-        [name.strip() for name in models.split(",") if name.strip()]
-        if models is not None
-        else _service_models(product_dir)
-    )
+    if models is None:
+        model_list = _service_models(product_dir)
+    else:
+        model_list = [name.strip() for name in models.split(",") if name.strip()]
+        if not model_list:
+            raise typer.BadParameter(
+                "Give one model name or more: the gateway reads an empty list as each model.",
+                param_hint="--models",
+            )
 
     if dry_run or is_dry_run():
         render_dry_run_result(

@@ -42,26 +42,42 @@ def _service_ai(**task_models: str) -> dict[str, Any]:
     }
 
 
-def _product_base(folder: Path, ai: dict[str, Any]) -> Path:
+def _write_configmap(product_base: Path, ai: dict[str, Any]) -> Path:
     """Write `configmap.yaml`, the ConfigMap of a Service configuration with the section `ai`,
-    into `folder`, and return `folder` as the product base."""
+    into the folder `product_base`, and return that folder."""
     manifest = {
         "apiVersion": "v1",
         "kind": "ConfigMap",
         "metadata": {"name": "devops-cli-config", "namespace": "devops"},
         "data": {"devops-cli.yaml": yaml.safe_dump({"ai": ai})},
     }
-    (folder / "configmap.yaml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
+    product_base.mkdir(parents=True, exist_ok=True)
+    (product_base / "configmap.yaml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
+    return product_base
+
+
+@pytest.fixture
+def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A repository with no file as the current folder. The command finds its product base there
+    (`k8s/devops`), and not in the repository of the test run."""
+    folder = tmp_path / "checkout"
+    (folder / ".git").mkdir(parents=True)
+    monkeypatch.chdir(folder)
     return folder
 
 
 @pytest.fixture
-def product_base(tmp_path: Path) -> Path:
-    """A product base whose Service configuration names `SERVICE_MODELS`."""
-    return _product_base(
-        tmp_path,
+def product_base(checkout: Path) -> Path:
+    """The product base of `checkout`, whose Service configuration names `SERVICE_MODELS`."""
+    return _write_configmap(
+        checkout / "k8s" / "devops",
         _service_ai(intake=LOCAL_MODEL, retitle=LOCAL_MODEL, embedding=EMBEDDING_MODEL),
     )
+
+
+def _message(result: Any) -> str:
+    """The output and the error of `result` on one line, with no line break of the terminal."""
+    return " ".join(f"{result.output}{result.exception}".split())
 
 
 @pytest.fixture
@@ -90,9 +106,7 @@ def test_bootstrap_roadmap_key_dry_run(
     web: WebFake,
     product_base: Path,
 ) -> None:
-    result = runner.invoke(
-        app, ["bootstrap-roadmap-key", "--dry-run", "--product-dir", str(product_base)]
-    )
+    result = runner.invoke(app, ["bootstrap-roadmap-key", "--dry-run"])
 
     assert result.exit_code == 0
     details = json.loads(result.output[result.output.index("{") :])["details"]
@@ -125,8 +139,6 @@ def test_bootstrap_roadmap_key_mints_and_pushes(
             "30d",
             "--rpm",
             "30",
-            "--product-dir",
-            str(product_base),
         ],
     )
 
@@ -164,10 +176,7 @@ def test_default_budget_has_a_reset_period(
 ) -> None:
     _answer_generate(web, dns, "sk-litellm-roadmap-service-0002")
 
-    result = runner.invoke(
-        app,
-        ["bootstrap-roadmap-key", "--gateway-url", GATEWAY, "--product-dir", str(product_base)],
-    )
+    result = runner.invoke(app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY])
 
     assert result.exit_code == 0
     payload = _generate_requests(web)[0].json
@@ -179,21 +188,60 @@ def test_default_models_follow_the_service_configuration(
     keyring_store: FakeKeyring,
     web: WebFake,
     dns: DnsFake,
-    tmp_path: Path,
+    checkout: Path,
 ) -> None:
     """The list has one source: a model that only the configuration file of this test names is
     in the request."""
     _answer_generate(web, dns, "sk-litellm-roadmap-service-0003")
-    product_base = _product_base(tmp_path, _service_ai(refine="example/model-of-this-test"))
+    _write_configmap(checkout / "k8s" / "devops", _service_ai(refine="example/model-of-this-test"))
 
-    result = runner.invoke(
-        app,
-        ["bootstrap-roadmap-key", "--gateway-url", GATEWAY, "--product-dir", str(product_base)],
-    )
+    result = runner.invoke(app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY])
 
     assert result.exit_code == 0
     assert _generate_requests(web)[0].json["models"] == sorted(
         [CHAT_MODEL, DECISION_MODEL, "example/model-of-this-test"]
+    )
+
+
+def test_default_models_hold_the_code_default_of_a_task_that_the_file_does_not_set(
+    fake_cluster: FakeCluster,
+    keyring_store: FakeKeyring,
+    web: WebFake,
+    dns: DnsFake,
+    checkout: Path,
+) -> None:
+    """The Service uses the code default of a task that its configuration does not set, so the
+    key permits that name too."""
+    _answer_generate(web, dns, "sk-litellm-roadmap-service-0007")
+    _write_configmap(checkout / "k8s" / "devops", {"provider": "gateway", "model": CHAT_MODEL})
+    code_default = AITasksConfig().embedding.model
+
+    result = runner.invoke(app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY])
+
+    assert result.exit_code == 0
+    models = _generate_requests(web)[0].json["models"]
+    assert code_default not in (None, CHAT_MODEL)
+    assert {CHAT_MODEL, code_default} <= set(models)
+
+
+def test_product_dir_names_another_product_base(
+    fake_cluster: FakeCluster,
+    keyring_store: FakeKeyring,
+    web: WebFake,
+    dns: DnsFake,
+    product_base: Path,
+    tmp_path: Path,
+) -> None:
+    _answer_generate(web, dns, "sk-litellm-roadmap-service-0008")
+    other = _write_configmap(tmp_path / "other", _service_ai(refine="example/model-of-other"))
+
+    result = runner.invoke(
+        app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY, "--product-dir", str(other)]
+    )
+
+    assert result.exit_code == 0
+    assert _generate_requests(web)[0].json["models"] == sorted(
+        [CHAT_MODEL, DECISION_MODEL, "example/model-of-other"]
     )
 
 
@@ -202,9 +250,9 @@ def test_models_option_replaces_the_default_list(
     keyring_store: FakeKeyring,
     web: WebFake,
     dns: DnsFake,
-    tmp_path: Path,
+    checkout: Path,
 ) -> None:
-    """A given list needs no Service configuration: the product base of this test is empty."""
+    """A given list needs no Service configuration: the checkout of this test holds no file."""
     _answer_generate(web, dns, "sk-litellm-roadmap-service-0004")
 
     result = runner.invoke(
@@ -215,8 +263,6 @@ def test_models_option_replaces_the_default_list(
             GATEWAY,
             "--models",
             "example/model-a, example/model-b",
-            "--product-dir",
-            str(tmp_path),
         ],
     )
 
@@ -224,14 +270,45 @@ def test_models_option_replaces_the_default_list(
     assert _generate_requests(web)[0].json["models"] == ["example/model-a", "example/model-b"]
 
 
+@pytest.mark.parametrize("value", ["", " , "])
+def test_models_option_with_no_name_mints_no_key(
+    fake_cluster: FakeCluster,
+    keyring_store: FakeKeyring,
+    web: WebFake,
+    dns: DnsFake,
+    product_base: Path,
+    value: str,
+) -> None:
+    """The gateway reads an empty list as each model, so the command refuses a list with no
+    name."""
+    _answer_generate(web, dns, "sk-litellm-roadmap-service-0006")
+
+    result = runner.invoke(
+        app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY, "--models", value]
+    )
+
+    assert result.exit_code != 0
+    assert "--models" in _message(result)
+    assert (web.recorded, keyring_store.values, fake_cluster.applied_items()) == ([], {}, [])
+
+
+_CONFIG = "data:\n  devops-cli.yaml: |\n"
+
+
 @pytest.mark.parametrize(
-    "content",
+    ("content", "cause"),
     [
-        pytest.param(None, id="no-file"),
-        pytest.param("kind: ConfigMap\n", id="no-data"),
-        pytest.param("data:\n  devops-cli.yaml: |\n    service: {}\n", id="no-ai-section"),
-        pytest.param("data:\n  devops-cli.yaml: |\n    ai: [\n", id="not-yaml"),
-        pytest.param("data:\n  devops-cli.yaml: |\n    ai:\n      model: 7\n", id="no-name"),
+        pytest.param(None, "FileNotFoundError", id="no-file"),
+        pytest.param("kind: ConfigMap\n", "holds no section ai", id="no-data"),
+        pytest.param(f"{_CONFIG}    service: {{}}\n", "holds no section ai", id="no-ai-section"),
+        pytest.param("data: [\n", "is not valid YAML", id="manifest-not-yaml"),
+        pytest.param(f"{_CONFIG}    ai: [\n", "is not valid YAML", id="config-not-yaml"),
+        pytest.param(f"{_CONFIG}    ai:\n      model: 7\n", "ai.model:", id="no-name"),
+        pytest.param(
+            f"{_CONFIG}    ai:\n      key_of_a_later_version: 1\n",
+            "ai.key_of_a_later_version:",
+            id="unknown-key",
+        ),
     ],
 )
 def test_unreadable_service_configuration_mints_no_key(
@@ -239,22 +316,25 @@ def test_unreadable_service_configuration_mints_no_key(
     keyring_store: FakeKeyring,
     web: WebFake,
     dns: DnsFake,
-    tmp_path: Path,
+    checkout: Path,
     content: str | None,
+    cause: str,
 ) -> None:
+    """The error names the file and the cause, so that a person does not look in the wrong
+    place."""
     _answer_generate(web, dns, "sk-litellm-roadmap-service-0005")
+    path = checkout / "k8s" / "devops" / "configmap.yaml"
     if content is not None:
-        (tmp_path / "configmap.yaml").write_text(content, encoding="utf-8")
+        path.parent.mkdir(parents=True)
+        path.write_text(content, encoding="utf-8")
 
-    result = runner.invoke(
-        app,
-        ["bootstrap-roadmap-key", "--gateway-url", GATEWAY, "--product-dir", str(tmp_path)],
-    )
+    result = runner.invoke(app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY])
 
     assert result.exit_code != 0
-    message = f"{result.output}{result.exception}"
+    message = _message(result)
     assert "model names of the Service configuration" in message
-    assert str(tmp_path / "configmap.yaml") in message.replace("\n", "")
+    assert str(path) in message
+    assert cause in message
     assert (web.recorded, keyring_store.values, fake_cluster.applied_items()) == ([], {}, [])
 
 
@@ -263,16 +343,13 @@ def test_bootstrap_roadmap_key_existing_key_without_force(
     keyring_store: FakeKeyring,
     web: WebFake,
     dns: DnsFake,
-    tmp_path: Path,
+    checkout: Path,
 ) -> None:
     """A stored key is pushed as it is, so the command reads no Service configuration: the
-    product base of this test is empty."""
+    checkout of this test holds no file."""
     keyring_store.values["roadmap_service_llm_key"] = "sk-already-existing-key"
 
-    result = runner.invoke(
-        app,
-        ["bootstrap-roadmap-key", "--gateway-url", GATEWAY, "--product-dir", str(tmp_path)],
-    )
+    result = runner.invoke(app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY])
 
     assert result.exit_code == 0
     # No HTTP call was made to mint a new key
@@ -291,17 +368,7 @@ def test_bootstrap_roadmap_key_force_regenerates(
     keyring_store.values["roadmap_service_llm_key"] = "sk-old-key"
     _answer_generate(web, dns, "sk-new-forced-key")
 
-    result = runner.invoke(
-        app,
-        [
-            "bootstrap-roadmap-key",
-            "--force",
-            "--gateway-url",
-            GATEWAY,
-            "--product-dir",
-            str(product_base),
-        ],
-    )
+    result = runner.invoke(app, ["bootstrap-roadmap-key", "--force", "--gateway-url", GATEWAY])
 
     assert result.exit_code == 0
     assert keyring_store.values["roadmap_service_llm_key"] == "sk-new-forced-key"
@@ -319,7 +386,7 @@ def test_bootstrap_roadmap_key_missing_master_key_fails(
     empty_cluster = FakeCluster()
     process_fake.answer(lambda _call: True, ProcessAnswer(side_effect=empty_cluster))
 
-    result = runner.invoke(app, ["bootstrap-roadmap-key", "--product-dir", str(product_base)])
+    result = runner.invoke(app, ["bootstrap-roadmap-key"])
 
     assert result.exit_code != 0
     assert "Master key not found" in f"{result.output}{result.exception}"

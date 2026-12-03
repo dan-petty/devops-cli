@@ -232,11 +232,19 @@ With no `--models`, `devops k8s bootstrap-roadmap-key` SHALL send as `models` ea
 - **THEN** `models` of the request holds `example/model-a` and `example/model-b` only
 
 ### Requirement: The roadmap key bootstrap command mints no key without the model names
-When `devops k8s bootstrap-roadmap-key` needs the model names of the Service configuration and cannot read them, it SHALL end with an error that names the file. It SHALL send no request to the gateway, store no key and apply no Secret.
+When `devops k8s bootstrap-roadmap-key` needs the model names of the Service configuration and cannot read them, it SHALL end with an error that names the file and the cause. When `--models` holds no model name, it SHALL end with a usage error, because the gateway reads an empty list as each model. In both cases it SHALL send no request to the gateway, store no key and apply no Secret.
 
 #### Scenario: The model names cannot be read
 - **WHEN** the command runs with no `--models` and no stored key, and the product base holds no readable `configmap.yaml`
-- **THEN** it exits with a status that is not 0 and an error that names the file, sends no request to the gateway, stores no key and applies no Secret
+- **THEN** it exits with a status that is not 0 and an error that names the file and the cause, sends no request to the gateway, stores no key and applies no Secret
+
+#### Scenario: The Service configuration holds a setting that the package refuses
+- **WHEN** the command runs with no `--models` and no stored key, and the section `ai` of `configmap.yaml` holds a key that the installed package does not know
+- **THEN** it exits with a status that is not 0 and an error that names the file and the setting, and sends no request to the gateway
+
+#### Scenario: A given list holds no model name
+- **WHEN** the command runs with `--models ""`
+- **THEN** it exits with a usage error that names `--models`, sends no request to the gateway, stores no key and applies no Secret
 
 ### Requirement: The budget of the roadmap key has a reset period
 `devops k8s bootstrap-roadmap-key` SHALL send `--budget` as `max_budget` and `--budget-duration` as `budget_duration`, the period after which the gateway resets the spend of the key. The dry run of a new key SHALL print the model list, the budget and the period.

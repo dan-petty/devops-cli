@@ -7,7 +7,8 @@
 ## What Changes
 
 - The default of `--models` is each model that the Service configuration names: `ai.model`, `ai.decision_model` and the model of each task of `ai.tasks`. The command reads the names from `configmap.yaml` of the product base (`k8s/devops`), which is the source of ConfigMap `devops-cli-config`. The option `--product-dir` names another product base, as it does for `deploy-stack`.
-- When the command cannot read the names, it ends with an error that names the file. It sends no request and mints no key.
+- When the command cannot read the names, it ends with an error that names the file and the cause. It sends no request and mints no key.
+- A `--models` value with no model name is a usage error, because the gateway reads an empty list as each model.
 - The new option `--budget-duration` has the default `7d`. The command sends it as `budget_duration`, so the gateway resets the spend of the key after each period. The default budget stays 50 USD, which is about 2.2 times the measured spend of 23.06 USD in 7 days.
 - `--dry-run` prints the model list, the budget and the period.
 - The hand-written default `devops-*` goes.
