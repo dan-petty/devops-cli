@@ -13,7 +13,8 @@
   - from `roadmap.stage`: `toolset`, `verify_repair_rounds`, `verify_repair_rounds_ceiling`, `gate_returns`, `gate_return_extensions`, `max_requests` and `max_tool_calls`.
 - `roadmap.stage` keeps `step_tokens` and `plan_defect_limit`. `roadmap.implement` keeps its own `max_requests` and `max_tool_calls`.
 - Two sentences of `docs/CLUSTER.md` name the tasks that the template lists. They say it now.
-- No behavior that a consumer observes changes, so the change has no spec delta (`skip_specs: true`). The phased stage Job reads none of the removed `roadmap.stage` keys. The three tasks resolve to the same model through `ai.model`, and the row `fix_plan` stays in the mode `plan`, which is its code default.
+- No behavior that the live Service or the phased stage Job observes changes, so the change has no spec delta (`skip_specs: true`). The phased stage Job reads none of the removed `roadmap.stage` keys. The three tasks resolve to the same model through `ai.model`, and the row `fix_plan` stays in the mode `plan`, which is its code default.
+- The legacy paths see changed values until #8039 deletes them. The `context_window` of `stage_review`, `fix_plan` and `fix_plan_review` falls from 256000 to the code default 32768. A review run on 32768 tokens ends its tools at 24576 tokens and can fail with `WINDOW_STARVED` (#3911). The paths are `devops roadmap eval verify`, `eval stage --verify`, `devops roadmap step fix-plan --confirm` and `devops roadmap stage` with no phase. A person who runs one of them before #8039 stage 2 sets the window with the `DEVOPS_CLI_AI_TASKS` environment variable.
 
 Left out: `dan-petty/vibes` in `service.repos`. The checked-in `configmap-overrides.yaml` is empty. The list sits in `dan-petty/homelab`, which this repository cannot change. The follow-up is dan-petty/homelab#865.
 
@@ -26,7 +27,7 @@ None.
 ## Impact
 
 - After the release rolls, the live ConfigMaps `devops-cli-config` and `devops-cli-config-sandbox` hold none of the removed keys, and the main change of #8039 can delete their settings.
-- The legacy planner, which only `devops roadmap stage` with no phase and the eval commands still reach, uses the code defaults of the removed limits.
+- The legacy planner, which only `devops roadmap stage` with no phase and the eval commands still reach, uses the code defaults of the removed limits: `gate_returns` 8 to 3, `max_requests` 500 to 250, `max_tool_calls` 400 to 200, `roadmap.fix_plan` `time_budget_seconds` 7200 to 3600, `head_attempts` 4 to 2, `revisions` 6 to 3.
 
 ## Feasibility
 
