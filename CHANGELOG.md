@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.276.0](https://github.com/dan-petty/devops-cli/compare/v0.275.0...v0.276.0) (2026-12-03)
+
+
+### Features
+
+* **docs:** build the docs site theme from the design tokens ([#8275](https://github.com/dan-petty/devops-cli/issues/8275)) ([bc1c249](https://github.com/dan-petty/devops-cli/commit/bc1c2493dc56fa18f394829201191f331c2ab2b6))
+
 ## [0.275.0](https://github.com/dan-petty/devops-cli/compare/v0.274.0...v0.275.0) (2026-12-03)
 
 
