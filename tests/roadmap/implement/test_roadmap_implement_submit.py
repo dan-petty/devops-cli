@@ -1206,6 +1206,29 @@ def test_the_created_runner_job_carries_the_repository_and_item_labels_and_annot
     ) == (True, True, True, True, True, True)
 
 
+def test_the_runner_job_carries_its_branch_and_lane_clone(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+) -> None:
+    """The runner Job and its pod hold the branch of the item and the clone path of the round, so
+    the Service dashboard shows them (#4621)."""
+    number = seed_staged(store)
+
+    _round(store, staged_repo)
+
+    (job,) = _jobs(kube)
+    wanted = {
+        "roadmap.devops-cli/branch": branch_of(number),
+        "roadmap.devops-cli/worktree": str(staged_repo.clone),
+    }
+    assert (
+        wanted.items() <= job["metadata"].get("annotations", {}).items(),
+        wanted.items() <= job["spec"]["template"]["metadata"].get("annotations", {}).items(),
+    ) == (True, True)
+
+
 def test_the_item_records_the_digest_of_the_template_before_the_job_is_created(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,

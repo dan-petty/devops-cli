@@ -31,6 +31,8 @@ from devops_cli.grafana.service_dashboard import (
     service_dashboard,
 )
 from devops_cli.grafana.service_specs import SPEC_FILE_NAME, load_specs
+from devops_cli.k8s import cluster_job
+from devops_cli.prometheus.promql import grouping_labels, selectors
 from tests.support.design_tokens import DESIGN_SPEC, GRAFANA_BACKGROUNDS
 from tests.support.paths import REPO_ROOT
 
@@ -817,3 +819,238 @@ def test_sloth_spec_direct_path_and_validation_errors(tmp_path: Path) -> None:
     )
     with pytest.raises(ValidationError, match="outside \\(0, 1\\)"):
         _spec(sloth_spec=str(bad_obj))
+
+
+# ── The Job panels (#4621) ────────────────────────────────────────────────────
+
+JOBS_TABLE = "Service jobs: branch, worktree and state"
+WORK_LOG = "Work log: lines of the selected job"
+
+
+def _ksm(prefix: str, key: str) -> str:
+    """The name that kube-state-metrics gives the Job label or annotation `key`: `label_` or
+    `annotation_`, then the key with an underscore in place of each character that is no letter,
+    digit or underscore."""
+    return prefix + re.sub(r"[^A-Za-z0-9_]", "_", key)
+
+
+def _the_keys_of_the_service() -> frozenset[str]:
+    """The names of the four Job labels and the two Job annotations that the Service sets."""
+    return frozenset(
+        _ksm(prefix, getattr(cluster_job, constant))
+        for prefix, constant in (
+            ("label_", "COMPONENT_LABEL"),
+            ("label_", "OWNER_LABEL"),
+            ("label_", "REPO_LABEL"),
+            ("label_", "ITEM_LABEL"),
+            ("annotation_", "BRANCH_ANNOTATION"),
+            ("annotation_", "WORKTREE_ANNOTATION"),
+        )
+    )
+
+
+def _job_key_problems(panel: dict[str, Any]) -> list[str]:
+    """One line `<panel title>: <name> is not exported` for each family that a Prometheus query
+    of the panel reads and that does not start with `kube_job`, and for each Job label or
+    annotation name that is not the name of a key that the Service sets."""
+    exported = _the_keys_of_the_service()
+    names: list[str] = []
+    for target in panel["targets"]:
+        expr = target["expr"]
+        for found in selectors(expr):
+            if found.metric is not None and not found.metric.startswith("kube_job"):
+                names.append(found.metric)
+            names.extend(sorted(found.labels))
+        names.extend(sorted(grouping_labels(expr)))
+    return [
+        f"{panel['title']}: {name} is not exported"
+        for name in dict.fromkeys(names)
+        if (name.startswith(("label_", "annotation_")) and name not in exported)
+        or (
+            not name.startswith(("label_", "annotation_"))
+            and name.startswith("kube_")
+            and not name.startswith("kube_job")
+        )
+    ]
+
+
+def _transformation(panel: dict[str, Any], name: str) -> dict[str, Any]:
+    (found,) = [step for step in panel["transformations"] if step["id"] == name]
+    options: dict[str, Any] = found["options"]
+    return options
+
+
+def _link(panel: dict[str, Any], column: str) -> str:
+    """The url of the one link of the column `column` of a table."""
+    (override,) = [
+        item for item in panel["fieldConfig"]["overrides"] if item["matcher"]["options"] == column
+    ]
+    (prop,) = [prop for prop in override["properties"] if prop["id"] == "links"]
+    (link,) = prop["value"]
+    url: str = link["url"]
+    return url
+
+
+def test_the_jobs_table_gives_each_column_its_source_and_its_links() -> None:
+    """The nine columns read the labels, the annotations and the `kube_job_status` series of
+    kube-state-metrics, and the item, the branch and the job link to GitHub and to the
+    dashboard."""
+    table = _by_title(service_dashboard(_spec(jobs=True)), JOBS_TABLE)
+    queries = {target["refId"]: target["expr"] for target in table["targets"]}
+    names = _transformation(table, "organize")["renameByName"]
+
+    def source_of(column: str) -> str:
+        (source,) = [source for source, name in names.items() if name == column]
+        return source
+
+    def reads(column: str) -> set[str | None]:
+        source = source_of(column)
+        if source.startswith("Value #"):
+            return {found.metric for found in selectors(queries[source.removeprefix("Value #")])}
+        (expr,) = [expr for expr in queries.values() if source in grouping_labels(expr)]
+        return {found.metric for found in selectors(expr)} | {expr}
+
+    label = _ksm
+    assert {
+        column: source_of(column) for column in ("job", "row", "repo", "item", "branch", "worktree")
+    } == {
+        "job": "job_name",
+        "row": label("label_", cluster_job.COMPONENT_LABEL),
+        "repo": label("label_", cluster_job.REPO_LABEL),
+        "item": label("label_", cluster_job.ITEM_LABEL),
+        "branch": label("annotation_", cluster_job.BRANCH_ANNOTATION),
+        "worktree": label("annotation_", cluster_job.WORKTREE_ANNOTATION),
+    }
+    assert (
+        sorted(names.values()),
+        {"kube_job_labels", "kube_job_annotations"} <= reads("row") | reads("branch"),
+        {
+            "kube_job_status_active",
+            "kube_job_status_succeeded",
+            "kube_job_status_failed",
+        }
+        <= reads("state"),
+        reads("start time") >= {"kube_job_status_start_time"},
+        reads("duration") >= {"kube_job_status_completion_time", "kube_job_status_start_time"},
+        "kube_job_annotations" in reads("branch") | reads("worktree"),
+        source_of("owner"),
+        table["datasource"]["uid"],
+        [target["instant"] for target in table["targets"]],
+        _transformation(table, "joinByField")["byField"],
+    ) == (
+        sorted(
+            [
+                "job",
+                "row",
+                "owner",
+                "repo",
+                "item",
+                "branch",
+                "worktree",
+                "state",
+                "start time",
+                "duration",
+            ]
+        ),
+        True,
+        True,
+        True,
+        True,
+        True,
+        label("label_", cluster_job.OWNER_LABEL),
+        "prometheus",
+        [True] * 5,
+        "job_name",
+    )
+    assert (
+        _link(table, "item"),
+        _link(table, "branch"),
+        "var-job=${__value.raw}" in _link(table, "job"),
+        "${__url_time_range}" in _link(table, "job"),
+        _link(table, "job").startswith("/d/shop-cart"),
+    ) == (
+        "https://github.com/${__data.fields.owner}/${__data.fields.repo}/issues/${__value.raw}",
+        "https://github.com/${__data.fields.owner}/${__data.fields.repo}/tree/${__value.raw}",
+        True,
+        True,
+        True,
+    )
+
+
+def test_the_work_log_and_the_job_variables_filter_on_the_selected_job() -> None:
+    """A spec with `variables` false still gets the variables repo, item and job, each with the
+    option All. The table queries read the three, and the Work log reads the lines of the pods
+    of the selected job."""
+    fixed = service_dashboard(_spec(jobs=True))
+    generic = service_dashboard(_spec(jobs=True, variables=True))
+    table = _by_title(fixed, JOBS_TABLE)
+    work_log = _by_title(fixed, WORK_LOG)
+
+    assert (
+        [
+            (variable["name"], variable["includeAll"], variable["allValue"])
+            for variable in fixed["templating"]["list"]
+        ],
+        [variable["name"] for variable in generic["templating"]["list"]],
+        [
+            variable["query"]
+            for variable in fixed["templating"]["list"]
+            if variable["name"] == "job"
+        ],
+        [
+            all(f"${name}" in target["expr"] for target in table["targets"][2:])
+            for name in ("repo", "item", "job")
+        ],
+        (work_log["type"], work_log["datasource"]["uid"]),
+        [target["expr"] for target in work_log["targets"]],
+        [
+            panel["title"]
+            for panel in _panels(service_dashboard(_spec())["panels"])
+            if panel["type"] in ("table", "logs") and "job" in panel["title"]
+        ],
+    ) == (
+        [("repo", True, ".*"), ("item", True, ".*"), ("job", True, ".*")],
+        ["namespace", "workload", "repo", "item", "job"],
+        ['label_values(kube_job_labels{namespace="devops"}, job_name)'],
+        [True, True, True],
+        ("logs", "loki"),
+        ['{namespace="devops"} | pod=~"$job.*"'],
+        [],
+    )
+
+
+def test_the_job_panels_read_only_the_keys_that_the_service_sets() -> None:
+    """Each query of the two Job panels reads a `kube_job` family and the names of the keys that
+    the Service sets, and the panels follow the panel rules of the template."""
+    dashboard = service_dashboard(_spec(jobs=True))
+    table = _by_title(dashboard, JOBS_TABLE)
+    work_log = _by_title(dashboard, WORK_LOG)
+
+    assert (
+        _job_key_problems(table),
+        _panel_problems(table),
+        _panel_problems(work_log),
+        "Service jobs table" in table["description"],
+        "Work log panel" in work_log["description"],
+        color_problems(dashboard),
+    ) == ([], [], [], True, True, [])
+
+
+def test_the_job_key_rule_names_the_panel_and_a_key_that_the_service_does_not_set() -> None:
+    """A query that reads the annotation of a key that the Service does not set is reported with
+    the title of its panel and the name that kube-state-metrics gives the key."""
+    table = _by_title(service_dashboard(_spec(jobs=True)), JOBS_TABLE)
+    secret = _ksm("annotation_", "roadmap.devops-cli/secret")
+    broken = table | {
+        "targets": [
+            {
+                **target,
+                "expr": target["expr"].replace(
+                    _ksm("annotation_", cluster_job.BRANCH_ANNOTATION), secret
+                ),
+            }
+            for target in table["targets"]
+        ]
+    }
+
+    assert _job_key_problems(broken) == [f"{JOBS_TABLE}: {secret} is not exported"]
