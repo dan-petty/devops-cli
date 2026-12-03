@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ai.task_loader import load_task_prompt
+from devops_cli.config import constants
 from devops_cli.config.constants import CONST_ROADMAP_REFINE_CONTEXT_MAX_TOKENS
 from devops_cli.roadmap.body_hash import extract_section_and_outside
 from devops_cli.roadmap.refine.refine import (
@@ -297,6 +298,26 @@ def test_refines_prompts_load_and_the_reply_prompt_names_every_field() -> None:
         ["`existing_tool`" in step for step in steps],
         [old for old in ("`description`", "`verification`") if old in reply],
     ) == (True, [], [True, True], [])
+
+
+def test_the_person_kind_holds_no_agent_step_and_a_decision_compares_2_options() -> None:
+    """The owner decision of 2026-12-03 (`SECURITY.md`, Agent Steps) gives an agent each project
+    step that a command can do, a repository setting and a homelab node too (#8248). So the
+    sentence of the `person` kind names no such step, the `decision` kind names them, and a
+    decision compares at least `CONST_ROADMAP_REFINE_MIN_OPTIONS` options."""
+    reply = load_task_prompt("roadmap_refine_reply.md")
+    kind = next(line for line in reply.splitlines() if line.lstrip().startswith("- `kind`"))
+    decision, _, rest = kind.partition("or `person` only")
+    person = rest.split(". ", 1)[0]
+    options = next(line for line in reply.splitlines() if line.lstrip().startswith("- `options`"))
+    agent_steps = ("repository setting", "homelab node", "project management")
+
+    assert (
+        [step for step in agent_steps if step in person],
+        [step for step in agent_steps if step not in decision],
+        [word for word in ("merg", "milestone", "label", "host") if word in person],
+        f"at least {constants.CONST_ROADMAP_REFINE_MIN_OPTIONS}" in options,
+    ) == ([], [], [], True)
 
 
 def test_refine_proposal_caps_context_at_job_constant(

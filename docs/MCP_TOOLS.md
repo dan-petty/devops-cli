@@ -121,7 +121,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`review_pr`](#review_pr) | `false` | Review a GitHub pull request. |
 | [`review_stats`](#review_stats) | `true` | Compute and display review accuracy statistics across saved sessions. |
 | [`roadmap_consolidate`](#roadmap_consolidate) | `true` | Propose groups of open items that share a root cause, and write the plan to a local file. A model proposes and then tries to refute each shortlist, code checks the answers, and nothing changes on GitHub. Details: docs/roadmap/consolidate.md. |
-| [`roadmap_intake`](#roadmap_intake) | `false` | Turn each open issue with no priority label into a roadmap item, or file a new candidate: intake sets the labels, adds a reason comment and names a possible duplicate for a person to close. It writes nothing without --confirm. Details: docs/roadmap/intake.md. |
+| [`roadmap_intake`](#roadmap_intake) | `false` | Turn each open issue with no priority label into a roadmap item, or file a new candidate: intake sets the labels, adds a reason comment and names a possible duplicate for an agent to close. It writes nothing without --confirm. Details: docs/roadmap/intake.md. |
 | [`roadmap_refine`](#roadmap_refine) | `false` | Refine roadmap items to Ready: investigate open questions with tools that read the code and the documentation, then write the design, tasks and acceptance criteria to GitHub. Without --confirm, refine prints its plan only. Details: docs/roadmap/refine.md. |
 | [`roadmap_run`](#roadmap_run) | `false` | Run the roadmap jobs that are due, in order: metrics, then intake, refine and the alternatives check, and record each one's last success. Intake is due on an issue reopened or a new issue, and decides at most 5 candidates a run and keeps a record of those it left beside the schedule; refine is due every roadmap.refine.interval_minutes (7 by default), on a first run, and after an intake that placed a critical fix or a P0 item; retitle is due every 61 minutes and on a first run; the alternatives check is due every roadmap.alternatives.interval_minutes (239 by default) and on a first run, and checks at most roadmap.alternatives.first_pass_limit items while an item has no check, and roadmap.alternatives.limit items after. A row whose last round counted roadmap.\<row\>.backlog_threshold or more items in its queue is due every roadmap.\<row\>.backlog_interval_minutes. Without --confirm, or with --dry-run, prints the due list and runs nothing. |
 | [`sandbox_deploy`](#sandbox_deploy) | `false` | Deploy an isolated background container sandbox with security containment. |
@@ -2031,7 +2031,7 @@ Propose groups of open items that share a root cause, and write the plan to a lo
 
 ### `roadmap_intake`
 
-Turn each open issue with no priority label into a roadmap item, or file a new candidate: intake sets the labels, adds a reason comment and names a possible duplicate for a person to close. It writes nothing without --confirm. Details: docs/roadmap/intake.md.
+Turn each open issue with no priority label into a roadmap item, or file a new candidate: intake sets the labels, adds a reason comment and names a possible duplicate for an agent to close. It writes nothing without --confirm. Details: docs/roadmap/intake.md.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -2042,7 +2042,7 @@ Turn each open issue with no priority label into a roadmap item, or file a new c
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `ref` | `string` | No | - | Branch, tag or commit to read .github/labels.yml at (default: the repository's default branch). |
 | `issue` | `array[integer]` | No | - | Only this issue (repeatable). |
-| `title` | `string` | No | - | Title of a candidate that is not an issue yet; intake files it, and names a possible duplicate for a person to close. Needs --body-file. |
+| `title` | `string` | No | - | Title of a candidate that is not an issue yet; intake files it, and names a possible duplicate for an agent to close. Needs --body-file. |
 | `body_file` | `string` | No | - | File holding the new candidate's body. Needs --title. |
 | `source` | `string` | No | - | Link the new candidate came from, such as the item it splits or the review that found it; the filed body ends with it. Intake never names the issue that this link names, or a sub-issue of that issue, as a possible duplicate of the candidate. |
 | `filed_by` | `string (agent, person)` | No | `agent` | Who files the new candidate: an agent's is labeled source/agent; a person's is not. |

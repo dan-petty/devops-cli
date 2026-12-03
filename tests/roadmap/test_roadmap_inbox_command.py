@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from devops_cli.config.constants import CONST_ROADMAP_LABELS_PATH
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stores.github_store import listing_path, pulls_endpoint
 from devops_cli.roadmap.stores.store import (
     ItemField,
@@ -92,8 +93,8 @@ def test_without_repo_the_inbox_reads_each_service_repo(
 
     assert result.exit_code == 0, result.output
     assert roadmap_store_repos == ["example/app", "example/roadmap"]
-    assert "Nothing waits for a person in example/app." in result.stdout
-    assert "Nothing waits for a person in example/roadmap." in result.stdout
+    assert MESSAGES.roadmap.inbox_empty.format(repo="example/app") in result.stdout
+    assert MESSAGES.roadmap.inbox_empty.format(repo="example/roadmap") in result.stdout
 
 
 def test_with_repo_the_inbox_reads_that_repo_only(

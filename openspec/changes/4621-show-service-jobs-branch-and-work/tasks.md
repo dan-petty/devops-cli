@@ -57,5 +57,5 @@ Kind: other. Reads: `docs/CLUSTER.md`, `docs/DESIGN.md`. Changes: `docs/CLUSTER.
 - #7273 adds the branch and worktree annotations to the roadmap Workflows of Argo.
 - #4698 adds the metrics that the 4 gate panels and the 3 alerts of the comment of 2026-11-11 on #4621 read. This change builds none of them.
 - dan-petty/homelab#263 sets the kube-state-metrics allowlists for Jobs, sets `jobs = true` for the Roadmap Service and regenerates its dashboard, after the release that holds this change.
-- Pending a person: after dan-petty/homelab#263 is live, run the two PromQL queries of #4621 and select a Job row on the deployed dashboard.
+- After dan-petty/homelab#263 is live, an agent runs the two PromQL queries of #4621 and the Loki query of one Job row of the deployed dashboard, and a second agent checks the 3 results in one comment.
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

@@ -52,7 +52,8 @@ and the step fix-plan also write it. Then:
   fix-plan. A pull request that a bot marked ready becomes a draft again (`mark_draft`), because the
   fix rows take only a draft; one that a person marked ready stays ready. The watch row holds the
   ready mark while a verdict label other than `verdict/mergeable` is on the pull request.
-- Discard of the model alone: the label and the comment, and a person decides the close (#6024).
+- Discard of the model alone: the label and the comment. An agent decides the close, and a second
+  agent checks the choice (#6024, `SECURITY.md` Agent Steps).
 - Discard of a rule: the step checks the shared branch and the withdraw before the first write,
   marks the start (`review.discard`), deletes the branch with a lease on the judged head
   (`Withdraw`), closes the pull request, and returns the item to New with `apply_return`, which
@@ -467,7 +468,8 @@ def _comment(call: ReviewCall, key: str, body: str) -> None:
 
 def _acts(judgement: Judgement) -> bool:
     """Whether the step carries out the discard itself: only a discard of a rule. A discard of the
-    model alone gets its label and its comment, and a person decides the close (#6024)."""
+    model alone gets its label and its comment. An agent decides the close, and a second agent
+    checks the choice (#6024)."""
     return judgement.verdict in _DISCARDS and judgement.source == "rule"
 
 
@@ -511,14 +513,14 @@ def _planned(call: ReviewCall, judgement: Judgement) -> str:
                 return "mark the draft ready for review; a person merges it"
             return "none: the pull request is ready for review; a person merges it"
         case Verdict.NEEDS_FIX:
-            fix = judgement.due.value if judgement.due else "a fix by a person"
+            fix = judgement.due.value if judgement.due else "a fix by an agent"
             return f"{_back(call)}the watch row starts {fix}"
         case Verdict.DISCARD_PLAN | Verdict.DISCARD_IMPLEMENTATION if _acts(judgement):
             return f"delete the branch, close the pull request and return the item for {work}"
         case Verdict.DISCARD_PLAN | Verdict.DISCARD_IMPLEMENTATION:
             return (
-                "a person decides the discard: close the pull request and return the item for "
-                f"{work}, or remove the label"
+                "an agent decides the discard: close the pull request and return the item for "
+                f"{work}, or remove the label, and a second agent checks the choice"
             )
         case Verdict.ISSUE_CHANGED:
             return f"{_back(call)}the work waits for an update to the issue or to the merged work"
@@ -686,7 +688,8 @@ def _capped(call: ReviewCall) -> ReviewReport:
     """The report of a pull request at the cap of verdicts, and its one comment."""
     reason = (
         f"The pull request has {call.rounds} verdicts, the most that `roadmap.review.rounds` "
-        "allows. A person decides what it needs now."
+        "allows. An agent decides what it needs now, and a second agent checks the choice in "
+        "one comment."
     )
     if call.writes:
         _comment(call, "rounds", reason)
@@ -717,7 +720,8 @@ def _wait(call: ReviewCall, waiting: Waiting, now: datetime) -> ReviewReport:
         return call.report(ReviewResult.WAIT, waiting.reason)
     reason = (
         f"{waiting.reason} The head {head[:12]} waited {hours} hours or more "
-        "(`roadmap.review.infra_wait_hours`): a person runs the failed check again."
+        "(`roadmap.review.infra_wait_hours`): an agent runs the failed check again, 1 time, "
+        "and comments the evidence when it fails again."
     )
     _comment(call, f"infra-{head}", reason)
     return call.report(ReviewResult.STOPPED, reason, written=True)
@@ -737,8 +741,9 @@ def write_verdict(
     acts = _acts(judgement)
     if acts and _shares_branch(call):
         reason = (
-            "The branch of this pull request holds the work of the plan and of its delivery, so a "
-            f"person decides the discard. Reason of the review: {judgement.reason}"
+            "The branch of this pull request holds the work of the plan and of its delivery, so "
+            "an agent decides the discard, and a second agent checks the choice. Reason of the "
+            f"review: {judgement.reason}"
         )
         _comment(call, "shared", reason)
         return call.report(ReviewResult.STOPPED, reason, verdict=judgement.verdict, written=True)

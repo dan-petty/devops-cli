@@ -3814,16 +3814,19 @@ CONST_ROADMAP_REFINE_MAX_BLOCK_PATHS: Final[int] = 5
 # (#3483).
 CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS: Final[int] = 5
 # The most rounds that try an item whose proposal fails a form check, or whose question no tool
-# answers, before refine records a job failure for a person to see in the inbox (#3632).
+# answers, before refine records a job failure for an agent to see in the inbox (#3632).
 CONST_ROADMAP_REFINE_MAX_TRIES: Final[int] = 3
+# The fewest options that a decision of the refine model on the question of a `covers` verdict
+# compares, 1 of them chosen, before the decision closes the question (owner decision of
+# 2026-12-03, #8248): adopt the tool, and keep the item.
+CONST_ROADMAP_REFINE_MIN_OPTIONS: Final[int] = 2
 # The version of the rules that set the next step of refine: the time from which they hold. A round
 # records it as `refine.rules`. A wait on a person that older rules set gets one new round: the
 # record holds an older version, or, when it holds none, refine's last comment is older (#4795). A
-# change to a rule that sets a next step sets a later time in its pull request. This one converts
-# post-merge merge and post-release live-proof questions into a Pending a person after the merge
-# criterion (#6445), so existing person waits set before this rule (including #6515) get one new
-# round.
-CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 11, 25, 9, 5, 0, tzinfo=UTC)
+# change to a rule that sets a next step sets a later time in its pull request. This one gives the
+# question of a `covers` verdict to the refine model (#8248), so an item that waits on a person
+# for that question gets one new round.
+CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 3, 16, 0, 0, tzinfo=UTC)
 # The budget of one item's investigation (#2398): its model requests and tool calls, the calls
 # one turn can make (the function tools go when fewer are left), and the lines and characters of
 # one tool answer, so the run stays inside the analysis context window. qwen3.8:27b made two

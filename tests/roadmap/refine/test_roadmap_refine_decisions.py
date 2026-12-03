@@ -182,7 +182,7 @@ def test_a_question_for_a_person_waits_on_a_person_with_no_investigation(
     Open questions in place of the question text (#6196)."""
     number = seed_with_body(store, "Body")
     asked = QuestionAnswer(
-        question="Which repository secret holds the key?",
+        question="Which value does the owner type for the deploy key?",
         answer="Recommended: a new secret.",
         kind="person",
     )
@@ -192,7 +192,7 @@ def test_a_question_for_a_person_waits_on_a_person_with_no_investigation(
 
     refined = plan.refined_items[0]
     lines = _section_lines(store, number)
-    marked = "Which repository secret holds the key? (a person decides)"
+    marked = "Which value does the owner type for the deploy key? (a person decides)"
     (comment,) = comment_bodies(store, number)
     assert (
         refined.next_step,

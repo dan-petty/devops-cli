@@ -5510,7 +5510,7 @@
     }
   },
   "roadmap_intake": {
-    "description": "Turn each open issue with no priority label into a roadmap item, or file a new candidate: intake sets the labels, adds a reason comment and names a possible duplicate for a person to close. It writes nothing without --confirm. Details: docs/roadmap/intake.md.",
+    "description": "Turn each open issue with no priority label into a roadmap item, or file a new candidate: intake sets the labels, adds a reason comment and names a possible duplicate for an agent to close. It writes nothing without --confirm. Details: docs/roadmap/intake.md.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -5641,7 +5641,7 @@
             }
           ],
           "default": null,
-          "description": "Title of a candidate that is not an issue yet; intake files it, and names a possible duplicate for a person to close. Needs --body-file."
+          "description": "Title of a candidate that is not an issue yet; intake files it, and names a possible duplicate for an agent to close. Needs --body-file."
         }
       },
       "type": "object"

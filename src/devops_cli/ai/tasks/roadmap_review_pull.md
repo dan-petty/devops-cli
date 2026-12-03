@@ -6,7 +6,7 @@ A program already did these checks, so do not do them again: every check run pas
 
 Task:
 
-- For a `plan`: decide whether a person or an agent can build the plan, and whether the plan does what the issue asks. Look for a task that names a file or a command that the diff or the plan does not support, a requirement that the issue asks for and the plan leaves out, and a plan that changes something that the issue does not ask for.
+- For a `plan`: decide whether an agent can build the plan, and whether the plan does what the issue asks. Look for a task that names a file or a command that the diff or the plan does not support, a requirement that the issue asks for and the plan leaves out, and a plan that changes something that the issue does not ask for.
 - For a `delivery`: decide whether the diff does what the plan and the issue ask. Look for a task of the plan that the diff does not do, a change in the diff that the plan does not ask for, and a test that does not test the new behavior.
 
 Give one verdict:

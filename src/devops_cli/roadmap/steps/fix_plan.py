@@ -50,7 +50,8 @@ severity, and it reads as a major finding.
   holds the counts of the attempt, and the plan-state comment lists the open findings that keep
   the label.
 - `stopped`: a false premise, an open blocker or a head over the budget stops the attempt before a
-  gated plan exists. The label stays, and the comment holds the evidence. A person decides.
+  gated plan exists. The label stays, and the comment holds the evidence. An agent decides, and a
+  second agent checks the choice.
 - `failed`: a model call or the checks fail before a gated plan exists, or a step after the checks
   fails and the gated plan is the plan of the head. The label stays.
 - `revised` or `cleared`: the revision of a repair is not the same plan as the gated plan

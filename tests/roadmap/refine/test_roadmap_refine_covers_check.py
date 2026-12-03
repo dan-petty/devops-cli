@@ -22,6 +22,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_START_MARKER,
 )
 from devops_cli.roadmap.refine.refine import (
+    DesignOption,
     QuestionAnswer,
     RefinementProposal,
     apply_refine,
@@ -36,7 +37,6 @@ from tests.support.roadmap_refine import (
     QUESTION,
     READY,
     REPO,
-    comment_bodies,
     refine_round,
     replies_sent,
     require_item,
@@ -103,13 +103,19 @@ def _alternatives_sent(model_fake: ModelFake) -> Any:
     return json.loads(model_fake.calls[-1].prompt)["alternatives"]
 
 
+_ADOPT = DesignOption(option="Adopt the tool", reason="It covers the scan.")
+_KEEP = DesignOption(option="Keep the item", chosen=True, reason="The tool lacks SARIF output.")
+
+
 def _adopt_or_keep(question: str) -> QuestionAnswer:
-    """A decision, with a source, that answers the body question numbered 1."""
+    """A decision, with a source and the 2 options it compared, that answers the body question
+    numbered 1."""
     return QuestionAnswer(
         question=question,
         answer="Keep the item: the tool lacks SARIF output.",
         kind="decision",
         sources=["src/sample.py:1"],
+        options=[_ADOPT, _KEEP],
         body_question=1,
     )
 
@@ -233,12 +239,13 @@ def test_the_request_holds_no_check_for_an_item_without_a_block_or_with_a_delete
     assert (first, _alternatives_sent(model_fake)) == (None, None)
 
 
-def test_a_covers_check_with_no_reply_is_a_question_for_a_person_the_model_cannot_answer(
+def test_an_agent_decides_a_covers_check_with_no_reply_by_a_review_of_2_options(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:
-    """The item is otherwise ready, and the model answers the question as a decision: the
-    question is still open, the next step is a person, and the item stays New. The section holds
-    the question, and the frame names it (#6196)."""
+    """The owner decision of 2026-12-03 gives the adopt-or-keep question to an agent: the request
+    numbers it with no reply of a person, and a decision that compares 2 options and cites a
+    verified source closes it. The item does not wait on a person, and the section shows the
+    options that the model compared."""
     store.seed_visibility(is_private=True)
     number = seed_item(store, "New", "P1-High")
     _record_check(store, number, "covers")
@@ -246,18 +253,68 @@ def test_a_covers_check_with_no_reply_is_a_question_for_a_person_the_model_canno
 
     plan = refine_round(store, git_repo)
 
+    sent = json.loads(model_fake.calls[-1].prompt)
     refined = plan.refined_items[0]
+    body = require_item(store, number).body
+    assert (
+        [q["number"] for q in sent["body_questions"]],
+        _SCANNER in sent["body_questions"][0]["question"],
+        (refined.next_step.value, refined.open_questions),
+        require_item(store, number).status,
+        "Rejected: Adopt the tool" in body,
+        "(a person decides)" in body,
+    ) == ([1], True, ("ready", []), "Ready", True, False)
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        pytest.param([], id="no-answer"),
+        pytest.param(
+            [_adopt_or_keep("Adopt the tool?").model_copy(update={"options": [_KEEP]})],
+            id="one-option",
+        ),
+        pytest.param(
+            [
+                _adopt_or_keep("Adopt the tool?").model_copy(
+                    update={"options": [_ADOPT, _KEEP.model_copy(update={"chosen": False})]}
+                )
+            ],
+            id="no-chosen-option",
+        ),
+        pytest.param(
+            [_adopt_or_keep("Adopt the tool?").model_copy(update={"sources": []})],
+            id="no-source",
+        ),
+        pytest.param(
+            [_adopt_or_keep("Adopt the tool?").model_copy(update={"kind": "person"})],
+            id="a-person-answer",
+        ),
+    ],
+)
+def test_a_covers_answer_without_the_options_review_is_a_job_failure_and_no_person_wait(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake, answers: list[Any]
+) -> None:
+    """The review before the decision needs at least `CONST_ROADMAP_REFINE_MIN_OPTIONS` options,
+    1 chosen, and a verified source. Any other answer leaves the question open with no mark of a
+    question for a person: the round is a job failure that a later round tries again, up to
+    `CONST_ROADMAP_REFINE_MAX_TRIES` tries."""
+    store.seed_visibility(is_private=True)
+    number = seed_item(store, "New", "P1-High")
+    _record_check(store, number, "covers")
+    model_fake.answer(_with_questions(*answers))
+
+    plan = refine_round(store, git_repo)
+
+    refined = plan.refined_items[0]
+    covers_open = [q for q in refined.open_questions if _SCANNER.split("//")[1] in q]
     assert (
         refined.next_step.value,
         refined.is_ready,
-        len(refined.open_questions),
-        _SCANNER.split("//")[1] in refined.open_questions[0],
-        "adopt the tool" in refined.open_questions[0].lower(),
-        refined.open_questions[0].endswith("(a person decides)"),
+        len(covers_open),
+        any(q.endswith("(a person decides)") for q in covers_open),
         require_item(store, number).status,
-        "adopt the tool" in require_item(store, number).body.lower(),
-        "Open questions" in comment_bodies(store, number)[-1],
-    ) == ("person", False, 1, True, True, True, "New", True, True)
+    ) == ("retry", False, 1, False, "New")
 
 
 def test_a_reply_and_an_answer_close_the_covers_question_and_set_the_item_ready(
@@ -292,7 +349,7 @@ def test_a_reply_and_an_answer_close_the_covers_question_and_set_the_item_ready(
         ),
     ],
 )
-def test_a_reply_without_an_answer_to_the_covers_question_leaves_it_open(
+def test_a_reply_without_an_answer_to_the_covers_question_leaves_it_open_as_a_job_failure(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake, answers: list[Any]
 ) -> None:
     store.seed_visibility(is_private=True)
@@ -306,11 +363,8 @@ def test_a_reply_without_an_answer_to_the_covers_question_leaves_it_open(
     plan = refine_round(store, git_repo)
 
     refined = plan.refined_items[0]
-    assert (refined.next_step.value, len(refined.open_questions), refined.is_ready) == (
-        "person",
-        1,
-        False,
-    )
+    covers_open = [q for q in refined.open_questions if _SCANNER.split("//")[1] in q]
+    assert (refined.next_step.value, len(covers_open), refined.is_ready) == ("retry", 1, False)
 
 
 def test_a_reply_answers_the_covers_question_when_the_jobs_comment_is_missing(
@@ -338,12 +392,14 @@ def test_the_model_reads_the_answer_to_the_covers_question_after_refine_commente
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:
     """Refine comments between the answer and a later round: the answer is no more in `replies`,
-    so the request carries it in `alternatives.answers` and the round can close the question."""
+    so the request carries it in `alternatives.answers` and the round can close the question. The
+    first round decides the covers question and leaves a question of another kind open, so refine
+    comments."""
     store.seed_visibility(is_private=True)
     number = seed_item(store, "New", "P1-High")
     _record_check(store, number, "covers")
     store.as_actor("alice").comment(number, "Keep it: the tool has no SARIF output.")
-    model_fake.answer(_with_questions())
+    model_fake.answer(_with_questions(_adopt_or_keep("Adopt the tool?"), *QUESTION.key_questions))
     refine_round(store, git_repo)
     store.as_actor("bob").comment(number, "Thanks, I read the plan.")
     model_fake.answer(_with_questions(_adopt_or_keep("Adopt the tool?")))
@@ -385,7 +441,7 @@ def test_a_comment_of_another_job_is_no_answer_to_the_covers_question(
         sent["replies"],
         sent["alternatives"]["answers"],
         [(r.next_step.value, len(r.open_questions)) for r in plan.refined_items],
-    ) == ([], [], [("person", 1)])
+    ) == ([], [], [("ready", 0)])
 
 
 @pytest.mark.parametrize("verdict", ["partly", "none", "rejected", "in-use"])
@@ -409,14 +465,14 @@ def _asked(store: InMemoryRoadmapStore, number: int) -> str | None:
     return require_item(store, number).job_record.get(RefineRecordKey.ALTERNATIVES_ASKED)
 
 
-def test_a_ready_item_that_gets_a_covers_check_goes_back_to_new_with_the_question(
+def test_a_ready_item_that_gets_a_covers_check_is_refined_again_and_the_model_decides(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:
     store.seed_visibility(is_private=True)
     number = seed_item(store, "Ready", "P1-High", refined=True)
     quiet = plan_refine(store, repo=REPO, source=git_repo)
     _record_check(store, number, "covers")
-    model_fake.answer(READY)
+    model_fake.answer(_with_questions(_adopt_or_keep("Adopt the tool?")))
 
     plan = refine_round(store, git_repo)
 
@@ -425,32 +481,44 @@ def test_a_ready_item_that_gets_a_covers_check_goes_back_to_new_with_the_questio
         [(r.item.number, r.next_step.value) for r in plan.refined_items],
         require_item(store, number).status,
         _asked(store, number),
-    ) == ([], [(number, "person")], "New", _SCANNER)
+    ) == ([], [(number, "ready")], "Ready", _SCANNER)
+
+
+def test_a_ready_item_whose_covers_question_the_model_leaves_open_goes_back_to_new(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """The round is a job failure, which writes only the record, and the stage job takes no item
+    with an open covers question: the Ready item goes back to New, and no person waits on it."""
+    store.seed_visibility(is_private=True)
+    number = seed_item(store, "Ready", "P1-High", refined=True)
+    _record_check(store, number, "covers")
+    model_fake.answer(_with_questions())
+
+    plan = refine_round(store, git_repo)
+
+    item = require_item(store, number)
+    assert (
+        [(r.next_step.value, r.is_ready) for r in plan.refined_items],
+        item.status,
+        item.job_record.get(RefineRecordKey.NEXT_STEP),
+        _asked(store, number),
+    ) == ([("retry", False)], "New", "retry", None)
 
 
 def test_the_same_covering_tool_found_again_asks_nothing_and_a_new_tool_asks_again(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:
-    """The reply answers the item that held the frame, so the next round moves the frame to the
-    item that still asks the question (#6196). Then the same tool found again asks nothing, and a
-    new tool, a day later when the cap on refine's comments allows one, asks again."""
+    """The model decides the question of each item once. The same tool found again asks nothing
+    and calls no model, and a new tool, a day later when the cap on refine's comments allows one,
+    asks again."""
     store.seed_visibility(is_private=True)
     with time_machine.travel(datetime(2026, 11, 17, 9, tzinfo=UTC), tick=False) as clock:
         ready = seed_item(store, "Ready", "P1-High", refined=True)
         waiting = seed_item(store, "New", "P1-High")
         _record_check(store, ready, "covers")
         _record_check(store, waiting, "covers")
-        model_fake.answer(READY)
+        model_fake.answer(_with_questions(_adopt_or_keep("Adopt the tool?")))
         refine_round(store, git_repo)
-        store.as_actor("alice").comment(ready, "Keep it: the tool has no SARIF output.")
-        keep_ready = _with_questions(_adopt_or_keep("Adopt the tool?"))
-        ask_waiting = _with_questions(
-            _adopt_or_keep("Adopt the tool?").model_copy(update={"kind": "person"})
-        )
-        model_fake.answer(keep_ready, ask_waiting)
-        refine_round(store, git_repo)
-        refine_round(store, git_repo)
-        frame = require_item(store, waiting).job_record.get(RefineRecordKey.FRAME)
         calls = model_fake.call_count
 
         _record_check(store, ready, "covers")
@@ -463,11 +531,10 @@ def test_the_same_covering_tool_found_again_asks_nothing_and_a_new_tool_asks_aga
 
     assert (
         same.refined_items,
-        [(w.item.number, w.step.value) for w in same.waiting_items],
         same_calls,
         [(r.item.number) for r in new.refined_items],
-        frame,
-    ) == ([], [(waiting, "person")], 0, [waiting], str(waiting))
+        (_asked(store, ready), _asked(store, waiting)),
+    ) == ([], 0, [waiting], (_SCANNER, _SCANNER))
 
 
 def test_a_check_that_no_longer_covers_clears_the_tool_refine_asked_about(
@@ -476,7 +543,7 @@ def test_a_check_that_no_longer_covers_clears_the_tool_refine_asked_about(
     store.seed_visibility(is_private=True)
     number = seed_item(store, "New", "P1-High")
     _record_check(store, number, "covers")
-    model_fake.answer(READY)
+    model_fake.answer(_with_questions(_adopt_or_keep("Adopt the tool?")))
     refine_round(store, git_repo)
     asked = _asked(store, number)
     store.as_actor("alice").comment(number, "Checked again, please.")
@@ -485,43 +552,6 @@ def test_a_check_that_no_longer_covers_clears_the_tool_refine_asked_about(
     refine_round(store, git_repo)
 
     assert (asked, _asked(store, number)) == (_SCANNER, None)
-
-
-def test_a_person_reply_on_a_shared_frame_closes_the_linked_covers_question(
-    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
-) -> None:
-    """Two items share one covers frame on the older item; a trusted person's reply on the frame
-    item answers the linked item's covers question in refine_round (#6602)."""
-    store.seed_visibility(is_private=True)
-    first = seed_item(store, "New", "P1-High")
-    second = seed_item(store, "New", "P1-High")
-    _record_check(store, first, "covers")
-    _record_check(store, second, "covers")
-    model_fake.answer(READY)
-    refine_round(store, git_repo)
-    assert any(f"on #{first}:" in body for body in comment_bodies(store, second))
-
-    store.as_actor("alice").comment(first, "Keep it: the tool has no SARIF output.")
-    model_fake.answer(_with_questions(_adopt_or_keep("Adopt the tool?")))
-
-    plan = refine_round(store, git_repo)
-
-    second_req = next(
-        json.loads(call.prompt)
-        for call in reversed(model_fake.calls)
-        if json.loads(call.prompt)["number"] == second
-    )
-    assert (
-        second_req["alternatives"]["answers"],
-        require_item(store, first).status,
-        require_item(store, second).status,
-        sorted(r.item.number for r in plan.refined_items),
-    ) == (
-        ["Keep it: the tool has no SARIF output."],
-        "Ready",
-        "Ready",
-        sorted([first, second]),
-    )
 
 
 def test_covers_question_skips_when_item_names_tool_url_or_block_tool_name() -> None:

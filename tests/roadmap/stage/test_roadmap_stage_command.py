@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from devops_cli.ai.client import factory
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stage.stage import dry_run_stage
 from devops_cli.roadmap.stage.stage_verify import Verification
 from devops_cli.roadmap.stores.store import StageRecordKey
@@ -153,7 +154,7 @@ def test_the_command_plans_with_the_model_of_the_stage_task_as_a_toolbox_model(
         (
             "wip: no type",
             "The title type `wip` is not a type of the project, so the branch has no type. "
-            "`devops roadmap retitle` comments on the item, and a person edits the title.",
+            + MESSAGES.roadmap.title_type_next_comment,
         ),
         (
             "security(ssh): verify node host keys",

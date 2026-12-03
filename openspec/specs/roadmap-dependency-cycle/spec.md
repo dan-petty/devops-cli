@@ -48,7 +48,7 @@ The path that the check gives for an item SHALL be a shortest cycle through the 
 - **THEN** the path of the first item is the whole ring back to the first item
 
 ### Requirement: The shared dependency reason names a dependency cycle
-`open_dependency` SHALL give a reason that names the full cycle when a dependency of the item leads back to the item. The reason SHALL name each issue of the cycle and SHALL say that a person removes one edge. An open dependency outside a cycle SHALL give the open-issue reason and SHALL NOT name a cycle. An item whose body and quoted titles name no open issue SHALL get no reason.
+`open_dependency` SHALL give a reason that names the full cycle when a dependency of the item leads back to the item. The reason SHALL name each issue of the cycle and SHALL say that an agent removes one edge with `devops gh issue edit` and a second agent checks it. An open dependency outside a cycle SHALL give the open-issue reason and SHALL NOT name a cycle. An item whose body and quoted titles name no open issue SHALL get no reason.
 
 #### Scenario: The reason of an item in a cycle
 - **WHEN** a test calls `open_dependency` for item A of a store where the Dependencies section of A names the open item B and the record of B names A

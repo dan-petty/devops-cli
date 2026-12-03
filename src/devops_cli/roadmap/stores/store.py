@@ -152,7 +152,7 @@ class RefineRecordKey(StrEnum):
     block it (#1758), the repository paths whose code the proposal cites as the cause of
     the block (#2005), and the creation time of the newest comment that the cap on refine's
     comments last left with no answer (#2475), the URL of the covering tool that the
-    alternatives check found and refine put to a person (#2652), and the numbers of the issues
+    alternatives check found and refine asked the model about (#2652), and the numbers of the issues
     that refine filed for the deferred parts of the item, comma separated (#2423), and the body
     hash of a round that looked again at an item after the stage job returned it: a second
     return on the same body waits on a person (#3483), and the verdict of the review of an item

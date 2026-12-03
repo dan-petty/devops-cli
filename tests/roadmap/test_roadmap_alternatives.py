@@ -102,9 +102,8 @@ BROWSER_SERVER = "ws://127.0.0.1:3000/"
 PLACED = {ItemField.PRIORITY: "P2-Medium"}
 REASON = "The tool reads a directory, and the item needs that."
 # The line of the comment of a first check: the result in the block changed, from no check (#6195).
-FIRST_CHANGE = (
-    "The result in the alternatives block of the issue body changed. Before this check: no check. "
-    "A person decides what the new result means for the item."
+FIRST_CHANGE = MESSAGES.roadmap.alternatives_comment_changed.format(
+    before=MESSAGES.roadmap.alternatives_comment_before_none
 )
 
 
@@ -2216,8 +2215,7 @@ def test_a_later_check_adds_a_comment_and_leaves_the_comment_of_the_first_unchan
     ) == (
         2,
         first.body,
-        "The result in the alternatives block of the issue body changed. Before this check: "
-        f"`covers`, tool {TOOL_URL}. A person decides what the new result means for the item.",
+        MESSAGES.roadmap.alternatives_comment_changed.format(before=f"`covers`, tool {TOOL_URL}"),
         True,
     )
 

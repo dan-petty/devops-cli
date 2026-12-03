@@ -25,7 +25,7 @@ graph TD
     D --> E[LLM Inference Engine: Ollama / Claude / OpenAI]
     E --> F[Duplicate Consolidation & Suppression Filtering]
     F --> H[Report: scanner and rule-pack findings capped by path class]
-    H --> I[Verdicts: devops review verify, by a person]
+    H --> I[Verdicts: devops review verify, by an agent or a person]
 ```
 
 ---
@@ -39,7 +39,7 @@ graph TD
   - **QA & Reliability**: Edge cases, exception handling, mock deterministic isolation, flaky test prevention.
   - **Requirements & Documentation**: Requirement completeness, changelog accuracy, documentation integrity.
 - **Closed-Loop Feedback & Self-Improvement**:
-  - **Verdicts**: No model and no criterion gives a finding its verdict. A finding is reported unverified until a person judges it with `devops review verify`, which labels that session's files and nothing else.
+  - **Verdicts**: No model and no criterion gives a finding its verdict. A finding is reported unverified until an agent evaluating findings or a person judges it with `devops review verify`, which labels that session's files and nothing else. A second agent checks an agent verdict in one comment ([Agent Steps](../../../../../../SECURITY.md#agent-steps)).
   - **Stage Independence**: Static scanners and rule packs execute deterministically; finding-group model analysis synthesizes related findings without hallucinating candidate discoveries.
   - **Known False Positives**: A false positive that recurs is a reviewed `[[suppressions]]` entry in `.devops/review.toml` with a rule, a path, a reason and an expiry; a scanner finding it covers is listed as suppressed and not reported.
   - **Structured Feedback Dataset**: Verdicts are appended to one JSONL feedback dataset, `.data/feedback_dataset.jsonl` (`devops review export-feedback --status ALL`), which `devops ai prompt-eval` counts per labeller. Nothing else reads it.

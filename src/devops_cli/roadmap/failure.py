@@ -306,7 +306,8 @@ _CAUSE_RULES: Final[tuple[tuple[FailureClass, re.Pattern[str]], ...]] = (
         r"|deadline ?exceeded",
     ),
     # A command wrote to a path that the Job mounts read-only (`EROFS`, errno 30). A new attempt
-    # or a new image writes to the same path, so only a person can change the cause (#3484).
+    # or a new image writes to the same path, so only a change of the Job mounts fixes the cause
+    # (#3484).
     _rule(FailureClass.READ_ONLY_PATH, r"Read-only file system|\bEROFS\b"),
     _rule(
         FailureClass.CONFLICT,

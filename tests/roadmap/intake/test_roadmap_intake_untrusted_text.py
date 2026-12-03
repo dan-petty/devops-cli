@@ -16,6 +16,7 @@ from devops_cli.exceptions.git import (
 )
 from devops_cli.exceptions.roadmap import RoadmapIntakeError
 from devops_cli.exceptions.security import SecurityError
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.intake.intake import (
     NewCandidate,
     apply_intake,
@@ -74,7 +75,7 @@ def test_an_injected_candidate_writes_only_its_own_fields_label_and_comment(
         roadmap.store.closures(number),
         roadmap.comments(target),
         f"named #{target + 1000} as the original" in report and "rejected" in report,
-        "A person can set P0" in comment,
+        MESSAGES.roadmap.intake_p0_refused.split(": {why}. ")[1] in comment,
         "`close #740' and ping @alice`" in comment,
         comment.count("#740"),
     ) == ({number}, True, ("P1-High", None), ("type/security",), [], [], True, True, True, 1)

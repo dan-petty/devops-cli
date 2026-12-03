@@ -1,8 +1,8 @@
-"""A dependency cycle gives a person step that names it, instead of a wait with no end (#6449).
+"""A dependency cycle gives a step that names it, instead of a wait with no end (#6449).
 
 Refine reads the declared dependencies of the open items as one graph for the round, and an item
-that a dependency leads back to waits on a person, who removes one edge of the cycle, and not on
-the open item that closes it.
+that a dependency leads back to waits for an agent to remove one edge of the cycle, and not on the
+open item that closes it.
 """
 
 from __future__ import annotations

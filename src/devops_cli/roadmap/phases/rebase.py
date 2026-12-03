@@ -134,8 +134,8 @@ def _rebase_head(path: Path, *, operation: str) -> str:
 @dataclass(frozen=True)
 class Rebased:
     """What `rebase_or_abort` did: `taken` as `RebaseEnd` has it. A rebase that did not happen
-    gives its `reason`, and `conflict` says that a conflict stopped it, which only a person or a
-    later change settles."""
+    gives its `reason`, and `conflict` says that a conflict stopped it, which an agent or a later
+    change settles."""
 
     taken: tuple[str, ...] = ()
     reason: str = ""

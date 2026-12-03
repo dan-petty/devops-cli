@@ -34,16 +34,16 @@ bot whose body changed since, and reviews it. The round also writes one comment,
 `CONST_ROADMAP_REFINE_OUTSIDE_MARKER`, on an item that the jobs do not trust. The model reads only
 the comments of trusted authors (`trust.trusted_replies`).
 
-A part of an item that cannot be built as written, or that waits on a question or a block that only
-a person or an outside event settles, moves to new issues (`deferred`, #2423) when the rest of the
+A part of an item that cannot be built as written, or that waits on a `person` question or a block
+that only an outside event settles, moves to new issues (`deferred`, #2423) when the rest of the
 item is Ready. Intake plans each part; `--confirm` files the parts first, each with a body that
 starts with `Split from #<issue>.`, then writes the section and sets Ready. The section names the
 new issues under `Moved to new items` and the job record holds them (`RefineRecordKey.DEFERRED`). A
 part that intake cannot place keeps the item New and waiting on a person. An item that is too big
-for one pull request still waits for a person to split it.
+for one pull request waits for an agent to split it with `devops roadmap intake`.
 
 Every item refine does not set Ready gets a next step (`NextStep`, #1758), recorded in its job
-record: the open questions go to a person, a split goes to a person with the proposed items, and
+record: the open questions go to a person, a split goes to an agent with the proposed items, and
 open dependencies block it. The section of refine holds the result of the round: the questions, Fit,
 the suspected block, the dependencies, the watched files and the new items of the deferred parts.
 The labels hold the Status and `checked-at` the commit. The comment that carries
@@ -76,11 +76,14 @@ records `RefineRecordKey.READ_AT` as its read time, so one change gives one look
 #6371).
 The check of the alternatives job (#2650) is an input of both model calls (`alternatives`: its
 verdict, tool, block and latest comment whole). The block holds the result, and the comment the
-evidence of the run (#6195). A `covers` verdict is a question that only a person
-answers: adopt the tool, or keep the item with a reason. It is open, and the item waits on a
-person, until a person replies after the job's comment and the proposal answers it (#2652). Refine
-records the covering tool it asked about (`RefineRecordKey.ALTERNATIVES_ASKED`); an open New or
-Ready item with another covering tool is refined again, though its body is unchanged.
+evidence of the run (#6195). A `covers` verdict asks a question: adopt the tool, or keep the item
+with a reason (#2652). The refine model decides it with a review of options (owner decision of
+2026-12-03, #8248): a `decision` that compares at least `CONST_ROADMAP_REFINE_MIN_OPTIONS` options,
+1 of them chosen, and cites a verified source closes it. Any other answer leaves it open as a job
+failure, and the item does not wait on a person. A reply of a person reaches the model and decides
+the answer. Refine records the covering tool it asked about (`RefineRecordKey.ALTERNATIVES_ASKED`);
+an open New or Ready item with another covering tool is refined again, though its body is
+unchanged.
 Inputs are minimized from `--source` at HEAD SHA (docs, cited files/lines, identifiers, repo map).
 The proposal is one `chat_structured` call with `ai.for_task("refine")`: its prompts are
 `roadmap_refine_proposal.md` and `roadmap_refine_reply.md`, the issue and the body's unanswered key
@@ -90,7 +93,8 @@ a fact or a decision has no verified source, or a body question no answer names,
 (`refine_investigation`, #2398) runs one pydantic-ai agent with read-only tools on the pinned
 commit, and with web search when the repository is public and a search provider is configured; its
 revised proposal is validated the same way. A decision names the options it compared, a question
-only a person can decide waits on a person, and the Ready check sets Status New → Ready only when
+that only a person can answer (a secret value, hardware, a release or an edit of `config.yaml`,
+`SECURITY.md` Agent Steps) waits on a person, and the Ready check sets Status New → Ready only when
 complete. The plan says when web search is off, and why.
 A person waits only for a decision: a question marked `(a person decides)`. Every other failure of
 the round is a job failure (`JobFailure`, #3632): the proposal fails a form check (`form_checks`),
@@ -193,6 +197,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_MAX_SPECS,
     CONST_ROADMAP_REFINE_MAX_TRIES,
     CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS,
+    CONST_ROADMAP_REFINE_MIN_OPTIONS,
     CONST_ROADMAP_REFINE_NO_BLOCK_TEXTS,
     CONST_ROADMAP_REFINE_OUTSIDE_MARKER,
     CONST_ROADMAP_REFINE_RULES_SINCE,
@@ -372,9 +377,9 @@ _TREE_OPERATION: Final[str] = "roadmap.refine.tree"
 
 
 class DeferredPart(BaseModel):
-    """A part of the item that cannot be built as written, or that waits on a question or a block
-    that only a person or an outside event settles. Refine files it as a new issue so that the
-    rest of the item can reach Ready (#2423)."""
+    """A part of the item that cannot be built as written, or that waits on a `person` question or
+    a block that only an outside event settles. Refine files it as a new issue so that the rest of
+    the item can reach Ready (#2423)."""
 
     model_config = ConfigDict(extra="forbid")
     title: ReplyText = Field(min_length=1)
@@ -436,7 +441,7 @@ class NextStep(StrEnum):
     """What an item waits on after a refine round, and what makes refine look at it again (#1758).
 
     `READY`: refine set it to Ready. `PERSON`: a person answers the questions refine asked in a
-    comment. `SPLIT`: a person splits it as refine proposed in a comment. `BLOCKED`: the open
+    comment. `SPLIT`: an agent splits it as refine proposed in a comment. `BLOCKED`: the open
     items it depends on close. `ALTERNATIVES`: the alternatives row records a verdict, which a
     proposal that is ready waits on (#2951). A reply after refine's last comment, a body edit, or
     a commit on the default branch after that comment that changes a path the block cites (#2005)
@@ -513,7 +518,7 @@ class RefinedItem:
     open block that the write adds before the section is no change on the next round (#6627).
     `read_hash` is the hash of the body without the section alone, which the check before a write
     compares, so a block written since the read is not lost. `alternatives_asked` is the URL of
-    the covering tool that the round put to a person (#2652). `deferred` holds the parts that
+    the covering tool that the round asked the model about (#2652). `deferred` holds the parts that
     apply files as new issues before it sets the item Ready (#2423). `after_stage_return` is set
     when the round looked again at the same body after the stage job returned the item, which
     apply records, so a second return waits on a person (#3483). `judge` is the verdict of the
@@ -689,10 +694,11 @@ class RecordedCheck:
 
 @dataclass(frozen=True)
 class CoversQuestion:
-    """The question a `covers` verdict puts to a person: adopt the tool, or keep the item with a
-    reason. `answered` is set when a person replied after the job's latest comment, and then the
-    proposal must answer the question. `answers` holds those replies (the newest ones, each cut to
-    its token cap): the request carries them, as `replies` loses them once refine comments again."""
+    """The question a `covers` verdict asks: adopt the tool, or keep the item with a reason. The
+    refine model decides it with a review of options (#8248). `answered` is set when a person
+    replied after the job's latest comment, and then the reply decides the answer. `answers` holds
+    those replies (the newest ones, each cut to its token cap): the request carries them, as
+    `replies` loses them once refine comments again."""
 
     text: str
     answered: bool
@@ -741,8 +747,8 @@ def _covering_tool(item: Item) -> str | None:
 
 
 def _needs_second_look(item: Item) -> bool:
-    """Whether the item holds a covering tool that no refine round put to a person: refine
-    looks at the item again, though its body is unchanged and it waits on a person or is Ready.
+    """Whether the item holds a covering tool that no refine round asked about: refine looks at
+    the item again, though its body is unchanged and it waits or is Ready.
     An item that waits on a body edit alone, or whose job failed as often as the limit allows, is
     left to that edit (#2652, #3632)."""
     tool = _covering_tool(item)
@@ -824,11 +830,11 @@ def covers_question(
     body: str = "",
     tool_name: str = "",
 ) -> CoversQuestion | None:
-    """The question that a `covers` check puts to a person, or None for any other check or when
-    the item already names the covering tool (#6443). It is answered when a comment of a person
-    follows the job's latest comment, any comment of a person when the job left none, or when a
-    trusted person replies after the shared frame on the linked frame item (#6602): a comment of
-    a roadmap job, bot, or `actor` is no answer."""
+    """The question that a `covers` check asks the refine model, or None for any other check or
+    when the item already names the covering tool (#6443). It is answered when a comment of a
+    person follows the job's latest comment, any comment of a person when the job left none, or
+    when a trusted person replies after the shared frame on the linked frame item (#6602): a
+    comment of a roadmap job, bot, or `actor` is no answer."""
     if check is None or check.verdict is not Verdict.COVERS or not check.tool:
         return None
     if (title or body) and item_names_tool(
@@ -860,9 +866,21 @@ def covers_question(
 
 def _asked_questions(body: str, covers: CoversQuestion | None) -> list[str]:
     """The questions the request numbers: the body's unanswered key questions, then the `covers`
-    question once a person has replied to it."""
+    question, which the refine model decides (#8248)."""
     asked = body_questions(body)
-    return [*asked, covers.text] if covers is not None and covers.answered else asked
+    return [*asked, covers.text] if covers is not None else asked
+
+
+def _reviews_options(qa: QuestionAnswer, sources: Sequence[str]) -> bool:
+    """Whether `qa` decides a question with a review of options (#8248): a `decision` that
+    compares at least `CONST_ROADMAP_REFINE_MIN_OPTIONS` options, exactly 1 of them chosen, and
+    cites at least 1 verified source of `sources`."""
+    return (
+        qa.kind == "decision"
+        and len(qa.options) >= CONST_ROADMAP_REFINE_MIN_OPTIONS
+        and sum(option.chosen for option in qa.options) == 1
+        and bool(sources)
+    )
 
 
 # ── Git & Checkout Inspection ─────────────────────────────────────────────────
@@ -1831,13 +1849,16 @@ def validate_proposal(
     `Pending a person after the merge` criterion with no open question (#6445). The key questions
     and owner decisions are the person's, read from the body outside refine's own section, so a
     refined item's section never asks its own questions again (#1758). Only the block paths that
-    the checkout holds are kept (#2005). A `covers` question (#2652) is open with the mark of a
-    question for a person until a person replies; after that it is numbered after the body's
-    questions, and open until an answer names it.
+    the checkout holds are kept (#2005). A `covers` question (#2652) is numbered after the body's
+    questions, and it is open, with no mark of a question for a person, until a review of options
+    (`_reviews_options`) names it (#8248).
     """
     open_questions: list[str] = []
     validated_qa: list[QuestionAnswer] = []
     has_post_merge_step = False
+    asked = _asked_questions(body, covers)
+    covers_number = len(asked) if covers is not None else None
+    covers_decided = False
     persons_text, _ = extract_section_and_outside(body)
     owner_decisions = [
         line.strip().lower()
@@ -1846,6 +1867,8 @@ def validate_proposal(
 
     for qa in proposal.key_questions:
         valid_srcs = [s for s in qa.sources if _is_valid_source(s, allowed_urls, source, sha)]
+        if covers_number is not None and qa.body_question == covers_number:
+            covers_decided = covers_decided or _reviews_options(qa, valid_srcs)
         if qa.kind == "fact" and not valid_srcs:
             open_questions.append(f"{qa.question} {_MISSING_SOURCE}")
             continue
@@ -1856,15 +1879,14 @@ def validate_proposal(
             open_questions.append(f"{qa.question} {_A_PERSON_DECIDES}")
         validated_qa.append(_marked(qa.model_copy(update={"sources": valid_srcs}), owner_decisions))
 
-    named = {qa.body_question for qa in proposal.key_questions}
-    # A `covers` question is a decision only a person makes, also when a reply left it open (#3632).
-    open_questions.extend(
-        f"{asked} {_A_PERSON_DECIDES}" if covers is not None and asked == covers.text else asked
-        for number, asked in enumerate(_asked_questions(body, covers), start=1)
-        if number not in named
+    # Only a review of options closes the `covers` question (#8248): any other answer leaves it
+    # open, and the round is a job failure.
+    named = {qa.body_question for qa in proposal.key_questions} - (
+        set() if covers_decided else {covers_number}
     )
-    if covers is not None and not covers.answered:
-        open_questions.append(f"{covers.text} {_A_PERSON_DECIDES}")
+    open_questions.extend(
+        question for number, question in enumerate(asked, start=1) if number not in named
+    )
 
     items = store.items() if hasattr(store, "items") else []
     all_known_issues = {item.number for item in items}
@@ -1955,7 +1977,7 @@ def form_checks(
     """The form checks that `proposal` fails (#3632): a problem statement, an answer to the
     existing-tool question (#1849), and, for a proposal that fits one pull request, 1+ criterion
     with every part of its requirement block. A proposal that needs a split has no criterion to
-    check: a person splits it."""
+    check: an agent splits it."""
     failed: list[JobCheck] = []
     if not proposal.problem_statement.strip():
         failed.append(JobCheck.PROBLEM_STATEMENT)
@@ -2021,8 +2043,8 @@ def next_step_of(
     cycle: Sequence[int] | None = None,
 ) -> tuple[NextStep, tuple[str, ...], tuple[int, ...]]:
     """The next step a validated proposal gives its item, with its details and the open items
-    that block it, which are `blockers` (#1758): an item that a dependency leads back to waits on
-    a person, who removes one edge of the cycle (`cycle`, #6449), else an item whose proposal is
+    that block it, which are `blockers` (#1758): an item that a dependency leads back to waits for
+    an agent to remove one edge of the cycle (`cycle`, #6449), else an item whose proposal is
     ready waits on the alternatives check when it holds no verdict (#2951), else the open
     questions go to a person first, then the split, then the open dependencies, then a suspected
     block, and last a proposal that fails a form check, which is a job failure that a later round
@@ -3293,7 +3315,7 @@ def _still_waiting(
     another open item holds is read there, so an item that holds only a link to it resumes too.
     When no open item holds the frame, no answer can come, and refine looks at the item again.
 
-    A dependency cycle ends a blocked wait (#6449): no issue closes a cycle, so a person removes
+    A dependency cycle ends a blocked wait (#6449): no issue closes a cycle, so an agent removes
     one edge, and the round refines the item. `graph` is the graph of the round, which the caller
     built from the open items it read; without it, the graph is read here for the one item, and
     only when a recorded blocker is still open. The open blockers of a blocked wait come from the
@@ -5089,7 +5111,9 @@ def _failure_marks(item: Item, failure: JobFailure | None, tries: int) -> JobRec
 
 def _record_unwritten(store: RoadmapStore, r: RefinedItem) -> None:
     """Record what refine saw of an item it wrote no section to, where the next round would
-    only repeat it: an item too big to refine, or an item whose job failed (#3632)."""
+    only repeat it: an item too big to refine, or an item whose job failed (#3632). A Ready item
+    whose job failed before a round decided its new covering tool goes back to New, so that the
+    stage job takes no item with an open `covers` question (#8248)."""
     if r.record_only and _body_unchanged_since_read(store, r.item.number, r.body_hash):
         marks: JobRecord = {
             RefineRecordKey.BODY_HASH: r.body_hash,
@@ -5100,7 +5124,15 @@ def _record_unwritten(store: RoadmapStore, r: RefinedItem) -> None:
         }
         if RefineRecordKey.CANNOT_BUILD in r.item.job_record:
             marks[RefineRecordKey.CANNOT_BUILD] = None
-        store.set_marks(r.item, marks)
+        if (
+            r.failure is not None
+            and r.item.status == CONST_ROADMAP_STATUS_READY
+            and owns_status(r.item)
+            and _needs_second_look(r.item)
+        ):
+            write_status(store, r.item, StatusFacts(needs_refine=True), marks=marks)
+        else:
+            store.set_marks(r.item, marks)
 
 
 def _record_cap_stops(store: RoadmapStore, plan: RefinePlan) -> None:
