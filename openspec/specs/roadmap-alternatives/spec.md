@@ -720,8 +720,8 @@ When no ADR gave `rejected`, the job SHALL give `in-use` to a check whose reply 
 - **THEN** the check keeps `covers` and sends no deps.dev request
 
 #### Scenario: The census
-- **WHEN** a test replays the 97 `covers` and `partly` checks of the census of 2026-11-11 over the SBOM and the deployed words recorded at its commit
-- **THEN** at least 55 of the 58 tools in use give `in-use`
+- **WHEN** a test replays the 97 `covers` and `partly` checks of the census of 2026-11-11 over the SBOM, the `deps.dev` links, and the structured deployed reference lines recorded at `3a671b50b`
+- **THEN** at least 40 of the 40 target tools give `in-use`
 
 ### Requirement: A failed read of deps.dev skips the item
 If the read of deps.dev for the tool of a reply fails, the job SHALL skip the item with a named reason, record the failure in its job record and write no check for it.
