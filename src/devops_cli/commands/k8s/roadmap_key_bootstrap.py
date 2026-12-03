@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import httpx2
 import typer
@@ -13,7 +17,7 @@ import devops_cli.commands.k8s.cluster_runtime as runtime
 from devops_cli.commands.k8s.cluster_secret_push import run_push
 from devops_cli.config.defaults import DEFAULT_AI_GATEWAY_URL, DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.config.env import credential
-from devops_cli.config.os_keyring import keyring_read, keyring_write
+from devops_cli.config.os_keyring import SecretStorageError, keyring_read, keyring_write
 from devops_cli.config.settings import AIConfig, AITasksConfig, load_settings
 from devops_cli.config.yaml_errors import load_yaml, parse_config_yaml
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
@@ -100,55 +104,132 @@ def _resolve_master_key(context: str | None) -> str:
     return key
 
 
-def _generate_virtual_key(
-    gateway_url: str | None,
-    master_key: str,
-    *,
-    alias: str,
-    budget: float,
-    budget_duration: str,
-    rpm: int,
-    models: list[str],
-) -> str:
-    """Call the LiteLLM gateway admin API to mint a scoped virtual key. The gateway sets the
-    spend of the key to 0 again after each `budget_duration`."""
+@dataclass(frozen=True)
+class _Gateway:
+    """The key endpoints of the LLM gateway (LiteLLM), which the master key calls."""
+
+    base_url: str
+    master_key: str
+    level: EgressLevel
+
+    def call(
+        self, method: str, path: str, *, missing_ok: bool = False, **content: Any
+    ) -> dict[str, Any] | None:
+        """Send one request to a key endpoint and return the JSON object of its answer. With
+        `missing_ok`, HTTP 404 gives None: the gateway holds no such key."""
+        timeout = httpx2.Timeout(DEFAULT_HTTP_TIMEOUT_SECONDS)
+        try:
+            with http_client(self.level, timeout=timeout) as client:
+                resp = client.request(
+                    method,
+                    f"{self.base_url}{path}",
+                    headers={"Authorization": f"Bearer {self.master_key}"},
+                    **content,
+                )
+        except httpx2.HTTPError as exc:
+            raise ClusterSecretPushError(f"HTTP error communicating with gateway: {exc}") from exc
+        if missing_ok and resp.status_code == httpx2.codes.NOT_FOUND:
+            return None
+        if resp.status_code not in (httpx2.codes.OK, httpx2.codes.CREATED):
+            raise ClusterSecretPushError(
+                f"The gateway refused {method} {path} ({resp.status_code}): "
+                f"{mask_secrets(resp.text[:200])}"
+            )
+        answer = resp.json()
+        return answer if isinstance(answer, dict) else {}
+
+
+def _gateway(gateway_url: str | None, master_key: str) -> _Gateway:
+    """The gateway at `gateway_url`, or at the gateway URL of the settings."""
     ai_config = load_settings().ai
     raw_url = gateway_url or ai_config.gateway_url or DEFAULT_AI_GATEWAY_URL
-    base_url = raw_url.removesuffix("/v1").rstrip("/")
-    endpoint = f"{base_url}/key/generate"
+    level = EgressLevel.PRIVATE if ai_config.allow_private_network else EgressLevel.LOOPBACK
+    return _Gateway(raw_url.removesuffix("/v1").rstrip("/"), master_key, level)
 
+
+def _key_id(key: str) -> str:
+    """The id of `key` on the gateway, its SHA-256 hash. It names a key and is no secret."""
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def _mint(
+    gateway: _Gateway, *, budget: float, budget_duration: str, rpm: int, models: list[str]
+) -> str:
+    """Mint a scoped virtual key with no alias: an alias is unique on the gateway, and the old
+    key holds it until the Service has the new key. The gateway sets the spend of the key to 0
+    again after each `budget_duration`."""
     payload = {
-        "key_alias": alias,
         "max_budget": budget,
         "budget_duration": budget_duration,
         "rpm_limit": rpm,
         "models": models,
     }
-    level = EgressLevel.PRIVATE if ai_config.allow_private_network else EgressLevel.LOOPBACK
-    try:
-        with http_client(level, timeout=httpx2.Timeout(DEFAULT_HTTP_TIMEOUT_SECONDS)) as client:
-            resp = client.post(
-                endpoint,
-                json=payload,
-                headers={"Authorization": f"Bearer {master_key}"},
-            )
-            if resp.status_code not in (200, 201):
-                raise ClusterSecretPushError(
-                    f"Gateway refused key generation ({resp.status_code}): {resp.text[:200]}"
-                )
-            data = resp.json()
-            key = data.get("key")
-            if not key or not isinstance(key, str):
-                raise ClusterSecretPushError("Gateway response contained no virtual key string.")
-            return key
-    except httpx2.HTTPError as exc:
-        raise ClusterSecretPushError(f"HTTP error communicating with gateway: {exc}") from exc
+    key = (gateway.call("POST", "/key/generate", json=payload) or {}).get("key")
+    if not key or not isinstance(key, str):
+        raise ClusterSecretPushError("Gateway response contained no virtual key string.")
+    return key
 
 
-def _push_roadmap_secret(context: str | None) -> None:
-    """Push Secret devops/roadmap-service-llm-key to the cluster."""
+def _push_roadmap_secret(context: str | None, *, rotate: bool = False) -> None:
+    """Push Secret devops/roadmap-service-llm-key to the cluster. With `rotate`, the keyring
+    value replaces a live value that differs, as `devops k8s push-secrets --rotate` does."""
     secrets, _ = secrets_by_ref([TARGET_REF], table=CLUSTER_SECRETS)
-    run_push(secrets, PushOptions(context=context), mode=PushMode.PUSH)
+    run_push(secrets, PushOptions(context=context, rotate=rotate), mode=PushMode.PUSH)
+
+
+# The steps of a key replacement after the mint. The old key works until the Service has the
+# new key, so the delete comes after the push, and the alias, which is unique, comes last.
+_STORE = "store the key in the keyring"
+_PUSH = "push the Secret"
+_DELETE = "delete the old key"
+_ALIAS = "give the new key the alias"
+_AGAIN = (
+    "Correct the cause, then run `devops k8s bootstrap-roadmap-key --force` again: "
+    "a second run is safe."
+)
+
+
+@contextmanager
+def _step(name: str, state: str) -> Iterator[None]:
+    """One step of a key replacement after the mint. A failure names the step and `state`: what
+    the keyring, the Secret and the gateway hold."""
+    stopped = f"The key replacement stopped at the step `{name}`"
+    try:
+        yield
+    except typer.Exit as exc:  # The push printed its cause.
+        raise ClusterSecretPushError(f"{stopped}. {state} {_AGAIN}") from exc
+    except (ClusterSecretPushError, SecretStorageError) as exc:
+        cause = str(exc).rstrip(".")
+        raise ClusterSecretPushError(f"{stopped}: {cause}. {state} {_AGAIN}") from exc
+
+
+def _replace_key(
+    gateway: _Gateway, context: str | None, new_key: str, *, old_key: str | None, alias: str
+) -> None:
+    """Make `new_key`, a minted key with no alias, the one key of `alias`: in the keyring, in
+    the Secret and on the gateway. `old_key` is the key that the keyring held before the run."""
+    with _step(
+        _STORE,
+        "The gateway holds a new key with no alias that no keyring and no Secret holds: delete "
+        f"the key with the id {_key_id(new_key)} on the gateway. The keyring, the Secret and "
+        "each older key are as before the run.",
+    ):
+        keyring_write(KEYRING_ENTRY, new_key)
+    with _step(
+        _PUSH,
+        "The keyring holds the new key, which has no alias on the gateway. Each older key stays "
+        "on the gateway, so the Service keeps a key that works.",
+    ):
+        _push_roadmap_secret(context, rotate=True)
+    held = "The keyring and the Secret hold the new key, which has no alias on the gateway."
+    with _step(_DELETE, f"{held} An older key can stay on the gateway."):
+        # HTTP 404 means that no key holds the alias, or that the first request deleted the
+        # stored key, which usually holds the alias.
+        gateway.call("POST", "/key/delete", missing_ok=True, json={"key_aliases": [alias]})
+        if old_key:
+            gateway.call("POST", "/key/delete", missing_ok=True, json={"keys": [old_key]})
+    with _step(_ALIAS, f"{held} No older key holds the alias."):
+        gateway.call("POST", "/key/update", json={"key": new_key, "key_alias": alias})
 
 
 @dry_run_class("request-plan")
@@ -202,7 +283,10 @@ def bootstrap_roadmap_key(
         typer.Option(
             "--force",
             "-f",
-            help="Mint a new key and overwrite existing keyring entry and Secret.",
+            help=(
+                "Replace the key: mint a new key, write it to the keyring and the Secret, "
+                "restart the Service, then delete the old key on the gateway."
+            ),
         ),
     ] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
@@ -256,20 +340,17 @@ def bootstrap_roadmap_key(
                 "models": model_list,
                 "context": effective_context,
                 "existing_key": False,
+                "steps": ["mint a key with no alias", _STORE, _PUSH, _DELETE, _ALIAS],
             },
         )
         return
 
-    master_key = _resolve_master_key(effective_context)
-    virtual_key = _generate_virtual_key(
-        gateway_url,
-        master_key,
-        alias=alias,
-        budget=budget,
-        budget_duration=budget_duration,
-        rpm=rpm,
-        models=model_list,
+    gateway = _gateway(gateway_url, _resolve_master_key(effective_context))
+    new_key = _mint(
+        gateway, budget=budget, budget_duration=budget_duration, rpm=rpm, models=model_list
     )
-    keyring_write(KEYRING_ENTRY, virtual_key)
-    _push_roadmap_secret(effective_context)
-    print_success(f"Minted and pushed roadmap service virtual key: {mask_secrets(virtual_key)}")
+    _replace_key(gateway, effective_context, new_key, old_key=stored_key, alias=alias)
+    print_success(
+        f"The keyring and Secret {TARGET_REF} hold the new key of the roadmap Service, the one "
+        f"key under the alias {alias}."
+    )

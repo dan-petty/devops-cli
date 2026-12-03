@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 import yaml
 from typer.testing import CliRunner
@@ -22,6 +25,24 @@ runner = CliRunner()
 
 GATEWAY = "https://ai.example.com"
 GENERATE_URL = f"{GATEWAY}/key/generate"
+UPDATE_URL = f"{GATEWAY}/key/update"
+ALIAS = "roadmap-service"
+KEYRING_KEY = "roadmap_service_llm_key"
+SECRET = ("devops", "roadmap-service-llm-key")
+OLD_KEY = "sk-old-key-of-the-alias-0001"
+FIRST_MINT = "sk-minted-by-the-gateway-0001"
+SECOND_MINT = "sk-minted-by-the-gateway-0002"
+# The writes of a run that the order of a key replacement is about.
+WRITES = frozenset(
+    {
+        "POST /key/generate",
+        f"keyring-write {KEYRING_KEY}",
+        "kubectl apply --server-side",
+        "kubectl rollout restart",
+        "POST /key/delete",
+        "POST /key/update",
+    }
+)
 CHAT_MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1017"
 LOCAL_MODEL = "local/qwen3.8:27b"
 EMBEDDING_MODEL = "local/qwen3-embedding:0.6b"
@@ -90,14 +111,133 @@ def fake_cluster(process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch) -> 
     return cluster
 
 
-def _answer_generate(web: WebFake, dns: DnsFake, key: str) -> None:
-    """Let the gateway of the test answer `/key/generate` with `key`."""
+def _answer(status: int, body: object) -> httpx2.Response:
+    return httpx2.Response(status, json=body)
+
+
+class KeyGateway:
+    """The key endpoints of the gateway, with the rules of LiteLLM 1.112.1 that the command meets.
+
+    An alias is unique: `/key/generate` and `/key/update` refuse an alias that another key holds
+    (HTTP 400). `/key/delete` takes `keys`, or `key_aliases` when `keys` is empty, and answers
+    HTTP 404 when it finds no key. `/key/info` takes a key or its SHA-256 hash, and gives
+    `status: deleted` for a deleted key. `keys` holds the options of each key that works.
+    """
+
+    def __init__(self, events: list[str]) -> None:
+        self.keys: dict[str, dict[str, Any]] = {}
+        self.deleted: dict[str, dict[str, Any]] = {}
+        self.refused: dict[str, int] = {}
+        self.events = events
+        self.minted = 0
+
+    def hold(self, key: str, *, alias: str | None = ALIAS, models: Sequence[str] = ()) -> None:
+        """Let the gateway hold `key` with `alias` and `models`."""
+        self.keys[key] = {"key_alias": alias, "models": list(models)}
+
+    def holders(self, alias: str) -> list[str]:
+        """Each key that holds `alias`."""
+        return [key for key, options in self.keys.items() if options["key_alias"] == alias]
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response | None:
+        path = request.url.path
+        if request.url.host != "ai.example.com" or not path.startswith("/key/"):
+            return None
+        self.events.append(f"{request.method} {path}")
+        if path in self.refused:
+            return _answer(self.refused[path], {"error": {"message": "refused by the test"}})
+        if path == "/key/info":
+            return self._info(request.url.params["key"])
+        body = json.loads(request.content)
+        if path == "/key/generate":
+            return self._generate(body)
+        if path == "/key/update":
+            return self._update(body)
+        return self._delete(body) if path == "/key/delete" else None
+
+    def _info(self, named: str) -> httpx2.Response:
+        for status, keys in (("active", self.keys), ("deleted", self.deleted)):
+            for key, options in keys.items():
+                if named in (key, hashlib.sha256(key.encode()).hexdigest()):
+                    return _answer(200, {"key": named, "info": {**options, "status": status}})
+        return _answer(404, {"error": {"message": "Key not found in database", "code": "404"}})
+
+    def _alias_in_use(self, alias: str | None, key: str | None = None) -> httpx2.Response | None:
+        if alias is None or self.holders(alias) in ([], [key]):
+            return None
+        message = (
+            f"Key with alias '{alias}' already exists. "
+            "Unique key aliases across all keys are required."
+        )
+        return _answer(400, {"error": {"message": message, "param": "key_alias", "code": "400"}})
+
+    def _generate(self, body: dict[str, Any]) -> httpx2.Response:
+        if (refusal := self._alias_in_use(body.get("key_alias"))) is not None:
+            return refusal
+        self.minted += 1
+        key = f"sk-minted-by-the-gateway-{self.minted:04d}"
+        self.keys[key] = {"key_alias": None, **body}
+        return _answer(200, {"key": key})
+
+    def _update(self, body: dict[str, Any]) -> httpx2.Response:
+        key = body.pop("key")
+        if key not in self.keys:
+            return _answer(404, {"error": {"message": "Key not found.", "code": "404"}})
+        if (refusal := self._alias_in_use(body.get("key_alias"), key)) is not None:
+            return refusal
+        self.keys[key].update(body)
+        return _answer(200, {"key": key, **body})
+
+    def _delete(self, body: dict[str, Any]) -> httpx2.Response:
+        named = body.get("keys") or [
+            key for alias in body.get("key_aliases", []) for key in self.holders(alias)
+        ]
+        found = [key for key in named if key in self.keys]
+        if not found:
+            return _answer(404, {"error": {"message": "{'error': 'No keys found'}", "code": "404"}})
+        for key in found:
+            self.deleted[key] = self.keys.pop(key)
+        return _answer(200, {"deleted_keys": found})
+
+
+@pytest.fixture
+def events(fake_cluster: FakeCluster, keyring_store: FakeKeyring) -> list[str]:
+    """Each request to the gateway, each kubectl command and each keyring write of a run, in
+    their order."""
+    log: list[str] = []
+    fake_cluster.events = log
+    keyring_store.events = log
+    return log
+
+
+@pytest.fixture
+def gateway(web: WebFake, dns: DnsFake, events: list[str]) -> KeyGateway:
+    """The gateway of the test at `GATEWAY`. It holds no key."""
     dns.add("ai.example.com", "127.0.0.1")
-    web.answer(GENERATE_URL, 200, method="POST", body=json.dumps({"key": key}).encode())
+    server = KeyGateway(events)
+    web.serve(server)
+    return server
 
 
 def _generate_requests(web: WebFake) -> list[Any]:
     return [request for request in web.recorded if request.url == GENERATE_URL]
+
+
+def _requests(web: WebFake, path: str) -> list[Any]:
+    """The JSON body of each request to `path` of the gateway."""
+    return [request.json for request in web.recorded if request.url == f"{GATEWAY}{path}"]
+
+
+def _replace(*options: str) -> Any:
+    """Run the command with `--force` on the gateway of the test."""
+    return runner.invoke(
+        app, ["bootstrap-roadmap-key", "--force", "--gateway-url", GATEWAY, *options]
+    )
+
+
+def _live_key(cluster: FakeCluster) -> str:
+    """The key that the live Secret of the Service holds."""
+    return cluster.live_data(*SECRET)["api-key"]
 
 
 def test_bootstrap_roadmap_key_dry_run(
@@ -122,11 +262,9 @@ def test_bootstrap_roadmap_key_mints_and_pushes(
     fake_cluster: FakeCluster,
     keyring_store: FakeKeyring,
     web: WebFake,
-    dns: DnsFake,
+    gateway: KeyGateway,
     product_base: Path,
 ) -> None:
-    _answer_generate(web, dns, "sk-litellm-roadmap-service-0001")
-
     result = runner.invoke(
         app,
         [
@@ -143,19 +281,20 @@ def test_bootstrap_roadmap_key_mints_and_pushes(
     )
 
     assert result.exit_code == 0
-    assert keyring_store.values.get("roadmap_service_llm_key") == "sk-litellm-roadmap-service-0001"
+    assert keyring_store.values.get("roadmap_service_llm_key") == FIRST_MINT
 
-    # Verify request payload sent to the gateway
+    # The mint sends the options and no alias: an alias is unique, so the key gets it last.
     requests = _generate_requests(web)
     assert len(requests) == 1
     assert requests[0].headers.get("authorization") == "Bearer sk-master-key-0001"
     assert requests[0].json == {
-        "key_alias": "roadmap-service",
         "max_budget": 25.0,
         "budget_duration": "30d",
         "rpm_limit": 30,
         "models": SERVICE_MODELS,
     }
+    assert _requests(web, "/key/update") == [{"key": FIRST_MINT, "key_alias": ALIAS}]
+    assert gateway.holders(ALIAS) == [FIRST_MINT]
 
     # Verify secret applied to the cluster
     applied = fake_cluster.applied_items()
@@ -171,11 +310,9 @@ def test_default_budget_has_a_reset_period(
     fake_cluster: FakeCluster,
     keyring_store: FakeKeyring,
     web: WebFake,
-    dns: DnsFake,
+    gateway: KeyGateway,
     product_base: Path,
 ) -> None:
-    _answer_generate(web, dns, "sk-litellm-roadmap-service-0002")
-
     result = runner.invoke(app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY])
 
     assert result.exit_code == 0
@@ -187,12 +324,11 @@ def test_default_models_follow_the_service_configuration(
     fake_cluster: FakeCluster,
     keyring_store: FakeKeyring,
     web: WebFake,
-    dns: DnsFake,
+    gateway: KeyGateway,
     checkout: Path,
 ) -> None:
     """The list has one source: a model that only the configuration file of this test names is
     in the request."""
-    _answer_generate(web, dns, "sk-litellm-roadmap-service-0003")
     _write_configmap(checkout / "k8s" / "devops", _service_ai(refine="example/model-of-this-test"))
 
     result = runner.invoke(app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY])
@@ -207,12 +343,11 @@ def test_default_models_hold_the_code_default_of_a_task_that_the_file_does_not_s
     fake_cluster: FakeCluster,
     keyring_store: FakeKeyring,
     web: WebFake,
-    dns: DnsFake,
+    gateway: KeyGateway,
     checkout: Path,
 ) -> None:
     """The Service uses the code default of a task that its configuration does not set, so the
     key permits that name too."""
-    _answer_generate(web, dns, "sk-litellm-roadmap-service-0007")
     _write_configmap(checkout / "k8s" / "devops", {"provider": "gateway", "model": CHAT_MODEL})
     code_default = AITasksConfig().embedding.model
 
@@ -228,11 +363,10 @@ def test_product_dir_names_another_product_base(
     fake_cluster: FakeCluster,
     keyring_store: FakeKeyring,
     web: WebFake,
-    dns: DnsFake,
+    gateway: KeyGateway,
     product_base: Path,
     tmp_path: Path,
 ) -> None:
-    _answer_generate(web, dns, "sk-litellm-roadmap-service-0008")
     other = _write_configmap(tmp_path / "other", _service_ai(refine="example/model-of-other"))
 
     result = runner.invoke(
@@ -249,12 +383,10 @@ def test_models_option_replaces_the_default_list(
     fake_cluster: FakeCluster,
     keyring_store: FakeKeyring,
     web: WebFake,
-    dns: DnsFake,
+    gateway: KeyGateway,
     checkout: Path,
 ) -> None:
     """A given list needs no Service configuration: the checkout of this test holds no file."""
-    _answer_generate(web, dns, "sk-litellm-roadmap-service-0004")
-
     result = runner.invoke(
         app,
         [
@@ -275,14 +407,12 @@ def test_models_option_with_no_name_mints_no_key(
     fake_cluster: FakeCluster,
     keyring_store: FakeKeyring,
     web: WebFake,
-    dns: DnsFake,
+    gateway: KeyGateway,
     product_base: Path,
     value: str,
 ) -> None:
     """The gateway reads an empty list as each model, so the command refuses a list with no
     name."""
-    _answer_generate(web, dns, "sk-litellm-roadmap-service-0006")
-
     result = runner.invoke(
         app, ["bootstrap-roadmap-key", "--gateway-url", GATEWAY, "--models", value]
     )
@@ -315,14 +445,13 @@ def test_unreadable_service_configuration_mints_no_key(
     fake_cluster: FakeCluster,
     keyring_store: FakeKeyring,
     web: WebFake,
-    dns: DnsFake,
+    gateway: KeyGateway,
     checkout: Path,
     content: str | None,
     cause: str,
 ) -> None:
     """The error names the file and the cause, so that a person does not look in the wrong
     place."""
-    _answer_generate(web, dns, "sk-litellm-roadmap-service-0005")
     path = checkout / "k8s" / "devops" / "configmap.yaml"
     if content is not None:
         path.parent.mkdir(parents=True)
@@ -342,7 +471,7 @@ def test_bootstrap_roadmap_key_existing_key_without_force(
     fake_cluster: FakeCluster,
     keyring_store: FakeKeyring,
     web: WebFake,
-    dns: DnsFake,
+    gateway: KeyGateway,
     checkout: Path,
 ) -> None:
     """A stored key is pushed as it is, so the command reads no Service configuration: the
@@ -358,21 +487,140 @@ def test_bootstrap_roadmap_key_existing_key_without_force(
     assert keyring_store.values["roadmap_service_llm_key"] == "sk-already-existing-key"
 
 
-def test_bootstrap_roadmap_key_force_regenerates(
+@pytest.fixture
+def old_key(fake_cluster: FakeCluster, keyring_store: FakeKeyring, gateway: KeyGateway) -> str:
+    """The state before a rotation: the keyring and the live Secret hold `OLD_KEY`, the gateway
+    holds it under the alias, and the Deployment of the Service exists."""
+    keyring_store.values[KEYRING_KEY] = OLD_KEY
+    fake_cluster.add_secret(*SECRET, {"api-key": OLD_KEY}, manager="devops-cli")
+    fake_cluster.workloads.add(("devops", "deployment/roadmap-service"))
+    gateway.hold(OLD_KEY, models=["devops-*"])
+    return OLD_KEY
+
+
+def test_force_replaces_the_key_that_holds_the_alias(
+    fake_cluster: FakeCluster,
+    keyring_store: FakeKeyring,
+    gateway: KeyGateway,
+    old_key: str,
+    product_base: Path,
+) -> None:
+    """The gateway refuses a second key with the alias, so the new key gets the alias last."""
+    result = _replace()
+
+    assert (result.exit_code, keyring_store.values[KEYRING_KEY], _live_key(fake_cluster)) == (
+        0,
+        FIRST_MINT,
+        FIRST_MINT,
+    )
+    assert gateway.keys == {
+        FIRST_MINT: {
+            "key_alias": ALIAS,
+            "models": SERVICE_MODELS,
+            "max_budget": 50.0,
+            "budget_duration": "7d",
+            "rpm_limit": 60,
+        }
+    }
+
+
+def test_the_old_key_works_until_the_service_has_the_new_key(
+    events: list[str], gateway: KeyGateway, old_key: str, product_base: Path
+) -> None:
+    """The Service must never hold a deleted key: the delete requests come after the apply of
+    the Secret and the restart of the Deployment."""
+    _replace()
+
+    assert [event for event in events if event in WRITES] == [
+        "POST /key/generate",
+        f"keyring-write {KEYRING_KEY}",
+        "kubectl apply --server-side",
+        "kubectl rollout restart",
+        "POST /key/delete",
+        "POST /key/delete",
+        "POST /key/update",
+    ]
+
+
+def test_force_replaces_a_live_secret_that_differs_from_the_keyring(
+    fake_cluster: FakeCluster, gateway: KeyGateway, old_key: str, product_base: Path
+) -> None:
+    """The command has no option `--rotate`, so it must not stop with a hint that names it."""
+    fake_cluster.add_secret(
+        *SECRET, {"api-key": "sk-key-of-another-run-0001"}, manager="devops-cli"
+    )
+
+    result = _replace()
+
+    assert (result.exit_code, _live_key(fake_cluster), "--rotate" in _message(result)) == (
+        0,
+        FIRST_MINT,
+        False,
+    )
+
+
+def test_a_failed_delete_names_the_step_and_the_state(
     fake_cluster: FakeCluster,
     keyring_store: FakeKeyring,
     web: WebFake,
-    dns: DnsFake,
+    gateway: KeyGateway,
+    old_key: str,
     product_base: Path,
 ) -> None:
-    keyring_store.values["roadmap_service_llm_key"] = "sk-old-key"
-    _answer_generate(web, dns, "sk-new-forced-key")
+    gateway.refused["/key/delete"] = 500
 
-    result = runner.invoke(app, ["bootstrap-roadmap-key", "--force", "--gateway-url", GATEWAY])
+    result = _replace()
 
-    assert result.exit_code == 0
-    assert keyring_store.values["roadmap_service_llm_key"] == "sk-new-forced-key"
-    assert any(r.url == GENERATE_URL for r in web.recorded)
+    message = _message(result)
+    assert result.exit_code != 0
+    assert "stopped at the step `delete the old key`" in message
+    assert "The keyring and the Secret hold the new key" in message
+    assert "bootstrap-roadmap-key --force" in message
+    assert (_requests(web, "/key/update"), keyring_store.values[KEYRING_KEY]) == ([], FIRST_MINT)
+    assert (_live_key(fake_cluster), sorted(gateway.keys)) == (
+        FIRST_MINT,
+        sorted([FIRST_MINT, OLD_KEY]),
+    )
+
+
+def test_a_failed_push_leaves_the_old_key_on_the_gateway(
+    fake_cluster: FakeCluster,
+    keyring_store: FakeKeyring,
+    web: WebFake,
+    gateway: KeyGateway,
+    old_key: str,
+    product_base: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The push refuses a session that keeps secrets in memory only. The Service keeps the key
+    of its Secret, which works."""
+    monkeypatch.setenv("DEVOPS_CLI_HEADLESS_AUTH", "true")
+
+    result = _replace()
+
+    message = _message(result)
+    assert result.exit_code != 0
+    assert "stopped at the step `push the Secret`" in message
+    assert "Each older key stays on the gateway" in message
+    assert (_requests(web, "/key/delete"), _live_key(fake_cluster)) == ([], OLD_KEY)
+    assert gateway.holders(ALIAS) == [OLD_KEY]
+
+
+def test_a_second_run_after_a_failed_run_leaves_one_key_under_the_alias(
+    gateway: KeyGateway, old_key: str, product_base: Path
+) -> None:
+    gateway.refused["/key/delete"] = 500
+    _replace()
+    del gateway.refused["/key/delete"]
+
+    result = _replace()
+
+    assert (result.exit_code, list(gateway.keys), gateway.holders(ALIAS)) == (
+        0,
+        [SECOND_MINT],
+        [SECOND_MINT],
+    )
+    assert sorted(gateway.deleted) == sorted([FIRST_MINT, OLD_KEY])
 
 
 def test_bootstrap_roadmap_key_missing_master_key_fails(
