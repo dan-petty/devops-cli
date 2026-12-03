@@ -276,7 +276,14 @@ def test_render_score_and_score_json_include_case_runs_and_mask_secrets(
     )
     assert "raw-secret-value" not in text
     assert payload["case_runs"] == [
-        {"name": "101-sample-case", "outcome": "failed", "reason": "[MASKED]"}
+        {
+            "name": "101-sample-case",
+            "arm": "A",
+            "outcome": "failed",
+            "reason": "[MASKED]",
+            "first": None,
+            "plan_check": None,
+        }
     ]
     assert "raw-secret-value" not in json.dumps(payload)
 

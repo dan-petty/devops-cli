@@ -6408,8 +6408,29 @@ class RoadmapMessages:
     )
     stage_eval_left_out: str = "Left out of the run, as they hold no commit to check out: {names}."
     stage_eval_unknown_form: str = (
-        "The form `{form}` is no form of this command. The one form is "
-        "`compare <toolset> <toolset> ...`."
+        "The form `{form}` is no form of this command. The forms are "
+        "`compare <toolset> <toolset> ...` and `arms <report> ...`."
+    )
+    stage_eval_guide_unreadable: str = (
+        "The guide file {path} cannot be read: {reason}. Give the path of a guide file with "
+        "`--guide`."
+    )
+    stage_eval_arm_live_only: str = (
+        "The option `--arm B` applies to the live run only. Remove it from the replay, the record "
+        "and the compare forms."
+    )
+    stage_eval_arms_no_report: str = (
+        "The arms form needs at least one stored report, as "
+        "`devops roadmap eval stage arms <report> ...`."
+    )
+    stage_eval_arms_bad_report: str = "The report {path} is no stage eval report: {reason}."
+    stage_eval_arms_title: str = "Arm B against arm A on {pairs} cases that ran in both arms."
+    stage_eval_arms_counts: str = (
+        "Both pass {both}, arm B only {b_only}, arm A only {a_only}, neither {neither}."
+    )
+    stage_eval_arms_result: str = (
+        "Exact McNemar p {p:.4f}, two-sided. Lift of arm B {lift:+.1f} points. A first reply "
+        "passes when every gate and every Plan Check rule finds no problem."
     )
     stage_eval_compare_too_few: str = (
         "The compare form needs at least two toolsets, as "

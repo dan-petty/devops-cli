@@ -553,7 +553,7 @@ devops roadmap eval stage [OPTIONS] <form>
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `<form>` | `string` | No | The form `compare <toolset>...`: run two or more toolsets over the same cases and print one table with the defects, the tool calls, the requests, the tokens, the time and the cost of each toolset, and one delta line against the first. |
+| `<form>` | `string` | No | The form `compare <toolset>...`: run two or more toolsets over the same cases and print one table with the defects, the tool calls, the requests, the tokens, the time and the cost of each toolset, and one delta line against the first. The form `arms <report>...`: read stored reports, pair the cases of arm A and arm B, and print the exact McNemar p and the lift of arm B. |
 
 **Options:**
 
@@ -573,6 +573,8 @@ devops roadmap eval stage [OPTIONS] <form>
 | `--staged-cases` | `path` | - | In the compare form, the folder of the staged-item replay cases, in the same case format as the golden set. Default: tests/fixtures/roadmap_eval/staged. |
 | `--source` | `path` | - | Repository that holds the staging commits of the cases. Default: this checkout. |
 | `--no-toolbox` | `boolean` | - | Plan each case with one model call and no tool, as the job did before the toolbox. Run the same model with and without this option to compare the two scores. |
+| `--arm` | `choice (A|B)` | `A` | The planner input of the live run. A is the input of the job. B adds the guide text of `docs/roadmap/stage-guide.md` to the instructions of the planner. Each result row names its arm. Default: A. |
+| `--guide` | `path` | - | The guide file that arm B reads. Default: `docs/roadmap/stage-guide.md`. |
 
 ### `devops roadmap eval intake`
 
