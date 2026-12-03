@@ -296,6 +296,66 @@ def test_a_bot_pull_request_with_a_failed_test_check_gets_one_fix_job_and_no_git
     ]
 
 
+@pytest.mark.parametrize("claim", ["item", "pull"])
+def test_a_claimed_bot_pull_request_with_a_failed_test_check_gets_no_fix_job(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    cluster: FakeCluster,
+    claim: str,
+) -> None:
+    """A draft of the bot with a failed `Tests & Coverage` whose item, or the pull request, holds
+    `owner/agent`: the row creates no fix-checks Job and does not read the pull request again,
+    because the step `fix-checks` refuses a claimed item and the Job always stops (#8177)."""
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE)
+    ]
+    issue = store.seed_issue("Claimed item", fields={ItemField.PRIORITY: "P1-High"})
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(
+        held,
+        {
+            ImplementRecordKey.JOB: f"devops-cli-implement-project-{issue}-abc123",
+            ImplementRecordKey.JOB_STATE: "succeeded",
+        },
+    )
+    if claim == "item":
+        store.add_label(issue, "owner/agent")
+    pr_num = store.seed_pull("feat: claimed draft", head_ref=f"feat/{issue}-claimed")
+    node = _graphql_pr_node(
+        number=pr_num,
+        head=HEAD_FAIL,
+        is_draft=True,
+        body=f"Closes #{issue}",
+        author="devops-cli-service",
+        labels=("owner/agent",) if claim == "pull" else (),
+    )
+    _route_graphql(github_api, [node])
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pr_num}",
+        github_json(
+            {
+                "state": "open",
+                "draft": True,
+                "head": {"ref": f"feat/{issue}-claimed", "sha": HEAD_FAIL},
+            }
+        ),
+    )
+
+    result = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    assert (
+        result.fix_checks.created,
+        result.fix_checks.queued,
+        cluster.custom_objects.objects.get(("batch", "v1", "jobs"), []),
+        [(r.method, r.url.path) for r in github_api.sent],
+    ) == ((), (), [], [("POST", "/graphql")])
+
+
 @pytest.mark.parametrize("broken", ["cronjob", "limits"])
 def test_a_kubernetes_or_configuration_error_of_the_fix_round_does_not_fail_the_row(
     store: InMemoryRoadmapStore,

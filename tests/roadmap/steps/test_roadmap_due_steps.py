@@ -182,6 +182,37 @@ def test_the_draft_of_a_stopped_item_gets_no_fix_unit() -> None:
 
 
 @pytest.mark.parametrize(
+    ("claimed", "labels", "expected_steps"),
+    [
+        (False, (), (DueStep.FIX_CHECKS,)),
+        (True, (), ()),
+        (False, ("owner/agent",), ()),
+        (False, ("owner/service",), (DueStep.FIX_CHECKS,)),
+    ],
+    ids=["no-claim", "claimed-item", "claimed-pull", "claim-of-the-service"],
+)
+def test_a_failed_check_of_a_claimed_bot_draft_gets_no_fix_unit(
+    claimed: bool, labels: tuple[str, ...], expected_steps: tuple[DueStep, ...]
+) -> None:
+    """A draft of the bot with a failed test check gets `fix_checks` only while no agent and no
+    person claims its item or the pull request. The step `fix-checks` refuses a claimed item, so a
+    unit on it always stops (#8177). The claim of the Service holds nothing against its jobs."""
+    state = WatchState(
+        pull=110,
+        head_sha="d" * 40,
+        draft=True,
+        checks=_failing_checks("Tests & Coverage"),
+        is_bot=True,
+        claimed=claimed,
+        labels=labels,
+    )
+    v = verdict(state)
+    assert v is not None
+    assert v.verdict == PRVerdict.FAILED
+    assert due_steps(state) == expected_steps
+
+
+@pytest.mark.parametrize(
     ("delivery", "expected_steps"),
     [(True, (DueStep.STOP,)), (False, ())],
     ids=["delivery-draft", "bot"],
