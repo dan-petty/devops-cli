@@ -296,6 +296,88 @@ def test_a_bot_pull_request_with_a_failed_test_check_gets_one_fix_job_and_no_git
     ]
 
 
+@pytest.mark.parametrize(
+    ("item_label", "pull_label", "is_draft", "jobs"),
+    [
+        ("owner/agent", "", True, 0),
+        ("owner/agent", "", False, 0),
+        ("", "owner/agent", True, 0),
+        ("", "owner/human", False, 0),
+        ("owner/service", "", True, 1),
+    ],
+    ids=[
+        "claimed-item-draft",
+        "claimed-item-ready",
+        "claimed-pull-draft",
+        "claimed-pull-ready",
+        "claim-of-the-service",
+    ],
+)
+def test_a_claimed_bot_pull_request_with_a_failed_test_check_gets_no_fix_job(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    cluster: FakeCluster,
+    item_label: str,
+    pull_label: str,
+    is_draft: bool,
+    jobs: int,
+) -> None:
+    """A bot pull request with a failed `Tests & Coverage`, a draft or a ready one, whose item or
+    the pull request holds the owner label of an agent or a person: the row creates no fix-checks
+    Job and does not read the pull request again, because the step `fix-checks` refuses a claimed
+    item and the Job always stops (#8177). The claim of the Service on the item holds nothing
+    against the Job: the row reads the pull request again and creates one."""
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE)
+    ]
+    issue = store.seed_issue("Claimed item", fields={ItemField.PRIORITY: "P1-High"})
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(
+        held,
+        {
+            ImplementRecordKey.JOB: f"devops-cli-implement-project-{issue}-abc123",
+            ImplementRecordKey.JOB_STATE: "succeeded",
+        },
+    )
+    if item_label:
+        store.add_label(issue, item_label)
+    pr_num = store.seed_pull("feat: claimed pull", head_ref=f"feat/{issue}-claimed")
+    node = _graphql_pr_node(
+        number=pr_num,
+        head=HEAD_FAIL,
+        is_draft=is_draft,
+        body=f"Closes #{issue}",
+        author="devops-cli-service",
+        labels=(pull_label,) if pull_label else (),
+    )
+    _route_graphql(github_api, [node])
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pr_num}",
+        github_json(
+            {
+                "state": "open",
+                "draft": is_draft,
+                "head": {"ref": f"feat/{issue}-claimed", "sha": HEAD_FAIL},
+            }
+        ),
+    )
+
+    result = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    pull_reads = [("GET", f"/repos/{REPO}/pulls/{pr_num}")] * jobs
+    assert (
+        len(result.fix_checks.created),
+        result.fix_checks.queued,
+        len(cluster.custom_objects.objects.get(("batch", "v1", "jobs"), [])),
+        [(r.method, r.url.path) for r in github_api.sent],
+    ) == (jobs, (), jobs, [("POST", "/graphql"), *pull_reads])
+
+
 @pytest.mark.parametrize("broken", ["cronjob", "limits"])
 def test_a_kubernetes_or_configuration_error_of_the_fix_round_does_not_fail_the_row(
     store: InMemoryRoadmapStore,

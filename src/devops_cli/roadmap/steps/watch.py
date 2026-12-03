@@ -337,13 +337,21 @@ def review_due(state: WatchState) -> bool:
     return True
 
 
+def _owner_holds(state: WatchState) -> bool:
+    """Whether a person or an agent holds the bot pull request against the fix units: its item
+    holds a stop, or an owner label claims the item (`claimed`) or the pull request
+    (`claim_labels`). The steps `fix-checks` and `fix-conflict` refuse a claimed item, so a unit
+    on it always stops (ADR 0021, section 8; #8177)."""
+    return state.stopped or state.claimed or bool(claim_labels(state.labels))
+
+
 def _failed_steps(state: WatchState) -> tuple[DueStep, ...]:
     """The due step of a bot pull request with a failed check. A delivery draft gets `fix_checks`
     only when a unit owns the check (`repair_owner`), else `stop`: no actor takes the draft
-    (#6559). The pull request of a stopped item gets neither: a person owns it, and the ready path
-    leaves it too. Another bot pull request gets `fix_checks` for the check that
-    `fix_checks_check` names (#5027)."""
-    if state.stopped:
+    (#6559). The pull request of a stopped or claimed item gets neither (`_owner_holds`): a person
+    or an agent owns it, and the ready path leaves it too. Another bot pull request gets
+    `fix_checks` for the check that `fix_checks_check` names (#5027)."""
+    if _owner_holds(state):
         return ()
     if state.delivery:
         if repair_owner(state) is not None:
@@ -356,7 +364,7 @@ def _conflict_steps(state: WatchState) -> tuple[DueStep, ...]:
     """The due step of a pull request with a `CONFLICT` verdict (#5028, #6559)."""
     if not state.bot:
         return (DueStep.COMMENT_CONFLICT,)
-    if state.stopped or state.claimed or bool(claim_labels(state.labels)):
+    if _owner_holds(state):
         return ()
     if state.delivery:
         if state.conflict_repairs and not state.conflict_ended:
@@ -377,8 +385,9 @@ def due_steps(state: WatchState) -> tuple[DueStep, ...]:
       `fix_conflict` for unclaimed bot PRs (and delivery drafts when `conflict_repairs` holds
       and `conflict_ended` is false), else `stop` for delivery drafts (#5028, #6559)
     - FAILED: for a delivery draft, `fix_checks` when a unit owns the check (`repair_owner`),
-      else `stop` (#6559); nothing for the pull request of a stopped item (#6559); for another
-      bot PR, `fix_checks` when `fix_checks_check` names a check (#5027); nothing for person PRs
+      else `stop` (#6559); nothing for the pull request of a stopped item (#6559) or of a claimed
+      item (#8177); for another bot PR, `fix_checks` when `fix_checks_check` names a check
+      (#5027); nothing for person PRs
     - MERGED / CLOSED: `status_sync` (plus `cleanup` for bot plan PRs)
     - PENDING / BEHIND / THREADS / HEAD_MOVED: ()
     """
