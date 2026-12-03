@@ -2154,14 +2154,23 @@ class RoadmapCommandHelp:
     retitle_confirm: str = "Write each new title to GitHub, and a comment on the item."
     retitle_dry_run: str = "Make no request: print the requests a run makes, with placeholders."
     resolve: str = (
-        "Find open questions on trusted items, classify them, and record answers and owner-only "
-        "questions. Reads the Key questions section, pending person criteria, judge findings, "
-        "staged handoffs and trusted comments, and stops cleanly after any write."
+        "Find open questions on trusted items, classify them, and answer each one with a verified "
+        "source, or frame it for the owner. Reads the Key questions section, pending person "
+        "criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after "
+        "any write. One agent run for each item reads the checkout at its HEAD with the read-only "
+        "tools of refine. A run stops before a model call that would take its spend above "
+        "roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored gold-set "
+        "score of 52 of 58."
+    )
+    resolve_source: str = (
+        "Checkout of the repository whose HEAD the answer step reads (default: the current "
+        "directory). Its origin must be the target repository."
     )
     resolve_item: str = "Specific issue number to resolve instead of selecting from the queue."
     resolve_limit: str = "Maximum number of eligible items to process in this run."
     resolve_plan: str = (
-        "Read GitHub and classify open questions without writing any comment or record mark."
+        "Read GitHub, classify and answer open questions, and print the answers without writing "
+        "any comment or record mark."
     )
     resolve_dry_run: str = "Make no request: print the requests a run makes, with placeholders."
     implement: str = (

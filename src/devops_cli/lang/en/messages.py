@@ -3108,6 +3108,49 @@ class RoadmapMessages:
         "a source."
     )
     refine_owner_question_evidence: str = "The item and its cited evidence: {url}"
+    # The answer step of `devops roadmap resolve` (#4808): its owner frame, its comment, its
+    # spend cap, the gold-set gate of a live run and the useful share.
+    resolve_owner_question_options: dict[str, str] = field(
+        default_factory=lambda: {
+            "Decide the question": (
+                "Reply with your answer. The next resolve round and refine read the reply."
+            ),
+            "Leave it to an agent": (
+                "An agent decides it from at least 2 options with a source, and a second agent "
+                "reviews the choice."
+            ),
+        }
+    )
+    resolve_owner_question_recommendation: str = (
+        "Decide the question when it needs a merge, a secret value that an agent would see, "
+        "hardware, a release or an edit of config.yaml. Else leave it to an agent."
+    )
+    resolve_owner_question_evidence: str = "The item and its open questions: {url}"
+    resolve_summary_heading: str = "Question resolution summary for #{number}:"
+    resolve_spend_cap: str = (
+        "The resolve run stopped before a model call: it spent {spent:.4f} USD, and the next call "
+        "would take it above its cap of {limit:.2f} USD."
+    )
+    resolve_gold_bar: str = (
+        "a live run needs {min_matches} of {answers} gold answers that match in class and source, "
+        "{p_steps} of {p_steps} person steps as criteria and 0 of {owner_questions} owner "
+        "questions with an answer"
+    )
+    resolve_gold_gate: str = (
+        "No gold-set score is stored, so {matched} of {answers} gold answers match: {bar}. Run "
+        "with --plan."
+    )
+    resolve_gold_gate_score: str = (
+        "The gold-set score holds the live run: {matched} of {answers} answers match, "
+        "{p_step_matched} of {p_steps} person steps are criteria and {owner_answered} of "
+        "{owner_questions} owner questions got an answer, but {bar}. Run with --plan."
+    )
+    resolve_gold_invalid: str = (
+        "The gold-set score {path} is not valid ({error}), so it holds the live run. Run with "
+        "--plan."
+    )
+    resolve_useful_share: str = "Useful share of the measured answers: {share:.2f}"
+    resolve_stopped: str = "The run stopped before its last item: {reason}."
     # Deferred parts (#2423): the first line of a new issue, the detail of an item that a part
     # keeps waiting, and the warning of a round that filed only some parts.
     refine_deferred_split_from: str = "Split from #{number}."
@@ -5927,6 +5970,7 @@ class RoadmapMessages:
                 "someone changed the field it writes since the run read it"
             ),
             "closures": "the closes and reopens on {subject}'s timeline",
+            "issue_events": "the issue events of the repository since the oldest due answer",
             "renames": "the title changes on {subject}'s timeline",
             "pull_title": "the title of the plan pull request of {subject}",
             "set_title": "set the title of {subject}",
@@ -6043,6 +6087,9 @@ class RoadmapMessages:
             "retitled": "a person did not change the title since the last job comment",
             "resolve_commented": (
                 "open questions were found or the input changed since the last resolve round"
+            ),
+            "resolve_useful_due": (
+                "an answered item holds no useful mark and its 7 days after the answer ended"
             ),
             "retitle_skipped": (
                 "the run leaves the item: a person changed its title, its plan pull request has "

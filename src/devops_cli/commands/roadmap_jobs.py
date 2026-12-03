@@ -348,6 +348,7 @@ def retitle_cmd(
 @dry_run_class("request-plan")
 def resolve_cmd(
     repo: RepoOption = None,
+    source: Annotated[Path, typer.Option("--source", help=HELP.roadmap.resolve_source)] = Path("."),
     item: Annotated[
         int | None, typer.Option("--item", min=1, help=HELP.roadmap.resolve_item)
     ] = None,
@@ -357,7 +358,7 @@ def resolve_cmd(
     plan_only: Annotated[bool, typer.Option("--plan", help=HELP.roadmap.resolve_plan)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.resolve_dry_run)] = False,
 ) -> None:
-    """Find and classify open questions on eligible roadmap items (#4805)."""
+    """Find, classify and answer open questions on eligible roadmap items (#4805, #4808)."""
     _one_mode(dry_run=dry_run, plan=plan_only)
     target = _target(repo)
     from devops_cli.roadmap import resolve as job
@@ -366,10 +367,39 @@ def resolve_cmd(
         planned = job.dry_run_resolve(target, item=item, limit=limit)
         render_dry_run("resolve", target, planned.requests, planned.write_requests)
         return
+    if not plan_only:
+        from devops_cli.roadmap.resolve_measure import live_run_problem
+
+        if (problem := live_run_problem()) is not None:
+            print_error(problem)
+            raise typer.Exit(1)
+    from devops_cli.ai.client.factory import get_task_model
+    from devops_cli.config.settings import load_settings
+    from devops_cli.roadmap.refine.refine import inspect_checkout
+    from devops_cli.roadmap.resolve_answer import AgentAnswerer, CheckoutSources, SpendCap
+
     with _exit_on_failure("Could not resolve open questions"):
+        limits = load_settings().roadmap.resolve
+        sha = inspect_checkout(source, target)
         _, store = _open_store(target)
+        answerer = AgentAnswerer(
+            model=get_task_model("refine"),
+            source=source,
+            sha=sha,
+            cap=SpendCap(limit_usd=limits.run_cap_usd),
+            max_tool_calls=limits.max_tool_calls,
+            max_tokens=limits.max_tokens,
+        )
+        reader = CheckoutSources(source=source, sha=sha, store=store, repo=target)
         result = job.run_resolve(
-            store, repo=target, item_number=item, limit=limit, plan_only=plan_only
+            store,
+            repo=target,
+            answerer=answerer,
+            reader=reader,
+            item_number=item,
+            limit=limit,
+            plan_only=plan_only,
+            max_questions=limits.max_questions,
         )
     write_stdout(job.render_resolve_plan(result) + "\n")
 

@@ -861,6 +861,7 @@ def investigate[T: BaseModel](
     message_history: Sequence[ModelMessage] | None = None,
     include_call_index: bool = False,
     record_metrics: bool | None = None,
+    capabilities: Sequence[Any] = (),
 ) -> T | InvestigationStopped:
     """Run one investigation and return its reply, or `InvestigationStopped` when the run ends
     with none.
@@ -877,7 +878,8 @@ def investigate[T: BaseModel](
     `1 / CONST_ROADMAP_INVESTIGATION_REPLY_WINDOW_SHARE` of it for the reply offers no tool.
     When `row` is provided and `trace` is omitted, `investigate` emits
     `devops_cli_roadmap_tool_calls_total` via `start_run` and `end_run` for `(row, toolset)`
-    (#5179).
+    (#5179). `capabilities` adds pydantic-ai capabilities to the run, such as the hook of a
+    spend cap that stops the run before a model request (#4808).
 
     Raises `AICredentialsError` when the model refuses the key, and `AIClientError` for any
     other failed model call.
@@ -902,6 +904,7 @@ def investigate[T: BaseModel](
         capabilities=[
             PrepareTools(_offering(window, offered, limits_hit)),
             _tool_error_hooks(active_trace),
+            *capabilities,
         ],
         request_type="agent_run",
         stage="analysis",

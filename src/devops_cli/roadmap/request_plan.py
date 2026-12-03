@@ -232,6 +232,11 @@ class StoreRequests:
         args = gh.closures_args(self.repo, _number(subject))
         return [self.gh(args, "closures", subject=subject)]
 
+    def issue_events(self) -> Requests:
+        """The issue events of the repository, newest first, to the oldest time that a store
+        asks for (#4808)."""
+        return self.listing(gh.repository_issue_events_endpoint(self.repo), "issue_events")
+
     def renames(self, subject: str) -> Requests:
         """The title changes on the timeline of an issue (#3486)."""
         args = gh.renames_args(self.repo, _number(subject))
@@ -834,7 +839,8 @@ def resolve_requests(
     item: int | None = None,
     limit: int | None = None,
 ) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
-    """What `devops roadmap resolve` reads, in order, and the writes it makes after them (#4805)."""
+    """What `devops roadmap resolve` reads, in order, and the writes it makes after them (#4805):
+    with answered items whose 7 days ended, the issue events and one useful mark each (#4808)."""
     del limit
     store = StoreRequests(repo)
     texts = MESSAGES.roadmap
@@ -845,12 +851,15 @@ def resolve_requests(
         *store.every_issue(),
         *within(store.comments_on(subject), repeat=each_item),
     ]
+    useful = _p("item")
+    reads.extend(within(store.issue_events(), cond["resolve_useful_due"]))
     writes = [
         *within(
             [*store.set_marks(subject), *store.comment(subject)],
             cond["resolve_commented"],
             each_item,
         ),
+        *within(store.set_marks(useful), cond["resolve_useful_due"]),
     ]
     return tuple(reads), tuple(writes)
 

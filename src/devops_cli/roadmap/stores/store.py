@@ -555,6 +555,11 @@ class ResolveRecordKey(StrEnum):
     OWNER_ASKED = "resolve.owner_asked"
     COMMENTED_AT = "resolve.commented_at"
     FAILED_REASON = "resolve.failed_reason"
+    # The hash of the answers of the last answers comment, and when it was posted (#4808).
+    ANSWERS_HASH = "resolve.answers_hash"
+    ANSWERED_AT = "resolve.answered_at"
+    # Whether the item changed its status or closed within 7 days of the answer (#4808).
+    USEFUL = "resolve.useful"
 
 
 JobRecord = dict[
