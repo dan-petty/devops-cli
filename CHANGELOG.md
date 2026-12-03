@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.4](https://github.com/dan-petty/devops-cli/compare/v0.273.3...v0.273.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **agents:** quote the description of the ask-jev skill ([#8207](https://github.com/dan-petty/devops-cli/issues/8207)) ([e38e7ef](https://github.com/dan-petty/devops-cli/commit/e38e7efc3f82397d0a0a30d8daef8b0df55a676f)), closes [#8187](https://github.com/dan-petty/devops-cli/issues/8187)
+
 ## [0.273.3](https://github.com/dan-petty/devops-cli/compare/v0.273.2...v0.273.3) (2026-12-03)
 
 
