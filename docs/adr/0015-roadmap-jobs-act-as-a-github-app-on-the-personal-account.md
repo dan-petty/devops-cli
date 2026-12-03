@@ -58,3 +58,5 @@ Amended on 2026-11-12 ([#5058](https://github.com/dan-petty/devops-cli/issues/50
 2026-11-23: Fact out of date: the nightly drift Job asks for a third set, `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS`, with environments and secrets read (#6783), and with contents and administration write, because GitHub gives the merge settings and the bypass actors of a ruleset only to these (#6888).
 
 2026-11-25: Fact out of date: `prepare` asks read permissions plus `issues: write`, and `publish` adds `workflows: write` only for workflow plans (#6780).
+
+2026-12-03: Fact out of date: the Service onboard round asks for `CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS` in a phase scope, with administration write, and each permission set keeps its own token (#7785).

@@ -1733,6 +1733,18 @@ CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     "administration": "write",
     "contents": "write",
 }
+# What the token of the onboard round of the Service asks for, in a phase scope (#7785): each read
+# of the drift check, because the round reads the same rows, and the writes of the round. The labels
+# and the onboarding issue need Issues write. The draft template pull request needs Pull requests
+# write, and Workflows write for the workflow files of the template. The round sends only the
+# writes of rows 8 and 9, so Administration write reads the Code Quality setup and the bypass actors
+# and changes no setting. The tokens of the other rows of the Service keep their own set.
+CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
+    **CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
+    "issues": "write",
+    "pull_requests": "write",
+    "workflows": "write",
+}
 CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     "actions": "read",
     "checks": "read",

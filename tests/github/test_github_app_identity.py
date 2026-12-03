@@ -657,6 +657,32 @@ def test_token_permissions_scope_mints_prepare_and_publish_tokens_by_workflow_fl
     )
 
 
+def test_each_permission_set_keeps_its_own_token(app_identity: GitHubApiFake) -> None:
+    """The lanes of the Service are threads of one process. A lane in a phase scope, such as the
+    onboard round, and a lane outside it each keep the token of their own set, so a change from one
+    set to the other mints no new token (#7785)."""
+    from devops_cli.config.constants import CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS
+    from devops_cli.core.process import token_permissions_scope
+
+    app_identity.route(
+        "POST",
+        MINT,
+        _installation_token("ghs_service", timedelta(hours=1)),
+        _installation_token("ghs_phase", timedelta(hours=1)),
+        _installation_token("ghs_extra", timedelta(hours=1)),
+    )
+    tokens: list[str] = []
+    for _ in range(2):
+        tokens.append(github_token())
+        with token_permissions_scope(CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS):
+            tokens.append(github_token())
+
+    assert (tokens, app_identity.requested) == (
+        ["ghs_service", "ghs_phase", "ghs_service", "ghs_phase"],
+        [f"POST {API}{MINT}"] * 2,
+    )
+
+
 def test_adr_0030_has_no_deferred_token_sentence() -> None:
     """ADR 0030 no longer claims one process keeps `workflows: write` until #3700 (#6780)."""
     import re

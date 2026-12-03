@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import json
 import shutil
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from devops_cli.config.constants import (
+    CONST_GITHUB_APP_PRIVATE_KEY_ENV,
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
     CONST_ROADMAP_REFINE_END_MARKER,
@@ -19,14 +20,16 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES
 from devops_cli.config.settings import load_settings
+from devops_cli.core.process import github_token
 from devops_cli.github.onboard.model import RowState
 from devops_cli.github.onboard.service_onboard import (
     run_onboard_for_repo,
     run_onboard_managed_repos,
 )
-from devops_cli.github.session import get_github_session
+from devops_cli.github.session import get_github_session, reset_github_session
 from devops_cli.roadmap.run import STATUS_LANE_ROWS, run_due_jobs
 from devops_cli.roadmap.stores.store import encode_job_record, with_record
+from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.github_repository import (
     APP_SETTINGS,
@@ -43,6 +46,35 @@ _REFINE_SECTION = (
     f"{CONST_ROADMAP_REFINE_END_MARKER}"
 )
 _RECORD = {"Status": "New", "refine.next_step": "person"}
+# The token request of the App of APP_SETTINGS (installation 42).
+_MINT = "/app/installations/42/access_tokens"
+# What a token of the Service asks for outside the round: the roadmap jobs' set and the reads of
+# the metrics row (ADR 0015).
+_SERVICE_PERMISSIONS = {
+    "actions": "read",
+    "administration": "read",
+    "checks": "read",
+    "contents": "write",
+    "issues": "write",
+    "metadata": "read",
+    "pull_requests": "write",
+    "repository_hooks": "read",
+    "workflows": "write",
+}
+# What a token of the round asks for: each read of the drift check, and the writes of the labels,
+# the template pull request and the issue.
+_ONBOARD_PERMISSIONS = {
+    "actions": "read",
+    "administration": "write",
+    "checks": "read",
+    "contents": "write",
+    "environments": "read",
+    "issues": "write",
+    "metadata": "read",
+    "pull_requests": "write",
+    "secrets": "read",
+    "workflows": "write",
+}
 # The two forms of a body in which other jobs wrote: the record alone, and the section of refine
 # with the record.
 _WITH_AND_WITHOUT_SECTION = pytest.mark.parametrize(
@@ -317,6 +349,40 @@ def test_unreadable_baseline_does_not_fail_row_and_sends_only_issue(
     body = onboard_github.state.issues[result.issue_number - 1]["body"]
     assert "uv tool install copier" in body
     assert not any("/labels" in w or "/pulls" in w for w in writes)
+
+
+def test_the_round_asks_for_the_token_of_the_onboard_rows(
+    onboard_github: OnboardHarness, onboard_app_key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As the App, the round reads the rows as the drift check reads them: GitHub gives the Code
+    Quality setup and the bypass actors only to Administration write, and the environments and
+    their secrets only to Environments read and Secrets read. The round also writes the labels, the
+    template pull request with its workflow files and the issue. So each token of the round asks
+    for that set, and a request after the round asks for the set of the Service again (#7785)."""
+    monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, onboard_app_key)
+    reset_github_session()
+    expires_at = (datetime.now(UTC) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    onboard_github.api.route(
+        "POST",
+        _MINT,
+        github_json({"token": "ghs_onboard", "expires_at": expires_at}, status=201),
+        github_json({"token": "ghs_service", "expires_at": expires_at}, status=201),
+    )
+
+    run_onboard_for_repo(
+        REPO,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+    github_token()
+
+    asked = [
+        json.loads(req.content)["permissions"]
+        for req in onboard_github.api.sent
+        if req.url.path == _MINT
+    ]
+    assert asked == [_ONBOARD_PERMISSIONS, _SERVICE_PERMISSIONS]
 
 
 def test_due_table_runs_onboard_row_for_managed_repo(

@@ -186,11 +186,17 @@ def webhook_step(settings: Settings) -> PersonStep:
 
 
 def webhook_url_step() -> PersonStep:
-    """The step for a person that sets `service.webhook_url` to the URL that the cluster holds. A
-    workstation that holds no cluster values has the default, so the row reads no hook (#7308)."""
+    """The step that gives `service.webhook_url` the URL that the cluster serves. A workstation
+    that holds no cluster values has the default, so the row reads no hook (#7308). An agent does
+    the step, and an agent never changes the config file, so the step gives the overrides of the
+    Service and the variable of the setting (#7785)."""
+    from devops_cli.config.env import setting_variables
+
+    variable = setting_variables()[_WEBHOOK_URL]
     return PersonStep(
         f"Set `{_WEBHOOK_URL}` to the public URL of the Service webhook route, as the cluster "
-        f"holds it, with `devops config set {_WEBHOOK_URL} <url>`, then run "
+        f"serves it, in the Service overrides of the environment repository, and give the same "
+        f"URL to a run of a workstation as `{variable}=<url>`, then run "
         f"`devops repos onboard <repo> --confirm` again. The setting still holds the default "
         f"value of the field, so the App webhook was not checked.",
         DOC_WEBHOOKS,
@@ -658,7 +664,8 @@ def service_row(
 
 def cluster_row(ctx: RowContext) -> Row:
     """Row 14: with `--service`, the services entry of the repository in the environment
-    repository, which only a person merges. Its values belong to the service repository."""
+    repository, whose rules name who merges its pull request. Its values belong to the service
+    repository."""
     if not ctx.options.service:
         return Row(14, "Cluster", RowState.SKIPPED, reason="no --service")
     step = PersonStep(
