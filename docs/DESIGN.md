@@ -35,10 +35,11 @@ Style Dictionary, at the version that `package-lock.json` pins, builds the token
 | `light.json` | `light.tokens.json` | `:root` | `tokens-light.css`, `tokens-light.json` |
 | `dark.json` | `dark.tokens.json` | `@media (prefers-color-scheme: dark)` with `:root:not([data-theme="light"])` | `tokens-dark.css`, `tokens-dark.json` |
 | `dark-explicit.json` | `dark.tokens.json` | `:root[data-theme="dark"]` | `tokens-dark-explicit.css` |
+| `dark-docs.json` | `dark.tokens.json` | `[data-md-color-scheme="slate"]` | `docs/assets/css/tokens-dark-docs.css` only |
 
 The build writes each CSS file to `docs/assets/css/` for the docs site, because the site build does not run Style Dictionary. It writes each CSS file and each JSON file to `src/devops_cli/design/` as package data. `src/devops_cli/design/css/` holds the hand-written CSS of the package, which reads only token variables. The outputs are in git. Do not edit an output by hand. The build gives 88 CSS variables: 50 base and 38 for each theme.
 
-A page selects its theme with the CSS files: `tokens-light.css` on `:root`, `tokens-dark.css` when the system theme is dark and the page sets no `data-theme="light"`, and `tokens-dark-explicit.css` when the page sets `data-theme="dark"`. Set `color-scheme` with the theme, so that form controls and scroll bars agree.
+A page selects its theme with the CSS files: `tokens-light.css` on `:root`, `tokens-dark.css` when the system theme is dark and the page sets no `data-theme="light"`, and `tokens-dark-explicit.css` when the page sets `data-theme="dark"`. Set `color-scheme` with the theme, so that form controls and scroll bars agree. The docs site loads `tokens-dark-docs.css` in place of the two dark files: the theme of the docs site sets `data-md-color-scheme` on the body element and never sets `data-theme`, so the docs dark file takes the slate selector of the body element and holds no `:root`.
 
 ### Install Style Dictionary
 
@@ -71,9 +72,9 @@ Renovate's npm manager proposes each new release of Style Dictionary, and the CI
   3. Each contrast rule holds in both themes: 37 rules for each theme, 74 in total.
   4. The categorical colors pass the gates of [Categorical colors](#categorical-colors).
   5. The sequential ramp has a monotonic lightness (`L*`), and the diverging ramp is red at step 1 and blue at step 9 in both themes.
-  6. Each width in an `@media` rule of this spec and of the CSS of the package is `breakpoint.md` or `breakpoint.lg`.
+  6. Each width in an `@media` rule of this spec, of the CSS of the package and of the docs theme CSS is `breakpoint.md` or `breakpoint.lg`.
   7. The dash patterns of the package are the patterns of [Line patterns](#line-patterns).
-- **The ast-grep rule `css-color-literal`** rejects a hex color, a call of a CSS color function and a CSS named color in the hand-written CSS of `src/devops_cli/design/css/`. The docs site item (#4745) extends the rule to the `extra_css` file that it adds. The start page item (#4598) extends the rule to its CSS when it removes its color literals.
+- **The ast-grep rule `css-color-literal`** rejects a hex color, a call of a CSS color function and a CSS named color in the hand-written CSS of `src/devops_cli/design/css/` and of `docs/assets/css/site/`. The `constructs` row of `devops ci` and the hook `ast-grep-scan` scan both trees. The start page item (#4598) extends the rule to its CSS when it removes its color literals.
 
 ## Palette
 
@@ -251,7 +252,7 @@ Each item applies the spec to its target. The rules of a target are in force whe
 
 | Target | Rules | Item |
 | :--- | :--- | :--- |
-| Docs site | Map the token CSS variables of `docs/assets/css/` to the theme variables of Zensical in `extra_css`. The system theme applies until the reader selects a theme (`zensical.toml` has the palette toggle). The Source faces replace the current fonts, through `theme.font`. Add `:focus-visible`. Map the syntax classes of Pygments to the syntax roles of the palette. The breakpoints are 40rem and 75rem. One SVG favicon. | #4745 |
+| Docs site | `docs/assets/css/site/theme.css` maps the theme variables of Zensical to the token variables, under the selectors `[data-md-color-scheme="default"]` and `[data-md-color-scheme="slate"]`, and `zensical.toml` loads it after the three token files (`extra_css`). The dark values come from `tokens-dark-docs.css`. The system theme applies until the reader selects a theme (the palette toggle). One css2 request of the theme CSS loads the three Source faces with `display=swap`, and `theme.font` is `false`, so no face loads twice. The reading text is Source Serif 4 at 16 px, and 18 px from 40rem. The theme sets the root font size to 125 %, so each font size of the file is its size token divided by 1.25. The `:focus-visible` outline is 2 px in `color.focus` with a 2 px offset. The code roles are the syntax tokens: comments in italics, strings, keywords at weight 600 and all other code in `color.fg`. The breakpoints are 40rem and 75rem. The caption classes are `doc-caption` and `doc-caption--table`. One SVG favicon. The job Docs Site Build runs a layout check in Google Chrome: 3 pages at 400 px and 1280 px in both schemes, with no sideways scroll and every text pair at 4.5:1 or more. | #4745 (done) |
 | Mermaid | On github.com: no `init` directive, `classDef`, `style` or hex value, because GitHub draws its own light and dark themes. Use `flowchart`, labels in sentence case, 15 nodes or fewer and one direction. On the docs site: the theme `base`, with the theme variables read from the token CSS variables, drawn again when the theme changes. | #4755 |
 | README, docs, issues and pull requests | Headings in sentence case. Table rules T5, T8 and T9. Captions as C3 says. Charts as `<picture>` with a light and a dark SVG source and alt text. GitHub alerts `NOTE`, `WARNING` and `CAUTION` for callouts. Static badges in `5f5f59`. `CHANGELOG.md` stays with release-please. | #4605 |
 | Labels | One color for each label family, from the light token hex: priority p0 `color.status.error`, p1 `color.status.warn`, p2 `color.accent`, p3 `color.fg-muted`; the types `cat.1`, `cat.2`, `cat.3` and grays; other families gray. No brand colors. A test checks each label color against the light tokens. | #4652 (done) |

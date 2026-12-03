@@ -4,6 +4,8 @@ and the light and the dark theme hold the same names in the sources and in every
 
 from __future__ import annotations
 
+import re
+
 from coloraide import Color
 
 from devops_cli.design import HOSTED_UIS, THEME_MODES, tokens
@@ -89,6 +91,21 @@ def test_the_docs_site_and_the_package_hold_the_same_token_css() -> None:
         if (DOCS_TOKEN_CSS_DIR / f"tokens-{file}.css").read_bytes()
         != (PACKAGE_DESIGN_DIR / f"tokens-{file}.css").read_bytes()
     ] == []
+
+
+def test_the_docs_dark_file_holds_the_slate_selector_and_the_package_values() -> None:
+    """The docs dark file differs from the package dark file in its selector only: the theme of
+    the docs site sets `data-md-color-scheme` on the body element, so the file holds no `:root`
+    (docs/DESIGN.md, "Token pipeline")."""
+    declaration = re.compile(r"^\s*(--[a-z0-9-]+):\s*([^;]+);", re.MULTILINE)
+    docs = (DOCS_TOKEN_CSS_DIR / "tokens-dark-docs.css").read_text(encoding="utf-8")
+    package = (PACKAGE_DESIGN_DIR / "tokens-dark.css").read_text(encoding="utf-8")
+
+    assert (
+        re.findall(r"^(\S.*) \{$", docs, re.MULTILINE),
+        declaration.findall(docs) == declaration.findall(package),
+        len(declaration.findall(docs)),
+    ) == (['[data-md-color-scheme="slate"]'], True, 38)
 
 
 def test_each_label_color_is_a_light_token_color() -> None:

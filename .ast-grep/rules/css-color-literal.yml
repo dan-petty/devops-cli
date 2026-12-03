@@ -1,10 +1,12 @@
 id: css-color-literal
 language: css
 severity: error
-# The hand-written CSS of the package. Style Dictionary writes the token CSS, which holds the color
-# values, beside the package module, outside this folder.
+# The hand-written CSS of the package and of the docs site (#4745). Style Dictionary writes the
+# token CSS, which holds the color values, beside the package module and in docs/assets/css/,
+# outside these folders.
 files:
   - "src/devops_cli/design/css/**"
+  - "docs/assets/css/site/**"
 message: A color literal in hand-written CSS. Read the color from a token variable, such as var(--color-fg) or var(--color-status-error).
 note: |
   The token sources in design/tokens/ hold every color, and Style Dictionary writes them to the

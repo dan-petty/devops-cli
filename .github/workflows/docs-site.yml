@@ -27,6 +27,7 @@ on:
       - "uv.lock"
       - "src/devops_cli/docs/site.py"
       - ".github/workflows/docs-site.yml"
+      - ".github/scripts/docs_theme_check.py"
 
 permissions: {}
 
@@ -48,7 +49,7 @@ jobs:
       !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
 
@@ -83,3 +84,11 @@ jobs:
             find "$site" -name '*.md'
             exit 1
           fi
+
+      # A headless Google Chrome opens 3 built pages at 2 widths in both color schemes: no
+      # sideways scroll, every text pair at 4.5:1 or more, the scheme that the system theme
+      # gives, and the reading text size (#4745). The runner image holds Chrome, so the step
+      # installs no browser.
+      - name: Check the Theme Layout of the Built Site
+        timeout-minutes: 3
+        run: uv run python .github/scripts/docs_theme_check.py "$GITHUB_WORKSPACE/.data/site-src/site"

@@ -8,11 +8,21 @@ import re
 from typing import Final
 
 from devops_cli.design import REFERENCE_DASH, SERIES_DASHES, tokens
-from tests.support.design_tokens import DESIGN_SPEC, PACKAGE_DESIGN_DIR
+from tests.support.design_tokens import (
+    DESIGN_SPEC,
+    DOCS_THEME_CSS_DIR,
+    MEDIA_RULE,
+    PACKAGE_DESIGN_DIR,
+    css_variables,
+    docs_theme_css,
+    docs_theme_rules,
+    var_reference,
+)
 from tests.support.markdown_tables import tables
 
 _DASH_HEADER: Final[list[str]] = ["Line", "Dash array (px)", "Use"]
 _MEDIA_WIDTH = re.compile(r"@media[^{`]*\((?:min|max)-width:\s*([0-9.]+[a-z]+)\)")
+_COLOR_SCHEMES: Final[str] = '[data-md-color-scheme="default"], [data-md-color-scheme="slate"]'
 
 
 def _dash(cell: str) -> tuple[int, ...]:
@@ -33,11 +43,12 @@ def test_the_spec_names_the_dash_pattern_of_each_series_and_of_a_reference_line(
 
 
 def test_each_media_width_is_a_breakpoint_token() -> None:
-    """The spec and the hand-written CSS of the design package write each breakpoint as a literal
-    in `@media`, and each literal is the value of `breakpoint.md` or `breakpoint.lg`."""
+    """The spec, the hand-written CSS of the design package and the docs theme CSS write each
+    breakpoint as a literal in `@media`, and each literal is the value of `breakpoint.md` or `breakpoint.lg`."""
     texts = [DESIGN_SPEC.read_text(encoding="utf-8")] + [
         path.read_text(encoding="utf-8")
-        for path in sorted((PACKAGE_DESIGN_DIR / "css").rglob("*.css"))
+        for folder in (PACKAGE_DESIGN_DIR / "css", DOCS_THEME_CSS_DIR)
+        for path in sorted(folder.rglob("*.css"))
     ]
     widths = {width for text in texts for width in _MEDIA_WIDTH.findall(text)}
     breakpoints = {tokens("light")["breakpoint-md"], tokens("light")["breakpoint-lg"]}
@@ -78,3 +89,140 @@ def test_design_spec_lists_hosted_service_uis_and_their_upstream_options() -> No
         assert option.strip()
         assert "https://" in source
         assert decision.strip()
+
+
+def test_each_theme_variable_takes_a_token_variable_under_the_scheme_selectors() -> None:
+    """The theme declares its variables on the body element, so the map sits under both scheme
+    selectors, and each value is a `var()` of a variable that a token CSS file declares."""
+    rules = docs_theme_rules()
+    declared = {
+        f"--{name}"
+        for file in ("tokens-base", "tokens-light", "tokens-dark-docs")
+        for name in css_variables(DOCS_THEME_CSS_DIR.parent, file.removeprefix("tokens-"))
+    }
+    mapped = rules[_COLOR_SCHEMES]
+    custom = {
+        selector: {name: value for name, value in declarations.items() if name.startswith("--")}
+        for selector, declarations in rules.items()
+    }
+    unknown = {
+        (selector, name)
+        for selector, declarations in custom.items()
+        for name, value in declarations.items()
+        if var_reference(value) not in declared
+    }
+
+    assert (
+        sorted(unknown),
+        mapped["--md-default-bg-color"],
+        mapped["--md-code-bg-color"],
+        mapped["--md-typeset-a-color"],
+        rules['[data-md-color-scheme="slate"][data-md-color-primary]'],
+        rules[":root"],
+    ) == (
+        [],
+        "var(--color-bg)",
+        "var(--color-surface)",
+        "var(--color-accent)",
+        {"--md-typeset-a-color": "var(--color-accent)"},
+        {"--md-text-font": "var(--font-family-sans)", "--md-code-font": "var(--font-family-mono)"},
+    )
+
+
+def test_the_code_highlight_roles_take_the_syntax_tokens() -> None:
+    rules = docs_theme_rules()
+    mapped = rules[_COLOR_SCHEMES]
+    roles = {name: value for name, value in mapped.items() if name.startswith("--md-code-hl-")}
+    own = {"--md-code-hl-comment-color", "--md-code-hl-string-color", "--md-code-hl-keyword-color"}
+    other = {value for name, value in roles.items() if name not in own}
+
+    assert (
+        roles["--md-code-hl-comment-color"],
+        roles["--md-code-hl-string-color"],
+        roles["--md-code-hl-keyword-color"],
+        other,
+        len(roles),
+        rules[
+            ".highlight .c, .highlight .c1, .highlight .ch, .highlight .cm, .highlight .cs, "
+            ".highlight .sd"
+        ],
+        rules[
+            ".highlight .k, .highlight .kd, .highlight .kn, .highlight .kp, .highlight .kr, "
+            ".highlight .kt"
+        ],
+    ) == (
+        "var(--color-syntax-comment)",
+        "var(--color-syntax-string)",
+        "var(--color-syntax-keyword)",
+        {"var(--color-fg)"},
+        12,
+        {"font-style": "italic"},
+        {"font-weight": "var(--font-weight-semibold)"},
+    )
+
+
+def test_the_theme_loads_the_three_source_faces_in_one_request() -> None:
+    text = docs_theme_css()
+    imports = re.findall(r'@import url\("([^"]+)"\);', text)
+    families = re.findall(r"family=([^:&]+)", imports[0])
+
+    assert (len(imports), families, imports[0].endswith("&display=swap")) == (
+        1,
+        ["Source+Code+Pro", "Source+Sans+3", "Source+Serif+4"],
+        True,
+    )
+    assert imports[0].startswith("https://fonts.googleapis.com/css2?")
+
+
+def test_the_reading_text_is_serif_at_16_px_and_from_40rem_at_18_px() -> None:
+    """The theme sets the root font size to 125 %, so each size token is divided by 1.25: 16 px
+    is `font.size.md` and 18 px is `font.size.lg`."""
+    rules = docs_theme_rules()
+    text = docs_theme_css()
+    media = MEDIA_RULE.findall(text)
+    sizes = re.findall(r"font-size:\s*([^;]+);", text)
+
+    assert (
+        rules[".md-typeset"]["font-family"],
+        rules[".md-typeset"]["line-height"],
+        rules[".md-typeset"]["font-size"],
+        [(width, selector.strip(), " ".join(body.split())) for width, selector, body in media],
+        [
+            size
+            for size in sizes
+            if not re.fullmatch(r"calc\(var\(--font-size-[a-z0-9]+\) / 1\.25\)", size)
+        ],
+    ) == (
+        "var(--font-family-serif)",
+        "var(--font-line-height-reading)",
+        "calc(var(--font-size-md) / 1.25)",
+        [("40rem", ".md-typeset", "font-size: calc(var(--font-size-lg) / 1.25);")],
+        [],
+    )
+    assert rules[
+        ".md-typeset h1, .md-typeset h2, .md-typeset h3, .md-typeset h4, .md-typeset h5, "
+        ".md-typeset h6, .md-typeset table, .doc-caption, .doc-caption--table"
+    ] == {"font-family": "var(--font-family-sans)"}
+
+
+def test_the_focus_outline_is_the_focus_token_at_the_focus_width() -> None:
+    assert docs_theme_rules()[":focus-visible"] == {
+        "outline": "var(--border-width-focus) solid var(--color-focus)",
+        "outline-offset": "var(--border-width-focus)",
+    }
+    assert tokens("light")["border-width-focus"] == "2px"
+
+
+def test_the_caption_classes_take_the_small_muted_style() -> None:
+    rules = docs_theme_rules()
+    shared = rules[".doc-caption, .doc-caption--table"]
+
+    assert (shared, rules[".doc-caption"], rules[".doc-caption--table"]) == (
+        {
+            "color": "var(--color-fg-muted)",
+            "font-size": "calc(var(--font-size-sm) / 1.25)",
+            "line-height": "var(--font-line-height-ui)",
+        },
+        {"margin": "var(--space-2) 0 0"},
+        {"margin": "var(--space-8) 0 var(--space-2)"},
+    )

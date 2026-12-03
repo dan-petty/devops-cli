@@ -1,0 +1,119 @@
+@import url("https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;600&family=Source+Sans+3:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap");
+
+/*
+ * The docs site theme (#4745, docs/DESIGN.md). It maps the variables of the Zensical theme to the
+ * design tokens. It holds token variables only: no color literal.
+ *
+ * The theme sets its variables on the body element (data-md-color-scheme), so a rule on :root
+ * would lose to it. The dark token file, tokens-dark-docs.css, uses the same body selector.
+ *
+ * The theme sets the root font size to 125 %, so 1rem is 20 px. Each font size below is its size
+ * token divided by 1.25.
+ */
+
+:root {
+  --md-text-font: var(--font-family-sans);
+  --md-code-font: var(--font-family-mono);
+}
+
+[data-md-color-scheme="default"],
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: var(--color-bg);
+  --md-default-bg-color--light: var(--color-bg);
+  --md-default-fg-color: var(--color-fg);
+  --md-default-fg-color--light: var(--color-fg-muted);
+  --md-default-fg-color--lighter: var(--color-fg-muted);
+  --md-default-fg-color--lightest: var(--color-border);
+  --md-typeset-color: var(--color-fg);
+  --md-typeset-a-color: var(--color-accent);
+  --md-primary-fg-color: var(--color-accent);
+  --md-primary-bg-color: var(--color-bg);
+  --md-accent-fg-color: var(--color-accent);
+  --md-code-bg-color: var(--color-surface);
+  --md-code-fg-color: var(--color-fg);
+  --md-code-hl-comment-color: var(--color-syntax-comment);
+  --md-code-hl-string-color: var(--color-syntax-string);
+  --md-code-hl-keyword-color: var(--color-syntax-keyword);
+  --md-code-hl-constant-color: var(--color-fg);
+  --md-code-hl-function-color: var(--color-fg);
+  --md-code-hl-generic-color: var(--color-fg);
+  --md-code-hl-name-color: var(--color-fg);
+  --md-code-hl-number-color: var(--color-fg);
+  --md-code-hl-operator-color: var(--color-fg);
+  --md-code-hl-punctuation-color: var(--color-fg);
+  --md-code-hl-special-color: var(--color-fg);
+  --md-code-hl-variable-color: var(--color-fg);
+}
+
+/* The palette CSS of the theme sets the link color again for the primary color. */
+[data-md-color-scheme="slate"][data-md-color-primary] {
+  --md-typeset-a-color: var(--color-accent);
+}
+
+.highlight .c,
+.highlight .c1,
+.highlight .ch,
+.highlight .cm,
+.highlight .cs,
+.highlight .sd {
+  font-style: italic;
+}
+
+.highlight .k,
+.highlight .kd,
+.highlight .kn,
+.highlight .kp,
+.highlight .kr,
+.highlight .kt {
+  font-weight: var(--font-weight-semibold);
+}
+
+.md-footer,
+.md-footer-meta {
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+}
+
+.md-typeset {
+  font-family: var(--font-family-serif);
+  font-size: calc(var(--font-size-md) / 1.25);
+  line-height: var(--font-line-height-reading);
+}
+
+@media (min-width: 40rem) {
+  .md-typeset {
+    font-size: calc(var(--font-size-lg) / 1.25);
+  }
+}
+
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-typeset h4,
+.md-typeset h5,
+.md-typeset h6,
+.md-typeset table,
+.doc-caption,
+.doc-caption--table {
+  font-family: var(--font-family-sans);
+}
+
+:focus-visible {
+  outline: var(--border-width-focus) solid var(--color-focus);
+  outline-offset: var(--border-width-focus);
+}
+
+.doc-caption,
+.doc-caption--table {
+  color: var(--color-fg-muted);
+  font-size: calc(var(--font-size-sm) / 1.25);
+  line-height: var(--font-line-height-ui);
+}
+
+.doc-caption {
+  margin: var(--space-2) 0 0;
+}
+
+.doc-caption--table {
+  margin: var(--space-8) 0 var(--space-2);
+}

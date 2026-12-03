@@ -60,6 +60,7 @@ design-tokens:
 	$(STYLE_DICTIONARY) build -c design/sd/light.json
 	$(STYLE_DICTIONARY) build -c design/sd/dark.json
 	$(STYLE_DICTIONARY) build -c design/sd/dark-explicit.json
+	$(STYLE_DICTIONARY) build -c design/sd/dark-docs.json
 	$(STYLE_DICTIONARY) build -c design/sd/hosted/argocd-light.json
 	$(STYLE_DICTIONARY) build -c design/sd/hosted/argocd-dark.json
 	$(STYLE_DICTIONARY) build -c design/sd/hosted/gitea-light.json
