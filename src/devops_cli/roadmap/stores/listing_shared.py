@@ -754,8 +754,15 @@ class TieredSnapshotStore:
 
     def save(self, snapshot: ListingSnapshot) -> None:
         """Write the shared copy, then the local file."""
-        count_write(BrainStore.SNAPSHOT, self._share(snapshot))
+        self.refresh(snapshot)
         self.local.save(snapshot)
+
+    def refresh(self, snapshot: ListingSnapshot) -> None:
+        """Check the visibility of the repository and write the shared copy, with no write of the
+        local file: the call of a round that changed nothing (`SharedRefresh`, #8211). The copy of
+        a repository that became private goes at the first round after the change, and the TTL of
+        the copy renews, as at each save."""
+        count_write(BrainStore.SNAPSHOT, self._share(snapshot))
 
     def _share(self, snapshot: ListingSnapshot) -> BrainWrite:
         shared = self.shared()

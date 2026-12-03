@@ -326,6 +326,16 @@ class CountingStore:
         self.kept = snapshot
 
 
+@dataclasses.dataclass
+class RefreshingStore(CountingStore):
+    """A store with a shared tier: it can renew its shared copy with no write of the whole file."""
+
+    refreshed: list[ListingSnapshot] = dataclasses.field(default_factory=list)
+
+    def refresh(self, snapshot: ListingSnapshot) -> None:
+        self.refreshed.append(snapshot)
+
+
 def _record(number: int, *, title: str = "Title", body: str = "Text") -> IssueRecord:
     return IssueRecord(
         number=number,
@@ -375,6 +385,18 @@ def test_a_read_with_no_change_saves_nothing_and_a_changed_record_is_saved_once(
     assert len(first.saves) == 1
     again = _listing(second).read(REPO, lambda query: [_record(2, title="New title")])
     assert (second.loads, len(second.saves), again[2].title) == (0, 0, "New title")
+
+
+def test_a_read_with_no_change_renews_the_shared_copy_and_writes_no_file() -> None:
+    """The shared tier checks the visibility of the repository and renews its copy at each round
+    of a lane (#6611), so a quiet repository keeps that check, with no load and no file write."""
+    store = RefreshingStore(_seeded().kept)
+    listing = _listing(store)
+    listing.read(REPO, _nothing_changed)
+    listing.read(REPO, _nothing_changed)
+    assert (store.loads, len(store.saves), len(store.refreshed)) == (1, 0, 2)
+    listing.read(REPO, lambda query: [_record(2, title="New title")])
+    assert (len(store.saves), len(store.refreshed)) == (1, 2)
 
 
 def test_a_full_read_reads_the_whole_listing_and_holds_it() -> None:

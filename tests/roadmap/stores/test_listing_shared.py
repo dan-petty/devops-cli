@@ -552,8 +552,8 @@ def test_a_failed_visibility_read_leaves_a_shared_copy_saved_in_the_last_half_ho
     """A round of a public repository writes its shared copy. 20 min later, in a new process,
     the visibility read fails with the quota error of GitHub. The last save is younger than
     30 min, so the round keeps the shared copy as it is. It reads `meta` and the TTL of the key
-    in one pipeline and sends no command alone for the key, reads the visibility once, counts
-    `unknown` on the read counter and writes nothing: the listing is the one that it loaded."""
+    in one pipeline and sends no command alone for the key, reads the visibility once and counts
+    `unknown` on each counter."""
     saved: list[dict[bytes, bytes]] = []
 
     sent, reads = _round_after_a_failed_visibility_read(
@@ -579,7 +579,7 @@ def test_a_failed_visibility_read_leaves_a_shared_copy_saved_in_the_last_half_ho
         set(),
         1,
         {("snapshot", "unknown"): 1.0},
-        {},
+        {("snapshot", "unknown"): 1.0},
     )
 
 
@@ -595,7 +595,7 @@ def test_a_failed_visibility_read_removes_a_shared_copy_saved_more_than_half_an_
     the visibility read fails as for a token that cannot see the repository. A save comes only
     after a public answer, which a process keeps for at most 30 min, so no process saw the
     repository as public in the last hour: the round removes the key with one script, uses no
-    shared copy, and counts `removed`. The round changes no record, so it saves nothing (#8211)."""
+    shared copy, and counts `removed`."""
     sent, reads = _round_after_a_failed_visibility_read(
         github_api,
         tmp_path,
@@ -611,7 +611,7 @@ def test_a_failed_visibility_read_removes_a_shared_copy_saved_more_than_half_an_
         {"EVAL"},
         1,
         {("snapshot", "unknown"): 1.0},
-        {("snapshot", "removed"): 1.0},
+        {("snapshot", "removed"): 1.0, ("snapshot", "unknown"): 1.0},
     )
 
 
@@ -636,7 +636,7 @@ def test_a_failed_visibility_read_with_no_ttl_to_read_removes_nothing(
 ) -> None:
     """The shared copy of a public repository goes, or its key loses its TTL. 31 min later, in
     a new process, the visibility read fails. The round has no age of a save to read, so it
-    removes nothing: it sends no command alone for the key, counts the `unknown` read and writes nothing."""
+    removes nothing: it sends no command alone for the key and counts `unknown` only."""
     sent, reads = _round_after_a_failed_visibility_read(
         github_api, tmp_path, valkey_server, otlp, clock, age=timedelta(minutes=31), change=change
     )
@@ -646,7 +646,7 @@ def test_a_failed_visibility_read_with_no_ttl_to_read_removes_nothing(
         set(),
         1,
         {("snapshot", "unknown"): 1.0},
-        {},
+        {("snapshot", "unknown"): 1.0},
     )
 
 
@@ -1228,7 +1228,7 @@ def test_a_repository_that_became_private_leaves_the_shared_tier(
         [SNAPSHOT_KEY],
         [],
         {("snapshot", "private"): 1.0},
-        {("snapshot", "removed"): 1.0},
+        {("snapshot", "removed"): 1.0, ("snapshot", "private"): 1.0},
     )
 
 

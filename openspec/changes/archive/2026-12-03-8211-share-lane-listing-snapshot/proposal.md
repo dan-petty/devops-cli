@@ -11,7 +11,7 @@ Measured outside the cluster with a recorded snapshot of devops-cli (43,039,170 
 ## What Changes
 
 - `src/devops_cli/roadmap/stores/listing_snapshot.py` holds the last snapshot that a listing of the process loaded or kept, by the casefolded name of the repository (the `key` of `RepoRef`), with one lock for each repository. `IncrementalListing.read` holds that lock for the load, the merge and the keep. It starts from the held snapshot when it is fit, and it loads from its store only when the process holds none. A read with `full` reads the whole listing, as before.
-- `_keep` writes nothing when the new snapshot equals the held one. Else it holds the new snapshot and saves it through the store of the lane, so each lane file keeps its one writer.
+- `_keep` writes no file when the new snapshot equals the held one, and only renews the shared copy of a store that has one. Else it holds the new snapshot and saves it through the store of the lane, so each lane file keeps its one writer.
 - `FileSnapshotStore.save` writes the bytes of the serializer (`TypeAdapter(ListingSnapshot).dump_json`) and makes no `str` of the JSON.
 - The module text of `listing_snapshot.py`, the text of `service_jobs` and `service_job`, `docs/CLUSTER.md`, `docs/roadmap/intake.md` and the comment of `k8s/devops/roadmap-service/deployment.yaml` no longer say that each lane reads through a snapshot of its own.
 - The change adds no restart timer, no cap and no malloc setting, and it keeps the memory limit.
@@ -27,7 +27,7 @@ The change alters how the Service reads the listing (the observable read and wri
 - The Service parses the snapshot of a repository once for the process, not once for each lane and round. A poll of 17 lanes takes about 1 second in place of 80 to 105 seconds in the offline run.
 - An unchanged read writes no file. A lane file can be older than the snapshot that the process holds. A new process starts from the newest copy of the local file and the shared tier, as before.
 - The lanes of one repository read one after the other while one of them reads the listing. Repositories do not wait for each other.
-- The shared tier sees a save only for a changed listing. The check of the visibility of a repository at a save (`TieredSnapshotStore`) then runs at the load of the process and at each save, so a quiet repository gets it at its daily full read at the latest (the load of each round gave it before).
+- The shared tier keeps its check of the visibility at each round: a read that changed nothing writes no file, and calls `TieredSnapshotStore.refresh`, which does the shared part of a save (the check, the renewal of the TTL).
 
 ## Feasibility
 

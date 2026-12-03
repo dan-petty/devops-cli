@@ -22,11 +22,15 @@ The rounds of the lane that holds `intake` and the scoped intake of each deliver
 ## ADDED Requirements
 
 ### Requirement: The lanes of a process share one parsed snapshot
-The lanes of one process SHALL share one parsed snapshot of each repository. A read SHALL start from the snapshot that a listing of the process loaded or kept, and SHALL load from its store only when the process holds none. A read that changes no record and no watermark SHALL write no snapshot. The reads of one repository SHALL run one after the other, and the reads of two repositories SHALL NOT wait for each other.
+The lanes of one process SHALL share one parsed snapshot of each repository. A read SHALL start from the snapshot that a listing of the process loaded or kept, and SHALL load from its store only when the process holds none. A read that changes no record and no watermark SHALL write no snapshot file. The reads of one repository SHALL run one after the other, and the reads of two repositories SHALL NOT wait for each other.
 
 #### Scenario: A second lane reads the same repository
 - **WHEN** one lane read the repository, and another lane with its own store reads it again with no change
 - **THEN** the store of the second lane gets no `load` call and no `save` call, and the records are the same objects as those of the first read
+
+#### Scenario: A quiet repository keeps its shared tier
+- **WHEN** a read changes nothing, and the store of its lane has a shared tier
+- **THEN** the store gets one `refresh` call and no `save` call, so the shared tier checks the visibility of the repository and renews its copy
 
 #### Scenario: A changed record is saved once
 - **WHEN** a read returns one changed record, and a second lane then reads the same change
