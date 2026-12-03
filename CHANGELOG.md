@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.9](https://github.com/dan-petty/devops-cli/compare/v0.273.8...v0.273.9) (2026-12-03)
+
+
+### Bug Fixes
+
+* **service:** share one parsed listing snapshot among the lanes ([#8220](https://github.com/dan-petty/devops-cli/issues/8220)) ([d65e7d0](https://github.com/dan-petty/devops-cli/commit/d65e7d08760728e72845d7fdfcb87ca2461ca115)), closes [#8211](https://github.com/dan-petty/devops-cli/issues/8211)
+
 ## [0.273.8](https://github.com/dan-petty/devops-cli/compare/v0.273.7...v0.273.8) (2026-12-03)
 
 
