@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.279.0](https://github.com/dan-petty/devops-cli/compare/v0.278.0...v0.279.0) (2026-12-03)
+
+
+### Features
+
+* **roadmap:** intake flags an item that a merged PR already fixed ([#8303](https://github.com/dan-petty/devops-cli/issues/8303)) ([8881941](https://github.com/dan-petty/devops-cli/commit/8881941652419d49686a2a583266468fa3dd7209))
+
 ## [0.278.0](https://github.com/dan-petty/devops-cli/compare/v0.277.0...v0.278.0) (2026-12-03)
 
 
