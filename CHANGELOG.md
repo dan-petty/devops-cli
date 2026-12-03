@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.271.9](https://github.com/dan-petty/devops-cli/compare/v0.271.8...v0.271.9) (2026-12-03)
+
+
+### Code Refactoring
+
+* **k8s:** run the stage Job as three containers ([#8155](https://github.com/dan-petty/devops-cli/issues/8155)) ([a86405b](https://github.com/dan-petty/devops-cli/commit/a86405b6d589f8b1a41c7f416399e52c84bddf7b))
+
 ## [0.271.8](https://github.com/dan-petty/devops-cli/compare/v0.271.7...v0.271.8) (2026-12-03)
 
 
