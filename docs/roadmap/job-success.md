@@ -61,7 +61,7 @@ The dashboard `devops-cli Telemetry` (`k8s/devops/dashboards/devops-cli.json`) h
 Each query reads the result lines with this base:
 
 ```logql
-{namespace="devops", container=~"service|stage|fix-plan"} |= "roadmap job result:"
+{namespace="devops", container=~"service|stage|fix-plan|prepare|publish"} |= "roadmap job result:"
   | json message | drop __error__, __error_details__ | line_format "{{ or .message __line__ }}"
   |~ "^roadmap job result: "
   | regexp `^roadmap job result: job=(?P<roadmap_job>\S+) repo=\S+ item=\S+ result=(?P<result>\S+) success=(?P<success>\S+) class=(?P<failure_class>\S+) infra=(?P<infra>\S+)`

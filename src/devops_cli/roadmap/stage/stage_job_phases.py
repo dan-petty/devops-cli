@@ -1,8 +1,8 @@
 """The stage Job on the phases `prepare`, `agent` and `publish` of one run folder (#6705).
 
 `devops roadmap stage --job-item <n> --confirm --phase <phase> --work <folder>` runs one phase. The
-default phase `all` runs `run_stage_job` (`stage_job.py`) in one process, with no run file, as
-CronJob `roadmap-stage` runs it until #6814 gives the Job its three containers.
+default phase `all` runs `run_stage_job` (`stage_job.py`) in one process, with no run file. The
+Job of CronJob `roadmap-stage` runs the three phases as three containers (#6814).
 
 - `prepare` (App key, no model call) reads the round of the item and makes the writes of
   `StageWriter.begin`. It decides what needs no model: the CI job-time premise, the false premise

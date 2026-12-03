@@ -1,15 +1,19 @@
 # The template of the stage Job, the pod in which the stage job plans one Ready item (#5483). It
 # never runs on a schedule: `devops k8s run-job --template stage` and the roadmap Service create a
-# Job from it with only the container's args, the name, the labels and the plain environment
-# values of the Job changed. The Job runs `devops roadmap stage --job-item <n> --confirm`, so a
-# rollout of the Service does not stop a plan in progress. The pod takes 2 keys of Secret
-# devops-cli and no other value of it: the private key of the App and the key of the gateway. The
-# Job refuses to act as the App unless its token names its one repository, and the admission
-# policy requires that value on a Job of the Service. The pod has no MCP token: the MCP client of
-# the stage job is off (`roadmap.stage.mcp`), and the server accepts one token for every role, so
-# the change that turns the client on adds the key here and in the policy. Its egress is that of
-# `devops-default-perimeter-egress`, and `searxng-stage-clients` (networkpolicy-research.yaml) adds
-# SearXNG in namespace research for the tool `search_web` of the planner.
+# Job from it with only the args of each container, the name, the labels and the plain
+# environment values of the Job changed. The Job runs `devops roadmap stage --job-item <n>
+# --confirm` in three containers of the runner image, one after the other (#6814, ADR 0030, as the
+# runner template): the init containers `prepare` and `agent`, then the container `publish`. Only
+# `prepare` and `publish` read the private key of the App and the password of the cache, and only
+# `agent` reads the key of the gateway, so the agent, which has a shell (#6705), holds no GitHub
+# credential. `prepare` and `publish` mount the state volume, `publish` mounts it read only, and
+# `agent` mounts none. The Job refuses to act as the App unless its token names its one
+# repository, and the admission policy requires that value on each container of a Job of the
+# Service. The pod has no MCP token: the MCP client of the stage job is off (`roadmap.stage.mcp`),
+# and the server accepts one token for every role, so the change that turns the client on adds the
+# key here and in the policy. Its egress is that of `devops-default-perimeter-egress`, and
+# `searxng-stage-clients` (networkpolicy-research.yaml) adds SearXNG in namespace research for
+# the tool `search_web` of the planner.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -50,7 +54,6 @@ spec:
               - type: DisruptionTarget
           - action: FailJob
             onExitCodes:
-              containerName: stage
               operator: NotIn
               values: [75]
       ttlSecondsAfterFinished: 86400
@@ -79,8 +82,8 @@ spec:
             fsGroup: 1000
             seccompProfile:
               type: RuntimeDefault
-          containers:
-            - name: stage
+          initContainers:
+            - name: prepare
               # The runner image, as the implement, fix-checks and planner run Jobs (#6417). The
               # Job runs no bootstrap of its checkout: it starts git, gh and openspec of the image.
               image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
@@ -100,17 +103,13 @@ spec:
                 - name: DEVOPS_CLI_DATA_DIR
                   value: /home/devops/.data
                 # `CONST_ROADMAP_STAGE_JOB_SECRET_KEYS`: the admission policy
-                # `roadmap-service-jobs` admits these keys, each in the variable of its name.
+                # `roadmap-service-jobs` admits the App key in `prepare` and `publish` only, and
+                # the gateway key in `agent` only, each in the variable of its name.
                 - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
                   valueFrom:
                     secretKeyRef:
                       name: devops-cli
                       key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
-                - name: DEVOPS_CLI_AI_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: devops-cli
-                      key: DEVOPS_CLI_AI_API_KEY
                 # The password of the cache Valkey (`valkey.password`): without it each read of
                 # the shared tier of the project brain fails and goes to GitHub (#7293).
                 - name: DEVOPS_CLI_VALKEY_PASSWORD
@@ -140,35 +139,174 @@ spec:
                   value: "0"
                 - name: OPENSPEC_NO_UPDATE_CHECK
                   value: "1"
-                - name: PYDANTIC_AI_NO_BANNER
-                  value: "1"
               volumeMounts:
-                # The new repository of publish, about 160 MB for devops-cli (#6743).
-                - name: tmp
+                - name: run
+                  mountPath: /run/roadmap
+                - name: state
+                  mountPath: /run/roadmap/state
+                - name: prepare-tmp
                   mountPath: /tmp
-                # The blobless clone of the job and the full clone of the run folder of the plan
-                # write (#6704).
-                - name: home
+                - name: prepare-home
                   mountPath: /home/devops
                 - name: config
                   mountPath: /config
                   readOnly: true
               resources:
-                # The Service pod, which ran every row, peaked at 1.46 GiB in 7 days to 2026-11-13.
-                # The admission policy pins these four values.
+                # The admission policy pins these four values for `prepare` and `publish`.
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  cpu: "1"
+                  memory: 2Gi
+            - name: agent
+              image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+              imagePullPolicy: IfNotPresent
+              args: ["--version"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: DEVOPS_CLI_CONFIG
+                  value: /config/devops-cli.yaml
+                - name: DEVOPS_CLI_CONFIG_OVERRIDE
+                  value: /config/overrides.yaml
+                - name: DEVOPS_CLI_DATA_DIR
+                  value: /home/devops/.data
+                - name: DEVOPS_CLI_AI_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: devops-cli
+                      key: DEVOPS_CLI_AI_API_KEY
+                - name: OTEL_SERVICE_NAME
+                  value: roadmap-stage
+                - name: OTEL_RESOURCE_ATTRIBUTES
+                  value: service.instance.id=roadmap-stage
+                - name: K8S_CONTEXT
+                  value: homelab-k3s
+                - name: POD_NAMESPACE
+                  value: devops
+                - name: DO_NOT_TRACK
+                  value: "1"
+                - name: OPENSPEC_TELEMETRY
+                  value: "0"
+                - name: OPENSPEC_NO_UPDATE_CHECK
+                  value: "1"
+                - name: PYDANTIC_AI_NO_BANNER
+                  value: "1"
+              volumeMounts:
+                - name: run
+                  mountPath: /run/roadmap
+                - name: agent-tmp
+                  mountPath: /tmp
+                - name: agent-home
+                  mountPath: /home/devops
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              resources:
+                # The size of the one container that ran the whole stage Job before #6814. The
+                # admission policy pins these four values for `agent` of a stage Job.
                 requests:
                   cpu: 250m
                   memory: 1Gi
                 limits:
                   cpu: "1"
                   memory: 2Gi
+          containers:
+            - name: publish
+              image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+              imagePullPolicy: IfNotPresent
+              args: ["--version"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: DEVOPS_CLI_CONFIG
+                  value: /config/devops-cli.yaml
+                - name: DEVOPS_CLI_CONFIG_OVERRIDE
+                  value: /config/overrides.yaml
+                - name: DEVOPS_CLI_DATA_DIR
+                  value: /home/devops/.data
+                - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: devops-cli
+                      key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+                - name: DEVOPS_CLI_VALKEY_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: devops-cli
+                      key: DEVOPS_CLI_VALKEY_PASSWORD
+                - name: OTEL_SERVICE_NAME
+                  value: roadmap-stage
+                - name: OTEL_RESOURCE_ATTRIBUTES
+                  value: service.instance.id=roadmap-stage
+                - name: K8S_CONTEXT
+                  value: homelab-k3s
+                - name: POD_NAMESPACE
+                  value: devops
+                - name: DO_NOT_TRACK
+                  value: "1"
+                - name: OPENSPEC_TELEMETRY
+                  value: "0"
+                - name: OPENSPEC_NO_UPDATE_CHECK
+                  value: "1"
+              volumeMounts:
+                - name: run
+                  mountPath: /run/roadmap
+                  readOnly: true
+                - name: state
+                  mountPath: /run/roadmap/state
+                  readOnly: true
+                - name: publish-tmp
+                  mountPath: /tmp
+                - name: publish-home
+                  mountPath: /home/devops
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  cpu: "1"
+                  memory: 2Gi
           volumes:
-            - name: tmp
-              emptyDir:
-                sizeLimit: 1Gi
-            - name: home
+            # The run folder holds the clone that `prepare` makes, the work of `agent` and the
+            # patch that `publish` reads (#6813). `state` holds the facts of `prepare`.
+            - name: run
               emptyDir:
                 sizeLimit: 4Gi
+            - name: state
+              emptyDir:
+                sizeLimit: 64Mi
+            - name: prepare-tmp
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: prepare-home
+              emptyDir:
+                sizeLimit: 2Gi
+            - name: agent-tmp
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: agent-home
+              emptyDir:
+                sizeLimit: 1Gi
+            # The new repository of publish, about 160 MB for devops-cli (#6743).
+            - name: publish-tmp
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: publish-home
+              emptyDir:
+                sizeLimit: 2Gi
             - name: config
               projected:
                 sources:

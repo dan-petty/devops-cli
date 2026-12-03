@@ -622,15 +622,17 @@ def test_a_stage_job_carries_the_labels_of_its_item_and_names_itself_and_its_dea
     result = _run("--template", "stage", "--repo", REPO, "--item", "7", "--", *STAGE_ARGS)
 
     (job,) = cluster_jobs.created
-    (container,) = job["spec"]["template"]["spec"]["containers"]
+    pod = job["spec"]["template"]["spec"]
+    containers = [*pod["initContainers"], *pod["containers"]]
+    container = containers[-1]
     env = {entry["name"]: entry.get("value") for entry in container["env"]}
     deadline = datetime.fromisoformat(env["DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE"])
     labels = job["spec"]["template"]["metadata"]["labels"]
     assert result.exit_code == 0, result.output
     assert (
         job["metadata"]["name"].startswith("devops-cli-stage-roadmap-7-"),
-        container["name"],
-        container["args"],
+        [c["name"] for c in containers],
+        [c["args"] for c in containers],
         env["DEVOPS_CLI_ROADMAP_STAGE_JOB"],
         env[REPO_ENV],
         deadline >= before + timedelta(seconds=10800),
@@ -638,8 +640,8 @@ def test_a_stage_job_carries_the_labels_of_its_item_and_names_itself_and_its_dea
         labels["app.kubernetes.io/component"],
     ) == (
         True,
-        "stage",
-        list(STAGE_ARGS),
+        ["prepare", "agent", "publish"],
+        [[*STAGE_ARGS, "--phase", name, "--work", "/run/roadmap"] for name in PHASES],
         job["metadata"]["name"],
         REPO,
         True,

@@ -6,15 +6,15 @@ The stage Job of one item: the CronJob template that it comes from, the admissio
 ## Requirements
 
 ### Requirement: The stage CronJob is the template of a stage Job
-The manifests SHALL hold a suspended CronJob `roadmap-stage` in namespace `devops` whose container `stage` runs the runner image `ghcr.io/dan-petty/devops-cli/runner` with ServiceAccount `devops-cli` and no token, takes 2 keys of Secret `devops-cli` and no `envFrom`, gives its pod 120 s after a SIGTERM, and runs its pod again only after exit 75 or a disruption.
+The manifests SHALL hold a suspended CronJob `roadmap-stage` in namespace `devops` whose init containers `prepare` and `agent` and container `publish` run the runner image `ghcr.io/dan-petty/devops-cli/runner` with ServiceAccount `devops-cli`, no token and no `envFrom`, with the App key and the cache password only in `prepare` and `publish` and the model key only in `agent`.
 
 #### Scenario: The rendered template
 - **WHEN** the gate check renders `k8s/devops` with kustomize.
-- **THEN** CronJob `roadmap-stage` names the image `ghcr.io/dan-petty/devops-cli/runner` with no tag, holds the keys `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` and `DEVOPS_CLI_AI_API_KEY` through `secretKeyRef` and no MCP token, `terminationGracePeriodSeconds: 120`, 250m CPU and 1Gi requested, 1 CPU and 2Gi as limits, `activeDeadlineSeconds: 10800`, `backoffLimit: 2`, a `podFailurePolicy` that ignores `DisruptionTarget` and fails the Job on each exit code but 75, the telemetry name `roadmap-stage` and the pod labels `app.kubernetes.io/name: devops-cli-job` and `app.kubernetes.io/component: roadmap-stage`.
+- **THEN** CronJob `roadmap-stage` names the image `ghcr.io/dan-petty/devops-cli/runner` with no tag, holds the keys `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` and `DEVOPS_CLI_VALKEY_PASSWORD` in `prepare` and `publish` and `DEVOPS_CLI_AI_API_KEY` in `agent` through `secretKeyRef` and no MCP token, `terminationGracePeriodSeconds: 120`, 250m CPU and 1Gi requested and 1 CPU and 2Gi as limits for `agent`, 250m CPU and 512Mi requested and 1 CPU and 2Gi as limits for `prepare` and `publish`, `activeDeadlineSeconds: 10800`, `backoffLimit: 2`, a `podFailurePolicy` that ignores `DisruptionTarget` and fails the Job on each exit code but 75, the telemetry name `roadmap-stage` and the pod labels `app.kubernetes.io/name: devops-cli-job` and `app.kubernetes.io/component: roadmap-stage`.
 
 #### Scenario: The digest of the runner image
 - **WHEN** `kubectl kustomize` renders a kustomization over `k8s/devops` with the kustomize image entry `ghcr.io/dan-petty/devops-cli/runner`, `newTag: latest` and a digest, as Image Updater writes it into Application `devops`.
-- **THEN** the container `stage` of CronJob `roadmap-stage` names that tag and digest, as each container of CronJob `devops-cli-runner` does.
+- **THEN** each container of CronJob `roadmap-stage` names that tag and digest, as each container of CronJob `devops-cli-runner` does.
 
 ### Requirement: The admission policy admits a stage Job of the Service with its own rules
 The policy `roadmap-service-jobs` SHALL check a Job of the Service whose name starts with `devops-cli-stage-` with the rules of a stage Job, and every other Job with the rules of a runner Job.
@@ -54,7 +54,7 @@ The NetworkPolicies SHALL let a pod with the labels `app.kubernetes.io/name: dev
 
 #### Scenario: The Job of an item
 - **WHEN** `build_job` makes the Job of item 42 from the stage template.
-- **THEN** the args go to container `stage`, the Job and the pod carry the four labels, and the name is the same for the same plan key and differs for another key or item.
+- **THEN** each of the containers `prepare`, `agent` and `publish` gets the args with its own `--phase` and `--work /run/roadmap`, the Job and the pod carry the four labels, and the name is the same for the same plan key and differs for another key or item.
 
 ### Requirement: The job item keeps every rule of a round
 `devops roadmap stage --job-item <n> --confirm` SHALL select item `n` with every rule of a round: an item with a rejected plan, an item in the wait of its failure class and an item with a recorded split stay out with the reason of a round. `--item` SHALL keep its overrides. `--job-item` SHALL need `--confirm` and refuse `--item`.
@@ -276,7 +276,7 @@ The job grade report and the panels of the job grades SHALL read the result line
 
 #### Scenario: The selector of the grades
 - **WHEN** the report plans its queries
-- **THEN** each query selects the containers `service`, `stage` and `fix-plan` of the namespace `devops`
+- **THEN** each query selects the containers `service`, `stage`, `fix-plan`, `prepare` and `publish` of the namespace `devops`
 
 ### Requirement: The stage Job writes one result line for its attempt after its check-in
 `devops roadmap stage --job-item` SHALL write the result line of its attempt as plain text to stderr. The Job SHALL write the line after its check-in, when the check-in found the check-out of the Job or no check-out named the Job at its start. An attempt that exits 75 SHALL write its line, when the check-out still names the Job or named none at its start. When the check-in of a Job that the check-out named at its start finds no check-out or fails, the Job SHALL write no result line.
@@ -332,3 +332,14 @@ The `DEFAULT_ROADMAP_STAGE_JOBS` comment, `RoadmapStageConfig.jobs` description,
 #### Scenario: Settings description and stage_submit docstring reflect current reason
 - **WHEN** a test reads `RoadmapStageConfig.model_fields["jobs"].description` and `stage_submit.__doc__`
 - **THEN** both reference per-Job `service.instance.id` and neither contains `one model tier`
+
+### Requirement: The stage Job holds the App key apart from the agent
+The policy SHALL admit the App key and the cache password of a stage Job only in the containers `prepare` and `publish`, and the model key only in the container `agent`, and SHALL refuse a stage Job that mounts the state volume in `agent`.
+
+#### Scenario: A stage Job with the App key on agent
+- **WHEN** a stage Job of the three containers sets `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` in `agent`
+- **THEN** the policy refuses the Job
+
+#### Scenario: A stage Job with the model key on publish
+- **WHEN** a stage Job of the three containers sets `DEVOPS_CLI_AI_API_KEY` in `publish`
+- **THEN** the policy refuses the Job

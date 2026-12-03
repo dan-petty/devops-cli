@@ -6,17 +6,20 @@
 # controller are never evaluated. It uses only standard CEL, so any CEL runner can evaluate
 # the same expressions against the Jobs that CronJobs `devops-cli-runner` and `roadmap-stage` make.
 # Every Job runs the runner image (#6417). A Job whose name starts with `devops-cli-stage-` is a
-# stage Job (#5483, `variables.stage`): 2 keys of Secret devops-cli through `secretKeyRef` and no
-# `envFrom`, the args `roadmap stage --repo <owner/name> --job-item <n> --confirm`, only the plain
-# env values of cronjob-stage.yaml and of `stage_job_env` with a token for the repository of
-# `--repo`, 2 retries
-# only after exit 75 (eviction or retryable failure) or a disruption, exit 1 for non-retryable
-# failures, the deadline of the template, the stage resources and the component `roadmap-stage`.
+# stage Job (#5483, `variables.stage`): keys of Secret devops-cli through `secretKeyRef` and no
+# `envFrom`, the args `roadmap stage --repo <owner/name> --job-item <n> --confirm` and, on each of
+# the three containers (#6814), `--phase <name> --work /run/roadmap`, only the plain env values of
+# cronjob-stage.yaml and of `stage_job_env` with a token for the repository of `--repo` on each
+# container, 2 retries only after exit 75 (eviction or retryable failure) or a disruption, exit 1
+# for non-retryable failures, the deadline of the template, the stage resources and the component
+# `roadmap-stage`. The one-container shape of a stage Job passes only on an UPDATE, so a Job of
+# the old template that the Service patches or deletes keeps working.
 # The pod keeps the label `app.kubernetes.io/name: devops-cli-job`, because the NetworkPolicies of
 # the stack select pods by that label: a Job pod with the label of the Service would take its
 # egress to the API server. A runner Job runs its pod once, and no Job has a `command`,
 # `imagePullSecrets`, a `priorityClassName` or a `nodeName`.
-# A runner Job runs the step as three containers, one after the other (#3700, ADR 0030): the init
+# A runner Job and a stage Job run as three containers, one after the other (#3700, #6814, ADR
+# 0030): the init
 # containers `prepare` and `agent` and the container `publish`. Only `prepare` and `publish` read
 # the App key, only `agent` reads the model key, `agent` mounts neither the state folder nor a
 # home of the other two, and `publish` mounts the run folder read only. No container restarts in
@@ -72,10 +75,10 @@ spec:
         has(object.spec.template.spec.initContainers) ?
         object.spec.template.spec.initContainers + object.spec.template.spec.containers :
         object.spec.template.spec.containers
-    # A runner Job of the three containers (#3700).
+    # A runner Job or a stage Job of the three containers (#3700, #6814).
     - name: phases
       expression: >-
-        !variables.stage && !variables.planner &&
+        !variables.planner &&
         has(object.spec.template.spec.initContainers) &&
         size(object.spec.template.spec.initContainers) > 0
   validations:
@@ -83,12 +86,12 @@ spec:
         (size(object.spec.template.spec.containers) == 1 &&
         (!has(object.spec.template.spec.initContainers) ||
         size(object.spec.template.spec.initContainers) == 0) &&
-        (variables.stage || variables.planner)) ||
-        (!variables.stage && !variables.planner &&
+        (variables.planner || (variables.stage && request.operation == "UPDATE"))) ||
+        (!variables.planner &&
         has(object.spec.template.spec.initContainers) &&
         object.spec.template.spec.initContainers.map(c, c.name) == ["prepare", "agent"] &&
         object.spec.template.spec.containers.map(c, c.name) == ["publish"])
-      message: A stage Job and a planner run Job must have one container and no init container. A runner Job must have the init containers prepare and agent and the container publish.
+      message: A planner run Job must have one container and no init container, and a stage Job only on an update. A runner Job and a stage Job must have the init containers prepare and agent and the container publish.
       reason: Forbidden
     # A container that restarts runs at the same time as another one (a native sidecar), or runs
     # `publish` again, which pushes and comments twice.
@@ -137,7 +140,8 @@ spec:
         "DEVOPS_CLI_DATA_DIR", "DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER", "OTEL_SERVICE_NAME",
         "OTEL_RESOURCE_ATTRIBUTES", "K8S_CONTEXT", "POD_NAMESPACE", "DO_NOT_TRACK",
         "PYTEST_XDIST_AUTO_NUM_WORKERS", "OPENSPEC_TELEMETRY", "OPENSPEC_NO_UPDATE_CHECK",
-        "PYDANTIC_AI_NO_BANNER", "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY"] &&
+        "PYDANTIC_AI_NO_BANNER", "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY",
+        "DEVOPS_CLI_ROADMAP_STAGE_JOB", "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE"] &&
         (e.name != "DEVOPS_CLI_CONFIG" || (has(e.value) && e.value == "/config/devops-cli.yaml")) &&
         (e.name != "DEVOPS_CLI_CONFIG_OVERRIDE" || (has(e.value) && e.value == "/config/overrides.yaml")) &&
         (e.name != "DEVOPS_CLI_DATA_DIR" || (has(e.value) && e.value == "/home/devops/.data")))))
@@ -189,19 +193,20 @@ spec:
     # A stage Job of the Service runs the stage job of one item and nothing else, with the keys of
     # the Secret. `devops k8s run-job` of a person is not evaluated, so this rule does not limit it.
     - expression: >-
-        !variables.stage || object.spec.template.spec.containers.all(c,
-        has(c.args) && size(c.args) == 7 && c.args[0] == "roadmap" && c.args[1] == "stage" &&
+        !variables.stage || variables.containers.all(c,
+        has(c.args) && (size(c.args) == 7 || (variables.phases && size(c.args) == 11)) &&
+        c.args[0] == "roadmap" && c.args[1] == "stage" &&
         c.args[2] == "--repo" && c.args[3].matches("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$") &&
         c.args[4] == "--job-item" && c.args[5].matches("^[1-9][0-9]*$") &&
         c.args[6] == "--confirm")
-      message: The args of a stage Job must be roadmap stage --repo <owner/name> --job-item <n> --confirm.
+      message: The args of a stage Job must be roadmap stage --repo <owner/name> --job-item <n> --confirm, and on the three containers also --phase and --work.
       reason: Forbidden
     # A plain value can change where a key goes, such as a base URL of the gateway, so a stage Job
     # sets only the plain env values of cronjob-stage.yaml and of `stage_job_env` (keep the list
     # equal to both). Its GitHub token names the repository of `--repo` and no other
     # (#2667), and the Job refuses to run as the App without it.
     - expression: >-
-        !variables.stage || object.spec.template.spec.containers.all(c, has(c.env) &&
+        !variables.stage || variables.containers.all(c, has(c.env) &&
         c.env.exists(e, e.name == "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY" &&
         has(e.value) && has(c.args) && size(c.args) > 3 && e.value == c.args[3]) &&
         c.env.all(e, has(e.valueFrom) || (e.name in ["DEVOPS_CLI_CONFIG",
@@ -219,7 +224,7 @@ spec:
         !has(object.spec.template.spec.volumes) ||
         object.spec.template.spec.volumes.all(v,
         ((v.name == "tmp" || v.name == "home") && has(v.emptyDir)) ||
-        (!variables.stage && !variables.planner &&
+        (variables.phases &&
         v.name in ["run", "state", "prepare-tmp", "prepare-home", "agent-tmp", "agent-home",
         "publish-tmp", "publish-home"] && has(v.emptyDir)) ||
         (v.name == "config" && has(v.projected) && has(v.projected.sources) &&
@@ -384,7 +389,8 @@ spec:
         has(c.resources.requests.cpu) && has(c.resources.requests.memory) &&
         has(c.resources.limits.cpu) && has(c.resources.limits.memory) &&
         (variables.stage ?
-        (c.resources.requests.cpu == "250m" && c.resources.requests.memory == "1Gi" &&
+        (c.resources.requests.cpu == "250m" &&
+        c.resources.requests.memory == ((variables.phases && c.name != "agent") ? "512Mi" : "1Gi") &&
         c.resources.limits.cpu == "1" && c.resources.limits.memory == "2Gi") :
         (variables.planner ?
         (c.resources.requests.cpu == "1" && c.resources.limits.cpu == "1" &&
