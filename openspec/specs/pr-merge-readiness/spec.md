@@ -198,8 +198,8 @@ The command `devops pr check-readiness --dry-run` SHALL list the compare request
 - **WHEN** The dry-run plan of the command is rendered.
 - **THEN** The plan holds a request whose target is `compare/<base-ref>...<head-sha>`, and holds no target that ends with the pulls files path.
 
-### Requirement: Only the latest run of each check counts
-`read_check_runs`, the REST reader of the roadmap readiness rows, SHALL keep only the latest run of each check, whatever its conclusion. A check SHALL be the name of the run and the id of the app that reports it. The time of a run SHALL be its `started_at`, else its `completed_at`. A run with no time, and each run at the latest time of its check, SHALL stay.
+### Requirement: The latest run of each check counts, except a skipped run of a named check
+`read_check_runs`, the REST reader of the roadmap readiness rows, SHALL keep only the latest run of each check, whatever its conclusion. A check SHALL be the name of the run and the id of the app that reports it. The time of a run SHALL be its `started_at`, else its `completed_at`. A run with no time, and each run at the latest time of its check, SHALL stay. A skipped run of a check that the caller names SHALL NOT replace a passed run of it.
 
 #### Scenario: A newer run passes after an older run failed
 - **WHEN** the head commit has a failed run of Fail-to-Pass Check and a newer passed run of it in another check suite
@@ -216,6 +216,14 @@ The command `devops pr check-readiness --dry-run` SHALL list the compare request
 #### Scenario: Two apps report a check of one name
 - **WHEN** one app reports a failed run of a check, and another app reports a newer passed run of a check with the same name
 - **THEN** both runs stay, and the checks do not pass
+
+#### Scenario: A named check keeps its passed run over a newer skipped run
+- **WHEN** the head commit has a passed run of Fail-to-Pass Check and a newer skipped run of it, and the caller names Fail-to-Pass Check
+- **THEN** `read_check_runs` keeps the passed run of Fail-to-Pass Check and no skipped run of it
+
+#### Scenario: A newer skipped run of an unnamed check stays
+- **WHEN** the head commit has a passed run of Lint and a newer skipped run of it, and the caller names only Fail-to-Pass Check
+- **THEN** `read_check_runs` keeps the skipped run of Lint and no passed run of it
 
 ### Requirement: A stage change states its eval evidence
 A pull request that changes `src/devops_cli/ai/tasks/roadmap_stage_change.md`, `src/devops_cli/roadmap/stage/stage_change.py`, `src/devops_cli/roadmap/stage/stage_form.py`, `src/devops_cli/roadmap/stage/stage_paths.py`, `src/devops_cli/roadmap/stage/stage_criteria.py`, `src/devops_cli/roadmap/stage/stage_eval_gates.py` or `src/devops_cli/roadmap/stage/stage_move.py` SHALL state the stage eval evidence in its body, and the readiness verdict SHALL block the merge when it does not.

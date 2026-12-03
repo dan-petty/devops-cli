@@ -329,9 +329,10 @@ def _run(
     status: str = "completed",
     completed_at: str | None = None,
     app: int = _ACTIONS,
+    name: str = "Fail-to-Pass Check",
 ) -> dict[str, Any]:
     return {
-        "name": "Fail-to-Pass Check",
+        "name": name,
         "status": status,
         "conclusion": conclusion,
         "started_at": started_at,
@@ -399,6 +400,32 @@ def test_only_the_latest_run_of_each_check_counts(
     verdict = read_check_runs("owner", "repo", "sha5383")
 
     assert [item.bucket for item in verdict.items] == buckets
+
+
+def test_a_named_check_keeps_its_passed_run_over_a_newer_skipped_run(
+    github_api: GitHubApiFake,
+    pin_github_session: str,
+) -> None:
+    """A body edit starts the replay workflow, and its job condition skips the job, so the head
+    holds a passed `Fail-to-Pass Check` run and a newer skipped run of it. A caller that names
+    that check keeps its passed run, and a check that the caller does not name keeps its newest
+    run (#7887)."""
+    runs = [
+        _run("success", _EARLY),
+        _run("skipped", _LATE),
+        _run("success", _EARLY, name="Lint"),
+        _run("skipped", _LATE, name="Lint"),
+    ]
+    github_api.route(
+        "GET", _check_runs("sha5383"), github_json({"total_count": len(runs), "check_runs": runs})
+    )
+
+    verdict = read_check_runs("owner", "repo", "sha5383", keep_passed=("Fail-to-Pass Check",))
+
+    assert [(item.name, item.bucket) for item in verdict.items] == [
+        ("Fail-to-Pass Check", CheckBucket.PASS),
+        ("Lint", CheckBucket.SKIPPING),
+    ]
 
 
 @pytest.mark.parametrize(
