@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.3](https://github.com/dan-petty/devops-cli/compare/v0.273.2...v0.273.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **k8s:** Run the browser check in a cluster Job ([#8190](https://github.com/dan-petty/devops-cli/issues/8190)) ([ab2c372](https://github.com/dan-petty/devops-cli/commit/ab2c37262506e6e22e26988bc0c32bb340054d4d))
+
 ## [0.273.2](https://github.com/dan-petty/devops-cli/compare/v0.273.1...v0.273.2) (2026-12-03)
 
 
