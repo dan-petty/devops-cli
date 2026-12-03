@@ -178,9 +178,8 @@ CREDENTIALS: tuple[Credential, ...] = (
     ),
     Credential(
         "healthchecks.ping_url",
-        "Ping URL of the outside Healthchecks check that receives the Alertmanager Watchdog "
-        "heartbeat; `devops k8s push-secrets` writes it to Secret "
-        "monitoring/alertmanager-healthchecks (stored in OS keyring)",
+        "Ping URL of the outside Healthchecks check for the Alertmanager Watchdog heartbeat "
+        "(stored in OS keyring)",
     ),
     Credential(
         "mattermost.deploys_hook",

@@ -30,7 +30,7 @@ FIXTURE_PATH = REPO_ROOT / "tests" / "fixtures" / "cluster-secrets.toml"
 def test_fixture_file_loads_into_cluster_secret_dataclasses() -> None:
     """The loader SHALL build the existing ClusterSecret dataclasses from cluster-secrets.toml."""
     secrets = load_cluster_secrets(FIXTURE_PATH)
-    assert len(secrets) == 16
+    assert len(secrets) == 15
     assert all(isinstance(s, ClusterSecret) for s in secrets)
 
     by_ref = {s.ref: s for s in secrets}
