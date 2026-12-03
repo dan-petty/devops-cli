@@ -19,7 +19,7 @@ The command SHALL probe TCP 3000 of the browser Service from a pod that carries 
 
 #### Scenario: The unlabeled pod is refused
 - **WHEN** the probe pod opens the connection
-- **THEN** the command exits 1, and the check passes only when the connect is refused
+- **THEN** the command exits 1 when the connect opens, and the check passes only when no connection opens
 
 ### Requirement: A failed check exits 1
 `devops k8s browser-check` SHALL exit 1 when the check Job fails or the label probe opens a connection.
