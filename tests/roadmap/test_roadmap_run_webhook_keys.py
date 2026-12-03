@@ -39,7 +39,7 @@ _ROWS = tuple(row.name for row in DEFAULT_DUE_TABLE)
         ("edited", {"refine", "retitle"}),
         ("labeled", {"refine", "stage", "implement"}),
         ("unlabeled", {"refine", "stage", "implement"}),
-        ("closed", {"stage", "implement"}),
+        ("closed", {"stage", "implement", "cleanup"}),
         ("assigned", set()),
     ],
 )
@@ -60,11 +60,11 @@ def test_an_issues_key_makes_due_only_the_rows_that_declare_it(
     assert (set(result), set(ran)) == (due, due)
 
 
-def test_a_closed_plan_pull_request_makes_the_stage_and_implement_rows_due(
+def test_a_closed_plan_pull_request_makes_the_stage_implement_and_cleanup_rows_due(
     roadmap_store: InMemoryRoadmapStore, tmp_path: Path
 ) -> None:
-    """With every row fresh by its interval, a closed plan pull request makes the `stage` and
-    `implement` rows due, and no other row (#4414)."""
+    """With every row fresh by its interval, a closed plan pull request makes the `stage`,
+    `implement` and `cleanup` rows due, and no other row (#4414, #5026)."""
     stamp_successes(tmp_path, **{name: NOW for name in _ROWS})
     ran: list[str] = []
     stubs = {name: recorded(ran, name) for name in _ROWS}
@@ -74,7 +74,10 @@ def test_a_closed_plan_pull_request_makes_the_stage_and_implement_rows_due(
         table=build_stub_table(stubs),
         batch={("webhook", "pull_request", "closed"): 1},
     )
-    assert (set(result), set(ran)) == ({"stage", "implement"}, {"stage", "implement"})
+    assert (set(result), set(ran)) == (
+        {"stage", "implement", "cleanup"},
+        {"stage", "implement", "cleanup"},
+    )
 
 
 @pytest.mark.parametrize(

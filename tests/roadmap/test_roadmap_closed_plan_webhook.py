@@ -44,6 +44,7 @@ pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug")
 
 IMPLEMENT_ROW = next(row for row in DEFAULT_DUE_TABLE if row.name == "implement")
 STAGE_ROW = next(row for row in DEFAULT_DUE_TABLE if row.name == "stage")
+CLEANUP_ROW = next(row for row in DEFAULT_DUE_TABLE if row.name == "cleanup")
 ROWS = tuple(row.name for row in DEFAULT_DUE_TABLE)
 # The batch key of the closed plan pull request that this change adds to the two rows.
 CLOSED = ("webhook", "pull_request", "closed")
@@ -196,21 +197,21 @@ def test_an_unmerged_plan_records_the_rejection(
     kube: FakeCluster,
     tmp_path: Path,
 ) -> None:
-    """A closed plan pull request that no person merged makes the `stage` row of the closed batch
+    """A closed plan pull request that no person merged makes the `cleanup` row of the closed batch
     record `stage.rejected`, comment the reason, delete the session-only branch and set
-    `status/new` (#4414)."""
+    `status/new` (#4414, #5026)."""
     number, pull = _staged(store)
     branch = branch_of(number)
     store.seed_comment(pull, REASON, author_association="OWNER", author_login="alice")
     _pull_state(github_api, merged=False, pull=pull, branch=branch)
 
-    ran = _closed_round(store, staged_repo, tmp_path, STAGE_ROW)
+    ran = _closed_round(store, staged_repo, tmp_path, CLEANUP_ROW)
 
     item = _held(store, number)
     rejected = recorded_rejection(item)
     assert rejected is not None
     assert (ran, item.status, rejected.pull, branch in _branches(staged_repo)) == (
-        ("stage",),
+        ("cleanup",),
         "New",
         pull,
         False,

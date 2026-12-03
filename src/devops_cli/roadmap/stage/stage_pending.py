@@ -8,8 +8,8 @@ an agent, is never an orphan. A mark younger than `CONST_ROADMAP_STAGE_ORPHAN_AG
 alone, since another run can be in the middle of its publish. The one exception is the mark of an
 item that the check-out of the Service gives to a stage Job (`stage.job`, #5483): only that Job
 publishes the item, so the pod that the Job controller runs again judges the mark of the pod
-before it at once. The stage row of the Service judges at once the mark of an item whose Job it
-found ended with no check-in (`freed`, #4559): no run publishes that item any more.
+before it at once. The cleanup row of the Service judges the other marks (`steps/cleanup.py`,
+#5026): a mark of at least the age limit whose item no Job holds.
 """
 
 from __future__ import annotations
@@ -53,12 +53,10 @@ def recorded_pending(item: Item) -> PendingStage | None:
         return None
 
 
-def orphan_mark(
-    item: Item, now: datetime, *, job: str | None = None, freed: bool = False
-) -> PendingStage | None:
+def orphan_mark(item: Item, now: datetime, *, job: str | None = None) -> PendingStage | None:
     """The mark of `item` when the item can hold an orphan: it is open, its record holds no
     pull request, and the mark is at least as old as the age limit at `now`, or the check-out of
-    the item names the stage Job `job` of this pod, or the Job of the item ended (`freed`). The
+    the item names the stage Job `job` of this pod. The
     job pushes the branch `<type>/<issue>-<slug>` of the item, so a mark whose branch does not
     name the item is no mark of an orphan of it (#7347)."""
     if item.state is not GitHubState.OPEN or item.job_record.get(StageRecordKey.PR):
@@ -66,7 +64,7 @@ def orphan_mark(
     pending = recorded_pending(item)
     if pending is None or issue_of_branch(pending.branch) != item.number:
         return None
-    if freed or (job is not None and item.job_record.get(StageRecordKey.JOB) == job):
+    if job is not None and item.job_record.get(StageRecordKey.JOB) == job:
         return pending
     if now - pending.time < timedelta(seconds=CONST_ROADMAP_STAGE_ORPHAN_AGE_SECONDS):
         return None

@@ -1240,6 +1240,10 @@ DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES: int = 3
 # How often the release_comments row is due on its own, besides its first run (#2917). Image
 # Updater checks the registry every two minutes, so a roll is seen within this time plus the sync.
 DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES: int = 11
+# How often the cleanup row is due on its own, besides its first run (#5026). It reads each staged
+# plan pull request that is still open, so it is due more often than the stage row (37) and less
+# often than every tick.
+DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES: int = 11
 # How often the onboard row checks managed repositories for missing project dependencies (#4664).
 DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES: int = 241
 # The tokens that the inputs of one implementation step may hold: the step's instructions, the

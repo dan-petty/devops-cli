@@ -744,6 +744,22 @@ devops roadmap review run [OPTIONS]
 devops roadmap step COMMAND [ARGS]...
 ```
 
+### `devops roadmap step cleanup`
+
+**Delete the orphan, rejected and App-only branches of the roadmap and judge the closed plan pull requests, with no model call (#5026).**
+
+```bash
+devops roadmap step cleanup [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Delete the branches and write the rejections. Without it, the step prints its plan and writes nothing. |
+| `--dry-run` | `boolean` | - | Make no request and write nothing. |
+
 ### `devops roadmap step fix-checks`
 
 **Repair a failed check of an open pull request (#5023).**

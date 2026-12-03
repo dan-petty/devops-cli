@@ -1810,6 +1810,15 @@ class RoadmapCommandHelp:
     step_open_body: str = "Body of the pull request."
     step_open_kind: str = "Kind of the pull request (plan or delivery)."
     step_open_dry_run: str = "Make no request to GitHub or git, and write no record key."
+    step_cleanup: str = (
+        "Delete the orphan, rejected and App-only branches of the roadmap and judge the closed plan "
+        "pull requests, with no model call (#5026)."
+    )
+    step_cleanup_confirm: str = (
+        "Delete the branches and write the rejections. Without it, the step prints its plan and "
+        "writes nothing."
+    )
+    step_cleanup_dry_run: str = "Make no request and write nothing."
     step_watch: str = "Watch pull request checks and state until the verdict settles (#5021)."
     step_watch_pull: str = "Number of the pull request to watch."
     step_watch_head: str = "Expected commit SHA of the pull request head."

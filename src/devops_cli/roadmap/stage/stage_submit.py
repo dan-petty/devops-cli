@@ -27,14 +27,13 @@ is no recovery. Recovery runs only when the stage row runs, until the poll of #5
 An end that fails gets the failure marks and waits for the wait of its class (`RETRY_AFTER`).
 Only a class of `SPLIT_CLASSES` counts toward `roadmap.stage.plan_defect_limit`: the end that
 reaches the limit returns the item to New and asks refine to split it. An item that holds its
-draft is `succeeded`. No pod of the Job writes the record of a recovered item any more, so the
-round judges its orphan at any age. The removal of an orphan keeps the failure marks, the count
+draft is `succeeded`. No pod of the Job writes the record of a recovered item any more, so its
+orphan waits for the `cleanup` row. The removal of an orphan keeps the failure marks, the count
 and `stage.evictions`.
 
-**Clean.** The round removes the staged branches of closed items and the orphans, and writes the
-rejections of the items that it does not submit, with the writer of a stage round, before any
-create. The selection then reads the heads without the branches of the orphans, so the item of an
-orphan gets its Job in the same round.
+**Clean.** The round cleans nothing. The `cleanup` row removes the staged branches of closed items
+and the orphans, and writes the rejections (`steps/cleanup.py`, #5026). The round writes only the
+resets of records that were written for another issue.
 
 **Submit.** The selection is the normal one (`read_stage_round`), with each item that a running
 stage Job works on left out, up to `roadmap.stage.jobs` less the stage Jobs that run in the
@@ -57,7 +56,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -374,7 +373,6 @@ def run_stage_round(
     elsewhere = sum(1 for job in listed if job.state is JobState.RUNNING and job.name not in held)
     stage_slots = max(load_settings().roadmap.stage.jobs - len(running) - elsewhere, 0)
     slots = min(stage_slots, model_slots(api).for_new) if stage_slots else 0
-    freed: Collection[int] = {found.number for found in recovered}
     read = read_stage_round(
         store,
         repo=repo,
@@ -383,8 +381,7 @@ def run_stage_round(
         limit=slots,
         now=at,
         busy=_busy(running),
-        freed=freed,
-        every_orphan=True,
+        cleanup=False,
     )
     writer = StageWriter(store, source, now=at)
     writer.begin(read.plan, {target.item.number for target in read.selected})

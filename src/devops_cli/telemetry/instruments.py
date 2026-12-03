@@ -595,6 +595,14 @@ ROADMAP_STALLED_ITEMS = Instrument(
     "Stalled open roadmap items counted by repo and phase. An item is stalled when its phase "
     "age is over the stall limit, no unit runs, it has no person cause and no claim",
 )
+ROADMAP_ISSUE_BRANCHES = Instrument(
+    "devops_cli_roadmap_issue_branches",
+    InstrumentKind.GAUGE,
+    "1",
+    "Branches of origin that name one issue, by repo and issue: the cleanup row counts each "
+    "branch of the form type/number-slug. A count above 1 means two branches hold the issue. "
+    "A series that goes away gets 0 once",
+)
 ROADMAP_CLAIM_AGE = Instrument(
     "devops_cli_roadmap_claim_age_seconds",
     InstrumentKind.GAUGE,
@@ -1159,6 +1167,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_OLDEST_ITEM,
     ROADMAP_ITEMS,
     ROADMAP_STALLED_ITEMS,
+    ROADMAP_ISSUE_BRANCHES,
     ROADMAP_CLAIM_AGE,
     ROADMAP_CLAIMS,
     ROADMAP_INBOX_ITEMS,
@@ -1392,6 +1401,7 @@ __all__ = [
     "ROADMAP_FIX_PLAN_TOTAL",
     "ROADMAP_INBOX_ITEMS",
     "ROADMAP_INTAKE_CANDIDATES_TOTAL",
+    "ROADMAP_ISSUE_BRANCHES",
     "ROADMAP_ITEMS",
     "ROADMAP_ITEM_AGE",
     "ROADMAP_JEV_COMPLETENESS_TOTAL",
