@@ -157,15 +157,20 @@ def parse_dot_graph(dot_output: str) -> dict[str, list[str]]:
     return {address: sorted(deps) for address, deps in sorted(edges.items())}
 
 
-def read_dot_graph(directory: Path, binary: str | None = None) -> dict[str, list[str]]:
-    """Run `tofu graph` in an initialized directory and parse its DOT output."""
+def read_dot_graph(
+    directory: Path, binary: str | None = None, env: dict[str, str] | None = None
+) -> dict[str, list[str]]:
+    """Run `tofu graph` in an initialized directory and parse its DOT output. `env` adds variables
+    to the child process, such as the backend settings of the root."""
     if not is_directory_initialized(directory):
         return {}
 
     tf_binary = binary or "tofu"
     cmd = [tf_binary, "graph"]
     try:
-        res = run_subprocess(cmd, cwd=directory, capture_output=True, check=False, local_read=True)
+        res = run_subprocess(
+            cmd, cwd=directory, env=env, capture_output=True, check=False, local_read=True
+        )
     except (subprocess.SubprocessError, OSError) as exc:
         logger.debug("Failed running %s in %s: %s", cmd, directory, exc)
         return {}
@@ -257,8 +262,11 @@ def parse_plan_graph(payload: dict[str, Any] | str) -> dict[str, list[str]]:
     return {addr: sorted(deps & declared) for addr, deps in sorted(raw_edges.items())}
 
 
-def read_plan_graph(directory: Path, binary: str | None = None) -> dict[str, list[str]]:
-    """Generate a temporary unlocked plan and parse its `configuration` dependency graph."""
+def read_plan_graph(
+    directory: Path, binary: str | None = None, env: dict[str, str] | None = None
+) -> dict[str, list[str]]:
+    """Generate a temporary unlocked plan and parse its `configuration` dependency graph. `env` adds
+    variables to the child processes, such as the backend settings of the root."""
     if not is_directory_initialized(directory):
         return {}
 
@@ -267,7 +275,9 @@ def read_plan_graph(directory: Path, binary: str | None = None) -> dict[str, lis
         plan_file = Path(tmp_dir) / "graph.plan"
         plan_cmd = [tf_binary, "plan", "-lock=false", f"-out={plan_file}"]
         try:
-            plan_res = run_subprocess(plan_cmd, cwd=directory, capture_output=True, check=False)
+            plan_res = run_subprocess(
+                plan_cmd, cwd=directory, env=env, capture_output=True, check=False
+            )
         except (subprocess.SubprocessError, OSError) as exc:
             logger.debug("Failed running %s in %s: %s", plan_cmd, directory, exc)
             return {}
@@ -278,7 +288,9 @@ def read_plan_graph(directory: Path, binary: str | None = None) -> dict[str, lis
 
         show_cmd = [tf_binary, "show", "-json", str(plan_file)]
         try:
-            show_res = run_subprocess(show_cmd, cwd=directory, capture_output=True, check=False)
+            show_res = run_subprocess(
+                show_cmd, cwd=directory, env=env, capture_output=True, check=False
+            )
         except (subprocess.SubprocessError, OSError) as exc:
             logger.debug("Failed running %s in %s: %s", show_cmd, directory, exc)
             return {}
@@ -418,15 +430,20 @@ def parse_show_state(payload: dict[str, Any] | str) -> IaCState:
     )
 
 
-def read_state(directory: Path, binary: str | None = None) -> IaCState | None:
-    """Read and project state by executing `tofu show -json` in the target directory."""
+def read_state(
+    directory: Path, binary: str | None = None, env: dict[str, str] | None = None
+) -> IaCState | None:
+    """Read and project state by executing `tofu show -json` in the target directory. `env` adds
+    variables to the child, such as the backend settings of a root that needs them."""
     if not is_directory_initialized(directory):
         return None
 
     tf_binary = binary or "tofu"
     cmd = [tf_binary, "show", "-json"]
     try:
-        res = run_subprocess(cmd, cwd=directory, capture_output=True, check=False, local_read=True)
+        res = run_subprocess(
+            cmd, cwd=directory, env=env, capture_output=True, check=False, local_read=True
+        )
     except (subprocess.SubprocessError, OSError) as exc:
         logger.debug("Failed running %s in %s: %s", cmd, directory, exc)
         return None
