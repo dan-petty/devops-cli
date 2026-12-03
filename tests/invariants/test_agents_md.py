@@ -419,3 +419,29 @@ def test_session_agent_data_and_review_author_rules() -> None:
     assert "Check the author of review feedback" in sdlc_md, (
         "docs/SDLC.md must tell session agents to check the author of review feedback"
     )
+
+
+def test_each_command_step_goes_to_an_agent_with_a_limit_and_a_review(tmp_path: Path) -> None:
+    """The person-only line of AGENTS.md, and of the AGENTS.md that `devops ai agents` writes,
+    gives each step that a command can do to an agent, the repository settings and the homelab
+    nodes included, with a review by a second agent. The Agent Steps section of SECURITY.md names
+    the command of each such step (owner decision of 2026-12-03, #8229)."""
+    agents_md = _AGENTS_MD.read_text(encoding="utf-8")
+    person_line = next(
+        line for line in agents_md.splitlines() if line.startswith("**Only a person**")
+    )
+    security_md = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    agent_steps = security_md.partition("\n## Agent Steps\n")[2].partition("\n## ")[0]
+    generated = _scaffold_with_every_routed_document(tmp_path).read_text(encoding="utf-8")
+    generated_line = next(
+        line for line in generated.splitlines() if line.startswith("Only a person")
+    )
+    commands = ("devops tf converge", "devops infra", "--generate --rotate")
+
+    assert (
+        "SECURITY.md#agent-steps" in person_line,
+        [command for command in commands if command not in agent_steps],
+        "second agent" in agent_steps,
+        [command for command in commands[:2] if command not in generated_line],
+        "second agent" in generated_line,
+    ) == (True, [], True, [], True)

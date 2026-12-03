@@ -5,7 +5,7 @@ devops-cli automates DevOps work across the GitHub repositories it manages. This
 ## Planning and releases
 
 **Roadmap**:
-The items, the milestones a person plans them into, and the backlog, taken together. Labels and milestones on GitHub hold them (ADR 0016).
+The items, the milestones that agents plan them into, and the backlog, taken together. Labels and milestones on GitHub hold them (ADR 0016).
 _Avoid_: plan, board
 
 **Item**:
@@ -49,7 +49,7 @@ An item that is in progress, in review or done.
 _Avoid_: active, claimed
 
 **Blocked**:
-An item waiting on something outside the roadmap, such as hardware, an upstream release or a person's decision. A blocked item is not started. A stop of the implement job also blocks an item, until a person comments `implement: retry`. The Service also clears a stop whose class a retry can fix. It continues a Job that has no result, within a limit. It also clears the stop when a new runner image rolls out (see docs/ROADMAP_WORKFLOW.md). Waiting on another item is a dependency, not blocked.
+An item waiting on something outside the roadmap, such as hardware, an upstream release or a decision that only the owner makes (AGENTS.md). A blocked item is not started. A stop of the implement job also blocks an item, until an agent or a person comments `implement: retry`. An agent comments it only after the fix of the cause is on the default branch, at most 1 time for each stop. The Service also clears a stop whose class a retry can fix. It continues a Job that has no result, within a limit. It also clears the stop when a new runner image rolls out (see docs/ROADMAP_WORKFLOW.md). Waiting on another item is a dependency, not blocked.
 _Avoid_: on hold, waiting
 
 **Dependency**:
@@ -61,11 +61,11 @@ An item closed without being delivered. It stays on record so the same idea is r
 _Avoid_: rejected, won't fix, deferred
 
 **Milestone**:
-A planning bucket that a person sets on an issue, ordered by its due date. It never names a version, and no release reads it.
+A planning bucket that an agent sets on an issue, ordered by its due date. It never names a version, and no release reads it.
 _Avoid_: release, sprint
 
 **Backlog**:
-The single prioritized pool of items in no milestone. Intake puts every new item there, and a person moves items from it into milestones.
+The single prioritized pool of items in no milestone. Intake puts every new item there, and agents move items from it into milestones ([Agent Steps](SECURITY.md#agent-steps)).
 _Avoid_: icebox, triage queue
 
 **Critical fix**:
@@ -204,11 +204,11 @@ The record that ties a finding to its producer: a tool run's result, an advisory
 Open, suppressed, fixed or confirmed.
 - Tool runs open and fix findings.
 - Reviewed project configuration suppresses them.
-- Only a person's valid verdict or a replayed observation confirms one.
+- Only a valid verdict of `devops review verify` or a replayed observation confirms one.
 _Avoid_: status, verdict
 
 **Verdict**:
-The decision on a finding: verified (the defect is there), invalidated (a false positive), mitigated (the defect is there, but a named guard in named files limits it) or unverified (no decision yet). It records who gave it: a check or a person; sessions saved before #1150 also record the verifier model or an agent.
+The decision on a finding: verified (the defect is there), invalidated (a false positive), mitigated (the defect is there, but a named guard in named files limits it) or unverified (no decision yet). It records who gave it: a check, or `human` for each verdict of `devops review verify`. An agent or a person runs that command. Sessions saved before #1150 also record the verifier model or an agent.
 _Avoid_: status, resolution
 
 **Review session**:
@@ -263,7 +263,7 @@ A git repository with an Ansible inventory, its playbooks and roles, which `devo
 _Avoid_: infra environment, inventory repo
 
 **Agent access level**:
-What an agent may do on the hosts of one infra repo: `none`, `plan`, `safe` or `full`. A repo with no level is at `none`. Only a person sets a level above `none`. It stops an agent error; it is not a security boundary.
+What an agent may do on the hosts of one infra repo: `none`, `plan`, `safe` or `full`. A repo with no level is at `none`. An agent proposes a change of the level with the reviews of [Agent Steps](SECURITY.md#agent-steps), and the owner makes the edit of `config.yaml` itself. It stops an agent error; it is not a security boundary.
 _Avoid_: approval level, permission, trust level
 
 **Infra plan**:

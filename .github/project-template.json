@@ -13,7 +13,7 @@
         {"name": "In Progress", "color": "YELLOW", "description": "Actively under development"},
         {"name": "In Review", "color": "PURPLE", "description": "Its pull request is open for review and CI"},
         {"name": "Done", "color": "GREEN", "description": "Delivered and closed"},
-        {"name": "Blocked", "color": "RED", "description": "Waiting on something outside the roadmap: hardware, an upstream release or a person's decision"}
+        {"name": "Blocked", "color": "RED", "description": "Waiting on something outside the roadmap: hardware, an upstream release or a decision that only the owner makes"}
       ]
     },
     {

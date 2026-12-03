@@ -145,7 +145,7 @@ Each persona chats with its role, the chat task and its own prompt (`src/devops_
 
 ## Strategic Prioritization Matrix & Product Roadmap
 
-The roadmap lives on GitHub: the issues are its items, their labels hold their Status, Priority, Value and Effort (`status/*`, `priority/*`, `value/*`, `effort/*`, [ADR 0016](docs/adr/0016-labels-hold-the-roadmap-items-fields.md)), and a person plans them into milestones. No roadmap job reads or writes the [project board](https://github.com/dan-petty/devops-cli/projects); it is a view that filters by those labels and milestones. [`docs/VISION.md`](docs/VISION.md) holds the principles and themes.
+The roadmap lives on GitHub: the issues are its items, their labels hold their Status, Priority, Value and Effort (`status/*`, `priority/*`, `value/*`, `effort/*`, [ADR 0016](docs/adr/0016-labels-hold-the-roadmap-items-fields.md)), and agents plan them into milestones ([Agent Steps](SECURITY.md#agent-steps)). No roadmap job reads or writes the [project board](https://github.com/dan-petty/devops-cli/projects); it is a view that filters by those labels and milestones. [`docs/VISION.md`](docs/VISION.md) holds the principles and themes.
 
 ---
 
