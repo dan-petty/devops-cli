@@ -4,14 +4,14 @@
 
 Kind: other. Reads: `.github/workflows/ci.yml`, `.github/renovate.json`. Changes: `.github/workflows/ci.yml`.
 
-- [ ] 1.1 Add the job `workflows` to `.github/workflows/ci.yml`: it calls `lint.yml` of `dan-petty/github-workflows` at the commit of v0.8.9 with `contents: read`, and it skips the schedule run and the release pull request
+- [x] 1.1 Add the job `workflows` to `.github/workflows/ci.yml`: it calls `lint.yml` of `dan-petty/github-workflows` at the commit of v0.8.9 with `contents: read`, and it skips the schedule run and the release pull request
   - Verification: `$ uv run devops ci --check --only actionlint,zizmor`
 
 ## 2. The proof in the documents
 
 Kind: other. Reads: `docs/TESTING.md`. Changes: `docs/TESTING.md`.
 
-- [ ] 2.1 Name the job `Workflows` in `docs/TESTING.md` as the proof of a change to `.github/renovate.json`
+- [x] 2.1 Name the job `Workflows` in `docs/TESTING.md` as the proof of a change to `.github/renovate.json`
   - Verification: `$ uv run devops ci docs`
 
 ## Criteria
