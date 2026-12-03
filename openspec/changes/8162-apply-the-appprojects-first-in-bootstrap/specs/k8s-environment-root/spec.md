@@ -4,12 +4,12 @@
 `devops argo cd applications bootstrap-gitops` SHALL apply the file `appprojects.yaml` beside the root Application of the environment tree before that Application, through the apply path of the Application, when the folder holds it. A folder with no such file SHALL keep the single apply of the root Application.
 
 #### Scenario: A tree with both files
-- **WHEN** the command runs on a tree that holds `k8s/argocd/bootstrap/appprojects.yaml` and `k8s/argocd/bootstrap/bootstrap.yaml`, with a service that records each apply
-- **THEN** the service applies the AppProject of the projects file before it applies the Application of the root file
+- **WHEN** the command runs on a tree that holds `k8s/argocd/bootstrap/appprojects.yaml` and `k8s/argocd/bootstrap/bootstrap.yaml`, against the cluster fake that records each custom resource call
+- **THEN** the cluster fake receives the AppProject apply before it receives the Application apply
 
 #### Scenario: A tree without the projects file
-- **WHEN** the command runs on a tree that holds `k8s/argocd/bootstrap/bootstrap.yaml` and no `k8s/argocd/bootstrap/appprojects.yaml`
-- **THEN** the service applies one manifest, and it is the root Application
+- **WHEN** the command runs on a tree that holds `k8s/argocd/bootstrap/bootstrap.yaml` and no `k8s/argocd/bootstrap/appprojects.yaml`, against the cluster fake
+- **THEN** the cluster fake receives one custom resource apply, and it is for the root Application
 
 ### Requirement: The bootstrap plan lists the AppProjects request first
 `plan_argocd_bootstrap_gitops` SHALL build one `kubectl apply -f` request for each manifest that the bootstrap applies, the AppProjects file before the root Application. The dry run of the command SHALL list the requests in that order and send none of them.

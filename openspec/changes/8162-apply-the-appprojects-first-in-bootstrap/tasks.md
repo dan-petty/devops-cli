@@ -2,7 +2,7 @@
 
 ## 1. The plan of a bootstrap holds the AppProjects request first
 
-Kind: behavior. Reads: `src/devops_cli/argo/argo_plans.py`, `src/devops_cli/config/constants.py`, `src/devops_cli/dry_run/requests.py`, `tests/argo/test_argo_crd.py`, `tests/commands/test_api_command_names.py`. Changes: `src/devops_cli/argo/argo_plans.py`, `src/devops_cli/config/constants.py`, `tests/argo/test_argo_plans.py` (new).
+Kind: behavior. Reads: `src/devops_cli/argo/argo_plans.py`, `src/devops_cli/config/constants.py`, `src/devops_cli/dry_run/requests.py`, `tests/argo/test_argo_crd.py`, `tests/commands/test_api_command_names.py`, `tests/commands/test_argo_dry_run.py`. Changes: `src/devops_cli/argo/argo_plans.py`, `src/devops_cli/config/constants.py`, `tests/argo/test_argo_plans.py` (new).
 
 Adds: `BootstrapManifest`, `bootstrap_manifests`, `CONST_ARGO_PLURAL_APP_PROJECTS`.
 
@@ -15,11 +15,13 @@ New lines: `tests/argo/test_argo_plans.py` 70
 
 ## 2. The command applies the AppProjects of the tree first
 
-Kind: behavior. Reads: `src/devops_cli/commands/argo.py`, `src/devops_cli/argo/argo_plans.py`, `src/devops_cli/argo/crd.py`, `tests/commands/test_environment_root_commands.py`, `tests/commands/test_argo.py`, `docs/commands/argo.md`. Changes: `src/devops_cli/commands/argo.py`, `tests/commands/test_environment_root_commands.py`, `docs/commands/argo.md`.
+Kind: behavior. Reads: `src/devops_cli/commands/argo.py`, `src/devops_cli/argo/argo_plans.py`, `src/devops_cli/argo/crd.py`, `src/devops_cli/models/argo.py`, `tests/commands/test_environment_root_commands.py`, `tests/commands/test_argo.py`, `tests/commands/test_argo_dry_run.py`, `tests/support/fakes/kubernetes.py`, `docs/commands/argo.md`. Changes: `src/devops_cli/commands/argo.py`, `tests/commands/test_environment_root_commands.py`, `docs/commands/argo.md`.
 
-- [ ] 2.1 Write two cases in `tests/commands/test_environment_root_commands.py`. The first writes `bootstrap.yaml` and `appprojects.yaml` into the tree of `environment_repo`, replaces `devops_cli.commands.argo.get_argo_crd_service` with a service that records the plural of each `apply_resource` call, runs `devops argo cd applications bootstrap-gitops`, and asserts exit 0 with the record `["appprojects", "applications"]`. The second runs the same command with `--dry-run` on that tree, whose output holds the `appprojects.yaml` request on a line before the `bootstrap.yaml` request, and whose service records nothing. The first case fails on the base, where the record is `["applications"]`.
+Adds: `_load_manifests`.
+
+- [ ] 2.1 Write two cases in `tests/commands/test_environment_root_commands.py` using the `cluster` (`FakeCluster`) fixture. The first writes `bootstrap.yaml` and `appprojects.yaml` with valid `metadata.name` values into the tree of `environment_repo`, runs `devops argo cd applications bootstrap-gitops`, and asserts exit 0 with `[kwargs["plural"] for method, kwargs in cluster.custom_objects.calls if method == "create_namespaced_custom_object"] == ["appprojects", "applications"]`. The second runs the same command with `--dry-run` on that tree, asserts the output holds the `appprojects.yaml` request on a line before the `bootstrap.yaml` request, and asserts `cluster.custom_objects.calls == []`. The first case fails on the base, where the recorded plurals list is `["applications"]`.
   - Verification: `$ uv run devops ci test tests/commands/test_environment_root_commands.py` fails on the base
-- [ ] 2.2 In `src/devops_cli/commands/argo.py`, replace `_load_manifest` with `_load_manifests`, which reads every YAML document of a file and refuses a document that is no mapping, and apply each manifest of `bootstrap_manifests(root_app_path)` with `get_argo_crd_service(context=context).apply_resource(item.plural, manifest, namespace=namespace)`, printing one line for each applied resource with its kind, its name and its path. Keep the existence, suffix and workspace checks on the root Application path.
+- [ ] 2.2 In `src/devops_cli/commands/argo.py`, add `_load_manifests`, which reads every non-null YAML document of a file and refuses empty files or non-mapping documents, and make `_load_manifest` delegate to `_load_manifests` while requiring a single document so `workflows_submit` stays intact. In `cd_apps_bootstrap_gitops`, apply each manifest of `bootstrap_manifests(root_app_path)` (checking `item.path.resolve()` against the allowed workspace or temporary roots and loading it) with `get_argo_crd_service(context=context).apply_resource(item.plural, manifest, namespace=namespace)`, reading the applied name via `ArgoResourceState.from_manifest(applied).name` and printing one line for each applied resource with its kind, its name and its path. Keep the existence, suffix and workspace checks on the root Application path.
   - Verification: `$ uv run devops ci test tests/commands/test_environment_root_commands.py` passes
 - [ ] 2.3 Say in the docstring of `cd_apps_bootstrap_gitops` that the command applies the AppProjects of the tree before the root Application, and run `uv run devops docs generate`
   - Verification: `$ uv run devops ci docs`
@@ -38,4 +40,4 @@ The part of the issue body that a person wrote holds no list under the heading `
 ## Workflow follow-up
 
 - Pending a person: run `uv run devops argo cd applications bootstrap-gitops` on a new cluster, then `kubectl -n argocd get appproject root` and `kubectl -n argocd get application bootstrap -o jsonpath='{.status.sync.status}'`, which print the project and `Synced` with no hand apply of `appprojects.yaml`.
-- Pending a person: review the diff in tuicr (tuicr -r 1e7c7beb6cd43f2eb9bc68a1b767ecc8a873711f..HEAD).
+- Pending a person: review the diff in tuicr (tuicr -r a41f5c625049e26489ed67fd66d9a63b6f8739e5..HEAD).
