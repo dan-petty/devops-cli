@@ -1,52 +1,65 @@
+# The OpenSpec config of this repository. This file tells devops-cli that the repository plans each
+# roadmap item as an OpenSpec change in openspec/changes/<issue>-<slug>/. The stage job of devops-cli
+# writes each change with the context and the rules of this file, and `devops pr create` asks each
+# pull request body for its lines `Closes` and `Change:`. The template of dan-petty/github-workflows
+# gives the rules of the jobs of devops-cli, and no fact of this repository: a person writes the
+# first line of context.
 schema: spec-driven
-# The skills stay in the repository, so a cloud agent or a fresh clone reads them (ADR 0010).
-# OpenSpec 2.1 reads this choice and does not ask it again.
-skillsScope: project
 
 context: |
-  devops-cli is pre-1.0 alpha software with no backwards compatibility. Artifacts describe the final state, never a transition, a shim or a legacy mode.
-  One roadmap item is one GitHub issue, one change named <issue>-<slug>, for example 1144-semgrep-registry-fetch, and one pull request into main that closes the issue. An issue too large for one pull request becomes sub-issues, each with its own change.
-  Status, priority, milestone and pull request numbers live on GitHub: never write them in an artifact. Artifacts are committed exactly as they will read once merged, so a task is ticked [x] only when its work is in the merged tree.
-  Engineering standards are in the documents that AGENTS.md routes to (CONTRIBUTING.md, ARCHITECTURE.md, SECURITY.md, docs/TESTING.md), and are not restated here. Never write an internal hostname, private address or private registry: use example.com, RFC 5737 addresses and roles such as <storage-node>.
+  Product: <one line: what this repository makes, for whom, and its main constraints>.
+  One roadmap item is one GitHub issue, one change named <issue>-<slug>, for example 12-health-check, and one
+  pull request into main that closes the issue. An issue too large for one pull request becomes sub-issues,
+  each with its own change.
+  Status, priority, milestone and pull request numbers live on GitHub: never write them in an artifact.
+  Artifacts are committed exactly as they will read once merged, so a task is ticked [x] only when its work is
+  in the merged tree. Artifacts describe the final state, never a transition.
+  The documents that AGENTS.md routes to hold the engineering standards; an artifact does not restate them.
+  Never write an internal hostname, a private address or a private registry: use example.com, RFC 5737
+  addresses and roles such as <storage-node>.
 
 rules:
   proposal:
     - >-
-      Cite the issue as #<issue> in Why. End the proposal with two sections. "## Feasibility" names how the premise was confirmed against the real system (upstream documentation, library source, or command output with its version); when the premise fails, write no compensating code: state the evidence and propose the re-scope. "## Existing Tool Considered" names the open, maintained tool or library that covers the need; a change that builds instead states the written cost AGENTS.md asks for (the tokens to build, keep and fix it until it matches the tool, and the elapsed time). Either way, list the internal code the change deletes. The cost of changing our own code to fit the tool is not a reason to keep that code.
+      Cite the issue as #<issue> in Why. End the proposal with two sections. "## Feasibility" names how the
+      premise was confirmed against the real system (upstream documentation, library source, or command output
+      with its version); when the premise fails, write no compensating code: state the evidence and propose
+      the re-scope. "## Existing Tool Considered" names the open, maintained tool or library that covers the
+      need; a change that builds instead states the cost in tokens and time to build, keep and fix it. Either
+      way, list the internal code the change deletes.
     - >-
       State whether the change fits one pull request.
     - >-
-      A change that alters no behavior a consumer observes (tests, CI workflows, documentation, a refactor that keeps behavior) has no spec delta and sets skip_specs: true in its .openspec.yaml. A devops command, option or message, a manifest and a service's behavior are observable: they carry a delta. Say why in What Changes.
-    - >-
-      A claim about every member of a set, or a new guard over a set, gives a count from a tool of the plan run or from a probe line; when no tool can count the set, say that the count is unverified, make the census command the `verify` of the first group, and decide each member as removed, restricted, or allowlisted with a reason; a count above zero for a claim of no members narrows the claim or names the follow-up issue; the set is the set that the issue names, and not the set of its examples.
+      A change that alters no behavior a consumer observes (tests, CI workflows, documentation, a refactor that
+      keeps behavior) has no spec delta and sets skip_specs: true in its .openspec.yaml. Say why in What
+      Changes.
   specs:
     - >-
-      A capability holds at most 80 requirements, because archive appends each ADDED requirement at the end of its file, and two pull requests that archive into one file conflict. An area of nested capabilities `<area>/<name>` (openspec/specs/<area>/<name>/spec.md) holds no spec.md of its own. Add a requirement to the nested capability of the gate or module that it describes. A delta that would take a capability past the limit splits it into nested capabilities in the same pull request.
+      Run openspec list --specs first and reuse a capability. The delta that creates a capability starts with
+      a "## Purpose" section of at least 50 characters, so archive never writes TBD.
     - >-
-      Run openspec list --specs first and reuse a capability. The delta that creates a capability starts with a "## Purpose" section of at least 50 characters, so archive never writes TBD. A capability that another active change creates is extended with ADDED requirements and no Purpose of its own.
+      Change an existing requirement only with MODIFIED, REMOVED or RENAMED, and only when it exists in
+      openspec/specs/. Two active changes never MODIFY, REMOVE or RENAME one requirement.
     - >-
-      Change an existing requirement only with MODIFIED, REMOVED or RENAMED, and only when it exists in openspec/specs/. When an active change adds it, name that issue as a blocker and archive after it. Archive refuses a MODIFIED of a spec that does not exist. Two active changes never MODIFY, REMOVE or RENAME one requirement: fold the items, or wait until the first archives.
-    - >-
-      Write each scenario of the source code so that a test under tests/ can assert it offline. Tests double only process edges and never reach a network, a cluster or a real scanner. A scenario of a manifest, a workflow or a config file names a validator command or a live check as its proof, such as `uv run devops ci --check --only k8s`, `uv run devops k8s validate <path>`, `uv run devops ci --check --only actionlint,zizmor` or a live check such as `uv run devops k8s searxng-check`, and never a test that reads the file: no test asserts a value of a manifest or a config file.
-    - >-
-      Never add a requirement for compatibility with the old behavior.
+      Write each scenario so that a test can assert it offline, with no network. A scenario of a manifest, a
+      workflow or a config file names a validator command or a live check as its proof, never a test that
+      reads a value of the file.
   design:
     - >-
-      Record each rejected alternative with the evidence that rejected it. A plan with a decision gives at least one rejected alternative under `## Rejected alternatives`, and its evidence holds a cited path or symbol, a `path:line`, a quoted command output or a number.
+      Record each rejected alternative with the evidence that rejected it.
   tasks:
     - >-
-      Write the tasks of the one pull request in "## <n>. <Group title>" groups. The pull request that closes the issue leaves no task unticked.
+      Write the tasks of the one pull request in "## <n>. <Group title>" groups. The pull request that closes
+      the issue leaves no task unticked.
     - >-
-      Give each group a kind. A `behavior` group adds or changes what the code does: order its tasks as failing test, then implementation, and name each task's verification command on a nested line under the task that starts with `Verification:` and holds the command in one code span, with `$ ` before the command (the implement step runs only the code spans that start with `$ `, and reads every other code span of the line as prose), such as `uv run devops ci test tests/roadmap/test_<feature>.py`, where the folder under `tests/` mirrors the package of the code under `src/devops_cli/`. Every other group (documents, manifests, workflows, a deletion or a refactor that keeps behavior, test-only edits, data) has no test: it gives its work with a verification command that can run again, such as `uv run devops ci docs`, `uv run devops ci --check --only k8s`, `uv run devops openspec check` or `! git grep -n <name> src/ tests/` (a command that exits 0 when it finds nothing), or the steps of a repeatable manual check. A documentation task comes last, in a group that changes a document. A group that names no verification command is ticked by the job when its exit checks pass.
+      Give each group a kind. A `behavior` group adds or changes what the code does: order its tasks as failing
+      test, then implementation, and name each task's verification command on a nested line under the task
+      that starts with `Verification:` and holds the command in one code span, with `$ ` before the command
+      (the implement step runs only the code spans that start with `$ `). Every other group (documents,
+      manifests, workflows, a deletion or a refactor that keeps behavior, test-only edits, data) has no test:
+      it gives a verification command that can run again, or the steps of a repeatable manual check.
     - >-
       Delete obsolete code and its tests in the group that replaces them.
     - >-
-      A group that changes a command, an option or a message under `src/devops_cli/commands/` or `src/devops_cli/lang/` regenerates the documentation with `devops docs generate`. A group that changes only a document does not. No group edits CHANGELOG.md: the pull request title is the changelog line.
-    - >-
-      Work the item will not do is a plain bullet, with no checkbox, naming its follow-up issue under "## Workflow follow-up". A check only a person can run is a plain bullet starting "Pending a person:". A change that alters a path under `src/` ends with the plain bullet "Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD)." A change with no path under `src/` has no such bullet.
-
-operations:
-  apply:
-    guidance:
-      - >-
-        Implement on a topic branch as AGENTS.md requires: test-first for a group of new behavior, and the verification of the group for any other group. Tick a task in the commit that completes it. Push through the pre-push hook. Always mark the pull request ready when its checks pass and no agent work remains. Do not run sync. The pull request that closes the issue archives its own change as its last commit. Run `uv run devops openspec archive <change>` after every task is ticked. It archives the change, then validates every spec and change.
+      Work the item will not do is a plain bullet, with no checkbox, naming its follow-up issue under
+      "## Workflow follow-up". A check only a person can run is a plain bullet starting "Pending a person:".
