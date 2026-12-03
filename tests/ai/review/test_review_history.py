@@ -110,6 +110,7 @@ def test_a_review_hands_its_subject_to_the_orchestrator(tmp_path: Path) -> None:
 
     with patch("devops_cli.ai.review.pipeline.ReviewPipelineOrchestrator") as orchestrator:
         orchestrator.return_value.session_id = "test-session"
+        orchestrator.return_value.errored_files = {}
         orchestrator.return_value.generate_consolidated_report.return_value = (
             MagicMock(findings=[]),
             "report",

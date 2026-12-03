@@ -66,7 +66,9 @@ class RoadmapJob(StrEnum):
     the proposal of refine for an item that a bot opened (`refine_judge`). `FIX_PLAN` is the step
     that repairs a plan pull request with open findings (#5061). `FIX_CHECKS` is the fix-checks Job
     that the watch row starts, which the Service reports when it ends (#5027). `REVIEW` is the step
-    that gives a bot pull request its verdict (#5969)."""
+    that gives a bot pull request its verdict (#5969). `CODE_REVIEW` is one session of
+    `devops review` on a pull request, a branch or a path (#5170); its name is not `review`, which
+    the verdict step holds."""
 
     STAGE = "stage"
     IMPLEMENT = "implement"
@@ -80,6 +82,7 @@ class RoadmapJob(StrEnum):
     RETITLE = "retitle"
     REVIEW = "review"
     JEV = "jev"
+    CODE_REVIEW = "code_review"
 
 
 class JevResult(StrEnum):
@@ -87,6 +90,16 @@ class JevResult(StrEnum):
 
     DECIDED = "decided"
     FAILED_OPEN = "failed_open"
+
+
+class CodeReviewResult(StrEnum):
+    """How one session of `devops review` ended (#5170): `completed` when each file of the target
+    was reviewed and the report was written, `partial` when a file failed and the report was still
+    written, `failed` when the session wrote no report."""
+
+    COMPLETED = "completed"
+    PARTIAL = "partial"
+    FAILED = "failed"
 
 
 # The intended result of each job (owner rule 2026-11-11): a stage attempt opens a plan pull
@@ -121,6 +134,7 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
         RoadmapJob.RETITLE: frozenset({"retitled", "kept"}),
         RoadmapJob.REVIEW: frozenset({"judged"}),
         RoadmapJob.JEV: frozenset({JevResult.DECIDED.value}),
+        RoadmapJob.CODE_REVIEW: frozenset({CodeReviewResult.COMPLETED.value}),
     }
 )
 
@@ -162,6 +176,7 @@ FIRST_PASS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyTyp
         RoadmapJob.FIX_CHECKS: (CountLimit("attempt", 1),),
         RoadmapJob.FIX_CONFLICT: (CountLimit("attempt", 1),),
         RoadmapJob.JEV: (CountLimit("retries", 0),),
+        RoadmapJob.CODE_REVIEW: (CountLimit("chunk_retries", 0), CountLimit("fallbacks", 0)),
     }
 )
 
@@ -183,6 +198,7 @@ FIRST_PASS_LIMITS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingP
             CountLimit("after", 0),
         ),
         RoadmapJob.JEV: (CountLimit("retries", 0),),
+        RoadmapJob.CODE_REVIEW: (CountLimit("chunk_retries", 0), CountLimit("fallbacks", 0)),
     }
 )
 
@@ -434,6 +450,7 @@ __all__ = [
     "SUCCESS_RESULTS",
     "WATCH_STOP",
     "AttemptContext",
+    "CodeReviewResult",
     "CountLimit",
     "JevResult",
     "RoadmapJob",

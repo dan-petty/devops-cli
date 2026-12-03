@@ -2157,6 +2157,9 @@ class ReviewPipelineOrchestrator:
         # The coverage gaps of the review: each file that a stage could not read or build, with
         # the stage and the reason, for the report's table of skipped and errored files.
         self.errored_files: dict[str, str] = {}
+        # The error that ended the build of a file's payload, by path: the session result line
+        # takes the class of its failure from it (#5170).
+        self.errored_causes: dict[str, Exception] = {}
         self.static_analyzers: dict[str, str] = {}
         self.static_analyzer_reasons: dict[str, str] = {}
         self.static_analyzer_failed_files: dict[str, dict[str, str]] = {}
@@ -2921,6 +2924,7 @@ class ReviewPipelineOrchestrator:
             logger.error("Error creating review payload for %s: %s", fpath, exc)
             err_desc = _format_error_detail("Initialization", exc)
             _record_coverage_gap(self.errored_files, fpath, err_desc)
+            self.errored_causes.setdefault(fpath, exc)
             warn_msg = f"  [yellow]• [bold red]Skipped errored file during init:[/bold red] [bold]{fpath}[/bold] [dim]({err_desc})[/dim][/yellow]"
             print_info(warn_msg, prefix=False)
             return None
