@@ -2273,7 +2273,8 @@ class SSHMessages:
         "\nOld key {name} stays on GitHub for {grace_days} grace days. After they pass and a "
         "signed push with the new key succeeds, an agent removes the old key with "
         "`devops gh api -X DELETE user/keys/<id>`, 1 key at a time, and a second agent checks "
-        "`devops ssh list` in one comment."
+        "`devops ssh list` in one comment. This step is for a normal rotation by age. A person "
+        "rotates a key that was exposed (printed, pasted, committed or leaked)."
     )
     host_only_public_key: str = "Public key: {pub_key}"
     host_only_key_instruction: str = (

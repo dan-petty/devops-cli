@@ -319,7 +319,7 @@ devops k8s push-secrets --only research/searxng --plan      # reads the cluster;
 devops k8s push-secrets --only research/searxng --rotate     # the keyring's value wins
 uv run keyring del devops-cli searxng_secret_key                  # or: drop it, and the next push adopts the live value
 ```
-To rotate a value whose row has a generator and a setting, an agent runs `devops config set <setting> --generate --rotate`, which prints 0 characters of the value. Then it runs `devops k8s push-secrets --only <namespace>/<name> --plan`, and the same push with `--rotate`. A second agent checks that each restarted workload reads with the new value ([Agent Steps](../SECURITY.md#agent-steps)). A person rotates each other value at a hidden prompt with `uv run keyring set devops-cli <keyring key>`, then pushes with `--rotate`, because the person types the value.
+To rotate a value whose row has a generator and a setting, an agent runs `devops config set <setting> --generate --rotate`, which prints 0 characters of the value. Then it runs `devops k8s push-secrets --only <namespace>/<name> --plan`, and the same push with `--rotate`. A second agent checks that each restarted workload reads with the new value ([Agent Steps](../SECURITY.md#agent-steps)). A person rotates each other value at a hidden prompt with `uv run keyring set devops-cli <keyring key>`, then pushes with `--rotate`, because the person types the value. A person also rotates a credential that was exposed (printed, pasted, committed or leaked) or that needs a login at a provider. An agent that finds such a credential files the item and stops.
 
 ## LLM Gateway
 
@@ -458,7 +458,7 @@ A change of a live value follows these rules:
 
 - A person changes the value with `devops config set` ([AGENTS.md](../AGENTS.md) rule 12). The command keeps a copy of `config.yaml` and a record of the changed keys, with no value.
 - Do not change ConfigMap `devops-cli-config` with `kubectl edit` or `kubectl apply`. The next deploy-stack replaces such a change, and no record of it stays.
-- deploy-stack also pushes the Secrets of its stack ([Cluster Secrets](#cluster-secrets)). An agent runs it only when `devops k8s push-secrets --stack <stack> --plan` shows no key `differs`, `missing` or `invalid`. Else the agent stops and comments the plan on the issue: it rotates a key whose row has a generator and a setting, and a person stores each other value, because an agent would see it.
+- deploy-stack also pushes the Secrets of its stack ([Cluster Secrets](#cluster-secrets)). An agent runs it only when `devops k8s push-secrets --stack <stack> --plan` shows no key `differs`, `missing` or `invalid`. Else the agent stops and comments the plan on the issue: it rotates a key whose row has a generator and a setting, and a person stores each other value, because an agent would see it. A person also rotates a credential that was exposed (printed, pasted, committed or leaked) or that needs a login at a provider, and an agent that finds such a credential files the item and stops.
 - Write a comment on the issue of the change. Give the key, the reason and the time in UTC, and no secret value.
 
 When `deploy-stack` changes the `data` of `devops-cli-config`, it records the change with no setting values (#5221):

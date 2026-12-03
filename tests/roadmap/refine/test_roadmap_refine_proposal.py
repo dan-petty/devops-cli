@@ -311,13 +311,25 @@ def test_the_person_kind_holds_no_agent_step_and_a_decision_compares_2_options()
     person = rest.split(". ", 1)[0]
     options = next(line for line in reply.splitlines() if line.lstrip().startswith("- `options`"))
     agent_steps = ("repository setting", "homelab node", "project management")
+    person_steps = (
+        "secret value",
+        "hardware",
+        "release step",
+        "`config.yaml`",
+        "exposed credential",
+        "14-day limit",
+        "forced drain",
+        "provider spend limit",
+    )
 
     assert (
         [step for step in agent_steps if step in person],
         [step for step in agent_steps if step not in decision],
         [word for word in ("merg", "milestone", "label", "host") if word in person],
         f"at least {constants.CONST_ROADMAP_REFINE_MIN_OPTIONS}" in options,
-    ) == ([], [], [], True)
+        [step for step in person_steps if step not in person],
+        "merge of a pull request outside homelab" in rest,
+    ) == ([], [], [], True, [], True)
 
 
 def test_refine_proposal_caps_context_at_job_constant(

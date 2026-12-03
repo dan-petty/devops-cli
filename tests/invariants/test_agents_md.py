@@ -421,27 +421,88 @@ def test_session_agent_data_and_review_author_rules() -> None:
     )
 
 
+def _person_lines(tmp_path: Path) -> tuple[str, str]:
+    """The person-only line of AGENTS.md and of the AGENTS.md that `devops ai agents` writes."""
+    agents_md = _AGENTS_MD.read_text(encoding="utf-8")
+    person_line = next(
+        line for line in agents_md.splitlines() if line.startswith("**Only a person**")
+    )
+    generated = _scaffold_with_every_routed_document(tmp_path).read_text(encoding="utf-8")
+    generated_line = next(
+        line for line in generated.splitlines() if line.startswith("Only a person")
+    )
+    return person_line, generated_line
+
+
+# Each exception that a person keeps (owner decision of 2026-12-03, #8317): a name, the words that
+# the line of this repository holds, and the words that the generated line holds.
+_PERSON_EXCEPTIONS: Final[tuple[tuple[str, str, str], ...]] = (
+    (
+        "merge outside homelab",
+        "merges a pull request outside homelab",
+        "the merge of a pull request outside homelab",
+    ),
+    ("secret value", "sees a secret value", "seeing a secret value"),
+    ("hardware", "works on hardware", "work on hardware"),
+    ("release", "releases", "a release"),
+    (
+        "exposed credential",
+        "rotates an exposed credential",
+        "the rotation of an exposed credential (printed, pasted, committed or leaked)",
+    ),
+    ("provider login", "needs a provider login", "needs a provider login"),
+    (
+        "risk past the limit",
+        "accepts a risk past the 14-day limit",
+        "a risk accepted past the 14-day",
+    ),
+    ("config.yaml", "edits `config.yaml`", "any edit of `config.yaml`"),
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "in_repository_line", "in_generated_line"),
+    _PERSON_EXCEPTIONS,
+    ids=[row[0] for row in _PERSON_EXCEPTIONS],
+)
+def test_person_line_names_each_exception(
+    tmp_path: Path, name: str, in_repository_line: str, in_generated_line: str
+) -> None:
+    """Each thing that a person keeps is in the line of AGENTS.md and in the generated line, so
+    a repository that `devops ai agents` writes does not lose an exception (#8317)."""
+    person_line, generated_line = _person_lines(tmp_path)
+
+    assert (
+        name,
+        in_repository_line in person_line,
+        in_generated_line in generated_line,
+    ) == (name, True, True)
+
+
+def test_person_line_gives_the_review_and_the_retry_limit(tmp_path: Path) -> None:
+    """The two lines name the second agent in a separate session or link the Agent Steps, and
+    they give 1 retry, never 2 (SECURITY.md, Agent Steps)."""
+    person_line, generated_line = _person_lines(tmp_path)
+
+    assert "SECURITY.md#agent-steps" in person_line
+    assert "1 retry" in person_line
+    assert "second agent in a separate session" in generated_line
+    assert "retry at most 1 time" in generated_line
+    assert "Agent Steps in SECURITY.md" in generated_line
+
+
 def test_each_command_step_goes_to_an_agent_with_a_limit_and_a_review(tmp_path: Path) -> None:
     """The person-only line of AGENTS.md, and of the AGENTS.md that `devops ai agents` writes,
     gives each step that a command can do to an agent, the repository settings and the homelab
     nodes included, with a review by a second agent. The Agent Steps section of SECURITY.md names
     the command of each such step (owner decision of 2026-12-03, #8229)."""
-    agents_md = _AGENTS_MD.read_text(encoding="utf-8")
-    person_line = next(
-        line for line in agents_md.splitlines() if line.startswith("**Only a person**")
-    )
+    person_line, generated_line = _person_lines(tmp_path)
     security_md = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
     agent_steps = security_md.partition("\n## Agent Steps\n")[2].partition("\n## ")[0]
-    generated = _scaffold_with_every_routed_document(tmp_path).read_text(encoding="utf-8")
-    generated_line = next(
-        line for line in generated.splitlines() if line.startswith("Only a person")
-    )
     commands = ("devops tf converge", "devops infra", "--generate --rotate")
 
-    assert (
-        "SECURITY.md#agent-steps" in person_line,
-        [command for command in commands if command not in agent_steps],
-        "second agent" in agent_steps,
-        [command for command in commands[:2] if command not in generated_line],
-        "second agent" in generated_line,
-    ) == (True, [], True, [], True)
+    assert [command for command in commands if command not in agent_steps] == []
+    assert "second agent" in agent_steps
+    assert [command for command in commands[:2] if command not in generated_line] == []
+    assert "second agent" in generated_line
+    assert "settings and homelab nodes" in person_line

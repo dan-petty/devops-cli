@@ -109,8 +109,8 @@ that the plan is vetted. An agent makes `Plan Check` a required check of the rul
 ([ADR 0043](../adr/0043-required-checks-and-main-ruleset-gate-merges.md)) only after the plan reader
 gives no false alarm on 20 plan pull requests in a row. It adds the check to `required_checks` of
 `devops-cli` in the root `tf/github/dan-petty` of dan-petty/infra, and applies the merged change with
-`devops tf converge` ([Agent Steps](../../SECURITY.md#agent-steps)). Until #8227 lets that command apply a change of the
-required checks, a person applies it.
+`devops tf converge` ([Agent Steps](../../SECURITY.md#agent-steps)). Today that command refuses a change of the
+required checks of another repository, so a person applies it until #8227 ships.
 
 ## Output and exit code
 

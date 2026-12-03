@@ -1024,6 +1024,29 @@ def test_rotate_of_the_project_prefix_registers_and_signs(
     assert str(new_key) in signing_config
 
 
+def test_rotate_notice_limits_the_agent_removal_to_a_normal_rotation(
+    key_dir_of_three_projects: Path,
+    global_git_config: Path,
+    cli: Callable[..., Any],
+    github_api: GitHubApiFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An agent removes the old key after the grace days only for a rotation by age. A person
+    rotates a key that was exposed, because an agent would see it (#8317)."""
+    monkeypatch.chdir(key_dir_of_three_projects)
+    _accept_keys(github_api)
+
+    result = cli("ssh", "rotate", "--force")
+
+    notice = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        "an agent removes the old key" in notice,
+        "normal rotation by age" in notice,
+        "A person rotates a key that was exposed" in notice,
+    ) == (0, True, True, True)
+
+
 def test_status_shows_the_key_of_the_project(
     key_dir_of_three_projects: Path, cli: Callable[..., Any]
 ) -> None:
