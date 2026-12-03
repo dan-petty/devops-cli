@@ -833,6 +833,7 @@ def test_fix_checks_phases_scope_token_permissions(
             kind=OutcomeKind.DONE,
             result=FixChecksResult.REPAIRED.value,
             reason="",
+            failure="",
             warnings=(),
             counts={},
         ),

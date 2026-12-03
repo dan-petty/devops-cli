@@ -4106,6 +4106,7 @@ class RoadmapMessages:
         "The checks of publish cannot run, and the plan is not judged: {findings}"
     )
     stage_publish_agent_end: str = "The agent phase ended `{end}`."
+    stage_agent_stopped: str = "The agent phase stopped: end={end} error={error} status={status}."
     stage_agent_budget_spent: str = (
         "The time budget of the stage Job ended at {deadline}, so the stage agent sends no more "
         "model requests."

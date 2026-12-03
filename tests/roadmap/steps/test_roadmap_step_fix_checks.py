@@ -30,6 +30,7 @@ from devops_cli.exceptions import GitOperationError, RoadmapImplementError
 from devops_cli.exceptions.roadmap import PhaseOutputError
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, AgentSpend
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.phases.publish import NewTree, Published, PublishTarget
@@ -468,6 +469,8 @@ def test_ci_infra_failure_posts_comment_and_waits(world: PullWorld) -> None:
     [comment] = world.comments()
     assert "infrastructure" in comment.lower()
     assert world.record(pull)[FixChecksRecordKey.RESULT] == "wait"
+    # The step waits only for a failed check of the class `ci_infra`, and its line says so (#8188).
+    assert json.loads(report.to_json())["class"] == "ci_infra"
 
 
 def test_a_confirmed_repair_needs_a_repair(world: PullWorld) -> None:
@@ -813,6 +816,42 @@ def test_the_phases_carry_the_tokens_of_the_run(world: PullWorld, tmp_path: Path
     assert (report.tokens, json.loads(report.to_json())["tokens"]) == (123, 123)
 
 
+def test_the_phases_carry_the_class_of_a_failed_agent_run(world: PullWorld, tmp_path: Path) -> None:
+    """The agent phase writes the failure class of the run into `outcome.json`, and the result
+    line of the step holds it in the key `class` (#8188). The run here ended on a model call that
+    the provider answered with HTTP 429, which the agent reports with the class `provider`."""
+    pull = world.item()
+    world.pull(pull)
+    failed = AgentReport(
+        reason="ModelHTTPError: status_code: 429", failure=FailureClass.PROVIDER, last_message=""
+    )
+    repair = FakeRepair(tmp_path / "checkout", report=failed)
+
+    report, _ = _phases(world, pull, repair.build(), RunFolders(tmp_path / "run"))
+
+    line = json.loads(report.to_json())
+    assert (report.result, report.failure, line["class"], repair.pushes) == (
+        FixChecksResult.FAILED,
+        FailureClass.PROVIDER,
+        "provider",
+        0,
+    )
+
+
+def test_a_repair_has_no_class_on_the_result_line(world: PullWorld, tmp_path: Path) -> None:
+    """A round with no failure writes no key `class` (#8188)."""
+    pull = world.item()
+    world.pull(pull)
+    repair = FakeRepair(tmp_path / "checkout")
+
+    report, _ = _phases(world, pull, repair.build(), RunFolders(tmp_path / "run"))
+
+    assert (report.result, "class" in json.loads(report.to_json())) == (
+        FixChecksResult.REPAIRED,
+        False,
+    )
+
+
 def test_a_round_that_prepare_ends_is_reported_by_prepare(world: PullWorld, tmp_path: Path) -> None:
     """A round that ends in `prepare`, here on an owner label, writes no inputs: `prepare` gives
     its report, the agent phase does nothing, and `publish` gives no second report (#6601)."""
@@ -866,14 +905,15 @@ def test_a_claim_after_the_agent_phase_stops_publish_with_no_push(
         ('{"kind": "done", "result": "ready"}', "names no result"),
         ('{"kind": "stopped", "result": "repaired"}', "names no result"),
         ('{"kind": "done", "result": "repaired", "author": "mallory"}', "not of its model"),
+        ('{"kind": "stopped", "result": "failed", "failure": "mallory"}', "names no failure class"),
     ],
-    ids=["other-result", "other-kind", "other-key"],
+    ids=["other-result", "other-kind", "other-key", "other-class"],
 )
 def test_publish_refuses_an_outcome_outside_the_enums_of_the_step(
     world: PullWorld, tmp_path: Path, outcome: str, reason: str
 ) -> None:
-    """`publish` takes the result of the outcome from the enum of the step only,
-    and no key outside its model (#3702)."""
+    """`publish` takes the result of the outcome from the enum of the step only, its failure
+    class from `FailureClass` only (#8188), and no key outside its model (#3702)."""
     pull = world.item()
     world.pull(pull)
     repair = FakeRepair(tmp_path / "checkout")

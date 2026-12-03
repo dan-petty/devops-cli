@@ -96,12 +96,14 @@ class OutputModel(BaseModel):
 
 class AgentOutcome(OutputModel):
     """`outcome.json`: the kind of the end, the result as a value of the enum of the step, the
-    reason, the warnings about the repository, and its counts. The step checks `result` against
-    its own enum; `reason` and `warnings` are text that `publish` masks and fences."""
+    reason, the failure class of a run that failed, the warnings about the repository, and its
+    counts. The step checks `result` against its own enum and `failure` against `FailureClass`
+    (#8188); `reason` and `warnings` are text that `publish` masks and fences."""
 
     kind: OutcomeKind
     result: str
     reason: str = ""
+    failure: str = ""
     warnings: tuple[str, ...] = ()
     counts: dict[str, int] = Field(default_factory=dict)
 

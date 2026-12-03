@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 
+from devops_cli.ai.client.models import AIClientError
 from devops_cli.config.constants import (
     CONST_GITHUB_AGENT_REFUSED_ENV,
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
@@ -254,3 +255,68 @@ def test_an_http_402_of_the_model_ends_in_spend_limit(
 
     assert outcome is not None
     assert (outcome.end, outcome.requests) == (StageEnd.SPEND_LIMIT, 1)
+
+
+def test_a_model_http_429_logs_one_line_with_the_end_the_type_and_the_status(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A run that a model error stops writes one line: the end, the type of the error and its HTTP
+    status. The line holds no text of the model and no text of the answer body (#8205)."""
+    folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
+    body = {"error": {"message": "the gateway holds no deployment"}}
+    script = ModelScript(ModelHTTPError(429, "test-model", body=json.dumps(body)))
+
+    outcome = _agent(folders, script)
+
+    assert outcome is not None
+    assert outcome.end is StageEnd.PROVIDER
+    output = capsys.readouterr()
+    lines = [line for line in (output.out + output.err).splitlines() if "stopped" in line]
+    assert len(lines) == 1
+    assert all(word in lines[0] for word in ("provider", "ModelHTTPError", "429"))
+    assert "deployment" not in lines[0]
+
+
+def test_a_client_error_with_a_status_logs_that_status_in_the_stop_line(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An error of the AI client holds its HTTP status in `status`, so the stop line names it."""
+    folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
+    script = ModelScript(AIClientError("the key is refused", status=401))
+
+    outcome = _agent(folders, script)
+
+    assert outcome is not None
+    output = capsys.readouterr()
+    lines = [line for line in (output.out + output.err).splitlines() if "stopped" in line]
+    assert len(lines) == 1
+    assert all(word in lines[0] for word in ("AIClientError", "401"))
+    assert "refused" not in lines[0]
+
+
+def test_each_tool_call_of_the_agent_logs_one_line_with_the_tool_and_its_outcome(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The agent phase writes one line for each tool call, as the implement agent does, so a
+    person sees what the agent does while it runs (#8205). A line holds no argument."""
+    folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
+    script = ModelScript(
+        tool_call("write_file", path=f"{ROOT}/design.md", content="# Design\n\nSECRETTEXT\n"),
+        say("done"),
+    )
+
+    _agent(folders, script)
+
+    output = capsys.readouterr()
+    log = output.out + output.err
+    assert "agent call 1: write_file ok" in log
+    assert "SECRETTEXT" not in log
