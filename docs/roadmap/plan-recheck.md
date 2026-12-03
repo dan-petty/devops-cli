@@ -68,9 +68,9 @@ edits and no other:
   `(new)`. Such a path is a sample that a test writes at run time, and the paths gate refuses it.
   The rewrite finds the paths in the first line only. It then changes the same code span in every
   line of the task, but not in a `Verification:` line. The `Reads:`, `Changes:` and `Verification:`
-  lines of a group stay as they are, because a person decides those. Two sample paths can have the
-  same file name, and then the task names the same file twice. A person must look for this in the
-  diff.
+  lines of a group stay as they are, because the author of the plan decides those. Two sample paths
+  can have the same file name, and then the task names the same file twice. An agent looks for this
+  in the diff before the commit, and a second agent checks the diff.
 - **A `design.md` stub.** A folder with no `design.md` gets a stub that says the plan records no
   design decision.
 
@@ -162,7 +162,8 @@ calls no model. After the report of the default branch it prints:
 - the folders that the plan reader refuses on the branch, as `Not read on <ref>`.
 
 A refusal that the branch adds is a case to review, not a proven false refusal. It can be a hit of
-the gate or a false refusal. Only a person decides which. A folder that the reader refuses does not
+the gate or a false refusal. An agent decides which from the rule of the gate and the folder, and a
+second agent checks the choice. A folder that the reader refuses does not
 stop the run. The comparison applies the rewrite to the folders of both sides. A gate fault that the
 rewrite fixes shows as `rewrite`, not as a refusal that the branch adds.
 

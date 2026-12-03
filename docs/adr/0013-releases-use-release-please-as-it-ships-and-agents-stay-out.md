@@ -43,3 +43,4 @@ ADR 0013 supersedes [ADR 0012](0012-releases-are-derived-by-release-please-from-
 2026-11-25: Amended by ADR 0040, section Decision Outcome.
 2026-11-26: Fact out of date: section Decision, a release is a draft until `Upload Release Assets` attaches its files and publishes it (#7328).
 2026-12-01: Fact out of date: section Decision, `release.yml` calls the release workflow of `github-workflows`, and for a release it calls `publish.yml`, whose jobs publish (#7980).
+2026-12-03: Fact out of date: section Decision, an agent sets the milestones too (AGENTS.md, #8243).

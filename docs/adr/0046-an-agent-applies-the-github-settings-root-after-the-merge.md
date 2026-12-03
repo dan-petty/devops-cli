@@ -59,3 +59,7 @@ This replaces the last bullet of section 5 of ADR 0041 for one root. The CI appl
 ## More Information
 
 - The design and the evidence: `openspec/changes/archive/2026-12-03-8160-let-an-agent-converge-the-github/`.
+
+## Status History
+
+2026-12-03: Fact out of date: AGENTS.md and SECURITY.md give each setting that a command can change to an agent, not one exception (#8243).
