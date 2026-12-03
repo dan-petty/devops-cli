@@ -394,6 +394,7 @@ and draft readiness. |
 |  | `devops tf status <directory>` | Show OpenTofu directory state, initialization status, and provider plugins. |
 |  | `devops tf graph [OPTIONS] <directory>` | Inspect the OpenTofu resource dependency graph and plan-JSON blast radius. |
 |  | `devops tf drift [OPTIONS] <directory>` | Detect live infrastructure drift from OpenTofu state and refresh plan. |
+|  | `devops tf converge [OPTIONS] <directory>` | Converge an allowed GitHub settings root: move the rules, plan, check, apply, check drift. |
 |  | `devops tf deploy-cloud [OPTIONS]` | Deploy cloud Kubernetes infrastructure for AWS, Azure, or GCP from an infra checkout. |
 |  | `devops tf lint [OPTIONS] <directory>` | Run TFLint static analysis on Terraform/OpenTofu configurations. |
 |  | `devops tf cost COMMAND [ARGS]...` | Infracost cloud cost estimation and FinOps budget reporting. |

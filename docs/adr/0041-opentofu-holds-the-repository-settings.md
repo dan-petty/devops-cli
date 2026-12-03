@@ -5,6 +5,7 @@ decision-makers: [owner]
 issue: 7497
 tracker: 5311
 amends: ["0026", "0032"]
+amended-by: ["0046"]
 ---
 
 # OpenTofu holds the repository settings that the provider can hold
@@ -95,3 +96,7 @@ A private repository on the Free plan gets no release flow and no repository sec
 
 - The design and the evidence: `openspec/changes/7497-onboard-settings-opentofu/`.
 - On acceptance, this record supersedes ADR 0035, and its pull request moves the citations of ADR 0035.
+
+## Status History
+
+2026-12-03: Amended by ADR 0046, section 5: an agent runs the apply of one root with `devops tf converge`.

@@ -1015,6 +1015,7 @@ class TfCommandHelp:
     resource_address: str = "Resource address to compute blast radius for, e.g. aws_vpc.main."
     tflint_config: str = "Path to .tflint.hcl config file."
     tflint_dry_run: str = "Simulate TFLint execution."
+    converge_root: str = "A root that converge allows, for example tf/github/dan-petty."
 
 
 @dataclass(frozen=True)

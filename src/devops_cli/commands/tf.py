@@ -809,6 +809,38 @@ def tf_drift(
 
 
 # =============================================================================
+# Command: devops tf converge
+# =============================================================================
+
+
+@app.command("converge")
+@dry_run_class("request-plan")
+def tf_converge(
+    directory: Annotated[Path, typer.Argument(help=HELP.tf.converge_root)],
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Converge an allowed GitHub settings root: move the rules, plan, check, apply, check drift.
+
+    Runs on tf/github/dan-petty only, from a clean checkout of main at origin/main of
+    dan-petty/infra. An agent may run it: the owner merges the change, and the merge is the
+    approval (ADR 0046). The ruleset writes of the move, the plan file and the apply stay inside
+    this command. It stops before the apply on any plan count that is not allowed. A dry run
+    checks the checkout and prints the requests of a run, and makes none of them.
+    """
+    from devops_cli.tf.converge import converge, plan_converge, preflight_local
+
+    target = validate_dir(directory)
+    if dry_run or is_dry_run():
+        render_request_plan(
+            f"Plan for converging {target}",
+            plan_converge(preflight_local(target, fetch=False)),
+            notes=[MESSAGES.tf.converge_dry_run_note],
+        )
+        return
+    converge(target)
+
+
+# =============================================================================
 # Command: devops tf deploy-cloud
 # =============================================================================
 

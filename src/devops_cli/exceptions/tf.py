@@ -29,8 +29,20 @@ class TFBudgetError(TFError):
         super().__init__(message, details={"remaining": remaining, "floor": floor})
 
 
+class TFConvergeError(TFError):
+    """`devops tf converge` stopped at a step. A stop before `tofu apply` leaves the state as it was.
+    The move of the rules to `quality` runs before the plan, and it stays done, for each repository
+    that it finished: every rule stays in force, and the run is safe to start again."""
+
+    error_code = "TF_CONVERGE_STOPPED"
+
+    def __init__(self, message: str, *, step: str) -> None:
+        super().__init__(message, details={"step": step})
+
+
 __all__ = [
     "TFAccessRefusedError",
     "TFBudgetError",
+    "TFConvergeError",
     "TFError",
 ]

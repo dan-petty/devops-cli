@@ -534,6 +534,46 @@ class TfErrorMessages:
         "tf.github_reader.app_id, tf.github_reader.installation_id, and "
         "tf.github_reader.private_key."
     )
+    converge_root_refused: str = (
+        "devops tf converge does not run on {root}. It runs on these roots only: {allowed}."
+    )
+    converge_origin_refused: str = (
+        "The checkout of {root} has the origin {origin}. devops tf converge runs on {root} only "
+        "from a checkout of {expected}."
+    )
+    converge_checkout_refused: str = (
+        "devops tf converge runs only from branch {branch} at {remote}/{branch} with a clean "
+        "tree: {reason}."
+    )
+    converge_token_refused: str = (
+        "devops tf converge needs a valid GitHub token. Run gh auth login, or set GITHUB_TOKEN. "
+        "Detail: {reason}"
+    )
+    converge_kube_refused: str = (
+        "devops tf converge cannot reach the state in the namespace {namespace} ({reason}). "
+        "Set the current kube context with kubectl config use-context, or set KUBE_CONFIG_PATH."
+    )
+    converge_quality_incomplete: str = (
+        "The ruleset {ruleset} of {repo} exists but does not hold what ruleset main holds: "
+        "{rules}. Moving the rules would leave the branch with less protection. The command "
+        "changed nothing in {repo}: fix {ruleset} by hand, then run the command again."
+    )
+    converge_move_unverified: str = (
+        "The ruleset {main} of {repo} still holds {rules} after the move. The backup of {main} "
+        "is {backup}."
+    )
+    converge_step_failed: str = "The step {step} stopped with exit code {code}: {detail}"
+    converge_counts_refused: str = (
+        "The plan holds {add} to add, {change} to change and {destroy} to destroy. The command "
+        "allows 0 to add, 0 to destroy, and a change only of: {allowed}, and only the removal of "
+        "its empty rule. Not allowed: {refused}. It stopped before the apply and changed nothing "
+        "in the state. The move of the rules to quality ran before the plan and stays done: each "
+        "rule is still in force, and the old main is in the backup folder. Fix the entry in the "
+        "root, not GitHub, then run the command again."
+    )
+    converge_drift_remains: str = (
+        "The apply is done, but the drift check still reports a difference: {detail}"
+    )
 
 
 @dataclass(frozen=True)

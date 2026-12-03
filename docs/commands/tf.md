@@ -332,6 +332,36 @@ devops tf drift [OPTIONS] <directory>
 
 ---
 
+## `devops tf converge`
+
+**Converge an allowed GitHub settings root: move the rules, plan, check, apply, check drift.**
+
+Converge an allowed GitHub settings root: move the rules, plan, check, apply, check drift.
+
+Runs on tf/github/dan-petty only, from a clean checkout of main at origin/main of
+dan-petty/infra. An agent may run it: the owner merges the change, and the merge is the
+approval (ADR 0046). The ruleset writes of the move, the plan file and the apply stay inside
+this command. It stops before the apply on any plan count that is not allowed. A dry run
+checks the checkout and prints the requests of a run, and makes none of them.
+
+```bash
+devops tf converge [OPTIONS] <directory>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<directory>` | `path` | Yes | A root that converge allows, for example tf/github/dan-petty. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops tf deploy-cloud`
 
 **Deploy cloud Kubernetes infrastructure for AWS, Azure, or GCP from an infra checkout.**
