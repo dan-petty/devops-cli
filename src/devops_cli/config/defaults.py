@@ -694,9 +694,6 @@ DEFAULT_BROWSER_IDLE_SECONDS: float = 5.0
 DEFAULT_PAGE_TEXT_MAX_CHARS: int = 100_000
 
 # ── Browser Check Defaults (`devops k8s browser-check`, #8050) ──────────────────
-# Local port of the `kubectl port-forward` to Service `browser`. It differs from the port 13000 that
-# docs/CLUSTER.md gives for `devops ai fetch-page`, so the check never meets a forward of a person.
-DEFAULT_BROWSER_CHECK_LOCAL_PORT: int = 13001
 # Seconds that one load of the check may take. A blocked address answers nothing until this ends.
 DEFAULT_BROWSER_CHECK_TIMEOUT_SECONDS: float = 20.0
 

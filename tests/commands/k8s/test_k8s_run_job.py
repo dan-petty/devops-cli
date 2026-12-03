@@ -490,6 +490,47 @@ def test_a_job_of_the_default_template_carries_no_repository_label(cluster_jobs:
     assert [call for call in cluster_jobs.calls if call[3:5] == ["get", "jobs"]] == []
 
 
+def test_extra_labels_go_on_the_job_and_on_its_pod(cluster_jobs: FakeJobs) -> None:
+    """A caller that names extra labels gives them to the Job and to its pod, beside the job label,
+    and the running-Job guard still looks for the labels of a repository alone (#8122)."""
+    from devops_cli.commands.k8s.cluster_jobs import execute_job
+
+    execute_job(
+        ["--version"],
+        "test-ctx",
+        wait=False,
+        start_timeout=5.0,
+        labels={"browser-client": "true"},
+    )
+
+    (job,) = cluster_jobs.created
+    assert (
+        job["metadata"]["labels"]["browser-client"],
+        job["spec"]["template"]["metadata"]["labels"]["browser-client"],
+        job["metadata"]["labels"]["app.kubernetes.io/name"],
+        [call for call in cluster_jobs.calls if call[3:5] == ["get", "jobs"]],
+    ) == ("true", "true", "devops-cli-job", [])
+
+
+def test_the_dry_run_shows_the_extra_labels_and_looks_for_no_job() -> None:
+    from devops_cli.commands.k8s.cluster_jobs import dry_run_job
+
+    planned = dry_run_job(
+        ["--version"],
+        "test-ctx",
+        wait=False,
+        start_timeout=5.0,
+        labels={"browser-client": "true"},
+    )
+    create = next(request for request in planned.requests if request.method == "kubectl create")
+    job = json.loads(create.stdin or "{}")
+    assert (
+        [request.method for request in planned.requests],
+        job["metadata"]["labels"]["browser-client"],
+        job["spec"]["template"]["metadata"]["labels"]["browser-client"],
+    ) == (["kubectl get", "kubectl create"], "true", "true")
+
+
 def test_a_runner_job_looks_for_the_jobs_of_the_repository_by_their_label(
     cluster_jobs: FakeJobs,
 ) -> None:

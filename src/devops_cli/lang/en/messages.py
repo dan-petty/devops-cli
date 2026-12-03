@@ -854,7 +854,22 @@ class K8sMessages:
         "file the evidence as an issue, and correct the NetworkPolicy or the release of the server."
     )
     browser_check_dry_run: str = (
-        "A dry run connects to nothing and starts no process. The calls above run in this order."
+        "A dry run connects to nothing, and starts no process, no browser driver and no Job. The "
+        "calls above run in this order."
+    )
+    browser_check_job_failed: str = (
+        "The browser-check Job {name} exited with code {code}, so a check of the browser server "
+        "failed. Read the rows of its log above. Do not fix this in the client: file the evidence "
+        "as an issue, and correct the NetworkPolicy or the release of the server."
+    )
+    browser_check_label_probe_failed: str = (
+        "A pod with no {label} label opened TCP 3000 of the browser Service ({detail}). The ingress "
+        'policy of the browser server must admit the pods with the label {label}: "{value}" and no '
+        "other pod."
+    )
+    browser_check_cluster_passed: str = (
+        "The browser-check Job {name} passed, and a pod with no browser-client label got no "
+        "connection on TCP 3000 of the browser Service."
     )
     searxng_check_passed: str = (
         "All {rows} search rows of SearXNG passed, and the pods open no connection to the "

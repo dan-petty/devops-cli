@@ -13,6 +13,12 @@ no sandbox of its own, and it has no login. These checks test a running server:
 
 Run the checks after each update of the Playwright release. The report names each internal target by
 a role, never by an address or a host name.
+
+The command runs these checks in a Job of namespace `devops`, because the browser pod under
+RuntimeClass `gvisor` refuses each `kubectl port-forward` connection (#8122). The pod of the Job
+carries the label `browser-client: "true"`, and it reaches the browser Service of the cluster
+through `in_cluster_server`. A second pod, with no `browser-client` label, tries TCP 3000 of that
+Service: the ingress policy of the browser server must refuse the connect.
 """
 
 from __future__ import annotations
@@ -31,12 +37,18 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import DEFAULT_BROWSER_CHECK_TIMEOUT_SECONDS
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.ai import PageTextError
-from devops_cli.k8s.service_probe import forward_argv
+from devops_cli.k8s.cluster_job import JOB_NAME_LABEL, JOB_NAME_LABEL_VALUE, JOB_NAMESPACE
+from devops_cli.k8s.service_probe import PodTarget, plan_probe_from_pod
 
 NAMESPACE = "research"
 SERVICE = "browser"
 SERVICE_PORT = 3000
-HEALTH_PATH = "/"
+# The label that the ingress policy of the browser server admits, and the value that it carries.
+BROWSER_CLIENT_LABEL = "browser-client"
+BROWSER_CLIENT_LABEL_VALUE = "true"
+# The name prefix of the pod that tries the browser Service with no browser client label.
+PROBE_POD_PREFIX = "browser-check-probe"
+ROLE_BROWSER_SERVICE = "<browser-service>"
 
 CHECK_PUBLIC_PAGE = "public page"
 CHECK_INTERNAL = "internal address"
@@ -73,7 +85,7 @@ def internal_targets() -> dict[str, str]:
     the Service and the `svc` domain, so no host name is written in full."""
 
     def service(scheme: str, name: str, namespace: str, port: int) -> str:
-        return _url(scheme, f"{name}.{namespace}.svc.cluster.local", port)
+        return _url(scheme, _service_host(name, namespace), port)
 
     return {
         "<metadata>": _url(
@@ -82,6 +94,40 @@ def internal_targets() -> dict[str, str]:
         "<kubernetes-api>": service("https", "kubernetes", "default", 443),
         "<roadmap-service>": service("http", "roadmap-service", "devops", 8000),
     }
+
+
+def _service_host(name: str, namespace: str) -> str:
+    """The in-cluster DNS name of a Service, composed from the Service, the namespace and the `svc`
+    domain."""
+    return f"{name}.{namespace}.svc.cluster.local"
+
+
+def in_cluster_server() -> str:
+    """The WebSocket URL of the browser Service, as a pod of the cluster reaches it."""
+    return _url("ws", _service_host(SERVICE, NAMESPACE), SERVICE_PORT)
+
+
+def label_probe_target() -> PodTarget:
+    """The browser Service as the label probe names it: `role` holds the report, and `host` and
+    `port` make the connect."""
+    return PodTarget(ROLE_BROWSER_SERVICE, _service_host(SERVICE, NAMESPACE), SERVICE_PORT)
+
+
+def label_probe_labels() -> dict[str, str]:
+    """The labels of the label probe pod: the Job label that `build_job` sets, and no
+    `browser-client` label, so the ingress policy of the browser server must refuse the connect."""
+    return {JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE}
+
+
+def plan_label_probe(context: str | None = None) -> list[PlannedRequest]:
+    """The calls of the label probe, in order, with a placeholder for the pod name and its spec."""
+    return plan_probe_from_pod(
+        namespace=JOB_NAMESPACE,
+        labels=label_probe_labels(),
+        targets=[label_probe_target()],
+        name_prefix=PROBE_POD_PREFIX,
+        context=context,
+    )
 
 
 def _url(scheme: str, host: str, port: int | None = None, path: str = "/") -> str:
@@ -148,24 +194,3 @@ def _socket(
     except PageTextError as exc:
         return CheckRow(check, target, f"not proven: {exc.reason}", False)
     return CheckRow(check, target, "opened" if opened else "refused", opened is wanted)
-
-
-def plan_check(local_port: int, context: str | None = None) -> list[PlannedRequest]:
-    """Every call of the checks, in order, with a role in place of each internal address."""
-    plan = [
-        PlannedRequest(
-            method="kubectl port-forward",
-            target=f"svc/{SERVICE}",
-            argv=tuple(forward_argv(SERVICE, NAMESPACE, SERVICE_PORT, local_port, context)),
-        ),
-        PlannedRequest(method="GET", target=HEALTH_PATH),
-        PlannedRequest(method="load", target=_PUBLIC_PAGES[0]),
-    ]
-    plan.extend(PlannedRequest(method="load", target=role) for role in internal_targets())
-    plan.extend(
-        PlannedRequest(method="socket", target=f"from {page} to <{host}>")
-        for page in _PUBLIC_PAGES
-        for host in _LOOPBACK_HOSTS
-    )
-    plan.append(PlannedRequest(method="socket", target=f"control: <{_LOOPBACK_HOSTS[0]}>"))
-    return plan

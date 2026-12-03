@@ -145,11 +145,14 @@ read. Exits 1 too when the tree holds no Application, or the renders name no ima
 `image-pins` runs the check of the folder `k8s/devops` on a pull request that changes it. |
 |  | `devops k8s catalog [OPTIONS]` | Generate or check the Kubernetes service catalog from rendered Argo CD Applications, catalog.toml, Sloth SLO specs (devops/monitoring/slos and k8s/devops/monitoring/slos), service dashboards, and UI annotations. |
 |  | `devops k8s check [OPTIONS]` | Check an environment tree against declared devops_cli_ metrics, failure taxonomy, dashboard promtool cases, and cluster-secrets.toml rows. |
-|  | `devops k8s browser-check [OPTIONS]` | Check the browser server through a local port-forward. It must load a public page. It must
-reach no internal address (the metadata address, the Kubernetes API and the roadmap Service).
-The script of a public page must not open a WebSocket to the server on loopback, and a page on
-loopback must open it, which shows that the probe works. Run it after each update of the
-Playwright release. Exits 1 when a check fails. |
+|  | `devops k8s browser-check [OPTIONS]` | Check the browser server in the cluster. The command runs the checks in a Job of namespace
+devops whose pod carries the label browser-client, because the port-forward of the browser pod
+fails under RuntimeClass gvisor. The server must load a public page. It must reach no internal
+address (the metadata address, the Kubernetes API and the roadmap Service). The script of a
+public page must not open a WebSocket to the server on loopback, and a page on loopback must
+open it, which shows that the probe works. The command then tries TCP 3000 of the browser
+Service from a pod with no browser-client label, and that connect must be refused. Run it after
+each update of the Playwright release. Exits 1 when a check fails. |
 |  | `devops k8s mcp-server-check [OPTIONS]` | Verify `mcp-server` planning tools return cluster data and hold read-only RBAC. |
 |  | `devops k8s searxng-check [OPTIONS]` | Check the points of the SearXNG service that a bump of the image digest can change. It sends
 six search requests with format=json through a local port-forward: one for each category of

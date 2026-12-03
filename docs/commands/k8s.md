@@ -621,11 +621,14 @@ devops k8s check [OPTIONS]
 
 ## `devops k8s browser-check`
 
-**Check the browser server through a local port-forward. It must load a public page. It must
-reach no internal address (the metadata address, the Kubernetes API and the roadmap Service).
-The script of a public page must not open a WebSocket to the server on loopback, and a page on
-loopback must open it, which shows that the probe works. Run it after each update of the
-Playwright release. Exits 1 when a check fails.**
+**Check the browser server in the cluster. The command runs the checks in a Job of namespace
+devops whose pod carries the label browser-client, because the port-forward of the browser pod
+fails under RuntimeClass gvisor. The server must load a public page. It must reach no internal
+address (the metadata address, the Kubernetes API and the roadmap Service). The script of a
+public page must not open a WebSocket to the server on loopback, and a page on loopback must
+open it, which shows that the probe works. The command then tries TCP 3000 of the browser
+Service from a pod with no browser-client label, and that connect must be refused. Run it after
+each update of the Playwright release. Exits 1 when a check fails.**
 
 ```bash
 devops k8s browser-check [OPTIONS]
@@ -635,7 +638,7 @@ devops k8s browser-check [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--local-port` | `integer` | `13001` | Local port of the kubectl port-forward to Service browser. Use a port that no program holds. |
+| `--in-cluster` | `boolean` | - | Run the checks here, against the browser Service of the cluster, in place of starting the check Job. The command sets this option in the container of the Job that it starts, and a person does not. |
 | `--context` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
