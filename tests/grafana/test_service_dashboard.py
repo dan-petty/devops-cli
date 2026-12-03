@@ -410,6 +410,26 @@ def test_the_annotations_draw_the_syncs_and_the_critical_alerts(variables: bool)
     } == {("prometheus", "prometheus", True)}
 
 
+def test_the_devops_cli_dashboard_keeps_the_annotations_of_the_template() -> None:
+    """The shipped devops-cli dashboard has the same annotation queries as the template, so the
+    JSON file cannot drift from the code (#5261)."""
+    shipped = json.loads(
+        (REPO_ROOT / "k8s" / "devops" / "dashboards" / "devops-cli.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    template = service_dashboard(_spec())
+
+    def fields(dashboard: Any) -> list[tuple[Any, ...]]:
+        return [
+            (query["name"], query["expr"], query.get("step"), query["titleFormat"])
+            for query in dashboard["annotations"]["list"]
+            if query.get("builtIn") != 1
+        ]
+
+    assert fields(shipped) == fields(template)
+
+
 def test_a_service_without_logs_or_profiles_has_no_such_row() -> None:
     rows = [
         panel["title"]
