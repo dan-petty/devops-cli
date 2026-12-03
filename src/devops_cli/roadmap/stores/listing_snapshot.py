@@ -20,11 +20,21 @@ listing (`IncrementalListing.drop`), and the later reads of that listing leave t
 (#7331). Each lane has a listing of its own, so each lane drops the record at its own first read
 of the number, and the full read removes it for all of them.
 
+The lanes of one process share one parsed snapshot of each repository (#8211). The process holds
+the last snapshot that a listing loaded or kept, by the name of the repository, with one lock for
+each repository. A read holds that lock for the load, the merge and the keep, and starts from the
+held snapshot. It loads from its store only when the process holds none. When the listing is the
+held one, it writes no file and only renews the shared copy (`SharedRefresh`), so the shared tier
+keeps its check of the visibility at each round. Else it holds the new snapshot and saves it
+through the store of its lane. Without this, each of the 17 lanes of a repository parsed and wrote the whole listing
+for itself, and the memory that each lane thread freed stayed in its malloc arena until the kernel
+killed the Service at its limit.
+
 `SnapshotStore` is the seam of the place that keeps the snapshots. `FileSnapshotStore` keeps them
 in the state directory of the roadmap: under the data directory for `devops roadmap intake`, and on
 the Service's volume for the intake of the lane of `intake` and the scoped intake of a delivery.
-Each other lane of the Service keeps its own snapshots beside them (`lane_listing`, #4854, #5553),
-so each file has one writer. `intake_listing` and `lane_listing` put the local file under a
+Each other lane of the Service has its own file beside them (`lane_listing`, #4854, #5553), so
+each file has one writer. `intake_listing` and `lane_listing` put the local file under a
 `TieredSnapshotStore` (`listing_shared`, #4668), which shares one copy of each public repository
 through the cache Valkey: a cold process starts from the newest copy, and the newest watermark
 wins. While Valkey fails, the local file is the only tier.
@@ -40,13 +50,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Final, Protocol
+from typing import Final, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_INTAKE_SNAPSHOT_MAX_AGE_HOURS,
@@ -102,6 +113,9 @@ class ListingSnapshot(BaseModel):
     issues: tuple[IssueRecord, ...]
 
 
+_SNAPSHOT_JSON: Final = TypeAdapter(ListingSnapshot)
+
+
 class SnapshotStore(Protocol):
     """The place that keeps one snapshot for each repository."""
 
@@ -112,6 +126,18 @@ class SnapshotStore(Protocol):
     def save(self, snapshot: ListingSnapshot) -> None:
         """Keep `snapshot` in place of the earlier one of its repository. A snapshot that cannot
         be kept is reported, and the earlier one stays."""
+        ...
+
+
+@runtime_checkable
+class SharedRefresh(Protocol):
+    """A store with a shared tier (`TieredSnapshotStore`). A read that changed nothing writes no
+    file, but it calls `refresh`, so the shared tier still checks the visibility of the repository
+    and renews its copy at each round, as it did at each save (#6611)."""
+
+    def refresh(self, snapshot: ListingSnapshot) -> None:
+        """Check the visibility of the repository of `snapshot` and renew its shared copy. Write
+        no local file."""
         ...
 
 
@@ -149,7 +175,7 @@ class FileSnapshotStore:
         path = self.path(snapshot.repo)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            write_bytes_file(path, snapshot.model_dump_json().encode(), atomic=True)
+            write_bytes_file(path, _SNAPSHOT_JSON.dump_json(snapshot), atomic=True)
         except OSError as exc:
             _report(MESSAGES.roadmap.intake_snapshot_unsaved, path, exc)
 
@@ -202,11 +228,45 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+@dataclass
+class _Held:
+    """The snapshot of one repository that the process holds, and the lock of its reads."""
+
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    snapshot: ListingSnapshot | None = None
+
+
+# The held snapshot of each repository of the process, by the casefolded name (the `key` of
+# `RepoRef`). A holder is made once for a name and stays, so the lock of a repository is stable.
+_HELD: Final[dict[str, _Held]] = {}
+_HELD_GUARD: Final = threading.Lock()
+
+
+def _holder(repo: str) -> _Held:
+    """The holder of `repo`, made at its first read."""
+    with _HELD_GUARD:
+        return _HELD.setdefault(repo.casefold(), _Held())
+
+
+def reset_held_listings() -> None:
+    """Drop the snapshot that the process holds for each repository, so the next read loads from
+    its store: the state of a new process. A test that stands for a new process calls it."""
+    with _HELD_GUARD:
+        holders = list(_HELD.values())
+    for holder in holders:
+        with holder.lock:
+            holder.snapshot = None
+
+
 @dataclass(frozen=True)
 class IncrementalListing:
     """How a store reads every issue of a repository: the snapshot that `snapshots` keeps and the
     issues changed since its watermark, or the whole listing when `full` or when no snapshot is
-    fit to read from. Each read keeps a new snapshot.
+    fit to read from. Each read keeps a new snapshot, except one that changes nothing.
+
+    The reads of one repository run one after the other, through the snapshot that the process
+    holds for it (see the module text): the store is asked only when the process holds none, and
+    gets a snapshot only when the listing changed.
 
     The read of the changes does not show an issue that left the repository. So the listing keeps
     the numbers that `drop` names, for each repository, and leaves their records out of each
@@ -227,19 +287,25 @@ class IncrementalListing:
         """Every issue and pull request of `repo` by number, the newest first. `read_issues`
         reads the listing of a query and parses each issue it gets."""
         started = self.clock()
-        held = None if self.full else self._fit(self.snapshots.load(repo), started)
-        left = self._left.setdefault(repo.casefold(), set())
-        if held is None:
-            listed = {issue.number: issue for issue in read_issues(FULL_LISTING)}
-            full_at = started
-            left.clear()
-        else:
-            changed = read_issues(changed_listing(held.watermark))
-            left.difference_update(issue.number for issue in changed)
-            kept = [issue for issue in held.issues if issue.number not in left]
-            listed = merged(kept, changed)
-            full_at = held.full_at
-        self._keep(repo, listed, full_at=full_at, started=started)
+        holder = _holder(repo)
+        with holder.lock:
+            held = None
+            if not self.full:
+                if holder.snapshot is None:
+                    holder.snapshot = self._fit(self.snapshots.load(repo), started)
+                held = self._fit(holder.snapshot, started)
+            left = self._left.setdefault(repo.casefold(), set())
+            if held is None:
+                listed = {issue.number: issue for issue in read_issues(FULL_LISTING)}
+                full_at = started
+                left.clear()
+            else:
+                changed = read_issues(changed_listing(held.watermark))
+                left.difference_update(issue.number for issue in changed)
+                kept = [issue for issue in held.issues if issue.number not in left]
+                listed = merged(kept, changed)
+                full_at = held.full_at
+            self._keep(holder, repo, listed, full_at=full_at, started=started)
         return listed
 
     def drop(self, repo: str, number: int) -> None:
@@ -256,12 +322,28 @@ class IncrementalListing:
         return held
 
     def _keep(
-        self, repo: str, listed: dict[int, IssueRecord], *, full_at: datetime, started: datetime
+        self,
+        holder: _Held,
+        repo: str,
+        listed: dict[int, IssueRecord],
+        *,
+        full_at: datetime,
+        started: datetime,
     ) -> None:
-        """Keep the listing as the new snapshot, see `snapshot_of`."""
-        self.snapshots.save(
-            snapshot_of(repo, listed, schema_key=self.schema_key, full_at=full_at, started=started)
+        """Hold the listing as the new snapshot, see `snapshot_of`, and save it through the store.
+        The caller holds the lock of `holder`. A listing that is the held snapshot is not saved:
+        its store only renews its shared copy, if it has one. A save that failed (the store
+        reports it and goes on) is not tried again until the listing changes, so the file of a
+        lane can stay older than the held snapshot; a restart reads the gap after its watermark."""
+        snapshot = snapshot_of(
+            repo, listed, schema_key=self.schema_key, full_at=full_at, started=started
         )
+        if snapshot == holder.snapshot:
+            if isinstance(self.snapshots, SharedRefresh):
+                self.snapshots.refresh(snapshot)
+            return
+        holder.snapshot = snapshot
+        self.snapshots.save(snapshot)
 
 
 def snapshot_of(
@@ -361,6 +443,7 @@ __all__ = [
     "lane_listing",
     "lane_snapshot_dirs",
     "merged",
+    "reset_held_listings",
     "review_listing",
     "snapshot_of",
     "snapshot_root",
