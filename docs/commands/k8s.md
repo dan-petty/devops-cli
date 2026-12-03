@@ -214,8 +214,10 @@ devops k8s bootstrap-roadmap-key [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
-| `--models`, `-m` | `string` | `devops-*` | Allowed models for the virtual key (comma-separated or pattern). |
-| `--budget`, `-b` | `float` | `50.0` | Max spend budget in USD for the virtual key. |
+| `--models`, `-m` | `string` | - | Allowed models for the virtual key, comma-separated. Default: each model that the Service configuration names (configmap.yaml of the product base). |
+| `--product-dir` | `path` | - | The product base that devops-cli ships (default: k8s/devops of the current repository). |
+| `--budget`, `-b` | `float` | `50.0` | Max spend in USD for the virtual key in each budget period. |
+| `--budget-duration` | `string` | `7d` | The budget period, such as 7d or 30d: the gateway sets the spend of the key to 0 again after each period. |
 | `--rpm` | `integer` | `60` | Requests-per-minute rate limit for the virtual key. |
 | `--alias` | `string` | `roadmap-service` | Key alias on the LiteLLM gateway. |
 | `--gateway-url`, `-u` | `string` | - | Gateway URL override. |

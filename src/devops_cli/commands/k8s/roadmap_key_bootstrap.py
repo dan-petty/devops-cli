@@ -2,22 +2,27 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated
 
 import httpx2
 import typer
+from pydantic import ValidationError
 
 import devops_cli.commands.k8s.cluster_runtime as runtime
 from devops_cli.commands.k8s.cluster_secret_push import run_push
 from devops_cli.config.defaults import DEFAULT_AI_GATEWAY_URL, DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.config.env import credential
 from devops_cli.config.os_keyring import keyring_read, keyring_write
-from devops_cli.config.settings import load_settings
+from devops_cli.config.settings import AIConfig, AITasksConfig, load_settings
+from devops_cli.config.yaml_errors import load_yaml, parse_config_yaml
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
 from devops_cli.exceptions.k8s import ClusterSecretPushError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.k8s.cluster_secrets import CLUSTER_SECRETS, SecretKeyRef, secrets_by_ref
+from devops_cli.k8s.configmap import _CONFIG_KEY, _TEMPLATE_FILENAME
+from devops_cli.k8s.environment import PRODUCT_OPTION, resolve_product_root
 from devops_cli.k8s.secret_push import PushMode, PushOptions, _LiveSecrets
 from devops_cli.lang import HELP
 from devops_cli.output import print_info, print_success
@@ -25,6 +30,63 @@ from devops_cli.security.sanitizer import mask_secrets
 
 KEYRING_ENTRY = credential("roadmap_service.llm_key").keyring_name
 TARGET_REF = "devops/roadmap-service-llm-key"
+
+
+# The start of each error of `_service_models`. The command reads the names before any request.
+_NO_MODEL_NAMES = "No key was minted. Cannot read the model names of the Service configuration"
+
+
+def _service_ai_section(path: Path) -> object:
+    """The section `ai` of the Service configuration in the ConfigMap manifest `path`, or None
+    when the manifest holds none. `load_yaml` reads the manifest and the config in it, so each
+    text that is not YAML gets one form of error: its line and column, and no text of the file."""
+    manifest = load_yaml(
+        lambda: parse_config_yaml(path.read_text(encoding="utf-8")),
+        name=str(path),
+        action=_NO_MODEL_NAMES,
+    )
+    data = manifest.get("data") if isinstance(manifest, dict) else None
+    text = data.get(_CONFIG_KEY) if isinstance(data, dict) else None
+    if not isinstance(text, str):
+        return None
+    config = load_yaml(
+        lambda: parse_config_yaml(text), name=f"{_CONFIG_KEY} of {path}", action=_NO_MODEL_NAMES
+    )
+    return config.get("ai") if isinstance(config, dict) else None
+
+
+def _service_models(product_dir: Path | None) -> list[str]:
+    """Each model that the Service configuration names: `ai.model`, `ai.decision_model` and the
+    model of each task of `ai.tasks`, sorted, with each name one time.
+
+    The source is `configmap.yaml` of the product base, from which ConfigMap `devops-cli-config`
+    comes. `AIConfig` reads its section `ai`, so the list also holds the code default of a task
+    that the file does not set, and a new task needs no change here (#8175). Each error names the
+    file and its cause: no file, no YAML, no section `ai`, or the setting that `AIConfig` refuses.
+    """
+    path = resolve_product_root(product_dir) / _TEMPLATE_FILENAME
+    try:
+        section = _service_ai_section(path)
+    except OSError as exc:
+        raise ClusterSecretPushError(
+            f"{_NO_MODEL_NAMES}: {path} ({type(exc).__name__}). Run the command in a checkout "
+            f"of devops-cli, or give {PRODUCT_OPTION} or --models."
+        ) from exc
+    if not isinstance(section, dict):
+        raise ClusterSecretPushError(
+            f"{_NO_MODEL_NAMES}: {path} holds no section ai in {_CONFIG_KEY}."
+        )
+    try:
+        ai = AIConfig.model_validate(section)
+    except ValidationError as exc:
+        # `AIConfig` hides the input, so the error holds the setting and the reason only.
+        refused = exc.errors(include_url=False, include_input=False)[0]
+        setting = ".".join(("ai", *(str(part) for part in refused["loc"])))
+        raise ClusterSecretPushError(
+            f"{_NO_MODEL_NAMES}: {path} sets {setting}: {refused['msg']}."
+        ) from exc
+    tasks = (getattr(ai.tasks, task).model for task in AITasksConfig.model_fields)
+    return sorted({name for name in (ai.model, ai.decision_model, *tasks) if name})
 
 
 def _resolve_master_key(context: str | None) -> str:
@@ -44,21 +106,23 @@ def _generate_virtual_key(
     *,
     alias: str,
     budget: float,
+    budget_duration: str,
     rpm: int,
-    models: str,
+    models: list[str],
 ) -> str:
-    """Call the LiteLLM gateway admin API to mint a scoped virtual key."""
+    """Call the LiteLLM gateway admin API to mint a scoped virtual key. The gateway sets the
+    spend of the key to 0 again after each `budget_duration`."""
     ai_config = load_settings().ai
     raw_url = gateway_url or ai_config.gateway_url or DEFAULT_AI_GATEWAY_URL
     base_url = raw_url.removesuffix("/v1").rstrip("/")
     endpoint = f"{base_url}/key/generate"
 
-    model_list = [m.strip() for m in models.split(",") if m.strip()]
     payload = {
         "key_alias": alias,
         "max_budget": budget,
+        "budget_duration": budget_duration,
         "rpm_limit": rpm,
-        "models": model_list,
+        "models": models,
     }
     level = EgressLevel.PRIVATE if ai_config.allow_private_network else EgressLevel.LOOPBACK
     try:
@@ -93,16 +157,37 @@ def bootstrap_roadmap_key(
         str | None, typer.Option("--context", "-c", help=HELP.options.context)
     ] = None,
     models: Annotated[
-        str,
+        str | None,
         typer.Option(
             "--models",
             "-m",
-            help="Allowed models for the virtual key (comma-separated or pattern).",
+            help=(
+                "Allowed models for the virtual key, comma-separated. Default: each model that "
+                "the Service configuration names (configmap.yaml of the product base)."
+            ),
         ),
-    ] = "devops-*",
+    ] = None,
+    product_dir: Annotated[
+        Path | None, typer.Option(PRODUCT_OPTION, help=HELP.k8s.product_dir)
+    ] = None,
     budget: Annotated[
-        float, typer.Option("--budget", "-b", help="Max spend budget in USD for the virtual key.")
+        float,
+        typer.Option(
+            "--budget",
+            "-b",
+            help="Max spend in USD for the virtual key in each budget period.",
+        ),
     ] = 50.0,
+    budget_duration: Annotated[
+        str,
+        typer.Option(
+            "--budget-duration",
+            help=(
+                "The budget period, such as 7d or 30d: the gateway sets the spend of the key "
+                "to 0 again after each period."
+            ),
+        ),
+    ] = "7d",
     rpm: Annotated[
         int, typer.Option("--rpm", help="Requests-per-minute rate limit for the virtual key.")
     ] = 60,
@@ -136,7 +221,6 @@ def bootstrap_roadmap_key(
                 action="bootstrap_roadmap_key_existing",
                 details={
                     "alias": alias,
-                    "models": models,
                     "context": effective_context,
                     "existing_key": True,
                 },
@@ -147,6 +231,18 @@ def bootstrap_roadmap_key(
         print_success(f"Secret {TARGET_REF} verified and pushed to cluster.")
         return
 
+    # A key that permits no model of the Service stops each call of the Service (#8175), so the
+    # list is read before any request, and a list that cannot be read mints no key.
+    if models is None:
+        model_list = _service_models(product_dir)
+    else:
+        model_list = [name.strip() for name in models.split(",") if name.strip()]
+        if not model_list:
+            raise typer.BadParameter(
+                "Give one model name or more: the gateway reads an empty list as each model.",
+                param_hint="--models",
+            )
+
     if dry_run or is_dry_run():
         render_dry_run_result(
             command="devops k8s bootstrap-roadmap-key",
@@ -155,8 +251,9 @@ def bootstrap_roadmap_key(
             details={
                 "alias": alias,
                 "budget": budget,
+                "budget_duration": budget_duration,
                 "rpm": rpm,
-                "models": models,
+                "models": model_list,
                 "context": effective_context,
                 "existing_key": False,
             },
@@ -169,8 +266,9 @@ def bootstrap_roadmap_key(
         master_key,
         alias=alias,
         budget=budget,
+        budget_duration=budget_duration,
         rpm=rpm,
-        models=models,
+        models=model_list,
     )
     keyring_write(KEYRING_ENTRY, virtual_key)
     _push_roadmap_secret(effective_context)
