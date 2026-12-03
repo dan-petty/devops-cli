@@ -354,3 +354,10 @@ The Service SHALL set the annotation roadmap.devops-cli/branch to the branch of 
 #### Scenario: A stage Job carries its branch and lane clone
 - **WHEN** A test runs the stage round of item 4621 on branch feat/4621-demo in a clone under a temporary folder, with a fake Kubernetes client.
 - **THEN** The metadata of the created Job and of its pod template hold roadmap.devops-cli/branch with feat/4621-demo and roadmap.devops-cli/worktree with the clone path of the round.
+
+### Requirement: The job holds an item that intake flagged as fixed before
+The stage job SHALL leave out an item whose flag `intake.duplicate_of` is younger than 7 days, with the reason kind `flagged`. A person who names the item SHALL overrule the hold.
+
+#### Scenario: The hold of 7 days
+- **WHEN** an item holds a flag of 6 days 23 hours, and a flag of 7 days
+- **THEN** the job leaves out the first item as `flagged` and stages the second

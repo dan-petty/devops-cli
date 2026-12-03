@@ -40,6 +40,7 @@ class LeftOutKind(StrEnum):
     REDACTED = "redacted"
     RECORDED_SPLIT = "recorded_split"
     FAILED_LATELY = "failed_lately"
+    FLAGGED = "flagged"
     QUEUE_FULL = "queue_full"
     RETURNED = "returned"
     OTHER = "other"

@@ -68,6 +68,7 @@ from devops_cli.roadmap.stores.store import (
     encode_job_record,
     field_label,
     find_milestone,
+    is_fixed_since,
     item_of,
     milestone_edits,
     milestone_order,
@@ -224,6 +225,7 @@ class _Roadmap:
     # The head branch and draft state of each pull request `seed_pull` made, by number.
     pulls: dict[int, tuple[str, bool]] = field(default_factory=dict)
     heads: dict[int, str] = field(default_factory=dict)
+    pull_paths: dict[int, tuple[str, ...]] = field(default_factory=dict)
     failing: set[str] = field(default_factory=set)
     labels: list[RepositoryLabel] = field(default_factory=list)
     # The package URLs of the SBOM that `seed_dependencies` made.
@@ -392,6 +394,8 @@ class InMemoryRoadmapStore(RoadmapStore):
         sub_issues_closed: int = 0,
         parent: int | None = None,
         updated_at: datetime | None = None,
+        closed_at: datetime | None = None,
+        merged_at: datetime | None = None,
     ) -> int:
         """Open an issue (or a pull request) as GitHub would, returning its number.
 
@@ -404,7 +408,8 @@ class InMemoryRoadmapStore(RoadmapStore):
         them are closed, and `parent` is the issue
         that has it as a sub-issue. The issue is created now by the store's clock, and closed
         now when seeded closed, and last changed at `updated_at` when that is given. `body` is
-        kept as given, so a test can seed a record block.
+        kept as given, so a test can seed a record block. A closed issue closed at `closed_at`
+        when that is given, and a pull request merged at `merged_at` when that is given.
         """
         if milestone is not None:
             require_milestone(self._roadmap.milestones.values(), milestone, "roadmap.issue.seed")
@@ -427,7 +432,12 @@ class InMemoryRoadmapStore(RoadmapStore):
             author_login=author_login,
             created_at=now,
             updated_at=as_utc(updated_at) if updated_at is not None else now,
-            closed_at=now if state is GitHubState.CLOSED else None,
+            closed_at=(
+                (as_utc(closed_at) if closed_at is not None else now)
+                if state is GitHubState.CLOSED
+                else None
+            ),
+            merged_at=as_utc(merged_at) if merged_at is not None else None,
             sub_issues=sub_issues,
             sub_issues_completed=sub_issues_closed,
             parent=parent,
@@ -471,6 +481,10 @@ class InMemoryRoadmapStore(RoadmapStore):
         if checks_failed:
             self._roadmap.failing.add(head_sha)
         return number
+
+    def seed_pull_files(self, number: int, *paths: str) -> None:
+        """Record the paths that pull request `number` changed, as GitHub lists them."""
+        self._roadmap.pull_paths[number] = paths
 
     def seed_label(self, name: str, color: str, description: str = "") -> None:
         """Add a label to the repository, as a person does on GitHub."""
@@ -628,6 +642,18 @@ class InMemoryRoadmapStore(RoadmapStore):
         return [
             self._read(issue) for issue in self._roadmap.issues.values() if not issue.pull_request
         ]
+
+    def fixed_before(self, since: datetime) -> list[IssueRecord]:
+        """The issues closed as completed and the pull requests merged at or after `since`."""
+        return [
+            self._read(issue)
+            for issue in self._roadmap.issues.values()
+            if is_fixed_since(issue, since)
+        ]
+
+    def pull_paths(self, number: int) -> tuple[str, ...]:
+        """The paths that pull request `number` changed."""
+        return self._roadmap.pull_paths.get(number, ())
 
     @_write
     def create_issue(self, title: str, body: str, *, labels: Sequence[str] = ()) -> IssueRecord:
