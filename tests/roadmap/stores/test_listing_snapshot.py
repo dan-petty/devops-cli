@@ -8,6 +8,8 @@ import dataclasses
 import functools
 import logging
 import os
+import threading
+import tracemalloc
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -19,12 +21,18 @@ from devops_cli.exceptions.security import SecurityError
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.listing_snapshot import (
+    FULL_LISTING,
+    LISTING_SCHEMA_KEY,
     FileSnapshotStore,
     IncrementalListing,
     ListingSnapshot,
+    reset_held_listings,
+    snapshot_of,
 )
+from devops_cli.roadmap.stores.store import IssueRecord
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.roadmap_github_store import REPO, RecordedGh, issue_payload
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
 STARTED = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
 REPOSITORY_URL = f"https://api.github.com/repos/{REPO}"
@@ -123,6 +131,7 @@ def test_an_unchanged_issue_comes_from_the_snapshot_and_is_not_read_again(
         update={"issues": tuple(i.model_copy(update={"body": "kept"}) for i in kept.issues)}
     )
     FileSnapshotStore(tmp_path).save(edited)
+    reset_held_listings()  # the later run is a new process
     github_api.route(
         "GET",
         _since("2026-01-01T08:59:00Z"),
@@ -298,3 +307,167 @@ def test_a_sub_issue_that_joins_or_leaves_a_parent_moves_the_count_of_the_parent
 def test_a_repository_name_that_climbs_out_of_the_directory_is_refused(tmp_path: Path) -> None:
     with pytest.raises(SecurityError, match="Path traversal detected in Repository"):
         FileSnapshotStore(tmp_path).path("../outside")
+
+
+@dataclasses.dataclass
+class CountingStore:
+    """A snapshot store in memory that counts its `load` and `save` calls."""
+
+    kept: ListingSnapshot | None = None
+    loads: int = 0
+    saves: list[ListingSnapshot] = dataclasses.field(default_factory=list)
+
+    def load(self, repo: str) -> ListingSnapshot | None:
+        self.loads += 1
+        return self.kept
+
+    def save(self, snapshot: ListingSnapshot) -> None:
+        self.saves.append(snapshot)
+        self.kept = snapshot
+
+
+def _record(number: int, *, title: str = "Title", body: str = "Text") -> IssueRecord:
+    return IssueRecord(
+        number=number,
+        title=title,
+        url=f"https://github.com/{REPO}/issues/{number}",
+        body=body,
+        updated_at=datetime(2026, 1, 1, 9, 0, tzinfo=UTC),
+    )
+
+
+def _seeded(repo: str = REPO) -> CountingStore:
+    """A store that keeps a fit snapshot of the issues 2 and 1 of `repo`."""
+    listed = {2: _record(2), 1: _record(1)}
+    return CountingStore(
+        snapshot_of(repo, listed, schema_key=LISTING_SCHEMA_KEY, full_at=STARTED, started=STARTED)
+    )
+
+
+def _listing(store: CountingStore) -> IncrementalListing:
+    return IncrementalListing(store, clock=lambda: STARTED + timedelta(minutes=5))
+
+
+def _nothing_changed(query: str) -> list[IssueRecord]:
+    assert query != FULL_LISTING
+    return []
+
+
+def test_a_second_listing_of_the_process_starts_from_the_snapshot_that_the_first_one_held() -> None:
+    """The lanes of a repository share one parsed snapshot: the store of the second listing is
+    not asked, and its records are the objects of the first read."""
+    first, second = _seeded(), _seeded()
+    one = _listing(first).read(REPO, _nothing_changed)
+    two = _listing(second).read(REPO, _nothing_changed)
+    assert (first.loads, second.loads) == (1, 0)
+    assert all(two[number] is one[number] for number in one)
+    assert list(two) == [2, 1]
+
+
+def test_a_read_with_no_change_saves_nothing_and_a_changed_record_is_saved_once() -> None:
+    first, second = _seeded(), _seeded()
+    listing = _listing(first)
+    listing.read(REPO, _nothing_changed)
+    listing.read(REPO, _nothing_changed)
+    assert (first.loads, len(first.saves)) == (1, 0)
+    changed = _record(2, title="New title")
+    listing.read(REPO, lambda query: [changed])
+    assert len(first.saves) == 1
+    again = _listing(second).read(REPO, lambda query: [_record(2, title="New title")])
+    assert (second.loads, len(second.saves), again[2].title) == (0, 0, "New title")
+
+
+def test_a_full_read_reads_the_whole_listing_and_holds_it() -> None:
+    first, second = _seeded(), _seeded()
+    whole = [_record(3), _record(1)]
+    full = IncrementalListing(first, full=True, clock=lambda: STARTED + timedelta(minutes=5))
+    full.read(REPO, lambda query: whole if query == FULL_LISTING else [])
+    listed = _listing(second).read(REPO, _nothing_changed)
+    assert (first.loads, len(first.saves), second.loads, list(listed)) == (0, 1, 0, [3, 1])
+
+
+def test_the_snapshot_that_the_process_holds_is_read_in_full_when_it_is_too_old() -> None:
+    store = _seeded()
+    old = IncrementalListing(store, clock=lambda: STARTED + timedelta(hours=25))
+    queries: list[str] = []
+
+    def read(query: str) -> list[IssueRecord]:
+        queries.append(query)
+        return [_record(3)]
+
+    old.read(REPO, read)
+    assert (queries, len(store.saves)) == ([FULL_LISTING], 1)
+
+
+def test_the_reads_of_two_repositories_do_not_wait_for_each_other() -> None:
+    """The first read holds the lock of its repository inside `read_issues`; the read of the
+    other repository ends before the first one is released."""
+    other = "example-org/other"
+    inside, release = threading.Event(), threading.Event()
+    first, second = _seeded(), _seeded(other)
+
+    def slow(query: str) -> list[IssueRecord]:
+        inside.set()
+        assert release.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        return []
+
+    blocked = threading.Thread(target=_listing(first).read, args=(REPO, slow))
+    blocked.start()
+    try:
+        assert inside.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        done: list[dict[int, IssueRecord]] = []
+        reader = threading.Thread(
+            target=lambda: done.append(_listing(second).read(other, _nothing_changed))
+        )
+        reader.start()
+        reader.join(THREAD_HANDOFF_BOUND_SECONDS)
+        finished = not reader.is_alive()
+    finally:
+        release.set()
+        blocked.join(THREAD_HANDOFF_BOUND_SECONDS)
+    assert (finished, [list(listed) for listed in done]) == (True, [[2, 1]])
+
+
+def test_the_reads_of_one_repository_run_one_after_the_other() -> None:
+    inside, release = threading.Event(), threading.Event()
+    first, second = _seeded(), _seeded()
+
+    def slow(query: str) -> list[IssueRecord]:
+        inside.set()
+        assert release.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        return []
+
+    blocked = threading.Thread(target=_listing(first).read, args=(REPO, slow))
+    blocked.start()
+    try:
+        assert inside.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        reader = threading.Thread(target=_listing(second).read, args=(REPO, _nothing_changed))
+        reader.start()
+        reader.join(0.3)
+        waiting = reader.is_alive()
+    finally:
+        release.set()
+        blocked.join(THREAD_HANDOFF_BOUND_SECONDS)
+    reader.join(THREAD_HANDOFF_BOUND_SECONDS)
+    assert (waiting, reader.is_alive(), second.loads) == (True, False, 0)
+
+
+def test_a_save_makes_no_text_of_the_json_and_the_file_loads_back(tmp_path: Path) -> None:
+    """A body with a character above U+FFFF makes Python hold the whole JSON text at 4 bytes for
+    each character, so the save writes the bytes of the serializer: its peak stays under 3 times
+    the size of the file."""
+    body = "x" * 20_000 + "\N{GRINNING FACE}"
+    listed = {number: _record(number, body=body) for number in range(100, 0, -1)}
+    snapshot = snapshot_of(
+        REPO, listed, schema_key=LISTING_SCHEMA_KEY, full_at=STARTED, started=STARTED
+    )
+    store = FileSnapshotStore(tmp_path)
+    tracemalloc.start()
+    try:
+        store.save(snapshot)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    size = store.path(REPO).stat().st_size
+    assert size > 2_000_000
+    assert (peak < 3 * size, store.load(REPO) == snapshot) == (True, True), (peak, size)
