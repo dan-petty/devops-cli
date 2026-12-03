@@ -34,7 +34,7 @@ dependencies = [
     "python-hcl2==8.2.0",
     "packaging==26.4",
     "platformdirs==4.14.9",
-    "fastapi==0.165.0",
+    "fastapi==0.165.1",
     "uvicorn==0.55.0",
     "tiktoken==0.14.0",
     "pydantic-ai[spec]==2.77.0",
