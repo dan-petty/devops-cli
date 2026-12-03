@@ -335,6 +335,20 @@ def test_a_blocked_path_prints_the_curl_exit_code_at_the_wait_deadline(
     assert sum(clock.waits) <= DEFAULT_PROBE_WAIT_SECONDS
 
 
+def test_the_exec_call_outlasts_the_curl_max_time(
+    process_fake: ProcessFake, clock: ClockFake
+) -> None:
+    """The exec timeout leaves headroom over `curl --max-time`, so a slow route ends with the exit
+    code 28 of curl and not with a `TimeoutExpired` of the exec call (#8163)."""
+    process_fake.answer(_is_http_exec, ProcessAnswer(stdout="200"))
+
+    _http()
+
+    (call,) = (call for call in process_fake.calls if _is_http_exec(call))
+    max_time = float(call.argv[call.argv.index("--max-time") + 1])
+    assert call.timeout > max_time
+
+
 def test_a_refused_connection_is_retried_until_the_policy_is_programmed(
     process_fake: ProcessFake, clock: ClockFake
 ) -> None:

@@ -717,6 +717,9 @@ DEFAULT_SERVICE_FORWARD_POLL_SECONDS: float = 0.5
 # Seconds that a throwaway pod has to reach the phase Running, and seconds that one TCP probe waits.
 DEFAULT_PROBE_POD_START_SECONDS: int = 120
 DEFAULT_PROBE_CONNECT_SECONDS: int = 3
+# Seconds that one `kubectl exec` call of a probe may run beyond the `curl --max-time` inside it, for
+# the start of the exec stream. The call must outlast curl, so that curl reports its own result.
+DEFAULT_PROBE_EXEC_MARGIN_SECONDS: int = 5
 # The pod stops itself after this time, so a pod that `kubectl delete` missed does not stay.
 DEFAULT_PROBE_POD_LIFETIME_SECONDS: int = 600
 # Seconds that an HTTP probe retries a refused connection, its overall deadline, and one wait between
