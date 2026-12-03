@@ -159,7 +159,7 @@ coverage = [
 ]
 # The docs site builder (#5152). Zensical is a beta from 0.1.0, so the pin is exact.
 docs = [
-    "axe-playwright-python==0.1.9",
+    "axe-playwright-python==0.1.10",
     "zensical==0.1.5",
 ]
 
