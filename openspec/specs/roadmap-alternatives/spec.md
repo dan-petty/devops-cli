@@ -142,7 +142,7 @@ A check SHALL post one comment with the marker `devops roadmap alternatives` whe
 - **THEN** the block holds `not-applicable`, the record holds `not-applicable`, and the check posts no comment
 
 ### Requirement: The comment lists the searches and the tools considered
-The comment SHALL be the event of a change of the result. After the marker, one line SHALL say that the result in the block of the body changed, name the result before the check (its verdict and its tool, or no check), and say that a person decides. One `<details>` block whose summary is `Searches (<count>)` SHALL then hold every tool whose facts the run read, each answered search with its number of results, and the sources. No query SHALL be outside it.
+The comment SHALL be the event of a change of the result. After the marker, one line SHALL say that the result in the block of the body changed, name the result before the check (its verdict and its tool, or no check), and say that refine decides what the new result means for the item. One `<details>` block whose summary is `Searches (<count>)` SHALL then hold every tool whose facts the run read, each answered search with its number of results, and the sources. No query SHALL be outside it.
 
 #### Scenario: Two searches with results
 - **WHEN** a run makes two searches and the fake search returns two results each
