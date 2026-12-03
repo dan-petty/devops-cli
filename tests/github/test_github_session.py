@@ -70,7 +70,7 @@ def test_the_session_is_one_per_identity(monkeypatch: pytest.MonkeyPatch) -> Non
     """One identity keeps one session; another token gets another one."""
     first = get_github_session()
     again = get_github_session()
-    monkeypatch.setattr(process, "_github_token", "B")
+    monkeypatch.setattr(process, "_github_tokens", {None: ("B", None)})
     assert (again is first, get_github_session().token) == (True, "B")
 
 
@@ -113,7 +113,7 @@ def test_a_session_keeps_its_own_identity_directory(monkeypatch: pytest.MonkeyPa
     """A session held across a token change still names its own identity's directory."""
     held = get_github_session()
     before = held.cache_dir
-    monkeypatch.setattr(process, "_github_token", "B")
+    monkeypatch.setattr(process, "_github_tokens", {None: ("B", None)})
     assert (held.cache_dir, get_github_session().cache_dir != before) == (before, True)
 
 
@@ -352,7 +352,7 @@ def test_a_token_change_closes_the_replaced_session(
     github_api.route("GET", "/user", github_json({"login": "octocat"}))
     replaced = get_github_session()
     replaced.rest("GET", "/user")
-    monkeypatch.setattr(process, "_github_token", "B")
+    monkeypatch.setattr(process, "_github_tokens", {None: ("B", None)})
     current = get_github_session()
     assert (current is replaced, [client.is_closed for client in clients]) == (False, [True])
 
@@ -376,7 +376,7 @@ from tests.support.fakes.github import GitHubApiFake, github_json
 dns = DnsFake()
 dns.add("api.github.com", PUBLIC_ADDRESS)
 install_resolver(dns)
-process._github_token = "child-token"
+process._github_tokens[None] = ("child-token", None)
 api = GitHubApiFake()
 api.route("GET", "/user", github_json({"login": "octocat"}))
 install_transport(api.transport)

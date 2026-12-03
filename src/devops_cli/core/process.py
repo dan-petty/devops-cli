@@ -286,15 +286,16 @@ def _validate_subprocess_cwd(cwd: Path | str | None) -> None:
         raise SecurityError(f"Subprocess cwd cannot reside in forbidden system directory: '{cwd}'.")
 
 
-# The process's one GitHub identity (#767): None until a lookup finds a token, then that token.
-# gh's token is kept for the life of the process. A GitHub App's installation token keeps when it
+# The tokens of the process's one GitHub identity (#767), each with when it expires, by the
+# permission set that it asks for: empty until a lookup finds a token. gh's token is kept for the
+# life of the process, under the key None. A GitHub App's installation token keeps when it
 # expires, and the next call after it comes within DEFAULT_GITHUB_APP_TOKEN_RENEW_SECONDS of that
-# time mints a new one (ADR 0015). A lookup that finds none is not kept, so the next gh call looks
-# again (#6671). A git child of a person keeps that failed lookup (`_git_lookup_failed`), so a
-# process with no login starts no `gh auth token` before each git call (#6691).
-_github_token: str | None = None
-_github_token_expires_at: datetime | None = None
-_github_token_permissions: frozenset[tuple[str, str]] | None = None
+# time mints a new one (ADR 0015). Each phase scope keeps its own token, so the lanes of the
+# Service, which are threads with their own scopes, mint no token when another lane changes its
+# scope (#7785). A lookup that finds none is not kept, so the next gh call looks again (#6671). A
+# git child of a person keeps that failed lookup (`_git_lookup_failed`), so a process with no login
+# starts no `gh auth token` before each git call (#6691).
+_github_tokens: dict[frozenset[tuple[str, str]] | None, tuple[str, datetime | None]] = {}
 _git_lookup_failed = False
 _GITHUB_TOKEN_LOCK = threading.Lock()
 _PHASE_TOKEN_PERMISSIONS: ContextVar[dict[str, str] | None] = ContextVar(
@@ -426,37 +427,28 @@ def _renewal_due(expires_at: datetime | None) -> bool:
 
 
 def _kept_token(permissions_key: frozenset[tuple[str, str]] | None) -> str:
-    """The kept installation token while it matches `permissions_key` and has not expired, else
-    "". The caller holds `_GITHUB_TOKEN_LOCK`."""
-    expires_at = _github_token_expires_at
-    if (
-        _github_token
-        and _github_token_permissions == permissions_key
-        and expires_at is not None
-        and expires_at > datetime.now(UTC)
-    ):
-        return _github_token
+    """The kept installation token of `permissions_key` while it has not expired, else "". The
+    caller holds `_GITHUB_TOKEN_LOCK`."""
+    kept = _github_tokens.get(permissions_key)
+    if kept is not None and kept[1] is not None and kept[1] > datetime.now(UTC):
+        return kept[0]
     return ""
 
 
 def _session_github_token() -> tuple[str, str]:
     """The session's token, looked up on first use; or "" and why there is none.
 
-    gh's token is kept for the life of the process, and an App's installation token until its
-    renewal is due or the active phase permission scope changes. A lookup that finds none is not
-    kept, so the next call looks again. When the renewal fails, the kept token serves until it
-    expires, and the next call mints again (#6671).
+    gh's token is kept for the life of the process, and an App's installation token of each phase
+    permission scope until its renewal is due. A lookup that finds none is not kept, so the next
+    call looks again. When the renewal fails, the kept token serves until it expires, and the next
+    call mints again (#6671).
     """
-    global _github_token, _github_token_expires_at, _github_token_permissions
     permissions = active_token_permissions() if acts_as_github_app() else None
     permissions_key = _permissions_key(permissions)
     with _GITHUB_TOKEN_LOCK:
-        if (
-            _github_token
-            and _github_token_permissions == permissions_key
-            and not _renewal_due(_github_token_expires_at)
-        ):
-            return _github_token, ""
+        held = _github_tokens.get(permissions_key)
+        if held is not None and not _renewal_due(held[1]):
+            return held[0], ""
         try:
             token, why, expires_at = _lookup_session_token()
         except GitHubUnreadError, GitHubRateLimitError:
@@ -464,11 +456,7 @@ def _session_github_token() -> tuple[str, str]:
                 raise
             token, why, expires_at = "", "", None
         if token:
-            _github_token, _github_token_expires_at, _github_token_permissions = (
-                token,
-                expires_at,
-                permissions_key,
-            )
+            _github_tokens[permissions_key] = (token, expires_at)
             return token, ""
         if kept := _kept_token(permissions_key):
             logger.warning(
@@ -503,7 +491,7 @@ def _git_github_token() -> str:
     lookup; a token that a later gh call finds reaches the next git child (#6671, #6691)."""
     global _git_lookup_failed
     with _GITHUB_TOKEN_LOCK:
-        if _git_lookup_failed and not _github_token:
+        if _git_lookup_failed and not _github_tokens:
             return ""
     token = _session_github_token()[0]
     if not token:
@@ -513,16 +501,12 @@ def _git_github_token() -> str:
 
 
 def reset_github_token() -> None:
-    """Forget the token and a failed lookup, so the next GitHub call looks it up or mints it
+    """Forget each token and a failed lookup, so the next GitHub call looks it up or mints it
     again."""
-    global _github_token, _github_token_expires_at, _github_token_permissions, _git_lookup_failed
+    global _git_lookup_failed
     with _GITHUB_TOKEN_LOCK:
-        (
-            _github_token,
-            _github_token_expires_at,
-            _github_token_permissions,
-            _git_lookup_failed,
-        ) = None, None, None, False
+        _github_tokens.clear()
+        _git_lookup_failed = False
 
 
 def is_local_gh_command(gh_args: list[str]) -> bool:

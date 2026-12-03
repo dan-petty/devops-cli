@@ -512,15 +512,21 @@ facts:
     reader: prometheus
     section: alerts
     query: >-
-      count by (namespace, container, reason) (max_over_time(
-      kube_pod_container_status_last_terminated_reason{namespace="devops"}[{range}]) == 1)
+      count by (namespace, container, reason) (max_over_time((
+      kube_pod_init_container_status_terminated_reason{namespace="devops"} or
+      kube_pod_container_status_terminated_reason{namespace="devops"} or
+      kube_pod_container_status_last_terminated_reason{namespace="devops"})[{range}:5m]) == 1)
     shape: rows
     base: 'kube_pod_container_info{namespace="devops"}'
     base_reason: >-
-      kube-state-metrics gives kube_pod_container_status_last_terminated_reason only for a
-      container that ended. kube_pod_container_info shows that it reads the namespace.
+      kube-state-metrics gives the end reason of an init container, such as the agent of a runner
+      Job, in its own metric, and the last end reason of a container that restarted, such as the
+      Service, in another. The query reads both and the end reason of a container that ended.
+      kube_pod_container_info shows that it reads the namespace.
     unit: containers
-    definition: The containers of namespace devops by the reason of their last end (SRE Q13).
+    definition: >-
+      The containers and init containers of namespace devops by the reason of their end (SRE
+      Q13).
   - id: prometheus.requests_over_allocatable
     reader: prometheus
     section: alerts

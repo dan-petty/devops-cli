@@ -2,6 +2,49 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.10](https://github.com/dan-petty/devops-cli/compare/v0.273.9...v0.273.10) (2026-12-03)
+
+
+### Bug Fixes
+
+* **k8s:** replace the roadmap key in one run and fix its models ([#8216](https://github.com/dan-petty/devops-cli/issues/8216)) ([19a2ce0](https://github.com/dan-petty/devops-cli/commit/19a2ce0e661ebebb80b8f053507e774d1e207582)), closes [#8157](https://github.com/dan-petty/devops-cli/issues/8157)
+* **roadmap:** give every runner Job one row of 4 CPUs and 11Gi ([#8219](https://github.com/dan-petty/devops-cli/issues/8219)) ([e9cdeb9](https://github.com/dan-petty/devops-cli/commit/e9cdeb96c8f36aed55a92c5e0db69e1db26ca465)), closes [#8213](https://github.com/dan-petty/devops-cli/issues/8213)
+
+## [0.273.9](https://github.com/dan-petty/devops-cli/compare/v0.273.8...v0.273.9) (2026-12-03)
+
+
+### Bug Fixes
+
+* **service:** share one parsed listing snapshot among the lanes ([#8220](https://github.com/dan-petty/devops-cli/issues/8220)) ([d65e7d0](https://github.com/dan-petty/devops-cli/commit/d65e7d08760728e72845d7fdfcb87ca2461ca115)), closes [#8211](https://github.com/dan-petty/devops-cli/issues/8211)
+
+## [0.273.8](https://github.com/dan-petty/devops-cli/compare/v0.273.7...v0.273.8) (2026-12-03)
+
+
+### Bug Fixes
+
+* **roadmap:** four kinds of attempts write a true result line ([#8215](https://github.com/dan-petty/devops-cli/issues/8215)) ([2d43dc3](https://github.com/dan-petty/devops-cli/commit/2d43dc36a537aff4fca31c9e7f373e470d6e7f8b))
+
+## [0.273.7](https://github.com/dan-petty/devops-cli/compare/v0.273.6...v0.273.7) (2026-12-03)
+
+
+### Bug Fixes
+
+* **k8s:** drop the legacy stage keys from the ConfigMaps ([#8225](https://github.com/dan-petty/devops-cli/issues/8225)) ([d968149](https://github.com/dan-petty/devops-cli/commit/d968149aecf2eef88ef5024aa8cb758fdba107a4)), closes [#8217](https://github.com/dan-petty/devops-cli/issues/8217)
+
+## [0.273.6](https://github.com/dan-petty/devops-cli/compare/v0.273.5...v0.273.6) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** skip pydantic-ai 2.78.0 and group it with fastmcp ([#8222](https://github.com/dan-petty/devops-cli/issues/8222)) ([72d5974](https://github.com/dan-petty/devops-cli/commit/72d5974a0ccbfed001f133f041dbec4ec6ec2064))
+
+## [0.273.5](https://github.com/dan-petty/devops-cli/compare/v0.273.4...v0.273.5) (2026-12-03)
+
+
+### Bug Fixes
+
+* **terraform:** pass the kube backend env to tf commands ([#8208](https://github.com/dan-petty/devops-cli/issues/8208)) ([#8209](https://github.com/dan-petty/devops-cli/issues/8209)) ([fca2e92](https://github.com/dan-petty/devops-cli/commit/fca2e9270d017e768a271a1f799967c9f949e738))
+
 ## [0.273.4](https://github.com/dan-petty/devops-cli/compare/v0.273.3...v0.273.4) (2026-12-03)
 
 

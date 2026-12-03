@@ -79,14 +79,25 @@ _PLAN_LABELS: dict[EntryState, str] = {
 }
 
 
+# What a person does about a live value that differs from the keyring, in the words of
+# `devops k8s push-secrets`, which has the option `--rotate`.
+ROTATE_HINT = (
+    "Rerun with --rotate to replace them with the keyring's, or delete the keyring entry to adopt "
+    "the live value."
+)
+
+
 @dataclass(frozen=True)
 class PushOptions:
-    """How a push runs. `strict_namespaces` (`--only`) fails on a missing namespace."""
+    """How a push runs. `strict_namespaces` (`--only`) fails on a missing namespace.
+    `differs_hint` ends the message of a live value that differs: a command with no option
+    `--rotate` gives the action in its own words."""
 
     context: str | None = None
     rotate: bool = False
     restart: bool = True
     strict_namespaces: bool = False
+    differs_hint: str = ROTATE_HINT
 
 
 @dataclass(frozen=True)
@@ -161,10 +172,12 @@ class SecretPlan:
 
 @dataclass
 class PushPlan:
-    """Every selected Secret's resolution, and the Secrets skipped for a missing namespace."""
+    """Every selected Secret's resolution, the Secrets skipped for a missing namespace, and
+    the `differs_hint` of the options."""
 
     secrets: list[SecretPlan]
     skipped_namespaces: list[ClusterSecret] = field(default_factory=list)
+    differs_hint: str = ROTATE_HINT
 
     def problems(self) -> list[EntryPlan]:
         """The entries that stop the push."""
@@ -495,11 +508,12 @@ def plan_push(selected: Sequence[ClusterSecret], options: PushOptions) -> PushPl
                     )
     for plan in plans:
         plan.entries = [resolved[plan.secret.ref, entry.key] for entry in plan.secret.entries]
-    return PushPlan(plans, skipped)
+    return PushPlan(plans, skipped, options.differs_hint)
 
 
 def describe_problems(plan: PushPlan) -> str:
-    """One message naming every missing source and every differing live value."""
+    """One message naming every missing source and every differing live value, with the action
+    that the caller of the push gave for a differing value."""
     problems = plan.problems()
     differs = [entry.problem for entry in problems if entry.state is EntryState.DIFFERS]
     others = [entry.problem for entry in problems if entry.state is not EntryState.DIFFERS]
@@ -508,9 +522,7 @@ def describe_problems(plan: PushPlan) -> str:
         parts.append("Missing or invalid sources: " + "; ".join(others) + ".")
     if differs:
         parts.append(
-            "Live values differ from the keyring: " + ", ".join(differs) + ". Rerun with "
-            "--rotate to replace them with the keyring's, or delete the keyring entry to adopt "
-            "the live value."
+            f"Live values differ from the keyring: {', '.join(differs)}. {plan.differs_hint}"
         )
     return " ".join(parts)
 

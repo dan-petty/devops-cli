@@ -79,6 +79,7 @@ from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import default_branch
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.implement.implement_pull import DraftKind, failed_log, kind_of
 from devops_cli.roadmap.item_comments import SectionForm, fit_comments
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, run_agent
@@ -365,8 +366,14 @@ def _outcome(report: AgentReport, *, rebased: bool) -> AgentOutcome:
         return AgentOutcome(kind=OutcomeKind.DONE, result=FixChecksResult.REBASED, **fields)
     reason = report.reason or MESSAGES.roadmap.agent_no_commit
     reason = f"{reason} Last message of the agent: {report.last_message}"
+    # The class of the run goes on as a value of its own: the reason holds the last message of
+    # the agent, which the classifier never reads (#3476, #8188).
     return AgentOutcome(
-        kind=OutcomeKind.STOPPED, result=FixChecksResult.FAILED, reason=reason, **fields
+        kind=OutcomeKind.STOPPED,
+        result=FixChecksResult.FAILED,
+        reason=reason,
+        failure=report.failure.value if report.failure else "",
+        **fields,
     )
 
 
@@ -422,6 +429,16 @@ def _result(outcome: AgentOutcome) -> FixChecksResult:
     if result not in _AGENT_RESULTS or (result in _PUSHES) != (outcome.kind is OutcomeKind.DONE):
         raise PhaseOutputError("The outcome of the agent phase names no result of the step")
     return result
+
+
+def _failure(outcome: AgentOutcome) -> FailureClass | None:
+    """The failure class of `outcome`, from `FailureClass` only, or None when it names none."""
+    if not outcome.failure:
+        return None
+    try:
+        return FailureClass(outcome.failure)
+    except ValueError as exc:
+        raise PhaseOutputError("The outcome of the agent phase names no failure class") from exc
 
 
 def _claim(client: Any, store: RoadmapStore, facts: FixRound) -> FixChecksReport | None:
@@ -559,11 +576,12 @@ def publish_round(
         counts = getattr(outcome, "counts", None)
         tokens = counts.get("tokens") if isinstance(counts, Mapping) else None
         result = _result(outcome)
+        failure = _failure(outcome)
         if result is FixChecksResult.REBASED and not judged.onto:
             raise PhaseOutputError("The outcome says rebased, and the round made no rebase")
         if result not in _PUSHES:
             end_round(store, facts, result)
-            return facts.report(result, _text(outcome.reason), tokens=tokens)
+            return facts.report(result, _text(outcome.reason), tokens=tokens, failure=failure)
         patch = read_output(
             folders, CONST_ROADMAP_PHASE_PATCH_FILE, limit=CONST_ROADMAP_PHASE_PATCH_MAX_BYTES
         )

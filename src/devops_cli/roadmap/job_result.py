@@ -215,6 +215,11 @@ INFRA_CLASSES: Final[frozenset[FailureClass]] = frozenset(
     }
 )
 
+# The name on the `stopped` line of `implement` that the watch row writes when it stops the item of
+# a delivery draft (#8183). The Job of the draft wrote `drafted` before, so the job grade report
+# reads the name and counts the two lines as one delivery (`roadmap/job_grade_report.py`).
+WATCH_STOP: Final[Mapping[str, str]] = MappingProxyType({"row": "watch"})
+
 
 def _name(value: str) -> str:
     return value if _NAME.fullmatch(value) else _OTHER
@@ -427,6 +432,7 @@ __all__ = [
     "LINE_PREFIX",
     "PIPELINE_VERSION",
     "SUCCESS_RESULTS",
+    "WATCH_STOP",
     "AttemptContext",
     "CountLimit",
     "JevResult",

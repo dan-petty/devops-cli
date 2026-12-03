@@ -89,7 +89,7 @@ def test_service_poll_skips_launch_while_paused_and_logs_end_time(
             repo=RepoRef("example/repo"),
             item=1,
             args=("roadmap", "implement"),
-            size=RunnerSize(max_files=1, cpu="1", memory="5Gi", sample="small", peak_bytes=100),
+            size=RunnerSize(cpu="1", memory="5Gi", sample="small", peak_bytes=100),
             name="runner-1",
             deadline=3600,
         )
@@ -254,7 +254,7 @@ def test_manual_launch_proceeds_while_paused_and_service_poll_launch_blocks(
         repo=RepoRef("example/repo"),
         item=2,
         args=("roadmap", "implement"),
-        size=RunnerSize(max_files=1, cpu="1", memory="5Gi", sample="small", peak_bytes=100),
+        size=RunnerSize(cpu="1", memory="5Gi", sample="small", peak_bytes=100),
         name="manual-runner-2",
         deadline=3600,
     )

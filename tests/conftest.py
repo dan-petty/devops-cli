@@ -920,6 +920,17 @@ def isolate_llm_response_cache(isolate_data_dir: Path):
 
 
 @pytest.fixture(autouse=True)
+def isolate_held_listings():
+    """Start each test as a new process for the listing snapshots: the process holds one parsed
+    snapshot of each repository (#8211), and a test must not read the one of an earlier test."""
+    from devops_cli.roadmap.stores.listing_snapshot import reset_held_listings
+
+    reset_held_listings()
+    yield
+    reset_held_listings()
+
+
+@pytest.fixture(autouse=True)
 def isolate_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Ensure tests run against an isolated temporary .data/ directory to protect user reviews."""
     from devops_cli.config.settings import reset_settings_cache
@@ -1161,7 +1172,7 @@ def pin_github_session(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 
     drop_session()
     process.reset_github_token()
-    monkeypatch.setattr(process, "_github_token", PINNED_GITHUB_TOKEN)
+    monkeypatch.setattr(process, "_github_tokens", {None: (PINNED_GITHUB_TOKEN, None)})
     yield PINNED_GITHUB_TOKEN
     drop_session()
 

@@ -53,7 +53,7 @@ from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
 from tests.support.paths import REPO_ROOT
-from tests.support.roadmap_job_result import result_lines
+from tests.support.roadmap_job_result import result_fields, result_lines
 from tests.support.roadmap_run import NOW
 
 JOBS = ("batch", "v1", "jobs")
@@ -441,6 +441,97 @@ def test_an_ended_job_logs_tokens_from_its_result_line(
         True,
         123.0,
     )
+
+
+@pytest.mark.parametrize(
+    ("printed", "klass", "infra"),
+    [
+        ({"result": "failed", "class": "provider"}, "provider", "true"),
+        ({"result": "wait", "class": "ci_infra"}, "ci_infra", "true"),
+        ({"result": "failed", "class": "no_change_in_fix"}, "no_change_in_fix", "false"),
+        ({"result": "failed", "class": "mallory"}, "none", "false"),
+        ({"result": "stopped"}, "none", "false"),
+    ],
+    ids=["provider", "wait", "no-change", "no-class-of-the-table", "no-class"],
+)
+def test_the_line_of_an_ended_job_holds_the_class_of_its_result_line(
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+    printed: dict[str, str],
+    klass: str,
+    infra: str,
+) -> None:
+    """The result line of the step names the class of its failure in the key `class`, and the
+    `roadmap job result:` line of the Job holds it, so the job grade leaves an infrastructure cut
+    out of its ratio (#8188). The row reads the log as data: a text that is no class of the
+    table gives no class."""
+    _round()
+    (job,) = _jobs(kube)
+    _end(job)
+    kube.core.answers["list_namespaced_pod"] = [pod(f"{job['metadata']['name']}-x1", "devops")]
+    line = json.dumps({"job": "fix_checks", "repo": REPO, "pull": 7, **printed})
+    kube.core.answers["read_namespaced_pod_log"] = f"Reading the checks\n{line}\n"
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _round()
+
+    (fields,) = result_fields(caplog)
+    assert (fields["result"], fields["class"], fields["infra"]) == (
+        printed["result"],
+        klass,
+        infra,
+    )
+
+
+@pytest.mark.parametrize(
+    ("deadline", "pods", "result", "klass", "infra"),
+    [
+        (True, [], "deadline", "timeout", "false"),
+        (False, [], "none", "ci_infra", "true"),
+        (
+            False,
+            [pod("x1", "devops", statuses=[status("runner", terminated(137, "OOMKilled"))])],
+            "none",
+            "oom",
+            "true",
+        ),
+        (
+            False,
+            [pod("x1", "devops", statuses=[status("runner", terminated(1, "Error"))])],
+            "error",
+            "none",
+            "false",
+        ),
+    ],
+    ids=["deadline", "no-pod", "killed-for-memory", "exit-1"],
+)
+def test_the_line_of_a_job_with_no_result_line_holds_the_class_of_its_end(
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+    deadline: bool,
+    pods: list[Any],
+    result: str,
+    klass: str,
+    infra: str,
+) -> None:
+    """A Job that left no result line has only its end (#8188). A `deadline` end is `timeout`. A
+    `none` end takes the class of the end of its pod, as the implement report gives it: `oom` for
+    a container that the kernel killed for its memory, else `ci_infra`. An `error` end is a
+    command that exited 1, which is a fault of the job, so it holds no class and stays in the
+    ratio."""
+    _round()
+    (job,) = _jobs(kube)
+    _end(job, "Failed")
+    if deadline:
+        job["status"]["conditions"][0]["reason"] = "DeadlineExceeded"
+    kube.core.answers["list_namespaced_pod"] = pods
+    kube.core.answers["read_namespaced_pod_log"] = "Reading the checks\n"
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _round()
+
+    (fields,) = result_fields(caplog)
+    assert (fields["result"], fields["class"], fields["infra"]) == (result, klass, infra)
 
 
 @pytest.mark.parametrize("printed_by", ["publish", "prepare"])

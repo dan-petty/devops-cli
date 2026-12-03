@@ -15,9 +15,11 @@ hold the budget.
 from __future__ import annotations
 
 import gc
+import threading
 import time
 import tracemalloc
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -138,3 +140,86 @@ def test_heap_round_loop_skips_past_bound_on_generated_tree(
     assert "generated tree" in exc_info.value.msg
     assert "61" in exc_info.value.msg
     assert len(github_api.sent) == 0
+
+
+LISTING_REPO = "example-org/repo1"
+LISTING_RECORDS = 2_000
+LISTING_LANES = 8
+LISTING_ROUNDS = 3
+
+
+def test_lanes_that_read_one_repository_hold_one_parsed_snapshot(tmp_path: Path) -> None:
+    """8 lanes, each with its own listing and store, read one snapshot of 2,000 records of 5 kB
+    for 3 rounds, and each round changes one record. A lane that parses and writes the snapshot for
+    itself holds one parse and one text of the JSON in each thread at the same time, which is more
+    than 4 times the size of the file (#8211)."""
+    from devops_cli.roadmap.stores.listing_snapshot import (
+        FULL_LISTING,
+        LISTING_SCHEMA_KEY,
+        FileSnapshotStore,
+        IncrementalListing,
+        snapshot_of,
+    )
+    from devops_cli.roadmap.stores.store import IssueRecord
+
+    started = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
+    listed = {
+        number: IssueRecord(
+            number=number,
+            title=f"Title {number}",
+            url=f"https://github.com/{LISTING_REPO}/issues/{number}",
+            body=f"{number:05d}" * 1_000,
+            updated_at=started - timedelta(hours=1),
+        )
+        for number in range(LISTING_RECORDS, 0, -1)
+    }
+    snapshot = snapshot_of(
+        LISTING_REPO, listed, schema_key=LISTING_SCHEMA_KEY, full_at=started, started=started
+    )
+    del listed
+    stores = [FileSnapshotStore(tmp_path / f"lane-{lane}") for lane in range(LISTING_LANES)]
+    for store in stores:
+        store.save(snapshot)
+    size = stores[0].path(LISTING_REPO).stat().st_size
+    del snapshot
+    gc.collect()
+    start = threading.Barrier(LISTING_LANES, timeout=THREAD_HANDOFF_BOUND_SECONDS)
+    errors: list[BaseException] = []
+
+    def lane(store: FileSnapshotStore) -> None:
+        listing = IncrementalListing(store, clock=lambda: started + timedelta(minutes=5))
+        queries: list[str] = []
+        try:
+            for round_ in range(LISTING_ROUNDS):
+                start.wait()
+                changed = IssueRecord(
+                    number=7,
+                    title=f"Round {round_}",
+                    url=f"https://github.com/{LISTING_REPO}/issues/7",
+                    body="7" * 5_000,
+                    updated_at=started + timedelta(minutes=round_),
+                )
+
+                def read(query: str, changed: IssueRecord = changed) -> list[IssueRecord]:
+                    queries.append(query)
+                    return [changed]
+
+                listing.read(LISTING_REPO, read)
+                assert FULL_LISTING not in queries
+        except BaseException as error:
+            errors.append(error)
+            start.abort()
+
+    threads = [threading.Thread(target=lane, args=(store,)) for store in stores]
+    gc.collect()
+    tracemalloc.start()
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(ROUND_LOOP_BOUND_SECONDS)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert errors == []
+    assert peak < 4 * size, f"peak {peak / MIB:.0f} MiB, file {size / MIB:.0f} MiB"

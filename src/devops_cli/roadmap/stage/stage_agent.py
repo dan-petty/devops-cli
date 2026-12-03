@@ -37,8 +37,11 @@ from pydantic_ai_harness.require_verification import (
 
 from devops_cli.exceptions import RoadmapTimeBudgetError
 from devops_cli.lang import MESSAGES
+from devops_cli.output import print_muted
+from devops_cli.roadmap.agent_run import ToolErrorClass, ToolOutcome
 from devops_cli.roadmap.phases.agent import windowed
 from devops_cli.roadmap.tool_metrics import observe_tool_calls
+from devops_cli.security.sanitizer import mask_secrets
 
 # A command may start with `uv run`, as a person runs it.
 _UV: Final[str] = r"(?:uv\s+run(?:\s+-\S+)*\s+)?"
@@ -60,6 +63,16 @@ class StageRunLog:
 
     unverified: CompletionUnverifiedEvent | None = None
     failed_checks: list[str] = field(default_factory=list)
+    calls: int = 0
+
+    def seen(self, tool: str, outcome: ToolOutcome, _error_class: ToolErrorClass) -> None:
+        """Write one line for a tool call, as the implement agent does (#8205). A line holds no
+        argument and no output: either can hold a secret."""
+        self.calls += 1
+        line = MESSAGES.roadmap.agent_tool_call.format(
+            number=self.calls, tool=tool, outcome=outcome.value
+        )
+        print_muted(mask_secrets(line), safe=True)
 
 
 def workspace_env(home: Path, config: Path | None) -> dict[str, str]:
@@ -89,7 +102,7 @@ def _hooks(log: StageRunLog, deadline: datetime) -> Hooks[None]:
             )
         return request_context
 
-    return observe_tool_calls(hooks, row="stage", toolset="coder")
+    return observe_tool_calls(hooks, row="stage", toolset="coder", seen=log.seen)
 
 
 def build_stage_agent(

@@ -10,6 +10,7 @@ time of the budget, and only a `ci_infra` end of the agent counts toward the spl
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import stat
@@ -36,6 +37,7 @@ from devops_cli.roadmap.stores.store import Item, StageRecordKey
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_stage import (
     STAGE_EMAIL,
     STAGE_NAME,
@@ -362,6 +364,7 @@ def _ended_agent(
     *,
     now: datetime,
     before: Callable[[int], None] | None = None,
+    requests: int = 0,
 ) -> tuple[Any, int]:
     config(roadmap={"stage": {"job": JOB}})
     folders, number = prepare_run(store, repo, tmp_path, now=now)
@@ -372,7 +375,7 @@ def _ended_agent(
         folders,
         plan_files(now.date()),
         candidate="# Keep the last comment\n\nIt keeps.\n",
-        outcome={"end": end},
+        outcome={"end": end, "requests": requests},
     )
     return publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now), number
 
@@ -467,3 +470,27 @@ def test_an_early_timeout_or_an_unverified_end_with_good_files_is_pushed(
 
     assert run.exit_code is StageJobExit.RESULT
     assert _record(store, number)["stage.pr"] == "5"
+
+
+def test_an_agent_run_with_many_requests_is_one_plan_call_and_a_first_pass(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The agent of the three-container Job is one plan call, however many model requests it
+    sends, so a staged attempt with no fix round is a first pass (#8205)."""
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        run, _ = _ended_agent(
+            store, gate_repo, tmp_path, config, "ended", now=datetime.now(UTC), requests=154
+        )
+
+    assert run.exit_code is StageJobExit.RESULT
+    (fields,) = result_fields(caplog)
+    assert [fields[key] for key in ("result", "first_pass", "plan_calls", "gate_returns")] == [
+        "staged",
+        "true",
+        "1",
+        "0",
+    ]

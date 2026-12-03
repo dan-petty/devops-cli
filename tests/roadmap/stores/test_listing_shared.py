@@ -116,9 +116,12 @@ def _round(
 
 
 def _new_process() -> None:
+    """Drop what a process keeps between rounds: the shared store and the held snapshots."""
     from devops_cli.roadmap.stores.listing_shared import reset_shared_snapshots
+    from devops_cli.roadmap.stores.listing_snapshot import reset_held_listings
 
     reset_shared_snapshots()
+    reset_held_listings()
 
 
 def _valkey_store(tier: ValkeyCacheTier) -> ValkeySnapshotStore:

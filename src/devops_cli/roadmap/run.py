@@ -2537,8 +2537,10 @@ def service_jobs(
     ledger that reads its record when the pod takes the rows (#6058). The lane
     that holds `intake` reads every issue through the listing snapshot in `state_dir`, as the
     scoped intake of a delivery does (#3670); its rounds and the scoped updates run one at a time
-    on its worker, so one writer keeps the snapshot of each repository. Each other lane reads
-    every issue through a snapshot of its own, which only its worker writes (#4854). Only the
+    on its worker, so one writer keeps the snapshot of each repository. Each other lane has its
+    own snapshot file, which only its worker writes (#4854). The lanes of a repository share one
+    parsed snapshot in the process, so a lane parses and writes the listing only when it changed
+    (#8211). Only the
     lane of `intake` reads the open work of the repository for `idle` after its round: each lane
     runs a round for each trigger, so one read gives the state that a read in each lane gave, at
     one request in place of one for each lane (#6012)."""

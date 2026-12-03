@@ -12,6 +12,10 @@
   "kubernetes": {
     "managerFilePatterns": ["/^k8s/devops/.+\\.ya?ml$/"]
   },
+  "pip-compile": {
+    "description": "The hashed requirements of the program copier of the Service image (#7785): Renovate runs the uv pip compile command of the header of python/copier.txt again, as for the tools of the devtools image.",
+    "managerFilePatterns": ["/^python/[^/]+\\.txt$/"]
+  },
   "customManagers": [
     {
       "customType": "regex",
@@ -95,9 +99,9 @@
       "groupName": "rumdl"
     },
     {
-      "description": "The actionlint image of the ci.yml step. The runner image and the devcontainer get actionlint from the devtools image.",
-      "matchPackageNames": ["kjanat/actionlint", "docker.io/kjanat/actionlint"],
-      "groupName": "actionlint"
+      "description": "pydantic-ai, its slim and harness packages and fastmcp move in one pull request, because each release of pydantic-ai-slim caps the fastmcp-slim version and pydantic-ai-harness pins pydantic-ai-slim (#8173).",
+      "matchPackageNames": ["pydantic-ai", "pydantic-ai-slim", "pydantic-ai-harness", "fastmcp"],
+      "groupName": "pydantic-ai"
     },
     {
       "description": "The devtools image of .devcontainer/Dockerfile, of the root Dockerfile and of each workflow that names it, for each manager: one pull request moves every reference. The runner image builds FROM the image, so the update is a fix. A group takes the prefix of its first update, so the group sets the prefix itself.",
@@ -120,6 +124,16 @@
       "prBodyNotes": [
         "Before the merge, run `devcontainer upgrade --workspace-folder . --config .devcontainer/image/devcontainer.json` in the devcontainer on this branch and push `.devcontainer/image/devcontainer-lock.json`; Renovate runs no upgrade task until #6020."
       ]
+    },
+    {
+      "description": "pydantic-ai 2.78.0 requires fastmcp-slim<4.2.6, and fastmcp 4.2.6 is the newest fastmcp, so uv finds no solution (#8173). Skip 2.78.0 and its harness 0.78.0, which pins pydantic-ai-slim==2.78.0. The next release of each package is a candidate again. Check: pydantic-ai-slim 2.79.0 or later, or a 2.78 patch, requires fastmcp-slim above 4.2.6.",
+      "matchPackageNames": ["pydantic-ai", "pydantic-ai-slim"],
+      "allowedVersions": "!=2.78.0"
+    },
+    {
+      "description": "pydantic-ai-harness 0.78.0 pins pydantic-ai-slim==2.78.0, which the rule above skips.",
+      "matchPackageNames": ["pydantic-ai-harness"],
+      "allowedVersions": "!=0.78.0"
     },
     {
       "description": "google-genai <= 2.34.0 (via pydantic-ai[spec]) restricts tenacity to <9.2.0.",

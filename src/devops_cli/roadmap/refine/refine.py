@@ -4884,7 +4884,10 @@ def _refine_selected_candidates(
                     actor=actor,
                     open_numbers=open_numbers,
                 )
-            except AICredentialsError:
+            except AICredentialsError as refused:
+                # A refused key says nothing about the item, so the round writes nothing to it.
+                # The error line of the item shows the outage in the result lines (#8184).
+                _log_attempt(repo, RefineFailure.of(cand, refused))
                 raise
             except GitHubNotAnIssueError as gone:
                 gone.require_issue(cand.number)

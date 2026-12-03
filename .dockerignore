@@ -10,3 +10,4 @@
 **/*.pyo
 !package.json
 !package-lock.json
+!python/copier.txt

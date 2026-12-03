@@ -10,8 +10,8 @@ named `RepoRef.unit_name(FIX_CHECKS, "<pr>:<head>:<check>", item)`, so the same 
 give the same name and a second create gets 409. The Job runs `devops roadmap step fix-checks
 --repo <owner/name> --pull <pr> --head <head> --check <check>`, with `--confirm` in mode `on`, and
 without it in mode `plan`, where the step logs the action that it would take and writes nothing.
-The Job has the large row of the size table: it runs the check of a whole pull request again, and
-the row reads no plan. Its deadline is `fix_checks_deadline`.
+The Job has the row of the size table: it runs the check of a whole pull request again. Its
+deadline is `fix_checks_deadline`.
 
 **One Job for each pull request.** While a fix Job of a pull request runs or waits, no unit of that
 pull request gets a Job (#6018). Thus two checks that fail on one head do not hold two model
@@ -99,7 +99,8 @@ from devops_cli.k8s.cluster_job import (
     RUNNER_TEMPLATE,
     UNIT_KEY_ANNOTATION,
 )
-from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
+from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState, PodEnd
+from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import (
     CREATED_AT_ANNOTATION,
@@ -150,8 +151,7 @@ _RESULT_CONTAINERS: Final[tuple[str, ...]] = (
 # The `job` value of the result line of each step (`FixChecksReport.to_json`, `FixConflictReport`).
 _STEP_JOB: Final[str] = "fix_checks"
 _CONFLICT_STEP_JOB: Final[str] = "fix_conflict"
-_SMALL = RUNNER_SIZES[0]
-_LARGE = RUNNER_SIZES[-1]
+_ROW = RUNNER_SIZES[0]
 # The units that the record of one item keeps, the last written first to go after the others.
 _MAX_UNITS: Final[int] = 8
 # Fix-conflict results that end resolution of a conflicting head without retry (#5028).
@@ -337,7 +337,7 @@ def fix_unit(
         repo=ref,
         item=due.item,
         args=fix_args(repo, due, confirm=confirm),
-        size=_LARGE,
+        size=_ROW,
         name=ref.unit_name(ServiceRow.FIX_CHECKS, _attempt_key(due, attempt), due.item),
         deadline=fix_checks_deadline(load_settings().roadmap.implement),
         annotations={
@@ -359,7 +359,7 @@ def fix_conflict_unit(
         repo=ref,
         item=due.item,
         args=fix_conflict_args(repo, due, confirm=confirm),
-        size=_SMALL,
+        size=_ROW,
         name=ref.unit_name(ServiceRow.FIX_CONFLICT, _attempt_key(due, attempt), due.item),
         deadline=fix_checks_deadline(load_settings().roadmap.implement),
         annotations={
@@ -391,11 +391,18 @@ class _OutcomeEntry:
     outcome: str
     tokens: int | None = None
     reason: str = ""
+    failure: FailureClass | None = None
+
+
+def _class_of(value: object) -> FailureClass | None:
+    """The failure class that the key `class` of a result line names (#8188), or None. The row
+    reads the log as data: a text that is no class of the table gives no class."""
+    return FailureClass(value) if isinstance(value, str) and value in FailureClass else None
 
 
 def _result_entry(log: str, step_job: str = _STEP_JOB) -> _OutcomeEntry | None:
-    """The result, optional tokens, and optional reason of the last result line of `step_job` in
-    `log`, or None."""
+    """The result, optional tokens, optional reason and optional failure class of the last result
+    line of `step_job` in `log`, or None."""
     for line in reversed(log.splitlines()):
         text = line.strip()
         if not text.startswith("{"):
@@ -412,7 +419,7 @@ def _result_entry(log: str, step_job: str = _STEP_JOB) -> _OutcomeEntry | None:
                 else None
             )
             reason = str(data.get("reason") or "")
-            return _OutcomeEntry(str(data["result"]), tokens, reason)
+            return _OutcomeEntry(str(data["result"]), tokens, reason, _class_of(data.get("class")))
     return None
 
 
@@ -489,19 +496,30 @@ def _result_entry_of_job(
 def _outcome_with_tokens(
     api: ClusterJobs, job: ClusterJob, step_job: str = _STEP_JOB
 ) -> _OutcomeEntry:
-    """The outcome, optional token count, and reason of ended Job `job`: the result of its result
-    line, else `deadline` when its deadline ended it, else `error` for a command that exited 1,
-    else `none` (#7151, #6359)."""
+    """The outcome, optional token count, reason and failure class of ended Job `job`: the result
+    of its result line, else `deadline` when its deadline ended it, else `error` for a command
+    that exited 1, else `none` (#7151, #6359). A Job with no result line has only its end, so its
+    class comes from that end (#8188): `timeout` for `deadline`, and for `none` the class of the
+    end of its pod, as the implement report gives it. An `error` end is a fault of the job, such
+    as a refused checkout, so it holds no class and stays in the ratio of the job grade."""
     found = _result_entry_of_job(api, job.name, step_job=step_job)
     if found is not None:
         return found
     if job.reason == _DEADLINE_REASON:
-        return _OutcomeEntry(OUTCOME_DEADLINE)
+        return _OutcomeEntry(OUTCOME_DEADLINE, failure=FailureClass.TIMEOUT)
     try:
-        exit_status = api.pod_end(job.name).exit_status
+        pod = api.pod_end(job.name)
     except ClusterJobError:
-        exit_status = None
-    return _OutcomeEntry(OUTCOME_ERROR if exit_status == _ERROR_EXIT else OUTCOME_NONE)
+        pod = PodEnd()
+    if pod.exit_status == _ERROR_EXIT:
+        return _OutcomeEntry(OUTCOME_ERROR)
+    evidence = FailureEvidence(
+        exit_status=pod.exit_status,
+        container_reason=pod.container_reason,
+        pod_reason=pod.reason,
+        pod_message=pod.message,
+    )
+    return _OutcomeEntry(OUTCOME_NONE, failure=classify_failure(evidence))
 
 
 def _is_moved_head_skip(outcome: str, reason: str) -> bool:
@@ -529,6 +547,7 @@ def _log_reported_job(
         repo,
         int(item) if item.isdecimal() else None,
         entry.outcome,
+        failure=entry.failure,
         counts=counts,
         names={"end": job.reason or job.state.value},
     )

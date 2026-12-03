@@ -89,6 +89,8 @@ test "$(id -u)" = 1000
 gh --version
 git --version
 openspec --version
+# The onboard rows of the Service render the template with the program copier (#7785).
+copier --version
 # The driver of the browser client starts: it is a Node runtime that needs a system library (#8050).
 python -c 'from playwright.sync_api import sync_playwright; sync_playwright().start().stop()'
 if command -v uv; then exit 1; fi

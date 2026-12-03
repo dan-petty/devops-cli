@@ -77,6 +77,7 @@ from devops_cli.exceptions.tools import DependencyError, ToolExecutionError
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.gate import GateCheck, check_openspec
 from devops_cli.openspec.scaffold import scaffold_design, scaffold_proposal, scaffold_tasks
+from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of, sigterm_raises
 from devops_cli.roadmap.failure import FailureClass, StepName
@@ -676,6 +677,25 @@ def _end_of(error: AgentRunError | DevOpsCLIError) -> StageEnd:
     return StageEnd.CI_INFRA
 
 
+def _log_stop(end: StageEnd, error: AgentRunError | DevOpsCLIError) -> None:
+    """Write one line for the error that stopped the agent: the end, the type of the error and its
+    HTTP status. The line holds no text of the model and no text of the body of the answer, so a
+    person finds the cause of a failed model call in the log of the Job (#8205)."""
+    status = (
+        error.status_code
+        if isinstance(error, ModelHTTPError)
+        else error.status
+        if isinstance(error, AIClientError)
+        else None
+    )
+    print_muted(
+        MESSAGES.roadmap.stage_agent_stopped.format(
+            end=end.value, error=type(error).__name__, status="none" if status is None else status
+        ),
+        safe=True,
+    )
+
+
 def _counts(messages: list[ModelMessage]) -> dict[str, int]:
     """The counts of a run from its messages."""
     responses = [message for message in messages if isinstance(message, ModelResponse)]
@@ -763,6 +783,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
                 raise AttemptKilled(kill_of(time_budget, killed)) from None
             except (AgentRunError, DevOpsCLIError) as error:
                 end = _end_of(error)
+                _log_stop(end, error)
     finally:
         shutil.rmtree(home, ignore_errors=True)
     if end is StageEnd.ENDED and log.unverified is not None:
@@ -989,7 +1010,9 @@ class _Publish:
             return self.refuse(self.failure(FailureClass.PLAN_DEFECT, reason))
         self.attempt = StageAttempt(
             self.state.item,
-            plan_calls=outcome.requests,
+            # One agent run is one plan call, however many model requests it sent: the first-pass
+            # rule allows one plan call (#8205).
+            plan_calls=1,
             tokens=outcome.input_tokens + outcome.output_tokens,
             seconds=outcome.seconds,
         )

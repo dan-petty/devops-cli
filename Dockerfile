@@ -73,6 +73,21 @@ RUN npm ci --omit=optional --ignore-scripts --no-audit --no-fund && \
     npm prune --offline --ignore-scripts --no-audit --no-fund && \
     find node_modules -mindepth 1 -maxdepth 1 -type d -empty -delete
 
+# The program copier of the onboard rows, for the Service and MCP server images (#7785), in a venv
+# of its own on the Python of these images. `python/copier.txt` holds its requirements with their
+# hashes, which `uv pip compile` writes from `python/copier.in`, as the devtools image installs
+# copier. The venv of the devtools image runs on another Python path, so this stage builds its own.
+# The project does not depend on copier: the rows run the program and do not import the library,
+# because the library needs `jinja2-ansible-filters`, which is GPL-3.0 (docs/repos/onboard.md).
+FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS copier
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=bind,source=python/copier.txt,target=/tmp/copier.txt \
+    export UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_NO_BUILD=1 && \
+    uv venv --python /usr/local/bin/python3.14 /usr/local/lib/copier && \
+    uv pip sync --require-hashes --python /usr/local/lib/copier/bin/python /tmp/copier.txt && \
+    rm -f /usr/local/lib/copier/.lock
+
 # The runner: the pod of a cluster Job in which `devops roadmap implement` runs its steps (#2667).
 # The devtools image gives the tools that the steps, the gate and the hooks run: git, gh, uv,
 # Python, Node, OpenSpec, actionlint, promtool, Trivy, OpenTofu, shellcheck, curl, jq and others.
@@ -190,8 +205,9 @@ COPY --link --from=uv-seed-build /cache /cache
 COPY --link --from=uv-seed-record /seed.json /seed.json
 
 # The layers of the Service and MCP server images that a change of `src/` keeps: git, the Node
-# runtime, gh and OpenSpec, and the venv of the runtime requirements. gh comes from the devtools
-# image, and OpenSpec from the `openspec` stage. The image holds no uv, curl or pip.
+# runtime, gh, OpenSpec and copier, and the venv of the runtime requirements. gh comes from the
+# devtools image, OpenSpec from the `openspec` stage and copier from the `copier` stage. The image
+# holds no uv, curl or pip.
 FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS service-deps
 
 # libatomic1: the Node runtime inside the Python package `playwright`, which runs the browser client
@@ -206,7 +222,9 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --link --from=devtools /usr/local/bin/gh /usr/local/bin/gh
 COPY --link --from=openspec /usr/local/lib/openspec /usr/local/lib/openspec
-RUN ln -s ../lib/openspec/node_modules/@fission-ai/openspec/bin/openspec.js /usr/local/bin/openspec
+COPY --link --from=copier /usr/local/lib/copier /usr/local/lib/copier
+RUN ln -s ../lib/openspec/node_modules/@fission-ai/openspec/bin/openspec.js /usr/local/bin/openspec && \
+    ln -s ../lib/copier/bin/copier /usr/local/bin/copier
 
 RUN groupadd -g 1000 devops && \
     useradd -u 1000 -g 1000 -m -d /home/devops -s /bin/bash devops
