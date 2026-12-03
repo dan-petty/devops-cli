@@ -389,6 +389,7 @@ class InMemoryRoadmapStore(RoadmapStore):
         author_association: str | None = DEFAULT_ROADMAP_MEMORY_AUTHOR_ASSOCIATION,
         author_login: str | None = None,
         sub_issues: int = 0,
+        sub_issues_closed: int = 0,
         parent: int | None = None,
         updated_at: datetime | None = None,
     ) -> int:
@@ -399,7 +400,8 @@ class InMemoryRoadmapStore(RoadmapStore):
         milestone. Seeding records no change. `author_association` is the author's relation to
         the repository, the owner's unless given, since GitHub gives one for every issue, and
         `author_login` is the author's login.
-        `sub_issues` is how many sub-issues GitHub records for it, and `parent` is the issue
+        `sub_issues` is how many sub-issues GitHub records for it, `sub_issues_closed` how many of
+        them are closed, and `parent` is the issue
         that has it as a sub-issue. The issue is created now by the store's clock, and closed
         now when seeded closed, and last changed at `updated_at` when that is given. `body` is
         kept as given, so a test can seed a record block.
@@ -427,6 +429,7 @@ class InMemoryRoadmapStore(RoadmapStore):
             updated_at=as_utc(updated_at) if updated_at is not None else now,
             closed_at=now if state is GitHubState.CLOSED else None,
             sub_issues=sub_issues,
+            sub_issues_completed=sub_issues_closed,
             parent=parent,
         )
         return number

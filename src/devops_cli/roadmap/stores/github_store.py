@@ -236,6 +236,9 @@ class _IssuePayload(BaseModel):
     closed_at: datetime | None = None
     comments: int = 0
     sub_issues: int = Field(default=0, validation_alias=AliasPath("sub_issues_summary", "total"))
+    sub_issues_completed: int = Field(
+        default=0, validation_alias=AliasPath("sub_issues_summary", "completed")
+    )
     blocked_by: int = Field(
         default=0, validation_alias=AliasPath("issue_dependencies_summary", "total_blocked_by")
     )
@@ -298,6 +301,7 @@ class _IssuePayload(BaseModel):
             merged_at=self.merged_at,
             comments=self.comments,
             sub_issues=self.sub_issues,
+            sub_issues_completed=self.sub_issues_completed,
             parent=self.parent,
             blocked_by=self.blocked_by,
             job_record=decode_job_record(held, issue=f"#{self.number}", number=self.number),

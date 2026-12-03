@@ -18,10 +18,12 @@ from devops_cli.roadmap.stores.store import (
 from tests.support.fakes.github import (
     API,
 )
+from tests.support.fakes.github_repository import GitHubFake
 from tests.support.roadmap_github_store import (
     ISSUES_IN_MILESTONE,
     OPEN_ISSUES,
     REPO,
+    fake_store,
     issue_payload,
     labeled,
     read,
@@ -212,3 +214,26 @@ def test_the_listing_gives_the_merge_time_of_a_merged_pull_request_and_null_for_
     merged = {record.number: record.merged_at for record in store.listing()}
 
     assert merged == {7: datetime(2026, 11, 11, 10, 0, tzinfo=UTC), 8: None}
+
+
+def test_an_item_keeps_the_total_of_sub_issues_and_counts_the_closed_ones() -> None:
+    """`sub_issues_summary` gives the total and the completed count in the listing, so the
+    store reads both with no other request (#8218): intake reads the total, and the tracker
+    test reads the open count."""
+    labels = ("type/bug", "priority/p1-high")
+    github = GitHubFake(REPO)
+    github.seed_issue(1, labels=labels, sub_issues=1, sub_issues_closed=1)
+    github.seed_issue(2, labels=labels, sub_issues=2, sub_issues_closed=1)
+    github.seed_issue(3, labels=labels)
+    store = fake_store(github)
+
+    counts = {
+        number: (read(store, number).sub_issues, read(store, number).sub_issues_completed)
+        for number in (1, 2, 3)
+    }
+    trackers = {number: read(store, number).is_tracker for number in (1, 2, 3)}
+
+    assert (counts, trackers) == (
+        {1: (1, 1), 2: (2, 1), 3: (0, 0)},
+        {1: False, 2: True, 3: False},
+    )

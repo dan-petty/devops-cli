@@ -141,6 +141,7 @@ class GitHubFake:
         labels: Iterable[str] = (),
         milestone: str | None = None,
         sub_issues: int = 0,
+        sub_issues_closed: int = 0,
         parent: int | None = None,
         parent_repo: str | None = None,
         pull_request: bool = False,
@@ -149,7 +150,8 @@ class GitHubFake:
         updated_at: datetime | None = None,
     ) -> None:
         """Issue `number` with `labels` and `body`, which may hold a record block. It has
-        `sub_issues` sub-issues, which GitHub counts in each issue's `sub_issues_summary`. It is
+        `sub_issues` sub-issues, `sub_issues_closed` of them closed, which GitHub counts in each
+        issue's `sub_issues_summary`. It is
         a sub-issue of issue `parent` of `parent_repo`, this repository by default, which GitHub
         gives in each issue's `parent_issue_url`. Its author has `author_association` with the
         repository and the login `author_login`, which GitHub gives in `user.login`."""
@@ -174,7 +176,11 @@ class GitHubFake:
             "created_at": "2026-10-01T00:00:00Z",
             "updated_at": _wire(updated_at or datetime(2026, 10, 2, tzinfo=UTC)),
             "comments": 0,
-            "sub_issues_summary": {"total": sub_issues, "completed": 0, "percent_completed": 0},
+            "sub_issues_summary": {
+                "total": sub_issues,
+                "completed": sub_issues_closed,
+                "percent_completed": 100 * sub_issues_closed // sub_issues if sub_issues else 0,
+            },
             "issue_dependencies_summary": {
                 "blocked_by": 0,
                 "blocking": 0,
