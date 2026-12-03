@@ -187,11 +187,20 @@ def _mint(
     return key
 
 
+# This command has no option `--rotate`, so the message of a live value that differs from the
+# keyring names the two commands that replace the live value.
+_DIFFERS_HINT = (
+    f"Run `devops k8s push-secrets --only {TARGET_REF} --rotate` to replace them with the "
+    "keyring's, or run `devops k8s bootstrap-roadmap-key --force` to replace both with a new key."
+)
+
+
 def _push_roadmap_secret(context: str | None, *, rotate: bool = False) -> None:
     """Push Secret devops/roadmap-service-llm-key to the cluster. With `rotate`, the keyring
     value replaces a live value that differs, as `devops k8s push-secrets --rotate` does."""
     secrets, _ = secrets_by_ref([TARGET_REF], table=CLUSTER_SECRETS)
-    run_push(secrets, PushOptions(context=context, rotate=rotate), mode=PushMode.PUSH)
+    options = PushOptions(context=context, rotate=rotate, differs_hint=_DIFFERS_HINT)
+    run_push(secrets, options, mode=PushMode.PUSH)
 
 
 def _permit_models(gateway: _Gateway, key: str, models: list[str]) -> None:

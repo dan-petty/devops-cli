@@ -610,6 +610,25 @@ def test_dry_run_with_a_stored_key_prints_the_names_and_the_steps(
     assert (web.recorded, fake_cluster.applies()) == ([], [])
 
 
+def test_a_stored_key_that_differs_from_the_live_secret_names_commands_that_exist(
+    fake_cluster: FakeCluster, gateway: KeyGateway, stored_key: str, product_base: Path
+) -> None:
+    """The command has no option `--rotate`, so its message names the two commands that
+    replace the live value."""
+    gateway.hold(stored_key, models=SERVICE_MODELS)
+    fake_cluster.add_secret(
+        *SECRET, {"api-key": "sk-key-of-another-run-0001"}, manager="devops-cli"
+    )
+
+    result = _run()
+
+    message = _message(result)
+    assert result.exit_code != 0
+    assert "devops k8s push-secrets --only devops/roadmap-service-llm-key --rotate" in message
+    assert "devops k8s bootstrap-roadmap-key --force" in message
+    assert ("Rerun with --rotate" in message, fake_cluster.applies()) == (False, [])
+
+
 @pytest.fixture
 def old_key(stored_key: str, gateway: KeyGateway) -> str:
     """The state before a rotation: the stored key holds the alias on the gateway, with a model

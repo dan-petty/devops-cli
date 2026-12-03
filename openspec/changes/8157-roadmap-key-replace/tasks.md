@@ -16,11 +16,11 @@
 
 ## 3. Behavior: the message of a live value that differs
 
-- [ ] 3.1 In `tests/commands/k8s/test_bootstrap_roadmap_key.py`, write a test of a run with a stored key against a live Secret that differs: the message names `devops k8s push-secrets --only devops/roadmap-service-llm-key --rotate` and `devops k8s bootstrap-roadmap-key --force`. In `tests/k8s/test_cluster_secret_push.py`, compare the full sentence of the message of `push-secrets`
+- [x] 3.1 In `tests/commands/k8s/test_bootstrap_roadmap_key.py`, write a test of a run with a stored key against a live Secret that differs: the message names `devops k8s push-secrets --only devops/roadmap-service-llm-key --rotate` and `devops k8s bootstrap-roadmap-key --force`. In `tests/k8s/test_cluster_secret_push.py`, compare the full sentence of the message of `push-secrets`
   - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_bootstrap_roadmap_key.py tests/k8s/test_cluster_secret_push.py` fails before the change
-- [ ] 3.2 In `src/devops_cli/k8s/secret_push.py`, add `PushOptions.differs_hint` with the text of `push-secrets` as its default, and print it in `describe_problems`. In `roadmap_key_bootstrap.py`, give the sentence of the key command
+- [x] 3.2 In `src/devops_cli/k8s/secret_push.py`, add `PushOptions.differs_hint` with the text of `push-secrets` as its default, and print it in `describe_problems`. In `roadmap_key_bootstrap.py`, give the sentence of the key command
   - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_bootstrap_roadmap_key.py tests/k8s/test_cluster_secret_push.py`
-- [ ] 3.3 Regenerate the command reference
+- [x] 3.3 Regenerate the command reference
   - Verification: `$ uv run devops docs generate --check`
 
 ## 4. Documents
