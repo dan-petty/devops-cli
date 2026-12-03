@@ -2004,6 +2004,34 @@ def test_the_job_of_an_item_that_closed_before_the_report_counts_once_and_stops_
     ) == (1, "succeeded", None)
 
 
+def test_a_failed_job_with_no_result_of_a_closed_item_counts_the_class_of_its_end(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """The pull request of the item merged during the run, and the Job then failed with no result.
+    The round stops nothing and writes no comment. It still counts the class of the end of the Job
+    once, in the counter of failures and in the gauge of failures in a row (#8176)."""
+    number = seed_staged(store)
+    _round(store, staged_repo)
+    name = _jobs(kube)[0]["metadata"]["name"]
+    store.close(number, CloseReason.COMPLETED)
+    _end(kube, "Failed")
+    kube.core.answers["list_namespaced_pod"] = [
+        pod(f"{name}-x1", namespace="devops", statuses=[status("runner", running())])
+    ]
+    kube.core.answers["read_namespaced_pod_log"] = "MemoryError: Cannot allocate memory"
+    before = _failures("oom")
+
+    _round(store, staged_repo)
+    _round(store, staged_repo)
+
+    assert (
+        _failures("oom") - before,
+        _consecutive_failures_count("oom"),
+        _record(store, number).get("implement.stopped"),
+        _comments(store, number),
+    ) == (1, 1, None, [])
+
+
 def test_a_closed_item_whose_job_the_cluster_no_longer_holds_is_not_reported(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:

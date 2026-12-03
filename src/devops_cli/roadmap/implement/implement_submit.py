@@ -63,8 +63,10 @@ counter `devops_cli_service_implement_jobs_total` counts the same Job once with 
 `failed`, whatever the state of the Job: a runner that writes its stop exits 0 (#4703). The runner
 records the class of its own stop in `implement.failure`. A Job that left the item without a result
 has only its log, so the round classifies that log (`failure.py`), records the class with the stop,
-and names the class and the action left in its comment. The runner pod is not scraped, so the Service
-counts.
+and names the class and the action left in its comment. A Job that failed with no result on an item
+that the round does not stop, such as an item that closed during the run, gets its class the same
+way: the round counts the class and writes it on the result line, and records no stop (#8176). The
+runner pod is not scraped, so the Service counts.
 
 **Needs fix.** The plan leaves out a Staged item while its draft holds the label `verdict/fix-plan`
 of a plan with an open finding (`implement.py`, #4477). The round returns such an item once for
@@ -282,30 +284,33 @@ def _recorded_failure(item: Item) -> FailureClass | None:
 
 
 def _failure_of(
-    item: Item, log: str, *, pod: PodEnd, stops: bool, stalled: bool
+    item: Item, log: str, *, pod: PodEnd, stops: bool, stalled: bool, failed: bool
 ) -> FailureClass | None:
     """The class of the failure that a Job left. A stop that the runner wrote has its class on
     record. A Job that left the item without a result has only its log and the status of its pod,
     so the class comes from them (#3065, #3727): the exit status and the reason of the container,
     and the reason and the message of a pod that the kubelet evicted (#5960). A Job that the
     Service ended for a stall went over its deadline, which is the exit status 143 of a Job over
-    its active deadline (#3063). A Job that ended with a result has no failure."""
-    if stops:
-        evidence = (
-            FailureEvidence(text=log, exit_status=_DEADLINE_EXIT_STATUS)
-            if stalled
-            else FailureEvidence(
-                text=log,
-                exit_status=pod.exit_status,
-                container_reason=pod.container_reason,
-                pod_reason=pod.reason,
-                pod_message=pod.message,
-            )
+    its active deadline (#3063). A Job that `failed` and left no result gets the class of its end
+    also when the report stops nothing, as for an item that closed during the run (#8176). Each
+    other Job that the report does not stop has no failure."""
+    if not stops:
+        if _record(item, ImplementRecordKey.STOPPED):
+            return _recorded_failure(item)
+        if not failed or _record(item, ImplementRecordKey.RESULT):
+            return None
+    evidence = (
+        FailureEvidence(text=log, exit_status=_DEADLINE_EXIT_STATUS)
+        if stalled
+        else FailureEvidence(
+            text=log,
+            exit_status=pod.exit_status,
+            container_reason=pod.container_reason,
+            pod_reason=pod.reason,
+            pod_message=pod.message,
         )
-        return classify_failure(evidence)
-    if _record(item, ImplementRecordKey.STOPPED):
-        return _recorded_failure(item)
-    return None
+    )
+    return classify_failure(evidence)
 
 
 def _comment(
@@ -422,7 +427,9 @@ def _report(
         return
     stops = _settles_as_stop(item)
     stall = ended.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED) if ended else None
-    failure = _failure_of(item, log, pod=pod, stops=stops, stalled=stall is not None)
+    stalled = stall is not None
+    failed = ended is not None and ended.state is JobState.FAILED
+    failure = _failure_of(item, log, pod=pod, stops=stops, stalled=stalled, failed=failed)
     digest = _record(item, ImplementRecordKey.JOB_DIGEST)
     if stops or ended is None:
         store.comment(
@@ -464,7 +471,7 @@ def _report(
                 },
             )
         else:
-            failure = _recorded_failure(item)
+            failure = _failure_of(item, log, pod=pod, stops=False, stalled=stalled, failed=failed)
             result = _attempt_result(item)
     _emit_implement_metrics(repo, item, _outcome(state, failure), failure, new_tokens)
     log_implement_attempt(
@@ -499,10 +506,9 @@ def _report(
 
 
 def _attempt_result(item: Item) -> str:
-    """The result of the attempt of a Job, as its runner recorded it: `drafted`, `yielded`,
-    `returned` or `stopped`. A Job that recorded no result, such as a pod that the kernel killed,
-    stopped (#4845). So did a Job that left its item out and is an attempt, after the free ones
-    (#8001)."""
+    """The result of the attempt of a Job, as its runner recorded it: `drafted`, `yielded` or
+    `stopped`. A Job that recorded no result, such as a pod that the kernel killed, stopped
+    (#4845). So did a Job that left its item out and is an attempt, after the free ones (#8001)."""
     recorded = _record(item, ImplementRecordKey.RESULT)
     results = {result.value for result in ImplementResult} - {ImplementResult.SKIPPED.value}
     return recorded if recorded in results else ImplementResult.STOPPED.value
@@ -631,7 +637,9 @@ def _create(
     record that fails after the create would leave a Job that no item names, and a Job that dies
     early would leave its item eligible for a new Job in every round. A create that fails takes the
     record and the claim back. A round that dies between the two leaves a record of a Job that does
-    not exist, which the next round reports as gone and stops the item for. The name of the Job, or
+    not exist, which the next round reports as gone and stops the item for. The record also loses
+    the result, the tool counts and the repair rounds of an earlier Job of the item, so the report
+    of this Job reads only the counts that its own runner wrote (#8176). The name of the Job, or
     None, with nothing written, when an agent or a person claimed the item since the plan."""
     number = target.item.number
     settings = load_settings().roadmap.implement
@@ -642,6 +650,8 @@ def _create(
         ImplementRecordKey.JOB: name,
         ImplementRecordKey.JOB_STATE: None,
         ImplementRecordKey.RESULT: None,
+        ImplementRecordKey.TOOLS: None,
+        ImplementRecordKey.REPAIR_ROUNDS: None,
         ImplementRecordKey.JOB_DIGEST: image_digest(cronjob, RUNNER_TEMPLATE),
     }
     if not service_claim(store, number, marks):

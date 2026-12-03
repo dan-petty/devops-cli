@@ -8,6 +8,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 
 from devops_cli.ai.client.models import AIClientError
 from devops_cli.exceptions import RoadmapRefineError
@@ -38,6 +39,9 @@ FALSE_PREMISE = Finding(
     problem="The issue does not say that the item needs a design.",
     quote=READY.problem_statement,
 )
+# A fact that no source answers, and a body with a question that no answer names.
+OPEN_FACT = QuestionAnswer(question="Where is the sample function?", answer="?", kind="fact")
+BODY_QUESTION = "Body\n\n## Key questions\n- *Which store holds the record?*\n"
 
 
 def _document(prompt: str) -> dict[str, Any]:
@@ -80,8 +84,7 @@ def _form_check_failure(*, open_question: bool = False) -> RefinementProposal:
     )
     if not open_question:
         return proposal
-    question = QuestionAnswer(question="Where is the sample function?", answer="?", kind="fact")
-    return proposal.model_copy(update={"key_questions": [question]})
+    return proposal.model_copy(update={"key_questions": [OPEN_FACT]})
 
 
 def test_a_form_check_failure_writes_its_class_and_its_parts_on_the_result_line(
@@ -131,6 +134,84 @@ def test_a_form_check_beside_an_open_question_writes_the_class_form_check(
         "form_check",
         "acceptance_criteria.0.then",
     )
+
+
+def _no_source(store: InMemoryRoadmapStore, model_fake: ModelFake) -> None:
+    """A fact of the proposal that no source answers."""
+    seed_item(store, "New", "P1-High")
+    model_fake.answer(READY.model_copy(update={"key_questions": [OPEN_FACT]}))
+
+
+def _no_answer(store: InMemoryRoadmapStore, model_fake: ModelFake) -> None:
+    """A question of the body that no answer of the proposal names."""
+    seed_item(store, "New", "P1-High", body=BODY_QUESTION)
+    model_fake.answer(READY)
+
+
+def _stopped_investigation(store: InMemoryRoadmapStore, model_fake: ModelFake) -> None:
+    """An investigation that ends with no proposal while a fact stays open."""
+    _no_source(store, model_fake)
+    model_fake.route(
+        lambda prompt: "open_questions" in prompt,
+        UnexpectedModelBehavior("Exceeded maximum output retries (2)"),
+    )
+
+
+def _refusal_of_the_review(store: InMemoryRoadmapStore, model_fake: ModelFake) -> None:
+    """A review that refuses the ready proposal for an item that a bot opened."""
+    _seed_of_a_bot(store)
+    model_fake.route(_is_review, Verification(findings=[FALSE_PREMISE]))
+    model_fake.answer(READY)
+
+
+def _form_check_and_no_source(store: InMemoryRoadmapStore, model_fake: ModelFake) -> None:
+    """A criterion with an empty `then` beside a fact that no source answers."""
+    seed_item(store, "New", "P1-High")
+    model_fake.answer(_form_check_failure(open_question=True))
+
+
+@pytest.mark.parametrize(
+    ("fails", "failure_class", "names"),
+    [
+        (_no_source, "none", {"failed_1": "missing_source"}),
+        (_no_answer, "none", {"failed_1": "unanswered_question"}),
+        (
+            _stopped_investigation,
+            "none",
+            {"failed_1": "investigation_stopped", "failed_2": "missing_source"},
+        ),
+        (_refusal_of_the_review, "none", {"failed_1": "judge_refused"}),
+        (
+            _form_check_and_no_source,
+            "form_check",
+            {"failed_1": "acceptance_criteria.0.then", "failed_2": "missing_source"},
+        ),
+    ],
+)
+def test_a_job_failure_names_each_failed_check_on_the_result_line(
+    store: InMemoryRoadmapStore,
+    git_repo: Path,
+    model_fake: ModelFake,
+    caplog: pytest.LogCaptureFixture,
+    fails: Callable[[InMemoryRoadmapStore, ModelFake], None],
+    failure_class: str,
+    names: dict[str, str],
+) -> None:
+    """A round whose job failed writes the fixed name of each failed check on its result line, so
+    a query can count the failed attempts by their check. A check that is no form check has no
+    class of the failure taxonomy, so its line keeps `class=none` (#8176)."""
+    fails(store, model_fake)
+
+    with caplog.at_level(logging.INFO):
+        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+
+    (line,) = (each for each in result_fields(caplog) if each["job"] == "refine")
+    assert (
+        line["result"],
+        line["success"],
+        line["class"],
+        {key: value for key, value in line.items() if key.startswith("failed_")},
+    ) == ("retry", "false", failure_class, names)
 
 
 def test_a_round_logs_the_next_step_of_each_item_and_the_class_of_a_failed_model_call(
@@ -431,8 +512,6 @@ def test_failed_acceptance_criteria_with_stopped_investigation_records_stop_reas
 ) -> None:
     """A failed `acceptance_criteria` form check after a stopped investigation names the
     investigation stop reason and criterion count on the result line (#7266)."""
-    from pydantic_ai.exceptions import UnexpectedModelBehavior
-
     seed_item(store, "New", "P1-High")
     open_fact = QuestionAnswer(question="Where is the helper?", answer="?", kind="fact")
     empty_with_fact = READY.model_copy(

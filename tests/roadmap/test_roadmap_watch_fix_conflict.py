@@ -16,6 +16,7 @@ from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     COMPONENT_LABEL,
+    OUTCOME_ANNOTATION,
     RUNNER_TEMPLATE,
     UNIT_KEY_ANNOTATION,
     template_container,
@@ -27,13 +28,15 @@ from devops_cli.roadmap.fix_checks_row import (
     run_fix_conflict_round,
 )
 from devops_cli.roadmap.job_launcher import launch
+from devops_cli.roadmap.steps.fix_conflict import FixConflictReport, FixConflictResult
 from devops_cli.roadmap.stores.store import FixConflictRecordKey, ItemField
 from devops_cli.roadmap.watch_row import watch_round
 from tests.support.fakes.github import GitHubApiFake, github_json
-from tests.support.fakes.kubernetes import FakeCluster
+from tests.support.fakes.kubernetes import FakeCluster, pod
 from tests.support.fakes.process import ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
+from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_run import NOW, REPO
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "cluster")
@@ -298,3 +301,43 @@ def test_fix_conflict_respects_model_slot_limit_and_reports_ended_unit(
     held = store.item(issue)
     assert held is not None
     assert FixConflictRecordKey.UNITS in held.job_record
+
+
+@pytest.mark.parametrize(
+    ("result", "lines"),
+    [(FixConflictResult.PLANNED, []), (FixConflictResult.STOPPED, ["stopped"])],
+)
+def test_a_dry_run_of_fix_conflict_writes_no_result_line(
+    store: InMemoryRoadmapStore,
+    cluster: FakeCluster,
+    config: Callable[..., Path],
+    caplog: pytest.LogCaptureFixture,
+    result: FixConflictResult,
+    lines: list[str],
+) -> None:
+    """In mode `plan` the Job runs the step with no `--confirm`, and the step ends `planned`: a
+    dry run, which is no attempt. The round reports the Job and writes no `roadmap job result:`
+    line for it. A Job with another result still writes its line (#8176)."""
+    config(roadmap={"fix_conflict": {"mode": "plan"}})
+    issue = store.seed_issue("Dry run", fields={ItemField.PRIORITY: "P1-High"})
+    due = FixConflictDue(pull=21, base="main", head=HEAD, item=issue)
+    (name,) = run_fix_conflict_round(REPO, [due], now=NOW).created
+    (job,) = cluster.custom_objects.objects[("batch", "v1", "jobs")]
+    job["status"] = {
+        "conditions": [
+            {"type": "Complete", "status": "True", "lastTransitionTime": NOW.isoformat()}
+        ]
+    }
+    ended = FixConflictReport(repo=REPO, pull=21, result=result, head=HEAD, reason="A reason.")
+    cluster.core.answers["list_namespaced_pod"] = [pod(f"{name}-x1", "devops")]
+    cluster.core.answers["read_namespaced_pod_log"] = f"{ended.to_json()}\n"
+
+    with caplog.at_level(logging.INFO):
+        reported = run_fix_conflict_round(REPO, [due], now=NOW + timedelta(seconds=40)).reported
+
+    (held,) = cluster.custom_objects.objects[("batch", "v1", "jobs")]
+    assert (
+        reported,
+        [line["result"] for line in result_fields(caplog) if line["job"] == "fix_conflict"],
+        held["metadata"]["annotations"][OUTCOME_ANNOTATION],
+    ) == ({name: result.value}, lines, result.value)

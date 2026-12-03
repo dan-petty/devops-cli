@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-import copy
 import json
 import logging
 from typing import Any
 
 import pytest
-import yaml
 
+from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.roadmap.run import STATUS_LANE_ROWS
-from devops_cli.roadmap.stores.store import ImplementRecordKey, Item, ItemField
+from devops_cli.roadmap.stores.store import CloseReason, ImplementRecordKey, Item, ItemField
 from tests.support.fakes.github import GitHubApiFake
-from tests.support.fakes.kubernetes import FakeCluster, pod
+from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated, waiting
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
+from tests.support.job_templates import cronjob_template
 from tests.support.roadmap_implement import route_pull_status, seed_staged
 from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo
@@ -27,6 +26,8 @@ JOBS = ("batch", "v1", "jobs")
 CRONJOBS = ("batch", "v1", "cronjobs")
 STARTED = "2026-11-12T10:00:00Z"
 ENDED = "2026-11-12T10:20:00Z"
+# The counts of the tool calls that the runner of a Job records with its result.
+TOOLS = json.dumps({"calls": 37, "errors": 2, "top": "shell", "class": "exit_nonzero"})
 
 
 @pytest.fixture
@@ -42,8 +43,7 @@ def api(github_api: GitHubApiFake) -> GitHubApiFake:
 
 @pytest.fixture
 def kube(cluster: FakeCluster) -> FakeCluster:
-    template = yaml.safe_load((REPO_ROOT / "k8s/devops/cronjob-runner.yaml").read_text("utf-8"))
-    cluster.custom_objects.objects[CRONJOBS] = [copy.deepcopy(template)]
+    cluster.custom_objects.objects[CRONJOBS] = [cronjob_template(RUNNER_TEMPLATE)]
     return cluster
 
 
@@ -54,11 +54,19 @@ def _held(store: InMemoryRoadmapStore, number: int) -> Item:
 
 
 def _ended_job(
-    store: InMemoryRoadmapStore, repo: StageRepo, kube: FakeCluster, condition: str
+    store: InMemoryRoadmapStore,
+    repo: StageRepo,
+    kube: FakeCluster,
+    condition: str,
+    *,
+    earlier: dict[ImplementRecordKey, str] | None = None,
 ) -> tuple[int, str]:
     """One round makes the Job of a Staged item, and the Job controller then ends it: it started
-    at `STARTED` and got `condition` at `ENDED`."""
+    at `STARTED` and got `condition` at `ENDED`. `earlier` holds the marks that an earlier Job of
+    the item left in its record."""
     number = seed_staged(store)
+    if earlier:
+        store.set_marks(_held(store, number), earlier)
     IMPLEMENT_ROW.runner(store=store, repo=STAGE_REPO, clone_path=repo.clone)
     job: dict[str, Any] = kube.custom_objects.objects[JOBS][0]
     job["status"] = {
@@ -104,6 +112,87 @@ def test_a_job_that_the_kernel_killed_logs_a_stopped_attempt_with_its_class_and_
     ]
 
 
+def test_a_killed_job_of_an_item_that_closed_during_its_run_logs_the_class_of_its_pod_end(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The pull request of the item merged while the Job ran, so the item is closed and the
+    report stops nothing. The kernel killed the container `agent` for its memory: the line still
+    holds the class of that end, which is a cut of the infrastructure (#8176)."""
+    number, name = _ended_job(store, staged_repo, kube, "Failed")
+    store.close(number, CloseReason.COMPLETED)
+    kube.core.answers["list_namespaced_pod"] = [
+        pod(
+            f"{name}-x1",
+            namespace="devops",
+            init_containers=("prepare", "agent"),
+            containers=("publish",),
+            init_statuses=[
+                status("prepare", terminated(0)),
+                status("agent", terminated(137, "OOMKilled")),
+            ],
+            statuses=[status("publish", waiting("PodInitializing"))],
+        )
+    ]
+    kube.core.answers["read_namespaced_pod_log"] = {("devops", f"{name}-x1", "agent"): b""}
+
+    with caplog.at_level(logging.INFO):
+        IMPLEMENT_ROW.runner(store=store, repo=STAGE_REPO, clone_path=staged_repo.clone)
+
+    assert result_fields(caplog) == [
+        {
+            "job": "implement",
+            "repo": STAGE_REPO,
+            "item": f"#{number}",
+            "result": "stopped",
+            "success": "false",
+            "class": "oom",
+            "infra": "true",
+            "first_pass": "false",
+            "repair_rounds": "0",
+            "tokens": "0",
+            "seconds": "1200",
+            "pipeline": "1",
+            "unit": "-",
+        }
+    ]
+    assert _held(store, number).job_record.get(ImplementRecordKey.STOPPED) is None
+
+
+def test_a_job_that_left_no_result_logs_no_counts_of_an_earlier_job(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The record of the item holds the tool counts and the repair rounds of an earlier Job. The
+    write that records the new Job clears them, so the line of a Job that left no result holds
+    none of them (#8176)."""
+    number, _ = _ended_job(
+        store,
+        staged_repo,
+        kube,
+        "Failed",
+        earlier={ImplementRecordKey.TOOLS: TOOLS, ImplementRecordKey.REPAIR_ROUNDS: "2"},
+    )
+    store.set_field(_held(store, number), ItemField.STATUS, "In Progress")
+    kube.core.answers["read_namespaced_pod_log"] = "MemoryError: Cannot allocate memory\n"
+
+    with caplog.at_level(logging.INFO):
+        IMPLEMENT_ROW.runner(store=store, repo=STAGE_REPO, clone_path=staged_repo.clone)
+
+    (line,) = result_fields(caplog)
+    assert (
+        line["result"],
+        line["repair_rounds"],
+        sorted(key for key in line if key.startswith("tool_")),
+    ) == ("stopped", "0", [])
+
+
 def test_a_job_whose_runner_ended_at_the_draft_logs_a_success(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
@@ -112,7 +201,8 @@ def test_a_job_whose_runner_ended_at_the_draft_logs_a_success(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The line of a Job that ended at the draft names the draft (`pull`), so the job grade scores
-    the lines of one pull request by that pull request (#6559)."""
+    the lines of one pull request by that pull request (#6559). It holds the counts of the tool
+    calls that the runner recorded with its result (#5179)."""
     number, _ = _ended_job(store, staged_repo, kube, "Complete")
     store.set_field(
         _held(store, number),
@@ -123,6 +213,7 @@ def test_a_job_whose_runner_ended_at_the_draft_logs_a_success(
             ImplementRecordKey.PR: "42",
             ImplementRecordKey.REPAIR_ROUNDS: "2",
             ImplementRecordKey.SPEND: json.dumps({"input_tokens": 800, "output_tokens": 200}),
+            ImplementRecordKey.TOOLS: TOOLS,
         },
     )
     kube.core.answers["read_namespaced_pod_log"] = "The draft pull request is open.\n"
@@ -143,7 +234,11 @@ def test_a_job_whose_runner_ended_at_the_draft_logs_a_success(
             "repair_rounds": "2",
             "tokens": "1000",
             "seconds": "1200",
+            "tool_calls": "37",
+            "tool_errors": "2",
             "pull": "42",
+            "tool_error_top": "shell",
+            "tool_error_class": "exit_nonzero",
             "pipeline": "1",
             "unit": "-",
         }

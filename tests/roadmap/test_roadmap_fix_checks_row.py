@@ -53,6 +53,7 @@ from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
 from tests.support.paths import REPO_ROOT
+from tests.support.roadmap_job_result import result_lines
 from tests.support.roadmap_run import NOW
 
 JOBS = ("batch", "v1", "jobs")
@@ -68,6 +69,15 @@ PLANNED_LINE = json.dumps(
         "pull": 7,
         "result": "planned",
         "reason": "Plan: repair",
+    }
+)
+STOPPED_LINE = json.dumps(
+    {
+        "job": "fix_checks",
+        "repo": REPO,
+        "pull": 7,
+        "result": "stopped",
+        "reason": "Hard cap reached (5 rounds)",
     }
 )
 
@@ -335,8 +345,8 @@ def test_an_ended_job_is_reported_once_with_the_result_of_its_result_line(
     (job,) = _jobs(kube)
     _end(job)
     kube.core.answers["list_namespaced_pod"] = [pod(f"{job['metadata']['name']}-x1", "devops")]
-    kube.core.answers["read_namespaced_pod_log"] = f"Reading the checks\n{PLANNED_LINE}\n"
-    before = _count("planned")
+    kube.core.answers["read_namespaced_pod_log"] = f"Reading the checks\n{STOPPED_LINE}\n"
+    before = _count("stopped")
 
     with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
         first = _round()
@@ -348,12 +358,40 @@ def test_an_ended_job_is_reported_once_with_the_result_of_its_result_line(
         first.reported,
         second.reported,
         held["metadata"]["annotations"][OUTCOME_ANNOTATION],
-        _count("planned") - before,
+        _count("stopped") - before,
         len(lines),
-        "result=planned" in lines[0],
+        "result=stopped" in lines[0],
         "tokens=" not in lines[0],
         len(_jobs(kube)),
-    ) == ({job["metadata"]["name"]: "planned"}, {}, "planned", 1, 1, True, True, 1)
+    ) == ({job["metadata"]["name"]: "stopped"}, {}, "stopped", 1, 1, True, True, 1)
+
+
+def test_a_dry_run_writes_no_result_line_and_counts_planned(
+    kube: FakeCluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A Job of mode `plan` runs the step with no `--confirm`, and the step ends `planned`: it
+    judged the pull request and repaired nothing. That is a dry run and no attempt, so the round
+    writes no `roadmap job result:` line for it. It still writes the outcome on the Job and adds
+    one to `devops_cli_service_fix_checks_jobs_total{result=\"planned\"}` (#8176)."""
+    _round()
+    (job,) = _jobs(kube)
+    _end(job)
+    kube.core.answers["list_namespaced_pod"] = [pod(f"{job['metadata']['name']}-x1", "devops")]
+    kube.core.answers["read_namespaced_pod_log"] = f"Reading the checks\n{PLANNED_LINE}\n"
+    before = _count("planned")
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        first = _round()
+        second = _round()
+
+    (held,) = _jobs(kube)
+    assert (
+        first.reported,
+        second.reported,
+        result_lines(caplog),
+        _count("planned") - before,
+        held["metadata"]["annotations"][OUTCOME_ANNOTATION],
+    ) == ({job["metadata"]["name"]: "planned"}, {}, [], 1, "planned")
 
 
 def test_an_ended_job_logs_tokens_from_its_result_line(
