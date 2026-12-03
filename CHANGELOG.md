@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.273.2](https://github.com/dan-petty/devops-cli/compare/v0.273.1...v0.273.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **repos:** keep the roadmap record of the onboarding issue ([#8193](https://github.com/dan-petty/devops-cli/issues/8193)) ([c1dc10b](https://github.com/dan-petty/devops-cli/commit/c1dc10bd3afffdbc1c15134b02eac60c3ad67111)), closes [#7967](https://github.com/dan-petty/devops-cli/issues/7967)
+* **roadmap:** read funnel references of the item repository only ([#8196](https://github.com/dan-petty/devops-cli/issues/8196)) ([f8d4cfa](https://github.com/dan-petty/devops-cli/commit/f8d4cfa5a3e6ca1b4a977c00533f046752cd9f9e)), closes [#8178](https://github.com/dan-petty/devops-cli/issues/8178)
+* **roadmap:** stage publish keeps an exit code of 0 from prepare ([#8201](https://github.com/dan-petty/devops-cli/issues/8201)) ([#8202](https://github.com/dan-petty/devops-cli/issues/8202)) ([f340593](https://github.com/dan-petty/devops-cli/commit/f3405939f24c93eb346cc9a092535d812eb1f9f1))
+
 ## [0.273.1](https://github.com/dan-petty/devops-cli/compare/v0.273.0...v0.273.1) (2026-12-03)
 
 
