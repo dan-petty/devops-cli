@@ -4522,12 +4522,12 @@ class RoadmapMessages:
         "next attempt."
     )
     # The stage Job of one item (#5483).
-    stage_job_item_needs: str = "--job-item needs --confirm and no --item."
     stage_phase_options: str = (
-        "A phase other than all runs only with --job-item, --confirm and --work <folder>."
+        "The stage Job needs --job-item, --confirm, --phase prepare|agent|publish and "
+        "--work <folder>."
     )
     stage_phase_source: str = (
-        "--source goes only with --phase prepare and --phase all: the agent phase works in the "
+        "--source goes only with --phase prepare: the agent phase works in the "
         "clone of prepare, and publish clones the repository itself."
     )
     stage_job_token_scope_refused: str = (

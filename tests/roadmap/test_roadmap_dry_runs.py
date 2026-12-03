@@ -34,7 +34,7 @@ from tests.support.fakes.model import ModelFake
 from tests.support.fakes.process import ProcessFake
 
 REPO = "dan-petty/devops-cli"
-JOBS = ("intake", "refine", "alternatives", "stage", "implement")
+JOBS = ("intake", "refine", "alternatives", "implement")
 
 REGISTRY_COUNTS: Final[tuple[tuple[str, str, str], ...]] = (
     ("name", "stage_requests", "src/devops_cli/roadmap/request_plan.py"),
@@ -125,7 +125,6 @@ def test_an_exported_dry_run_with_confirm_is_refused_and_makes_no_request(
         ("intake", "--plan"),
         ("refine", "--confirm"),
         ("alternatives", "--plan"),
-        ("stage", "--plan"),
         ("implement", "--plan"),
     ],
 )

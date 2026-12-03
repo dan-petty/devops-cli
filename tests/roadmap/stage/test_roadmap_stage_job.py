@@ -10,25 +10,18 @@ from __future__ import annotations
 import copy
 import logging
 import re
-import time
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
 import yaml
 
-from devops_cli.config.constants import CONST_ROADMAP_STATUS_NEW
 from devops_cli.exceptions import GitOperationError
-from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap import run
-from devops_cli.roadmap.refine.refine import NextStep
 from devops_cli.roadmap.run import STATUS_LANE_ROWS, FailureLedger, JobOutcome, run_due_jobs
 from devops_cli.roadmap.stage.stage import LeftOut, StageApplied, StagePlan, emit_stage_results
-from devops_cli.roadmap.stage.stage_change import StageSplit
-from devops_cli.roadmap.stage.stage_job import StageJobExit
-from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey, StageRecordKey
+from devops_cli.roadmap.stores.store import ItemField
 from devops_cli.telemetry.instruments import ROADMAP_STAGE_TOTAL
-from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import REPO_ROOT
@@ -37,15 +30,11 @@ from tests.support.roadmap_stage import (
     STAGE_REPO,
     VALID_REPORT,
     StageRepo,
-    heavy_group,
-    no_findings,
-    run_stage_jobs,
     seed_stageable,
     validate_args,
 )
 
 if TYPE_CHECKING:
-    from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.kubernetes import FakeCluster
     from tests.support.fakes.model import ModelFake
     from tests.support.fakes.openspec import OpenSpecFake
@@ -201,80 +190,6 @@ def test_three_rounds_that_fail_outside_any_item_suspend_the_row(
 # ── The stage Job of each item ────────────────────────────────────────────────
 
 
-def test_the_job_counts_its_item_with_the_repository(
-    store: InMemoryRoadmapStore,
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    otlp: FakeCollector,
-) -> None:
-    github_api.route("POST", f"/repos/{STAGE_REPO}/pulls", OPENED)
-    github_api.route(
-        "POST",
-        f"/repos/{STAGE_REPO}/pulls/5/requested_reviewers",
-        github_json({"requested_reviewers": []}),
-    )
-    number = seed_stageable(store)
-    no_findings(model_fake)
-    model_fake.answer(make_stage_proposal())
-
-    run_stage_jobs(store, stage_repo, number)
-
-    points = otlp.points(ROADMAP_STAGE_TOTAL.name)
-    assert len(points) == 1
-    attrs, value = points[0]
-    assert (attrs["repo"], attrs["result"], value) == (STAGE_REPO, "staged", 1.0)
-
-
-def test_the_jobs_count_staged_needs_split_failed_and_skipped_items_once_each(
-    store: InMemoryRoadmapStore,
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    otlp: FakeCollector,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    github_api.route("POST", f"/repos/{STAGE_REPO}/pulls", OPENED)
-    github_api.route(
-        "POST",
-        f"/repos/{STAGE_REPO}/pulls/5/requested_reviewers",
-        github_json({"requested_reviewers": []}),
-    )
-    seed_stageable(store)
-    seed_stageable(store, "fix(roadmap): the job drops a label")
-    seed_stageable(store, "fix(roadmap): the job drops a tag")
-    seed_stageable(store, "wip: no type")
-    heavy = heavy_group(stage_repo)
-    stuck = make_stage_proposal(groups=[heavy])
-    no_findings(model_fake)
-    model_fake.answer(
-        make_stage_proposal(),
-        stuck,
-        StageSplit(groups=[heavy]),
-        make_stage_proposal(pull_request_body="Closes #12 when it merges."),
-    )
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STAGE_STEP_TOKENS", "6000")
-
-    runs = run_stage_jobs(store, stage_repo, 1, 2, 3, 4)
-
-    failed = store.item(3)
-    assert failed is not None
-    assert (
-        [run.exit_code for run in runs],
-        failed.job_record[StageRecordKey.FAILED_ERROR],
-    ) == (
-        [StageJobExit.RESULT, StageJobExit.RESULT, StageJobExit.FAILURE, StageJobExit.RESULT],
-        "RoadmapStageError",
-    )
-    assert _pushed(stage_repo) == ["fix/1-the-job-drops-a-comment", "main"]
-    assert _counted(otlp) == [
-        ("failed", 1.0),
-        ("needs_split", 1.0),
-        ("skipped", 1.0),
-        ("staged", 1.0),
-    ]
-
-
 NEW_MODULE = "src/devops_cli/roadmap/stage_constants.py"
 OPEN_PLAN = f"""\
 # Tasks
@@ -286,78 +201,6 @@ Reads: `src/devops_cli/shout.py`. Changes: `{NEW_MODULE}` (new).
 - [ ] Add `{NEW_MODULE}`
   - Verification: `$ uv run devops ci test tests/roadmap/test_roadmap_stage_constants.py`
 """
-
-
-def test_dependency_returns_item_without_model_call(
-    store: InMemoryRoadmapStore,
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-) -> None:
-    """An item that cites a path which an open plan creates goes back to New with that plan's
-    item in `refine.blocked_by`, and the round makes no model call (#3418)."""
-    get_github_rate_limiter().update_quota(
-        "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
-    )
-    github_api.route(
-        "POST",
-        "/graphql",
-        github_json(
-            {
-                "data": {
-                    "repository": {
-                        "pullRequests": {
-                            "nodes": [],
-                            "pageInfo": {"hasNextPage": False, "endCursor": None},
-                        }
-                    }
-                }
-            }
-        ),
-    )
-    open_plan = store.seed_issue(
-        "fix(roadmap): add the stage constants",
-        body="The stage job reads constants.",
-        labels=("type/bug",),
-        fields={ItemField.STATUS: "Planned", ItemField.PRIORITY: "P1-High"},
-    )
-    merge_plan(stage_repo, open_plan, tasks=OPEN_PLAN)
-    target = seed_stageable(store, body=f"The job needs `{NEW_MODULE}`.")
-
-    run_stage_jobs(store, stage_repo, target)
-
-    held = store.item(target)
-    assert held is not None
-    assert model_fake.calls == []
-    assert held.status == CONST_ROADMAP_STATUS_NEW
-    assert held.job_record[RefineRecordKey.BLOCKED_BY] == str(open_plan)
-    assert held.job_record[RefineRecordKey.NEXT_STEP] == NextStep.BLOCKED.value
-    assert any(f"#{open_plan}" in comment.body for comment in store.comments_on(target))
-
-
-def test_a_false_field_absence_returns_the_item_without_model_call(
-    store: InMemoryRoadmapStore,
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-) -> None:
-    """An item whose body says a class defines no field that the staging commit defines goes back
-    to New with the probe line, and the round makes no model call (#3406)."""
-    stage_repo.track(
-        {"src/devops_cli/model.py": "class PullStatus:\n    labels: tuple[str, ...] = ()\n"}
-    )
-    target = seed_stageable(store, body="The class `PullStatus` defines no `labels`.")
-
-    run_stage_jobs(store, stage_repo, target)
-
-    held = store.item(target)
-    assert held is not None
-    assert model_fake.calls == []
-    assert held.status == CONST_ROADMAP_STATUS_NEW
-    assert held.job_record[RefineRecordKey.NEXT_STEP] == NextStep.EDIT.value
-    assert any(
-        "defines the field `labels` at src/devops_cli/model.py:2" in comment.body
-        for comment in store.comments_on(target)
-    )
 
 
 def _labelled(otlp: FakeCollector) -> list[tuple[str, str, float]]:

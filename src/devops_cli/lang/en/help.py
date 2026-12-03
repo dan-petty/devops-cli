@@ -2196,63 +2196,27 @@ class RoadmapCommandHelp:
     )
     implement_work: str = "Run folder of a phase other than all: state/, work/ and out/."
     stage: str = (
-        "Make Ready items Staged: for each item, push a branch with its OpenSpec change in one commit "
-        "and open a draft plan pull request. The Service marks the draft ready when its checks pass. "
-        "Details: docs/roadmap/stage.md."
+        "Run one phase of the stage Job of one issue: the agent plans an OpenSpec change in a "
+        "clone, and the publish phase checks it and opens a draft plan pull request. The Service "
+        "marks the draft ready when its checks pass. Details: docs/roadmap/stage.md."
     )
     stage_source: str = (
-        "Path to a clone of the repository at its default branch. Without it, the job clones "
-        "the repository into its own model clone, updates it, and uses it."
-    )
-    stage_item: str = (
-        "Stage the one issue this number names, when it is open and Ready, and ignore the filter "
-        "and the limit."
+        "Path to a clone of the repository at its default branch, for the phase prepare. Without "
+        "it, the job clones the repository into its own model clone, updates it, and uses it."
     )
     stage_job_item: str = (
-        "Run as the stage Job of the one issue this number names: keep every rule of a round, "
-        "plan and write that issue alone, and end with the exit code of the Job (0 result, "
-        "1 non-retryable failure, 75 evicted or retryable failure, 143 deadline). Needs --confirm "
-        "and no --item. The pod of a Job from CronJob roadmap-stage runs it. Details: docs/roadmap/stage.md."
+        "The one issue that this number names. The phase ends with the exit code of the Job "
+        "(0 result, 1 non-retryable failure, 75 evicted or retryable failure, 143 deadline). "
+        "The pod of a Job from the Service runs it. Details: docs/roadmap/stage.md."
     )
-    stage_filter: str = (
-        "A label filter in the form family=value, over the families status, priority, type, "
-        "value and effort. Repeat the option: the values of one family are alternatives, and "
-        "the families all apply. The default is the setting roadmap.stage.filter."
-    )
-    stage_limit: str = (
-        "Maximum number of items to stage in this run. The default is the setting "
-        "roadmap.stage.limit."
-    )
-    stage_step_tokens: str = (
-        "Most tokens that the inputs of one implementation step may hold. The default is the "
-        "setting roadmap.stage.step_tokens."
-    )
-    stage_dry_run: str = (
-        "Make no request: print the requests and the git commands that a run makes, with "
-        "placeholders."
-    )
-    stage_plan: str = (
-        "Read GitHub and call the model, make no GitHub write and no git write, and keep each plan "
-        "that passes the checks as one local file: print the changes that --confirm writes. "
-        "--confirm reads that file and asks the model nothing for an item whose input did not "
-        "change. This is the mode when no flag is given."
-    )
-    stage_confirm: str = (
-        "Plan as --plan does, then make the writes in git and on GitHub. A kept plan file of an "
-        "item goes when the item is staged."
-    )
-    stage_why: str = (
-        "Also list the open items that the filter does not name, each with the family it "
-        "misses, under 'Matched no filter'. Without it, the plan does not list them."
-    )
+    stage_confirm: str = "Make the writes in git and on GitHub. The stage Job runs only with it."
     stage_phase: str = (
         "The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, "
         "the writes that need no model, and the clone of the stage agent with the dated scaffold), "
-        "agent (the stock Coder agent, with no store and no GitHub credential), publish (the "
-        "checks, the plan commit, the draft and the record), or all (the stage Job in one process, "
-        "with no run folder)."
+        "agent (the stock Coder agent, with no store and no GitHub credential) or publish (the "
+        "checks, the plan commit, the draft and the record)."
     )
-    stage_work: str = "The run folder of a phase other than all: state/, work/ and out/."
+    stage_work: str = "The run folder of a phase: state/, work/ and out/."
     return_item: str = (
         "Return a leaf item to New with an evidence comment, handing it back to refinement when it "
         "cannot be built as specified or needs a refactor beyond its scope. Refuses trackers "

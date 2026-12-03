@@ -49,7 +49,7 @@ from devops_cli.roadmap.intake.intake import (
 from devops_cli.roadmap.intake.intake_model import build_intake_model
 from devops_cli.roadmap.intake.intake_requests import SpendMeter
 from devops_cli.roadmap.intake.timing import IntakeTiming, append_timing_record
-from devops_cli.roadmap.phases.names import RunPhase
+from devops_cli.roadmap.phases.names import RunPhase, StagePhase
 from devops_cli.roadmap.request_plan import render_dry_run
 from devops_cli.roadmap.stores import store as roadmap_store
 from devops_cli.roadmap.stores.listing_snapshot import intake_listing
@@ -494,117 +494,21 @@ def consolidate_cmd(
 def stage_cmd(
     repo: RepoOption = None,
     source: Annotated[Path | None, typer.Option("--source", help=HELP.roadmap.stage_source)] = None,
-    item: Annotated[int | None, typer.Option("--item", min=1, help=HELP.roadmap.stage_item)] = None,
     job_item: Annotated[
         int | None, typer.Option("--job-item", min=1, help=HELP.roadmap.stage_job_item)
     ] = None,
-    filters: Annotated[
-        list[str] | None, typer.Option("--filter", help=HELP.roadmap.stage_filter)
-    ] = None,
-    limit: Annotated[
-        int | None, typer.Option("--limit", min=1, help=HELP.roadmap.stage_limit)
-    ] = None,
-    step_tokens: Annotated[
-        int | None, typer.Option("--step-tokens", min=1000, help=HELP.roadmap.stage_step_tokens)
-    ] = None,
-    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.stage_dry_run)] = False,
-    plan_only: Annotated[bool, typer.Option("--plan", help=HELP.roadmap.stage_plan)] = False,
     confirm: Annotated[bool, typer.Option("--confirm", help=HELP.roadmap.stage_confirm)] = False,
-    why: Annotated[bool, typer.Option("--why", help=HELP.roadmap.stage_why)] = False,
     phase: Annotated[
-        RunPhase, typer.Option("--phase", help=HELP.roadmap.stage_phase)
-    ] = RunPhase.ALL,
+        StagePhase | None, typer.Option("--phase", help=HELP.roadmap.stage_phase)
+    ] = None,
     work: Annotated[Path | None, typer.Option("--work", help=HELP.roadmap.stage_work)] = None,
 ) -> None:
-    """Make Ready items Staged: a branch, an OpenSpec change in budgeted task groups, and a draft."""
-    _one_mode(dry_run=dry_run, plan=plan_only, confirm=confirm)
-    _refuse_phase_options(phase, job_item=job_item, confirm=confirm, work=work, source=source)
-    if job_item is not None:
-        if item is not None or not confirm:
-            _refuse(MESSAGES.roadmap.stage_job_item_needs)
-        if phase is not RunPhase.ALL and work is not None:
-            _stage_phase(_target(repo), job_item, source, phase, work)
-        _stage_job(_target(repo), job_item, source)
-        return
-    from devops_cli.roadmap.stage.stage import (
-        StageWriter,
-        dry_run_stage,
-        emit_stage_results,
-        parse_filters,
-        plan_stage,
-        raise_for_failed,
-        render_stage_plan,
-    )
-
-    with _exit_on_failure("Could not read the options"):
-        parsed = parse_filters(filters or ())
-    target = _target(repo)
-    if dry_run or is_dry_run():
-        planned = dry_run_stage(target, item=item, limit=limit)
-        render_dry_run("stage", target, planned.requests, planned.write_requests)
-        return
-    if not (plan_only or confirm):
-        print_info(MESSAGES.roadmap.stage_plain_note)
-    from devops_cli.ai.client.factory import get_task_model
-    from devops_cli.roadmap.run import status_clone
-    from devops_cli.roadmap.stage.stage_toolbox import ToolboxModel
-
-    with _exit_on_failure("Could not plan staging"):
-        _, store = _open_store(target)
-        clone = source or status_clone(target)
-        writer = StageWriter(store, clone) if confirm else None
-        plan = plan_stage(
-            store,
-            repo=target,
-            source=clone,
-            filters=parsed,
-            item_number=item,
-            limit=limit,
-            step_tokens=step_tokens,
-            model=ToolboxModel(get_task_model("stage")),
-            verifier=ToolboxModel(get_task_model("stage_review")),
-            why=why,
-            writer=writer,
-        )
-    write_stdout(render_stage_plan(plan) + "\n")
-    failures = list(plan.failed)
-    if writer is not None:
-        applied = writer.applied()
-        emit_stage_results(plan, applied, repo=target)
-        print_success(
-            MESSAGES.roadmap.stage_applied.format(
-                staged=len(applied.staged),
-                stopped=len(applied.stopped),
-                removed=len(applied.removed),
-            )
-        )
-        if applied.rejected:
-            print_success(
-                MESSAGES.roadmap.stage_applied_rejected.format(rejected=len(applied.rejected))
-            )
-        failures += applied.failed
-    else:
-        print_info(MESSAGES.roadmap.preview_only)
-    with _exit_on_failure("Staging incomplete"):
-        raise_for_failed(failures)
-
-
-def _refuse_phase_options(
-    phase: RunPhase,
-    *,
-    job_item: int | None,
-    confirm: bool,
-    work: Path | None,
-    source: Path | None,
-) -> None:
-    """Refuse a phase other than all with no job item, no `--confirm` or no run folder, and
-    `--source` with a phase after `prepare` (#6705)."""
-    if phase is RunPhase.ALL:
-        return
-    if job_item is None or not confirm or work is None:
+    """Run one phase of the stage Job of one item: a plan pull request that holds an OpenSpec change."""
+    if job_item is None or not confirm or phase is None or work is None:
         _refuse(MESSAGES.roadmap.stage_phase_options)
-    if source is not None and phase is not RunPhase.PREPARE:
+    if source is not None and phase is not StagePhase.PREPARE:
         _refuse(MESSAGES.roadmap.stage_phase_source)
+    _stage_phase(_target(repo), job_item, source, phase, work)
 
 
 def _end_stage_job(run: StageJobRun, number: int) -> NoReturn:
@@ -633,7 +537,7 @@ def _set_runner_row(row: str) -> None:
 
 
 def _stage_phase(
-    target: str, number: int, source: Path | None, phase: RunPhase, work: Path
+    target: str, number: int, source: Path | None, phase: StagePhase, work: Path
 ) -> NoReturn:
     """One phase of the stage Job of item `number` on the run folder `work` (#6705). The process
     is unreadable to its children before anything else, as in the phases of the implement job.
@@ -656,14 +560,14 @@ def _stage_phase(
         job_lines_to_stderr(),
         request_scope(repo=target, row="stage"),
     ):
-        if phase is RunPhase.AGENT:
+        if phase is StagePhase.AGENT:
             try:
                 stage_job_phases.run_stage_agent(folders)
             except AttemptKilled as killed:
                 raise typer.Exit(killed.exit_status) from None
             raise typer.Exit(0)
         _, store = _open_store(target)
-        if phase is RunPhase.PREPARE:
+        if phase is StagePhase.PREPARE:
             run = stage_job_phases.prepare_stage_job(
                 store, folders.make(), repo=target, item=number, source=source
             )
@@ -671,34 +575,6 @@ def _stage_phase(
                 raise typer.Exit(0)
         else:
             run = stage_job_phases.publish_stage_job(store, folders, repo=target, item=number)
-    _end_stage_job(run, number)
-
-
-def _stage_job(target: str, number: int, source: Path | None) -> NoReturn:
-    """Run the stage Job of item `number` (`--job-item`), print its plan and its end, and exit
-    with the exit code of the Job (#5483). The round lines and the result line of the attempt go
-    to stderr, so the log of the pod holds them (#5556)."""
-    from devops_cli.ai.client.factory import get_task_model
-    from devops_cli.github.request_scope import request_scope
-    from devops_cli.roadmap.job_result import job_lines_to_stderr
-    from devops_cli.roadmap.stage.stage_job import run_stage_job
-    from devops_cli.roadmap.stage.stage_toolbox import ToolboxModel
-
-    with (
-        _exit_on_failure("Could not run the stage Job"),
-        job_lines_to_stderr(),
-        request_scope(repo=target, row="stage"),
-    ):
-        _set_runner_row("stage")
-        _, store = _open_store(target)
-        run = run_stage_job(
-            store,
-            repo=target,
-            item=number,
-            source=source,
-            model=ToolboxModel(get_task_model("stage")),
-            verifier=ToolboxModel(get_task_model("stage_review")),
-        )
     _end_stage_job(run, number)
 
 
