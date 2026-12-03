@@ -115,7 +115,7 @@ devops roadmap retitle [OPTIONS]
 
 ## `devops roadmap resolve`
 
-**Find open questions on trusted items, classify them, and record answers and owner-only questions. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write.**
+**Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above 0.10 USD. A run without --plan needs a stored gold-set score of 52 of 58.**
 
 ```bash
 devops roadmap resolve [OPTIONS]
@@ -126,9 +126,10 @@ devops roadmap resolve [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--source` | `path` | `.` | Checkout of the repository whose HEAD the answer step reads (default: the current directory). Its origin must be the target repository. |
 | `--item` | `integer` | - | Specific issue number to resolve instead of selecting from the queue. |
 | `--limit` | `integer` | - | Maximum number of eligible items to process in this run. |
-| `--plan` | `boolean` | - | Read GitHub and classify open questions without writing any comment or record mark. |
+| `--plan` | `boolean` | - | Read GitHub, classify and answer open questions, and print the answers without writing any comment or record mark. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, with placeholders. |
 
 ---

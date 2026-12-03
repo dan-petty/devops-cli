@@ -1,9 +1,11 @@
-"""`devops roadmap resolve`: find, extract, and classify open questions on trusted items (#4805).
+"""`devops roadmap resolve`: find, classify and answer open questions on trusted items (#4805).
 
 Reads open trusted items across five deterministic sources (`key_questions`, `pending_person`,
 `judge_findings`, `stage_pending`, and trusted `comment`s), classifies each question through a
 deterministic rule chain (`FORM`, `WAIT`, `P_STEP`, `OWNER`, `ANSWERABLE`), builds an index of
 recorded owner decisions from ADR 0038 and dated owner comments, and records results resumably.
+The answer step of `resolve_answer` answers each question with a verified source, or frames it
+for the owner (#4808).
 """
 
 from __future__ import annotations
@@ -26,12 +28,12 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_P1_PRIORITY,
     CONST_ROADMAP_P2_PRIORITY,
     CONST_ROADMAP_P3_PRIORITY,
-    CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
     CONST_ROADMAP_STATUS_BLOCKED,
     CONST_ROADMAP_STATUS_IN_PROGRESS,
 )
 from devops_cli.core.repo import find_repo_root
 from devops_cli.dry_run import PlannedRequest
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import extract_section_and_outside
 from devops_cli.roadmap.consolidate_apply import CONSOLIDATE_SECTION_START
 from devops_cli.roadmap.refine.refine import body_questions
@@ -49,7 +51,7 @@ from devops_cli.roadmap.stores.store import (
 from devops_cli.roadmap.trust import is_trusted
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from devops_cli.roadmap.resolve_answer import Answerer, ItemAnswers, SourceReader
 
 _ADR_0038_RELATIVE: Final[Path] = (
     Path("docs") / "adr" / "0038-owner-decisions-on-what-agents-may-do.md"
@@ -288,11 +290,14 @@ class ResolvedItemPlan:
     causes: tuple[str, ...]
     questions: tuple[ClassifiedQuestion, ...]
     skipped_reason: str | None = None
+    answers: ItemAnswers | None = None
 
 
 @dataclass(frozen=True)
 class ResolveResult:
-    """Outcome of `run_resolve` or `dry_run_resolve`."""
+    """Outcome of `run_resolve` or `dry_run_resolve`. `stopped` names why the run ended before
+    its last item (`spend_cap`), and `useful_share` is the useful share of the answered items that
+    the run measured, None when it measured none (#4808)."""
 
     processed: int
     skipped: int
@@ -300,6 +305,8 @@ class ResolveResult:
     dry_run: bool = False
     requests: tuple[PlannedRequest, ...] = ()
     write_requests: tuple[PlannedRequest, ...] = ()
+    stopped: str | None = None
+    useful_share: float | None = None
 
 
 def _parse_iso_datetime(value: str | None) -> datetime | None:
@@ -511,7 +518,8 @@ def _extract_wake_at(text: str) -> str | None:
     return f"issue #{issue_match.group(1)}" if issue_match else "after dependency closes"
 
 
-def _matching_owner_class(text: str) -> str | None:
+def owner_class_of(text: str) -> str | None:
+    """The owner-only class that `text` names, or None: a step that only a person does."""
     for kind, pattern in _OWNER_PATTERNS:
         if pattern.search(text):
             return kind
@@ -534,7 +542,7 @@ def classify_question(text: str, *, source: str = "key_questions") -> Classified
         return ClassifiedQuestion(
             source=source, text=normalized, question_class=QuestionClass.P_STEP
         )
-    owner_class = _matching_owner_class(normalized)
+    owner_class = owner_class_of(normalized)
     if owner_class is not None:
         return ClassifiedQuestion(
             source=source,
@@ -601,45 +609,14 @@ def read_owner_decisions(
     return decisions
 
 
-def _render_resolve_comment(item: Item, classified: Sequence[ClassifiedQuestion]) -> str:
-    lines = [
-        CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
-        f"Question resolution summary for #{item.number}:",
-        "",
-    ]
-    for entry in classified:
-        extra = ""
-        if entry.wake_at:
-            extra = f" (wake_at={entry.wake_at})"
-        elif entry.owner_class:
-            extra = f" (owner_class={entry.owner_class})"
-        lines.append(f"- [{entry.question_class.value}] ({entry.source}){extra}: {entry.text}")
-    return "\n".join(lines)
-
-
-def _serialized_classes(
-    classified: Sequence[ClassifiedQuestion], target_classes: Iterable[QuestionClass]
-) -> str:
-    wanted = set(target_classes)
-    payload = [
-        {
-            "source": q.source,
-            "class": q.question_class.value,
-            "text": q.text,
-            "wake_at": q.wake_at,
-            "owner_class": q.owner_class,
-        }
-        for q in classified
-        if q.question_class in wanted
-    ]
-    return json.dumps(payload, sort_keys=True, ensure_ascii=True)
-
-
-def _has_existing_resolve_comment(comments: Sequence[IssueComment], expected_body: str) -> bool:
-    return any(
-        CONST_ROADMAP_RESOLVE_COMMENT_MARKER in comment.body
-        and comment.body.strip() == expected_body.strip()
-        for comment in comments
+def _answers_records(answers: ItemAnswers) -> tuple[str, str]:
+    """The `resolve.answers` and `resolve.owner_asked` marks of `answers`."""
+    entries = [entry.record() for entry in answers.entries]
+    owner = [e for e in entries if e["class"] == QuestionClass.OWNER.value]
+    others = [e for e in entries if e["class"] != QuestionClass.OWNER.value]
+    return (
+        json.dumps(others, sort_keys=True, ensure_ascii=True),
+        json.dumps(owner, sort_keys=True, ensure_ascii=True),
     )
 
 
@@ -647,20 +624,20 @@ def _apply_item_resolve(
     store: RoadmapStore,
     item: Item,
     comments: Sequence[IssueComment],
-    classified: Sequence[ClassifiedQuestion],
+    answers: ItemAnswers,
     digest: str,
     now: datetime,
 ) -> None:
-    answers_json = _serialized_classes(
-        classified,
-        (
-            QuestionClass.ANSWERABLE,
-            QuestionClass.FORM,
-            QuestionClass.WAIT,
-            QuestionClass.P_STEP,
-        ),
+    """Record the answers of `item`, post one comment when its answers hash changed, then record
+    the input hash. Each write reads its marker first, so a run that stopped after any write
+    writes nothing twice (ADR 0021, rule 6)."""
+    from devops_cli.roadmap.resolve_answer import (
+        emit_answer_counts,
+        last_answers_hash,
+        render_answers_comment,
     )
-    owner_json = _serialized_classes(classified, (QuestionClass.OWNER,))
+
+    answers_json, owner_json = _answers_records(answers)
     if (
         item.job_record.get(ResolveRecordKey.ANSWERS) != answers_json
         or item.job_record.get(ResolveRecordKey.OWNER_ASKED) != owner_json
@@ -672,17 +649,23 @@ def _apply_item_resolve(
                 ResolveRecordKey.OWNER_ASKED: owner_json,
             },
         )
-    comment_body = _render_resolve_comment(item, classified)
-    if not _has_existing_resolve_comment(comments, comment_body):
-        store.comment(item.number, comment_body)
-    store.set_marks(
-        item,
-        {
-            ResolveRecordKey.INPUT_HASH: digest,
-            ResolveRecordKey.COMMENTED_AT: now.isoformat(),
-            ResolveRecordKey.FAILED_REASON: None,
-        },
-    )
+    answers_hash = answers.answers_hash
+    marks: dict[ResolveRecordKey, str | None] = {
+        ResolveRecordKey.INPUT_HASH: digest,
+        ResolveRecordKey.COMMENTED_AT: now.isoformat(),
+        ResolveRecordKey.FAILED_REASON: None,
+    }
+    if last_answers_hash(comments) != answers_hash:
+        store.comment(item.number, render_answers_comment(item, answers))
+        emit_answer_counts(answers)
+    if item.job_record.get(ResolveRecordKey.ANSWERS_HASH) != answers_hash:
+        # The useful share counts only an item with a kept answer, from the time of its answers.
+        marks |= {
+            ResolveRecordKey.ANSWERS_HASH: answers_hash,
+            ResolveRecordKey.ANSWERED_AT: now.isoformat() if answers.answered else None,
+            ResolveRecordKey.USEFUL: None,
+        }
+    store.set_marks(item, marks)
 
 
 def render_resolve_plan(result: ResolveResult) -> str:
@@ -692,8 +675,22 @@ def render_resolve_plan(result: ResolveResult) -> str:
     lines: list[str] = []
     for entry in result.items:
         lines.append(f"#{entry.number} {entry.title}")
-        for q in entry.questions:
-            lines.append(f"  - [{q.question_class.value}] ({q.source}): {q.text}")
+        if entry.answers is None or entry.answers.stopped:
+            lines.extend(
+                f"  - [{q.question_class.value}] ({q.source}): {q.text}" for q in entry.questions
+            )
+            continue
+        for answer in entry.answers.entries:
+            q = answer.question
+            lines.append(f"  - [{answer.label_class}] {answer.result.value} ({q.source}): {q.text}")
+            if answer.answer:
+                cited = ", ".join(source.ref for source in answer.sources)
+                lines.append(f"    {answer.answer}" + (f" [{cited}]" if cited else ""))
+    texts = MESSAGES.roadmap
+    if result.useful_share is not None:
+        lines.append(texts.resolve_useful_share.format(share=result.useful_share))
+    if result.stopped:
+        lines.append(texts.resolve_stopped.format(reason=result.stopped))
     return "\n".join(lines)
 
 
@@ -718,12 +715,20 @@ def run_resolve(
     store: RoadmapStore,
     *,
     repo: str,
+    answerer: Answerer,
+    reader: SourceReader,
     item_number: int | None = None,
     limit: int | None = None,
     plan_only: bool = False,
     now: datetime | None = None,
 ) -> ResolveResult:
-    """Find, extract, classify, and record open questions on eligible items of `repo`."""
+    """Find, classify and answer open questions on eligible items of `repo`, and record them. A run
+    that reaches its spend cap stops before the next item, with `stopped="spend_cap"`. An item
+    whose answer run stopped gets the mark `resolve.failed_reason` and no input hash, so a later
+    run tries it again."""
+    from devops_cli.roadmap.resolve_answer import SpendCapReachedError, answer_item
+    from devops_cli.roadmap.resolve_measure import measure_useful
+
     del repo
     current_now = now or datetime.now(UTC)
     candidates = select_resolve_candidates(
@@ -735,6 +740,7 @@ def run_resolve(
     planned: list[ResolvedItemPlan] = []
     processed = 0
     skipped = 0
+    stopped: str | None = None
     for candidate in candidates:
         comments = store.comments_on(candidate.number)
         digest = resolve_input_hash(candidate, comments)
@@ -744,18 +750,36 @@ def run_resolve(
         causes = _detect_causes(candidate, comments)
         extracted = extract_questions(candidate, comments)
         classified = tuple(classify_question(q.text, source=q.source) for q in extracted)
+        try:
+            answers = answer_item(candidate, classified, answerer=answerer, reader=reader)
+        except SpendCapReachedError:
+            stopped = "spend_cap"
+            break
         planned.append(
             ResolvedItemPlan(
                 number=candidate.number,
                 title=candidate.title,
                 causes=causes,
                 questions=classified,
+                answers=answers,
             )
         )
+        if answers.stopped:
+            skipped += 1
+            if not plan_only:
+                store.set_marks(candidate, {ResolveRecordKey.FAILED_REASON: "answer_run_stopped"})
+            continue
         if not plan_only:
-            _apply_item_resolve(store, candidate, comments, classified, digest, current_now)
+            _apply_item_resolve(store, candidate, comments, answers, digest, current_now)
             processed += 1
-    return ResolveResult(processed=processed, skipped=skipped, items=tuple(planned))
+    share = measure_useful(store, now=current_now, write=not plan_only)
+    return ResolveResult(
+        processed=processed,
+        skipped=skipped,
+        items=tuple(planned),
+        stopped=stopped,
+        useful_share=share,
+    )
 
 
 __all__ = [
@@ -771,6 +795,7 @@ __all__ = [
     "classify_question",
     "dry_run_resolve",
     "extract_questions",
+    "owner_class_of",
     "read_owner_decisions",
     "render_resolve_plan",
     "resolve_input_hash",

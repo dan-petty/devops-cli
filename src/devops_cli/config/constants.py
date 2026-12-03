@@ -4437,6 +4437,23 @@ CONST_ROADMAP_REVIEW_COMMENT_MARKER: Final[str] = "<!-- devops roadmap review --
 # The marker of the comment of `devops roadmap resolve` (#4805): one comment holding resolved
 # answers and owner-only escalations for each item round.
 CONST_ROADMAP_RESOLVE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap resolve -->"
+# The bounds of the answer step of `resolve` (#4808, ADR 0021 row `resolve`): 6 questions an
+# item, 60 tool calls and 400,000 tokens an item, and 0.10 USD a run. A run stops before a model
+# call that would take its spend above the cap.
+CONST_ROADMAP_RESOLVE_MAX_QUESTIONS: Final[int] = 6
+CONST_ROADMAP_RESOLVE_MAX_TOOL_CALLS: Final[int] = 60
+CONST_ROADMAP_RESOLVE_MAX_TOKENS: Final[int] = 400_000
+CONST_ROADMAP_RESOLVE_RUN_CAP_USD: Final[float] = 0.10
+# The gold-set gate of a live `resolve` run (#4808): at least 52 of the 58 gold answers match in
+# class and source, each of the 19 person steps becomes a criterion, and none of the 10 owner
+# questions gets an answer. The score of the last gold-set run is a file of the data directory.
+CONST_ROADMAP_RESOLVE_GOLD_ANSWERS: Final[int] = 58
+CONST_ROADMAP_RESOLVE_GOLD_MIN_MATCHES: Final[int] = 52
+CONST_ROADMAP_RESOLVE_GOLD_P_STEPS: Final[int] = 19
+CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS: Final[int] = 10
+CONST_ROADMAP_RESOLVE_GOLD_SCORE_PATH: Final[str] = "roadmap_eval/resolve/gold_score.json"
+# An answered item is useful when its status changes or it closes within 7 days of the answer.
+CONST_ROADMAP_RESOLVE_USEFUL_DAYS: Final[int] = 7
 
 # The marker and title of the single onboarding issue that the `onboard` Service row maintains in
 # a repository that lacks a project dependency (#4664).

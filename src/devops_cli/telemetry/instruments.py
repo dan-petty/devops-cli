@@ -528,6 +528,24 @@ ROADMAP_TOOL_CALLS_TOTAL = Instrument(
     "model_error or cli_usage. Each planner run adds 0 for every tool of its toolset before its "
     "first model request.",
 )
+ROADMAP_RESOLVE_ANSWERS_TOTAL = Instrument(
+    "devops_cli_roadmap_resolve_answers_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Questions that the answer step of devops roadmap resolve handled, by class and result. The "
+    "class is the answer class K_TOOL, K_REC, K_DOC or K_BP of a kept answer, else the rule class "
+    "of the question: ANSWERABLE, P_STEP, OWNER, FORM or WAIT. The result is answered, no_source, "
+    "refused, refuted, framed, criterion, rule or unanswered. One count for each question of an "
+    "item whose answers comment the step posts. At most 9 classes and 8 results",
+)
+ROADMAP_RESOLVE_USEFUL_TOTAL = Instrument(
+    "devops_cli_roadmap_resolve_useful_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Items with an answers comment of devops roadmap resolve, counted once 7 days after the "
+    "answer, by useful: true when the status of the item changed or the item closed within the 7 "
+    "days, else false. The useful share is the true count over the sum",
+)
 ROADMAP_TOOL_ANSWER_CHARS = Instrument(
     "devops_cli_roadmap_tool_answer_chars",
     InstrumentKind.HISTOGRAM,
@@ -1159,6 +1177,8 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_FIX_CHECKS_TOTAL,
     ROADMAP_FIX_PLAN_TOTAL,
     ROADMAP_TOOL_CALLS_TOTAL,
+    ROADMAP_RESOLVE_ANSWERS_TOTAL,
+    ROADMAP_RESOLVE_USEFUL_TOTAL,
     ROADMAP_TOOL_ANSWER_CHARS,
     ROADMAP_TOOL_CALLS_PER_RUN,
     ROADMAP_TOOL_LIMIT_HITS_TOTAL,
@@ -1413,6 +1433,8 @@ __all__ = [
     "ROADMAP_RECORD_LOST_EDIT_TOTAL",
     "ROADMAP_RECORD_REPAIRS_TOTAL",
     "ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL",
+    "ROADMAP_RESOLVE_ANSWERS_TOTAL",
+    "ROADMAP_RESOLVE_USEFUL_TOTAL",
     "ROADMAP_ROW_INTERVAL_SECONDS",
     "ROADMAP_ROW_QUEUE_ITEMS",
     "ROADMAP_ROW_SECONDS",
