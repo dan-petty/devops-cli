@@ -583,3 +583,67 @@ def test_the_shipped_catalog_omits_the_spend_disagreement_pair_and_keeps_both_sp
     assert {"prometheus.cli_spend", "prometheus.gateway_spend"} <= {
         fact.id for fact in catalog.facts
     }
+
+
+def _terminated(metric: str, namespace: str, container: str, reason: str) -> dict[str, str]:
+    """A series of a container that is in the end state `reason` in each minute of the test."""
+    labels = f'namespace="{namespace}", pod="p-{container}", container="{container}"'
+    return {
+        "series": f'{metric}{{{labels}, reason="{reason}"}}',
+        "values": "1x120",
+    }
+
+
+@pytest.mark.live("promtool")
+def test_the_oom_kills_fact_reads_an_init_container_and_a_container_of_namespace_devops(
+    tmp_path: Path,
+) -> None:
+    """The container `agent` of a runner Job is an init container, and kube-state-metrics gives
+    no `kube_pod_container_status_last_terminated_reason` series for an init container, so the
+    fact reads the end state of both kinds (#8213). A container of another namespace is not in
+    the answer."""
+    hour = ReviewWindow(
+        kind=WindowKind.PERIOD,
+        id="w",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        start=datetime(1970, 1, 1, 1, tzinfo=UTC),
+        end=datetime(1970, 1, 1, 2, tzinfo=UTC),
+        previous_id=None,
+    )
+    [fact] = [fact for fact in load_catalog().facts if fact.id == "prometheus.oom_kills_devops"]
+    query = render_query(fact.query, window_placeholders(hour, "example/project", NAMESPACES))
+    init = "kube_pod_init_container_status_terminated_reason"
+    app = "kube_pod_container_status_terminated_reason"
+    series = [
+        _terminated(init, "devops", "agent", "OOMKilled"),
+        _terminated(app, "devops", "publish", "Completed"),
+        _terminated(app, "other", "service", "OOMKilled"),
+    ]
+    expected = [
+        {"labels": '{container="agent", namespace="devops", reason="OOMKilled"}', "value": 1},
+        {"labels": '{container="publish", namespace="devops", reason="Completed"}', "value": 1},
+    ]
+    unit_tests = tmp_path / "oom_kills.yaml"
+    unit_tests.write_text(
+        yaml.safe_dump(
+            {
+                "tests": [
+                    {
+                        "name": "oom kills",
+                        "interval": "1m",
+                        "input_series": series,
+                        "promql_expr_test": [
+                            {"expr": query, "eval_time": "120m", "exp_samples": expected}
+                        ],
+                    }
+                ]
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    result = promtool("test", "rules", unit_tests)
+
+    assert result.returncode == 0, result.stdout + result.stderr
