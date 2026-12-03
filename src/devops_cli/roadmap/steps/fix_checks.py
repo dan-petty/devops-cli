@@ -93,7 +93,10 @@ _MAX_HEADS: Final[int] = 3
 
 @dataclass(frozen=True)
 class FixChecksReport:
-    """The outcome of the fix-checks step for a pull request."""
+    """The outcome of the fix-checks step for a pull request. `failure` is the class of a round
+    that failed or waits, when the step knows it: the class of the agent run, or `ci_infra` for a
+    wait. The result line gives it in the key `class`, and the watch row writes it on the
+    `roadmap job result:` line of the Job (#8188)."""
 
     repo: str
     pull: int
@@ -103,6 +106,7 @@ class FixChecksReport:
     errors: int = 0
     reason: str = ""
     tokens: int | None = None
+    failure: FailureClass | None = None
 
     def to_json(self) -> str:
         data: dict[str, Any] = {
@@ -121,6 +125,8 @@ class FixChecksReport:
             data["reason"] = self.reason
         if self.tokens is not None:
             data["tokens"] = self.tokens
+        if self.failure is not None:
+            data["class"] = self.failure.value
         return json.dumps(data)
 
 
@@ -225,6 +231,7 @@ class FixRound:
         head: str = "",
         rounds: int | None = None,
         tokens: int | None = None,
+        failure: FailureClass | None = None,
     ) -> FixChecksReport:
         return FixChecksReport(
             repo=self.repo,
@@ -235,6 +242,7 @@ class FixRound:
             errors=self.errors,
             reason=reason,
             tokens=tokens,
+            failure=failure,
         )
 
 
@@ -577,7 +585,9 @@ def judge_round(
             f"{MARKER}\n{failed_check.name}\n\n{comment}",
         )
         end_round(store, facts, FixChecksResult.WAIT)
-        return facts.report(FixChecksResult.WAIT, "CI infrastructure failure; waiting")
+        return facts.report(
+            FixChecksResult.WAIT, "CI infrastructure failure; waiting", failure=klass
+        )
     return FixRound(
         repo,
         pull,
