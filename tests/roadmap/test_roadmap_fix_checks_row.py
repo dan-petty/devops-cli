@@ -793,7 +793,7 @@ def test_an_error_in_the_item_record_gets_no_job_after_the_ttl(
 
 
 def test_mode_plan_writes_no_unit_record(kube: FakeCluster, store: InMemoryRoadmapStore) -> None:
-    """Mode `plan` writes nothing to GitHub (ADR 0021, rule 5): the record stays empty."""
+    """Mode `plan` writes nothing to GitHub (ADR 0048): the record stays empty."""
     due = _stored_due(store)
     _stored_round(store, due)
     _fail_without_result(kube, _jobs(kube)[0])

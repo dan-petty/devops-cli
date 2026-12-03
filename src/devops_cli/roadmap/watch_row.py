@@ -1,6 +1,6 @@
 """The status-lane row `watch`: one row watches open plan and delivery pull requests,
 batches status queries via GraphQL with REST fallback during quota holds, maintains a
-ledger with 30-minute failed-head backoff, and routes lifecycle steps (ADR 0021, section 8; #5024).
+ledger with 30-minute failed-head backoff, and routes lifecycle steps (ADR 0049; #5024).
 
 A live unit holds a pull request: a runner Job that no round reported (`job_holds`), or the
 check-out of a stage Job. The record keeps the name of a runner Job that ended, so that name alone
@@ -1039,7 +1039,7 @@ def _check_closed_stage_plans(ctx: _WatchContext, pull_numbers: tuple[int, ...] 
 
 def _process_poll(ctx: _WatchContext, owner: str, name: str, default_branch: str) -> None:
     """Process the open pull requests of the repository, the reconciling round of the row: one
-    GraphQL read, or the REST fallback while the quota is on hold (ADR 0021, section 8; #5024)."""
+    GraphQL read, or the REST fallback while the quota is on hold (ADR 0049; #5024)."""
     use_graphql = not _graphql_on_hold()
     graphql_nodes: list[dict[str, Any]] | None = None
     if use_graphql:
@@ -1072,7 +1072,7 @@ def watch_round(
     dry_run: bool = False,
     pull_numbers: tuple[int, ...] = (),
 ) -> WatchRoundResult:
-    """Run one tick of the watch row (ADR 0021, section 8; #5024).
+    """Run one tick of the watch row (ADR 0049; #5024).
 
     Reads open roadmap pull requests using GraphQL (or REST with ETag during hold),
     tracks state in watch.json with 30-minute failed head backoff, and routes

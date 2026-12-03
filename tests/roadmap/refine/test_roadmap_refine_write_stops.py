@@ -1,5 +1,5 @@
 """A stop of the Service after each write of a refine result, and a round that finds the same
-next step again, leave no second comment (ADR 0021, #4793).
+next step again, leave no second comment (ADR 0049, #4793).
 
 The roadmap is the in-memory store, the model edge is the fake, and git runs on the git fake.
 """

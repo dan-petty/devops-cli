@@ -230,7 +230,7 @@ def test_owner_label_stops(world: PullWorld) -> None:
 
 def test_the_service_claim_does_not_stop_the_step(world: PullWorld) -> None:
     """The Service's own `owner/service` claims nothing against its jobs: only `owner/agent`,
-    `owner/human` and the rest of the family stop the step (#5027, ADR 0021 section 8)."""
+    `owner/human` and the rest of the family stop the step (#5027, ADR 0049)."""
     pull = world.item("owner/service")
     world.pull(pull, labels=["owner/service"])
 

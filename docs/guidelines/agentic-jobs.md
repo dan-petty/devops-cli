@@ -57,7 +57,7 @@ A product document can add a target, or set a stricter value with its reason. Th
 - **An event or a schedule starts the job.** An event is a webhook or a message from an event source. A schedule is a CronJob or a CronWorkflow. A reconcile pass on a schedule finds the work of an event that did not arrive, because a receiver can lose a webhook during a restart.
 - **The input comes from the record.** A job reads its input from the system of record and from git at its start, not from the memory of the process that started it. It judges its subject again at its start, so an old event starts no wrong work.
 - **One run for each event.** A trigger can send one event two times. Give the unit a name from its input, such as the job, the subject and a hash of the input. Then the API server refuses a second unit with the same name (`AlreadyExists`), and a repeated event starts no second run.
-- **A job starts no job.** A job that makes more work due writes a due mark. The scheduler reads the mark and creates the next unit, so no chain of jobs grows outside the scheduler.
+- **A job starts no job.** A job that makes more work due writes that work to the system of record. The scheduler reads the record and creates the next unit, so no chain of jobs grows outside the scheduler.
 - **Bounded.** Each unit has a deadline and a retry rule. The Kubernetes guideline gives the rules of a batch Job.
 
 ## Measure the success of a job

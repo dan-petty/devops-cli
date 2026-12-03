@@ -28,7 +28,7 @@ removes the key in one Lua script, so a write or an `EXPIRE` that comes first ke
 (#6611).
 
 A process has a second tier of the same class, `roadmap_state_tier()`, over `valkey-roadmap`, the
-Valkey of the shared state of the roadmap jobs that `roadmap.state.url` names (ADR 0021 section 3,
+Valkey of the shared state of the roadmap jobs that `roadmap.state.url` names (ADR 0047,
 #7294). It has its own client, its own breaker and its own ACL user, so an outage of one Valkey
 does not turn the other tier off. A process with no `roadmap.state.url` has no such tier. The
 brain index of the alternatives results (#4676) is its first data: the index reads the watermark
@@ -400,7 +400,7 @@ def reset_shared_cache_tier() -> None:
 
 def roadmap_state_tier() -> ValkeyCacheTier | None:
     """The one tier of the process over `valkey-roadmap`, the Valkey of the shared state of the
-    roadmap jobs (ADR 0021 section 3), built from the loaded settings on first use.
+    roadmap jobs (ADR 0047), built from the loaded settings on first use.
 
     Its client sends the ACL user of `roadmap.state.username` with the password of
     `roadmap.state.password`. A reader fails soft (ADR 0023 section 2). This returns None when

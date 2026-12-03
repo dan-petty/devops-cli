@@ -80,7 +80,7 @@ _SERVICE_LABEL: Final[str] = field_label(ItemField.OWNER, CONST_ROADMAP_OWNER_SE
 def claim_labels(labels: Iterable[str]) -> tuple[str, ...]:
     """The labels of `labels` that claim an item or a pull request against the Service: each
     label of the Owner family but the Service's own `owner/service`, in any case. The Service's
-    claim holds nothing against its jobs (ADR 0042, ADR 0021 section 8)."""
+    claim holds nothing against its jobs (ADR 0042, ADR 0049)."""
     return tuple(
         label
         for label in labels

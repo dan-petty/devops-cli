@@ -516,7 +516,7 @@ def ensure_checkout(
     path. `clone` is the clone of `devops roadmap run`, `model-clone` the one of the commands of
     the model rows, and `lanes/<lane>` the one of each lane of the Service, so the update of one
     never touches the checkout of another (#1532, #5553). With `blobless`, a new clone
-    takes no blob of the history (`--filter=blob:none`, ADR 0021 section 6): the checkout of the
+    takes no blob of the history (`--filter=blob:none`, ADR 0049): the checkout of the
     default branch fetches the blobs of its commit in one batch, and git fetches an older blob when
     a command reads it. A stage Job reads only the staged commit, so its clone is blobless (#5483).
 
@@ -1039,7 +1039,7 @@ def _run_watch_adapter(
     **_: Any,
 ) -> JobOutcome:
     """Watch open plan and delivery pull requests with single-query GraphQL batching, back off
-    failed heads for 30 minutes, and route lifecycle steps (ADR 0021, section 8; #5024)."""
+    failed heads for 30 minutes, and route lifecycle steps (ADR 0049; #5024)."""
     target_dir = repo_dir or (
         data_dir / repo.replace("/", "-")
         if data_dir

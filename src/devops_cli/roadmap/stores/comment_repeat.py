@@ -4,7 +4,7 @@ Each comment of a roadmap job holds the marker of the job (`CONST_ROADMAP_JOB_CO
 A round that finds the same facts again posted the same text again: the census of 2026-11-11
 found 34 repeats of refine on open items, and the implement job posted 73 comments with two texts
 on one item in four days. Both stores call `refused_repeat` before they post a comment, so a
-rerun after a stop of the Service posts no second copy either (ADR 0021).
+rerun after a stop of the Service posts no second copy either (ADR 0047).
 
 The guard refuses a comment of a job when the same text is in the trailing run of comments that
 hold the same marker: the comments after the last comment that holds no such marker. Only a

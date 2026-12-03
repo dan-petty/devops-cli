@@ -353,7 +353,7 @@ def test_a_blobless_checkout_clones_with_no_blobs_and_the_default_clone_takes_th
     tmp_path: Path, main_remote: Path, child_argvs: list[list[str]]
 ) -> None:
     """A stage Job reads only the staged commit, whose blobs its checkout fetches in one batch, so
-    its clone leaves out the blobs of the history (#5483, ADR 0021 section 6)."""
+    its clone leaves out the blobs of the history (#5483, ADR 0049)."""
     ensure_checkout(REPO, tmp_path / "job", remote_url=str(main_remote), blobless=True)
     ensure_checkout(REPO, tmp_path / "pod", remote_url=str(main_remote))
 

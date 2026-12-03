@@ -1936,7 +1936,7 @@ class AlternativesConfig(RowCadenceConfig):
     )
 
     references: Annotated[RowMode, Variable()] = Field(
-        description="What the reference step of the alternatives check does after the verdict of an item (ADR 0021, section 8, rule 5). The step searches public code for reference implementations and official documentation, and verifies each link. `off` runs no step. `plan` writes the verified links to the log and counts them, and changes no issue text and no job record. `on` also writes at most 3 permalinks and at most 3 documentation links in the block and the comment, and records them in `alternatives.refs`",
+        description="What the reference step of the alternatives check does after the verdict of an item (ADR 0048). The step searches public code for reference implementations and official documentation, and verifies each link. `off` runs no step. `plan` writes the verified links to the log and counts them, and changes no issue text and no job record. `on` also writes at most 3 permalinks and at most 3 documentation links in the block and the comment, and records them in `alternatives.refs`",
         default=DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES,
     )
 
@@ -2012,7 +2012,7 @@ class RoadmapFixPlanConfig(RowCadenceConfig):
     )
 
     mode: Annotated[RowMode, Variable()] = Field(
-        description="What the row fix_plan of the Service does with an open plan pull request that holds the label verdict/fix-plan (ADR 0021, section 8). `off` sends no request. `plan` selects the pull request and logs it, with no model call and no write. `on` runs the attempt: the stage planner and the verification pass revise the plan, and a better revision is pushed. The command `devops roadmap step fix-plan --confirm` acts in every mode",
+        description="What the row fix_plan of the Service does with an open plan pull request that holds the label verdict/fix-plan (ADR 0048). `off` sends no request. `plan` selects the pull request and logs it, with no model call and no write. `on` runs the attempt: the stage planner and the verification pass revise the plan, and a better revision is pushed. The command `devops roadmap step fix-plan --confirm` acts in every mode",
         default=DEFAULT_ROADMAP_FIX_PLAN_MODE,
     )
     time_budget_seconds: Annotated[int, Variable()] = Field(
@@ -2094,7 +2094,7 @@ class RoadmapFixChecksConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     mode: Annotated[RowMode, Variable()] = Field(
-        description="What the watch row of the Service does with a bot pull request whose required check fails, when the name of the check gives the class test, lint or types (#5027, ADR 0021 section 8). `off` starts no Job. `plan` starts one fix-checks Job from CronJob devops-cli-runner that runs `devops roadmap step fix-checks` without `--confirm`: the Job logs the action that it would take and writes nothing. `on` starts the Job with `--confirm`, so it repairs the check and pushes. A fix Job counts against `roadmap.model_jobs` and goes before a new implement or stage Job. The mode also rules the ready path of a delivery draft that a fix Job repaired or whose implement Job ended at the draft (#6559): `off` and `plan` leave the draft a draft, and only `on` marks it ready",
+        description="What the watch row of the Service does with a bot pull request whose required check fails, when the name of the check gives the class test, lint or types (#5027, ADR 0048). `off` starts no Job. `plan` starts one fix-checks Job from CronJob devops-cli-runner that runs `devops roadmap step fix-checks` without `--confirm`: the Job logs the action that it would take and writes nothing. `on` starts the Job with `--confirm`, so it repairs the check and pushes. A fix Job counts against `roadmap.model_jobs` and goes before a new implement or stage Job. The mode also rules the ready path of a delivery draft that a fix Job repaired or whose implement Job ended at the draft (#6559): `off` and `plan` leave the draft a draft, and only `on` marks it ready",
         default=DEFAULT_ROADMAP_FIX_CHECKS_MODE,
     )
 
@@ -2115,7 +2115,7 @@ class RoadmapReviewConfig(BaseModel):
         default=DEFAULT_ROADMAP_JOB_TOOLSET,
     )
     mode: Annotated[RowMode, Variable()] = Field(
-        description="What the step `devops roadmap step review` does (ADR 0021, section 8). `off` sends no request. `plan` reads the facts of the pull request, asks the model when the facts leave the verdict open, logs the verdict and the action, and writes nothing, also with `--confirm`. `on` with `--confirm` writes the verdict label and the comment and takes the next action: mark the draft ready, leave the due fix, or close the pull request and return the item",
+        description="What the step `devops roadmap step review` does (ADR 0048). `off` sends no request. `plan` reads the facts of the pull request, asks the model when the facts leave the verdict open, logs the verdict and the action, and writes nothing, also with `--confirm`. `on` with `--confirm` writes the verdict label and the comment and takes the next action: mark the draft ready, leave the due fix, or close the pull request and return the item",
         default=DEFAULT_ROADMAP_REVIEW_MODE,
     )
     rounds: Annotated[int, Variable()] = Field(
@@ -2321,8 +2321,8 @@ class RoadmapStallConfig(BaseModel):
 
 
 class RoadmapStateConfig(BaseModel):
-    """The Valkey `valkey-roadmap`, which holds the shared state of the roadmap jobs (ADR 0021
-    section 3).
+    """The Valkey `valkey-roadmap`, which holds the shared state of the roadmap jobs (ADR
+    0047).
 
     `url` is checked when a client reads `endpoint`, not when the settings load. The password of
     `username` is the credential `roadmap.state.password`.
@@ -2385,7 +2385,7 @@ class RoadmapConfig(BaseModel):
     refine: RoadmapRefineConfig = Field(default_factory=RoadmapRefineConfig)
     research: RoadmapResearchConfig = Field(default_factory=RoadmapResearchConfig)
     model_jobs: Annotated[int, Variable()] = Field(
-        description="The most model Jobs that run at once in the cluster, for every repository together: the implement, stage and fix-checks Jobs (#5027, ADR 0021 section 5). A fix-checks Job that finds no free place is created suspended, and the implement and stage rows leave its place free, so a fix Job goes before a new implement or stage Job. `roadmap.stage.jobs` and the one implement Job of each repository still hold inside this limit",
+        description="The most model Jobs that run at once in the cluster, for every repository together: the implement, stage and fix-checks Jobs (#5027, ADR 0049). A fix-checks Job that finds no free place is created suspended, and the implement and stage rows leave its place free, so a fix Job goes before a new implement or stage Job. `roadmap.stage.jobs` and the one implement Job of each repository still hold inside this limit",
         default=DEFAULT_ROADMAP_MODEL_JOBS,
         ge=1,
     )

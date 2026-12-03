@@ -1,7 +1,7 @@
 """The tier of the roadmap state: one client of `valkey-roadmap` for each process (#7294).
 
 `roadmap_state_tier()` gives a `ValkeyCacheTier` over the Valkey that `roadmap.state.url` names
-(ADR 0021 section 3), apart from the cache tier of `valkey.url`. Its client sends the ACL user of
+(ADR 0047), apart from the cache tier of `valkey.url`. Its client sends the ACL user of
 `roadmap.state.username` and the password of `roadmap.state.password`. A reader fails soft (ADR
 0023 section 2): with no URL the process has no tier, and while the instance is down a read is a
 miss and no error. The tests reach a loopback listener that records the commands

@@ -1221,15 +1221,15 @@ DEFAULT_ROADMAP_FIX_PLAN_INTERVAL_MINUTES: int = 53
 # both. The attempts that repaired a plan took 2387 s to 3016 s (2026-11-12).
 DEFAULT_ROADMAP_FIX_PLAN_TIME_BUDGET_SECONDS: int = 3600
 # The attempts of the step fix-plan on one head of a plan pull request, and the revisions that it
-# pushes to one pull request (#5061). ADR 0021 gives a fix unit at most 3 heads of one pull request
-# by default.
+# pushes to one pull request (#5061). Both are settings (ADR 0048), and a fix unit gets at most 3
+# heads of one pull request by default.
 DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS: int = 2
 DEFAULT_ROADMAP_FIX_PLAN_REVISIONS: int = 3
 # How often the plan_drift row is due on its own, besides its first run (#3968). A round fetches
 # the head of each open plan pull request and runs the plan gates on it, so it is heavier than a
 # stage_ready round.
 DEFAULT_ROADMAP_PLAN_DRIFT_INTERVAL_MINUTES: int = 37
-# How often the watch row is due on its own, besides its first run (ADR 0021, section 8; #5024).
+# How often the watch row is due on its own, besides its first run (ADR 0049; #5024).
 DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES: int = 3
 # How often the release_comments row is due on its own, besides its first run (#2917). Image
 # Updater checks the registry every two minutes, so a roll is seen within this time plus the sync.
@@ -1254,7 +1254,7 @@ DEFAULT_ROADMAP_JOB_TOOLSET: JobToolset = "base"
 # answer beside the real result, and `on` lets the answer decide.
 JevMode = Literal["off", "shadow", "on"]
 DEFAULT_ROADMAP_INTAKE_JEV: JevMode = "off"
-# The mode of a row of ADR 0021 section 8: `off` is the stop switch, `plan` writes the plan to the
+# The mode of a row of ADR 0048: `off` is the stop switch, `plan` writes the plan to the
 # log and nothing to GitHub, and `on` acts. Each new row starts in `plan` (rule 5).
 RowMode = Literal["off", "plan", "on"]
 DEFAULT_ROADMAP_FIX_PLAN_MODE: RowMode = "plan"
@@ -1279,14 +1279,14 @@ DEFAULT_ROADMAP_FIX_CONFLICT_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET: int = 2_000_000
 DEFAULT_ROADMAP_FIX_CONFLICT_MAX_WAIT_MINUTES: int = 360
 # The mode of the fix-checks unit that the watch row starts (#5027). It starts in `plan`, as each
-# new row does (ADR 0021, section 8, rule 5).
+# new row does (ADR 0048).
 DEFAULT_ROADMAP_FIX_CHECKS_MODE: RowMode = "plan"
 # The longest time that a fix-checks Job waits suspended for a model place before the watch row
 # deletes it (#6018): 6 hours, above the cap of 4 hours on the deadline of a running model Job, so
 # a working watch row resumes each fix Job before the limit.
 DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES: int = 360
 # The model Jobs that run at once in the cluster, for every repository together: implement, stage
-# and fix-checks Jobs (#5027). ADR 0021, section 5, gives the semaphore `agent` 2 pods.
+# and fix-checks Jobs (#5027). ADR 0049 gives the semaphore `agent` 2 pods.
 DEFAULT_ROADMAP_MODEL_JOBS: int = 2
 # The bots whose issues no roadmap row takes (#6038): the bot of the Renovate App, whose Dependency
 # Dashboard is a tracking issue that Renovate owns and writes again each run, so it is no work item.

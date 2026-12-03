@@ -1,5 +1,5 @@
-"""`devops roadmap step`: the steps of the roadmap jobs, one command for each step (ADR 0021,
-section 8). A step runs the same way as in the Service, and each command is a thin adapter of its
+"""`devops roadmap step`: the steps of the roadmap jobs, one command for each step (ADR
+0049). A step runs the same way as in the Service, and each command is a thin adapter of its
 module under `devops_cli.roadmap.steps`. The group is defined here, each subcommand lives in its
 own module and is registered here with one line, and `commands/roadmap.py` registers the group
 once.

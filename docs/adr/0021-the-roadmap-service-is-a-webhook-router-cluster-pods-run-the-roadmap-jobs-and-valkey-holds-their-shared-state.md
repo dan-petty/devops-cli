@@ -1,11 +1,12 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-11
 decision-makers: [owner]
 issue: 4527
 tracker: 4517
 supersedes: ["0003"]
 amends: ["0008", "0009", "0017"]
+superseded-by: ["0047", "0048", "0049"]
 amended-by: ["0023"]
 body-hash: 3ee9ca4d8be1fb10a4ba43f6c48700a43bac3fbff50512e98c783f8cf7e17231
 ---
@@ -348,3 +349,5 @@ The naming record of #4533 owns the object names, the labels, the Valkey key for
 2026-11-29: Fact out of date: #5257, not #4575, deletes the Mattermost provider and its /roadmap command (#5257).
 
 2026-12-01: Fact out of date: section 8. The implement and fix-checks jobs run one agent, whose only checks in the Job are the hooks of the repository. The scoped checks, tier 1 of `fix-checks`, its scope check and `roadmap.fix_checks.token_budget` are gone (#8040).
+
+2026-12-03: Superseded by ADR 0047, ADR 0048 and ADR 0049.

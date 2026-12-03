@@ -87,7 +87,7 @@ ALLOWED_OWNER_CLASS_SOURCES: Final[frozenset[str]] = frozenset(
         "AGENTS.md:21",
         "CONTRIBUTING.md",
         "docs/adr/0013-releases-use-release-please-as-it-ships-and-agents-stay-out.md",
-        "docs/adr/0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md",
+        "docs/adr/0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md",
     }
 )
 
@@ -158,8 +158,8 @@ OWNER_ONLY_CLASSES: Final[tuple[OwnerOnlyClass, ...]] = (
     OwnerOnlyClass(
         kind="spend caps",
         description="Approving token, cost, or spend caps and billing limits.",
-        source_path="docs/adr/0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md",
-        quote="Mode `on` needs the spend decision of the owner on tracker #5014",
+        source_path="docs/adr/0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md",
+        quote="A change of a USD ceiling is a pull request that gives the spend for each success",
     ),
     OwnerOnlyClass(
         kind="thresholds",

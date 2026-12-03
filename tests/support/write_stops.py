@@ -1,4 +1,4 @@
-"""Stop a roadmap job after each of its GitHub writes and run it again (ADR 0021, #4793).
+"""Stop a roadmap job after each of its GitHub writes and run it again (ADR 0049, #4793).
 
 A release or a ConfigMap edit stops the Service between two writes of a job, and the next round
 runs the job again on what the stopped run left. `stop_after_each_write` runs the job once on a

@@ -4,6 +4,7 @@ date: 2026-11-11
 decision-makers: [owner]
 issue: 4884
 amends: ["0012", "0023"]
+amended-by: ["0048"]
 body-hash: 3b9e0fdb9df4c5161b4bf2214aaee6b3bb297212b11081379c2d6f09d7205636
 ---
 
@@ -102,3 +103,5 @@ The merge of the pull request that adds this record is the approval of this reco
 - **Q12** of 2026-10-22 does not apply to the generated documents.
 
 2026-11-12: Fact out of date: the Pages workflow builds the site with Zensical from `docs/` and the root documents (#5183).
+
+2026-12-03: Amended by ADR 0048, section 3: the drift lane files one issue for each fingerprint, under hard caps that are settings, and starts in RowMode plan.

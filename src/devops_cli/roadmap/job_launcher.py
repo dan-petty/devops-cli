@@ -1,5 +1,5 @@
 """The one seam that makes the Job of a Service row from the suspended CronJob
-`devops-cli-runner` (#5027, ADR 0021 section 8).
+`devops-cli-runner` (#5027, ADR 0049).
 
 A row gives a `RunnerUnit`: the row, the repository and the item, the args of the command, the
 size of the pod, the name, the deadline, and its own labels and annotations. The seam builds the
