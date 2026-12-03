@@ -1,14 +1,13 @@
 """The verdict of each bot pull request and the verdict score of stage and implement (#5968).
 
-The verdict labels are workflow labels. A plan uses `verdict/fix-plan` for the verdict needs fix,
-and a delivery uses `verdict/fix-implementation`. The first label event of a verdict label gives the
+The verdict labels are workflow labels. A plan and a delivery use `verdict/fix-implementation` for the
+verdict needs fix. The first label event of a verdict label gives the
 verdict, a first label of the other kind leaves the pull request unscored, and GitHub's GraphQL
 search gives the label events of each pull request of the window.
 """
 
 from __future__ import annotations
 
-import ast
 import json
 import logging
 from datetime import UTC, datetime
@@ -24,7 +23,7 @@ from devops_cli.roadmap.job_grade import GradeWindow
 from devops_cli.roadmap.job_result import RoadmapJob
 from devops_cli.roadmap.pr_verdict import (
     PLAN_TITLE_PREFIX,
-    VERDICT_LABELS,
+    VERDICT_LABEL_NAMES,
     BotPull,
     ForgeOutcome,
     PullKind,
@@ -37,13 +36,13 @@ from devops_cli.roadmap.pr_verdict import (
     plan_title_prefix,
     pull_kind,
     read_bot_pulls,
+    verdict_label,
     verdict_of,
     verdict_search,
 )
 from devops_cli.roadmap.stage.stage_change import STAGING_TYPE
-from devops_cli.roadmap.stage.stage_verify import FIX_PLAN_LABEL
+from devops_cli.roadmap.workflow_labels import WORKFLOW_LABELS
 from tests.support.fakes.github import GitHubApiFake, github_json
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_job_grades import hold_graphql_quota, pull_node
 
 NOW = datetime(2026, 11, 9, 12, 0, tzinfo=UTC)
@@ -83,7 +82,11 @@ def test_the_title_gives_the_kind(title: str, kind: PullKind) -> None:
 @pytest.mark.parametrize(
     ("kind", "events", "verdict"),
     [
-        (PullKind.PLAN, ["type/docs", "verdict/fix-plan", "verdict/mergeable"], Verdict.NEEDS_FIX),
+        (
+            PullKind.PLAN,
+            ["type/docs", "verdict/fix-implementation", "verdict/mergeable"],
+            Verdict.NEEDS_FIX,
+        ),
         (PullKind.PLAN, ["plan/needs-fix", "verdict/mergeable"], Verdict.MERGEABLE),
         (PullKind.DELIVERY, ["verdict/fix-implementation", "verdict/mergeable"], Verdict.NEEDS_FIX),
         (PullKind.DELIVERY, ["verdict/mergeable", "verdict/issue-changed"], Verdict.MERGEABLE),
@@ -100,9 +103,7 @@ def test_the_first_verdict_label_event_gives_the_verdict(
 @pytest.mark.parametrize(
     ("kind", "label"),
     [
-        (PullKind.DELIVERY, "verdict/fix-plan"),
         (PullKind.DELIVERY, "verdict/discard-plan"),
-        (PullKind.PLAN, "verdict/fix-implementation"),
         (PullKind.PLAN, "verdict/discard-implementation"),
     ],
 )
@@ -230,7 +231,9 @@ def test_the_read_sends_one_search_for_each_page_and_reads_the_label_events(
         "/graphql",
         _page(
             [
-                pull_node(5, "docs(spec): plan #1 Add x", ["type/docs", "verdict/fix-plan"]),
+                pull_node(
+                    5, "docs(spec): plan #1 Add x", ["type/docs", "verdict/fix-implementation"]
+                ),
                 pull_node(6, "feat(roadmap): Add x", ["verdict/mergeable"], repo="Example/Infra"),
             ],
             total=4,
@@ -239,7 +242,7 @@ def test_the_read_sends_one_search_for_each_page_and_reads_the_label_events(
         _page(
             [
                 pull_node(7, "fix(roadmap): Mend y", ["type/bug"]),
-                pull_node(8, "fix(roadmap): Mend z", ["verdict/fix-plan", "verdict/mergeable"]),
+                pull_node(8, "fix(roadmap): Mend z", ["verdict/discard-plan", "verdict/mergeable"]),
             ],
             total=4,
         ),
@@ -257,11 +260,11 @@ def test_the_read_sends_one_search_for_each_page_and_reads_the_label_events(
             number=8,
             kind=PullKind.DELIVERY,
             verdict=None,
-            unscored="verdict/fix-plan",
+            unscored="verdict/discard-plan",
         ),
     ]
     assert [record.getMessage() for record in caplog.records] == [
-        "Pull request example/app#8 is a delivery, and its first verdict label verdict/fix-plan "
+        "Pull request example/app#8 is a delivery, and its first verdict label verdict/discard-plan "
         "is a label of the other kind, so the grade does not score it."
     ]
     variables = [json.loads(request.content)["variables"] for request in github_api.sent]
@@ -396,7 +399,7 @@ def test_renamed_bot_pull_requests_score_by_the_kind_at_their_first_verdict_labe
                         "pageInfo": {"hasNextPage": False},
                         "nodes": [
                             {"previousTitle": "docs(openspec): plan #3 Gamma"},
-                            {"label": {"name": FIX_PLAN_LABEL}},
+                            {"label": {"name": "verdict/discard-plan"}},
                         ],
                     }
                 },
@@ -417,7 +420,7 @@ def test_renamed_bot_pull_requests_score_by_the_kind_at_their_first_verdict_labe
     assert [(p.number, p.kind, p.verdict, p.unscored) for p in pulls] == [
         (41, PullKind.PLAN, Verdict.MERGEABLE, None),
         (42, PullKind.DELIVERY, Verdict.NEEDS_FIX, None),
-        (43, PullKind.DELIVERY, None, FIX_PLAN_LABEL),
+        (43, PullKind.DELIVERY, None, "verdict/discard-plan"),
         (44, PullKind.DELIVERY, None, None),
     ]
     stage = grade_verdicts(
@@ -457,31 +460,16 @@ def test_more_than_one_page_of_timeline_events_stops_the_read(github_api: GitHub
         read_bot_pulls(get_github_session().client, "is:pr author:app/example-bot")
 
 
-def test_fix_plan_label_constant_matches_plan_verdict_and_has_single_source() -> None:
-    """`FIX_PLAN_LABEL` matches `VERDICT_LABELS[PullKind.PLAN]` for `Verdict.NEEDS_FIX`, and only
-    `workflow_labels.py` defines the literal `"verdict/fix-plan"` in `src/devops_cli/roadmap`
-    (#5984)."""
-    assert VERDICT_LABELS[PullKind.PLAN][FIX_PLAN_LABEL] is Verdict.NEEDS_FIX
-    roadmap_dir = REPO_ROOT / "src" / "devops_cli" / "roadmap"
-    workflow_labels_path = roadmap_dir / "workflow_labels.py"
-    duplicates: list[str] = []
-    for py_path in sorted(roadmap_dir.rglob("*.py")):
-        if py_path == workflow_labels_path:
-            continue
-        tree = ast.parse(py_path.read_text("utf-8"), filename=str(py_path))
-        docstring_nodes = {
-            id(node.value)
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Expr)
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-        }
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Constant)
-                and isinstance(node.value, str)
-                and id(node) not in docstring_nodes
-                and FIX_PLAN_LABEL in node.value
-            ):
-                duplicates.append(f"{py_path.relative_to(REPO_ROOT)}:{node.lineno}")
-    assert duplicates == []
+def test_each_verdict_label_is_a_workflow_label_and_needs_fix_has_one_label_for_both_kinds() -> (
+    None
+):
+    """The review step writes a verdict label, so each one of `VERDICT_LABELS` is declared in
+    `WORKFLOW_LABELS`; needs fix has the one label `verdict/fix-implementation` for both kinds
+    (#8039)."""
+    declared = {spec.name for spec in WORKFLOW_LABELS}
+
+    assert (
+        VERDICT_LABEL_NAMES <= declared,
+        verdict_label(PullKind.PLAN, Verdict.NEEDS_FIX),
+        verdict_label(PullKind.DELIVERY, Verdict.NEEDS_FIX),
+    ) == (True, "verdict/fix-implementation", "verdict/fix-implementation")

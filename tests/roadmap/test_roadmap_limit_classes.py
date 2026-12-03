@@ -832,12 +832,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "new (#5969); the cap of the model call of one review, by the owner direction of "
         "2026-11-16 that gives each job a generous limit",
     ),
-    "DEFAULT_ROADMAP_FIX_PLAN_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES": ("other", "a schedule"),
-    "DEFAULT_ROADMAP_FIX_PLAN_TIME_BUDGET_SECONDS": (
-        "setting",
-        "new (#5363); under the deadline of the Job with a margin for one more model run",
-    ),
     "DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS": (
         "setting",
         "new (#5483); the deadline of the stage Job less the margin, above the p99 of a stage round",
@@ -865,19 +860,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_STAGE_JOBS": (
         "setting",
         "new (#4559); one stage Job at a time keeps one model call in flight and one request budget",
-    ),
-    "DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS": (
-        "setting",
-        "the model spend on one head of a plan pull request: a third try of the same input "
-        "seldom gives a better plan; a setting since #5440",
-    ),
-    "CONST_ROADMAP_FIX_PLAN_WAIT_HOURS": (
-        "kept",
-        "the time between two attempts of one plan, so the model lane serves the other rows",
-    ),
-    "DEFAULT_ROADMAP_FIX_PLAN_REVISIONS": (
-        "setting",
-        "the heads that a fix step pushes to one pull request (ADR 0048); a setting since #5440",
     ),
     "CONST_ROADMAP_STAGE_GITHUB_INDEX_MAX_ISSUES": (
         "kept",

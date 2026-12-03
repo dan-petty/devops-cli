@@ -1750,32 +1750,6 @@ class RoadmapCommandHelp:
         "Run one step of a roadmap job by hand, the same way the Service runs it. Each step has "
         "one purpose. Details: docs/roadmap/stage.md."
     )
-    step_fix_plan: str = (
-        "Repair one open plan pull request that holds the label verdict/fix-plan: the stage planner "
-        "revises the plan with the open findings of a model review, and a better revision is "
-        "pushed. Without --confirm, print the plan pull request that it selects. Details: "
-        "docs/roadmap/stage.md."
-    )
-    step_fix_plan_item: str = (
-        "Judge the one item that this number names, instead of each Staged item by priority."
-    )
-    step_fix_plan_pull: str = (
-        "Judge the one item whose record holds this plan pull request number in stage.pr."
-    )
-    step_fix_plan_dry_run: str = (
-        "Make no request: print the requests, the git commands and the writes of a run, with "
-        "placeholders."
-    )
-    step_fix_plan_confirm: str = (
-        "Run the attempt: call the models, push a better revision, and write the label, the comment "
-        "and the record. It acts in every mode of roadmap.fix_plan.mode."
-    )
-    step_fix_plan_skip_wait: str = (
-        "Leave out the wait of 6 hours after the last attempt, for the one item that --item or "
-        "--pull names. Needs --confirm. The limits of roadmap.fix_plan.head_attempts on the head "
-        "and roadmap.fix_plan.revisions stay, but a head whose counted attempts ran on an older "
-        "release gets one more attempt. The Service never uses it."
-    )
     step_fix_conflict: str = (
         "Settle merge conflicts on a bot pull request with the default branch (#5019). Tier 1 "
         "settles archive, generated document and lockfile conflicts with no model: it runs "
@@ -2017,7 +1991,7 @@ class RoadmapCommandHelp:
         "and of each success, each version with 10 attempts or more, the attempts in 24 h and in "
         "6 h, and the broken and infrastructure signals. It sends LogQL metric queries to the "
         "instant query endpoint of Loki and changes nothing. The 100 grade needs the first-pass "
-        "counts that only the stage, implement and fix_plan lines hold today. For stage and "
+        "counts that only the stage and implement lines hold today. For stage and "
         "implement it also reads the pull requests of the bot of service.github_app.slug that "
         "changed in the window (updated:>=), with one GraphQL search to GitHub for each 100, and "
         "gives the share of each first verdict label and the verdict score beside p, for the "

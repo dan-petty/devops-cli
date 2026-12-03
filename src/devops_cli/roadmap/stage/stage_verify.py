@@ -21,8 +21,7 @@ the plan does not hold is advice, whatever its quote: a reviewer can quote a bas
 plan does not change. Each open finding returns the plan to the planner (#5059). It does so `roadmap.stage.verify_repair_rounds` times, and once
 more for each review that fixes more earlier findings than it adds, up to
 `roadmap.stage.verify_repair_rounds_ceiling` rounds (`repair_round_due`, #3039, #5066, #5409,
-#5440). An open finding of the last review keeps the plan in
-draft with the label `verdict/fix-plan` (#3264). Every other finding is advice: the job lists it in
+#5440). Every other finding is advice: the job lists it in
 its comment. The pass never merges and never marks a pull request ready. `devops roadmap eval
 verify` scores the first review of a plan on the golden set (`stage_verify_eval`).
 
@@ -67,7 +66,6 @@ from devops_cli.roadmap.stage.stage_eval_cases import DefectType, Severity
 from devops_cli.roadmap.stage.stage_pull_files import PullRequestFiles
 from devops_cli.roadmap.stage.stage_specs import requirement_text
 from devops_cli.roadmap.stage.stage_tools import with_call_budget
-from devops_cli.roadmap.workflow_labels import FIX_PLAN_LABEL
 from devops_cli.security.sanitizer import mask_secrets
 
 if TYPE_CHECKING:
@@ -85,10 +83,9 @@ _ANSWER_LINE_PREFIX: Final[re.Pattern[str]] = re.compile(r"^(?:[^\s:]+:)?\d+:\s?
 # A reply that fails the schema goes back to the model once, as every reply of the stage job does.
 _REPLY_RETURNS: Final[int] = 1
 # The types of an open finding when it quotes its evidence: the finding returns the plan to the
-# planner, and, in the last review, keeps the plan in draft. A finding that reports a placeholder is
-# open too (#3264). `task_order` and `verify_form` came with #3039, `spec_delta_wrong` with #3264
-# and `criterion_dropped` with #3448. Each open finding returns the plan (#5059): an open finding
-# that the planner never sees keeps the draft with `verdict/fix-plan`, and no job repairs it.
+# planner. A finding that reports a placeholder is open too (#3264). `task_order` and
+# `verify_form` came with #3039, `spec_delta_wrong` with #3264 and `criterion_dropped` with #3448.
+# Each open finding returns the plan (#5059).
 OPEN_TYPES: Final[frozenset[DefectType]] = frozenset(
     {
         DefectType.MISSING_PATH,
@@ -763,7 +760,6 @@ def open_findings_section(findings: Sequence[Finding]) -> str:
 
 
 __all__ = [
-    "FIX_PLAN_LABEL",
     "OPEN_SEVERITIES",
     "OPEN_TYPES",
     "EarlierVerdict",

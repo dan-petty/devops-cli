@@ -4431,11 +4431,9 @@ CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS: Final[int] = 600
 CONST_ROADMAP_STAGE_FREE_EVICTIONS: Final[int] = 3
 # The comment marker of `devops roadmap retitle` (#3486).
 CONST_ROADMAP_RETITLE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap retitle -->"
-# The step `fix-plan` (#5061): the marker of its comment and the hours between two attempts of one
-# item. The attempts on one head and the revisions of one pull request are settings
-# (`roadmap.fix_plan.head_attempts` and `revisions`, #5440).
+# The marker of the comments of the step `fix-plan` (#5061). The step is gone (#8039), and its
+# comments stay on the plan pull requests, so a job still reads them as comments of a job.
 CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-plan -->"
-CONST_ROADMAP_FIX_PLAN_WAIT_HOURS: Final[int] = 6
 # The marker of the comment of the step `review` (#5969): one comment for each head that it judges,
 # on the pull request, and one on the issue when it returns the item.
 CONST_ROADMAP_REVIEW_COMMENT_MARKER: Final[str] = "<!-- devops roadmap review -->"

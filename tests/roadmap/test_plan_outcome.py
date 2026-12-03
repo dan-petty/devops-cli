@@ -93,7 +93,7 @@ def _delivery_pr(number: int, *, state: PullState = PullState.MERGED) -> BotPull
     ],
 )
 def test_plan_verdict_is_failure(verdict: Verdict, expected_reason: PlanFailureReason) -> None:
-    """A plan with first verdict `verdict/fix-plan` or `verdict/discard-plan` fails (#5603)."""
+    """A plan with first verdict needs fix or discard plan fails (#5603)."""
     outcomes = plan_outcome([_stage(1, 101)], [], [_plan_pr(101, verdict=verdict)])
 
     assert len(outcomes) == 1

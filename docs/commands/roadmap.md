@@ -669,7 +669,7 @@ devops roadmap eval completeness [OPTIONS]
 
 ### `devops roadmap eval grades`
 
-**Print the job grade of each roadmap workflow and repository from its result lines in Loki (docs/roadmap/job-success.md). For each row: the attempts with no infrastructure cut, the successes, p, the Wilson 95% interval, the grade (100, 90, 80, 70, 60, <60, or too few under 30 attempts), the point grade and the range of grades of the interval, the first-pass ratio, the all-attempts ratio and the infrastructure share, the top 3 failure classes, the owner action of the grade, the tokens and seconds of each attempt and of each success, each version with 10 attempts or more, the attempts in 24 h and in 6 h, and the broken and infrastructure signals. It sends LogQL metric queries to the instant query endpoint of Loki and changes nothing. The 100 grade needs the first-pass counts that only the stage, implement and fix_plan lines hold today. For stage and implement it also reads the pull requests of the bot of service.github_app.slug that changed in the window (updated:>=), with one GraphQL search to GitHub for each 100, and gives the share of each first verdict label and the verdict score beside p, for the pull requests opened in the window. It scores the drafted lines of implement of each pull request once, by its forge state: merged or out of draft gives 1 success and a failure for each other line, closed gives a failure for each line, and a draft keeps its lines out of the attempts in drafts_pending.**
+**Print the job grade of each roadmap workflow and repository from its result lines in Loki (docs/roadmap/job-success.md). For each row: the attempts with no infrastructure cut, the successes, p, the Wilson 95% interval, the grade (100, 90, 80, 70, 60, <60, or too few under 30 attempts), the point grade and the range of grades of the interval, the first-pass ratio, the all-attempts ratio and the infrastructure share, the top 3 failure classes, the owner action of the grade, the tokens and seconds of each attempt and of each success, each version with 10 attempts or more, the attempts in 24 h and in 6 h, and the broken and infrastructure signals. It sends LogQL metric queries to the instant query endpoint of Loki and changes nothing. The 100 grade needs the first-pass counts that only the stage and implement lines hold today. For stage and implement it also reads the pull requests of the bot of service.github_app.slug that changed in the window (updated:>=), with one GraphQL search to GitHub for each 100, and gives the share of each first verdict label and the verdict score beside p, for the pull requests opened in the window. It scores the drafted lines of implement of each pull request once, by its forge state: merged or out of draft gives 1 success and a failure for each other line, closed gives a failure for each line, and a draft keeps its lines out of the attempts in drafts_pending.**
 
 ```bash
 devops roadmap eval grades [OPTIONS]
@@ -803,26 +803,6 @@ devops roadmap step fix-conflict [OPTIONS]
 | `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the round, with --confirm: prepare (the GitHub reads, the bounds, the clone and the conflicts, with no code of the pull request), agent (the rebase and tier 1, with no GitHub call), publish (the push with a lease and the record), or all, the three in one process. Without --confirm, prepare and all print the plan, and agent and publish do nothing. |
 | `--work` | `path` | - | The run folder of a phase other than all: state/ for prepare and publish, work/ for the clone and the inputs of the agent, and out/ for its outputs. |
 | `--dry-run` | `boolean` | - | Make no external requests: display planned actions. |
-
-### `devops roadmap step fix-plan`
-
-**Repair one open plan pull request that holds the label verdict/fix-plan: the stage planner revises the plan with the open findings of a model review, and a better revision is pushed. Without --confirm, print the plan pull request that it selects. Details: docs/roadmap/stage.md.**
-
-```bash
-devops roadmap step fix-plan [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--source` | `path` | - | Path to a clone of the repository at its default branch. Without it, the job clones the repository into its own model clone, updates it, and uses it. |
-| `--item` | `integer` | - | Judge the one item that this number names, instead of each Staged item by priority. |
-| `--pull` | `integer` | - | Judge the one item whose record holds this plan pull request number in stage.pr. |
-| `--dry-run` | `boolean` | - | Make no request: print the requests, the git commands and the writes of a run, with placeholders. |
-| `--confirm` | `boolean` | - | Run the attempt: call the models, push a better revision, and write the label, the comment and the record. It acts in every mode of roadmap.fix_plan.mode. |
-| `--skip-wait` | `boolean` | - | Leave out the wait of 6 hours after the last attempt, for the one item that --item or --pull names. Needs --confirm. The limits of roadmap.fix_plan.head_attempts on the head and roadmap.fix_plan.revisions stay, but a head whose counted attempts ran on an older release gets one more attempt. The Service never uses it. |
 
 ### `devops roadmap step infra-apply`
 

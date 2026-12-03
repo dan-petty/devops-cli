@@ -238,7 +238,7 @@ def _counted(result: str, failure: str = "none") -> float:
 
 def test_the_row_is_a_status_lane_submit_on_the_status_clone_and_no_model_lane_row() -> None:
     """The row calls no model: the stage Job does. It runs on the status lane, after implement
-    and stage_ready, so a long model-lane round never holds back a submit (#4559)."""
+    and watch, so a long model-lane round never holds back a submit (#4559)."""
     cadence = STAGE_ROW.cadence
     assert (
         [row.name for row in STATUS_LANE_ROWS],
@@ -261,7 +261,7 @@ def test_the_row_is_a_status_lane_submit_on_the_status_clone_and_no_model_lane_r
             "github_status",
             "cloudflare_status",
         ],
-        ["retitle", "fix_plan", "refine", "alternatives"],
+        ["retitle", "refine", "alternatives"],
         True,
         True,
         37,
@@ -279,7 +279,7 @@ def test_the_row_makes_no_model_call_and_no_model_clone(
     def refused(*_: Any, **__: Any) -> Any:
         raise AssertionError("the stage row reached the model")
 
-    monkeypatch.setattr(run, "get_task_model", refused)
+    monkeypatch.setattr("devops_cli.ai.client.factory.get_task_model", refused)
     monkeypatch.setattr(run, "model_clone", refused)
 
     outcome = STAGE_ROW.runner(store=store, repo=STAGE_REPO, clone_path=stage_repo.clone)

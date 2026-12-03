@@ -71,7 +71,6 @@ from devops_cli.exceptions import (
     ToolExecutionError,
 )
 from devops_cli.lang import ERRORS, MESSAGES
-from devops_cli.roadmap.workflow_labels import FIX_PLAN_LABEL
 
 
 class FailureClass(StrEnum):
@@ -368,11 +367,8 @@ _PREMISE = re.compile(
     _FLAGS,
 )
 # The plan cannot be run as written: a task of the change is not ticked at the end of a run. An
-# open finding of the stage keeps the plan in draft for the same class (#3264).
-_PLAN = re.compile(
-    rf"of tasks\.md are not ticked|open finding|{re.escape(FIX_PLAN_LABEL)}",
-    _FLAGS,
-)
+# open finding of the stage review is the same class (#3264).
+_PLAN = re.compile(r"of tasks\.md are not ticked|open finding", _FLAGS)
 
 # The name of a check, when its log shows no sign of its class. The infra names come first:
 # "Test Job Duration" is not a test.

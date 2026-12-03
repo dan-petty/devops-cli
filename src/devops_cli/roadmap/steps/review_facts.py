@@ -21,6 +21,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from itertools import takewhile
 from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -34,12 +35,13 @@ from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.github.check_verdict import CheckVerdictSummary, read_check_runs
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.implement.implement_pull import Answer, ChangeFacts, Draft, DraftKind
 from devops_cli.roadmap.pr_verdict import PullKind, pull_kind
+from devops_cli.roadmap.stage.plan_state import plan_comment_of
 from devops_cli.roadmap.stage.stage_change import safe_text
 from devops_cli.roadmap.stage.stage_criteria import acceptance_criteria, one_line
-from devops_cli.roadmap.steps.fix_plan import comment_open_findings, plan_comment
 from devops_cli.roadmap.steps.ready import draft_readiness
 from devops_cli.roadmap.stores.store import (
     GitHubState,
@@ -49,6 +51,7 @@ from devops_cli.roadmap.stores.store import (
     RoadmapStore,
     StageRecordKey,
 )
+from devops_cli.roadmap.trust import trusted_replies
 from devops_cli.security.sanitizer import mask_secrets
 
 if TYPE_CHECKING:
@@ -348,11 +351,37 @@ def _change_folder(files: Sequence[str], issue: int) -> tuple[str | None, bool]:
     return None, False
 
 
+# One line of the open findings of a plan comment: "- <severity> `<type>` at <place>: <problem>",
+# with ' Evidence: "<quote>"' after the problem when the finding has a quote. A line that a release
+# before #5411 wrote has no severity and reads as a major finding.
+_FINDING_LINE: Final[re.Pattern[str]] = re.compile(
+    r"- (?:(?P<severity>[a-z]+) )?`(?P<type>[a-z_]+)` at .+?: "
+    r'(?P<problem>.+?)(?: Evidence: ".*")?'
+)
+
+
+def open_findings_of(body: str) -> tuple[str, ...]:
+    """The open findings that the plan comment `body` lists first, as `<severity> `<type>`:
+    <problem>`: the lines of the section that `open_findings_section` wrote (#3264). Its first
+    sentence finds the section, so a comment written before the rename of the label still reads.
+    A comment with no such section gives none, and a line of another form is left out."""
+    heading = MESSAGES.roadmap.stage_comment_open_findings.split("{findings}")[0].strip()
+    _, found, rest = body.partition(heading.partition(". ")[0] + ".")
+    if not found:
+        return ()
+    lines = takewhile(
+        lambda line: line.startswith("- "), rest.partition("\n")[2].lstrip("\n").splitlines()
+    )
+    return tuple(
+        safe(f"{match['severity'] or 'major'} `{match['type']}`: {match['problem']}", 300)
+        for line in lines
+        if (match := _FINDING_LINE.fullmatch(line))
+    )
+
+
 def _plan_findings(store: RoadmapStore, item: int, pull: int) -> tuple[str, ...]:
     """The open findings of the last plan comment of the item that names `pull`."""
-    body = plan_comment(store, item, pull)
-    found = comment_open_findings(body) if body else ()
-    return tuple(safe(f"{f.severity.value} `{f.type.value}`: {f.problem}", 300) for f in found)
+    return open_findings_of(plan_comment_of(trusted_replies(store.comments_on(item)), pull))
 
 
 def pull_kind_of(item: Item, pull: int, title: str) -> PullKind:

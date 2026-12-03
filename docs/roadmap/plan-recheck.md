@@ -102,8 +102,7 @@ The implement job does not run these gates. It takes a merged plan that `openspe
 passes and whose dependencies are closed (#8040), so it can take a `new-plan` folder that fails
 only a gate. It leaves out a plan that fails the validation, with the reason
 ``Its plan fails `openspec validate`: <output>``, and `devops roadmap explain <issue>` prints that
-reason (#3393). The job does not use the label `verdict/fix-plan`: it belongs to a plan pull
-request. A person plans such an item again.
+reason (#3393). A person plans such an item again.
 
 The command does not tell a sample path from a stale path in a `Reads:` or `Changes:` line. A path
 that the tree lacks is a `new-plan` problem.

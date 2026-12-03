@@ -112,7 +112,6 @@ def test_a_poll_of_the_lanes_of_the_model_rows_when_not_due_reads_no_change_and_
         refine=recent,
         retitle=recent,
         stage=recent,
-        fix_plan=recent,
         alternatives=recent,
     )
     jobs = service_jobs(tmp_path)
@@ -443,7 +442,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
         )
         assert (triage_round, model_round) == (
             ("intake",),
-            ("retitle", "fix_plan", "refine", "alternatives"),
+            ("retitle", "refine", "alternatives"),
         )
         return JobOutcome()
 
@@ -474,7 +473,6 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
             "intake": later.isoformat(),
             "refine": later.isoformat(),
             "retitle": later.isoformat(),
-            "fix_plan": later.isoformat(),
             "alternatives": later.isoformat(),
             "metrics": NOW.isoformat(),
             "implement": NOW.isoformat(),

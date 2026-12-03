@@ -1092,20 +1092,14 @@ def _comment_methods(writes: tuple[PlannedRequest, ...]) -> list[tuple[str, str]
     ]
 
 
-@pytest.mark.parametrize("job", ["stage", "fix_plan"])
-def test_the_plan_edits_the_plan_state_comment_then_posts_the_comment_of_the_run(job: str) -> None:
-    """The stage job and the step fix-plan edit the plan-state comment of the pull request when a
-    comment of the item holds its key, else post it, and then post the comment of the run
-    (#6197)."""
-    from devops_cli.roadmap.request_plan import fix_plan_requests, stage_requests
+def test_the_plan_edits_the_plan_state_comment_then_posts_the_comment_of_the_run() -> None:
+    """The stage job edits the plan-state comment of the pull request when a comment of the item
+    holds its key, else posts it, and then posts the comment of the run (#6197)."""
+    from devops_cli.roadmap.request_plan import stage_requests
 
-    plan = stage_requests if job == "stage" else fix_plan_requests
-    _, writes = plan(REPO)
+    _, writes = stage_requests(REPO)
 
-    texts = MESSAGES.roadmap
-    conditions = (
-        texts.stage_request_conditions if job == "stage" else texts.fix_plan_request_conditions
-    )
+    conditions = MESSAGES.roadmap.stage_request_conditions
     edit, state, event = _comment_methods(writes)[-3:]
     assert (
         edit[0],

@@ -70,7 +70,6 @@ class ServiceRow(StrEnum):
     WATCH = "watch"
     FIX_CHECKS = "fix-checks"
     FIX_CONFLICT = "fix-conflict"
-    FIX_PLAN = "fix-plan"
     INFRA_PLAN = "infra-plan"
     INFRA_APPLY = "infra-apply"
 

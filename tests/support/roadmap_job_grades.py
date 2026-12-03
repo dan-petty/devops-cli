@@ -54,14 +54,6 @@ SERVICE_STREAM: Final = {
     "job": "devops/service",
     "stream": "stdout",
 }
-# A fix-plan Job logs the plain line on stderr (#5363).
-FIX_PLAN_STREAM: Final = {
-    **_POD,
-    "app_kubernetes_io_name": "roadmap-fix-plan-validation",
-    "container": "fix-plan",
-    "job": "devops/fix-plan",
-    "stream": "stderr",
-}
 # A stage Job logs the plain line on stderr, and its plan report on stdout (#4559).
 STAGE_STREAM: Final = {
     **_POD,

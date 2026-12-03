@@ -78,7 +78,7 @@ def test_the_exit_status_of_each_class(kill: AttemptKill, status: int) -> None:
 def test_the_budget_gives_the_class_of_a_kill(monkeypatch: pytest.MonkeyPatch) -> None:
     reading = [0.0]
     monkeypatch.setattr(clock_seam, "monotonic", lambda: reading[0])
-    budget = TimeBudget.start(600, "roadmap.fix_plan.time_budget_seconds")
+    budget = TimeBudget.start(600, "roadmap.stage.time_budget_seconds")
 
     reading[0] = 599.0
     early = (kill_of(budget, AttemptKilled()), kill_of(budget, ServiceStoppingError("stop")))

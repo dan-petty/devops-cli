@@ -1,4 +1,4 @@
-"""The limits that end an attempt of the stage, implement and fix-plan jobs are settings (#5440).
+"""The limits that end an attempt of the stage and implement jobs are settings (#5440).
 
 Each limit was a constant, so a person could not change it without a release. Now each one is a
 setting of its job section, with the old constant as its default, so the behavior with no
@@ -31,8 +31,6 @@ OLD_VALUES: dict[str, int] = {
     "roadmap.stage.review_calls_notice": 60,
     "roadmap.implement.max_requests": 500,
     "roadmap.implement.max_tool_calls": 1500,
-    "roadmap.fix_plan.head_attempts": 2,
-    "roadmap.fix_plan.revisions": 3,
 }
 # The highest value of each setting: 4 times its default, and for the repair rounds of the review,
 # 4 times the default of their ceiling.
@@ -70,12 +68,10 @@ def test_each_new_setting_has_the_old_constant_as_its_default(path: str) -> None
     )
 
 
-def test_the_gate_returns_and_the_head_attempts_can_double(config: Callable[..., Path]) -> None:
-    config(roadmap={"stage": {"gate_returns": 6}, "fix_plan": {"head_attempts": 4}})
+def test_the_gate_returns_can_double(config: Callable[..., Path]) -> None:
+    config(roadmap={"stage": {"gate_returns": 6}})
 
-    roadmap = load_settings().roadmap
-
-    assert (roadmap.stage.gate_returns, roadmap.fix_plan.head_attempts) == (6, 4)
+    assert load_settings().roadmap.stage.gate_returns == 6
 
 
 def test_every_setting_loads_at_its_ceiling(config: Callable[..., Path]) -> None:
