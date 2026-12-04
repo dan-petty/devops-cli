@@ -3,13 +3,12 @@
 `prepare` holds the App key and runs no agent. It reads the round of the item, makes the writes of
 `StageWriter.begin`, and decides the CI job-time premise, the false premise of the body probe and
 the blocker of an open plan. A decision that ends the run checks in. Else it clones the repository
-at the tip of the default branch, commits the scaffold of the change folder with its own date, and
-writes the state file, the issue listing and the inputs of the agent.
+at the tip of the default branch, commits `.openspec.yaml` of the change folder with its own date,
+and writes the state file and the inputs of the agent.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from datetime import UTC, datetime, timedelta
@@ -20,12 +19,9 @@ import httpx2
 import pytest
 
 from devops_cli.config.constants import (
-    CONST_OPENSPEC_SCAFFOLD_MARKER,
     CONST_ROADMAP_PHASE_INPUT_FILE,
-    CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
-    CONST_ROADMAP_STAGE_ISSUES_FILE,
 )
 from devops_cli.exceptions import GitHubOperationError
 from devops_cli.exceptions import git as git_errors
@@ -40,7 +36,7 @@ from devops_cli.roadmap.stage.stage_job_phases import (
     prepare_stage_job,
 )
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
-from devops_cli.roadmap.stores.store import GitHubState, ItemField, RefineRecordKey
+from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import RunnerSession, github_json
 from tests.support.fakes.github_repository import GitHubFake
@@ -93,7 +89,7 @@ def _git(path: Path, *args: str) -> str:
     return run_git(path, *args)
 
 
-def test_prepare_commits_the_scaffold_with_its_date_and_writes_the_state_and_the_inputs(
+def test_prepare_commits_only_the_date_file_and_writes_the_state_and_the_inputs(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, folders: RunFolders
 ) -> None:
     number = seed_stageable(store)
@@ -110,11 +106,14 @@ def test_prepare_commits_the_scaffold_with_its_date_and_writes_the_state_and_the
     assert _git(clone, "show", f"HEAD:{root}/.openspec.yaml") == (
         "schema: spec-driven\ncreated: 2026-11-13"
     )
-    assert CONST_OPENSPEC_SCAFFOLD_MARKER in _git(clone, "show", f"HEAD:{root}/tasks.md")
+    assert _git(clone, "show", "--name-only", "--format=", "HEAD").split() == [
+        f"{root}/.openspec.yaml"
+    ]
+    assert _git(clone, "log", "-1", "--format=%s") == "docs(spec): scaffold #1"
     assert _git(clone, "log", "-1", "--format=%an") == STAGE_NAME
     state = _state(folders)
     assert (state.repo, state.item, state.ended) == (STAGE_REPO, number, False)
-    assert (state.base, state.default, state.lease, state.change) == (base, "main", "", CHANGE)
+    assert (state.base, state.lease, state.change) == (base, "", CHANGE)
     assert state.created == NOW.date()
     assert state.deadline > NOW
     inputs = StageAgentInput.model_validate_json(
@@ -125,68 +124,11 @@ def test_prepare_commits_the_scaffold_with_its_date_and_writes_the_state_and_the
         "Keep the newest comment of the thread.",
         "The fix must also keep the reactions.",
     ]
-    assert (inputs.base, inputs.change, inputs.created) == (base, CHANGE, NOW.date())
-    listing = json.loads((folders.work / CONST_ROADMAP_STAGE_ISSUES_FILE).read_text("utf-8"))
-    assert [record["number"] for record in listing] == [number]
-
-
-def test_the_listing_of_a_store_over_1_mib_holds_the_item_body_and_the_states_only(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, folders: RunFolders
-) -> None:
-    large = "x" * 400_000
-    others = [
-        store.seed_issue(f"fix(roadmap): item {i}", body=large, fields=FIELDS) for i in range(3)
-    ]
-    closed = store.seed_issue(
-        "fix(roadmap): done", body=large, fields=FIELDS, state=GitHubState.CLOSED
+    assert (inputs.base, inputs.default, inputs.change) == (base, "main", CHANGE)
+    assert sorted(path.name for path in folders.work.iterdir()) == sorted(
+        [CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME, CONST_ROADMAP_PHASE_INPUT_FILE, "github"]
     )
-    plans: dict[str, str] = {}
-    for other in (*others, closed):
-        plans |= render_change(
-            f"{other}-item", make_stage_proposal(), {"comment-thread"}, created=NOW.date()
-        )
-    stage_repo.track(plans)
-    number = seed_stageable(store)
-
-    assert _prepare(store, stage_repo, folders, number) is None
-
-    data = (folders.state / CONST_ROADMAP_STAGE_ISSUES_FILE).read_bytes()
-    assert len(data) < CONST_ROADMAP_PHASE_JSON_MAX_BYTES
-    listing = {record["number"]: record for record in json.loads(data)}
-    assert sorted(listing) == sorted([*others, closed, number])
-    assert {n: (r["body"], r["state"]) for n, r in listing.items() if n != number} == {
-        **{other: ("", "open") for other in others},
-        closed: ("", "closed"),
-    }
-    assert listing[number]["body"] == "The job drops the last comment of a thread."
-
-
-def test_the_listing_leaves_out_the_title_of_an_issue_of_an_outside_account(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, folders: RunFolders
-) -> None:
-    other = store.seed_issue(
-        "fix: a change of an outside account",
-        fields=FIELDS,
-        state=GitHubState.CLOSED,
-        author_association="NONE",
-        author_login="a-stranger",
-    )
-    stage_repo.track(
-        render_change(
-            f"{other}-item", make_stage_proposal(), {"comment-thread"}, created=NOW.date()
-        )
-    )
-    number = seed_stageable(store)
-
-    assert _prepare(store, stage_repo, folders, number) is None
-
-    data = (folders.work / CONST_ROADMAP_STAGE_ISSUES_FILE).read_bytes()
-    listing = {record["number"]: record for record in json.loads(data)}
-    assert (listing[other]["title"], listing[other]["state"], listing[number]["title"]) == (
-        "(title left out: an account with no write access opened the item)",
-        "closed",
-        store.item(number).title,
-    )
+    assert sorted(path.name for path in folders.state.iterdir()) == [CONST_ROADMAP_PHASE_STATE_FILE]
 
 
 def test_a_failed_read_of_the_comments_fails_the_item_with_ci_infra(
@@ -364,11 +306,10 @@ def test_prepare_goes_on_when_the_issue_of_an_active_change_folder_left_the_repo
 ) -> None:
     """The default branch holds the active change folder of #5, and #5 was transferred to another
     repository (#7337). `prepare` reads the issue of each active change folder for the blockers of
-    the item and for the issue listing of the agent. The read of #5 answers 301 when `gh` does not
-    follow the redirect, else it answers with the issue at its new place. Both are no issue of the
-    repository: the folder of #5 names no open plan and gives no record in the listing, and
-    `prepare` goes on with item #6 and with the folder of the open item #4. The store of a Job
-    read no listing, and it logs the number that it leaves out one time."""
+    the item. The read of #5 answers 301 when `gh` does not follow the redirect, else it answers
+    with the issue at its new place. Both are no issue of the repository: the folder of #5 names no
+    open plan, and `prepare` goes on with item #6. The store of a Job logs the number that it
+    leaves out one time."""
     labels = ("type/bug", "priority/p1-high")
     github = GitHubFake(STAGE_REPO)
     github.seed_issue(4, "fix(roadmap): the open item", labels=(*labels, "status/planned"))
@@ -390,10 +331,8 @@ def test_prepare_goes_on_when_the_issue_of_an_active_change_folder_left_the_repo
             store, folders, repo=STAGE_REPO, item=6, source=stage_repo.clone, now=NOW
         )
 
-    listing = json.loads((folders.work / CONST_ROADMAP_STAGE_ISSUES_FILE).read_text("utf-8"))
     assert [text for log in caplog.records if "#5 " in (text := log.getMessage())] == [
         f"#5 is no issue of {STAGE_REPO} now{place}. The store leaves it out."
     ]
     assert run is None
     assert (_state(folders).item, _state(folders).ended) == (6, False)
-    assert [record["number"] for record in listing] == [6, 4]

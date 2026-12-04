@@ -36,7 +36,6 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core.repo import resolve_data_path
-from devops_cli.exceptions.git import GitOperationError
 from devops_cli.exceptions.roadmap import RoadmapStageError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.phases.checkout import BranchClone, clone_branch
@@ -73,27 +72,17 @@ def push_plan(
     files: Mapping[str, str],
     staged: str,
     message: str,
-    lease: str | None,
     identity: tuple[str, str],
 ) -> str:
     """Push the change folder `files` of item `issue`, planned on the commit `staged`, to `branch`
     of `repo` as one commit of `identity`, the name and the email that the clone of the job
-    commits as, with `message`, and give the commit on `origin`. `lease` is the commit that a
-    re-stage must find on `origin`; None takes the tip that `prepare` finds. A branch that holds
-    the same tree already gets no new commit, and the commit is its tip. A re-stage whose branch
-    moved past `lease` pushes nothing, also when the new tree is the tree of `lease` and no push
-    would meet the lease (#3387)."""
+    commits as, with `message`, and give the commit on `origin`. The push leases the tip that
+    `prepare` finds. A branch that holds the same tree already gets no new commit, and the commit
+    is its tip."""
     with tempfile.TemporaryDirectory(prefix="devops-stage-", dir=_runs()) as root:
         folders = RunFolders(Path(root)).make()
         url = CONST_GITHUB_CLONE_URL.format(repo=repo)
         clone = clone_branch(folders.work, url=url, issue=issue, branch=branch, identity=identity)
-        if lease is not None and lease != clone.lease:
-            raise GitOperationError(
-                MESSAGES.roadmap.stage_restage_moved.format(
-                    branch=branch, recorded=lease, tip=clone.lease or "none"
-                ),
-                operation=_OPERATION,
-            )
         # The plan replaces the change folder of a pushed branch: the patch holds only the files
         # of the plan, from the commit that the planner read.
         git_call(clone.path, "switch", "--quiet", "-C", branch, staged, home=folders.state)
@@ -104,7 +93,7 @@ def push_plan(
             url=url,
             branch=branch,
             base=clone.base,
-            lease=clone.lease if lease is None else lease,
+            lease=clone.lease,
             author=identity[0],
             email=identity[1],
         )

@@ -2,10 +2,8 @@
 
 `publish` reads the outputs of the agent phase as data. It allows only the files of a plan, then
 runs the checks in `before_push` of its one `publish_patch`: the secret scan, the date of the
-change, `devops openspec check`, `openspec validate --strict` and the recheck with the base. A fixed
-list of findings ends as `ci_infra`; a plan whose only finding is `group-over-budget` stops with
-the owner question of the budget; each other finding ends as `plan_defect`. A refused plan pushes
-no branch.
+change and `openspec validate --strict`. A missing tool ends as `ci_infra`; each other finding ends
+as `plan_defect`. A refused plan pushes no branch.
 """
 
 from __future__ import annotations
@@ -25,19 +23,16 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
 )
 from devops_cli.github.rate_limiter import get_github_rate_limiter
-from devops_cli.openspec.scaffold import scaffold_proposal
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.stage.stage_job import StageJobExit, StageJobRun
 from devops_cli.roadmap.stage.stage_job_phases import publish_stage_job
 from devops_cli.roadmap.stores.store import StageRecordKey
-from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import (
     STAGE_REPO,
     VALID_REPORT,
     StageRepo,
-    heavy_group,
     validate_args,
     validation_report,
 )
@@ -57,7 +52,6 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 
 BRANCH = "fix/1-the-job-drops-a-comment"
 SECRET = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
-CANDIDATE = "# Keep the last comment\n\nThe job keeps the last comment of a thread.\n"
 
 
 @pytest.fixture
@@ -97,7 +91,7 @@ def _publish(
     now = datetime.now(UTC)
     folders, number = prepare_run(store, repo, tmp_path, now=now)
     given = files(now) if callable(files) else files
-    hand_over(folders, given, candidate=outputs.pop("candidate", CANDIDATE), **outputs)
+    hand_over(folders, given, **outputs)
     return publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now), number
 
 
@@ -162,7 +156,7 @@ def test_a_mode_other_than_100644_is_a_plan_defect(
     store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path
 ) -> None:
     run, number = _publish(
-        store, gate_repo, tmp_path, _plan, modes={f"{PHASE_ROOT}/design.md": 0o755}
+        store, gate_repo, tmp_path, _plan, modes={f"{PHASE_ROOT}/proposal.md": 0o755}
     )
 
     assert _end(run, store, gate_repo, number) == REFUSED
@@ -175,7 +169,7 @@ def test_a_file_that_is_not_utf8_is_a_plan_defect(
         store,
         gate_repo,
         tmp_path,
-        lambda now: {**_plan(now), f"{PHASE_ROOT}/design.md": b"# Design\n\n\xff\xfe\n"},
+        lambda now: {**_plan(now), f"{PHASE_ROOT}/proposal.md": b"## Why\n\n\xff\xfe\n"},
     )
 
     assert _end(run, store, gate_repo, number) == REFUSED
@@ -186,8 +180,8 @@ def test_a_secret_in_a_plan_file_is_a_plan_defect(
 ) -> None:
     def files(now: datetime) -> dict[str, Any]:
         plan = _plan(now)
-        design = f"{PHASE_ROOT}/design.md"
-        plan[design] = plan[design].replace("It is the simplest fix.", f"It uses {SECRET}.")
+        proposal = f"{PHASE_ROOT}/proposal.md"
+        plan[proposal] = plan[proposal].replace("keeps the last comment", f"uses {SECRET}")
         return plan
 
     run, number = _publish(store, gate_repo, tmp_path, files)
@@ -200,19 +194,6 @@ def test_another_date_of_the_change_is_a_plan_defect(
 ) -> None:
     run, number = _publish(
         store, gate_repo, tmp_path, lambda _now: dict(plan_files(datetime(2026, 1, 2).date()))
-    )
-
-    assert _end(run, store, gate_repo, number) == REFUSED
-
-
-def test_a_scaffold_marker_is_a_plan_defect(
-    store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path
-) -> None:
-    run, number = _publish(
-        store,
-        gate_repo,
-        tmp_path,
-        lambda now: {**_plan(now), f"{PHASE_ROOT}/proposal.md": scaffold_proposal(1)},
     )
 
     assert _end(run, store, gate_repo, number) == REFUSED
@@ -235,50 +216,6 @@ def test_a_refusal_of_openspec_validate_is_a_plan_defect(
     assert _end(run, store, gate_repo, number) == REFUSED
 
 
-def test_an_overlap_of_two_changes_is_a_plan_defect(
-    store: InMemoryRoadmapStore,
-    gate_repo: StageRepo,
-    tmp_path: Path,
-    openspec_fake: OpenSpecFake,
-) -> None:
-    other = "9-keep-the-thread"
-    openspec_fake.script(
-        ("list", "--json"), 0, json.dumps({"changes": [{"name": PHASE_CHANGE}, {"name": other}]})
-    )
-    delta = {
-        "deltas": [
-            {
-                "spec": "comment-thread",
-                "operation": "MODIFIED",
-                "requirement": {"name": "The job keeps every comment"},
-            }
-        ]
-    }
-    for change in (PHASE_CHANGE, other):
-        openspec_fake.script(("show", change, "--json", "--deltas-only"), 0, json.dumps(delta))
-
-    run, number = _publish(store, gate_repo, tmp_path, _plan)
-
-    assert _end(run, store, gate_repo, number) == REFUSED
-
-
-@pytest.mark.parametrize("end", ["ended", "unverified"])
-def test_a_folder_that_the_recheck_refuses_is_a_plan_defect(
-    store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path, end: str
-) -> None:
-    group = make_stage_proposal().groups[0].model_copy(update={"reads": ["src/devops_cli/gone.py"]})
-
-    run, number = _publish(
-        store,
-        gate_repo,
-        tmp_path,
-        lambda now: dict(plan_files(now.date(), make_stage_proposal(groups=[group]))),
-        outcome={"end": end},
-    )
-
-    assert _end(run, store, gate_repo, number) == REFUSED
-
-
 @pytest.mark.parametrize(
     "outcome",
     [{"end": "premise_false"}, {"end": "ended", "trace": "the tools that the agent ran"}],
@@ -296,7 +233,7 @@ def test_a_patch_over_its_limit_is_a_plan_defect(
 ) -> None:
     now = datetime.now(UTC)
     folders, number = prepare_run(store, gate_repo, tmp_path, now=now)
-    hand_over(folders, _plan(now), candidate=CANDIDATE)
+    hand_over(folders, _plan(now))
     (folders.out / CONST_ROADMAP_STAGE_PLAN_PATCH_FILE).write_bytes(
         b"x" * (CONST_ROADMAP_PHASE_PATCH_MAX_BYTES + 1)
     )
@@ -311,7 +248,7 @@ def test_a_state_of_another_item_is_a_plan_defect(
 ) -> None:
     now = datetime.now(UTC)
     folders, number = prepare_run(store, gate_repo, tmp_path, now=now)
-    hand_over(folders, _plan(now), candidate=CANDIDATE)
+    hand_over(folders, _plan(now))
     path = folders.state / CONST_ROADMAP_PHASE_STATE_FILE
     state = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps({**state, "item": number + 1}), encoding="utf-8")
@@ -329,7 +266,7 @@ def test_a_missing_tool_is_ci_infra(
 ) -> None:
     now = datetime.now(UTC)
     folders, number = prepare_run(store, gate_repo, tmp_path, now=now)
-    hand_over(folders, _plan(now), candidate=CANDIDATE)
+    hand_over(folders, _plan(now))
     openspec_fake.installed = False
 
     run = publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now)
@@ -338,26 +275,33 @@ def test_a_missing_tool_is_ci_infra(
     assert _ended(store, gate_repo, number) == (FailureClass.CI_INFRA.value, "Ready", ["main"])
 
 
-def test_a_group_over_the_budget_stops_with_the_owner_question(
+def test_a_report_with_an_info_line_only_is_a_plan_defect(
     store: InMemoryRoadmapStore,
     gate_repo: StageRepo,
     tmp_path: Path,
-    config: Callable[..., Path],
+    openspec_fake: OpenSpecFake,
 ) -> None:
-    config(roadmap={"stage": {"step_tokens": 1000}})
-    group = heavy_group(gate_repo)
-
-    run, number = _publish(
-        store,
-        gate_repo,
-        tmp_path,
-        lambda now: dict(plan_files(now.date(), make_stage_proposal(groups=[group]))),
+    """OpenSpec reports a delta that archive refuses as INFO with exit 0 (#3482)."""
+    openspec_fake.script(
+        validate_args(PHASE_CHANGE),
+        0,
+        validation_report(("INFO", "The delta removes the last requirement"), valid=True),
     )
 
+    run, number = _publish(store, gate_repo, tmp_path, _plan)
+
+    assert _end(run, store, gate_repo, number) == REFUSED
+
+
+def test_publish_runs_openspec_validate_and_no_other_openspec_command(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    tmp_path: Path,
+    openspec_fake: OpenSpecFake,
+) -> None:
+    run, _number = _publish(store, gate_repo, tmp_path, _plan)
+
     assert run.exit_code is StageJobExit.RESULT
-    item = store.item(number)
-    assert item is not None
-    assert item.job_record.get(StageRecordKey.NEEDS_SPLIT)
-    assert item.job_record.get(StageRecordKey.FAILED_CLASS) is None
-    assert item.job_record.get(StageRecordKey.PENDING) is None
-    assert gate_repo.origin_git("branch", "--format=%(refname:short)").split() == ["main"]
+    # The tool sets its own `config` keys first, in the scratch home of the run.
+    runs = [call.argv for call in openspec_fake.calls if call.argv[0] != "config"]
+    assert runs == [validate_args(PHASE_CHANGE)]

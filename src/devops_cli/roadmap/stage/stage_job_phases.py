@@ -7,14 +7,15 @@ Job of CronJob `roadmap-stage` runs the three phases as three containers (#6814)
   `StageWriter.begin`. It decides what needs no model: the CI job-time premise, the false premise
   of the body probe and the blocker of an open plan. A failed GitHub read fails the item with the
   class `ci_infra`, as on `main`. A decision that ends the run checks in, and the state file says
-  so. Else it makes a full clone at the staged commit (`clone_for_agent`), commits the scaffold of
-  the change folder with its own date, and writes the state file and the issue listing in
-  `state/`, and the inputs of the agent and a copy of the listing in `work/`.
+  so. Else it makes a full clone at the staged commit (`clone_for_agent`), commits `.openspec.yaml`
+  of the change folder with its own date, writes the state file in `state/` and the inputs of the
+  agent in `work/`.
 - `agent` (model key only) makes the checkout ready (the branch, `pre-commit --version`, the git
   hooks), runs the stock `Coder` agent of `stage_agent.py` in the clone, and writes the patch of
   the change folder from the base and a `StageOutcome`.
 - `publish` (App key) reads the state file and the outputs of the agent as data, and decides
-  each end with its own checks, as `publish_stage_job` says.
+  each end with its own checks, as `publish_stage_job` says: the security refusals and `openspec
+  validate --strict` of the change.
 """
 
 from __future__ import annotations
@@ -46,7 +47,6 @@ from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_GITHUB_AGENT_REFUSED_ENV,
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
-    CONST_GITHUB_COMMENT_MAX_CHARS,
     CONST_OPENSPEC_CHANGES_DIR,
     CONST_ROADMAP_PHASE_INPUT_FILE,
     CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
@@ -54,9 +54,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_PATCH_MAX_BYTES,
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
-    CONST_ROADMAP_STAGE_CANDIDATE_OUT_FILE,
     CONST_ROADMAP_STAGE_GITHUB_DIR,
-    CONST_ROADMAP_STAGE_ISSUES_FILE,
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
     publish_token_permissions,
 )
@@ -73,8 +71,6 @@ from devops_cli.exceptions import (
 from devops_cli.exceptions.roadmap import PhaseOutputError, PublishRefusedError
 from devops_cli.exceptions.tools import DependencyError, ToolExecutionError
 from devops_cli.lang import MESSAGES
-from devops_cli.openspec.gate import GateCheck, check_openspec
-from devops_cli.openspec.scaffold import scaffold_design, scaffold_proposal, scaffold_tasks
 from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of, sigterm_raises
@@ -90,9 +86,6 @@ from devops_cli.roadmap.phases.agent import (
 from devops_cli.roadmap.phases.files import RunFolders, read_output, read_run_file, write_json
 from devops_cli.roadmap.phases.patch import write_patch
 from devops_cli.roadmap.phases.publish import NewTree, git_call, publish_patch
-from devops_cli.roadmap.plan_read import PlanReadError, read_change
-from devops_cli.roadmap.plan_recheck import ListingIssues, recheck_plans
-from devops_cli.roadmap.plan_recheck import PlanResult as RecheckResult
 from devops_cli.roadmap.planned import PlannedChanges, open_plan_creates
 from devops_cli.roadmap.refine.refine import stage_comment_text
 from devops_cli.roadmap.refine.refine_investigation import task_window
@@ -100,7 +93,6 @@ from devops_cli.roadmap.stage.stage import (
     ITEM_ERRORS,
     Blocked,
     FalsePremise,
-    OverBudget,
     Rejection,
     StageApplied,
     StageAttempt,
@@ -115,17 +107,10 @@ from devops_cli.roadmap.stage.stage import (
     openspec_tool,
     parse_filters,
     plan_defects,
-    plan_state_text,
     read_stage_round,
 )
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
-from devops_cli.roadmap.stage.stage_candidate import plan_texts, read_candidate
-from devops_cli.roadmap.stage.stage_change import (
-    MeasuredGroup,
-    body_room,
-    measure_groups,
-    shared_texts,
-)
+from devops_cli.roadmap.stage.stage_candidate import plan_texts
 from devops_cli.roadmap.stage.stage_github_snapshot import write_github_snapshot
 from devops_cli.roadmap.stage.stage_job import (
     BUDGET_SETTING,
@@ -142,19 +127,18 @@ from devops_cli.roadmap.stage.stage_job import (
     stage_error_end,
 )
 from devops_cli.roadmap.stage.stage_phases import clone_at_base, clone_for_agent, target_of
-from devops_cli.roadmap.stage.stage_probe import Probe, blocked_by, probe_premise
+from devops_cli.roadmap.stage.stage_probe import blocked_by, probe_premise
 from devops_cli.roadmap.stage.stage_rejected import reasons_of
 from devops_cli.roadmap.stage.stage_validate import validate_change
-from devops_cli.roadmap.stores.store import IssueRecord, Item, RoadmapStore, StageRecordKey
+from devops_cli.roadmap.stores.store import RoadmapStore, StageRecordKey
 from devops_cli.roadmap.time_budget import TimeBudget
-from devops_cli.roadmap.trust import TITLE_LEFT_OUT, is_trusted
 from devops_cli.security.sanitizer import mask_secrets, redact_text
 from devops_cli.server.service import RequestBudget
 
 _GIT_OPERATION: Final[str] = "roadmap.stage.phases"
 _CODER_PROMPT: Final[str] = "roadmap_stage_coder.md"
 # The result of the plan of one item, as `StageWriter.settle` writes it.
-PlanResult = StagedChange | OverBudget | Blocked | FalsePremise | StageFailure
+PlanResult = StagedChange | Blocked | FalsePremise | StageFailure
 
 
 class _Model(BaseModel):
@@ -168,8 +152,8 @@ class StageState(_Model):
     of the item named it at the start of the Job (`known`). For a run that goes on, it holds the
     target of the item (its branch, its change folder and the draft that a re-stage replaces), the
     base (the staged commit), the lease of the push, the default branch, the date of the change,
-    the identity of the commits, the rejection of the item, the paths that the open plans create,
-    the end time of the time budget, the GitHub requests that `prepare` sent, and what
+    the identity of the commits, the rejection of the item, the end time of the time budget, the
+    GitHub requests that `prepare` sent, and what
     `StageWriter.begin` wrote. `ended` says that a decision of `prepare` ended the run with the
     exit code `end` and `result`: the agent phase then has no inputs, and `publish` writes
     nothing."""
@@ -185,11 +169,9 @@ class StageState(_Model):
     change: str = ""
     base: str = ""
     lease: str = ""
-    default: str = ""
     created: date | None = None
     identity: tuple[str, str] = ("", "")
     rejection: Rejection | None = None
-    creates: dict[str, int] = Field(default_factory=dict)
     deadline: AwareDatetime | None = None
     requests: int = 0
     begun: StageApplied = Field(default_factory=StageApplied)
@@ -212,10 +194,8 @@ class AgentComment(_Model):
 
 class StageAgentInput(_Model):
     """`work/input.json`, the inputs of the agent phase (#6705): the repository, the item with its
-    whole body and each comment, the base, the default branch, the branch, the change folder and
-    its date, the lines of the probe of the body, the paths that the open plans create, the reason
-    of a rejected plan, the step budget of a group, the room of the body text and the end time of
-    the time budget."""
+    whole body and each comment, the base, the default branch, the branch, the change folder, the
+    reason of a rejected plan and the end time of the time budget."""
 
     repo: str
     item: int
@@ -227,12 +207,7 @@ class StageAgentInput(_Model):
     default: str
     branch: str
     change: str
-    created: date
-    probes: tuple[str, ...] = ()
-    creates: dict[str, int] = Field(default_factory=dict)
     rejected: str | None = None
-    step_tokens: int
-    body_room: int
     deadline: AwareDatetime
 
 
@@ -251,57 +226,14 @@ def _with_result(plan: StagePlan, result: PlanResult, seconds: float) -> StagePl
         return replace(plan, premise=(result,))
     if isinstance(result, Blocked):
         return replace(plan, blocked=(result,))
-    if isinstance(result, OverBudget):
-        return replace(plan, over_budget=(result,))
     return replace(plan, ready=(result,))
-
-
-def issue_listing(store: RoadmapStore, planned: PlannedChanges, item: Item) -> ListingIssues:
-    """The issue listing of the recheck of the agent (#6705): the item with its body, then each
-    issue that an active change folder of the base names, with its number, its title, its URL and
-    its state and no body. The issues are read as the recheck reads them from a store: the open
-    Items once, and each other one alone. An issue that an account with no write access opened
-    gives the fixed text `trust.TITLE_LEFT_OUT` in place of its title (`trust.is_trusted`)."""
-    open_items = {held.number: held for held in store.open_items()}
-    records = [
-        IssueRecord(
-            number=item.number, title=item.title, url=item.url, state=item.state, body=item.body
-        )
-    ]
-    for number in sorted(planned.active):
-        if number == item.number:
-            continue
-        held = open_items.get(number) or store.item(number)
-        if held is not None:
-            title = held.title if is_trusted(held) else TITLE_LEFT_OUT
-            records.append(
-                IssueRecord(number=held.number, title=title, url=held.url, state=held.state)
-            )
-    return ListingIssues(tuple(records))
-
-
-def scaffold_files(change: str, number: int, created: date) -> dict[str, str]:
-    """The scaffold of the change folder `change` of item `number`, dated `created`, by path from
-    the repository root: each file holds the marker that `devops openspec check` refuses until the
-    agent replaces it."""
-    root = f"{CONST_OPENSPEC_CHANGES_DIR}/{change}"
-    return {
-        f"{root}/.openspec.yaml": f"schema: spec-driven\ncreated: {created.isoformat()}\n",
-        f"{root}/proposal.md": scaffold_proposal(number),
-        f"{root}/design.md": scaffold_design(),
-        f"{root}/tasks.md": scaffold_tasks(),
-    }
 
 
 class _Reads:
     """What `prepare` reads for the agent when no decision ends the run."""
 
-    def __init__(
-        self, comments: tuple[HeldComment, ...], probe: Probe, creates: dict[str, int]
-    ) -> None:
+    def __init__(self, comments: tuple[HeldComment, ...]) -> None:
         self.comments = comments
-        self.probe = probe
-        self.creates = creates
 
 
 def _decide(
@@ -333,7 +265,7 @@ def _decide(
     paths = tuple(path for path in probe.missing if path in creates)
     if blockers := blocked_by(paths, creates):
         return Blocked(target, blockers, paths)
-    return _Reads(comments, probe, creates)
+    return _Reads(comments)
 
 
 def _rejected_reason(store: RoadmapStore, plan: StagePlan, target: StageTarget) -> str | None:
@@ -399,7 +331,7 @@ class _Prepare:
             named=False,
             job=self.settings.job,
         )
-        plan = replace(read.plan, budget=self.settings.step_tokens)
+        plan = read.plan
         writer.begin(plan, {target.item.number for target in read.selected})
         if not read.selected:
             return self.finish(plan, writer.applied())
@@ -424,8 +356,8 @@ class _Prepare:
         reads: _Reads,
         begun: StageApplied,
     ) -> None:
-        """Clone at the staged commit, commit the scaffold, and write the state file, the listing
-        and the inputs of the agent."""
+        """Clone at the staged commit, commit `.openspec.yaml` of the change folder, and write the
+        state file and the inputs of the agent."""
         number = target.item.number
         identity = (
             git_call(source, "config", "user.name").strip(),
@@ -440,16 +372,11 @@ class _Prepare:
             identity=identity,
         )
         created = (self.now or datetime.now(UTC)).date()
-        for name, text in scaffold_files(target.change, number, created).items():
-            (clone.path / name).parent.mkdir(parents=True, exist_ok=True)
-            (clone.path / name).write_text(text, encoding="utf-8")
+        meta = clone.path / CONST_OPENSPEC_CHANGES_DIR / target.change / ".openspec.yaml"
+        meta.parent.mkdir(parents=True, exist_ok=True)
+        meta.write_text(f"schema: spec-driven\ncreated: {created.isoformat()}\n", encoding="utf-8")
         git_call(clone.path, "add", "--", f"{CONST_OPENSPEC_CHANGES_DIR}/{target.change}")
         git_call(clone.path, "commit", "--quiet", "-m", f"docs(spec): scaffold #{number}")
-        listing = issue_listing(self.store, planned, target.item).dump()
-        for folder in (self.folders.state, self.folders.work):
-            path = folder / CONST_ROADMAP_STAGE_ISSUES_FILE
-            path.write_bytes(listing)
-            path.chmod(0o600)
         write_github_snapshot(
             self.folders.work / CONST_ROADMAP_STAGE_GITHUB_DIR,
             repo=self.repo,
@@ -469,12 +396,7 @@ class _Prepare:
                 default=planned.default,
                 branch=target.branch,
                 change=target.change,
-                created=created,
-                probes=reads.probe.lines,
-                creates=reads.creates,
                 rejected=_rejected_reason(self.store, plan, target),
-                step_tokens=plan.budget,
-                body_room=body_room(number, target.change),
                 deadline=self.deadline,
             ),
         )
@@ -489,11 +411,9 @@ class _Prepare:
                 change=target.change,
                 base=plan.sha,
                 lease=clone.lease,
-                default=planned.default,
                 created=created,
                 identity=identity,
                 rejection=rejection,
-                creates=reads.creates,
                 deadline=self.deadline,
                 requests=self.budget.spent(),
                 begun=begun,
@@ -815,38 +735,16 @@ _SPEC_FILE: Final[re.Pattern[str]] = re.compile(
 )
 _TEXT_MODE: Final[str] = "100644"
 _DELETED: Final[str] = "D"
-# The findings of the gate of OpenSpec that say nothing of the plan: the environment of the check.
-_CI_INFRA_CHECKS: Final[frozenset[GateCheck]] = frozenset(
-    {GateCheck.CONFIGURATION, GateCheck.INSTRUCTIONS}
-)
 # The errors of a check that say nothing of the plan: a missing tool, a network or GitHub error.
 _CI_INFRA_ERRORS: Final = (DependencyError, GitHubOperationError, GitOperationError)
-_BUDGET_RULE: Final[str] = "group-over-budget"
 # Each control character but the line feed.
 _CONTROL: Final[re.Pattern[str]] = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
-# The pull request number that `fit_plan_state` measures the comment with: the longest one.
-_LONGEST_PULL: Final[int] = 9_999_999
 _CREATED: Final[re.Pattern[str]] = re.compile(r"^created:\s*(\S+)\s*$", re.MULTILINE)
 
 
 def clean_text(text: str) -> str:
     """`text` with each control character but the line feed removed (#6705)."""
     return _CONTROL.sub("", text)
-
-
-def fit_plan_state(change: StagedChange) -> StagedChange:
-    """`change` with its group titles cut until its plan-state comment holds at most the
-    characters of a GitHub comment (#6705). The files of the plan keep the full titles. A change
-    whose comment fits comes back as it is."""
-    fitted, cap = change, max((len(m.group.title) for m in change.groups), default=0)
-    while len(plan_state_text(fitted, _LONGEST_PULL)) > CONST_GITHUB_COMMENT_MAX_CHARS and cap > 1:
-        cap //= 2
-        groups = tuple(
-            replace(m, group=m.group.model_copy(update={"title": m.group.title[:cap]}))
-            for m in change.groups
-        )
-        fitted = replace(change, groups=groups)
-    return fitted
 
 
 @dataclass(frozen=True)
@@ -895,21 +793,16 @@ def _plan_texts(repo: Path, changes: list[_Change], root: str) -> dict[str, str]
     return files
 
 
-class _BudgetStop(Exception):
-    """The only finding of the checks of `publish` is a group over the budget (#6705)."""
-
-
 @dataclass
 class _Findings:
     """The findings of the checks of `publish`, by what they say."""
 
     plan: list[str]
     ci_infra: list[str]
-    budget: list[str]
 
     def raise_any(self) -> None:
         """Raise for the findings, as the module says: a plan finding first, then a finding of the
-        `ci_infra` list, then the budget."""
+        `ci_infra` list."""
         texts = MESSAGES.roadmap
         if self.plan:
             raise RoadmapStageError(
@@ -919,8 +812,6 @@ class _Findings:
             raise DevOpsCLIError(
                 texts.stage_publish_checks_unavailable.format(findings=" ".join(self.ci_infra))
             )
-        if self.budget:
-            raise _BudgetStop(" ".join(self.budget))
 
 
 class _Publish:
@@ -947,12 +838,10 @@ class _Publish:
         self.plan = StagePlan(
             state.repo,
             state.base,
-            settings.step_tokens,
             rejections=(state.rejection,) if state.rejection is not None else (),
         )
         self.attempt = StageAttempt(state.item)
         self.patch = b""
-        self.candidate: str | None = None
 
     @property
     def root(self) -> str:
@@ -1076,7 +965,6 @@ class _Publish:
         except PhaseOutputError as exc:
             reason = texts.stage_publish_patch_refused.format(error=exc)
             return self.refuse(self.failure(FailureClass.PLAN_DEFECT, reason))
-        self.candidate = self.read_candidate()
         home = Path(tempfile.mkdtemp(prefix="devops-stage-publish-"))
         try:
             source = clone_at_base(
@@ -1088,35 +976,15 @@ class _Publish:
                 failure = self.failure(FailureClass.PLAN_DEFECT, str(exc))
                 return self.refuse(failure, source)
             writer = self.writer(source)
-            try:
-                writer.settle(self.target, change)
-            except _BudgetStop:
-                stopped = OverBudget(self.target, change.groups, self.settings.step_tokens)
-                writer.settle(self.target, stopped)
-                held = self.store.item(self.state.item)
-                if held is not None:
-                    self.store.set_marks(held, {StageRecordKey.PENDING: None})
-                return self.finish(stopped, writer)
+            writer.settle(self.target, change)
             return self.finish(change, writer)
         finally:
             shutil.rmtree(home, ignore_errors=True)
 
-    def read_candidate(self) -> str | None:
-        """The body candidate of the agent as text, or None when it gave none that publish reads."""
-        try:
-            data = read_output(
-                self.folders,
-                CONST_ROADMAP_STAGE_CANDIDATE_OUT_FILE,
-                limit=CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
-            )
-            return data.decode("utf-8")
-        except PhaseOutputError, UnicodeDecodeError:
-            return None
-
     def change(self, source: Path) -> StagedChange:
         """The change of the plan of the agent, built in the clone `source` at the base: the
-        files read from the patch, the texts of `stage_candidate`, cleaned, and the measure of the
-        groups. The clone is at the base again after the read."""
+        files read from the patch, and the fixed title and body of `stage_candidate`, cleaned. The
+        clone is at the base again after the read."""
         patch = source.parent / CONST_ROADMAP_STAGE_PLAN_PATCH_FILE
         patch.write_bytes(self.patch)
         try:
@@ -1128,35 +996,11 @@ class _Publish:
             files = _plan_texts(source, changes, self.root)
         finally:
             git_call(source, "reset", "--hard", "--quiet", self.state.base)
-        try:
-            proposal = read_change(files)
-        except PlanReadError as exc:
-            raise RoadmapStageError(f"{exc.path}: {exc.reason}") from exc
         item = self.target.item
-        candidate = None if self.candidate is None else read_candidate(self.candidate)
-        texts = plan_texts(item.number, self.state.change, item.title, candidate, proposal.why)
-        if texts.problems:
-            raise RoadmapStageError(" ".join(texts.problems))
-        measured = measure_groups(
-            source, proposal.groups, shared=shared_texts(item.title, item.body, files)
+        texts = plan_texts(item.number, self.state.change, item.title, None, "")
+        return StagedChange(
+            self.target, clean_text(texts.title), clean_text(texts.body), files, True
         )
-        groups = tuple(
-            MeasuredGroup(
-                m.group.model_copy(update={"title": clean_text(m.group.title)}), m.tokens, m.files
-            )
-            for m in measured
-        )
-        change = StagedChange(
-            self.target,
-            clean_text(texts.title),
-            clean_text(texts.body),
-            files,
-            groups,
-            True,
-            self.settings.step_tokens,
-            proposal,
-        )
-        return fit_plan_state(change)
 
     def push(
         self,
@@ -1167,25 +1011,13 @@ class _Publish:
         files: Mapping[str, str],
         staged: str,
         message: str,
-        lease: str | None,
         identity: tuple[str, str],
     ) -> str:
         """The one push of `publish`: the patch of the agent on the base, with the checks in
         `before_push`."""
         texts = MESSAGES.roadmap
-        if lease is not None and lease != self.state.lease:
-            raise GitOperationError(
-                texts.stage_restage_moved.format(
-                    branch=branch, recorded=lease, tip=self.state.lease or "none"
-                ),
-                operation=_GIT_OPERATION,
-            )
         target = target_of(
-            repo,
-            branch,
-            base=self.state.base,
-            lease=self.state.lease if lease is None else lease,
-            identity=identity,
+            repo, branch, base=self.state.base, lease=self.state.lease, identity=identity
         )
         try:
             published = publish_patch(target, self.patch, message, before_push=self.check)
@@ -1200,8 +1032,7 @@ class _Publish:
         changes = _raw_changes(tree.repo, self.state.base, "HEAD", home=tree.home)
         files = _plan_texts(tree.repo, changes, self.root)
         self.check_content(files)
-        findings = _Findings([], [], [])
-        self.check_gate(tree.repo, findings)
+        findings = _Findings([], [])
         try:
             with openspec_tool() as tool:
                 if tool is None:
@@ -1209,7 +1040,6 @@ class _Publish:
                 else:
                     if problem := validate_change(tool, tree.repo, self.state.change, files):
                         findings.plan.append(" ".join(problem.split()))
-                    self.check_recheck(tree.repo, tool, findings)
         except _CI_INFRA_ERRORS as exc:
             findings.ci_infra.append(mask_secrets(str(exc)))
         except ToolExecutionError as exc:
@@ -1231,45 +1061,6 @@ class _Publish:
                     found=found.group(1) if found else "none", created=created
                 )
             )
-
-    def check_gate(self, root: Path, findings: _Findings) -> None:
-        """`devops openspec check` on the new tree."""
-        try:
-            gate = check_openspec(root)
-        except _CI_INFRA_ERRORS as exc:
-            findings.ci_infra.append(mask_secrets(str(exc)))
-            return
-        for finding in gate:
-            line = mask_secrets(finding.line())
-            (findings.ci_infra if finding.check in _CI_INFRA_CHECKS else findings.plan).append(line)
-
-    def check_recheck(self, root: Path, tool: Any, findings: _Findings) -> None:
-        """The recheck with the base of `prepare` on the new tree, with the listing of `state/`."""
-        listing = ListingIssues.parse(
-            read_run_file(
-                self.folders,
-                self.folders.state,
-                CONST_ROADMAP_STAGE_ISSUES_FILE,
-                limit=CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
-            )
-        )
-        recheck = recheck_plans(
-            root,
-            listing,
-            tool=tool,
-            branch="HEAD",
-            base=self.state.base,
-            default=self.state.default,
-            candidate=self.candidate,
-        )
-        for record in recheck.branch.records if recheck.branch is not None else ():
-            if record.result is RecheckResult.OK:
-                continue
-            if not record.refusals:
-                findings.plan.append(f"{record.folder}: {record.result.value}")
-            for refusal in record.refusals:
-                line = mask_secrets(f"{record.folder} [{refusal.gate}] {refusal.message}")
-                (findings.budget if refusal.gate == _BUDGET_RULE else findings.plan).append(line)
 
 
 def read_stage_state(folders: RunFolders, *, repo: str, item: int) -> StageState:
@@ -1310,11 +1101,10 @@ def publish_stage_job(
     - `timeout` after the end time of the budget checks in the deadline; before it, it is `ended`;
     - `provider`, `spend_limit` and `setup` record their class and their wait, with no count;
     - `ci_infra` counts toward `roadmap.stage.plan_defect_limit` in the marks of the check-in;
-    - `ended` and `unverified` give the plan to the writer of `--phase all`, on a clone of
+    - `ended` and `unverified` give the plan to the writer of the stage round, on a clone of
       `publish` at the base. The one push applies the patch of the agent and runs the checks in
-      `before_push`: a plan finding is `plan_defect`, a finding of the `ci_infra` list only is
-      `ci_infra`, and a plan whose only finding is a group over the budget stops with the owner
-      question of the budget.
+      `before_push`: a plan finding is `plan_defect`, and a finding of the `ci_infra` list only is
+      `ci_infra`.
     """
     require_job_token_scope(repo)
     with token_permissions_scope(publish_token_permissions(workflows=False)):
@@ -1372,12 +1162,9 @@ __all__ = [
     "StageOutcome",
     "StageState",
     "clean_text",
-    "fit_plan_state",
-    "issue_listing",
     "prepare_stage_job",
     "publish_stage_job",
     "read_stage_state",
     "run_stage_agent",
-    "scaffold_files",
     "stage_task",
 ]

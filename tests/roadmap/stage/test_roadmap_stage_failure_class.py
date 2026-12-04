@@ -20,7 +20,7 @@ from devops_cli.exceptions import git as git_errors
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.roadmap import failure as failure_module
 from devops_cli.roadmap.failure import FailureClass
-from devops_cli.roadmap.stage.stage import StageApplied, StageFailure, StagePlan, parse_filters
+from devops_cli.roadmap.stage.stage import StageApplied, StageFailure, StagePlan
 from devops_cli.roadmap.stores.store import StageRecordKey
 from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import github_json
@@ -30,10 +30,8 @@ from tests.support.roadmap_stage import (
     VALID_REPORT,
     StageRepo,
     apply_stage,
-    heavy_group,
     no_findings,
     seed_stageable,
-    stage_plan,
     stage_round,
     validate_args,
 )
@@ -293,33 +291,6 @@ def test_a_staged_item_clears_the_four_keys_of_its_failure(
 
     assert StageRecordKey.BRANCH.value in _record(store, 1)
     assert [key.value in _record(store, 1) for key in _failure_keys()] == [False] * 4
-
-
-def test_an_item_stopped_on_the_budget_clears_the_four_keys_of_its_failure(
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-) -> None:
-    store = InMemoryRoadmapStore(repo=STAGE_REPO)
-    number = seed_stageable(store)
-    _seed_failure(store, number)
-    heavy = heavy_group(stage_repo)
-    stuck = make_stage_proposal(groups=[heavy])
-    model_fake.answer(stuck)
-    plan = stage_plan(
-        store,
-        repo=STAGE_REPO,
-        source=stage_repo.clone,
-        filters=parse_filters(()),
-        step_tokens=6000,
-    )
-
-    applied = apply_stage(store, plan, source=stage_repo.clone)
-
-    assert applied.stopped == (number,)
-    assert StageRecordKey.NEEDS_SPLIT.value in _record(store, number)
-    assert [key.value in _record(store, number) for key in _failure_keys()] == [False] * 4
 
 
 def test_a_failure_writes_the_four_keys_with_one_write_of_marks() -> None:

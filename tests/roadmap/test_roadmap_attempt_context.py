@@ -43,7 +43,7 @@ def test_first_pass_table_and_boundary_values() -> None:
     assert hasattr(job_result, "is_first_pass"), "job_result must define is_first_pass"
     is_fp = getattr(job_result, "is_first_pass")
 
-    # 1. stage: staged, plan_calls <= 1, gate_returns = 0, verify_rounds <= 1
+    # 1. stage: staged, plan_calls <= 1
     assert (
         is_fp(roadmap_job.STAGE, "staged", {"plan_calls": 1, "gate_returns": 0, "verify_rounds": 1})
         is True
@@ -56,25 +56,8 @@ def test_first_pass_table_and_boundary_values() -> None:
         is_fp(roadmap_job.STAGE, "staged", {"plan_calls": 2, "gate_returns": 0, "verify_rounds": 1})
         is False
     )
-    assert (
-        is_fp(roadmap_job.STAGE, "staged", {"plan_calls": 1, "gate_returns": 1, "verify_rounds": 1})
-        is False
-    )
-    assert (
-        is_fp(roadmap_job.STAGE, "staged", {"plan_calls": 1, "gate_returns": 0, "verify_rounds": 2})
-        is False
-    )
-    assert (
-        is_fp(roadmap_job.STAGE, "staged", {"gate_returns": 0, "verify_rounds": 1}) is False
-    )  # missing plan_calls
-    assert (
-        is_fp(
-            roadmap_job.STAGE,
-            "needs_split",
-            {"plan_calls": 1, "gate_returns": 0, "verify_rounds": 1},
-        )
-        is False
-    )
+    assert is_fp(roadmap_job.STAGE, "staged", {"verify_rounds": 1}) is False  # missing plan_calls
+    assert is_fp(roadmap_job.STAGE, "needs_split", {"plan_calls": 1}) is False
 
     # 2. implement: ready, repair_rounds = 0, extensions = 0
     assert is_fp(roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 0, "extensions": 0}) is True

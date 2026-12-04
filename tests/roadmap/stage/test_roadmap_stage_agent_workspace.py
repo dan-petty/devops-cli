@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import subprocess
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -341,9 +341,6 @@ def _inputs() -> StageAgentInput:
         default="main",
         branch="fix/7-the-job-drops-a-comment",
         change="7-the-job-drops-a-comment",
-        created=date(2026, 12, 1),
-        step_tokens=64000,
-        body_room=1000,
         deadline=datetime(2026, 12, 1, 12, 0, tzinfo=UTC),
     )
 

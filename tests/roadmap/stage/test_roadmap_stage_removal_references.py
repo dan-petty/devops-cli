@@ -1,16 +1,13 @@
-"""`devops roadmap stage`: check test references to entities a plan removes (#3324), and read
-which command or option an added requirement removes (#3287, #4954)."""
+"""The scan of the test references to entities a plan removes (#3324), and the read of which command
+or option an added requirement removes (#3287, #4954)."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 
-from devops_cli.exceptions.roadmap import RoadmapStageError
-from devops_cli.roadmap.stage.stage import StagedChange, StageTarget, _stage_one
 from devops_cli.roadmap.stage.stage_change import check_proposal
 from devops_cli.roadmap.stage.stage_paths import StagedTree
 from devops_cli.roadmap.stage.stage_removal_references import (
@@ -18,40 +15,8 @@ from devops_cli.roadmap.stage.stage_removal_references import (
     scan_removal_references,
 )
 from tests.support.builders import make_stage_proposal
-from tests.support.fakes.github import API, github_json
-from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_stage import OPEN_STEP_READS, STAGE_REPO, StageRepo, seed_stageable
-
-if TYPE_CHECKING:
-    from tests.support.fakes.github import GitHubApiFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
-
-NOW = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
-PULLS = f"/repos/{STAGE_REPO}/pulls"
-OPENED = github_json({"number": 5, "html_url": "https://example.com/pull/5"}, status=201)
-
-
-@pytest.fixture
-def store() -> InMemoryRoadmapStore:
-    store = InMemoryRoadmapStore(repo=STAGE_REPO)
-    seed_stageable(store)
-    store.seed_file(
-        ".github/labels.yml",
-        '- name: "type/docs"\n  color: "0075ca"\n- name: "scope/spec"\n  color: "0e8a16"\n',
-    )
-    return store
-
-
-@pytest.fixture
-def opened(github_api: GitHubApiFake) -> GitHubApiFake:
-    github_api.route("POST", PULLS, OPENED)
-    github_api.route(
-        "POST",
-        f"{PULLS}/5/requested_reviewers",
-        github_json({"requested_reviewers": []}),
-    )
-    return github_api
 
 
 def test_find_removed_names_extracts_governed_identifiers_and_skips_prepositions() -> None:
@@ -273,82 +238,6 @@ def test_change_with_no_removal_passes_scan(tmp_path: Path) -> None:
     result = scan_removal_references(tmp_path, change_dir)
     assert result.unhandled_tests == {}
     assert result.unhandled_sources == {}
-
-
-def test_stage_fails_on_unhandled_test_reference(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, opened: GitHubApiFake
-) -> None:
-    stage_repo.track({"tests/example_test.py": "def test_valkey():\n    call('valkey_set')\n"})
-    sha = stage_repo.git("rev-parse", "HEAD")
-
-    item = store.item(1)
-    assert item is not None
-    target = StageTarget(item, "fix", "1-the-job-drops-a-comment")
-    change = StagedChange(
-        target=target,
-        title="docs(spec): plan #1 Stop the job dropping a comment",
-        body=(
-            "The change removes `valkey_set` from the exposure table.\n\nPlans #1\n\n"
-            f"Change: `openspec/changes/{target.change}/`"
-        ),
-        files={
-            f"openspec/changes/{target.change}/proposal.md": "The change removes `valkey_set` from `CONST_MCP_EXPOSURE_TABLE`.\n",
-            f"openspec/changes/{target.change}/design.md": "Decisions:\n- none\n",
-            f"openspec/changes/{target.change}/tasks.md": "# Tasks\n- [ ] 1.1 Update another file\n",
-        },
-        groups=(),
-        validated=True,
-        budget=1000,
-        proposal=make_stage_proposal(),
-    )
-
-    with pytest.raises(RoadmapStageError) as exc_info:
-        _stage_one(store, STAGE_REPO, stage_repo.clone, sha, change, (), NOW)
-
-    assert "tests/example_test.py" in str(exc_info.value)
-    assert "valkey_set" in str(exc_info.value)
-    # Staging must open no draft pull request
-    assert opened.requested == []
-
-
-def test_stage_succeeds_and_comments_warning_on_unhandled_source_reference(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, opened: GitHubApiFake
-) -> None:
-    stage_repo.track({"src/example.py": "def register():\n    init('valkey_set')\n"})
-    sha = stage_repo.git("rev-parse", "HEAD")
-
-    item = store.item(1)
-    assert item is not None
-    target = StageTarget(item, "fix", "1-the-job-drops-a-comment")
-    change = StagedChange(
-        target=target,
-        title="docs(spec): plan #1 Stop the job dropping a comment",
-        body=(
-            "The change removes `valkey_set` from the exposure table.\n\nPlans #1\n\n"
-            f"Change: `openspec/changes/{target.change}/`"
-        ),
-        files={
-            f"openspec/changes/{target.change}/proposal.md": "The change removes `valkey_set` from `CONST_MCP_EXPOSURE_TABLE`.\n",
-            f"openspec/changes/{target.change}/design.md": "Decisions:\n- none\n",
-            f"openspec/changes/{target.change}/tasks.md": "# Tasks\n- [ ] 1.1 Update another file\n",
-        },
-        groups=(),
-        validated=True,
-        budget=1000,
-        proposal=make_stage_proposal(),
-    )
-
-    _stage_one(store, STAGE_REPO, stage_repo.clone, sha, change, (), NOW)
-
-    # Pull request was opened, after the reads of the open step (#5974)
-    assert opened.requested == [
-        *OPEN_STEP_READS,
-        f"POST {API}{PULLS}",
-        f"POST {API}{PULLS}/5/requested_reviewers",
-    ]
-    # Issue comment names src/example.py as a warning
-    comments = [c.body for c in store.comments_on(1)]
-    assert any("src/example.py" in c and "warning" in c.lower() for c in comments)
 
 
 # ── The command or option that an added requirement removes (#3287, #4954) ────

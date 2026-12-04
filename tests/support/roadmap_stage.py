@@ -31,7 +31,6 @@ from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.stage.stage import (
-        OverBudget,
         StagedChange,
         StageFilter,
         StageTarget,
@@ -383,7 +382,6 @@ def apply_stage(
     selected = {
         *(b.target.item.number for b in plan.blocked),
         *(c.target.item.number for c in plan.ready),
-        *(o.target.item.number for o in plan.over_budget),
         *(p.target.item.number for p in plan.premise),
     }
     writer.begin(plan, selected)
@@ -391,8 +389,6 @@ def apply_stage(
         writer.settle(blocked.target, blocked)
     for change in plan.ready:
         writer.settle(change.target, change)
-    for stopped in plan.over_budget:
-        writer.settle(stopped.target, stopped)
     for premise in plan.premise:
         writer.settle(premise.target, premise)
     return writer.applied()
@@ -406,7 +402,6 @@ def stage_plan(
     filters: StageFilter,
     item_number: int | None = None,
     limit: int | None = None,
-    step_tokens: int | None = None,
     now: datetime | None = None,
     writer: StageWriter | None = None,
     named: bool = True,
@@ -414,16 +409,15 @@ def stage_plan(
     why: bool = False,
 ) -> StagePlan:
     """The plan of a round as the three phases give it to the writer: the reads of the round, then
-    for each selected item one proposal that the model of the task `stage` answers, rendered and
-    measured the way the publish phase builds its change. The stand-in has no gate, no return and
-    no tool: the agent phase and the publish phase hold those. It writes only through `writer`."""
+    for each selected item one proposal that the model of the task `stage` answers, rendered as the
+    change of the item. The stand-in has no gate, no return and no tool: the agent phase and the
+    publish phase hold those. It writes only through `writer`."""
     from devops_cli.ai.client.factory import get_llm_client
     from devops_cli.config.settings import load_settings
     from devops_cli.roadmap.agent_run import ensure_agent_run_context
     from devops_cli.roadmap.service_stop import raise_if_service_stops
     from devops_cli.roadmap.stage.stage import (
         ITEM_ERRORS,
-        OverBudget,
         StageFailure,
         item_failure,
         item_left,
@@ -444,8 +438,7 @@ def stage_plan(
         named=named,
         job=job,
     )
-    budget = step_tokens or settings.roadmap.stage.step_tokens
-    plan = replace(read.plan, budget=budget)
+    plan = read.plan
     if writer is not None:
         writer.begin(plan, {target.item.number for target in read.selected})
     if not read.selected:
@@ -453,14 +446,13 @@ def stage_plan(
     run_git(checkout, "merge", "--ff-only", "-q", plan.sha)
     client = get_llm_client(task="stage", settings=settings)
     ready: list[StagedChange] = []
-    stopped: list[OverBudget] = []
     failed: list[StageFailure] = []
     for target in read.selected:
         raise_if_service_stops(f"the plan of #{target.item.number}")
-        result: StagedChange | OverBudget | StageFailure
+        result: StagedChange | StageFailure
         try:
             with ensure_agent_run_context("stage", target.item.number, 1):
-                result = _staged(client, checkout, target, budget, now)
+                result = _staged(client, target, now)
         except ITEM_ERRORS as exc:
             if item_left(exc, target.item):
                 continue
@@ -469,45 +461,29 @@ def stage_plan(
             writer.settle(target, result)
         if isinstance(result, StageFailure):
             failed.append(result)
-        elif isinstance(result, OverBudget):
-            stopped.append(result)
         else:
             ready.append(result)
-    return replace(
-        plan, ready=tuple(ready), over_budget=tuple(stopped), failed=(*plan.failed, *failed)
-    )
+    return replace(plan, ready=tuple(ready), failed=(*plan.failed, *failed))
 
 
-def _staged(
-    client: Any, checkout: Path, target: StageTarget, budget: int, now: datetime | None
-) -> StagedChange | OverBudget:
-    """The change of one target: the proposal that the model answers, rendered and measured."""
-    from devops_cli.roadmap.stage.stage import OverBudget, StagedChange
+def _staged(client: Any, target: StageTarget, now: datetime | None) -> StagedChange:
+    """The change of one target: the proposal that the model answers, rendered."""
+    from devops_cli.roadmap.stage.stage import StagedChange
     from devops_cli.roadmap.stage.stage_change import (
-        measure_groups,
         pull_request_body,
         render_change,
-        shared_texts,
         staging_title,
     )
 
     request = {"number": target.item.number, "title": target.item.title}
     proposal = client.chat_structured("Plan the change.", json.dumps(request), StageProposal)
     files = render_change(target.change, proposal, set(), created=(now or NOW_DEFAULT).date())
-    measured = measure_groups(
-        checkout, proposal.groups, shared=shared_texts(target.item.title, target.item.body, files)
-    )
-    if any(m.tokens > budget for m in measured):
-        return OverBudget(target, tuple(measured), budget)
     return StagedChange(
         target,
         staging_title(target.item.number, proposal.summary),
         pull_request_body(target.item.number, target.change, proposal.pull_request_body),
         files,
-        tuple(measured),
         True,
-        budget,
-        proposal,
     )
 
 

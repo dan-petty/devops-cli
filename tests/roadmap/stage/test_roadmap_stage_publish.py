@@ -1,10 +1,10 @@
 """`publish` of the stage Job on its phases (#6705): the plan, the texts and the end of the run.
 
 `publish` clones the repository at the base into a home of its own and gives that clone to the
-writer of `--phase all`. It builds the title and the body with `stage_candidate`, removes each
-control character but the line feed, and fits the plan-state comment. It trusts no end that the
-agent reports: its checks decide `ended` and `unverified`, it takes `timeout` only after the end
-time of the budget, and only a `ci_infra` end of the agent counts toward the split limit.
+stage writer. It builds the fixed title and body of the plan pull request from the issue title and
+removes each control character but the line feed. It trusts no end that the agent reports: its
+checks decide `ended` and `unverified`, it takes `timeout` only after the end time of the budget,
+and only a `ci_infra` end of the agent counts toward the split limit.
 """
 
 from __future__ import annotations
@@ -25,18 +25,20 @@ import pytest
 from devops_cli.config.constants import CONST_ROADMAP_PHASE_STATE_FILE
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.failure import FailureClass
-from devops_cli.roadmap.stage.stage import StagedChange, StageTarget, plan_body_hash
-from devops_cli.roadmap.stage.stage_change import MeasuredGroup, closing_keyword_in
+from devops_cli.roadmap.stage.stage import plan_body_hash
+from devops_cli.roadmap.stage.stage_change import closing_keyword_in
 from devops_cli.roadmap.stage.stage_job import StageJobExit, recorded_check_in
 from devops_cli.roadmap.stage.stage_job_phases import (
     clean_text,
-    fit_plan_state,
     publish_stage_job,
+    run_stage_agent,
 )
-from devops_cli.roadmap.stores.store import Item, StageRecordKey
-from tests.support.builders import make_stage_proposal
+from devops_cli.roadmap.stores.store import StageRecordKey
 from tests.support.fakes.github import github_json
+from tests.support.fakes.process import ProcessAnswer
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.github_identity import fail_the_github_lookup
+from tests.support.model_script import ModelScript, say
 from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_stage import (
     STAGE_REPO,
@@ -46,14 +48,19 @@ from tests.support.roadmap_stage import (
 )
 from tests.support.roadmap_stage_phases import (
     PHASE_CHANGE,
+    PHASE_ROOT,
+    PreCommit,
+    agent_clone,
     hand_over,
     plan_files,
     prepare_run,
 )
 
 if TYPE_CHECKING:
+    from devops_cli.roadmap.phases.files import RunFolders
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.openspec import OpenSpecFake
+    from tests.support.fakes.process import ProcessFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -134,9 +141,7 @@ def test_publish_runs_no_git_command_under_the_work_folder(
 ) -> None:
     now = datetime.now(UTC)
     folders, number = prepare_run(store, gate_repo, tmp_path, now=now)
-    hand_over(
-        folders, plan_files(now.date()), candidate="# Keep the last comment\n\nIt keeps it.\n"
-    )
+    hand_over(folders, plan_files(now.date()))
     git_log.write_text("", encoding="utf-8")
 
     run = publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now)
@@ -156,7 +161,7 @@ def _published_body(api: GitHubApiFake) -> dict[str, Any]:
     return body
 
 
-def test_a_missing_candidate_gives_the_title_of_the_issue_and_the_why_of_the_proposal(
+def test_the_plan_pull_request_has_the_fixed_title_and_body_of_the_issue(
     store: InMemoryRoadmapStore, gate_repo: StageRepo, github_api: GitHubApiFake, tmp_path: Path
 ) -> None:
     now = datetime.now(UTC)
@@ -168,82 +173,38 @@ def test_a_missing_candidate_gives_the_title_of_the_issue_and_the_why_of_the_pro
     assert run.exit_code is StageJobExit.RESULT
     body = _published_body(github_api)
     assert body["title"] == "docs(spec): plan #1 the job drops a comment"
-    assert body["body"].startswith(make_stage_proposal().why)
+    assert body["body"] == (
+        f"the job drops a comment\n\nPlans #1\n\nChange: `openspec/changes/{PHASE_CHANGE}/`"
+    )
     assert closing_keyword_in(f"{body['title']}\n{body['body']}") is None
 
 
-def test_a_body_text_that_the_form_refuses_gives_the_why_of_the_proposal(
-    store: InMemoryRoadmapStore, gate_repo: StageRepo, github_api: GitHubApiFake, tmp_path: Path
+def test_a_neutral_plan_is_pushed_with_the_lease_of_prepare(
+    store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path
 ) -> None:
+    """A plan with a delta, a proposal and `make test` tasks, and with no `design.md`, no `Reads`
+    line and no `Changes` line, reaches the branch of the item: the push meets the lease that
+    `prepare` recorded, so a branch that moved since refuses it."""
     now = datetime.now(UTC)
     folders, number = prepare_run(store, gate_repo, tmp_path, now=now)
-    long_text = "The job keeps the comment. " * 400
-    hand_over(folders, plan_files(now.date()), candidate=f"# Keep the last comment\n\n{long_text}")
+    files = plan_files(now.date())
+    assert not any(path.endswith("design.md") for path in files)
+    assert "Reads" not in files[f"{PHASE_ROOT}/tasks.md"]
+    hand_over(folders, files)
 
     run = publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now)
 
     assert run.exit_code is StageJobExit.RESULT
-    body = _published_body(github_api)
-    assert body["title"] == "docs(spec): plan #1 Keep the last comment"
-    assert body["body"].startswith(make_stage_proposal().why)
-    assert _record(store, number).get("stage.failed_class") is None
-
-
-def test_a_handle_a_tag_and_a_control_character_go_through_safe_text_once(
-    store: InMemoryRoadmapStore, gate_repo: StageRepo, github_api: GitHubApiFake, tmp_path: Path
-) -> None:
-    now = datetime.now(UTC)
-    folders, number = prepare_run(store, gate_repo, tmp_path, now=now)
-    hand_over(
-        folders,
-        plan_files(now.date()),
-        candidate="# Keep the last comment\n\nAsk @octocat to keep <b> the \x1b last comment.\n",
-    )
-
-    run = publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now)
-
-    assert run.exit_code is StageJobExit.RESULT
-    body = _published_body(github_api)["body"]
-    assert body.count("`@octocat`") == 1
-    assert body.count("&lt;b>") == 1
-    assert "&amp;lt;" not in body
-    assert "\x1b" not in body
+    pushed = gate_repo.origin_git("ls-tree", "-r", "--name-only", BRANCH).split()
+    assert sorted(path for path in pushed if path.startswith(PHASE_ROOT)) == sorted(files)
+    item = store.item(number)
+    assert item is not None
+    assert item.job_record[StageRecordKey.BRANCH] == BRANCH
+    assert item.job_record[StageRecordKey.SHA] == gate_repo.origin_git("rev-parse", BRANCH).strip()
 
 
 def test_clean_text_removes_each_control_character_but_the_line_feed() -> None:
     assert clean_text("a\x1bb\x07c\nd\re\tf\x7f") == "abc\ndef"
-
-
-def _change(titles: list[str]) -> StagedChange:
-    item = Item(number=1, title="fix(roadmap): the job drops a comment", url="u")
-    groups = make_stage_proposal().groups
-    measured = tuple(
-        MeasuredGroup(groups[0].model_copy(update={"title": title}), 100, 1) for title in titles
-    )
-    return StagedChange(
-        StageTarget(item, "fix", "the-job-drops-a-comment"),
-        "title",
-        "body",
-        {"f": "x"},
-        measured,
-        True,
-        9000,
-        make_stage_proposal(),
-    )
-
-
-def test_long_group_titles_are_cut_in_the_plan_state_comment_and_kept_in_the_files() -> None:
-    from devops_cli.roadmap.stage.stage import plan_state_text
-
-    change = _change(["Keep the comment " * 1000] * 5)
-    assert len(plan_state_text(change, 99999)) > 65536
-
-    fitted = fit_plan_state(change)
-
-    assert len(plan_state_text(fitted, 99999)) <= 65536
-    assert fitted.files == change.files
-    assert fitted.proposal == change.proposal
-    assert fit_plan_state(_change(["Keep the comment"])) == _change(["Keep the comment"])
 
 
 def test_publish_counts_the_requests_of_prepare(
@@ -251,7 +212,7 @@ def test_publish_counts_the_requests_of_prepare(
 ) -> None:
     now = datetime.now(UTC)
     folders, number = prepare_run(store, gate_repo, tmp_path, now=now)
-    hand_over(folders, plan_files(now.date()), candidate="# Keep the last comment\n\nIt keeps.\n")
+    hand_over(folders, plan_files(now.date()))
     path = folders.state / CONST_ROADMAP_PHASE_STATE_FILE
     state = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps({**state, "requests": 7}), encoding="utf-8")
@@ -296,7 +257,6 @@ def _ended_agent(
     hand_over(
         folders,
         plan_files(now.date()),
-        candidate="# Keep the last comment\n\nIt keeps.\n",
         outcome={"end": end, "requests": requests},
     )
     return publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now), number
@@ -438,9 +398,82 @@ def test_an_agent_run_with_many_requests_is_one_plan_call_and_a_first_pass(
 
     assert run.exit_code is StageJobExit.RESULT
     (fields,) = result_fields(caplog)
-    assert [fields[key] for key in ("result", "first_pass", "plan_calls", "gate_returns")] == [
+    assert [fields[key] for key in ("result", "first_pass", "plan_calls")] == [
         "staged",
         "true",
         "1",
-        "0",
     ]
+    # The line holds no count of a group, a finding, a trace or a gate.
+    assert not {"gate_returns", "verify_rounds", "groups", "findings", "trace"} & set(fields)
+
+
+def _write_plan(folders: RunFolders, files: dict[str, str]) -> None:
+    """What the shell of the agent does in the clone of `prepare`: write each file of the plan."""
+    clone = agent_clone(folders)
+    for path, text in files.items():
+        (clone / path).parent.mkdir(parents=True, exist_ok=True)
+        (clone / path).write_text(text, encoding="utf-8")
+
+
+def test_one_job_runs_the_branch_check_the_pre_commit_version_and_openspec_validate_only(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    openspec_fake: OpenSpecFake,
+) -> None:
+    """The commands of one Job after `prepare` are the branch check and `pre-commit --version` of
+    the agent phase, and `openspec validate --strict` of `publish`: no `devops openspec check`, no
+    recheck and no read of the plan (#8039)."""
+    pre_commit = PreCommit(process_fake)
+    process_fake.answer(
+        "openspec",
+        ProcessAnswer(
+            side_effect=lambda call: openspec_fake.run(
+                list(call.argv), cwd=call.cwd, env=call.env or {}, text=True
+            )
+        ),
+    )
+    now = datetime.now(UTC)
+    folders, number = prepare_run(store, gate_repo, tmp_path, now=now)
+    process_fake.calls.clear()
+    openspec_fake.calls.clear()
+    files = plan_files(now.date())
+    script = ModelScript(say("done"), effects={1: lambda: _write_plan(folders, files)})
+    with pytest.MonkeyPatch.context() as patch:
+        fail_the_github_lookup(patch)
+        outcome = run_stage_agent(folders, model=script.model())
+    assert outcome is not None
+
+    run = publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now)
+
+    assert run.exit_code is StageJobExit.RESULT, _record(store, number)
+    assert [call[0] for call in pre_commit.calls] == ["--version"]
+    branch_checks = [
+        call.argv
+        for call in process_fake.calls
+        if call.argv[0] == "git" and "--abbrev-ref" in call.argv
+    ]
+    assert [argv[-3:] for argv in branch_checks] == [("rev-parse", "--abbrev-ref", "HEAD")]
+    runs = [call.argv for call in openspec_fake.calls if call.argv[0] != "config"]
+    assert runs == [validate_args(PHASE_CHANGE)]
+
+
+def test_a_branch_that_origin_gained_after_prepare_refuses_the_push_of_the_plan(
+    store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path
+) -> None:
+    """`prepare` records the tip of the branch (the lease): a branch that appeared since refuses
+    the push, and the plan overwrites nothing."""
+    now = datetime.now(UTC)
+    folders, number = prepare_run(store, gate_repo, tmp_path, now=now)
+    hand_over(folders, plan_files(now.date()))
+    gate_repo.push_branch(BRANCH, author="Person")
+    tip = gate_repo.origin_git("rev-parse", BRANCH)
+
+    run = publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now)
+
+    record = _record(store, number)
+    assert (run.exit_code, record["stage.failed_class"]) == (StageJobExit.EVICTED, "ci_infra")
+    assert "stale info" in record["stage.failed_detail"]
+    assert gate_repo.origin_git("rev-parse", BRANCH) == tip
+    assert StageRecordKey.PR.value not in _record(store, number)
