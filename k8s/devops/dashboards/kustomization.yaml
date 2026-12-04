@@ -4,12 +4,12 @@
 # Applied through monitoring/dashboards/kustomization.yaml of the environment tree
 # (dan-petty/homelab), which lists this folder as a remote base at a release tag: by Argo CD's
 # `monitoring` Application, or by `devops k8s deploy-stack --stack infra` without Argo CD.
-# Application `monitoring` owns the ConfigMap. Do not list this folder in
-# k8s/devops/kustomization.yaml: then Application `devops` takes the ConfigMap too, and the two
-# Applications sync it in turn.
+# Application `monitoring` owns the ConfigMaps. Do not list this folder in
+# k8s/devops/kustomization.yaml: then Application `devops` takes the ConfigMaps too, and the two
+# Applications sync them in turn.
 #
 # The options are those of that kustomization: no content hash, so a re-apply updates the
-# ConfigMap in place, and the label that the Grafana dashboard sidecar loads.
+# ConfigMaps in place, and the label that the Grafana dashboard sidecar loads.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -27,9 +27,11 @@ generatorOptions:
 configMapGenerator:
   - name: grafana-devops-cli-dashboards
     files:
-      - ai-spend.json
-      - devops-ai-rag.json
       - devops-cli.json
-      - project-metrics.json
       - roadmap-pipeline.json
       - roadmap-service-telemetry.json
+  - name: grafana-devops-cli-dashboards-2
+    files:
+      - ai-spend.json
+      - devops-ai-rag.json
+      - project-metrics.json
