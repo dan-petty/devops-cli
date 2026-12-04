@@ -142,6 +142,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_FIX_CONFLICT_SOFT_CAP,
     DEFAULT_ROADMAP_FIX_CONFLICT_TIER1_MODE,
     DEFAULT_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET,
+    DEFAULT_ROADMAP_GRADE_CHECK_MODE,
     DEFAULT_ROADMAP_IMPLEMENT_COMMAND_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_IMPLEMENT_CONTINUATIONS_PER_ITEM,
     DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_CEILING_SECONDS,
@@ -2314,6 +2315,21 @@ class RoadmapPagesHealthConfig(BaseModel):
     )
 
 
+class RoadmapGradeCheckConfig(BaseModel):
+    """What the daily step `grade-check` does (#5173)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description=(
+            "Mode of `devops roadmap step grade-check` (`off`, `plan`, or `on`). "
+            "`off` sends no request; `plan` evaluates held grades and logs would-be writes; "
+            "`on` files, edits, and closes workflow grade issues when `--confirm` is passed"
+        ),
+        default=DEFAULT_ROADMAP_GRADE_CHECK_MODE,
+    )
+
+
 class RoadmapStallConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -2383,6 +2399,7 @@ class RoadmapConfig(BaseModel):
     fix_checks: RoadmapFixChecksConfig = Field(default_factory=RoadmapFixChecksConfig)
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)
     pages_health: RoadmapPagesHealthConfig = Field(default_factory=RoadmapPagesHealthConfig)
+    grade_check: RoadmapGradeCheckConfig = Field(default_factory=RoadmapGradeCheckConfig)
     review: RoadmapReviewConfig = Field(default_factory=RoadmapReviewConfig)
     project_review: RoadmapProjectReviewConfig = Field(default_factory=RoadmapProjectReviewConfig)
     refine: RoadmapRefineConfig = Field(default_factory=RoadmapRefineConfig)

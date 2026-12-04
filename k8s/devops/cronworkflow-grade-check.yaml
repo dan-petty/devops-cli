@@ -1,0 +1,16 @@
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: grade-check
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: grade-check
+    app.kubernetes.io/component: grade-check
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  schedules:
+    - "15 5 * * *"
+  concurrencyPolicy: Forbid
+  workflowSpec:
+    workflowTemplateRef:
+      name: grade-check

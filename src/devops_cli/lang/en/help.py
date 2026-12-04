@@ -1850,6 +1850,14 @@ class RoadmapCommandHelp:
     )
     step_pages_health_confirm: str = "Reconcile finding issues when roadmap.pages_health.mode is on. Without it, the step prints its plan and writes nothing."
     step_pages_health_dry_run: str = "Make no network request and write nothing."
+    step_grade_check: str = "Evaluate daily held grades and manage one issue per workflow (#5173)."
+    step_grade_check_all: str = "Run grade-check for each repository listed in service.repos."
+    step_grade_check_loki_url: str = "Override the Loki base URL used to query job result lines."
+    step_grade_check_confirm: str = (
+        "File, edit, and close workflow grade issues when roadmap.grade_check.mode is on. "
+        "Without it, the step prints its plan and writes nothing."
+    )
+    step_grade_check_dry_run: str = "Make no network request and write nothing."
     eval_app: str = (
         "Score the roadmap jobs. grades reads the live result lines of each job in Loki. Each "
         "other command runs a job's real code on committed cases with a chosen model. Each is on "

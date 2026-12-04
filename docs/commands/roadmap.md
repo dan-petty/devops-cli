@@ -686,6 +686,24 @@ devops roadmap step fix-conflict [OPTIONS]
 | `--work` | `path` | - | The run folder of a phase other than all: state/ for prepare and publish, work/ for the clone and the inputs of the agent, and out/ for its outputs. |
 | `--dry-run` | `boolean` | - | Make no external requests: display planned actions. |
 
+### `devops roadmap step grade-check`
+
+**Evaluate daily held grades and manage one issue per workflow (#5173).**
+
+```bash
+devops roadmap step grade-check [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--all` | `boolean` | - | Run grade-check for each repository listed in service.repos. |
+| `--loki-url` | `string` | - | Override the Loki base URL used to query job result lines. |
+| `--confirm` | `boolean` | - | File, edit, and close workflow grade issues when roadmap.grade_check.mode is on. Without it, the step prints its plan and writes nothing. |
+| `--dry-run` | `boolean` | - | Make no network request and write nothing. |
+
 ### `devops roadmap step infra-apply`
 
 **Apply a merged infra pull request in a step job (#5130).**

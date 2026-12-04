@@ -1,0 +1,915 @@
+"""The daily `grade-check` roadmap step: hold grades and reconcile one issue per workflow (#5173)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from statistics import median
+from typing import Final
+from urllib.parse import urlencode
+
+from devops_cli.config.constants import CONST_ISSUE_STATE_OPEN, CONST_ROADMAP_LABELS_PATH
+from devops_cli.config.defaults import RowMode
+from devops_cli.config.settings import load_settings
+from devops_cli.core.repo import find_repo_root
+from devops_cli.dry_run import PlannedRequest
+from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.github.client import GitHubClient, IssueSearchHit
+from devops_cli.github.repo_ref import RepoRef
+from devops_cli.github.session import GitHubSession, get_github_session
+from devops_cli.k8s.logql import query_loki_metrics, resolve_loki_url
+from devops_cli.roadmap.finding_issues import _file_via_intake
+from devops_cli.roadmap.intake.intake import CandidateOutcome, Filer, NewCandidate
+from devops_cli.roadmap.job_grade import (
+    GRADE_POLICIES,
+    MIN_ATTEMPTS,
+    GradeWindow,
+    JobGrade,
+    grade_policy,
+    measure_grade,
+    share,
+    wilson_interval,
+)
+from devops_cli.roadmap.job_grade_report import (
+    ITEM_FIELDS,
+    RESULT_LINES,
+    GradeQueryKind,
+    _query_count_split,
+    _utc_stamp,
+)
+from devops_cli.roadmap.job_result import (
+    GradeCheckResult,
+    RoadmapJob,
+    log_job_result,
+)
+from devops_cli.roadmap.pull_labels import checkout_labels
+from devops_cli.roadmap.request_plan import planned_session_read
+from devops_cli.roadmap.stores.store import CloseReason
+
+logger = logging.getLogger(__name__)
+
+_JOB_NAME: Final[str] = "grade-check"
+GRADE_ISSUE_MARKER: Final[str] = "devops-job-grade"
+_DAILY_CHECKS: Final[int] = 14
+_ENTRY_CHECKS: Final[int] = 3
+_CLOSE_CHECKS: Final[int] = 7
+_EFFICIENCY_RISE_RATIO: Final[float] = 1.25
+_BASELINE_DAYS: Final[int] = 28
+
+_FLOOR_GRADES: Final[tuple[tuple[float, JobGrade], ...]] = tuple(
+    (policy.floor, policy.grade)
+    for policy in GRADE_POLICIES
+    if policy.floor is not None and policy.floor >= 0.60
+)
+_EIGHTY_OR_BETTER: Final[frozenset[JobGrade]] = frozenset(
+    {JobGrade.CHECK_MEASURE, JobGrade.WELL, JobGrade.ACCEPTABLE}
+)
+_GRADE_RANK: Final[dict[JobGrade, int]] = {
+    JobGrade.TOO_FEW: 0,
+    JobGrade.COIN_FLIP: 1,
+    JobGrade.INEFFECTIVE: 2,
+    JobGrade.DEGRADED: 3,
+    JobGrade.ACCEPTABLE: 4,
+    JobGrade.WELL: 5,
+    JobGrade.CHECK_MEASURE: 6,
+}
+
+_MARKER_RE: Final[re.Pattern[str]] = re.compile(
+    rf"<!--\s*{re.escape(GRADE_ISSUE_MARKER)}:\s*v1\s+"
+    r"job=(?P<job>\S+)\s+repo=(?P<repo>\S+)\s+"
+    r"key=(?P<key>[0-9a-f]{64})\s+grade=(?P<grade>\S+)\s+"
+    r"classes=(?P<classes>[0-9a-f]{64})\s*-->"
+)
+
+
+@dataclass(frozen=True)
+class DailyGradeSnapshot:
+    """One daily 7-day evaluation of a workflow's result lines."""
+
+    day: datetime
+    attempts: int
+    successes: int
+    first_pass: int = 0
+    ratio: float | None = None
+    lower: float | None = None
+    upper: float | None = None
+
+
+@dataclass(frozen=True)
+class FailureClassSample:
+    """One top non-infra failure class with count and up to three sample items."""
+
+    failure_class: str
+    count: int
+    sample_items: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class WorkflowGradeHistory:
+    """14-day held-grade series and 28-day efficiency baseline for one workflow and repo."""
+
+    job: str
+    repo: str
+    snapshots: tuple[DailyGradeSnapshot, ...]
+    top_classes: tuple[FailureClassSample, ...] = ()
+    tokens_per_success: float | None = None
+    baseline_tokens_median: float | None = None
+    seconds_per_success: float | None = None
+    baseline_seconds_median: float | None = None
+
+
+@dataclass(frozen=True)
+class GradeCheckMarker:
+    """Decoded `<!-- devops-job-grade: ... -->` HTML marker from an issue body."""
+
+    job: str
+    repo: str
+    key_hash: str
+    grade: str
+    classes_hash: str
+
+
+@dataclass(frozen=True)
+class PlannedGradeCreate:
+    """One workflow grade issue queued for `intake_candidate`."""
+
+    job: str
+    repo: str
+    trigger: str
+    candidate: NewCandidate
+    marker: GradeCheckMarker
+
+
+@dataclass(frozen=True)
+class PlannedGradeEdit:
+    """One issue body update when held grade or top failure classes changed."""
+
+    number: int
+    job: str
+    repo: str
+    body: str
+    marker: GradeCheckMarker
+
+
+@dataclass(frozen=True)
+class PlannedGradeClose:
+    """One completed close on sustained 80+ grade or 7-day stable grade 100 rule."""
+
+    number: int
+    job: str
+    repo: str
+    comment: str
+    reason: str = CloseReason.COMPLETED
+
+
+@dataclass(frozen=True)
+class GradeCheckStepResult:
+    """Output of running or dry-running `grade-check` for one repository."""
+
+    repo: str
+    mode: RowMode
+    loki_url: str
+    creates: tuple[PlannedGradeCreate, ...] = ()
+    edits: tuple[PlannedGradeEdit, ...] = ()
+    closes: tuple[PlannedGradeClose, ...] = ()
+    requests: tuple[PlannedRequest, ...] = ()
+    write_requests: tuple[PlannedRequest, ...] = ()
+    filed: tuple[tuple[str, int], ...] = ()
+    edited: tuple[int, ...] = ()
+    closed: tuple[int, ...] = ()
+    dry_run: bool = False
+
+    def to_json(self) -> str:
+        """Render machine-readable step result summary as compact JSON."""
+        payload = {
+            "job": RoadmapJob.GRADE_CHECK.value,
+            "repo": self.repo,
+            "mode": self.mode,
+            "dry_run": self.dry_run,
+            "creates": [c.candidate.title for c in self.creates],
+            "edits": [e.number for e in self.edits],
+            "closes": [c.number for c in self.closes],
+            "filed_issues": [number for _, number in self.filed],
+            "edited_issues": list(self.edited),
+            "closed_issues": list(self.closed),
+        }
+        return json.dumps(payload, separators=(",", ":"))
+
+
+def grade_issue_key(repo: str, job: str) -> str:
+    """Return canonical sha256 digest identifying one workflow in one repository."""
+    payload = json.dumps([repo, job], separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def classes_digest(classes: Sequence[FailureClassSample]) -> str:
+    """Return canonical sha256 digest of top failure classes and sample counts."""
+    rows = [[item.failure_class, item.count, list(item.sample_items)] for item in classes]
+    payload = json.dumps(rows, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def format_grade_marker(
+    *, job: str, repo: str, key_hash: str, grade: JobGrade | str, classes_hash: str
+) -> str:
+    """Format the hidden HTML comment marker stored inside each grade-check issue body."""
+    grade_val = grade.value if isinstance(grade, JobGrade) else grade
+    return (
+        f"<!-- {GRADE_ISSUE_MARKER}: v1 "
+        f"job={job} repo={repo} key={key_hash} grade={grade_val} classes={classes_hash} -->"
+    )
+
+
+def parse_grade_marker(body: str) -> GradeCheckMarker | None:
+    """Extract `GradeCheckMarker` from an issue body, if present."""
+    match = _MARKER_RE.search(body)
+    if match is None:
+        return None
+    return GradeCheckMarker(
+        job=match.group("job"),
+        repo=match.group("repo"),
+        key_hash=match.group("key"),
+        grade=match.group("grade"),
+        classes_hash=match.group("classes"),
+    )
+
+
+def _apply_held_exit(
+    snap: DailyGradeSnapshot, held_100: bool, held_floors: dict[JobGrade, bool], held_below_60: bool
+) -> tuple[bool, bool]:
+    if snap.attempts <= 0:
+        return held_100, held_below_60
+    next_100 = False if (held_100 and snap.first_pass < snap.attempts) else held_100
+    for floor, grade in _FLOOR_GRADES:
+        if held_floors[grade] and snap.upper is not None and snap.upper < floor:
+            held_floors[grade] = False
+    next_below_60 = False if (snap.ratio is not None and snap.ratio >= 0.60) else held_below_60
+    return next_100, next_below_60
+
+
+def _apply_held_entry(
+    window: Sequence[DailyGradeSnapshot],
+    held_100: bool,
+    held_floors: dict[JobGrade, bool],
+    held_below_60: bool,
+) -> tuple[bool, bool]:
+    if not all(item.attempts >= MIN_ATTEMPTS for item in window):
+        return held_100, held_below_60
+    next_100 = True if all(item.first_pass == item.attempts for item in window) else held_100
+    for floor, grade in _FLOOR_GRADES:
+        if all(item.ratio is not None and item.ratio >= floor for item in window):
+            held_floors[grade] = True
+    next_below_60 = True if not any(held_floors.values()) else held_below_60
+    return next_100, next_below_60
+
+
+def evaluate_held_grade(snapshots: Sequence[DailyGradeSnapshot]) -> JobGrade:
+    """Evaluate held grade using 3-check entry (>=30 attempts) and Wilson upper-bound exit (#5173)."""
+    if not snapshots:
+        return JobGrade.TOO_FEW
+    ordered = sorted(snapshots, key=lambda item: item.day)
+    held_100 = False
+    held_floors: dict[JobGrade, bool] = {grade: False for _, grade in _FLOOR_GRADES}
+    held_below_60 = False
+
+    for idx, snap in enumerate(ordered):
+        held_100, held_below_60 = _apply_held_exit(snap, held_100, held_floors, held_below_60)
+        if idx + 1 >= _ENTRY_CHECKS:
+            window = ordered[idx + 1 - _ENTRY_CHECKS : idx + 1]
+            held_100, held_below_60 = _apply_held_entry(
+                window, held_100, held_floors, held_below_60
+            )
+
+    if held_100:
+        return JobGrade.CHECK_MEASURE
+    for _, grade in _FLOOR_GRADES:
+        if held_floors[grade]:
+            return grade
+    return JobGrade.COIN_FLIP if held_below_60 else JobGrade.TOO_FEW
+
+
+def _holds_80_plus_for_close(snapshots: Sequence[DailyGradeSnapshot]) -> bool:
+    ordered = sorted(snapshots, key=lambda item: item.day)
+    if len(ordered) < _CLOSE_CHECKS:
+        return False
+    return all(
+        evaluate_held_grade(ordered[:end]) in _EIGHTY_OR_BETTER
+        for end in range(len(ordered) - _CLOSE_CHECKS + 1, len(ordered) + 1)
+    )
+
+
+def _area_scope(job: str) -> str:
+    default_scope = "review" if job == RoadmapJob.CODE_REVIEW.value else "roadmap"
+    try:
+        labels_file = find_repo_root() / CONST_ROADMAP_LABELS_PATH
+        if labels_file.is_file():
+            declared = {
+                name.removeprefix("scope/")
+                for name in checkout_labels(labels_file)
+                if name.startswith("scope/")
+            }
+            if default_scope in declared:
+                return default_scope
+    except OSError:
+        pass
+    return default_scope
+
+
+def _efficiency_trigger(history: WorkflowGradeHistory, current: JobGrade) -> str | None:
+    if current not in {JobGrade.ACCEPTABLE, JobGrade.WELL}:
+        return None
+    if (
+        history.tokens_per_success is not None
+        and history.baseline_tokens_median is not None
+        and history.baseline_tokens_median > 0
+        and history.tokens_per_success >= history.baseline_tokens_median * _EFFICIENCY_RISE_RATIO
+    ):
+        return "tokens"
+    if (
+        history.seconds_per_success is not None
+        and history.baseline_seconds_median is not None
+        and history.baseline_seconds_median > 0
+        and history.seconds_per_success >= history.baseline_seconds_median * _EFFICIENCY_RISE_RATIO
+    ):
+        return "seconds"
+    return None
+
+
+def _render_title(history: WorkflowGradeHistory, trigger: str, current: JobGrade) -> str:
+    scope = _area_scope(history.job)
+    latest = max(history.snapshots, key=lambda item: item.day)
+    pct = round((latest.ratio or 0.0) * 100)
+    if trigger == "grade_100":
+        return f"test({scope}): check the {history.job} measure at 100% first pass"
+    if trigger in {"tokens", "seconds"}:
+        return f"perf({scope}): cut the {history.job} {trigger} for each success"
+    return f"fix({scope}): raise the {history.job} success from {pct}% at grade {current.value}"
+
+
+def _render_body(
+    history: WorkflowGradeHistory,
+    current: JobGrade,
+    marker: GradeCheckMarker,
+) -> str:
+    latest = max(history.snapshots, key=lambda item: item.day)
+    policy = grade_policy(current)
+    lower_txt = f"{latest.lower:.4f}" if latest.lower is not None else "n/a"
+    upper_txt = f"{latest.upper:.4f}" if latest.upper is not None else "n/a"
+    ratio_txt = f"{latest.ratio:.4f}" if latest.ratio is not None else "n/a"
+    marker_text = format_grade_marker(
+        job=marker.job,
+        repo=marker.repo,
+        key_hash=marker.key_hash,
+        grade=marker.grade,
+        classes_hash=marker.classes_hash,
+    )
+    lines = [
+        marker_text,
+        "",
+        f"Workflow `{history.job}` in `{history.repo}` holds grade `{current.value}` ({policy.name}).",
+        "",
+        "### Measures",
+        "",
+        f"- **Held grade**: `{current.value}`",
+        f"- **Attempts (`n`)**: `{latest.attempts}` (`successes={latest.successes}`, `first_pass={latest.first_pass}`)",
+        f"- **Ratio (`p`)**: `{ratio_txt}`",
+        f"- **Wilson 95% interval**: `[{lower_txt}, {upper_txt}]`",
+        f"- **Owner action**: {policy.action}",
+    ]
+    if history.top_classes:
+        lines.extend(["", "### Top failure classes", ""])
+        for item in history.top_classes[:3]:
+            samples = ", ".join(f"#{num}" for num in item.sample_items[:3]) or "none"
+            lines.append(f"- `{item.failure_class}`: `{item.count}` attempt(s) (items: {samples})")
+    if current in _EIGHTY_OR_BETTER:
+        lines.extend(["", "### Efficiency (grade 80+)", ""])
+        tok = (
+            f"{history.tokens_per_success:.0f}" if history.tokens_per_success is not None else "n/a"
+        )
+        base_tok = (
+            f"{history.baseline_tokens_median:.0f}"
+            if history.baseline_tokens_median is not None
+            else "n/a"
+        )
+        sec = (
+            f"{history.seconds_per_success:.1f}"
+            if history.seconds_per_success is not None
+            else "n/a"
+        )
+        base_sec = (
+            f"{history.baseline_seconds_median:.1f}"
+            if history.baseline_seconds_median is not None
+            else "n/a"
+        )
+        lines.append(f"- **Tokens per success**: `{tok}` (28d median: `{base_tok}`)")
+        lines.append(f"- **Seconds per success**: `{sec}` (28d median: `{base_sec}`)")
+    return "\n".join(lines)
+
+
+def _snapshot_from_loki(
+    repo: str, loki_url: str, day_end: datetime, repo_ref: RepoRef
+) -> dict[str, tuple[int, int, int]]:
+    from devops_cli.roadmap.job_grade_report import GradeWindow, _first_passes
+
+    span = int(GradeWindow.D7.span.total_seconds())
+    counts_res = _query_count_split(
+        GradeQueryKind.COUNTS,
+        span,
+        repo_ref,
+        loki_url,
+        end=day_end,
+        duration_text=GradeWindow.D7.value,
+        eval_at=_utc_stamp(day_end),
+    )
+    fp_res = _query_count_split(
+        GradeQueryKind.FIRST_PASSES,
+        span,
+        repo_ref,
+        loki_url,
+        end=day_end,
+        duration_text=GradeWindow.D7.value,
+        eval_at=_utc_stamp(day_end),
+    )
+    attempts_by_job: dict[str, int] = {}
+    success_by_job: dict[str, int] = {}
+    for series in counts_res.series:
+        labels = series.labels
+        if (
+            labels.get("infra") == "true"
+            or (labels.get("repo") or "").casefold() != repo.casefold()
+        ):
+            continue
+        job = str(labels.get("roadmap_job") or "")
+        if not job:
+            continue
+        count = int(float(series.value or 0))
+        attempts_by_job[job] = attempts_by_job.get(job, 0) + count
+        if labels.get("success") == "true":
+            success_by_job[job] = success_by_job.get(job, 0) + count
+    fp_by_job = {
+        job: count
+        for (job, s_repo), count in _first_passes(fp_res).items()
+        if (s_repo or "").casefold() == repo.casefold()
+    }
+    return {
+        job: (attempts_by_job[job], success_by_job.get(job, 0), fp_by_job.get(job, 0))
+        for job in attempts_by_job
+    }
+
+
+def _sample_items_for_class(
+    job: str, repo: str, failure_class: str, loki_url: str, end: datetime
+) -> tuple[int, ...]:
+    expr = (
+        f"sum by (item) (count_over_time({RESULT_LINES} "
+        f"| regexp `{ITEM_FIELDS}` "
+        f'| roadmap_job="{job}" | repo="{repo}" | infra="false" | failure_class="{failure_class}" '
+        f"[{GradeWindow.D7.value}]))"
+    )
+    result = query_loki_metrics([expr], loki_url, at=_utc_stamp(end))[0]
+    counts: dict[int, int] = {}
+    for series in result.series:
+        raw_item = series.labels.get("item", "")
+        if raw_item.isdigit():
+            item_num = int(raw_item)
+            counts[item_num] = counts.get(item_num, 0) + int(float(series.value or 0))
+    return tuple(item for item, _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:3])
+
+
+def _efficiency_per_success(
+    repo_ref: RepoRef, repo: str, loki_url: str, end: datetime, duration: str
+) -> dict[str, tuple[float | None, float | None]]:
+    from devops_cli.roadmap.job_grade_report import _query_expr
+
+    tok_expr = _query_expr(GradeQueryKind.TOKENS_SUM, duration, repo_ref)
+    sec_expr = _query_expr(GradeQueryKind.SECONDS_SUM, duration, repo_ref)
+    cnt_expr = _query_expr(GradeQueryKind.COUNTS, duration, repo_ref)
+    stamp = _utc_stamp(end)
+    tok_res, sec_res, cnt_res = (
+        query_loki_metrics([tok_expr], loki_url, at=stamp)[0],
+        query_loki_metrics([sec_expr], loki_url, at=stamp)[0],
+        query_loki_metrics([cnt_expr], loki_url, at=stamp)[0],
+    )
+    succ: dict[str, int] = {}
+    for s in cnt_res.series:
+        if (
+            (s.labels.get("repo") or "").casefold() == repo.casefold()
+            and s.labels.get("infra") != "true"
+            and s.labels.get("success") == "true"
+        ):
+            j = str(s.labels.get("roadmap_job") or "")
+            succ[j] = succ.get(j, 0) + int(float(s.value or 0))
+    tok_totals: dict[str, float] = {}
+    for s in tok_res.series:
+        if (s.labels.get("repo") or "").casefold() == repo.casefold():
+            j = str(s.labels.get("roadmap_job") or "")
+            tok_totals[j] = tok_totals.get(j, 0.0) + float(s.value or 0)
+    sec_totals: dict[str, float] = {}
+    for s in sec_res.series:
+        if (s.labels.get("repo") or "").casefold() == repo.casefold():
+            j = str(s.labels.get("roadmap_job") or "")
+            sec_totals[j] = sec_totals.get(j, 0.0) + float(s.value or 0)
+    out: dict[str, tuple[float | None, float | None]] = {}
+    for j, cnt in succ.items():
+        if cnt <= 0:
+            continue
+        tok = tok_totals[j] / cnt if j in tok_totals else None
+        sec = sec_totals[j] / cnt if j in sec_totals else None
+        out[j] = (tok, sec)
+    return out
+
+
+def _top_classes_by_job(
+    repo: str, repo_ref: RepoRef, loki_url: str, at: datetime
+) -> dict[str, tuple[FailureClassSample, ...]]:
+    classes_res = _query_count_split(
+        GradeQueryKind.CLASSES,
+        int(GradeWindow.D7.span.total_seconds()),
+        repo_ref,
+        loki_url,
+        end=at,
+        duration_text=GradeWindow.D7.value,
+        eval_at=_utc_stamp(at),
+    )
+    counts_by_job: dict[str, dict[str, int]] = {}
+    for series in classes_res.series:
+        labels = series.labels
+        if (
+            labels.get("infra") == "true"
+            or (labels.get("repo") or "").casefold() != repo.casefold()
+        ):
+            continue
+        job = str(labels.get("roadmap_job") or "")
+        cls = str(labels.get("failure_class") or "none")
+        if job and cls != "none":
+            bucket = counts_by_job.setdefault(job, {})
+            bucket[cls] = bucket.get(cls, 0) + int(float(series.value or 0))
+    return {
+        job: tuple(
+            FailureClassSample(
+                failure_class=cls,
+                count=cnt,
+                sample_items=_sample_items_for_class(job, repo, cls, loki_url, at),
+            )
+            for cls, cnt in sorted(class_map.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        )
+        for job, class_map in counts_by_job.items()
+    }
+
+
+def _baseline_medians(
+    repo_ref: RepoRef, repo: str, loki_url: str, at: datetime
+) -> tuple[dict[str, float], dict[str, float]]:
+    baseline_tok: dict[str, list[float]] = {}
+    baseline_sec: dict[str, list[float]] = {}
+    for week in range(4):
+        eff = _efficiency_per_success(
+            repo_ref, repo, loki_url, at - timedelta(days=7 * week), GradeWindow.D7.value
+        )
+        for job, (tok, sec) in eff.items():
+            if tok is not None:
+                baseline_tok.setdefault(job, []).append(tok)
+            if sec is not None:
+                baseline_sec.setdefault(job, []).append(sec)
+    return (
+        {job: median(vals) for job, vals in baseline_tok.items()},
+        {job: median(vals) for job, vals in baseline_sec.items()},
+    )
+
+
+def fetch_grade_histories(
+    repo: str, loki_url: str, *, now: datetime | None = None
+) -> tuple[WorkflowGradeHistory, ...]:
+    """Read 14 daily 7-day snapshots, top failure classes, and 28-day baselines from Loki (#5173)."""
+    at = now or datetime.now(UTC)
+    repo_ref = RepoRef(repo)
+    per_job_snaps: dict[str, list[DailyGradeSnapshot]] = {}
+    for offset in range(_DAILY_CHECKS - 1, -1, -1):
+        day_end = at - timedelta(days=offset)
+        for job, (att, succ, fp) in _snapshot_from_loki(repo, loki_url, day_end, repo_ref).items():
+            interval = wilson_interval(succ, att)
+            measured = measure_grade(attempts=att, successes=succ, first_pass=fp)
+            per_job_snaps.setdefault(job, []).append(
+                DailyGradeSnapshot(
+                    day=day_end,
+                    attempts=att,
+                    successes=succ,
+                    first_pass=fp,
+                    ratio=share(succ, att),
+                    lower=interval[0] if interval is not None else measured.lower,
+                    upper=interval[1] if interval is not None else measured.upper,
+                )
+            )
+
+    classes_by_job = _top_classes_by_job(repo, repo_ref, loki_url, at)
+    current_eff = _efficiency_per_success(repo_ref, repo, loki_url, at, GradeWindow.D7.value)
+    med_tok, med_sec = _baseline_medians(repo_ref, repo, loki_url, at)
+
+    return tuple(
+        WorkflowGradeHistory(
+            job=job,
+            repo=repo,
+            snapshots=tuple(per_job_snaps[job]),
+            top_classes=classes_by_job.get(job, ()),
+            tokens_per_success=current_eff.get(job, (None, None))[0],
+            baseline_tokens_median=med_tok.get(job),
+            seconds_per_success=current_eff.get(job, (None, None))[1],
+            baseline_seconds_median=med_sec.get(job),
+        )
+        for job in sorted(per_job_snaps)
+    )
+
+
+def _index_open_grade_issues(
+    hits: Sequence[IssueSearchHit],
+) -> dict[str, tuple[IssueSearchHit, GradeCheckMarker]]:
+    by_key: dict[str, tuple[IssueSearchHit, GradeCheckMarker]] = {}
+    for hit in hits:
+        if hit.state != CONST_ISSUE_STATE_OPEN:
+            continue
+        marker = parse_grade_marker(hit.body or "")
+        if marker is not None:
+            by_key.setdefault(marker.key_hash, (hit, marker))
+    return by_key
+
+
+def _plan_existing_issue(
+    history: WorkflowGradeHistory,
+    hit: IssueSearchHit,
+    prev_marker: GradeCheckMarker,
+    current: JobGrade,
+    marker: GradeCheckMarker,
+    *,
+    eff_trigger: str | None,
+    stable_100: int,
+) -> tuple[PlannedGradeEdit | None, PlannedGradeClose | None]:
+    if prev_marker.grade == JobGrade.CHECK_MEASURE.value and stable_100 >= 7:
+        return None, PlannedGradeClose(
+            number=hit.number,
+            job=history.job,
+            repo=history.repo,
+            comment=(
+                f"Closing after 7 days with no first-pass rule changes for `{history.job}` "
+                f"at grade `100`."
+            ),
+        )
+    if (
+        prev_marker.grade != JobGrade.CHECK_MEASURE.value
+        and eff_trigger is None
+        and _holds_80_plus_for_close(history.snapshots)
+    ):
+        return None, PlannedGradeClose(
+            number=hit.number,
+            job=history.job,
+            repo=history.repo,
+            comment=(
+                f"Closing after 7 consecutive daily checks holding grade `80` or better "
+                f"for `{history.job}`."
+            ),
+        )
+    if prev_marker.grade != current.value or prev_marker.classes_hash != marker.classes_hash:
+        return (
+            PlannedGradeEdit(
+                number=hit.number,
+                job=history.job,
+                repo=history.repo,
+                body=_render_body(history, current, marker),
+                marker=marker,
+            ),
+            None,
+        )
+    return None, None
+
+
+def _new_issue_trigger(
+    previous: JobGrade, current: JobGrade, eff_trigger: str | None
+) -> str | None:
+    if current == JobGrade.CHECK_MEASURE:
+        return "grade_100"
+    if _GRADE_RANK[previous] > _GRADE_RANK[current] and current != JobGrade.TOO_FEW:
+        return "drop"
+    return eff_trigger
+
+
+def _plan_workflow_actions(
+    histories: Sequence[WorkflowGradeHistory],
+    open_by_key: Mapping[str, tuple[IssueSearchHit, GradeCheckMarker]],
+    *,
+    stable_100_days: Mapping[str, int] | None = None,
+) -> tuple[list[PlannedGradeCreate], list[PlannedGradeEdit], list[PlannedGradeClose]]:
+    creates: list[PlannedGradeCreate] = []
+    edits: list[PlannedGradeEdit] = []
+    closes: list[PlannedGradeClose] = []
+
+    for history in histories:
+        if not history.snapshots:
+            continue
+        key_hash = grade_issue_key(history.repo, history.job)
+        current = evaluate_held_grade(history.snapshots)
+        previous = evaluate_held_grade(history.snapshots[:-1])
+        marker = GradeCheckMarker(
+            job=history.job,
+            repo=history.repo,
+            key_hash=key_hash,
+            grade=current.value,
+            classes_hash=classes_digest(history.top_classes),
+        )
+        eff_trigger = _efficiency_trigger(history, current)
+        existing = open_by_key.get(key_hash)
+        if existing is not None:
+            hit, prev_marker = existing
+            edit, close = _plan_existing_issue(
+                history,
+                hit,
+                prev_marker,
+                current,
+                marker,
+                eff_trigger=eff_trigger,
+                stable_100=(stable_100_days or {}).get(history.job, 0),
+            )
+            if edit is not None:
+                edits.append(edit)
+            if close is not None:
+                closes.append(close)
+            continue
+
+        trigger = _new_issue_trigger(previous, current, eff_trigger)
+        if trigger is None:
+            continue
+        creates.append(
+            PlannedGradeCreate(
+                job=history.job,
+                repo=history.repo,
+                trigger=trigger,
+                candidate=NewCandidate(
+                    title=_render_title(history, trigger, current),
+                    body=_render_body(history, current, marker),
+                    filed_by=Filer.AGENT,
+                ),
+                marker=marker,
+            )
+        )
+
+    return creates, edits, closes
+
+
+def dry_run_grade_check(
+    repo: str,
+    *,
+    mode: RowMode | None = None,
+    loki_url: str | None = None,
+) -> GradeCheckStepResult:
+    """Return planned `grade-check` Loki and GitHub requests without network calls (#5173)."""
+    active_mode: RowMode = mode or load_settings().roadmap.grade_check.mode
+    resolved_loki = loki_url or "http://loki.example.invalid:3100"
+    if active_mode == "off":
+        return GradeCheckStepResult(
+            repo=repo, mode=active_mode, loki_url=resolved_loki, dry_run=True
+        )
+
+    query_q = f'"{GRADE_ISSUE_MARKER}" in:body is:issue repo:{repo}'
+    reads = (
+        planned_session_read(
+            f"/loki/api/v1/query?query={urlencode({'q': 'counts_7d'})}",
+            "loki/query (14 daily 7-day result line checks)",
+        ),
+        planned_session_read(
+            f"/search/issues?{urlencode({'q': query_q, 'per_page': 100, 'page': 1})}",
+            f"search/issues (grade-check issues in {repo})",
+        ),
+    )
+    return GradeCheckStepResult(
+        repo=repo,
+        mode=active_mode,
+        loki_url=resolved_loki,
+        requests=reads,
+        dry_run=True,
+    )
+
+
+def _log_planned_actions(
+    creates: Sequence[PlannedGradeCreate],
+    edits: Sequence[PlannedGradeEdit],
+    closes: Sequence[PlannedGradeClose],
+) -> None:
+    """Emit structured log lines for all planned grade-check mutations."""
+    for c in creates:
+        logger.info("grade-check planned create (%s): %s", c.trigger, c.candidate.title)
+    for e in edits:
+        logger.info("grade-check planned edit #%d (%s)", e.number, e.job)
+    for cl in closes:
+        logger.info("grade-check planned close #%d (%s)", cl.number, cl.job)
+
+
+def _apply_grade_actions(
+    repo: str,
+    gh_client: GitHubClient,
+    *,
+    creates: Sequence[PlannedGradeCreate],
+    edits: Sequence[PlannedGradeEdit],
+    closes: Sequence[PlannedGradeClose],
+    filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None,
+) -> tuple[tuple[tuple[str, int], ...], tuple[int, ...], tuple[int, ...]]:
+    """Execute planned edits, closes, and intake filings against GitHub."""
+    edited: list[int] = []
+    for e in edits:
+        gh_client.update_issue_body(repo, e.number, e.body)
+        edited.append(e.number)
+    closed: list[int] = []
+    for cl in closes:
+        gh_client.create_issue_comment(repo, cl.number, cl.comment)
+        gh_client.close_issue(repo, cl.number, reason=cl.reason)
+        closed.append(cl.number)
+    filed: list[tuple[str, int]] = []
+    for c in creates:
+        number = _file_via_intake(c.candidate, repo=repo, store=None, model=None, filer=filer)
+        if number is not None:
+            filed.append((c.job, number))
+    return tuple(filed), tuple(edited), tuple(closed)
+
+
+def run_grade_check(
+    repo: str,
+    *,
+    loki_url: str | None = None,
+    mode: RowMode | None = None,
+    confirm: bool = False,
+    dry_run: bool = False,
+    histories: Sequence[WorkflowGradeHistory] | None = None,
+    stable_100_days: Mapping[str, int] | None = None,
+    session: GitHubSession | None = None,
+    filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None = None,
+    now: datetime | None = None,
+) -> GradeCheckStepResult:
+    """Evaluate held grades for workflows in `repo` and reconcile one issue each (#5173)."""
+    active_mode: RowMode = mode or load_settings().roadmap.grade_check.mode
+    if active_mode == "off":
+        log_job_result(RoadmapJob.GRADE_CHECK, repo, None, GradeCheckResult.CHECKED.value)
+        return GradeCheckStepResult(repo=repo, mode=active_mode, loki_url=loki_url or "")
+    if dry_run:
+        return dry_run_grade_check(repo, mode=active_mode, loki_url=loki_url)
+
+    resolved_loki = loki_url or resolve_loki_url()
+    gh_client: GitHubClient = (session or get_github_session()).client
+    try:
+        workflow_histories = (
+            tuple(histories)
+            if histories is not None
+            else fetch_grade_histories(repo, resolved_loki, now=now)
+        )
+        hits = gh_client.search_issue_bodies(repo, GRADE_ISSUE_MARKER)
+    except DevOpsCLIError:
+        log_job_result(RoadmapJob.GRADE_CHECK, repo, None, GradeCheckResult.FAILED.value)
+        raise
+
+    creates, edits, closes = _plan_workflow_actions(
+        workflow_histories, _index_open_grade_issues(hits), stable_100_days=stable_100_days
+    )
+    _log_planned_actions(creates, edits, closes)
+
+    filed: tuple[tuple[str, int], ...] = ()
+    edited: tuple[int, ...] = ()
+    closed: tuple[int, ...] = ()
+    if active_mode == "on" and confirm:
+        filed, edited, closed = _apply_grade_actions(
+            repo, gh_client, creates=creates, edits=edits, closes=closes, filer=filer
+        )
+
+    log_job_result(RoadmapJob.GRADE_CHECK, repo, None, GradeCheckResult.CHECKED.value)
+    return GradeCheckStepResult(
+        repo=repo,
+        mode=active_mode,
+        loki_url=resolved_loki,
+        creates=tuple(creates),
+        edits=tuple(edits),
+        closes=tuple(closes),
+        filed=filed,
+        edited=edited,
+        closed=closed,
+    )
+
+
+__all__ = [
+    "GRADE_ISSUE_MARKER",
+    "DailyGradeSnapshot",
+    "FailureClassSample",
+    "GradeCheckMarker",
+    "GradeCheckStepResult",
+    "PlannedGradeClose",
+    "PlannedGradeCreate",
+    "PlannedGradeEdit",
+    "WorkflowGradeHistory",
+    "classes_digest",
+    "dry_run_grade_check",
+    "evaluate_held_grade",
+    "fetch_grade_histories",
+    "format_grade_marker",
+    "grade_issue_key",
+    "parse_grade_marker",
+    "run_grade_check",
+]

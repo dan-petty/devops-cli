@@ -360,7 +360,7 @@ A rule with no row applies as the guideline says.
 | AW-J6 | A change of a plan step or a fix step runs first on the recorded heads of real plan pull requests of the Service (`tests/fixtures/roadmap/plan_heads/`) |
 | AW-M1 to AW-M3 | [The success of the roadmap jobs](roadmap/job-success.md) |
 | AW-M4 | #5494: the funnel of each item cohort |
-| AW-T1 to AW-T4 | The settings `roadmap.implement.*` and `roadmap.stage.*` ([docs/CONFIGURATION.md](CONFIGURATION.md)). A trial record goes in a comment on the grade issue of the job that #5173 files, and on tracker #5164 until that issue exists. |
+| AW-T1 to AW-T4 | The settings `roadmap.implement.*` and `roadmap.stage.*` ([docs/CONFIGURATION.md](CONFIGURATION.md)). A trial record goes in a comment on the grade issue that `devops roadmap step grade-check` opens for the job (#5173), or on tracker #5164 when no grade issue is open. |
 | AW-T7 | [Go-live check](CLUSTER.md#go-live-check) |
 | AW-L4 | [SECURITY.md](../SECURITY.md#zero-trust-security--egress-safety-principles), item 13: the hosted groups and the hold on a hosted model. The task `ai.tasks.implement` names the model of `implement`. |
 | AW-U4 | `devops gh` uses the command names of `gh` |

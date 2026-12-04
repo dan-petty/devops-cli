@@ -20,12 +20,15 @@ resources:
 - networkpolicy-infra.yaml
 - networkpolicy-openrouter-reconcile.yaml
 - networkpolicy-research.yaml
+- networkpolicy-grade-check.yaml
 - workflowtemplate-rag-ingest.yaml
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-infra-drift.yaml
 - cronworkflow-infra-drift.yaml
 - workflowtemplate-roadmap-resolve.yaml
 - cronworkflow-roadmap-resolve.yaml
+- workflowtemplate-grade-check.yaml
+- cronworkflow-grade-check.yaml
 - workflowtemplate-devops-cli-noop.yaml
 - mcp-server
 - valkey-roadmap
