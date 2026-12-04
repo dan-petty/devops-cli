@@ -215,20 +215,6 @@ The example ConfigMap SHALL hold `roadmap.implement.effort` with its default val
 - **WHEN** a test reads `k8s/devops/configmap.example.yaml`
 - **THEN** the value of `roadmap.implement.effort` is `low` and then `medium`
 
-### Requirement: The plan check lists the default tree once for each run
-The implement selection SHALL list the files of `origin/<default>` one time for a run. It SHALL give that list to the plan check of every item that the run judges.
-
-#### Scenario: A run over two Planned items
-- **WHEN** A run judges two Planned items in one call to `plan_implement`.
-- **THEN** The run lists the files of `origin/<default>` one time.
-
-### Requirement: The plan check lists the branch of each Staged item
-The implement selection SHALL list the files of the branch of each Staged item that it judges. Each Staged item has its own branch.
-
-#### Scenario: Two Staged items on two branches
-- **WHEN** A run judges two Staged items whose branches differ.
-- **THEN** The run lists the files of each of the two branches one time, and lists the default branch one time.
-
 ### Requirement: The reads of one run give the same selection as a read for each item
 The implement selection SHALL return for each item the target or the left-out reason that a run over that item alone returns.
 
@@ -236,60 +222,12 @@ The implement selection SHALL return for each item the target or the left-out re
 - **WHEN** A run judges a Planned item whose plan passes, a Planned item whose plan holds a placeholder task, and a Staged item whose plan passes.
 - **THEN** Each item gets the target or the left-out reason that a run over that item alone gives.
 
-### Requirement: A default tree that git cannot list leaves the items out
-The implement selection SHALL leave out a Planned item whose plan check needs the default tree when git cannot list it. The reason of the item SHALL say that its plan cannot be read from git. A failed listing SHALL end no run.
-
-#### Scenario: Git fails to list the default tree
-- **WHEN** A run judges two Planned items and `git ls-tree` of `origin/<default>` fails.
-- **THEN** `plan_implement` returns no target, and each item has a left-out reason that says its plan cannot be read from git.
-
-### Requirement: The job leaves out a Staged item whose draft holds the label verdict/fix-plan
-The implement selection SHALL leave out a Staged item while its open draft pull request holds the label `verdict/fix-plan`, with a reason that names the label and the pull request. The row `implement` of the Service SHALL log such an item once for each draft and record the draft in `implement.needs_fix`. The selection SHALL take the item again when the label is gone, and a round that judges the item and does not leave it out for the label SHALL clear the mark.
-
-#### Scenario: The draft holds the label
-- **WHEN** the open draft of a Staged item holds the label `verdict/fix-plan`
-- **THEN** `plan_implement` returns no target for the item, and its reason names the label and the pull request
-
-#### Scenario: The Service logs the item once
-- **WHEN** two rounds of the row `implement` judge the item while its draft holds the label
-- **THEN** no round creates a Job, the log holds one line for the item, and `implement.needs_fix` holds the number of the draft
-
-#### Scenario: The label is gone
-- **WHEN** a round judges the item after the label was removed from its draft
-- **THEN** the round creates the Job of the item and clears `implement.needs_fix`
-
-#### Scenario: The label comes back
-- **WHEN** the label comes back on the draft after a round judged the item without it
-- **THEN** the next round logs the item again and creates no Job
-
 ### Requirement: The implement round refuses an empty repository
 `run_implement_round` SHALL raise `RoadmapImplementError` before any request to the cluster or to GitHub when `repo` is empty, because each counter of the round carries the label `repo`.
 
 #### Scenario: A round with no repository
 - **WHEN** a round runs with an empty `repo`
 - **THEN** it raises `RoadmapImplementError` and sends no request to the cluster
-
-### Requirement: The plan check reads a nested capability
-The plan reader SHALL read a spec file at any depth under `openspec/specs/` of a commit, and a spec delta at any depth under `specs/` of a change folder, as the capability of its folder path, such as `roadmap-stage/paths-gate`.
-
-#### Scenario: The base specs of a commit hold a nested capability
-- **WHEN** a commit holds `openspec/specs/roadmap-stage/paths-gate/spec.md` with the requirement "A path exists"
-- **THEN** the base specs of the commit hold the capability `roadmap-stage/paths-gate` with that requirement
-
-#### Scenario: A plan with a delta of a nested capability
-- **WHEN** a change folder holds `specs/roadmap-stage/paths-gate/spec.md`
-- **THEN** the reader gives the spec delta of the capability `roadmap-stage/paths-gate`
-
-### Requirement: An open plan pull request that is ready for review names the merge wait
-The implement job SHALL give the reason "Its plan pull request #<number> is ready for review and awaiting merge." when the pull request of the item is open, is not a draft, and is the stage plan pull request of the item. It SHALL keep "Its pull request #<number> is not an open draft." for a closed or merged pull request and for an implement pull request that left draft status.
-
-#### Scenario: A plan that stage_ready marked ready
-- **WHEN** the item records the pull request as `stage.pr`, the pull request is open, and it is not a draft
-- **THEN** the reason names the plan pull request and the merge wait
-
-#### Scenario: A closed plan pull request
-- **WHEN** the plan pull request of the item is closed or merged
-- **THEN** the reason keeps "is not an open draft"
 
 ### Requirement: The implement judge leaves out an open dependency
 The implement judge SHALL leave out an item when a blocker that the Dependencies section of its body or of its plan proposal names (the rule of `roadmap-refine/waits`) gives an open blocker (the rule of `roadmap-dependency-cycle`), and the reason SHALL name each open blocker. The open parent tracker of the item SHALL NOT leave it out.
@@ -398,3 +336,14 @@ The implement selection SHALL run `openspec validate <change> --type change --no
 #### Scenario: A branch whose change is archived
 - **WHEN** the branch head of a Staged item holds the archived change and no active one, and a person comments `implement: retry`
 - **THEN** the job selects the item
+
+### Requirement: A ready plan pull request names the merge wait
+The implement job SHALL give the reason "Its plan pull request #<number> is ready for review and awaiting merge." when the pull request of the item is open, is not a draft, and is the stage plan pull request of the item. It SHALL keep "Its pull request #<number> is not an open draft." for a closed or merged pull request and for an implement pull request that left draft status.
+
+#### Scenario: A plan that the watch row marked ready
+- **WHEN** the item records the pull request as `stage.pr`, the pull request is open, and it is not a draft
+- **THEN** the reason names the plan pull request and the merge wait
+
+#### Scenario: A closed plan pull request
+- **WHEN** the plan pull request of the item is closed or merged
+- **THEN** the reason keeps "is not an open draft"

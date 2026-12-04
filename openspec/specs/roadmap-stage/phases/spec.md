@@ -16,13 +16,6 @@ The phases `prepare`, `agent` and `publish` of the stage Job on one run folder. 
 - **WHEN** `devops roadmap stage --job-item 1 --confirm --phase publish --work <folder> --source <clone>` runs
 - **THEN** the command exits 1, names `--source` and runs no phase
 
-### Requirement: The default phase runs the stage Job in one process
-`devops roadmap stage --job-item <n> --confirm` with no `--phase` SHALL run `run_stage_job` in one process and SHALL write no state file and no outcome file.
-
-#### Scenario: No phase
-- **WHEN** a test runs `devops roadmap stage --job-item 1 --confirm` with no `--phase` and a stub model
-- **THEN** the command calls `run_stage_job`, builds no stage agent, and the data folder holds no `state.json` and no `outcome.json`
-
 ### Requirement: Prepare decides what needs no model
 `prepare` SHALL read the round of the item and make the writes of `StageWriter.begin`. It SHALL decide the job-time premise, the false premise of the body probe and the blocker of an open plan. When one of these ends the run, `prepare` SHALL write the end in `state/` and check in. A failed GitHub read SHALL fail the item with the class `ci_infra`.
 
@@ -60,19 +53,8 @@ When no decision ends the run, `prepare` SHALL clone the repository at the tip o
 - **WHEN** `out/` is there before the agent phase starts
 - **THEN** the phase raises an error, makes no model call and writes no output
 
-### Requirement: The stage agent is stock Coder with the three checks
-The stage agent SHALL be one pydantic-ai `Agent` with `LocalWorkspace` at the clone, whose `env` holds a scratch `HOME` and `DEVOPS_CLI_CONFIG`. It SHALL hold `Coder` with `repo_context=False`, no `delegate_task` and its stock shell. `RequireVerification` SHALL have `exempt_paths=()` and patterns for the three checks in order. The run SHALL have no request limit.
-
-#### Scenario: The capability list
-- **WHEN** a test builds the stage agent with a clone and a stub model
-- **THEN** the capabilities hold `LocalWorkspace`, `Coder` and `RequireVerification` with the three patterns in order, and each tool is a tool of the harness
-
-#### Scenario: A recheck with no base
-- **WHEN** the agent runs `devops roadmap plan-recheck --source . --branch HEAD` with no `--base`
-- **THEN** `RequireVerification` records no check for the command
-
 ### Requirement: The agent phase hands over only what publish reads
-The agent phase SHALL write the patch of the change folder from the base, the body candidate, and a `StageOutcome`. `StageOutcome` SHALL hold the end, the names of the failed checks as an enum, and fixed count fields, and no text of the model. The end SHALL be `unverified` after `CompletionUnverifiedEvent`, else `ended`, `timeout`, `provider`, `spend_limit` or `ci_infra`.
+The agent phase SHALL write the patch of the change folder from the base and a `StageOutcome`. `StageOutcome` SHALL hold the end and fixed count fields, and no text of the model. The end SHALL be `unverified` after `CompletionUnverifiedEvent`, else `ended`, `timeout`, `provider`, `spend_limit`, `ci_infra` or `setup`.
 
 #### Scenario: A script that writes a plan file
 - **WHEN** a stub agent writes a plan file with a script that no edit pattern matches, and ends
@@ -116,44 +98,11 @@ Before any check, `publish` SHALL allow only `.openspec.yaml`, `proposal.md`, `d
 - **THEN** `publish` records `plan_defect`, not `ci_infra`, and pushes no branch
 
 ### Requirement: Publish checks the plan files in its one push
-`publish` SHALL push once: the writer SHALL call `publish_patch`, with the checks in `before_push`. The checks SHALL refuse a secret and a `created` date that is not the date of `prepare`. They SHALL run `check_openspec`, `openspec validate --strict` and `recheck_plans` on the new tree, with the base, the default branch and the listing of `state/`.
+`publish` SHALL push once: the writer SHALL call `publish_patch`, with the checks in `before_push`. The checks SHALL refuse a secret and a `created` date that is not the date of `prepare`. They SHALL run `openspec validate --strict` on the new tree.
 
 #### Scenario: An ended outcome with a refused folder
-- **WHEN** the outcome holds the end `ended` and the recheck refuses the change folder of the new tree
+- **WHEN** the outcome holds the end `ended` and `openspec validate --strict` refuses the change folder of the new tree
 - **THEN** `publish` records `plan_defect`, exits 1 and pushes no branch
-
-### Requirement: Publish classes the findings of its checks
-`publish` SHALL end as `ci_infra` only a fixed list. The list holds the gate checks `version`, `configuration`, `skills` and `instructions`, a missing tool, and a network or GitHub error. A plan whose only finding is `group-over-budget` SHALL stop with `_stop_on_budget`, with no failure. Each other finding SHALL end as `plan_defect`.
-
-#### Scenario: An OpenSpec off its pin
-- **WHEN** the `openspec` on PATH has another version than `package-lock.json` pins, and the plan files pass each other rule
-- **THEN** `publish` records `ci_infra`, pushes no branch and exits 75
-
-#### Scenario: An overlap of two changes
-- **WHEN** the plan modifies a requirement that another active change modifies
-- **THEN** `publish` records `plan_defect`, exits 1 and pushes no branch
-
-#### Scenario: A group over the budget
-- **WHEN** the only finding of the checks is `group-over-budget`
-- **THEN** `publish` posts the owner question of `_stop_on_budget`, records no failure and pushes no branch
-
-### Requirement: Publish builds the texts of the plan with the stage functions
-`publish` SHALL build the title and the body with the stage builder that `plan-recheck --candidate` uses. The title SHALL come from the summary of the candidate, else from the issue title. The body SHALL come from the candidate, else from the Why of the proposal, else from the issue title. A closing keyword SHALL end the item as `plan_defect`.
-
-#### Scenario: A body text that the form refuses
-- **WHEN** the text of the candidate is longer than the room of the plan body
-- **THEN** the body holds the Why section of the proposal, and the item gets no failure
-
-### Requirement: Publish cleans each text before the writer of phase all
-Each text of `publish` SHALL go through `safe_text` once. Before it calls the writer, `publish` SHALL remove each control character other than the line feed from each text that it hands over. It SHALL fit the plan-state comment to 65536 characters. The writer SHALL keep its behavior for `--phase all`.
-
-#### Scenario: A handle and a control character
-- **WHEN** the text of the candidate holds `@octocat`, `<b>` and the character U+001B
-- **THEN** the body holds `@octocat` in one code span, `&lt;b>` once, and no U+001B
-
-#### Scenario: Long group titles
-- **WHEN** the group titles of the plan give a plan-state comment of more than 65536 characters
-- **THEN** the posted comment holds at most 65536 characters, the plan files keep the full titles, and the item gets no failure
 
 ### Requirement: Publish writes from a clone of its own
 `publish` SHALL clone the repository at the base of `prepare` into a folder of its own home, and SHALL give that clone to the writer. It SHALL run no git command in a folder under `work/`.
@@ -161,13 +110,6 @@ Each text of `publish` SHALL go through `safe_text` once. Before it calls the wr
 #### Scenario: The git commands of publish
 - **WHEN** a test records the folder of each git command of a `publish` that stages a plan
 - **THEN** no folder of a command is under `work/`
-
-### Requirement: The same plan gives the same publish in both forms
-For one plan and one commit time, the separate phases SHALL push the same commit as `--phase all`. They SHALL write the same title, body, labels, record and comments.
-
-#### Scenario: One plan in both forms
-- **WHEN** a stub agent writes the files and the candidate that `--phase all` renders for one stub plan, with a fixed commit time
-- **THEN** both forms push the same commit, open a draft with the same title, body and labels, and write the same record and comments
 
 ### Requirement: The separate phases share one time budget and one request budget
 `prepare` SHALL write the GitHub requests that it sent and the end time of the time budget. That end time SHALL be at most the deadline of the Job less `CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS`. The agent phase SHALL stop before a model request after that end time. `publish` SHALL count the requests of `prepare` in its budget. A SIGTERM in the agent phase SHALL write no check-in.
@@ -247,13 +189,6 @@ The open-issue index MUST let a shell search find an open issue by a word of its
 - **WHEN** a test runs `prepare` with a fake client that returns an open issue #4211 with the word `nondisruptive` in its body, and then runs `grep -i nondisruptive work/github/issue-index.jsonl`
 - **THEN** the output holds `#4211` and no other issue number
 
-### Requirement: Coder prompt names the snapshot files
-The stage Coder prompt `roadmap_stage_coder.md` SHALL name `work/github/issues/`, `work/github/pulls.json`, `work/github/pull-files/` and `work/github/issue-index.jsonl` and tell the Coder to read them with its shell.
-
-#### Scenario: Prompt for the stock Coder
-- **WHEN** a test builds the stage Coder prompt
-- **THEN** the prompt holds each path and a shell command that searches `work/github/issue-index.jsonl`
-
 ### Requirement: Agent phase offers no custom GitHub read tool
 The `--phase agent` stage run SHALL offer only the stock Coder tools and no `read_issue` or `find_issues` tool.
 
@@ -261,16 +196,88 @@ The `--phase agent` stage run SHALL offer only the stock Coder tools and no `rea
 - **WHEN** a test runs the stage agent phase with a fake Coder
 - **THEN** `script.tools_offered` equals `stock.tools_offered`
 
-### Requirement: Phase all keeps the live reads
-A run of `--phase all` MUST keep the live GitHub reads and write no file under `work/github/`.
-
-#### Scenario: Phase all run
-- **WHEN** a test runs `--phase all` for an item with a fake GitHub client
-- **THEN** the client receives the issue reads and no file under `work/github/` is written
-
 ### Requirement: A failed read does not stop prepare
 The `prepare` phase SHALL record a failed GitHub read in `work/github/errors.json` and continue with the other reads.
 
 #### Scenario: One read fails
 - **WHEN** a test runs `prepare` with a fake client that raises for #34 and returns data for #12
 - **THEN** `work/github/issues/12.json` exists, no `work/github/issues/34.json` exists, and `work/github/errors.json` names #34
+
+### Requirement: The stage agent is stock Coder with the one check
+The stage agent SHALL be one pydantic-ai `Agent` with `LocalWorkspace` at the clone. It SHALL hold `Coder` with `repo_context=False`, no `delegate_task` and its stock shell. `RequireVerification` SHALL have `exempt_paths=()` and one pattern, the command `openspec validate <change> --strict`. The run SHALL have no request limit.
+
+#### Scenario: The capability list
+- **WHEN** a test builds the stage agent with a clone and a stub model
+- **THEN** the capabilities hold `LocalWorkspace`, `Coder` and `RequireVerification` with the one pattern, and each tool is a tool of the harness
+
+### Requirement: The stage prompt is neutral
+The stage prompt SHALL name no devops-cli command, path or module, and SHALL read correctly for a repository with another layout. It SHALL name `AGENTS.md`, `README.md` and `CONTRIBUTING.md`, SHALL tell the agent to run the setup commands that they name before the work starts, and SHALL state that a repository with no setup command is not an error. It SHALL tell the agent that an INFO line of `openspec validate --strict` is a fault.
+
+#### Scenario: The prompt text
+- **WHEN** a test reads the stage prompt files
+- **THEN** the files hold no `uv run devops`, no `src/devops_cli` and no `devops_cli` module name, and they name the three documents and the INFO rule
+
+### Requirement: The agent phase prepares the workspace
+Before the first model request, the agent phase SHALL check that the checkout is on the issue branch and that `pre-commit --version` exits 0. When the checkout holds `.pre-commit-config.yaml`, it SHALL install the hooks with `pre-commit install --install-hooks` from the trusted copy of the configuration, in the environment of the agent shell.
+
+#### Scenario: A clean clone
+- **WHEN** a test runs the workspace setup on a clean clone of a fake remote
+- **THEN** the checkout is on the issue branch at the base commit, `pre-commit --version` is recorded, and the install runs in the same `HOME`, `PATH` and `PRE_COMMIT_HOME` as the agent shell
+
+#### Scenario: A wrong branch
+- **WHEN** a test runs the workspace setup on a checkout of another branch
+- **THEN** the phase ends before any model request
+
+### Requirement: A fault of the setup ends the phase as an infrastructure fault
+A missing `pre-commit`, a wrong branch and a failed hook install SHALL end the agent phase as `setup` before any model request. `publish` SHALL record a `setup` end with the class `ci_infra` and its wait, and SHALL NOT count it toward the plan defect limit. A `ci_infra` end of the agent run SHALL count as before.
+
+#### Scenario: A missing pre-commit
+- **WHEN** a test runs the workspace setup with no `pre-commit` on the path
+- **THEN** the phase ends as `setup` before any model request
+
+#### Scenario: A setup end at the limit
+- **WHEN** the outcome holds the end `setup` on the third run on one body, with the limit 3
+- **THEN** `publish` records `ci_infra`, the item stays out of New and the count of plan defects does not change
+
+### Requirement: A missing Makefile or make target warns
+The agent phase SHALL log the `repository_warnings` text for a repository with no Makefile or with no `install`, `lint`, `test` or `build` target, SHALL give the text to the agent in the task, and SHALL NOT fail the run for it.
+
+#### Scenario: A repository with no Makefile
+- **WHEN** a test runs the workspace setup on a checkout with no Makefile
+- **THEN** the log holds the warning, the task text holds it, and the run continues with exit 0
+
+### Requirement: The one plan check is openspec validate
+The stage job SHALL check a plan with `openspec validate <change> --strict` and with the path, file mode, UTF-8, secret, date, link and workflow refusals of publish, and with no other plan-shape check. An INFO finding of the tool SHALL count as a refusal. The plan pull request title SHALL be `docs(spec): plan #N <summary>` and its body SHALL hold `Plans #N` and `Change: <folder>` with no closing keyword.
+
+#### Scenario: A neutral plan
+- **WHEN** a test publishes a plan with a delta, a proposal and tasks that run `make test`, with no `design.md` and no `Reads` or `Changes` lines
+- **THEN** publish accepts the plan, pushes the branch with the lease, and the recorded commands hold the branch check, `pre-commit --version` and `openspec validate --strict` and no other plan check
+
+#### Scenario: An INFO-only finding
+- **WHEN** a test publishes a plan for which the tool exits 0 and prints an INFO line
+- **THEN** publish refuses the plan
+
+### Requirement: Plan readers accept any plan that passes openspec validate
+The implement job, the review step, the held check and `implement_parallel` SHALL NOT reject a plan for the shape of its `verify` commands, for a missing `design.md` or for a missing `Reads` or `Changes` line. A plan with no `Changes` line SHALL have an empty change set and SHALL run alone.
+
+#### Scenario: A plan with repository-native commands
+- **WHEN** a test gives the implement judge a change whose tasks run `make test`, with no `design.md`
+- **THEN** the judge accepts the change and names no plan-shape error
+
+### Requirement: Publish classes the findings by tool and network faults
+`publish` SHALL end as `ci_infra` only a fixed list. The list holds a missing tool, and a network or GitHub error. Each other finding SHALL end as `plan_defect`.
+
+#### Scenario: A missing tool
+- **WHEN** the `openspec` binary is not on `PATH` and the plan files pass each other rule
+- **THEN** `publish` records `ci_infra`, pushes no branch and exits 75
+
+#### Scenario: A plan that openspec refuses
+- **WHEN** `openspec validate --strict` finds a problem in the plan files
+- **THEN** `publish` records `plan_defect`, exits 1 and pushes no branch
+
+### Requirement: Publish builds the fixed texts of the plan
+`publish` SHALL build the title and the body of the plan pull request from the issue title with `stage_candidate.py`. The title SHALL be `docs(spec): plan #<issue> <summary>` and the body SHALL start with `Plans #<issue>`. The body SHALL hold no closing keyword.
+
+#### Scenario: A plan pull request
+- **WHEN** `publish` plans issue 12 whose title is `fix: stop the drop`
+- **THEN** the title of the pull request is `docs(spec): plan #12 stop the drop`, and its body starts with `Plans #12` and holds no closing keyword

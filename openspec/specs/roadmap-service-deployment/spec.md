@@ -90,14 +90,7 @@ The ConfigMap template `k8s/devops/configmap.example.yaml` SHALL set each attemp
 
 #### Scenario: The stage limits are read
 - **WHEN** the template is validated as settings
-- **THEN** `verify_repair_rounds`, `verify_repair_rounds_ceiling`, `gate_returns`, `gate_return_extensions`, `plan_defect_limit`, `max_requests` and `max_tool_calls` of `roadmap.stage` are each two times their `DEFAULT_` constant
-
-### Requirement: The ConfigMap template holds the doubled fix-plan limits
-The ConfigMap template `k8s/devops/configmap.example.yaml` SHALL set `time_budget_seconds`, `head_attempts` and `revisions` of `roadmap.fix_plan` to two times their code defaults.
-
-#### Scenario: The fix-plan limits are read
-- **WHEN** the template is validated as settings
-- **THEN** `time_budget_seconds`, `head_attempts` and `revisions` of `roadmap.fix_plan` are each two times their `DEFAULT_` constant
+- **THEN** `plan_defect_limit` of `roadmap.stage` is two times its `DEFAULT_` constant
 
 ### Requirement: Each roadmap job of the Service template names its own model
 The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `openrouter/deepseek/deepseek-v4.1-flash-1017` for `ai.model`, for the task `chat` and for each job task except `intake` and `retitle`, and `local/qwen3.8:27b` for these two tasks. It SHALL name `local/qwen3-embedding:0.6b` for the task `embedding`, and SHALL set no entry for the tasks `analysis`, `verification` and `triage`.
@@ -144,11 +137,11 @@ The render of ConfigMap `devops-cli-config` from `k8s/devops/configmap.example.y
 - **THEN** the rollout completes, the new pod is `Ready` before the old pod stops, `kubectl -n devops get lease roadmap-service-rows -o jsonpath='{.spec.holderIdentity}'` names the new pod only after the old pod drains, and `uv run devops gh api 'app/hook/deliveries?per_page=100' --jq '[.[] | select(.delivered_at >= "<start of the release>" and .status_code >= 500)] | length'` prints `0`
 
 ### Requirement: The template loosens the stage limits and gives fix-checks the implement window
-The ConfigMap template `k8s/devops/configmap.example.yaml` SHALL set `roadmap.stage.gate_returns` to 8, `roadmap.stage.backlog_interval_minutes` to 4 and `roadmap.stage.backlog_threshold` to 10. It SHALL set the task `ai.tasks.fix_checks` to the DeepSeek group with the `context_window` of the task `implement`.
+The ConfigMap template `k8s/devops/configmap.yaml` SHALL set `roadmap.stage.backlog_interval_minutes` to 4 and `roadmap.stage.backlog_threshold` to 10. It SHALL set the task `ai.tasks.fix_checks` to the DeepSeek group with the `context_window` of the task `implement`.
 
 #### Scenario: The template is read
 - **WHEN** the template is validated as settings
-- **THEN** a stage attempt gets 8 gate returns, the stage row runs every 4 minutes while its queue holds 10 or more items, and the fix-checks task has a window of 256,000 tokens
+- **THEN** the stage row runs every 4 minutes while its queue holds 10 or more items, and the fix-checks task has a window of 256,000 tokens
 
 ### Requirement: The Service image runs the OpenSpec of package-lock.json
 The Service image of `Dockerfile` SHALL carry the `node` binary of a digest-pinned `node` image whose major version is the one in `.node-version`, and the OpenSpec that the root `package-lock.json` pins, which the `openspec` stage installs with `npm ci`. The `openspec` stage SHALL keep OpenSpec and only the packages that it needs, and `/usr/local/bin/openspec` SHALL link to it. The stage SHALL set `OPENSPEC_TELEMETRY=0`, `OPENSPEC_NO_UPDATE_CHECK=1` and `DO_NOT_TRACK=1`.

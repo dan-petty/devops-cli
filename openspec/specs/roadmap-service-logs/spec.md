@@ -52,21 +52,6 @@ Each JSON line that the roadmap Service writes to stdout while a span is open SH
 - **WHEN** a Service logger writes a record with no open span
 - **THEN** the JSON line has no `trace_id` key and no `span_id` key
 
-### Requirement: Each fix round and each failed item logs one line with counts
-The roadmap jobs SHALL log one line with counts and no model text for a stage reply that passes or stays refused after a return, for each stage review round, for each failed stage item with its step and class, and for each ended implement Job with its state, class, repair rounds, tokens and runner digest. Each line SHALL name the repository before the item, and SHALL end with the devops-cli version.
-
-#### Scenario: A pass after a return and two review rounds
-- **WHEN** the first review returns a plan, the checks refuse the revision once, and the next revision passes the checks and the review
-- **THEN** two `stage review round` lines give the repository, the item, rounds 0 and 1 and their counts, and one `stage gate returns` line gives `returns=1 result=passed`
-
-#### Scenario: A failed item
-- **WHEN** a stage round fails an item whose plan the checks refused after each return
-- **THEN** one `stage item failed` line gives the repository, the item, the step `plan` and the class `plan_defect`
-
-#### Scenario: An implement attempt
-- **WHEN** the implement row reports a Job that failed with an out-of-memory log on runner digest `sha256:<a>`
-- **THEN** one `implement attempt` line gives the repository, the item, `state=failed class=oom` and that digest
-
 ### Requirement: The error line of a round names every failed item
 The error line of a failed round SHALL keep the first 256 characters of the first line of each error, and then give the number of each failed item of an error that has failed items.
 
@@ -75,11 +60,11 @@ The error line of a failed round SHALL keep the first 256 characters of the firs
 - **THEN** the error of the round ends with `(failed items: #1, #2, #3)`
 
 ### Requirement: Each roadmap job logs one result line for each attempt
-The stage, implement, refine, refine judge, alternatives, intake, fix-plan, fix-checks, retitle, and review jobs SHALL log one `roadmap job result` line for each attempt, including `pipeline=<PIPELINE_VERSION>` and `unit=<unit|->` before `version=<__version__>`. A line SHALL hold numbers and fixed names only, never issue or model text.
+The stage, implement, refine, refine judge, alternatives, intake, fix-checks, retitle, and review jobs SHALL log one `roadmap job result` line for each attempt, including `pipeline=<PIPELINE_VERSION>` and `unit=<unit|->` before `version=<__version__>`. A line SHALL hold numbers and fixed names only, never issue or model text.
 
 #### Scenario: A stage round of three tried items
-- **WHEN** a stage round stages one item, stops one on its budget, fails one after a gate return and leaves one out
-- **THEN** three lines give `staged success=true first_pass=true`, `needs_split success=false first_pass=false` and `failed class=plan_defect first_pass=false gate_returns=1`
+- **WHEN** a stage round stages one item, stops one on its budget, fails one and leaves one out
+- **THEN** three lines give `staged success=true first_pass=true`, `needs_split success=false first_pass=false` and `failed class=plan_defect first_pass=false`
 
 #### Scenario: A killed implement Job
 - **WHEN** the implement row reports a Job that the kernel killed for its memory after 1200 seconds
@@ -184,3 +169,14 @@ The watch row SHALL write no `roadmap job result:` line for a fix-checks or fix-
 #### Scenario: A fix-conflict Job with another result
 - **WHEN** a fix-conflict Job ends with the result line `stopped`
 - **THEN** the round writes one result line with `job=fix_conflict` and `result=stopped`
+
+### Requirement: Each failed item logs one line with counts
+The roadmap jobs SHALL log one line with counts and no model text for each failed stage item with its step and class, and for each ended implement Job with its state, class, repair rounds, tokens and runner digest. Each line SHALL name the repository before the item, and SHALL end with the devops-cli version.
+
+#### Scenario: A failed item
+- **WHEN** a stage round fails an item whose plan publish refused
+- **THEN** one `stage item failed` line gives the repository, the item, the step `plan` and the class `plan_defect`
+
+#### Scenario: An implement attempt
+- **WHEN** the implement row reports a Job that failed with an out-of-memory log on runner digest `sha256:<a>`
+- **THEN** one `implement attempt` line gives the repository, the item, `state=failed class=oom` and that digest

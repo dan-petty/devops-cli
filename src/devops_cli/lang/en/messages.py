@@ -4189,21 +4189,6 @@ class RoadmapMessages:
         "The model made several tool calls in one reply and the gateway joined their arguments. "
         "Use a model or a gateway version that keeps parallel tool calls apart."
     )
-    # The window ended the tools of the plan run before it made the least number of tool calls
-    # (#3880). The model has then read almost none of the code and writes a placeholder text.
-    stage_window_starved: str = (
-        "The context window of {window} tokens ended the tools of the plan run after {calls} "
-        "tool call(s). The run needs at least {minimum} calls. Raise the setting "
-        "ai.tasks.{task}.context_window."
-    )
-    # The window ended the tools of the review run before it made the least number of tool calls
-    # (#3911). The review has read almost none of the code, so its findings cannot be trusted and
-    # a plan with no finding would stage as clean.
-    stage_verify_window_starved: str = (
-        "The context window of {window} tokens ended the tools of the verification run after "
-        "{calls} tool call(s). The run needs at least {minimum} calls. Raise the setting "
-        "ai.tasks.{task}.context_window."
-    )
     # The review run of a plan that passed the gates stopped with no findings (#3039).
     stage_verify_stopped: str = (
         "The verification run stopped before it gave its findings: {reason}. The plan passed the "

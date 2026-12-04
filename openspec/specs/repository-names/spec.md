@@ -72,7 +72,7 @@ The settings SHALL refuse a `service.repos` entry that is not `owner/name`, and 
 - **THEN** the settings do not load, and the error names `service.repos`
 
 ### Requirement: The rows of the roadmap Service are name segments
-`ServiceRow` SHALL hold `implement`, `stage`, `refine`, `alternatives`, `intake`, `sweep`, `metrics`, `brain`, `resolve`, `group`, `split`, `watch`, `fix-checks`, `fix-conflict` and `fix-plan`. Each value SHALL be a name segment of at most 12 characters, and no value SHALL be `repair`.
+`ServiceRow` SHALL hold `implement`, `stage`, `refine`, `alternatives`, `intake`, `sweep`, `metrics`, `brain`, `resolve`, `group`, `split`, `watch`, `fix-checks` and `fix-conflict`. Each value SHALL be a name segment of at most 12 characters, and no value SHALL be `repair`.
 
 #### Scenario: Each row fits a name
 - **WHEN** a test reads each value of `ServiceRow`
@@ -80,7 +80,7 @@ The settings SHALL refuse a `service.repos` entry that is not `owner/name`, and 
 
 #### Scenario: The planned rows are present
 - **WHEN** a test reads the values of `ServiceRow`
-- **THEN** they hold `brain`, `resolve`, `group`, `split`, `watch`, `fix-checks`, `fix-conflict` and `fix-plan`, and not `repair`
+- **THEN** they hold `brain`, `resolve`, `group`, `split`, `watch`, `fix-checks` and `fix-conflict`, and not `repair`
 
 ### Requirement: A round span names its repository with the VCS attributes
 A span that a Service round opens SHALL carry `vcs.provider.name`, `vcs.owner.name` and `vcs.repository.name` from the reference of the round, and SHALL NOT carry `service.repo`.

@@ -225,25 +225,6 @@ The command `devops pr check-readiness --dry-run` SHALL list the compare request
 - **WHEN** the head commit has a passed run of Lint and a newer skipped run of it, and the caller names only Fail-to-Pass Check
 - **THEN** `read_check_runs` keeps the skipped run of Lint and no passed run of it
 
-### Requirement: A stage change states its eval evidence
-A pull request that changes `src/devops_cli/ai/tasks/roadmap_stage_change.md`, `src/devops_cli/roadmap/stage/stage_change.py`, `src/devops_cli/roadmap/stage/stage_form.py`, `src/devops_cli/roadmap/stage/stage_paths.py`, `src/devops_cli/roadmap/stage/stage_criteria.py`, `src/devops_cli/roadmap/stage/stage_eval_gates.py` or `src/devops_cli/roadmap/stage/stage_move.py` SHALL state the stage eval evidence in its body, and the readiness verdict SHALL block the merge when it does not.
-
-#### Scenario: A stage change with no evidence is not ready
-- **WHEN** a pull request changes `src/devops_cli/roadmap/stage/stage_change.py` and its body holds no stage eval evidence
-- **THEN** the verdict holds one blocker of the kind `stage_eval` that names the path and the command
-
-#### Scenario: A change of only the stage paths module asks for the evidence
-- **WHEN** a pull request changes only `src/devops_cli/roadmap/stage/stage_paths.py` and its body holds no stage eval evidence
-- **THEN** the verdict holds one blocker of the kind `stage_eval` that names the path
-
-#### Scenario: A replay with two numbers is ready
-- **WHEN** a pull request changes `src/devops_cli/roadmap/stage/stage_eval_gates.py` and its body holds `uv run devops roadmap eval stage --replay` with a number before and after
-- **THEN** the verdict holds no blocker
-
-#### Scenario: A live run with one model and two scores is ready
-- **WHEN** a pull request changes `src/devops_cli/roadmap/stage/stage_move.py` and its body holds `uv run devops roadmap eval stage --model <name>` and a score before and after
-- **THEN** the verdict holds no blocker
-
 ### Requirement: The evidence holds a number beside each word and one model
 The stage eval evidence SHALL hold a number beside `before` and beside `after`, and a live run SHALL name exactly one model in a `--model` flag. A body with no number, one number, two different models, or a `--model` flag with no name SHALL be refused.
 

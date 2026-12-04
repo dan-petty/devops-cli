@@ -146,7 +146,7 @@ When the check-out of the item names the Job of the pod, the stage SHALL judge t
 - **THEN** the first clone command holds `--filter=blob:none` and the second does not.
 
 ### Requirement: The stage row runs on the status lane and plans no item
-The row `stage` SHALL follow `stage_ready` on the status lane. It SHALL call no model, plan no item and read no model clone: a stage Job plans each item.
+The row `stage` SHALL run on the status lane. It SHALL call no model, plan no item and read no model clone: a stage Job plans each item.
 
 #### Scenario: The row makes no model call
 - **WHEN** the row runs a round with a Ready item
@@ -276,11 +276,11 @@ Each rule of the roadmap Service that reads model requests, GitHub writes, GitHu
 - **THEN** `RoadmapStageGitHubRequestsHigh` does not fire
 
 ### Requirement: The grades and the counter read the stage Jobs
-The job grade report and the panels of the job grades SHALL read the result lines of the Service, of the stage Job pods and of the fix-plan Job pods, and no runner pod. The Service SHALL count each stage Job in `devops_cli_service_stage_jobs_total` by `repo`, `result` and `class`.
+The job grade report and the panels of the job grades SHALL read the result lines of the Service, and of the stage Job pods, and no runner pod. The Service SHALL count each stage Job in `devops_cli_service_stage_jobs_total` by `repo`, `result` and `class`.
 
 #### Scenario: The selector of the grades
 - **WHEN** the report plans its queries
-- **THEN** each query selects the containers `service`, `stage`, `fix-plan`, `prepare` and `publish` of the namespace `devops`
+- **THEN** each query selects the containers `service`, `stage`, `prepare` and `publish` of the namespace `devops`
 
 ### Requirement: The stage Job writes one result line for its attempt after its check-in
 `devops roadmap stage --job-item` SHALL write the result line of its attempt as plain text to stderr. The Job SHALL write the line after its check-in, when the check-in found the check-out of the Job or no check-out named the Job at its start. An attempt that exits 75 SHALL write its line, when the check-out still names the Job or named none at its start. When the check-in of a Job that the check-out named at its start finds no check-out or fails, the Job SHALL write no result line.

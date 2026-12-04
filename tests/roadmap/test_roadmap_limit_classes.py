@@ -233,10 +233,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "comments of the item in the first plan request, out of the room of the body and the "
         "context; the older ones go to an index and `read_comment` reads them, so none is lost",
     ),
-    "CONST_ROADMAP_STAGE_MIN_TOOL_CALLS": (
-        "window",
-        "least tool calls before the window ends the tools of a plan run; fewer fails the item",
-    ),
     "CONST_ROADMAP_STAGE_REFERENCE_NAME_MAX_CHARS": (
         "kept",
         "the text `references` searches for; a name is short, and a longer text is no name",

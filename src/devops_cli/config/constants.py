@@ -3910,7 +3910,7 @@ CONST_ROADMAP_STAGE_VIOLATION_TEXT_MAX_CHARS: Final[int] = 200
 # cap that does not grow with the window. A cap is also at most a share of a small window
 # (`_WINDOW_SHARE_CONTEXT` and `_WINDOW_SHARE_BODY` in the stage module). For the planner window of
 # 65,536 tokens, the hook that ends the tools (`CONST_ROADMAP_INVESTIGATION_REPLY_WINDOW_SHARE`)
-# stops them at 49,152 tokens. That window is too small for a run (`CONST_ROADMAP_STAGE_MIN_TOOL_CALLS`). The request with the prompts and the names of the capabilities
+# stops them at 49,152 tokens. The request with the prompts and the names of the capabilities
 # counts about 41,000 tokens at the caps with code, whose quotes and newlines grow in JSON. The
 # reserve is the room that the first request leaves below that limit for the answers of the tools.
 # `read_spec` gives the capabilities on demand. The context cap leaves about 1,000 tokens for a
@@ -3925,11 +3925,6 @@ CONST_ROADMAP_STAGE_BODY_MAX_TOKENS: Final[int] = 8_192
 # #6058 counts 2,018 tokens, and the comments of #3827 count about 11,000 tokens with one report of
 # a job of 6,791 tokens, so the most recent comments of both fit whole.
 CONST_ROADMAP_STAGE_COMMENTS_MAX_TOKENS: Final[int] = 6_144
-# The least tool calls that a plan run makes before the window ends its tools (#3880). A run that
-# the window stops sooner has read almost none of the code, and the model answers with a
-# placeholder text. At the window of 65,536 tokens, the runs made 4 and 6 calls and failed; at
-# 256,000 tokens, a run made 40 calls and staged the item.
-CONST_ROADMAP_STAGE_MIN_TOOL_CALLS: Final[int] = 8
 # The three extra tools of the planner (#3238). `references` names a text of at most 100
 # characters and lists at most 60 files, with the count of matches of each (the count is exact: the
 # search has no cap for a file). `read_issue` shows the first 1500 characters of a body, the trusted

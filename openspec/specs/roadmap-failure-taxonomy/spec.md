@@ -107,11 +107,7 @@ The module `failure.py` SHALL hold the tuple `CLASS_BY_EXCEPTION` of (exception 
 
 #### Scenario: A mapped exception
 - **WHEN** a test gives each mapped exception type to `failure_class_of`
-- **THEN** `RoadmapPlanReadBackError` gives `plan_unreadable`, `RoadmapItemChangedError` gives `head_moved`, `StructuredOutputValidationError` gives `parser`, `AIKeySpendLimitError` gives `spend_limit`, `AIClientError` gives `provider`, `RoadmapStageError` gives `plan_defect`, and `GitHubOperationError`, `GitOperationError`, `ToolExecutionError` and `DevOpsCLIError` give `ci_infra`
-
-#### Scenario: A specific type comes before its parent
-- **WHEN** the exception is a `RoadmapPlanReadBackError`
-- **THEN** the class is `plan_unreadable` and not `plan_defect`
+- **THEN** `RoadmapItemChangedError` gives `head_moved`, `StructuredOutputValidationError` gives `parser`, `AIKeySpendLimitError` gives `spend_limit`, `AIClientError` gives `provider`, `RoadmapStageError` gives `plan_defect`, and `GitHubOperationError`, `GitOperationError`, `ToolExecutionError` and `DevOpsCLIError` give `ci_infra`
 
 #### Scenario: A subclass with no entry
 - **WHEN** the exception is a subclass of a mapped type that has no entry of its own

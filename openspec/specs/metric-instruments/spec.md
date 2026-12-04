@@ -160,21 +160,6 @@ A stage round SHALL send one sample of `devops_cli_roadmap_step_seconds` for eac
 - **WHEN** `plan_item` plans one item with no repository
 - **THEN** the collector receives no step sample and no refusal
 
-### Requirement: Each gate that refuses a reply adds one to the gate refusal counter
-The stage planner SHALL add 1 to `devops_cli_roadmap_stage_gate_refusals_total` for each gate of `check_gates` that finds a problem in a reply, with the attributes `repo` and `gate`. The `gate` SHALL be the value of a `ProposalGate` member. A gate that finds several problems in one reply SHALL add 1. A gate that finds none SHALL add nothing.
-
-#### Scenario: One gate refuses
-- **WHEN** a reply changes two files that do not exist and the next reply passes every gate
-- **THEN** the counter holds 1 for the gate `paths` and no point for any other gate
-
-#### Scenario: A plan passes every gate
-- **WHEN** the first reply passes every gate
-- **THEN** the counter has no point
-
-#### Scenario: A gate refuses two replies
-- **WHEN** the same gate refuses the first reply and the reply that answers it
-- **THEN** the counter holds 2 for that gate
-
 ### Requirement: The intake outcome counter is declared and documented
 `INSTRUMENTS` SHALL hold the counter `devops_cli_roadmap_intake_candidates_total` (unit `1`, attributes `repo` and `result`). The `result` SHALL be `placed`, `duplicate`, `skipped` or `failed`. `docs/TELEMETRY.md` SHALL list the counter. One repository SHALL add 4 series, and the text of the instrument SHALL say "4 series".
 

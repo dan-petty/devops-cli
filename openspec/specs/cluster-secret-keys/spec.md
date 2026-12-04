@@ -26,13 +26,6 @@ The check MUST skip a `secretKeyRef` whose Secret name is not a row of the gener
 - **WHEN** A manifest under `k8s/` reads a key of a Secret that the generator table does not name.
 - **THEN** The check reports no finding for that reference.
 
-### Requirement: Cluster Secrets section names the live check
-The Cluster Secrets section of `k8s/README.md` SHALL name `devops k8s push-secrets --only <namespace>/<name> --plan` and its `unchanged` result as a step before the merge.
-
-#### Scenario: Cluster Secrets section names the plan check
-- **WHEN** The documentation test reads the Cluster Secrets section of `k8s/README.md`.
-- **THEN** The section contains the command and states to merge only when the plan shows `unchanged`.
-
 ### Requirement: Created Secret restarts its readers
 `devops k8s push-secrets` SHALL restart each existing workload in a Secret's `restarts` list when the push creates or changes that Secret (and MUST NOT restart workloads when data is unchanged), naming those workloads in `--plan` (`would restart`) and `--dry-run` (`the push creates or changes live <ref>'s data`).
 
@@ -43,3 +36,10 @@ The Cluster Secrets section of `k8s/README.md` SHALL name `devops k8s push-secre
 #### Scenario: Unchanged live Secret restarts nothing
 - **WHEN** a live Secret already holds identical data and workloads in `restarts` exist
 - **THEN** the push runs no `kubectl rollout restart`
+
+### Requirement: Cluster Secrets section names the dry-run check
+The Cluster Secrets section of `k8s/README.md` SHALL name `devops k8s push-secrets --only <namespace>/<name> --plan` and its `unchanged` result as a step before the merge.
+
+#### Scenario: Cluster Secrets section names the dry-run check
+- **WHEN** The documentation test reads the Cluster Secrets section of `k8s/README.md`.
+- **THEN** The section contains the command and states to merge only when the plan shows `unchanged`.
