@@ -227,7 +227,7 @@ A stop has a class (`roadmap/failure.py`, #3065). A stop site that knows its cau
 | `read_only_path` | `wait` | A command wrote to a path that the Job mounts read-only. A new attempt or a new runner image writes to the same path, so an agent fixes the cause in a pull request |
 | `outside_plan` | `wait` | A record of an earlier Job: a change outside the paths of the plan |
 | `git_config` | `wait` | A record of an earlier Job (#3702) |
-| `plan_unreadable` | `wait` | The plan reader cannot read back the rendered files of a plan, or reads facts that differ from the proposal (#5214) |
+| `plan_unreadable` | `wait` | No code raises it now (#8039). A record of an earlier release can hold it, and it waits as before (#5214) |
 | `spend_limit` | `wait` | A model call got HTTP 401 or 403, and the provider said that its key reached its spend limit (#6821), or it got HTTP 402, which says that the key has too few credits (#7261). The error names the spend limit and the person step: raise the spend limit of the key at the provider, or change the key. A Job that stops for it leaves the class in the error line of its log, which the Service reads. Only the error of the project gives the class, and not the raw text of the provider, which a test or a plan can hold |
 | `form_check` | `retry` | A refine round wrote a proposal with an empty part that the schema allows: no problem statement, no existing-tool answer, or, for a proposal that fits one pull request, no criterion or a criterion with an empty part. A field that the schema refuses is `parser`. The result line names the failed parts (#6327) |
 
@@ -290,7 +290,7 @@ The runner image builds FROM the devtools image (`ghcr.io/dan-petty/devtools`, #
 
 ## The model of each job
 
-The setting `ai.tasks.stage.model` sets the model of the stage planner, and of the call that splits the groups. The variable is `DEVOPS_CLI_AI_TASK_STAGE_MODEL`. A field of `ai.tasks.stage` that is not set takes the value of `ai`, and of no other task.
+The setting `ai.tasks.stage.model` sets the model of the stage agent. The variable is `DEVOPS_CLI_AI_TASK_STAGE_MODEL`. A field of `ai.tasks.stage` that is not set takes the value of `ai`, and of no other task.
 
 Each model role of a roadmap job has a task of its own in `ai.tasks`, so a model trial moves exactly one job (#5903):
 
@@ -301,7 +301,7 @@ Each model role of a roadmap job has a task of its own in `ai.tasks`, so a model
 | `refine`, `refine_review` | The proposal and the investigation of refine, and the review of a proposal for an item of a bot |
 | `alternatives` | The alternatives check |
 | `consolidate` | The judge of `devops roadmap consolidate` |
-| `stage`, `stage_review` | The stage agent and its review |
+| `stage` | The stage agent |
 | `implement`, `implement_split` | The steps of the implement job, and the call that splits a task group |
 
 A new step job adds a task of its own. A new job starts on `openrouter/deepseek/deepseek-v4.1-flash-1017`, and an agent tries it on `local/qwen3.8:27b` only after its grade reaches 80%. No roadmap job reads the tasks `analysis`, `verification` and `triage`. Each job task has the variables `DEVOPS_CLI_AI_TASK_<TASK>_PROVIDER`, `_MODEL`, `_REASONING_EFFORT`, `_OLLAMA_URLS`, `_CONTEXT_WINDOW` and `_MAX_TOKENS`, so a trial of a model with a larger window needs no change of the config file. An agent changes these settings in the deployed config only with a pull request of `k8s/devops/configmap.yaml`, and a person merges it.

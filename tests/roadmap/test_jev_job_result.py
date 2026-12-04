@@ -53,7 +53,7 @@ def _cuts(directory: Path) -> Path:
     path.write_text(
         json.dumps(
             {
-                "step": "stage.verify_screen",
+                "step": "alternatives.reply_fixable",
                 "model": CONST_AI_JEV_MODEL,
                 "fitted": "2026-11-10",
                 "cases": 40,
@@ -70,7 +70,7 @@ def _cuts(directory: Path) -> Path:
 
 def _point(cuts: Path) -> DecisionPoint[dict[str, Any]]:
     return DecisionPoint(
-        name="stage.verify_screen",
+        name="alternatives.reply_fixable",
         questions={"a": NoulQuestion(instructions="Needs verify?")},
         evidence=lambda item: dict(item),
         bands={Band.CONTINUE: "ok", Band.REVIEW: "check", Band.FLAG: "stop"},
@@ -116,7 +116,7 @@ def test_decided_decision_point_logs_jev_result_line(
         "infra": "false",
         "first_pass": "true",
         "retries": "0",
-        "point": "stage.verify_screen",
+        "point": "alternatives.reply_fixable",
         "answer": "continue",
         "pipeline": "1",
         "unit": "-",

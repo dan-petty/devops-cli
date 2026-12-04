@@ -403,8 +403,8 @@ def test_an_agent_run_with_many_requests_is_one_plan_call_and_a_first_pass(
         "true",
         "1",
     ]
-    # The line holds no count of a group, a finding, a trace or a gate.
-    assert not {"gate_returns", "verify_rounds", "groups", "findings", "trace"} & set(fields)
+    # The line holds no count of a group, a finding or a trace.
+    assert not {"returns", "verify_rounds", "groups", "findings", "trace"} & set(fields)
 
 
 def _write_plan(folders: RunFolders, files: dict[str, str]) -> None:

@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from devops_cli.roadmap.stores.store import IssueComment, RoadmapStore
 
 # The comments that list the open findings of a plan in a release before #6197: the stage comment
-# and the comment of an attempt of the step fix-plan.
+# and the comment of an attempt of the removed step `fix_plan`.
 _PLAN_MARKERS: Final[tuple[str, ...]] = (
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
     CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER,

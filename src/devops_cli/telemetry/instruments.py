@@ -509,7 +509,7 @@ ROADMAP_TOOL_ANSWER_CHARS = Instrument(
     "devops_cli_roadmap_tool_answer_chars",
     InstrumentKind.HISTOGRAM,
     "{char}",
-    "Characters in the answer of each tool call of the roadmap planner and verifier, after the "
+    "Characters in the answer of each tool call of the roadmap agents that run tools, after the "
     "cut of the tool, by tool, row and toolset. The text of a refusal counts. A call that got no answer "
     "adds no observation",
 )
@@ -517,7 +517,7 @@ ROADMAP_TOOL_CALLS_PER_RUN = Instrument(
     "devops_cli_roadmap_tool_calls_per_run",
     InstrumentKind.HISTOGRAM,
     "{call}",
-    "Tool calls of each run of the roadmap planner and verifier, by row and toolset. A run that "
+    "Tool calls of each run of the roadmap agents that run tools, by row and toolset. A run that "
     "raised "
     "because a model call failed adds no observation",
 )
@@ -525,7 +525,7 @@ ROADMAP_TOOL_LIMIT_HITS_TOTAL = Instrument(
     "devops_cli_roadmap_tool_limit_hits_total",
     InstrumentKind.COUNTER,
     "1",
-    "Runs of the roadmap planner and verifier whose tools ended on a limit, by row, toolset and "
+    "Runs of the roadmap agents that run tools whose tools ended on a limit, by row, toolset and "
     "limit. "
     "The limit calls means fewer tool calls were left than a turn needs. The limit requests "
     "means one model request was left. The limit window means the messages filled the context "
@@ -535,7 +535,7 @@ ROADMAP_TOOL_CUTS_TOTAL = Instrument(
     "devops_cli_roadmap_tool_cuts_total",
     InstrumentKind.COUNTER,
     "1",
-    "Tool answers that a cap of the roadmap planner or verifier cut, one count for each answer "
+    "Tool answers that a cap of a roadmap agent that runs tools cut, one count for each answer "
     "that lost text, by tool, row, toolset and cap: lines for CONST_ROADMAP_REFINE_TOOL_MAX_LINES, "
     "chars for CONST_ROADMAP_REFINE_TOOL_MAX_CHARS, spec for "
     "CONST_ROADMAP_STAGE_SPEC_MAX_CHARS, log for CONST_ROADMAP_STAGE_LOG_MAX_COUNT, and map for "

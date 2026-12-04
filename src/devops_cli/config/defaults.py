@@ -1091,12 +1091,6 @@ DEFAULT_ROADMAP_RESEARCH_MAX_CALLS_PER_RUN: int = 20
 DEFAULT_ROADMAP_RESEARCH_ANSWER_EXPIRY_DAYS: int = 30
 # The most items one stage run takes (#2654).
 DEFAULT_ROADMAP_STAGE_LIMIT: int = 3
-# The returns of a reply that the stage checks refuse (#4204, #4348, #4802): the planner sends the
-# refused reply back with its problem this many times, for the first reply and for the revision of
-# each repair round. A reply that is refused after the last return ends the item. In 7 days to
-# 2026-11-11, one return ended 66 of about 110 failed stage rounds, and in 8 of 10 sampled items the
-# returned reply had fewer problems; a plan with problems in two modules needs a third reply.
-DEFAULT_ROADMAP_STAGE_GATE_RETURNS: int = 3
 # The time budget of a stage Job (#5483): the p99 of a stage round of the Service was 6,547 s
 # (2026-11-13), and the budget with the margin of `CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS` ends at
 # the deadline of the Job, 10,800 s.
@@ -1109,51 +1103,10 @@ DEFAULT_ROADMAP_STAGE_JOBS: int = 1
 # sent 3,357 requests a day (about 140 an hour) on 2026-11-13; a Job starts with an empty cache.
 # The measure of the first live Job sets the value.
 DEFAULT_ROADMAP_STAGE_GITHUB_REQUESTS_PER_HOUR: int = 1000
-# The repair rounds of a plan that the model review returns (#3039, #5066): the planner revises the
-# plan this many times while the review has an open finding, and one more time while the last review
-# fixes more earlier findings than it adds (#5409), up to
-# `DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS_CEILING`. On 2026-11-12, 2 of 7 plans used both rounds
-# while the plan still improved.
-DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS: int = 2
-# The limits that end an attempt of the stage, implement and fix-plan jobs are settings (#5440), so
-# a person can change them in the ConfigMap with no release. Each default is the value of the
-# constant that the setting replaced, so no configuration gives the same behavior. The settings
-# load refuses a value above `CONST_ROADMAP_LIMIT_CEILING_FACTOR` times the default.
-#
-# The most repair rounds of a plan that the model review returns (#5066): of the setting
-# `roadmap.stage.verify_repair_rounds`, and of the rounds that follow it while the last review
-# fixes more earlier findings than it adds (#5409). A plan costs at most 5 review runs at this
-# value. Each round is one more plan run with its gate returns (R), so one item makes at most
-# 5R + 6 plan runs: 21 at the defaults, about 4.2 hours at the p90 of 728 s of 2026-11-11.
-DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS_CEILING: int = 4
-# The extra returns of one item past `roadmap.stage.gate_returns` (#4851). A reply that the checks
-# refuse at the last return gets one more return when no finding of the reply before it stays and
-# no finding has the fix class `never`. Each extra return is one plan run, so one reply gets at
-# most R + 2 planner requests, and an item 5R + 7 plan runs at most: 22 at the defaults. On
-# 2026-11-13, #5136 stopped at its third return while its findings went from 3 to 1 to 1 new one.
-DEFAULT_ROADMAP_STAGE_GATE_RETURN_EXTENSIONS: int = 1
 # The `plan_defect` failures of one item on the same body (#4491): the failure that reaches this
 # count returns the item to New with the problems of its refused replies. In 48 hours, 5 of the 6
 # plans that staged came after 2 refused plans, and 27 items failed more than 2 times.
 DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT: int = 3
-# The tool calls and the model requests of one plan run or review run of the stage job (#3037).
-# The window of the model ends the run before the counts do
-# (`CONST_ROADMAP_INVESTIGATION_REPLY_WINDOW_SHARE`), and the output tokens of the run have no count
-# of their own: they are in the messages, which the window holds (#3206). The counts are the loop
-# guard of the job, 6 to 7 times the old counts. The requests are a few more than the calls, for
-# the tool-free turn near the limit and the retries of a reply.
-DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS: int = 200
-DEFAULT_ROADMAP_STAGE_MAX_REQUESTS: int = 250
-# The call budget of a stage run (#4346). The prompt of a run says how many tool calls it needs
-# (`*_calls_advised`), and from the call `*_calls_notice` each tool answer ends with a notice to give
-# the reply, with the tools still on. A plan run needs about 30 calls and a review run about 40: the
-# runs of 7 days made 33 (plan) and 53 (review) calls in the middle and 43 and 107 at the 90th
-# percentile, and a plan run of 113 calls filled the window of 256,000 tokens (2026-11-10). Each
-# request sends the whole context again, so a run that reads on costs the sum of its contexts.
-DEFAULT_ROADMAP_STAGE_PLAN_CALLS_ADVISED: int = 30
-DEFAULT_ROADMAP_STAGE_PLAN_CALLS_NOTICE: int = 40
-DEFAULT_ROADMAP_STAGE_REVIEW_CALLS_ADVISED: int = 40
-DEFAULT_ROADMAP_STAGE_REVIEW_CALLS_NOTICE: int = 60
 # The most Planned items before the stage job plans only P0 and P1 items (#3487, #3692). The
 # Service delivers about two items a day, so 20 items wait about ten days: a plan that waits longer
 # meets a changed default branch, and `messages.py` and `stage_change.py` appear in most plans.
@@ -1242,11 +1195,6 @@ DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES: int = 241
 # of the implement task (128k), which leaves the other half for tool output and the model's turns
 # (#2654, #3206). A test holds that the step budget and the reserve of the turns fit the window.
 DEFAULT_ROADMAP_STAGE_STEP_TOKENS: Final[int] = DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW // 2
-# The tools of a plan run of the stage job (#3238, #3243): `base` is the nine tools that read the
-# staged commit, and `extended` adds `references`, `read_issue` and `find_issues`. The last two
-# read GitHub through the client of the Service. `research` adds `search_web`.
-StageToolset = Literal["base", "extended", "research"]
-DEFAULT_ROADMAP_STAGE_TOOLSET: StageToolset = "extended"
 # The toolsets of the implement and review jobs (#3244): `base` is the tools that each job holds today.
 JobToolset = Literal["base"]
 DEFAULT_ROADMAP_JOB_TOOLSET: JobToolset = "base"

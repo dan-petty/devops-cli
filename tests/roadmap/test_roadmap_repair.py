@@ -211,7 +211,7 @@ def test_a_comment_of_another_job_after_the_refine_question_is_no_reply(
 def test_a_plan_state_comment_edited_after_the_return_hides_no_filler_return(
     store: InMemoryRoadmapStore,
 ) -> None:
-    """The stage job and the step fix-plan edit the plan-state comment in place (#6197). An edit
+    """The stage job edits the plan-state comment in place (#6197). An edit
     keeps the comment at its place before the return, so the newest stage comment is still the
     return, and the comment of the run before it is no reply."""
     number = _ready(store)

@@ -279,7 +279,7 @@ def check_preconditions(
             reason="Author is not a bot",
         )
     if item is not None and job_holds(item):
-        # The implement Job owns its branch while the Job lives, as for `fix-plan` (#5983). The
+        # The implement Job owns its branch while the Job lives (#5983). The
         # record keeps the name of a Job that ended, with its state.
         return FixChecksReport(
             repo=repo,

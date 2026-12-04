@@ -6,14 +6,13 @@ Each entry holds a name, a one-line purpose, a read-only flag, and the holders t
 
 ## The Settings
 
-Two roadmap jobs configure their tools with a toolset setting. The agent of the implement job takes the tools of the harness `Coder` as they are.
+One roadmap job configures its tools with a toolset setting. The stage agent and the agent of the implement job take the tools of the harness `Coder` as they are.
 
 | Setting | Variable | Default | Allowed Values |
 | --- | --- | --- | --- |
-| `roadmap.stage.toolset` | `DEVOPS_CLI_ROADMAP_STAGE_TOOLSET` | `extended` | `base`, `extended`, `research` |
 | `roadmap.review.toolset` | `DEVOPS_CLI_ROADMAP_REVIEW_TOOLSET` | `base` | `base` |
 
-Each setting controls which tools the agent receives for that job.
+The setting controls which tools the agent receives for that job.
 The `base` value contains the baseline tools of the job.
 
 ## The Holders

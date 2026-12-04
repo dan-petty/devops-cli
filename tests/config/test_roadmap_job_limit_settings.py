@@ -20,24 +20,13 @@ from devops_cli.exceptions import ConfigurationError
 
 # Each new setting and the value of the constant that it replaces.
 OLD_VALUES: dict[str, int] = {
-    "roadmap.stage.gate_return_extensions": 1,
-    "roadmap.stage.verify_repair_rounds_ceiling": 4,
     "roadmap.stage.plan_defect_limit": 3,
-    "roadmap.stage.max_requests": 250,
-    "roadmap.stage.max_tool_calls": 200,
-    "roadmap.stage.plan_calls_advised": 30,
-    "roadmap.stage.plan_calls_notice": 40,
-    "roadmap.stage.review_calls_advised": 40,
-    "roadmap.stage.review_calls_notice": 60,
     "roadmap.implement.max_requests": 500,
     "roadmap.implement.max_tool_calls": 1500,
 }
-# The highest value of each setting: 4 times its default, and for the repair rounds of the review,
-# 4 times the default of their ceiling.
+# The highest value of each setting: 4 times its default.
 CEILINGS: dict[str, int] = {
     **{path: 4 * value for path, value in OLD_VALUES.items()},
-    "roadmap.stage.gate_returns": 12,
-    "roadmap.stage.verify_repair_rounds": 16,
 }
 
 
@@ -68,12 +57,6 @@ def test_each_new_setting_has_the_old_constant_as_its_default(path: str) -> None
     )
 
 
-def test_the_gate_returns_can_double(config: Callable[..., Path]) -> None:
-    config(roadmap={"stage": {"gate_returns": 6}})
-
-    assert load_settings().roadmap.stage.gate_returns == 6
-
-
 def test_every_setting_loads_at_its_ceiling(config: Callable[..., Path]) -> None:
     config(_nested(CEILINGS))
 
@@ -94,62 +77,14 @@ def test_a_value_above_the_ceiling_is_refused_with_the_name_of_the_setting(
     assert path in str(refused.value)
 
 
-@pytest.mark.parametrize(
-    ("values", "inner", "outer"),
-    [
-        pytest.param(
-            {"roadmap.stage.plan_calls_advised": 41},
-            "plan_calls_advised",
-            "plan_calls_notice",
-            id="plan-advice-above-the-notice",
-        ),
-        pytest.param(
-            {"roadmap.stage.review_calls_notice": 39},
-            "review_calls_advised",
-            "review_calls_notice",
-            id="review-advice-above-the-notice",
-        ),
-        pytest.param(
-            {"roadmap.stage.max_tool_calls": 50},
-            "review_calls_notice",
-            "max_tool_calls",
-            id="notice-above-the-tool-calls",
-        ),
-        pytest.param(
-            {"roadmap.stage.verify_repair_rounds": 5},
-            "verify_repair_rounds",
-            "verify_repair_rounds_ceiling",
-            id="rounds-above-their-ceiling",
-        ),
-    ],
-)
-def test_an_inner_limit_above_its_outer_limit_is_refused_with_both_names(
-    config: Callable[..., Path], values: dict[str, int], inner: str, outer: str
-) -> None:
-    config(_nested(values))
-
-    with pytest.raises(ConfigurationError) as refused:
-        load_settings()
-
-    assert f"{inner} must not be above {outer}" in str(refused.value)
-
-
 def test_the_live_doubled_values_load(config: Callable[..., Path]) -> None:
-    """The doubled values that the owner set on 2026-11-13, with the doubled limits of this change,
-    pass the order checks."""
-    config(
-        _nested(
-            {
-                **{path: 2 * value for path, value in OLD_VALUES.items()},
-                "roadmap.stage.gate_returns": 6,
-                "roadmap.stage.verify_repair_rounds": 4,
-            }
-        )
-    )
+    """The doubled values that the owner set on 2026-11-13 pass the order checks."""
+    doubled = {path: 2 * value for path, value in OLD_VALUES.items()}
+    config(_nested(doubled))
 
-    stage = load_settings().roadmap.stage
+    settings = load_settings()
 
-    assert (stage.verify_repair_rounds, stage.verify_repair_rounds_ceiling) == (4, 8)
+    assert {path: _value(settings, path) for path in doubled} == doubled
 
 
 def test_the_implement_settings_hold_no_refusal_count(config: Callable[..., Path]) -> None:

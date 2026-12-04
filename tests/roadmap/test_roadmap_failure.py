@@ -650,14 +650,6 @@ def test_retry_after_gives_each_class_its_wait() -> None:
     } == expected
 
 
-def test_class_by_exception_maps_roadmap_plan_read_back_error_to_plan_unreadable() -> None:
-    from devops_cli.exceptions import RoadmapPlanReadBackError
-    from devops_cli.roadmap.failure import failure_class_of
-
-    err = RoadmapPlanReadBackError(["missing task"], failed_items=[1])
-    assert failure_class_of(err) == FailureClass.PLAN_UNREADABLE
-
-
 def test_retry_after_is_a_table_that_no_caller_can_change() -> None:
     with pytest.raises(TypeError, match="does not support item assignment"):
         failure_module.RETRY_AFTER[FailureClass.PROVIDER] = timedelta(0)  # type: ignore[index]

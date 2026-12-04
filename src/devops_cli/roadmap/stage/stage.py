@@ -92,7 +92,6 @@ from devops_cli.exceptions import (
     GitHubRateLimitError,
     GitHubUnauthenticatedError,
     GitOperationError,
-    RoadmapPlanReadBackError,
     RoadmapStageDegenerateError,
     RoadmapStageError,
     RoadmapTimeBudgetError,
@@ -1025,13 +1024,8 @@ def _failure_of(
         )
     else:
         reason = mask_secrets(str(exc))
-    problems = (
-        exc.problems
-        if isinstance(exc, RoadmapPlanReadBackError)
-        else tuple(
-            mask_secrets(problem)[:CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS]
-            for problem in refused
-        )
+    problems = tuple(
+        mask_secrets(problem)[:CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS] for problem in refused
     )
     return StageFailure(
         target.item.number,

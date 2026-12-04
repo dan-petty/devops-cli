@@ -1,4 +1,4 @@
-"""The settings `roadmap.stage.filter`, `limit`, `step_tokens` and `toolset`, and the options that
+"""The settings `roadmap.stage.filter`, `limit` and `step_tokens`, and the options that
 replace the first three for one run (#2659, #3238)."""
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ DEFAULT_FILTER = ["status=ready"]
 @pytest.fixture(autouse=True)
 def unset_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     """Leave the stage variables unset, so the config file and the defaults decide."""
-    for name in ("FILTER", "LIMIT", "PLANNED_LIMIT", "STEP_TOKENS", "TOOLSET"):
+    for name in ("FILTER", "LIMIT", "PLANNED_LIMIT", "STEP_TOKENS"):
         monkeypatch.delenv(f"DEVOPS_CLI_ROADMAP_STAGE_{name}", raising=False)
     monkeypatch.delenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_TOOLSET", raising=False)
     monkeypatch.delenv("DEVOPS_CLI_ROADMAP_REVIEW_TOOLSET", raising=False)
@@ -105,33 +105,33 @@ def test_a_filter_with_no_entry_is_refused(config: Callable[..., Path]) -> None:
         settings.load_settings()
 
 
-def test_the_toolset_is_extended_by_default() -> None:
-    assert settings.load_settings().roadmap.stage.toolset == "extended"
+REMOVED_STAGE_SETTINGS = (
+    "gate_returns",
+    "gate_return_extensions",
+    "verify_repair_rounds",
+    "verify_repair_rounds_ceiling",
+    "max_requests",
+    "max_tool_calls",
+    "plan_calls_advised",
+    "plan_calls_notice",
+    "review_calls_advised",
+    "review_calls_notice",
+    "toolset",
+    "mcp",
+    "jev_shadow",
+)
 
 
-def test_a_config_file_and_a_variable_set_the_toolset(
-    config: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+def test_a_config_file_that_still_names_a_removed_stage_setting_loads_and_the_setting_is_gone(
+    config: Callable[..., Path],
 ) -> None:
-    config(roadmap={"stage": {"toolset": "base"}})
-    from_file = settings.load_settings().roadmap.stage.toolset
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STAGE_TOOLSET", "research")
-    settings.reset_settings_cache()
+    """The stage agent has no planner loop, so its limits and tools are no settings (#8039). A
+    stale key of a ConfigMap is ignored."""
+    config(roadmap={"stage": dict.fromkeys(REMOVED_STAGE_SETTINGS, 1)})
 
-    assert (from_file, settings.load_settings().roadmap.stage.toolset) == ("base", "research")
+    loaded = settings.load_settings().roadmap.stage
 
-
-def test_a_toolset_that_is_none_of_the_three_is_refused_naming_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STAGE_TOOLSET", "wide")
-
-    with pytest.raises(ConfigurationError, match="DEVOPS_CLI_ROADMAP_STAGE_TOOLSET") as refused:
-        settings.load_settings()
-
-    message = str(refused.value)
-    assert "'base'" in message
-    assert "'extended'" in message
-    assert "'research'" in message
+    assert not set(REMOVED_STAGE_SETTINGS) & set(type(loaded).model_fields)
 
 
 def test_the_review_toolset_defaults_to_base() -> None:

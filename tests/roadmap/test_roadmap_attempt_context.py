@@ -45,15 +45,15 @@ def test_first_pass_table_and_boundary_values() -> None:
 
     # 1. stage: staged, plan_calls <= 1
     assert (
-        is_fp(roadmap_job.STAGE, "staged", {"plan_calls": 1, "gate_returns": 0, "verify_rounds": 1})
+        is_fp(roadmap_job.STAGE, "staged", {"plan_calls": 1, "returns": 0, "verify_rounds": 1})
         is True
     )
     assert (
-        is_fp(roadmap_job.STAGE, "staged", {"plan_calls": 0, "gate_returns": 0, "verify_rounds": 1})
+        is_fp(roadmap_job.STAGE, "staged", {"plan_calls": 0, "returns": 0, "verify_rounds": 1})
         is True
     )
     assert (
-        is_fp(roadmap_job.STAGE, "staged", {"plan_calls": 2, "gate_returns": 0, "verify_rounds": 1})
+        is_fp(roadmap_job.STAGE, "staged", {"plan_calls": 2, "returns": 0, "verify_rounds": 1})
         is False
     )
     assert is_fp(roadmap_job.STAGE, "staged", {"verify_rounds": 1}) is False  # missing plan_calls
@@ -170,7 +170,7 @@ def test_log_job_result_in_attempt_context_emits_first_pass_and_efficiency_field
             "owner/repo",
             42,
             "staged",
-            counts={"plan_calls": 1, "gate_returns": 0, "verify_rounds": 1},
+            counts={"plan_calls": 1, "returns": 0, "verify_rounds": 1},
         )
 
     lines = result_lines(caplog)
@@ -185,7 +185,7 @@ def test_log_job_result_in_attempt_context_emits_first_pass_and_efficiency_field
     assert "gh_requests=1" in line
     assert "seconds=" in line
     assert "plan_calls=1" in line
-    assert "gate_returns=0" in line
+    assert "returns=0" in line
     assert "verify_rounds=1" in line
     assert f"version={__version__}" in line
 
@@ -207,7 +207,7 @@ def test_for_each_job_writes_attempt_with_efficiency_counts(
         (
             roadmap_job.STAGE,
             "staged",
-            {"plan_calls": 1, "gate_returns": 0, "verify_rounds": 1},
+            {"plan_calls": 1, "returns": 0, "verify_rounds": 1},
         ),
         (roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 0, "extensions": 0}),
         (roadmap_job.REFINE, "ready", {"tries": 1}),

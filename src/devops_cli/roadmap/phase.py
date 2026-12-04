@@ -51,7 +51,6 @@ class Phase(StrEnum):
     JUDGED = "judged"
     RESEARCHED = "researched"
     READY = "ready"
-    PLAN_CHECKED = "plan-checked"
     STAGED = "staged"
     PLANNED = "planned"
     TESTS_PUSHED = "tests-pushed"

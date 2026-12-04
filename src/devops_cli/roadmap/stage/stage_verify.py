@@ -2,11 +2,9 @@
 
 `openspec validate` judges the shape of a plan. A reviewer also finds false premises, code that
 already exists and tests that prove nothing. The pass sends the issue, the plan and the start of each file that the plan cites
-to the model of the task `ai.tasks.stage_review`, and gets findings of the nine defect types
+to the model of the chat client of the caller, and gets findings of the nine defect types
 of the golden set (`stage_eval_cases.DefectType`). A reply with another type fails the schema, and
-`chat_structured` sends it back once. In the stage job and in its eval the model is an agent: it
-also reads the repository with the read tools of the planner, and a quote may come from the answer
-of a tool (#3039). The review of refine (`refine_judge`) sends the same request with no tool.
+`chat_structured` sends it back once. The review of refine (`refine_judge`) sends this request with no tool.
 
 A finding names its place with a structured locator (`Locator`, #5410): a part of the plan
 (`proposal`, `design`, `tasks` or `spec`) or the issue, and a section of that part. It also has a
@@ -17,21 +15,9 @@ is a text of the input or of a tool answer (`VerificationInput.contains`), or it
 placeholder that the request holds (#3264). A minor or a nit finding is advice: one line of the
 plan fixes it, so it keeps no plan from a person. A finding on a requirement, a group or a key that
 the plan does not hold is advice, whatever its quote: a reviewer can quote a base spec that the
-plan does not change. Each open finding returns the plan to the planner (#5059). It does so `roadmap.stage.verify_repair_rounds` times, and once
-more for each review that fixes more earlier findings than it adds, up to
-`roadmap.stage.verify_repair_rounds_ceiling` rounds (`repair_round_due`, #3039, #5066, #5409,
-#5440). Every other finding is advice: the job lists it in
-its comment. The pass never merges and never marks a pull request ready.
-
-A review after a repair is a later review (#5409). Its request also holds `earlier`, the open
-findings of the review before it, and `answer`, the blocks of lines of the plan that the revision
-added or changed (`changed_texts`): the planner fixes a finding at its place or shows in
-`feasibility` that it is no defect, so the changed text is its answer. Its reply
-(`LaterVerification`) gives each earlier finding the verdict `holds` or `gone`, and a new finding
-is open only when the revision holds its place and its quote is in a block of `answer`
-(`judge_later`) and the rules of a first review, its severity too, open it. An earlier finding
-keeps its locator and its severity. A later review adds nothing to the request, the prompt or the
-schema of a first review, so the golden set scores the pass of a first review.
+plan does not change. Every other finding is advice. The pass never merges and never marks a
+pull request ready. The judge of refine (`refine_judge`) is the only caller: it refuses a proposal
+that has an open finding.
 """
 
 from __future__ import annotations
@@ -46,20 +32,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 from devops_cli.ai.context_budget import truncate_to_token_limit
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
-    CONST_ROADMAP_STAGE_TOOL_RESERVE_TOKENS,
     CONST_ROADMAP_STAGE_VERIFY_BODY_MAX_TOKENS,
     CONST_ROADMAP_STAGE_VERIFY_FILE_MAX_TOKENS,
     CONST_ROADMAP_STAGE_VERIFY_MAX_FILES,
 )
-from devops_cli.config.settings import RoadmapStageConfig, load_settings
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.pull_form import is_placeholder
-from devops_cli.roadmap.refine.refine_investigation import tokens_of, tool_stop
 from devops_cli.roadmap.stage.stage_change import capability_name, safe_text
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType, Severity
 from devops_cli.roadmap.stage.stage_pull_files import PullRequestFiles
@@ -71,7 +53,6 @@ if TYPE_CHECKING:
     from devops_cli.roadmap.stage.stage_specs import BaseSpec
 
 _VERIFY_TASK: Final[str] = "roadmap_stage_verify.md"
-_VERIFY_TOOLS_TASK: Final[str] = "roadmap_stage_verify_tools.md"
 # The rules of a later review, which follow the prompt of the pass only in a later review (#5409).
 _VERIFY_LATER_TASK: Final[str] = "roadmap_stage_verify_later.md"
 # The opcodes of `SequenceMatcher` that give lines of the revision that the plan before it lacks.
@@ -158,7 +139,7 @@ class Locator(BaseModel):
     @classmethod
     def _check_capability(cls, value: str) -> str:
         """An empty capability, or the name of a capability as a spec delta writes it: so the
-        comment line holds no space and no bracket in it, and `fix-plan` reads the line back."""
+        comment line holds no space and no bracket in it."""
         return value and capability_name(value)
 
     def text(self) -> str:
@@ -402,18 +383,13 @@ class VerificationInput:
         body: str,
         plan: Mapping[str, Any],
         source: Path,
-        window: int | None = None,
         earlier: Sequence[Finding] = (),
         previous: Mapping[str, Any] | None = None,
         pull_requests: Mapping[int, PullRequestFiles] | None = None,
         specs: Mapping[str, BaseSpec] | None = None,
     ) -> VerificationInput:
         """The input for `plan` of issue `number`, with the cited files read from `source` and the
-        named pull request files `pull_requests` (#3447). With `window`, the context window of the
-        model that serves the run in tokens, the request keeps the first cited files, in plan order,
-        that leave the tools room to read (#3039): with its instructions, the request stays
-        `CONST_ROADMAP_STAGE_TOOL_RESERVE_TOKENS` below the point where the run offers no more tools
-        (`tool_stop`). With `earlier`, the open findings of the review of `previous`, the plan before
+        named pull request files `pull_requests` (#3447). With `earlier`, the open findings of the review of `previous`, the plan before
         the repair, the input is that of a later review, and `answer` holds the text of `plan` that
         `previous` does not hold (#5409)."""
         text = truncate_to_token_limit(body, CONST_ROADMAP_STAGE_VERIFY_BODY_MAX_TOKENS)
@@ -422,20 +398,6 @@ class VerificationInput:
         answer = changed_texts(previous or {}, plan) if found else ()
         files = cited_files(source, plan)
         req_text = requirement_text(specs, title=title, body=body) if specs is not None else ""
-        if window is not None:
-            base = cls(
-                number,
-                title,
-                text,
-                plan,
-                {},
-                pull_requests=pulls,
-                earlier=found,
-                answer=answer,
-                requirements=req_text,
-            )
-            limit = tool_stop(window) - CONST_ROADMAP_STAGE_TOOL_RESERVE_TOKENS
-            files = _fitting(files, base, limit)
         return cls(
             number,
             title,
@@ -546,57 +508,6 @@ class VerificationInput:
                 return _holds_text((self.title, self.body, *criteria), place.section)
 
 
-# The placeholders of the call budget in the prompt of a review run (#5440).
-_CALL_BUDGET_PLACEHOLDERS: Final[tuple[str, ...]] = (
-    "review_calls_advised",
-    "review_calls_notice",
-    "verify_repair_rounds",
-    "verify_repair_rounds_ceiling",
-)
-
-
-def with_call_budget(prompt: str, stage: RoadmapStageConfig | None = None) -> str:
-    """`prompt` with the call budget of `stage` (`roadmap.stage` as the settings hold it now, when
-    none is given) in place of each `{{<setting>}}` placeholder of the budget (#4346, #5440)."""
-    budget = stage or load_settings().roadmap.stage
-    for name in _CALL_BUDGET_PLACEHOLDERS:
-        prompt = prompt.replace(f"{{{{{name}}}}}", str(getattr(budget, name)))
-    return prompt
-
-
-def agent_instructions(system: str) -> str:
-    """The instructions of an agent run of the pass: `system`, the pass, and the rules of a run
-    that has the read tools, with the call budget of `roadmap.stage` (#5440). They hold no text of
-    the planner."""
-    return f"{system}\n\n{with_call_budget(load_task_prompt(_VERIFY_TOOLS_TASK))}"
-
-
-def _request_tokens(given: VerificationInput) -> int:
-    """The tokens of the first request of an agent run on `given`, counted as the run counts them
-    when it decides to offer its tools."""
-    return tokens_of(
-        [
-            ModelRequest(
-                parts=[UserPromptPart(content=given.text())],
-                instructions=agent_instructions(given.system()),
-            )
-        ]
-    )
-
-
-def _fitting(files: Mapping[str, str], base: VerificationInput, limit: int) -> dict[str, str]:
-    """The first of `files`, in order, that keep the request of `base` within `limit` tokens. The
-    first file that does not fit ends the list, so the kept files are a prefix of the plan order
-    (#3039)."""
-    kept: dict[str, str] = {}
-    for name, text in files.items():
-        trial = {**kept, name: text}
-        if _request_tokens(replace(base, files=trial)) > limit:
-            break
-        kept = trial
-    return kept
-
-
 def verify(client: StageClient, given: VerificationInput) -> list[Finding]:
     """The findings of the model for `given`. A reply that fails the schema, such as a finding of
     an unknown type, goes back once, and a second one raises `StructuredOutputValidationError`."""
@@ -662,7 +573,6 @@ __all__ = [
     "PlanPart",
     "Verification",
     "VerificationInput",
-    "agent_instructions",
     "changed_texts",
     "cited_files",
     "cited_paths",

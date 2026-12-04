@@ -115,7 +115,6 @@ def test_the_sections_that_refuse_an_unknown_key_are_ai_its_tasks_and_each_task(
         ("ai", "tasks", "alternatives"),
         ("ai", "tasks", "consolidate"),
         ("ai", "tasks", "stage"),
-        ("ai", "tasks", "stage_review"),
         ("ai", "tasks", "fix_checks"),
         ("ai", "tasks", "review"),
     ]

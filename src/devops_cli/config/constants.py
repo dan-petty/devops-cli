@@ -3880,8 +3880,7 @@ CONST_ROADMAP_LIMIT_CEILING_FACTOR: Final[int] = 4
 # The plan run of the stage job (#3037): the commits `git_log` lists, the files `repo_map` maps and
 # the characters of each of its lines (40 lines of 180 characters fit one tool answer), and the
 # characters of the answer of `read_spec`, which a whole requirement can pass the limit of the other
-# tools. The tool calls and the model requests of a run are settings (`roadmap.stage.max_tool_calls`
-# and `roadmap.stage.max_requests`, #5440).
+# tools.
 # A new roadmap Job pod can fail its first MCP connection until kube-router programs the network
 # policy of the pod. The client retries a refused connection for this total budget, with this
 # initial delay and this cap between attempts (#4372).
@@ -3919,7 +3918,6 @@ CONST_ROADMAP_STAGE_VIOLATION_TEXT_MAX_CHARS: Final[int] = 200
 # the limit (#6103).
 CONST_ROADMAP_STAGE_CONTEXT_MAX_TOKENS: Final[int] = 19_456
 CONST_ROADMAP_STAGE_BODY_MAX_TOKENS: Final[int] = 8_192
-CONST_ROADMAP_STAGE_TOOL_RESERVE_TOKENS: Final[int] = 8_192
 # The comments of the item in the first plan request (#6167): they take the room that the body
 # leaves under its cap, and at most this many tokens of the context cap (at most half of it), so
 # the request is no larger than before. The newest comments come whole; the older ones get a line
@@ -4370,10 +4368,10 @@ CONST_ROADMAP_INTAKE_REASON_MARKER: Final[str] = "<!-- devops roadmap intake: re
 # The stage job's comment marker (#2654).
 CONST_ROADMAP_STAGE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap stage -->"
 # The hidden key line of the plan-state comment of a plan pull request (#6197): one comment on the
-# issue of the item for each plan pull request, which the stage job and the step fix-plan edit in
+# issue of the item for each plan pull request, which the stage job edits in
 # place. `{pull}` is the number of the pull request.
 CONST_ROADMAP_PLAN_STATE_KEY: Final[str] = "<!-- devops roadmap plan state #{pull} -->"
-# The hidden line of the comment of one stage run or one fix-plan attempt (#6197): the facts of that
+# The hidden line of the comment of one stage run (#6197): the facts of that
 # run only. A reader of the plan comments of a release before #6197 skips such a comment.
 CONST_ROADMAP_PLAN_EVENT_KEY: Final[str] = "<!-- devops roadmap plan event #{pull} -->"
 # The second marker of the stage job's comment that carries the reason of a rejected plan (#3503):
@@ -4419,7 +4417,7 @@ CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS: Final[int] = 600
 CONST_ROADMAP_STAGE_FREE_EVICTIONS: Final[int] = 3
 # The comment marker of `devops roadmap retitle` (#3486).
 CONST_ROADMAP_RETITLE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap retitle -->"
-# The marker of the comments of the step `fix-plan` (#5061). The step is gone (#8039), and its
+# The marker of the comments of a removed step (#5061). The step is gone (#8039), and its
 # comments stay on the plan pull requests, so a job still reads them as comments of a job.
 CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-plan -->"
 # The marker of the comment of the step `review` (#5969): one comment for each head that it judges,

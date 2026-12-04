@@ -10,7 +10,7 @@ amends: ["0030"]
 
 ## Context and Problem Statement
 
-The stage planner is a custom engine: its own read tools, a toolbox, gate returns, a gate extension and a schema retry. The owner decided that stage runs on the stock `Coder` agent of pydantic-ai-harness with the upstream `RequireVerification` (#6528, #6705). `Coder` has a real shell, and CronJob `roadmap-stage` runs the stage Job in one container with the App key until #6814 gives it three containers.
+The stage planner was a custom engine: its own read tools, a toolbox, gate returns, a gate extension and a schema retry. It is deleted (#8039). The owner decided that stage runs on the stock `Coder` agent of pydantic-ai-harness with the upstream `RequireVerification` (#6528, #6705). `Coder` has a real shell, and CronJob `roadmap-stage` runs the stage Job in three containers (#6814).
 
 ## Decision Drivers
 
@@ -30,14 +30,14 @@ The stage planner is a custom engine: its own read tools, a toolbox, gate return
 Chosen option: "Stock `Coder` in an agent phase of its own, and `publish` as the check", because it keeps the shell apart from the App key and judges the plan outside the model.
 
 - `devops roadmap stage --job-item <n>` takes `--phase prepare|agent|publish|all` on the run folder of ADR 0030. `all` stays the default and runs the stage Job in one process until #6814.
-- The `agent` phase holds the model key only. It refuses the App key, each GitHub token and a gh login. It runs stock `Coder` in the clone of `prepare`, with `LocalWorkspace`, no repository context, no `delegate_task`, and `RequireVerification` with three checks: `devops openspec check`, `openspec validate --strict` and `devops roadmap plan-recheck` with the base of `prepare`. The agent writes the plan files and a body candidate. The phase hands over a patch, the candidate and an outcome with no text of the model.
+- The `agent` phase holds the model key only. It refuses the App key, each GitHub token and a gh login. It runs stock `Coder` in the clone of `prepare`, with `LocalWorkspace`, no repository context, no `delegate_task`, and `RequireVerification` with one check: `openspec validate --strict`. The agent writes the plan files and a body candidate. The phase hands over a patch, the candidate and an outcome with no text of the model.
 - `publish` is the check. It reads the outputs of the agent as data, trusts no end that the agent reports, and allows only the files of a plan. It runs the three checks again on the tree that it pushes, in `before_push` of its one `publish_patch`. It builds the title, the body and the labels itself, with the functions of the stage job. A plan that a check refuses pushes no branch.
 
 ### Consequences
 
 - Good, because the stage agent uses the stock tools of the harness and no custom tool.
 - Good, because the model sees each rule that `publish` runs, in the same run.
-- Bad, because the old engine stays for `--phase all`, fix-plan and the golden-set runs until #6846 deletes it.
+- Good, because the old engine, its gates and its golden-set runs are deleted (#8039).
 
 ### Confirmation
 

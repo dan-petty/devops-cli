@@ -368,7 +368,7 @@ def test_the_report_counts_the_json_line_of_the_service_and_the_plain_line_of_a_
 def test_the_report_counts_the_line_of_a_job_that_no_longer_exists_as_a_job_of_its_own(
     web: WebFake, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The step `fix-plan` is gone (#8039), and its lines stay in the log of the window. A line of
+    """The plan repair step is gone (#8039), and its lines stay in the log of the window. A line of
     a job with a name that is no member of `RoadmapJob` counts under its name, after the jobs."""
     (stage,) = written_records(caplog, (RoadmapJob.STAGE, "staged"))
     loki = LokiFake()

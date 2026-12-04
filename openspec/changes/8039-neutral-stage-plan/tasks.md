@@ -89,7 +89,7 @@ Kind: behavior
 
 Kind: other
 
-- [ ] 6.1 Remove the 13 legacy fields of the stage settings, the removed task and decision point, and the dashboards and instruments of `fix_plan` and the stage gates. Correct the stale command lines of `openspec/config.yaml`.
+- [ ] 6.1 Remove the 13 legacy fields of the stage settings, the removed task and decision point, and the dashboards and instruments of `fix_plan` and the stage gates. Correct the stale command lines of `openspec/config.yaml`. The setting `step_tokens` stays, because both live ConfigMaps still hold `step_tokens: 64000` (AW-T7); this change removes the key from the committed ConfigMaps, and a later change deletes the setting.
   - Verification: `$ ! git grep -n -E 'gate_returns|verify_repair_rounds|stage_review|stage\.verify_screen' -- src k8s docs`
 - [ ] 6.2 Write the REMOVED and MODIFIED lists of the spec delta with a scratch script, and delete the change folders of closed issues that hold stage deltas.
   - Verification: `$ uv run devops openspec check`
@@ -110,9 +110,10 @@ Kind: other
 - Follow-up issue: the planner sandbox (`cronjob-planner-run.yaml`, its network policy, the planner variable of the admission policy, `PLANNER_TEMPLATE`, ADR 0018, the spec `k8s-planner-run-job`) after this change rolls.
 - Follow-up issue: the OpenSpec telemetry and update-check opt-out in the agent shells.
 - Follow-up issue: dead code outside this scope (`recorded_check_in`).
+- Follow-up issue: delete the setting `roadmap.stage.step_tokens` after the live ConfigMaps hold no `step_tokens` key.
+- After the merge: close the issues that this change covers (#6846, #5218, #7946, #7231) and comment on the open issues that name the removed `fix-plan` step.
 
 - Pending a person: merge the change 8217, wait for the roll, and check that the ConfigMap grep of the Rollout section of the proposal prints 0 before this pull request leaves draft.
 - Pending a person: decide the merged and open plan changes of the old form (the folder of #7971 and the open plan pull request).
 - Pending a person: run one stage Job by hand for an item of a repository that is not devops-cli, read the pod logs and the plan pull request, and check that the required checks pass on the first push and that no `fix-checks` Job starts for 30 minutes.
-- Pending a person: close the issues that this change covers (#6846, #5218, #7946, #7231) and comment on the open issues that name `fix-plan`.
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

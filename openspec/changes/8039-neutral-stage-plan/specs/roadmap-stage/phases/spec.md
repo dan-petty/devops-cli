@@ -7,6 +7,14 @@ The agent phase SHALL write the patch of the change folder from the base and a `
 - **WHEN** a stub agent writes a plan file with a script that no edit pattern matches, and ends
 - **THEN** the outcome holds the end `ended`, and the patch holds the file
 
+### Requirement: Publish checks the plan files in its one push
+`publish` SHALL push once: the writer SHALL call `publish_patch`, with the checks in `before_push`. The checks SHALL refuse a secret and a `created` date that is not the date of `prepare`. They SHALL run `openspec validate --strict` on the new tree.
+
+#### Scenario: An ended outcome with a refused folder
+- **WHEN** the outcome holds the end `ended` and `openspec validate --strict` refuses the change folder of the new tree
+- **THEN** `publish` records `plan_defect`, exits 1 and pushes no branch
+
+
 ## REMOVED Requirements
 
 ### Requirement: The stage agent is stock Coder with the three checks
@@ -16,6 +24,31 @@ The agent phase SHALL write the patch of the change folder from the base and a `
 ### Requirement: Coder prompt names the snapshot files
 **Reason**: The prompt is neutral and names no path of this repository. The task text names the folder of the GitHub snapshot.
 **Migration**: The requirement "The stage prompt is neutral" replaces it.
+
+### Requirement: The default phase runs the stage Job in one process
+**Reason**: The stage Job has no planner, no gate and no model review of a plan (#8039). Its one plan check is `openspec validate --strict`, which the agent and `publish` run.
+**Migration**: None. The requirement "The one plan check is openspec validate" of `roadmap-stage/phases` covers the plan check.
+
+### Requirement: Publish cleans each text before the writer of phase all
+**Reason**: The stage Job has no planner, no gate and no model review of a plan (#8039). Its one plan check is `openspec validate --strict`, which the agent and `publish` run.
+**Migration**: None. The requirement "The one plan check is openspec validate" of `roadmap-stage/phases` covers the plan check.
+
+### Requirement: The same plan gives the same publish in both forms
+**Reason**: The stage Job has no planner, no gate and no model review of a plan (#8039). Its one plan check is `openspec validate --strict`, which the agent and `publish` run.
+**Migration**: None. The requirement "The one plan check is openspec validate" of `roadmap-stage/phases` covers the plan check.
+
+### Requirement: Phase all keeps the live reads
+**Reason**: The stage Job has no planner, no gate and no model review of a plan (#8039). Its one plan check is `openspec validate --strict`, which the agent and `publish` run.
+**Migration**: None. The requirement "The one plan check is openspec validate" of `roadmap-stage/phases` covers the plan check.
+
+### Requirement: Publish classes the findings of its checks
+**Reason**: The stage Job has no planner, no gate and no model review of a plan (#8039). Its one plan check is `openspec validate --strict`, which the agent and `publish` run.
+**Migration**: None. The requirement "The one plan check is openspec validate" of `roadmap-stage/phases` covers the plan check.
+
+### Requirement: Publish builds the texts of the plan with the stage functions
+**Reason**: The stage Job has no planner, no gate and no model review of a plan (#8039). Its one plan check is `openspec validate --strict`, which the agent and `publish` run.
+**Migration**: None. The requirement "The one plan check is openspec validate" of `roadmap-stage/phases` covers the plan check.
+
 
 ## ADDED Requirements
 
@@ -79,3 +112,21 @@ The implement job, the review step, the held check and `implement_parallel` SHAL
 #### Scenario: A plan with repository-native commands
 - **WHEN** a test gives the implement judge a change whose tasks run `make test`, with no `design.md`
 - **THEN** the judge accepts the change and names no plan-shape error
+
+### Requirement: Publish classes the findings by tool and network faults
+`publish` SHALL end as `ci_infra` only a fixed list. The list holds a missing tool, and a network or GitHub error. Each other finding SHALL end as `plan_defect`.
+
+#### Scenario: A missing tool
+- **WHEN** the `openspec` binary is not on `PATH` and the plan files pass each other rule
+- **THEN** `publish` records `ci_infra`, pushes no branch and exits 75
+
+#### Scenario: A plan that openspec refuses
+- **WHEN** `openspec validate --strict` finds a problem in the plan files
+- **THEN** `publish` records `plan_defect`, exits 1 and pushes no branch
+
+### Requirement: Publish builds the fixed texts of the plan
+`publish` SHALL build the title and the body of the plan pull request from the issue title with `stage_candidate.py`. The title SHALL be `docs(spec): plan #<issue> <summary>` and the body SHALL start with `Plans #<issue>`. The body SHALL hold no closing keyword.
+
+#### Scenario: A plan pull request
+- **WHEN** `publish` plans issue 12 whose title is `fix: stop the drop`
+- **THEN** the title of the pull request is `docs(spec): plan #12 stop the drop`, and its body starts with `Plans #12` and holds no closing keyword

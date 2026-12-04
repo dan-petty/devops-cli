@@ -1,5 +1,5 @@
 """The open findings that the review step reads from the comment of a plan pull request (#8039):
-the step `fix-plan` no longer reads them, and a plan with one stays a needs-fix verdict."""
+the removed plan repair step no longer reads them, and a plan with one stays a needs-fix verdict."""
 
 from __future__ import annotations
 
