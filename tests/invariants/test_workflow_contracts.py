@@ -105,6 +105,45 @@ def test_release_workflow_attest_build_provenance_mutation() -> None:
         _assert_attest_build_provenance_contract(mutated)
 
 
+_PUBLISH_GUARD_TERMS = (
+    "!cancelled()",
+    "needs.guard.result == 'success'",
+    "needs.guard.outputs.published != 'true'",
+)
+
+
+def _needs_list(job: dict[str, Any]) -> list[str]:
+    needs = job.get("needs")
+    if isinstance(needs, str):
+        return [needs]
+    if isinstance(needs, list):
+        return [str(item) for item in needs]
+    return []
+
+
+def test_every_publish_image_and_assets_job_needs_guard() -> None:
+    """Every job of `publish.yml` that builds or pushes an image, and `assets`, must need `guard`
+    and carry the full guard condition so a run for a published version skips every build (#7933).
+    """
+    jobs = _load_workflow(PUBLISH_PATH)["jobs"]
+    assert "guard" in jobs
+    guarded_jobs = {
+        job_id: job
+        for job_id, job in jobs.items()
+        if job_id != "guard"
+        and (job_id == "assets" or job.get("permissions", {}).get("packages") == "write")
+    }
+    assert {"assets", "devcontainer-image", "devcontainer", "image"}.issubset(guarded_jobs)
+    for job_id, job in guarded_jobs.items():
+        assert "guard" in _needs_list(job), f"publish.yml:{job_id} must need guard"
+        condition = " ".join(str(job.get("if", "")).split())
+        match = re.fullmatch(r"\$\{\{\s*(.+?)\s*\}\}", condition)
+        assert match is not None, f"publish.yml:{job_id} has non-expression condition: {condition}"
+        terms = [part.strip() for part in match.group(1).split("&&")]
+        missing = [term for term in _PUBLISH_GUARD_TERMS if term not in terms]
+        assert missing == [], f"publish.yml:{job_id} missing guard condition terms: {missing}"
+
+
 # ── Every `devops` command the automation runs (#861) ─────────────────────────
 
 GITHUB_DIR = Path(".github")

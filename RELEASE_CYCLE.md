@@ -61,6 +61,8 @@ The scheduled workflow `release-merge.yml` also runs every 6 hours as a safety n
 
 The `Release` run of the merge creates the tag and the GitHub release as a draft (`draft` and `force-tag-creation` in `release-please-config.json`). Then its job `Publish` calls [`publish.yml`](.github/workflows/publish.yml) with the release tag and the commit that the tag names. A run that creates no release shows one skipped job `Publish`.
 
+The job `Publish / Guard the Published Version` runs first. It reads the newest 100 releases from GitHub. When the tag of the run has a published release, the guard deletes each draft release of that tag by release ID and stops the run before any build starts (#7933). Each image job and `Publish / Upload Release Assets` then skip, so a duplicate release run builds no image, moves no image tag and leaves no draft release of a published version.
+
 The repository has immutable releases, which `devops repos onboard` turns on: a published release takes no more files, and its tag cannot move. The image jobs publish first. `Publish / Upload Release Assets` starts only when each image job of the table passed (#7444). It attaches the files to the draft and then publishes it, in one step. So a consumer that pins a published release finds each image of the release with its tag. Renovate, which updates the git pins of other repositories, is such a consumer. These jobs publish, in this order:
 
 | Job | Publishes |

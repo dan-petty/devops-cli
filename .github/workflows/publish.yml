@@ -4,10 +4,12 @@ name: Publish
 # renders, calls this workflow in the run that creates a release, also when its release job then
 # fails. It gives the tag of the release and the commit that the tag names, and it passes no secret:
 # each job uses the job token, and OIDC for the attestations.
-# The release is a draft. The job assets runs last: it starts only after each image job passes, so
-# a consumer that pins a release finds its images (#7444). It publishes the release after it
-# attaches the files: the repository has immutable releases, and a published release takes no more
-# files (#7328).
+# The release is a draft. The job guard runs first: when the tag already holds a published
+# release, it deletes each draft release of the tag and stops the run before any build starts
+# (#7933). Otherwise each image job runs, and the job assets runs last: it starts only after each
+# image job passes, so a consumer that pins a release finds its images (#7444). It publishes the
+# release after it attaches the files: the repository has immutable releases, and a published
+# release takes no more files (#7328).
 # Each job that needs another job states its condition: each job that it needs passed, and nobody
 # cancelled the run. With no status function, GitHub adds success(), which can read each earlier job
 # of the run, also the release job. A failed release job could then skip a part of the publication
@@ -37,14 +39,49 @@ env:
   UV_MANAGED_PYTHON: "1"
 
 jobs:
+  # Reads the newest 100 releases once. If the tag holds a published release, a duplicate release
+  # run started for the same version: delete each draft release of that tag by id and signal later
+  # jobs to skip (#7933).
+  guard:
+    name: Guard the Published Version
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      published: ${{ steps.guard.outputs.published }}
+
+    steps:
+      - name: Check Existing Releases and Delete Stale Drafts
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ inputs.tag-name }}
+        run: |
+          set -euo pipefail
+          RELEASES="$(gh api "repos/${REPOSITORY}/releases?per_page=100")"
+          PUBLISHED="$(jq -r --arg tag "$TAG" 'any(.[]; .tag_name == $tag and (.draft | not))' <<< "$RELEASES")"
+          if [ "$PUBLISHED" = "true" ]; then
+            while read -r DRAFT_ID; do
+              if [ -n "$DRAFT_ID" ]; then
+                gh api -X DELETE "repos/${REPOSITORY}/releases/${DRAFT_ID}"
+              fi
+            done < <(jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag and .draft) | .id' <<< "$RELEASES")
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # A failed or skipped image job skips this job, so the release stays a draft: the condition
   # names each needed job, with no `always()`. `devcontainer` needs the smoke test, so the smoke
   # test gates the publication too.
   assets:
     name: Upload Release Assets
-    needs: [image, devcontainer-image, devcontainer]
+    needs: [guard, image, devcontainer-image, devcontainer]
     if: >-
-      ${{ !cancelled() && needs.image.result == 'success'
+      ${{ !cancelled() && needs.guard.result == 'success'
+      && needs.guard.outputs.published != 'true' && needs.image.result == 'success'
       && needs.devcontainer-image.result == 'success' && needs.devcontainer.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -92,6 +129,8 @@ jobs:
   # tags the digest that passed.
   devcontainer-image:
     name: Build DevContainer Image
+    needs: guard
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.published != 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
@@ -194,9 +233,10 @@ jobs:
 
   devcontainer:
     name: Attest & Tag DevContainer Image
-    needs: [devcontainer-image, devcontainer-smoke]
+    needs: [guard, devcontainer-image, devcontainer-smoke]
     if: >-
-      ${{ !cancelled() && needs.devcontainer-image.result == 'success'
+      ${{ !cancelled() && needs.guard.result == 'success'
+      && needs.guard.outputs.published != 'true' && needs.devcontainer-image.result == 'success'
       && needs.devcontainer-smoke.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -267,6 +307,8 @@ jobs:
   # pulls it with no credential (see the pull request of #4324).
   image:
     name: ${{ matrix.title }} Image
+    needs: guard
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.published != 'true' }}
     strategy:
       fail-fast: false
       matrix:
