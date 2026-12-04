@@ -13,14 +13,28 @@ The stage Job runs as three containers (`prepare`, `agent`, `publish`; #6814). I
 ## What Changes
 
 - The agent phase runs one neutral prompt. The prompt names `AGENTS.md`, `README.md` and `CONTRIBUTING.md`, tells the agent to run the setup commands that they name (no setup command is no error) and to use `openspec status` and `openspec instructions`. It tells the agent that an INFO line of `openspec validate --strict` is a fault, because `validate_change` refuses it (#3482). It names no devops-cli command, path or module.
-- Before the model runs, the agent phase checks the issue branch at the base commit and `pre-commit --version`, installs the hooks from the trusted copy of the configuration with the same environment as the agent shell, and logs the `repository_warnings` text for a missing Makefile or a missing standard target. The run does not fail for a warning. A fault of this setup, such as a missing `pre-commit`, ends the phase as `setup`. `publish` records it with the class `ci_infra`, and it does not count toward `plan_defect_limit`. A `ci_infra` end of the agent run counts as before.
+- Before the model runs, the agent phase checks the issue branch at the base commit and `pre-commit --version`.
+- It installs the hooks from the trusted copy of the configuration, with the environment of the agent shell.
+- It logs the `repository_warnings` text for a missing Makefile or a missing standard target. The run does not fail for a warning.
+- A fault of this setup, such as a missing `pre-commit`, ends the phase as `setup`. `publish` records it with the class `ci_infra`, and it does not count toward `plan_defect_limit`. A `ci_infra` end of the agent run counts as before.
 - The one check of the agent and of publish is `openspec validate <change> --strict` (`validate_change`). Publish keeps its security controls: the path, file mode, UTF-8, secret, date, link and workflow refusals and the lease push.
 - The plan title and body are fixed text: `docs(spec): plan #N <summary>` and `Plans #N` with `Change: <folder>`. The file `PLAN_PULL_REQUEST.md` and its read go.
-- **BREAKING**: these go: the legacy planner (`_Planner`, `plan_stage`, `revise_plan`, `run_stage_job`), `--phase all` and the round mode of `devops roadmap stage`, the toolbox and the stage tools, the 18 gates, `stage_form.py` and `check_proposal`, the step group measure and the budget stop, the row and step `fix-plan`, the row `plan_drift`, the label `verdict/fix-plan`, the job `Plan Check` and the commands `plan-check` and `plan-recheck`, the stage evals (`eval stage`, `eval screen`, `eval verify`) with their golden set, the decision point `stage.verify_screen`, the `STAGE_EVAL` blocker of `devops pr ready`, the 13 legacy `roadmap.stage` fields and the settings, messages, metrics, panels, documents and tests of these.
+- **BREAKING**: these go.
+  - The legacy planner (`_Planner`, `plan_stage`, `revise_plan`, `run_stage_job`), `--phase all` and the round mode of `devops roadmap stage`.
+  - The toolbox, the stage tools, the 18 gates, `stage_form.py` and `check_proposal`.
+  - The step group measure and the budget stop.
+  - The row and step `fix-plan`, the row `plan_drift` and the label `verdict/fix-plan`.
+  - The job `Plan Check` and the commands `plan-check` and `plan-recheck`.
+  - The stage evals (`eval stage`, `eval screen`, `eval verify`) with their golden set.
+  - The decision point `stage.verify_screen` and the `STAGE_EVAL` blocker of `devops pr ready`.
+  - The 13 legacy `roadmap.stage` fields, and the settings, messages, metrics, panels, documents and tests of these.
 - The implement job, the review step, plan drift and the held check read a plan with `openspec validate` only. A plan with no `design.md`, no `Reads` or `Changes` lines and tasks that run `make test` is a valid plan. A plan with no `Changes` line has an empty change set and runs alone in `implement_parallel`.
 - A plan pull request with a failed check or a conflict gets the fixes `fix-checks` and `fix-conflict` like a delivery. The step `fix-plan` no longer repairs a plan text.
 - The planner sandbox (`cronjob-planner-run.yaml`, its network policy, the planner variable of the admission policy, `PLANNER_TEMPLATE`, ADR 0018) becomes dead, but it is cluster policy with a spec. It leaves in a separate issue after this change rolls.
-- The spec delta of this folder holds the new requirements. The lists of REMOVED and MODIFIED requirements (about 550 requirements of 17 `roadmap-stage` capabilities and of `roadmap-stage-findings`, `roadmap-plan-check`, `roadmap-plan-recheck`, `roadmap-plan-drift`, `roadmap-stage-eval`, `roadmap-implement-step` and the fix-plan specs, and about 68 requirements of about 48 other capabilities) come from a scratch script in stage 6, so that they match the tree that the last commit leaves.
+- The spec delta of this folder holds the new requirements.
+  - The REMOVED and MODIFIED lists come from a scratch script in stage 6, so that they match the tree that the last commit leaves.
+  - They cover about 550 requirements of 17 `roadmap-stage` capabilities and of `roadmap-stage-findings`, `roadmap-plan-check`, `roadmap-plan-recheck`, `roadmap-plan-drift`, `roadmap-stage-eval`, `roadmap-implement-step` and the fix-plan specs.
+  - They also cover about 68 requirements of about 48 other capabilities.
 
 ## Capabilities
 

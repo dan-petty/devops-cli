@@ -662,13 +662,11 @@ ROADMAP_STEP_SECONDS = Instrument(
     "s",
     "Seconds that one step of a roadmap job took, one sample for each call of the step, by repo, "
     "row, step and result: ok or error. The labels are those of devops_cli_roadmap_row_seconds "
-    "with a step. The stage row sends select, plan, gate, review and apply. The implement row "
+    "with a step. The stage row sends select and apply. The implement row "
     "sends publish with the same labels (#4067): the push of the branch and the draft. A stop "
-    "pushes nothing and adds no sample. A refused reply adds a second plan sample and a "
-    "second gate sample, so a sample is one call and not one item. A gate that finds a problem "
-    "has the result ok. A job with no review model adds no review sample. One repository adds at "
-    "most 10 series for the stage row (5 steps and 2 results) and 2 series for the implement row "
-    "(1 step and 2 results): 12 series. The histogram buckets add none",
+    "pushes nothing and adds no sample. One repository adds at most 4 series for the stage row "
+    "(2 steps and 2 results) and 2 series for the implement row (1 step and 2 results): 6 "
+    "series. The histogram buckets add none",
 )
 ROADMAP_INTAKE_CANDIDATES_TOTAL = Instrument(
     "devops_cli_roadmap_intake_candidates_total",

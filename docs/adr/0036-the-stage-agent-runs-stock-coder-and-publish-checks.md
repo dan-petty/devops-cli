@@ -30,7 +30,7 @@ The stage planner was a custom engine: its own read tools, a toolbox, gate retur
 Chosen option: "Stock `Coder` in an agent phase of its own, and `publish` as the check", because it keeps the shell apart from the App key and judges the plan outside the model.
 
 - `devops roadmap stage --job-item <n>` takes `--phase prepare|agent|publish|all` on the run folder of ADR 0030. `all` stays the default and runs the stage Job in one process until #6814.
-- The `agent` phase holds the model key only. It refuses the App key, each GitHub token and a gh login. It runs stock `Coder` in the clone of `prepare`, with `LocalWorkspace`, no repository context, no `delegate_task`, and `RequireVerification` with one check: `openspec validate --strict`. The agent writes the plan files and a body candidate. The phase hands over a patch, the candidate and an outcome with no text of the model.
+- The `agent` phase holds the model key only. It refuses the App key, each GitHub token and a gh login. It runs stock `Coder` in the clone of `prepare`, with `LocalWorkspace`, no repository context, no `delegate_task`, and `RequireVerification` with one check: `openspec validate --strict`. The agent writes the plan files. The phase hands over a patch and an outcome with no text of the model. The `publish` phase builds a fixed title and body with `stage_candidate`.
 - `publish` is the check. It reads the outputs of the agent as data, trusts no end that the agent reports, and allows only the files of a plan. It runs the three checks again on the tree that it pushes, in `before_push` of its one `publish_patch`. It builds the title, the body and the labels itself, with the functions of the stage job. A plan that a check refuses pushes no branch.
 
 ### Consequences

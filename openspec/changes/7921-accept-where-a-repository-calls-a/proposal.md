@@ -9,16 +9,16 @@
 - `ProjectProfile` gains the table `pull_request` with the fact `refuse_breaking`, false by default, which `.devops/project.toml` sets.
 - `plan_body_problems` and `build_plan_body` take the fact, and name `form_body_breaking` only where it is true.
 - `devops pr create` passes the fact of the target repository: the profile of the checkout, or `.devops/project.toml` of the base branch when `--repo` names another repository.
-- The stage job builds its plan body, and the plan recheck judges one, with the fact of their clone.
+- The stage job builds its plan body with the fact of its clone.
 - `.devops/project.toml` of this repository sets the fact, so devops-cli keeps its rule.
 
 ## Capabilities
 
-`pull-request-form` takes the fact of the check, of the builder and of `devops pr create`. `project-profile` holds the fact. `roadmap-stage/plan-text` and `roadmap-plan-recheck` pass the fact of the clone. No capability is new, and no capability is removed.
+`pull-request-form` takes the fact of the check, of the builder and of `devops pr create`. `project-profile` holds the fact. `roadmap-stage/plan-text` passes the fact of the clone. No capability is new, and no capability is removed.
 
 ## Impact
 
-`src/devops_cli/project/profile.py`, `src/devops_cli/roadmap/pull_form.py`, `src/devops_cli/commands/pr.py`, `src/devops_cli/roadmap/stage/stage_change.py`, `src/devops_cli/roadmap/stage/stage_candidate.py`, `src/devops_cli/roadmap/stage/stage_job_phases.py`, `src/devops_cli/roadmap/plan_recheck.py`, `.devops/project.toml`, `docs/commands/pr.md`, `docs/roadmap/stage.md` and `CONTEXT.md`. The title of a pull request keeps no check of devops-cli, and no message changes.
+`src/devops_cli/project/profile.py`, `src/devops_cli/roadmap/pull_form.py`, `src/devops_cli/commands/pr.py`, `src/devops_cli/roadmap/stage/stage_change.py`, `src/devops_cli/roadmap/stage/stage_candidate.py`, `src/devops_cli/roadmap/stage/stage_job_phases.py`, `.devops/project.toml`, `docs/commands/pr.md`, `docs/roadmap/stage.md` and `CONTEXT.md`. The title of a pull request keeps no check of devops-cli, and no message changes.
 
 ## Feasibility
 

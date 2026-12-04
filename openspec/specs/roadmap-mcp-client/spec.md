@@ -6,18 +6,18 @@ Client integration connecting roadmap stage and implement jobs to role-scoped re
 ## Requirements
 
 ### Requirement: MCP settings
-The settings SHALL define `roadmap.mcp.url` and `roadmap.stage.mcp`, with the switch false by default.
+The settings SHALL define `roadmap.mcp.url`, with no value by default.
 
 #### Scenario: Default MCP settings
-- **WHEN** no configuration sets the MCP URL or the switch
-- **THEN** the switch loads as false and the URL loads as unset
+- **WHEN** no configuration sets the MCP URL
+- **THEN** the URL loads as unset
 
 ### Requirement: Remote tools join the toolset
-When a job's MCP switch is true, the job MUST add its role's remote tools through the pydantic-ai MCP client.
+When `roadmap.mcp.url` is set and a job opens the MCP client, the job MUST add its role's remote tools through the pydantic-ai MCP client.
 
-#### Scenario: Stage job with MCP on
-- **WHEN** `roadmap.stage.mcp` is true and the fake MCP server offers a tool.
-- **THEN** The stage agent can call that remote tool beside its local tools.
+#### Scenario: A job with the MCP client
+- **WHEN** the MCP URL is set, a job opens the MCP client and the fake MCP server offers a tool.
+- **THEN** The agent of the job can call that remote tool beside its local tools.
 
 ### Requirement: Local tools win
 A local tool MUST win when a remote tool has the same name.
@@ -37,7 +37,7 @@ Each remote MCP call MUST use `roadmap.mcp.timeout_seconds` and MUST count in th
 The run trace MUST record each remote MCP call, its result and its timeout.
 
 #### Scenario: Trace after a remote call
-- **WHEN** A job with MCP on makes one remote call.
+- **WHEN** A job with the MCP client makes one remote call.
 - **THEN** The `RunTrace` holds one entry for that remote call.
 
 ### Requirement: Remote failure is a tool error
@@ -57,8 +57,8 @@ When the MCP server is unavailable at job start, the job MUST stop with a class 
 ### Requirement: Credential and role
 The job MUST send the MCP bearer token for its role.
 
-#### Scenario: Stage job authenticates
-- **WHEN** The stage job connects with MCP on.
+#### Scenario: A job authenticates
+- **WHEN** A job with the stage role connects to the fake MCP server.
 - **THEN** The fake server receives `mcp.stage_token` and grants the stage role.
 
 ### Requirement: Offline tests

@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
 STEP_SECONDS = "devops_cli_roadmap_step_seconds"
-STAGE_STEPS = {"select", "plan", "gate", "review", "apply"}
+STAGE_STEPS = {"select", "apply"}
 STEP_RESULTS = {"ok", "error"}
 NOW = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
 

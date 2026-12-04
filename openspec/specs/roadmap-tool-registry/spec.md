@@ -24,11 +24,7 @@ A test MUST fail when a role table or a toolset names a tool that the registry d
 - **THEN** the test fails and its message names the table and the missing tool
 
 ### Requirement: One table chooses the tools of each host
-The stage toolset and the three job role tables SHALL read their names from the registry, and no second list of tool names SHALL remain in the roadmap jobs or in the MCP role tables.
-
-#### Scenario: The stage tools
-- **WHEN** a plan run asks for the tools of `base`
-- **THEN** the tools are the methods that the `stage` holder names, in table order
+The three job role tables SHALL read their names from the registry, and no second list of tool names SHALL remain in the roadmap jobs or in the MCP role tables.
 
 #### Scenario: The role tables
 - **WHEN** a role server lists the tools of its role
@@ -45,16 +41,12 @@ The registry SHALL name `brain_search` and `brain_show` as read-only tools of th
 - **WHEN** A test asks the tool names of the planning, implementation and review holders.
 - **THEN** Each table holds `brain_search` and `brain_show`, and the registry marks both read-only.
 
-### Requirement: Two jobs have a toolset setting
-The settings `roadmap.stage.toolset` and `roadmap.review.toolset` SHALL exist, and the tools of each value SHALL come from the registry. The agent of the implement job SHALL take the tools of the stock `Coder`, which the registry does not name.
+### Requirement: The review job has a toolset setting
+The setting `roadmap.review.toolset` SHALL exist, and the tools of each value SHALL come from the registry. The agent of the stage job and the agent of the implement job SHALL take the tools of the stock `Coder`, which the registry does not name.
 
 #### Scenario: The review default is base
 - **WHEN** a test reads the default of `roadmap.review.toolset`
 - **THEN** the value is `base`
-
-#### Scenario: The stage setting keeps its two values
-- **WHEN** a test reads `roadmap.stage.toolset`
-- **THEN** `base` names the nine stage tools, and `extended` names those nine and `references`, `read_issue` and `find_issues`
 
 #### Scenario: A value outside the setting is refused
 - **WHEN** a config file or a variable sets a review toolset other than `base`

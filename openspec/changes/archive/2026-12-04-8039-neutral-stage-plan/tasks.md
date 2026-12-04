@@ -90,11 +90,13 @@ Kind: behavior
 Kind: other
 
 - [x] 6.1 Remove the 13 legacy fields of the stage settings, the removed task and decision point, and the dashboards and instruments of `fix_plan` and the stage gates. Correct the stale command lines of `openspec/config.yaml`. The setting `step_tokens` stays, because both live ConfigMaps still hold `step_tokens: 64000` (AW-T7); this change removes the key from the committed ConfigMaps, and a later change deletes the setting.
-  - Verification: `$ ! git grep -n -E 'gate_returns|verify_repair_rounds|stage_review|stage\.verify_screen' -- src k8s docs`
+  - Verification: `$ ! git grep -n -E 'gate_returns|verify_repair_rounds|stage_review|stage\.verify_screen' -- src k8s docs ':!docs/adr'`
+  - Exception: the body text of ADR 0020 keeps the old names in its history.
 - [x] 6.2 Write the REMOVED and MODIFIED lists of the spec delta with a scratch script, and delete the change folders of closed issues that hold stage deltas.
   - Verification: `$ uv run devops openspec check`
 - [x] 6.3 Rewrite the documents that name a deleted command, row, gate, label or setting: the stage, roadmap workflow, cluster, job success, tools, implement and agentic jobs pages, the telemetry, errors, testing and contributing documents, `CONTEXT.md`, and the status history of the ADRs that the change touches. Rewrite the living specs that name the deleted `plan-check` command, the job `Plan Check` or the plan check, such as `openspec-check`, `pull-request-form`, `pr-grounding`, `roadmap-plan-check` and `roadmap-plan-recheck`. Stage 4 already deleted the `plan-check` and `plan-recheck` pages.
-  - Verification: `$ ! git grep -n -E 'check_gates|plan_stage|fix-plan|plan-check|plan-recheck|Plan Check' -- src tests docs k8s .github openspec/specs CONTEXT.md`
+  - Verification: `$ ! git grep -n -E 'check_gates|plan_stage|fix-plan|plan-check|plan-recheck|Plan Check' -- src tests docs k8s .github openspec/specs CONTEXT.md ':!docs/adr' ':!tests/fixtures' ':!tests/roadmap/stores/test_roadmap_store_removed_rows.py' ':!src/devops_cli/config/constants.py'`
+  - Exceptions: the ADR bodies 0018, 0021 and 0022 and their status history, two recorded eval fixtures, the marker `CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER`, which finds old comments, and the test of removed rows.
 - [x] 6.4 Regenerate and check the generated documents.
   - Verification: `$ uv run devops docs generate && git diff --exit-code && uv run devops docs check`
 - [x] 6.5 Validate every specification and change.
@@ -107,10 +109,10 @@ Kind: other
 
 ## Workflow follow-up
 
-- Follow-up issue: the planner sandbox (`cronjob-planner-run.yaml`, its network policy, the planner variable of the admission policy, `PLANNER_TEMPLATE`, ADR 0018, the spec `k8s-planner-run-job`) after this change rolls.
-- Follow-up issue: the OpenSpec telemetry and update-check opt-out in the agent shells.
-- Follow-up issue: dead code outside this scope (`recorded_check_in`).
-- Follow-up issue: delete the setting `roadmap.stage.step_tokens` after the live ConfigMaps hold no `step_tokens` key.
+- Follow-up issue #8433: the planner sandbox (`cronjob-planner-run.yaml`, its network policy, the planner variable of the admission policy, `PLANNER_TEMPLATE`, ADR 0018, the spec `k8s-planner-run-job`) after this change rolls.
+- Follow-up issue #8434: dead code outside this scope (`recorded_check_in`).
+- Follow-up issue #8435: the stage holders of the tool registry.
+- Follow-up issue #8431: delete the setting `roadmap.stage.step_tokens` after the live ConfigMaps hold no `step_tokens` key.
 - After the merge: close the issues that this change covers (#6846, #5218, #7946, #7231) and comment on the open issues that name the removed `fix-plan` step.
 
 - Pending a person: merge the change 8217, wait for the roll, and check that the ConfigMap grep of the Rollout section of the proposal prints 0 before this pull request leaves draft.

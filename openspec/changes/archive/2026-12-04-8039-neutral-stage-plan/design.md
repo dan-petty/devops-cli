@@ -4,9 +4,19 @@
 
 - One plan check. `validate_change` (`stage_validate.py`) runs `openspec validate <change> --strict` and stays as it is. An INFO finding counts as a problem on purpose, and the agent prompt says so.
 - One stage agent path. The phased `Coder` path stays with one neutral prompt in the form of `roadmap_implement.md`. The agent is not moved into `run_agent`, because that function is specific to the implement job and the stage container sits at 96 percent of its memory limit.
-- The agent phase prepares the workspace: branch check, `pre-commit --version`, hook install from the trusted copy of the configuration with the environment that the agent shell uses (`_environment`, `_trusted_config` and `_pre_commit` of `phases/agent.py` become public), and the `repository_warnings` text in the log and in the task text. Only the agent container installs hooks, because git gives its token to a hook that it starts. Publish runs `pre-commit --version` only.
+- The agent phase prepares the workspace.
+  - It checks the branch and runs `pre-commit --version`.
+  - It installs the hooks from the trusted copy of the configuration, with the environment that the agent shell uses. The functions `_environment`, `_trusted_config` and `_pre_commit` of `phases/agent.py` become public.
+  - It puts the `repository_warnings` text in the log and in the task text.
+  - Only the agent container installs hooks, because git gives its token to a hook that it starts. Publish runs `pre-commit --version` only.
 - Plan title and body are fixed text built by `plan_summary` and the issue number. A test asserts that the body holds no closing keyword and that the title passes the semantic title rule.
-- Stages run in this order, because the groups import each other and a whole group cannot go first: (1) the agent phase, (2) the row `fix-plan`, the row `plan_drift` and the label, then the planner, (3) prepare, publish and the held check, (4) the readers (`Plan Check`, `plan-check`, `plan-recheck`, `implement_parallel`), (5) the gates and `stage_form.py`, (6) settings, manifests, texts, specs, documents, generated files and the archive.
+- Stages run in this order, because the groups import each other and a whole group cannot go first.
+  1. The agent phase.
+  2. The row `fix-plan`, the row `plan_drift` and the label, then the planner.
+  3. Prepare, publish and the held check.
+  4. The readers (`Plan Check`, `plan-check`, `plan-recheck`, `implement_parallel`).
+  5. The gates and `stage_form.py`.
+  6. Settings, manifests, texts, specs, documents, generated files and the archive.
 - Each stage ends with the same proofs: the import check of `run.py` and the roadmap commands, `mypy --strict` on `src`, `devops docs generate` with no diff and `devops docs check`, the tests of `tests/docs`, the scoped tests of the stage, and `ruff check --select F401,F811`.
 - A module goes only after a per-module importer scan (`git grep`) finds no importer. Stays: `stage_pull_files.py`, `stage_verify.py` and its prompts (the refine judge reads them), `stage_run_allowlist`, `plan_summary` and the other shared helpers.
 - The `STAGE_EVAL` blocker and `STAGE_CHANGE_TRIGGER_PATHS` of `github/merge_readiness.py` go in the first commit of stage 2, because this change edits every file that they list.

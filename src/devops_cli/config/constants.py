@@ -4392,9 +4392,9 @@ CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS: Final[int] = 1800
 # cache Valkey (#7293). The admission policy `roadmap-service-jobs` admits these keys in
 # `valueFrom` and no other. A container that holds the App key also reads the password of the
 # cache, so the shared tier of the project brain answers in a Job as it does in the Service. The
-# container `agent` of a runner Job holds only the key of the gateway. The MCP clients of the
-# stage and implement jobs are off (`roadmap.stage.mcp`, `roadmap.implement.mcp`), and the MCP
-# server accepts one token for every role, so the pods get no MCP token.
+# container `agent` of a runner Job holds only the key of the gateway. The stage and implement
+# jobs have no MCP client, and the MCP server accepts one token for every role, so the pods get
+# no MCP token.
 CONST_ROADMAP_STAGE_JOB_SECRET_KEYS: Final[tuple[str, ...]] = (
     "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
     "DEVOPS_CLI_AI_API_KEY",
