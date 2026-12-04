@@ -84,9 +84,13 @@ def _validate_vault_path(path: str) -> None:
 
 
 app = new_typer(help="Enterprise HashiCorp Vault secret broker commands", no_args_is_help=False)
+token_app = new_typer(help="Manage HashiCorp Vault tokens", no_args_is_help=True)
+leases_app = new_typer(help="Manage HashiCorp Vault dynamic secret leases", no_args_is_help=True)
+app.add_typer(token_app, name="token")
+app.add_typer(leases_app, name="leases")
 
 
-@app.command("status")
+@app.command("health")
 @dry_run_class("request-plan")
 def vault_status(
     vault_addr: Annotated[
@@ -107,7 +111,7 @@ def vault_status(
 
     if dry_run or is_dry_run():
         render_request_plan(
-            "Planned requests for devops vault status (DRY RUN):",
+            "Planned requests for devops vault health (DRY RUN):",
             plan_vault_status(broker.vault_addr),
         )
         return None
@@ -130,7 +134,7 @@ def vault_status(
     return None
 
 
-@app.command("get")
+@app.command("read")
 @dry_run_class("request-plan")
 def vault_get(
     path: Annotated[
@@ -166,7 +170,7 @@ def vault_get(
 
     if dry_run or is_dry_run():
         render_request_plan(
-            f"Planned requests for devops vault get {path} (DRY RUN):",
+            f"Planned requests for devops vault read {path} (DRY RUN):",
             plan_vault_get(path, broker.vault_addr),
         )
         return None
@@ -197,7 +201,7 @@ def _render_secret(path: str, key: str | None, lookup: VaultSecretLookup, *, sho
         print_info(f"Answered from the OS keyring: {lookup.fallback_reason}.", safe=True)
 
 
-@app.command("set")
+@app.command("write")
 @dry_run_class("request-plan")
 def vault_set(
     path: Annotated[
@@ -233,7 +237,7 @@ def vault_set(
 
     if dry_run or is_dry_run():
         render_request_plan(
-            f"Planned requests for devops vault set {path} (DRY RUN):",
+            f"Planned requests for devops vault write {path} (DRY RUN):",
             plan_vault_set(path, list(payload.keys()), broker.vault_addr),
         )
         return None
@@ -422,11 +426,11 @@ def _store_login(token: str, broker: VaultSecretBroker) -> None:
 
 
 # =============================================================================
-# Command: devops vault logout
+# Command: devops vault token revoke-self
 # =============================================================================
 
 
-@app.command("logout")
+@token_app.command("revoke-self")
 @dry_run_class("request-plan")
 def vault_logout(
     dry_run: Annotated[
@@ -452,13 +456,13 @@ def vault_logout(
         if not addr:
             addr = "https://vault.example.com:8200"
         render_request_plan(
-            "Planned requests for devops vault logout (DRY RUN):",
+            "Planned requests for devops vault token revoke-self (DRY RUN):",
             plan_vault_logout(vault_addr=addr),
         )
         return
     raw_record = _read_stored_login()
     if raw_record is None:
-        print_success("No Vault token is stored; nothing to log out.")
+        print_success("No Vault token is stored; nothing to revoke.")
         return
     login = _parse_stored_login(raw_record)
     revoke_failure = _revoke_stored_login(login)
@@ -522,16 +526,16 @@ def _delete_stored_login() -> None:
 
 
 # =============================================================================
-# Command: devops vault leases
+# Command: devops vault leases revoke
 # =============================================================================
 
 
-@app.command("leases")
+@leases_app.command("revoke")
 @dry_run_class("request-plan")
 def vault_leases(
-    revoke: Annotated[
+    lease_id: Annotated[
         str,
-        typer.Option("--revoke", help="Revoke a single lease by id"),
+        typer.Argument(help="Lease id to revoke"),
     ],
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
@@ -542,21 +546,21 @@ def vault_leases(
     broker = VaultSecretBroker()
     if dry_run or is_dry_run():
         render_request_plan(
-            "Planned requests for devops vault leases (DRY RUN):",
-            plan_vault_leases(revoke, broker.vault_addr),
+            "Planned requests for devops vault leases revoke (DRY RUN):",
+            plan_vault_leases(lease_id, broker.vault_addr),
         )
         return
 
-    revoke_lease(broker, revoke)
-    print_success(f"Revoked lease '{mask_secrets(revoke)}'.")
+    revoke_lease(broker, lease_id)
+    print_success(f"Revoked lease '{mask_secrets(lease_id)}'.")
 
 
 # =============================================================================
-# Command: devops vault audit
+# Command: devops vault audit-log
 # =============================================================================
 
 
-@app.command("audit")
+@app.command("audit-log")
 @dry_run_class("no-external-request")
 def vault_audit(
     output_format: Annotated[

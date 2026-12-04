@@ -21,7 +21,7 @@ from devops_cli.security.vault_http import vault_url
 
 
 def plan_vault_status(vault_addr: str) -> list[PlannedRequest]:
-    """Generate planned requests for vault status."""
+    """Generate planned requests for vault health."""
     return [
         PlannedRequest(
             method="GET",
@@ -31,7 +31,7 @@ def plan_vault_status(vault_addr: str) -> list[PlannedRequest]:
 
 
 def plan_vault_get(path: str, vault_addr: str) -> list[PlannedRequest]:
-    """Generate planned requests for vault get."""
+    """Generate planned requests for vault read."""
     clean_path, _ = parse_vault_uri(path)
     return [
         PlannedRequest(
@@ -46,7 +46,7 @@ def plan_vault_set(
     keys: Sequence[str],
     vault_addr: str,
 ) -> list[PlannedRequest]:
-    """Generate planned requests for vault set."""
+    """Generate planned requests for vault write."""
     clean_path, _ = parse_vault_uri(path)
     payload = {k: "<value>" for k in keys}
     return [
@@ -101,7 +101,7 @@ def plan_vault_login(
 
 
 def plan_vault_logout(vault_addr: str) -> list[PlannedRequest]:
-    """Generate planned requests for vault logout."""
+    """Generate planned requests for vault token revoke-self."""
     return [
         PlannedRequest(
             method="POST",
@@ -111,7 +111,7 @@ def plan_vault_logout(vault_addr: str) -> list[PlannedRequest]:
 
 
 def plan_vault_leases(revoke: str, vault_addr: str) -> list[PlannedRequest]:
-    """Generate planned requests for vault leases."""
+    """Generate planned requests for vault leases revoke."""
     return [
         PlannedRequest(
             method="POST",

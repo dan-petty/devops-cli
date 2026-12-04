@@ -158,8 +158,8 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`valkey_info`](#valkey_info) | `true` | Inspect server configuration, memory allocation, and operational metrics. |
 | [`valkey_ping`](#valkey_ping) | `true` | Test connection and measure round-trip latency to the Valkey server. |
 | [`valkey_stats`](#valkey_stats) | `true` | Display quick diagnostic summary of server health, memory, and keys. |
-| [`vault_get`](#vault_get) | `true` | Fetch a secret from Vault, or from the OS keyring when Vault cannot answer.  The keyring answers only with no usable token, when Vault has no value at the path, or when Vault is unreachable; never after Vault rejects the token. The output names the source. |
-| [`vault_status`](#vault_status) | `true` | Inspect HashiCorp Vault cluster health and initialization status.  The health endpoint needs no token, and none is sent. The Token row names where the token other commands would use comes from, and why a stored token is not used for this address. |
+| [`vault_health`](#vault_health) | `true` | Inspect HashiCorp Vault cluster health and initialization status.  The health endpoint needs no token, and none is sent. The Token row names where the token other commands would use comes from, and why a stored token is not used for this address. |
+| [`vault_read`](#vault_read) | `true` | Fetch a secret from Vault, or from the OS keyring when Vault cannot answer.  The keyring answers only with no usable token, when Vault has no value at the path, or when Vault is unreachable; never after Vault rejects the token. The output names the source. |
 | [`vault_sync`](#vault_sync) | `false` | Synchronize secrets from Vault into OS Keyring for offline/local CLI operations.  Reads Vault alone. A path with no secret fails, and a field named like the entry that holds the `devops vault login` token is never written. |
 
 ---
@@ -2583,7 +2583,22 @@ Display quick diagnostic summary of server health, memory, and keys.
 
 *No parameters required.*
 
-### `vault_get`
+### `vault_health`
+
+Inspect HashiCorp Vault cluster health and initialization status.
+
+The health endpoint needs no token, and none is sent. The Token row names where the token
+other commands would use comes from, and why a stored token is not used for this address.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
+### `vault_read`
 
 Fetch a secret from Vault, or from the OS keyring when Vault cannot answer.
 
@@ -2598,21 +2613,6 @@ Vault is unreachable; never after Vault rejects the token. The output names the 
 |---|---|---|---|---|
 | `path` | `string` | Yes | - | Vault secret path (e.g. secret/data/myapp or vault://secret/data/myapp#token) |
 | `key` | `string` | No | - | Specific secret field key to extract |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
-### `vault_status`
-
-Inspect HashiCorp Vault cluster health and initialization status.
-
-The health endpoint needs no token, and none is sent. The Token row names where the token
-other commands would use comes from, and why a stored token is not used for this address.
-
-**Annotations:** `readOnlyHint: true`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `vault_sync`

@@ -183,15 +183,15 @@ def test_get_status_reports_an_unreachable_vault(web: WebFake) -> None:
 
 
 def test_cli_vault_status_dry_run(cli: Callable[..., Any]) -> None:
-    """Test devops vault status CLI subcommand with dry-run."""
-    res = cli(["vault", "status", "--dry-run"])
+    """Test devops vault health CLI subcommand with dry-run."""
+    res = cli(["vault", "health", "--dry-run"])
     assert res.exit_code == 0
     assert "/v1/sys/health" in res.output
 
 
 def test_cli_vault_get_dry_run(cli: Callable[..., Any]) -> None:
-    """Test devops vault get CLI subcommand with dry-run."""
-    res = cli(["vault", "get", "secret/data/app", "--key", "token", "--dry-run"])
+    """Test devops vault read CLI subcommand with dry-run."""
+    res = cli(["vault", "read", "secret/data/app", "--key", "token", "--dry-run"])
     assert res.exit_code == 0
     assert "secret/data/app" in res.output
 
@@ -366,7 +366,7 @@ def test_status_never_sends_a_token(
         monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
 
     web.respond("GET", "https://example.com/v1/sys/health", 200, {"initialized": True})
-    res = cli(["vault", "status", "--addr", "https://example.com"])
+    res = cli(["vault", "health", "--addr", "https://example.com"])
 
     assert (
         res.exit_code,

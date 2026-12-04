@@ -143,14 +143,15 @@ def test_the_words_are_lower_case_and_not_empty() -> None:
     assert all(word and word == word.lower() for word in CONST_MCP_SECRET_PARAMETER_WORDS)
 
 
-def test_vault_set_is_not_a_tool() -> None:
-    """`vault_set` stores the values that a model would write, so a person runs it at the shell."""
+def test_vault_write_is_not_a_tool() -> None:
+    """`vault_write` stores the values that a model would write, so a person runs it at the shell."""
+    assert "vault_write" not in _published_parameters()
     assert "vault_set" not in _published_parameters()
 
 
-def test_vault_get_publishes_no_option_that_shows_the_value() -> None:
+def test_vault_read_publishes_no_option_that_shows_the_value() -> None:
     """A tool never returns a credential: `show` would print the value into the reply."""
-    assert "show" not in _published_parameters()["vault_get"]
+    assert "show" not in _published_parameters()["vault_read"]
 
 
 def test_docker_sign_refuses_a_token_that_is_not_a_reference() -> None:

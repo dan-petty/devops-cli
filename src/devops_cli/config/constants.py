@@ -465,8 +465,8 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("valkey", "info"), 30.0, True, False),
     (("valkey", "ping"), 30.0, True, False),
     (("valkey", "stats"), 30.0, True, False),
-    (("vault", "get"), 60.0, True, False),
-    (("vault", "status"), 30.0, True, False),
+    (("vault", "read"), 60.0, True, False),
+    (("vault", "health"), 30.0, True, False),
     (("vault", "sync"), 60.0, False, False),
 )
 

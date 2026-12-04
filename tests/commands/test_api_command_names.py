@@ -32,12 +32,14 @@ from devops_cli.prometheus.prometheus_plans import (
     plan_prometheus_rules,
     plan_prometheus_targets,
 )
+from devops_cli.security.vault_plans import plan_vault_status
 
 Cli = Callable[..., Any]
 
 _API_PREFIX_SEGMENTS = frozenset({"api", "client", "v1", "v2", "v3", "v4"})
 _ID_LOCATOR_SEGMENTS = frozenset({"uid"})
 _SINGLETON_RESOURCES = frozenset({"configurations"})
+_NOUN_ONLY_GET_RESOURCES = frozenset({"health"})
 _COLLECTION_VERBS = {
     "GET": "list",
     "POST": "create",
@@ -93,6 +95,8 @@ def _derive_resource_and_verb(
             return resource, verb
 
     resource = last.replace("_", "-")
+    if upper_method == "GET" and resource in _NOUN_ONLY_GET_RESOURCES:
+        return resource, ""
     verb = (
         "get"
         if upper_method == "GET" and resource in _SINGLETON_RESOURCES
@@ -109,7 +113,8 @@ def expected_command_path(
 ) -> str:
     """Derive the expected `devops <group> <resource> <verb>` path from one API route."""
     resource, verb = _derive_resource_and_verb(method, target, sample_ids)
-    return "devops " + " ".join((*group, resource, verb))
+    suffix = (resource, verb) if verb else (resource,)
+    return "devops " + " ".join((*group, *suffix))
 
 
 def check_api_command_name(
@@ -249,12 +254,22 @@ COVERED_API_COMMANDS: tuple[CoveredApiCommand, ...] = (
         plan_factory=lambda: plan_cloudflare_access_policies(app_id="app-1", account_id="acc-1"),
         sample_ids=frozenset({"acc-1", "app-1"}),
     ),
+    CoveredApiCommand(
+        group=("vault",),
+        cli_path=("vault", "health"),
+        dry_run_argv=("vault", "health", "--addr", "https://vault.example.com", "--dry-run"),
+        plan_factory=lambda: plan_vault_status("https://vault.example.com"),
+        sample_ids=frozenset({"demo"}),
+    ),
 )
 
 
 @pytest.mark.parametrize("spec", COVERED_API_COMMANDS, ids=lambda item: " ".join(item.cli_path))
-def test_covered_api_commands_match_route_names(cli: Cli, spec: CoveredApiCommand) -> None:
+def test_covered_api_commands_match_route_names(
+    cli: Cli, spec: CoveredApiCommand, keyring_store: Any
+) -> None:
     """Each covered API command resolves in the CLI tree and matches its dry-run route name."""
+    _ = keyring_store
     assert resolve_devops_argv(spec.dry_run_argv) is None
     res = cli(*spec.dry_run_argv)
     assert res.exit_code == 0
@@ -462,3 +477,67 @@ def test_cloudflare_flags_and_force_short_option_contract(cli: Cli) -> None:
     ):
         leaf_opts = {o for p in leaf.params for o in p.opts}
         assert expected <= leaf_opts
+
+
+@pytest.mark.parametrize(
+    "removed_argv",
+    [
+        ("vault", "status", "--help"),
+        ("vault", "get", "--help"),
+        ("vault", "set", "--help"),
+        ("vault", "logout", "--help"),
+        ("vault", "leases", "--revoke", "lease-1"),
+        ("vault", "audit", "--help"),
+    ],
+)
+def test_removed_vault_command_paths_exit_2(
+    cli: Cli,
+    removed_argv: tuple[str, ...],
+) -> None:
+    """Every removed Vault command path or old flag exits 2 (#5234)."""
+    res = cli(*removed_argv)
+    assert res.exit_code == 2
+
+
+@pytest.mark.parametrize(
+    "active_argv",
+    [
+        ("vault", "health", "--help"),
+        ("vault", "read", "--help"),
+        ("vault", "write", "--help"),
+        ("vault", "token", "revoke-self", "--help"),
+        ("vault", "leases", "revoke", "--help"),
+        ("vault", "audit-log", "--help"),
+        ("vault", "sync", "--help"),
+        ("vault", "login", "--help"),
+    ],
+)
+def test_renamed_and_retained_vault_command_paths_answer_help(
+    cli: Cli,
+    active_argv: tuple[str, ...],
+) -> None:
+    """Renamed and retained Vault commands answer `--help` (#5234)."""
+    res = cli(*active_argv)
+    assert res.exit_code == 0
+
+
+def test_mcp_exposure_and_tools_registry_hold_renamed_vault_tools() -> None:
+    """`CONST_MCP_EXPOSURE_TABLE` and the MCP registry hold renamed Vault tools and zero old names (#5234)."""
+    from devops_cli.ai.mcp.server import list_mcp_tools
+    from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
+    from devops_cli.roadmap.tools import TOOLS
+
+    exposed_paths = {entry[0] for entry in CONST_MCP_EXPOSURE_TABLE}
+    assert ("vault", "health") in exposed_paths
+    assert ("vault", "read") in exposed_paths
+    assert ("vault", "sync") in exposed_paths
+    for stale_path in (("vault", "status"), ("vault", "get")):
+        assert stale_path not in exposed_paths
+
+    mcp_names = {tool.name for tool in list_mcp_tools()}
+    assert "vault_health" in mcp_names
+    assert "vault_read" in mcp_names
+    assert "vault_sync" in mcp_names
+    for stale_tool in ("vault_status", "vault_get", "vault_set", "vault_write"):
+        assert stale_tool not in mcp_names
+        assert stale_tool not in TOOLS

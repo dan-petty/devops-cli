@@ -1,0 +1,33 @@
+## RENAMED Requirements
+- FROM: `### Requirement: The MCP tool vault_status publishes no address`
+- TO: `### Requirement: The MCP tool vault_health publishes no address`
+
+## MODIFIED Requirements
+
+### Requirement: The MCP tool vault_health publishes no address
+The MCP tool `vault_health` SHALL publish no `vault_addr` parameter. It SHALL publish `dry_run` and no other parameter. Its request SHALL go to the Vault that `VAULT_ADDR` or `DEVOPS_CLI_VAULT_ADDR` names, and its path SHALL be `/v1/sys/health`. A call that gives `vault_addr` SHALL fail and send no request. A call with neither variable set SHALL fail, send no request, and name both variables in its error.
+
+#### Scenario: The tool schema
+- **WHEN** an MCP client lists the tools
+- **THEN** `vault_health` publishes the parameter `dry_run` and no other
+
+#### Scenario: A call that gives an address
+- **WHEN** a client calls `vault_health` with `vault_addr` set to `http://127.0.0.1:8200/some/path?x=`
+- **THEN** the call fails and the socket gets no dial to that host
+- **AND** the reply holds no value from an answer of that host
+
+#### Scenario: The configured Vault
+- **WHEN** a client calls `vault_health` with no argument and `VAULT_ADDR` is `http://example.com:8200`
+- **THEN** the tool sends `GET /v1/sys/health` to `example.com` on port 8200
+- **AND** the tool returns the version and cluster name of the answer
+
+#### Scenario: No configured Vault
+- **WHEN** a client calls `vault_health` with no argument and neither `VAULT_ADDR` nor `DEVOPS_CLI_VAULT_ADDR` is set
+- **THEN** the call fails, the socket gets no dial, and the error names `VAULT_ADDR` and `DEVOPS_CLI_VAULT_ADDR`
+
+### Requirement: The command keeps its address option
+`devops vault health` SHALL keep the option `--addr` for a person at the command line.
+
+#### Scenario: A person gives an address
+- **WHEN** a person runs `devops vault health --addr http://example.com:8201`
+- **THEN** the request goes to `example.com` on port 8201
