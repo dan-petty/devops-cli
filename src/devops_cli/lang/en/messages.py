@@ -517,6 +517,9 @@ class OpenSpecMessages:
     scaffold_marker_present: str = (
         "{path} still holds the scaffold marker: replace every line that needs author input."
     )
+    release_image_missing: str = (
+        '{spec}: requirement "{requirement}" does not name `{image}`, which {workflow} builds.'
+    )
     regenerated: str = "Regenerated the OpenSpec skills under the isolated custom profile."
     archived: str = "Archived {change}. Every spec and change validates."
     archive_failed: str = (

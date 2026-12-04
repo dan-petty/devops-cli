@@ -8,7 +8,7 @@ Check the OpenSpec change folders, regenerate the agent skills and archive a cha
 
 ## `devops openspec check`
 
-**Run the OpenSpec gate: validate every change and archived change, render the instructions every agent reads, and find a requirement that two changes rewrite. Exits 1 on any problem.**
+**Run the OpenSpec gate: validate every change and archived change, render the instructions every agent reads, check release image specs against the publish matrix, and find a requirement that two changes rewrite. Exits 1 on any problem.**
 
 ```bash
 devops openspec check

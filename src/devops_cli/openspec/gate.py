@@ -12,6 +12,8 @@ that `npm ci` installed in the checkout, else the `openspec` on PATH. It runs th
    tool warns with exit 0 about a rule it ignores or a context it drops.
 5. The overlap check: no requirement is rewritten by two active changes.
 6. The scaffold check: no file of an active change holds the scaffold marker.
+7. The release images check: `One build per image` in `openspec/specs/release-images/spec.md`
+   names every matrix image of `.github/workflows/publish.yml`.
 
 The gate compares no version of the tool and no file that the tool generates. npm installs the
 version that `package-lock.json` pins, and OpenSpec owns the text of its skills, so an update of
@@ -28,6 +30,7 @@ check vacuously.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -35,6 +38,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
+
+import yaml
 
 from devops_cli.config.commands import BIN_OPENSPEC, build_openspec_cmd
 from devops_cli.config.constants import (
@@ -78,6 +83,9 @@ PROBE_PLACEHOLDER = "<probe>"
 CHANGE_PLACEHOLDER = "<change>"
 # The arguments of the run that makes the probe change.
 _PROBE_ARGS: tuple[str, ...] = ("new", "change", CONST_OPENSPEC_PROBE_CHANGE)
+_PUBLISH_WORKFLOW_PATH: Final[Path] = Path(".github/workflows/publish.yml")
+_RELEASE_IMAGES_SPEC_PATH: Final[Path] = Path("openspec/specs/release-images/spec.md")
+_RELEASE_IMAGES_REQUIREMENT: Final[str] = "One build per image"
 
 
 # Delta operations whose requirement texts merge into specs on archive and must fit REQUIREMENT_MAX_CHARS.
@@ -94,6 +102,7 @@ class GateCheck(StrEnum):
     INSTRUCTIONS = "instructions"
     OVERLAP = "overlap"
     SCAFFOLD = "scaffold"
+    RELEASE_IMAGES = "release images"
 
 
 @dataclass(frozen=True)
@@ -222,6 +231,63 @@ def _scaffold_findings(root: Path) -> list[GateFinding]:
     return findings
 
 
+def _publish_matrix_images(workflow_path: Path) -> list[str]:
+    """Return the image names from the `image` job matrix in `.github/workflows/publish.yml`."""
+    node: Any = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+    for key in ("jobs", "image", "strategy", "matrix"):
+        if not isinstance(node, Mapping):
+            return []
+        node = node.get(key)
+    include = node.get("include") if isinstance(node, Mapping) else None
+    if not isinstance(include, list):
+        return []
+    return [
+        image
+        for entry in include
+        if isinstance(entry, Mapping) and isinstance(image := entry.get("image"), str) and image
+    ]
+
+
+def _requirement_statement(spec_path: Path, requirement: str) -> str | None:
+    """Return the statement text of `requirement` up to its first `####` or next heading."""
+    header = f"### Requirement: {requirement}"
+    body: list[str] = []
+    collecting = False
+    for line in spec_path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not collecting:
+            collecting = stripped == header
+            continue
+        if stripped.startswith(("####", "###", "##")):
+            break
+        body.append(line)
+    return "\n".join(body) if collecting else None
+
+
+def _release_image_findings(root: Path) -> list[GateFinding]:
+    """Report each release matrix image omitted from `One build per image` (#7971)."""
+    workflow_path = root / _PUBLISH_WORKFLOW_PATH
+    spec_path = root / _RELEASE_IMAGES_SPEC_PATH
+    if not workflow_path.is_file() or not spec_path.is_file():
+        return []
+    statement = _requirement_statement(spec_path, _RELEASE_IMAGES_REQUIREMENT)
+    if statement is None:
+        return []
+    return [
+        GateFinding(
+            GateCheck.RELEASE_IMAGES,
+            MESSAGES.openspec.release_image_missing.format(
+                spec=_RELEASE_IMAGES_SPEC_PATH.as_posix(),
+                requirement=_RELEASE_IMAGES_REQUIREMENT,
+                image=image,
+                workflow=_PUBLISH_WORKFLOW_PATH.as_posix(),
+            ),
+        )
+        for image in _publish_matrix_images(workflow_path)
+        if re.search(rf"(?<![\w-]){re.escape(image)}(?![\w-])", statement) is None
+    ]
+
+
 def check_openspec(root: Path) -> list[GateFinding]:
     """Every problem the checks find in the checkout at `root`; none when it is sound. A
     checkout with no `openspec/config.yaml` has nothing to check, and that is the one problem.
@@ -246,6 +312,7 @@ def check_openspec(root: Path) -> list[GateFinding]:
             *_instruction_findings(tool, root),
             *_overlap_findings(deltas_by_change, delta_error),
             *_scaffold_findings(root),
+            *_release_image_findings(root),
         ]
 
 
