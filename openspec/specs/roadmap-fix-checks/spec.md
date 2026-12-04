@@ -73,7 +73,7 @@ The Service SHALL build the implement and the fix-checks Jobs from the suspended
 
 #### Scenario: The admission policy admits a fix Job
 - **WHEN** the seam builds the fix-checks Job of pull request 7 of `example/project` with or without `--confirm`, suspended or not
-- **THEN** the Job has the runner image, the args only, 4 CPU with 11Gi as request and limit, the component `roadmap-fix-checks`, no `implement-repo` label
+- **THEN** the Job has the runner image, the args only, 4 CPU with 16Gi as request and limit, the component `roadmap-fix-checks`, no `implement-repo` label
 
 #### Scenario: A running fix Job holds no implement lock
 - **WHEN** a fix-checks Job runs and a new implement unit is due with a free place

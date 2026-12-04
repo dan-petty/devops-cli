@@ -209,14 +209,17 @@ spec:
                   mountPath: /config
                   readOnly: true
               resources:
-                # The size of the one container that ran the whole stage Job before #6814. The
-                # admission policy pins these four values for `agent` of a stage Job.
+                # The admission policy pins these four values for `agent` of a stage Job. The
+                # memory is the 12 to 16 GiB that the owner set after the kernel killed the stage
+                # Jobs of two items in `agent` at the old limit of 2Gi (#8488). The request of
+                # 12Gi keeps the pod off a node with less allocatable memory, so no node
+                # holds a limit that it cannot give.
                 requests:
                   cpu: 250m
-                  memory: 1Gi
+                  memory: 12Gi
                 limits:
                   cpu: "1"
-                  memory: 2Gi
+                  memory: 16Gi
           containers:
             - name: publish
               image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
