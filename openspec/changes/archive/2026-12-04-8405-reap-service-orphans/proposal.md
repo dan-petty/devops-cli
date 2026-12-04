@@ -21,13 +21,13 @@ None.
 
 - `roadmap-service-deployment`: the Service image reaps the orphans of a command.
 - `mcp-server-image`: the MCP server image reaps the orphans of a command.
-- `roadmap-service-alerts`: the process alert warns before the pod limit.
+- `roadmap-service-alerts`: the process alert warns before the pod limit, and a selector of the group can read the cAdvisor series of a pod of namespace `devops`.
 
 ## Impact
 
 - `deployment/roadmap-service` and `deployment/mcp-server`. Both set only `args`, so the new entrypoint applies to them.
 - The Argo WorkflowTemplates `devops-cli-noop`, `rag-ingest` and `roadmap-resolve` set `command: [devops]` on the Service image. They do not use the entrypoint and keep their behavior. Each step ends after one command.
-- A SIGTERM now reaches `devops` as a child of `tini`. The Service drains and waits for the last scrape as before, because uvicorn runs its lifespan to the end before it sends SIGTERM again. That second signal now ends the process after the telemetry export, and the `atexit` hooks do not run. As PID 1, the kernel dropped it.
+- A SIGTERM now reaches `devops` as a child of `tini`. The Service drains and waits for the last scrape as before, because uvicorn runs its lifespan to the end before it sends SIGTERM again. That second signal now ends the process after the telemetry export, and the `atexit` hooks do not run. When `devops` was PID 1, the kernel dropped it.
 
 ## Feasibility
 

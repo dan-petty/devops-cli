@@ -301,8 +301,9 @@ tests:
 
   # The series with empty `container` and `image` labels is the pod cgroup, and its
   # `container_threads_max` is the limit of the pod (#8405). A node with no pod limit gives 0. The
-  # agent pod has a container series near the limit, but its pod series stays low.
-  - name: The tasks above half of the pod limit fire after 15 minutes; a pod with no limit, a container series and another namespace do not count
+  # agent pod has a container series and a pause series near the limit, but its pod series stays
+  # low. The MCP server pod stays at 45% of its limit.
+  - name: The tasks above half of the pod limit fire after 15 minutes; a pod below half, a pod with no limit, a container series, a pause series and another namespace do not count
     interval: 1m
     input_series:
       - series: 'container_threads{namespace="devops", pod="roadmap-service-7d9f8b6c5-x2x4z", container="", image=""}'
@@ -317,6 +318,14 @@ tests:
         values: '4000x40'
       - series: 'container_threads_max{namespace="devops", pod="devops-cli-implement-example-x2x4z", container="agent", image="ghcr.io/example/runner"}'
         values: '4096x40'
+      - series: 'container_threads{namespace="devops", pod="devops-cli-implement-example-x2x4z", container="", image="registry.k8s.io/pause"}'
+        values: '4000x40'
+      - series: 'container_threads_max{namespace="devops", pod="devops-cli-implement-example-x2x4z", container="", image="registry.k8s.io/pause"}'
+        values: '4096x40'
+      - series: 'container_threads{namespace="devops", pod="mcp-server-6b7c8d9f5-k2m4p", container="", image=""}'
+        values: '1843x40'
+      - series: 'container_threads_max{namespace="devops", pod="mcp-server-6b7c8d9f5-k2m4p", container="", image=""}'
+        values: '4096x40'
       - series: 'container_threads{namespace="devops", pod="valkey-roadmap-5ddd4f699-6vw6s", container="", image=""}'
         values: '3000x40'
       - series: 'container_threads_max{namespace="devops", pod="valkey-roadmap-5ddd4f699-6vw6s", container="", image=""}'
@@ -327,6 +336,9 @@ tests:
         values: '4096x40'
     alert_rule_test:
       - eval_time: 12m
+        alertname: DevopsPodProcessesNearLimit
+        exp_alerts: []
+      - eval_time: 20m
         alertname: DevopsPodProcessesNearLimit
         exp_alerts: []
       - eval_time: 25m
