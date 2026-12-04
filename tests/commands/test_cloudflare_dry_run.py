@@ -32,13 +32,17 @@ runner = CliRunner()
 
 CLOUDFLARE_COMMANDS = [
     ("cloudflare status", cloudflare_status, ["cloudflare", "status", "--dry-run"]),
-    ("cloudflare dns list", dns_list, ["cloudflare", "dns", "list", "--dry-run"]),
     (
-        "cloudflare dns sync",
+        "cloudflare dns-records list",
+        dns_list,
+        ["cloudflare", "dns-records", "list", "--dry-run"],
+    ),
+    (
+        "cloudflare dns-records sync",
         dns_sync,
         [
             "cloudflare",
-            "dns",
+            "dns-records",
             "sync",
             "--domain",
             "example.com",
@@ -48,21 +52,30 @@ CLOUDFLARE_COMMANDS = [
         ],
     ),
     (
-        "cloudflare dns delete",
+        "cloudflare dns-records delete",
         dns_delete,
-        ["cloudflare", "dns", "delete", "test.example.com", "--dry-run"],
+        ["cloudflare", "dns-records", "delete", "test.example.com", "--dry-run"],
     ),
     (
-        "cloudflare tunnel routes",
+        "cloudflare tunnel configurations get",
         tunnel_routes,
-        ["cloudflare", "tunnel", "routes", "--tunnel-id", "test-tunnel", "--dry-run"],
+        [
+            "cloudflare",
+            "tunnel",
+            "configurations",
+            "get",
+            "--tunnel-id",
+            "test-tunnel",
+            "--dry-run",
+        ],
     ),
     (
-        "cloudflare tunnel sync",
+        "cloudflare tunnel configurations sync",
         tunnel_sync,
         [
             "cloudflare",
             "tunnel",
+            "configurations",
             "sync",
             "--tunnel-id",
             "test-tunnel",
@@ -71,13 +84,18 @@ CLOUDFLARE_COMMANDS = [
             "--dry-run",
         ],
     ),
-    ("cloudflare access status", access_status, ["cloudflare", "access", "status", "--dry-run"]),
     (
-        "cloudflare access sync",
+        "cloudflare access apps list",
+        access_status,
+        ["cloudflare", "access", "apps", "list", "--dry-run"],
+    ),
+    (
+        "cloudflare access apps sync",
         access_sync,
         [
             "cloudflare",
             "access",
+            "apps",
             "sync",
             "--domain",
             "example.com",
@@ -87,9 +105,9 @@ CLOUDFLARE_COMMANDS = [
         ],
     ),
     (
-        "cloudflare access policies",
+        "cloudflare access apps policies list",
         access_policies,
-        ["cloudflare", "access", "policies", "app-12345", "--dry-run"],
+        ["cloudflare", "access", "apps", "policies", "list", "app-12345", "--dry-run"],
     ),
 ]
 
@@ -142,21 +160,21 @@ def test_cloudflare_json_dry_run_output(refuse_requests: list[str]) -> None:
     assert "requests" in data_status
     assert "token" in data_status
 
-    # 3. dns list
+    # 3. dns-records list
     res_dns_list = runner.invoke(
-        app, ["cloudflare", "dns", "list", "--format", "json", "--dry-run"]
+        app, ["cloudflare", "dns-records", "list", "--format", "json", "--dry-run"]
     )
     assert res_dns_list.exit_code == 0, res_dns_list.output
     data_dns_list = json.loads(res_dns_list.output)
     assert data_dns_list.get("dry_run") is True
     assert "requests" in data_dns_list
 
-    # 4. dns sync
+    # 4. dns-records sync
     res_dns_sync = runner.invoke(
         app,
         [
             "cloudflare",
-            "dns",
+            "dns-records",
             "sync",
             "--domain",
             "example.com",
@@ -171,12 +189,13 @@ def test_cloudflare_json_dry_run_output(refuse_requests: list[str]) -> None:
     assert data_dns_sync.get("dry_run") is True
     assert "requests" in data_dns_sync
 
-    # 5. tunnel sync
+    # 5. tunnel configurations sync
     res_tunnel_sync = runner.invoke(
         app,
         [
             "cloudflare",
             "tunnel",
+            "configurations",
             "sync",
             "--tunnel-id",
             "test-tunnel",
@@ -192,12 +211,13 @@ def test_cloudflare_json_dry_run_output(refuse_requests: list[str]) -> None:
     assert data_tunnel_sync.get("dry_run") is True
     assert "requests" in data_tunnel_sync
 
-    # 6. access sync
+    # 6. access apps sync
     res_access_sync = runner.invoke(
         app,
         [
             "cloudflare",
             "access",
+            "apps",
             "sync",
             "--domain",
             "example.com",

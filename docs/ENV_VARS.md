@@ -124,7 +124,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_CI_GATE_SLOTS` | `ci.gate_slots` | No | Number of CPU-heavy devops ci gates that run at once on this host (default: one for each 16 CPUs) |
 | `DEVOPS_CLI_CLOUDFLARE_ACCESS_ALLOWED_EMAILS` | `cloudflare.access.allowed_emails` | No | List of email addresses permitted to authenticate through Cloudflare Access |
 | `DEVOPS_CLI_CLOUDFLARE_ACCESS_ALLOW_POLICY_NAME` | `cloudflare.access.allow_policy_name` | No | The name of the Access policy that allows the authorized emails. The sync finds the policy by this name |
-| `DEVOPS_CLI_CLOUDFLARE_ACCESS_APPLICATION_NAME` | `cloudflare.access.application_name` | No | The name that 'devops cloudflare access sync' gives a new Access application. The sync finds an existing application by its domain |
+| `DEVOPS_CLI_CLOUDFLARE_ACCESS_APPLICATION_NAME` | `cloudflare.access.application_name` | No | The name that 'devops cloudflare access apps sync' gives a new Access application. The sync finds an existing application by its domain |
 | `DEVOPS_CLI_CLOUDFLARE_ACCESS_BYPASS_IPS` | `cloudflare.access.bypass_ips` | No | List of public IP addresses or CIDR blocks permitted to bypass Cloudflare Access authentication |
 | `DEVOPS_CLI_CLOUDFLARE_ACCESS_BYPASS_POLICY_NAME` | `cloudflare.access.bypass_policy_name` | No | The name of the Access policy that lets the public IP addresses bypass the login. The sync finds the policy by this name |
 | `DEVOPS_CLI_CLOUDFLARE_ACCESS_PUBLIC_IP_BYPASS` | `cloudflare.access.public_ip_bypass` | No | Homelab public IP address or CIDR block permitted to bypass Cloudflare Access authentication |

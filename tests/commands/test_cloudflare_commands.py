@@ -296,7 +296,7 @@ def test_cli_cloudflare_dns_list(cli: Callable[..., Any], cloudflare_zone: WebFa
     }
     cloudflare_api(cloudflare_zone, {("GET", f"/zones/{ZONE}/dns_records"): [record]})
 
-    result = cli("cloudflare", "dns", "list")
+    result = cli("cloudflare", "dns-records", "list")
 
     assert (
         result.exit_code,
@@ -311,7 +311,7 @@ def test_cli_cloudflare_dns_list(cli: Callable[..., Any], cloudflare_zone: WebFa
 
 def test_cli_cloudflare_dns_sync_dry_run(cli: Callable[..., Any], cloudflare_zone: WebFake) -> None:
     """Verify devops cloudflare dns sync --dry-run output."""
-    result = cli("cloudflare", "dns", "sync", "--dry-run", "--subdomains", "@,chat")
+    result = cli("cloudflare", "dns-records", "sync", "--dry-run", "--subdomains", "@,chat")
 
     assert (result.exit_code, "DRY RUN" in result.output, "example.com" in result.output) == (
         0,
@@ -337,7 +337,7 @@ def test_cli_cloudflare_tunnel_routes(cli: Callable[..., Any], cloudflare_zone: 
         },
     )
 
-    result = cli("cloudflare", "tunnel", "routes")
+    result = cli("cloudflare", "tunnel", "configurations", "get")
 
     assert (
         result.exit_code,
@@ -354,7 +354,9 @@ def test_cli_cloudflare_tunnel_sync_dry_run(
     cli: Callable[..., Any], cloudflare_zone: WebFake
 ) -> None:
     """Verify devops cloudflare tunnel sync --dry-run output."""
-    result = cli("cloudflare", "tunnel", "sync", "--dry-run", "--subdomains", "@,chat")
+    result = cli(
+        "cloudflare", "tunnel", "configurations", "sync", "--dry-run", "--subdomains", "@,chat"
+    )
 
     assert (
         result.exit_code,
@@ -384,7 +386,7 @@ def test_cli_cloudflare_dns_delete_dry_run(
     cli: Callable[..., Any], cloudflare_zone: WebFake
 ) -> None:
     """Verify devops cloudflare dns delete --dry-run output."""
-    result = cli("cloudflare", "dns", "delete", "--dry-run", "example.com")
+    result = cli("cloudflare", "dns-records", "delete", "--dry-run", "example.com")
 
     assert (
         result.exit_code,
@@ -415,7 +417,7 @@ def test_cli_cloudflare_dns_delete_success(
         },
     )
 
-    result = cli("cloudflare", "dns", "delete", "example.com")
+    result = cli("cloudflare", "dns-records", "delete", "example.com")
 
     assert (result.exit_code, "Deleted" in result.output, deleted_ids(cloudflare_zone)) == (
         0,
@@ -443,9 +445,9 @@ def test_cli_cloudflare_dns_delete_passes_force_to_the_matching(
         },
     )
 
-    safe = cli("cloudflare", "dns", "delete", "example.com")
+    safe = cli("cloudflare", "dns-records", "delete", "example.com")
     deletes_after_safe = deleted_ids(cloudflare_zone)
-    forced = cli("cloudflare", "dns", "delete", "--force", "example.com")
+    forced = cli("cloudflare", "dns-records", "delete", "--force", "example.com")
 
     assert (
         safe.exit_code,
@@ -477,7 +479,7 @@ def test_cli_cloudflare_dns_delete_passes_type_to_the_matching(
         },
     )
 
-    result = cli("cloudflare", "dns", "delete", "--type", "A", "example.com")
+    result = cli("cloudflare", "dns-records", "delete", "--type", "A", "example.com")
 
     assert (result.exit_code, deleted_ids(cloudflare_zone)) == (0, ["rec-a"])
 
@@ -658,7 +660,7 @@ def test_cloudflare_tunnel_sync_aborts_on_get_failure(
         },
     )
 
-    result = cli("cloudflare", "tunnel", "sync")
+    result = cli("cloudflare", "tunnel", "configurations", "sync")
 
     assert (
         result.exit_code != 0,
@@ -692,7 +694,9 @@ def test_cloudflare_tunnel_sync_dry_run_makes_no_network_requests(
     cli: Callable[..., Any], cloudflare_zone: WebFake
 ) -> None:
     """--dry-run makes zero network requests (neither GET nor PUT) and prints planned requests."""
-    result = cli("cloudflare", "tunnel", "sync", "--dry-run", "--subdomains", "@,chat")
+    result = cli(
+        "cloudflare", "tunnel", "configurations", "sync", "--dry-run", "--subdomains", "@,chat"
+    )
 
     assert (
         result.exit_code,
@@ -739,7 +743,7 @@ def test_cli_cloudflare_dns_delete_not_found(
     """Verify devops cloudflare dns delete when record is not found."""
     cloudflare_api(cloudflare_zone, {("GET", f"/zones/{ZONE}/dns_records"): []})
 
-    result = cli("cloudflare", "dns", "delete", "example.com")
+    result = cli("cloudflare", "dns-records", "delete", "example.com")
 
     assert (
         result.exit_code,
@@ -804,7 +808,7 @@ def test_cli_cloudflare_access_status(cli: Callable[..., Any], cloudflare_zone: 
     }
     cloudflare_api(cloudflare_zone, {("GET", APPS): [application]})
 
-    result = cli("cloudflare", "access", "status")
+    result = cli("cloudflare", "access", "apps", "list")
 
     assert (
         result.exit_code,
@@ -819,7 +823,7 @@ def test_cli_cloudflare_access_sync_dry_run(
     """Verify devops cloudflare access sync --dry-run command."""
     config(cloudflare={"access": {"allowed_emails": ["admin@example.com"]}})
 
-    result = cli("cloudflare", "access", "sync", "--dry-run")
+    result = cli("cloudflare", "access", "apps", "sync", "--dry-run")
 
     assert (
         result.exit_code,
@@ -843,7 +847,7 @@ def test_cli_cloudflare_access_sync_success(
         },
     )
 
-    result = cli("cloudflare", "access", "sync")
+    result = cli("cloudflare", "access", "apps", "sync")
 
     assert (
         result.exit_code,
@@ -942,7 +946,7 @@ def test_cli_cloudflare_access_sync_with_bypass_ips(
         },
     )
 
-    result = cli("cloudflare", "access", "sync", "--bypass-ips", "198.51.100.1")
+    result = cli("cloudflare", "access", "apps", "sync", "--bypass-ips", "198.51.100.1")
 
     bypass = [
         request.json["include"]
@@ -977,7 +981,7 @@ def test_cli_cloudflare_access_sync_settings_bypass_ip(
         },
     )
 
-    result = cli("cloudflare", "access", "sync")
+    result = cli("cloudflare", "access", "apps", "sync")
 
     bypass = [
         request.json["include"]
@@ -1005,7 +1009,7 @@ def test_cli_cloudflare_access_policies(cli: Callable[..., Any], cloudflare_zone
     ]
     cloudflare_api(cloudflare_zone, {("GET", f"{APPS}/app-123/policies"): policies})
 
-    result = cli("cloudflare", "access", "policies", "app-123")
+    result = cli("cloudflare", "access", "apps", "policies", "list", "app-123")
 
     assert (
         result.exit_code,
@@ -1212,9 +1216,17 @@ def test_cloudflare_client_request_does_not_retry_403(web: WebFake) -> None:
     "argv",
     [
         ["status"],
-        ["dns", "list", "--zone-id", "zone-1"],
-        ["tunnel", "routes", "--tunnel-id", "f47ac10b-58cc-4372-a567-0e02b2c3d479", "-a", "acct-1"],
-        ["access", "status", "--account-id", "acct-1"],
+        ["dns-records", "list", "--zone-id", "zone-1"],
+        [
+            "tunnel",
+            "configurations",
+            "get",
+            "--tunnel-id",
+            "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+            "-a",
+            "acct-1",
+        ],
+        ["access", "apps", "list", "--account-id", "acct-1"],
     ],
     ids=["status", "dns", "tunnel", "access"],
 )

@@ -424,9 +424,9 @@ and draft readiness. |
 |  | `devops telemetry usage-errors [OPTIONS]` | Rank CLI usage errors and assign fix proposal classes. |
 |  | `devops telemetry semconv COMMAND [ARGS]...` | The GenAI semantic conventions that LLM span attributes are checked against. |
 | [**cloudflare**](commands/cloudflare.md) | `devops cloudflare status [OPTIONS]` | Verify Cloudflare API token authentication and inspect zone status. |
-|  | `devops cloudflare dns COMMAND [ARGS]...` | List or synchronize Cloudflare DNS records. |
-|  | `devops cloudflare tunnel COMMAND [ARGS]...` | Manage Cloudflare Zero Trust tunnel routes. |
-|  | `devops cloudflare access COMMAND [ARGS]...` | Cloudflare Zero Trust Access management |
+|  | `devops cloudflare dns-records COMMAND [ARGS]...` | List, synchronize, or delete Cloudflare DNS records. |
+|  | `devops cloudflare tunnel COMMAND [ARGS]...` | Manage Cloudflare Zero Trust tunnels. |
+|  | `devops cloudflare access COMMAND [ARGS]...` | Manage Cloudflare Zero Trust Access resources. |
 | [**serve**](commands/serve.md) | `devops serve [OPTIONS]` | FastAPI REST & OpenAPI Service Engine for remote automation, health probes, and metrics. |
 | [**test**](commands/test.md) | `devops test run [OPTIONS] <target>` | Execute pytest test suite with optional git-diff aware test selection. |
 |  | `devops test load [OPTIONS] <script_path>` | Execute developer-centric load, spike, and latency tests against services using k6. |

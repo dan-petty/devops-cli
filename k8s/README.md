@@ -339,16 +339,16 @@ Gitea is the internal forge and container registry of the cluster (#1081). Its v
 
 Nothing new is configured in Cloudflare when the wildcard route and the wildcard Access application are in place:
 
-- The tunnel's wildcard public hostname goes to Traefik, and the wildcard DNS record exists. `devops cloudflare tunnel routes` and `devops cloudflare dns list` show them, and `devops cloudflare tunnel sync` and `devops cloudflare dns sync` make them.
-- The Access application of the wildcard has the policy `homelab-public-ip-bypass` (the setting `cloudflare.access.bypass_policy_name`) with the current public address of the workstation. `devops cloudflare access status --json` gives the ID of the application, and `devops cloudflare access policies <app-id>` lists its policies.
+- The tunnel's wildcard public hostname goes to Traefik, and the wildcard DNS record exists. `devops cloudflare tunnel configurations get` and `devops cloudflare dns-records list` show them, and `devops cloudflare tunnel configurations sync` and `devops cloudflare dns-records sync` make them.
+- The Access application of the wildcard has the policy `homelab-public-ip-bypass` (the setting `cloudflare.access.bypass_policy_name`) with the current public address of the workstation. `devops cloudflare access apps list --json` gives the ID of the application, and `devops cloudflare access apps policies list <app-id>` lists its policies.
 
 Git over HTTPS cannot follow the Access login redirect, and a git credential helper gives only a user name and a password, not headers. Thus git gets through Access by the bypass policy, and then Gitea's own token authenticates the request. No Access service token goes into git config. A browser on another network signs in through Access first, and then through Gitea.
 
 When the public address changes, git and the API get a redirect to the Access login. Set `cloudflare.access.allowed_emails` and `cloudflare.access.bypass_ips` (the new address), then run:
 
 ```bash
-devops cloudflare access sync --domain '*.<domain>' --dry-run   # it must name the wildcard application and both lists
-devops cloudflare access sync --domain '*.<domain>'
+devops cloudflare access apps sync --domain '*.<domain>' --dry-run   # it must name the wildcard application and both lists
+devops cloudflare access apps sync --domain '*.<domain>'
 ```
 
 Without `--domain`, the command updates the apex application. Without the emails, it empties the allow policy. If git gets a Cloudflare challenge page instead of the reply of Gitea, the bot or WAF settings of the zone challenge the git client: exempt host `git.<domain>` from that challenge.
@@ -540,10 +540,10 @@ Every Application sets `enabled: true` under `spec.syncPolicy.automated` in git.
 
 Off the home network, `kubectl` reaches the API server through the tunnel as a TCP route. An HTTP hostname cannot carry it: Cloudflare ends TLS at its edge, which drops kubectl's client certificate. `cloudflared access tcp` on the workstation carries the connection to the edge after an Access login, and TLS stays end to end between kubectl and the API server.
 
-1. Route the hostname to the API server. `tunnel sync` merges into the tunnel's configuration and places a new hostname ahead of any wildcard rule that would take its traffic (cloudflared uses the first rule that matches). Use a hostname an Access application covers: `devops cloudflare access status` lists them, and `devops cloudflare access sync --domain k8s.<domain> -e <email>` adds one.
+1. Route the hostname to the API server. `tunnel configurations sync` merges into the tunnel's configuration and places a new hostname ahead of any wildcard rule that would take its traffic (cloudflared uses the first rule that matches). Use a hostname an Access application covers: `devops cloudflare access apps list` lists them, and `devops cloudflare access apps sync --domain k8s.<domain> -e <email>` adds one.
    ```bash
-   devops cloudflare tunnel sync --subdomains k8s --service tcp://kubernetes.default.svc.cluster.local:443 --dry-run
-   devops cloudflare tunnel sync --subdomains k8s --service tcp://kubernetes.default.svc.cluster.local:443
+   devops cloudflare tunnel configurations sync --subdomains k8s --service tcp://kubernetes.default.svc.cluster.local:443 --dry-run
+   devops cloudflare tunnel configurations sync --subdomains k8s --service tcp://kubernetes.default.svc.cluster.local:443
    ```
    `cloudflared/networkpolicy.yaml` of the environment tree lets cloudflared reach the API server on 6443. `k8s/README.md` of dan-petty/homelab (Cloudflare Wildcard Tunnel & Ingress Routing) tells how to set up the tunnel and its Access application.
 2. On the workstation, install `cloudflared` (the devtools image holds it), set the hostname of the route, and start the forward. `devops k8s tunnel start` runs `cloudflared access login` first: it opens a browser for the Access login or prints the login URL, and stores the token without printing it. Then it starts `cloudflared access tcp` in the background on `127.0.0.1:16443` (`--port` sets another port), records it under the data directory and waits until the port accepts connections. When a forward already runs, it reports that forward and starts no other. `--context` adds or updates the kubeconfig cluster and context `<cluster>-tunnel`, with the cluster, the user and the CA data of the home context (`k8s.context`, or `--from-context`), the server `https://127.0.0.1:16443` and the TLS server name `kubernetes.default.svc`.

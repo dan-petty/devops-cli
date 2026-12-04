@@ -750,7 +750,7 @@ class CloudflareAccessConfig(BaseModel):
     application_name: Annotated[str, Variable()] = Field(
         default=DEFAULT_CLOUDFLARE_ACCESS_APPLICATION_NAME,
         min_length=1,
-        description="The name that 'devops cloudflare access sync' gives a new Access application. The sync finds an existing application by its domain",
+        description="The name that 'devops cloudflare access apps sync' gives a new Access application. The sync finds an existing application by its domain",
     )
     allow_policy_name: Annotated[str, Variable()] = Field(
         default=DEFAULT_CLOUDFLARE_ACCESS_ALLOW_POLICY_NAME,

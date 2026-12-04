@@ -46,11 +46,21 @@ from devops_cli.telemetry import trace_span
 app = new_typer(help=HELP.cloudflare.app, no_args_is_help=True)
 dns_app = new_typer(help=HELP.cloudflare.dns, no_args_is_help=True)
 tunnel_app = new_typer(help=HELP.cloudflare.tunnel, no_args_is_help=True)
-access_app = new_typer(help="Cloudflare Zero Trust Access management", no_args_is_help=True)
+tunnel_configurations_app = new_typer(
+    help=HELP.cloudflare.tunnel_configurations, no_args_is_help=True
+)
+access_app = new_typer(help=HELP.cloudflare.access, no_args_is_help=True)
+access_apps_app = new_typer(help=HELP.cloudflare.access_apps, no_args_is_help=True)
+access_apps_policies_app = new_typer(
+    help=HELP.cloudflare.access_apps_policies, no_args_is_help=True
+)
 
-app.add_typer(dns_app, name="dns")
+app.add_typer(dns_app, name="dns-records")
 app.add_typer(tunnel_app, name="tunnel")
+tunnel_app.add_typer(tunnel_configurations_app, name="configurations")
 app.add_typer(access_app, name="access")
+access_app.add_typer(access_apps_app, name="apps")
+access_apps_app.add_typer(access_apps_policies_app, name="policies")
 
 
 def _resolve_client(settings: Settings | None = None) -> CloudflareClient:
@@ -207,7 +217,9 @@ def dns_list(
             }
             emit_serialized(payload, resolved)
             return
-        render_request_plan("Planned requests for devops cloudflare dns list (DRY RUN):", plan)
+        render_request_plan(
+            "Planned requests for devops cloudflare dns-records list (DRY RUN):", plan
+        )
         return
 
     client = _resolve_client()
@@ -344,7 +356,7 @@ def dns_sync(
             emit_serialized(payload, resolved)
             return
         render_request_plan(
-            f"Planned requests for devops cloudflare dns sync {eff_domain} (DRY RUN):", plan
+            f"Planned requests for devops cloudflare dns-records sync {eff_domain} (DRY RUN):", plan
         )
         return
 
@@ -401,7 +413,6 @@ def dns_delete(
         bool,
         typer.Option(
             "--force",
-            "-f",
             help="Force deletion of records not marked as 'Managed by devops-cli'",
         ),
     ] = False,
@@ -415,7 +426,7 @@ def dns_delete(
     ] = False,
     output_format: Annotated[
         SerializationFormat,
-        typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
     ] = SerializationFormat.TABLE,
     json_output: Annotated[
         bool,
@@ -445,7 +456,9 @@ def dns_delete(
             }
             emit_serialized(payload, resolved)
             return
-        render_request_plan("Planned requests for devops cloudflare dns delete (DRY RUN):", plan)
+        render_request_plan(
+            "Planned requests for devops cloudflare dns-records delete (DRY RUN):", plan
+        )
         return
 
     client = _resolve_client(settings)
@@ -460,9 +473,9 @@ def dns_delete(
     _render_dns_delete_results(deleted, not_found, output_format, json_output)
 
 
-@tunnel_app.command("routes")
+@tunnel_configurations_app.command("get")
 @dry_run_class("request-plan")
-@trace_span("cloudflare.tunnel.routes")
+@trace_span("cloudflare.tunnel.configurations.get")
 def tunnel_routes(
     tunnel_id: Annotated[
         str | None,
@@ -512,7 +525,8 @@ def tunnel_routes(
             emit_serialized(payload, resolved)
             return
         render_request_plan(
-            f"Planned requests for devops cloudflare tunnel routes {eff_tunnel} (DRY RUN):", plan
+            f"Planned requests for devops cloudflare tunnel configurations get {eff_tunnel} (DRY RUN):",
+            plan,
         )
         return
 
@@ -557,9 +571,9 @@ def _render_tunnel_sync_results(
     print_success(f"Configured {len(updated_cfg.ingress)} ingress rules for tunnel {tunnel}.")
 
 
-@tunnel_app.command("sync")
+@tunnel_configurations_app.command("sync")
 @dry_run_class("request-plan")
-@trace_span("cloudflare.tunnel.sync")
+@trace_span("cloudflare.tunnel.configurations.sync")
 def tunnel_sync(
     tunnel_id: Annotated[
         str | None,
@@ -637,7 +651,8 @@ def tunnel_sync(
             emit_serialized(payload, resolved)
             return
         render_request_plan(
-            f"Planned requests for devops cloudflare tunnel sync {eff_tunnel} (DRY RUN):", plan
+            f"Planned requests for devops cloudflare tunnel configurations sync {eff_tunnel} (DRY RUN):",
+            plan,
         )
         return
 
@@ -652,9 +667,9 @@ def tunnel_sync(
     _render_tunnel_sync_results(eff_tunnel, updated_cfg, output_format, json_output)
 
 
-@access_app.command("status")
+@access_apps_app.command("list")
 @dry_run_class("request-plan")
-@trace_span("cloudflare.access.status")
+@trace_span("cloudflare.access.apps.list")
 def access_status(
     account_id: Annotated[
         str | None,
@@ -689,7 +704,9 @@ def access_status(
             }
             emit_serialized(payload, resolved)
             return
-        render_request_plan("Planned requests for devops cloudflare access status (DRY RUN):", plan)
+        render_request_plan(
+            "Planned requests for devops cloudflare access apps list (DRY RUN):", plan
+        )
         return
 
     client = _resolve_client(settings)
@@ -741,9 +758,9 @@ def _render_access_sync_results(
         )
 
 
-@access_app.command("sync")
+@access_apps_app.command("sync")
 @dry_run_class("request-plan")
-@trace_span("cloudflare.access.sync")
+@trace_span("cloudflare.access.apps.sync")
 def access_sync(
     domain: Annotated[
         str | None,
@@ -832,7 +849,7 @@ def access_sync(
             emit_serialized(payload, resolved)
             return
         render_request_plan(
-            f"Planned requests for devops cloudflare access sync {eff_domain} (DRY RUN):", plan
+            f"Planned requests for devops cloudflare access apps sync {eff_domain} (DRY RUN):", plan
         )
         return
 
@@ -847,9 +864,9 @@ def access_sync(
     _render_access_sync_results(summary, output_format, json_output)
 
 
-@access_app.command("policies")
+@access_apps_policies_app.command("list")
 @dry_run_class("request-plan")
-@trace_span("cloudflare.access.policies")
+@trace_span("cloudflare.access.apps.policies.list")
 def access_policies(
     app_id: Annotated[str, typer.Argument(help="Access application ID")],
     account_id: Annotated[
@@ -887,7 +904,8 @@ def access_policies(
             emit_serialized(payload, resolved)
             return
         render_request_plan(
-            f"Planned requests for devops cloudflare access policies {app_id} (DRY RUN):", plan
+            f"Planned requests for devops cloudflare access apps policies list {app_id} (DRY RUN):",
+            plan,
         )
         return
 
