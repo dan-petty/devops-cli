@@ -176,11 +176,14 @@ def _refused_write(error: HTTPException, request: FailedRequest) -> bool:
 
 
 def _rate_limit_error(error: HTTPException, request: FailedRequest) -> GitHubOperationError:
+    details = request.details(error)
+    if (wait := retry_after_seconds(error)) is not None:
+        details["retry_after"] = wait
     return GitHubRateLimitError(
         f"GitHub rate-limited {request} (HTTP {int(error.status_code)}) beyond the retries",
         subcommand=error.headers.get(CONST_GITHUB_HEADER_RATE_LIMIT_RESOURCE, DEFAULT_GH_RESOURCE),
         operation=_OPERATION,
-        details=request.details(error),
+        details=details,
     )
 
 

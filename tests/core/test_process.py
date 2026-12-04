@@ -707,6 +707,11 @@ def test_a_gh_child_of_the_app_gets_the_installation_token(
 
     process.reset_github_token()
     monkeypatch.setattr(process, "acts_as_github_app", lambda: True)
+    monkeypatch.setattr(
+        process,
+        "github_identity",
+        lambda: process.GitHubIdentity(key="app:1", login="app[bot]", renews=True),
+    )
     installation = "ghs_" + "x" * 36
     expires = datetime.now(UTC) + timedelta(hours=1)
     monkeypatch.setattr(process, "_lookup_session_token", lambda: (installation, "", expires))
@@ -798,3 +803,167 @@ def test_a_ctrl_c_lets_a_git_child_with_the_token_remove_its_lock(
         True,
         False,
     )
+
+
+def test_a_refresh_that_reads_the_token_finishes_while_the_hold_is_waited(
+    monkeypatch: pytest.MonkeyPatch, clock: Any, tmp_path: Path
+) -> None:
+    """A limiter refresh spawning a fake gh child finishes while another caller waits a hold (#7934)."""
+    import json
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import UTC, datetime, timedelta
+
+    from devops_cli.core import process
+    from devops_cli.github.rate_limiter import (
+        GitHubRateLimiter,
+        reset_github_rate_limiter,
+    )
+
+    process.reset_github_token()
+    reset_github_rate_limiter()
+    identity = process.GitHubIdentity(key="app:901", login="test-app[bot]", renews=True)
+    monkeypatch.setattr(process, "acts_as_github_app", lambda: True)
+    monkeypatch.setattr(process, "github_identity", lambda: identity)
+
+    limiter = GitHubRateLimiter(persist_path=tmp_path / "ledger.json")
+    monkeypatch.setattr(
+        "devops_cli.github.rate_limiter.identity_rate_limiter", lambda _key: limiter
+    )
+
+    mints: list[float] = []
+    valid_expiry = datetime.now(UTC) + timedelta(hours=1)
+
+    def fake_lookup() -> tuple[str, str, datetime | None]:
+        mints.append(clock.monotonic())
+        return f"ghs_{len(mints)}", "", valid_expiry
+
+    monkeypatch.setattr(process, "_lookup_session_token", fake_lookup)
+
+    payload = {
+        "resources": {
+            "core": {"limit": 5000, "used": 0, "remaining": 5000, "reset": int(time.time()) + 3600}
+        }
+    }
+    refresh_calls: list[list[str]] = []
+
+    def fake_gh(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        argv = list(args[0])
+        refresh_calls.append(argv)
+        kwargs["env"].get("GH_TOKEN")
+        return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
+
+    hold = 30.0
+    limiter.hold_for_rate_limit(hold, resource="core")
+    refresh_waits: list[float] = []
+    refreshed = False
+
+    def refresh_in_worker() -> None:
+        nonlocal refreshed
+        if refreshed:
+            return
+        refreshed = True
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            before = clock.monotonic()
+            future = pool.submit(limiter.acquire, "core")
+            future.result(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+            refresh_waits.append(clock.monotonic() - before)
+
+    clock.after_each_sleep(refresh_in_worker)
+    with faked_children(side_effect=fake_gh):
+        token = process.github_token()
+
+    assert (
+        token,
+        len(refresh_calls),
+        len(mints),
+        mints[0] >= hold,
+        bool(refresh_waits and refresh_waits[0] <= hold),
+    ) == ("ghs_1", 1, 1, True, True)
+
+
+def test_a_renewal_that_is_rate_limited_holds_the_next_mint_while_the_kept_token_serves(
+    monkeypatch: pytest.MonkeyPatch, clock: Any, tmp_path: Path
+) -> None:
+    """A rate-limited renewal returns the kept token and holds the next exchange (#7934)."""
+    from datetime import UTC, datetime, timedelta
+
+    from devops_cli.core import process
+    from devops_cli.exceptions.git import GitHubRateLimitError
+    from devops_cli.github.rate_limiter import (
+        GitHubRateLimiter,
+        reset_github_rate_limiter,
+    )
+
+    process.reset_github_token()
+    reset_github_rate_limiter()
+    identity = process.GitHubIdentity(key="app:902", login="test-app[bot]", renews=True)
+    monkeypatch.setattr(process, "acts_as_github_app", lambda: True)
+    monkeypatch.setattr(process, "github_identity", lambda: identity)
+
+    limiter = GitHubRateLimiter(persist_path=tmp_path / "ledger.json")
+    monkeypatch.setattr(
+        "devops_cli.github.rate_limiter.identity_rate_limiter", lambda _key: limiter
+    )
+
+    calls = 0
+
+    def fake_lookup() -> tuple[str, str, datetime | None]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return "ghs_first", "", datetime.now(UTC) + timedelta(minutes=5)
+        if calls == 2:
+            raise GitHubRateLimitError("limited", details={"status": 429, "retry_after": 30.0})
+        return "ghs_second", "", datetime.now(UTC) + timedelta(hours=1)
+
+    monkeypatch.setattr(process, "_lookup_session_token", fake_lookup)
+
+    first = process.github_token()
+    second = process.github_token()
+    waits_after_kept = list(clock.waits)
+    third = process.github_token()
+
+    assert (first, second, waits_after_kept, third, clock.waits, calls) == (
+        "ghs_first",
+        "ghs_first",
+        [],
+        "ghs_second",
+        [30.0],
+        3,
+    )
+
+
+def test_a_valid_kept_token_waits_no_hold(
+    monkeypatch: pytest.MonkeyPatch, clock: Any, tmp_path: Path
+) -> None:
+    """A valid kept token serves without waiting a hold on the installation ledger (#7934)."""
+    from datetime import UTC, datetime, timedelta
+
+    from devops_cli.core import process
+    from devops_cli.github.rate_limiter import (
+        GitHubRateLimiter,
+        reset_github_rate_limiter,
+    )
+
+    process.reset_github_token()
+    reset_github_rate_limiter()
+    identity = process.GitHubIdentity(key="app:903", login="test-app[bot]", renews=True)
+    monkeypatch.setattr(process, "acts_as_github_app", lambda: True)
+    monkeypatch.setattr(process, "github_identity", lambda: identity)
+
+    limiter = GitHubRateLimiter(persist_path=tmp_path / "ledger.json")
+    monkeypatch.setattr(
+        "devops_cli.github.rate_limiter.identity_rate_limiter", lambda _key: limiter
+    )
+    monkeypatch.setattr(
+        process,
+        "_lookup_session_token",
+        lambda: ("ghs_valid", "", datetime.now(UTC) + timedelta(hours=1)),
+    )
+
+    first = process.github_token()
+    limiter.hold_for_rate_limit(30.0, resource="core")
+    second = process.github_token()
+
+    assert (first, second, clock.waits) == ("ghs_valid", "ghs_valid", [])

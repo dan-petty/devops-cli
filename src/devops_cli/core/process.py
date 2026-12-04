@@ -435,35 +435,74 @@ def _kept_token(permissions_key: frozenset[tuple[str, str]] | None) -> str:
     return ""
 
 
+def _wait_github_hold(permissions_key: frozenset[tuple[str, str]] | None) -> None:
+    """Wait any hold on the installation ledger outside `_GITHUB_TOKEN_LOCK` when a mint is due."""
+    if not acts_as_github_app():
+        return
+    with _GITHUB_TOKEN_LOCK:
+        held = _github_tokens.get(permissions_key)
+        mint_due = held is None or _renewal_due(held[1])
+    if not mint_due:
+        return
+    from devops_cli.github.rate_limiter import identity_rate_limiter
+
+    identity_rate_limiter(github_identity().key).wait_hold()
+
+
+def _hold_after_rate_limited_mint(error: GitHubRateLimitError) -> None:
+    """Record a hold on the installation ledger after a rate-limited mint, outside the lock."""
+    if not acts_as_github_app():
+        return
+    from devops_cli.github.rate_limiter import identity_rate_limiter
+
+    retry_after = error.details.get("retry_after")
+    wait = float(retry_after) if isinstance(retry_after, int | float) else None
+    identity_rate_limiter(github_identity().key).hold_for_rate_limit(wait, resource="core")
+
+
 def _session_github_token() -> tuple[str, str]:
     """The session's token, looked up on first use; or "" and why there is none.
 
     gh's token is kept for the life of the process, and an App's installation token of each phase
     permission scope until its renewal is due. A lookup that finds none is not kept, so the next
     call looks again. When the renewal fails, the kept token serves until it expires, and the next
-    call mints again (#6671).
+    call mints again, after any rate-limit hold on the installation's ledger ends (#6671, #7934).
     """
     permissions = active_token_permissions() if acts_as_github_app() else None
     permissions_key = _permissions_key(permissions)
-    with _GITHUB_TOKEN_LOCK:
-        held = _github_tokens.get(permissions_key)
-        if held is not None and not _renewal_due(held[1]):
-            return held[0], ""
-        try:
-            token, why, expires_at = _lookup_session_token()
-        except GitHubUnreadError, GitHubRateLimitError:
-            if not _kept_token(permissions_key):
-                raise
-            token, why, expires_at = "", "", None
-        if token:
-            _github_tokens[permissions_key] = (token, expires_at)
-            return token, ""
-        if kept := _kept_token(permissions_key):
-            logger.warning(
-                "The renewal of the GitHub token failed; the kept token serves until it expires"
-            )
-            return kept, ""
-        return "", why
+    _wait_github_hold(permissions_key)
+    rate_limit_error: GitHubRateLimitError | None = None
+    try:
+        with _GITHUB_TOKEN_LOCK:
+            held = _github_tokens.get(permissions_key)
+            if held is not None and not _renewal_due(held[1]):
+                return held[0], ""
+            try:
+                token, why, expires_at = _lookup_session_token()
+            except GitHubUnreadError:
+                if not _kept_token(permissions_key):
+                    raise
+                token, why, expires_at = "", "", None
+            except GitHubRateLimitError as err:
+                rate_limit_error = err
+                if not _kept_token(permissions_key):
+                    raise
+                token, why, expires_at = "", "", None
+            if token:
+                _github_tokens[permissions_key] = (token, expires_at)
+                return token, ""
+            if kept := _kept_token(permissions_key):
+                logger.warning(
+                    "The renewal of the GitHub token failed; the kept token serves until it expires"
+                )
+                return kept, ""
+            return "", why
+    except GitHubRateLimitError as err:
+        rate_limit_error = err
+        raise
+    finally:
+        if rate_limit_error is not None:
+            _hold_after_rate_limited_mint(rate_limit_error)
 
 
 def github_token() -> str:
