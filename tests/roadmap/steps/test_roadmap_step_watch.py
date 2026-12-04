@@ -1,4 +1,5 @@
-"""Tests for devops_cli.roadmap.steps.watch: pure verdict function and blocking watch (#5021)."""
+"""Tests for devops_cli.roadmap.steps.watch: the pure verdict function and the one read of the
+step (#5021, #8502)."""
 
 from __future__ import annotations
 
@@ -8,6 +9,9 @@ import pytest
 
 from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
 from devops_cli.roadmap.failure import FailureClass
+from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.fakes.process import ProcessFake
 
 PRVerdict: Any = None
 WatchState: Any = None
@@ -217,11 +221,9 @@ def test_watch_verdict_to_json() -> None:
 
 
 def test_watch_reads_state_and_returns_verdict(
-    github_api_and_gh: tuple[Any, Any],
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
 ) -> None:
     """watch reads PR status and check runs through the GitHub session."""
-    from tests.support.fakes.github import github_json
-
     api, _gh = github_api_and_gh
     pull_payload = {
         "state": "open",
@@ -247,80 +249,51 @@ def test_watch_reads_state_and_returns_verdict(
         "/repos/owner/repo/commits/a1b2c3d4e5f6/check-runs?per_page=100",
         github_json(checks_payload),
     )
-    callback_calls = []
-    res = watch(
-        "owner/repo",
-        10,
-        expected_head="a1b2c3d4e5f6",
-        block=False,
-        status_callback=lambda st, el: callback_calls.append((st, el)),
-    )
+    res = watch("owner/repo", 10, expected_head="a1b2c3d4e5f6")
     assert res.verdict == PRVerdict.READY
-    assert len(callback_calls) == 1
-    assert callback_calls[0][0].pull == 10
 
 
-def test_watch_blocking_retries_transient_failure_then_settles(
-    monkeypatch: pytest.MonkeyPatch,
+def test_watch_reads_once_and_returns_pending(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake], clock: ClockFake
 ) -> None:
-    """watch retries transient GitHubOperationError during polling."""
-    from devops_cli.core import clock
-    from devops_cli.exceptions import GitHubOperationError
-    from devops_cli.roadmap.steps import watch as watch_mod
-
-    sleep_calls = []
-    monkeypatch.setattr(clock, "sleep", lambda s: sleep_calls.append(s))
-
-    calls = 0
-
-    def fake_read(repo: str, pull: int, expected_head: str | None = None) -> Any:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            raise GitHubOperationError("502 Server Error")
-        return WatchState(pull=pull, head_sha="1234", checks=(_check("test"),))
-
-    monkeypatch.setattr(watch_mod, "_read_watch_state", fake_read)
-
-    res = watch("owner/repo", 10, timeout=100, interval=5, block=True)
-    assert res.verdict == PRVerdict.READY
-    assert calls == 2
-    assert sleep_calls == [5]
-
-
-def test_watch_skip_ci_returns_pending(monkeypatch: pytest.MonkeyPatch) -> None:
-    """watch handles skip ci commits by returning PENDING."""
-    from devops_cli.roadmap.steps import watch as watch_mod
-
-    state = WatchState(
-        pull=10,
-        head_sha="1234",
-        commit_message="docs: typo [skip ci]",
-        checks=(_check("test"),),
+    """A check that still runs gives PENDING at once: the step reads the pull request one time
+    and does not wait (#8502)."""
+    api, _gh = github_api_and_gh
+    api.route(
+        "GET",
+        "/repos/owner/repo/pulls/10",
+        github_json(
+            {
+                "state": "open",
+                "draft": False,
+                "merged": False,
+                "head": {"sha": "a1b2c3d4e5f6"},
+                "base": {"ref": "main"},
+            }
+        ),
     )
-    monkeypatch.setattr(watch_mod, "_read_watch_state", lambda *a, **k: state)
-
-    res = watch("owner/repo", 10, block=True)
-    assert res.verdict == PRVerdict.PENDING
-    assert "skip ci" in res.reason
-
-
-def test_watch_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    """watch exits with pending verdict when deadline is exceeded."""
-    from devops_cli.core import clock
-    from devops_cli.roadmap.steps import watch as watch_mod
-
-    state = WatchState(
-        pull=10,
-        head_sha="1234",
-        checks=(_check("test", bucket=CheckBucket.PENDING),),
+    api.route(
+        "GET",
+        "/repos/owner/repo/commits/a1b2c3d4e5f6/check-runs?per_page=100",
+        github_json(
+            {
+                "total_count": 1,
+                "check_runs": [
+                    {
+                        "name": "test",
+                        "status": "in_progress",
+                        "conclusion": None,
+                        "html_url": "https://example.com/check/1",
+                    }
+                ],
+            }
+        ),
     )
-    monkeypatch.setattr(watch_mod, "_read_watch_state", lambda *a, **k: state)
 
-    times = [0.0, 10.0, 100.0]
-    monkeypatch.setattr(clock, "monotonic", lambda: times.pop(0) if times else 200.0)
-    monkeypatch.setattr(clock, "sleep", lambda s: None)
+    res = watch("owner/repo", 10, expected_head="a1b2c3d4e5f6")
 
-    res = watch("owner/repo", 10, timeout=50, interval=10, block=True)
     assert res.verdict == PRVerdict.PENDING
-    assert "timed out" in res.reason
+    assert clock.waits == []
+    assert [r for r in api.requested if r.endswith("/repos/owner/repo/pulls/10")] == [
+        "GET https://api.github.com/repos/owner/repo/pulls/10"
+    ]

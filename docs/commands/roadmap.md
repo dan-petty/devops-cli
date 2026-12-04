@@ -817,7 +817,7 @@ devops roadmap step review [OPTIONS]
 
 ### `devops roadmap step watch`
 
-**Watch pull request checks and state until the verdict settles (#5021).**
+**Read the state and the checks of a pull request once and print the verdict (#5021).**
 
 ```bash
 devops roadmap step watch [OPTIONS]
@@ -830,9 +830,6 @@ devops roadmap step watch [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--pull`, `-p` | `integer` | - | Number of the pull request to watch. |
 | `--head` | `string` | - | Expected commit SHA of the pull request head. |
-| `--block` / `--no-block` | `boolean` | `True` | Wait until the checks settle or timeout passes. |
-| `--timeout` | `integer` | `3600` | Maximum seconds to wait in block mode. |
-| `--interval` | `integer` | `60` | Seconds between poll requests in block mode. |
 | `--dry-run` | `boolean` | - | Make no network request and output no verdict. |
 
 ---

@@ -1795,12 +1795,11 @@ class RoadmapCommandHelp:
         "writes nothing."
     )
     step_cleanup_dry_run: str = "Make no request and write nothing."
-    step_watch: str = "Watch pull request checks and state until the verdict settles (#5021)."
+    step_watch: str = (
+        "Read the state and the checks of a pull request once and print the verdict (#5021)."
+    )
     step_watch_pull: str = "Number of the pull request to watch."
     step_watch_head: str = "Expected commit SHA of the pull request head."
-    step_watch_block: str = "Wait until the checks settle or timeout passes."
-    step_watch_timeout: str = "Maximum seconds to wait in block mode."
-    step_watch_interval: str = "Seconds between poll requests in block mode."
     step_watch_dry_run: str = "Make no network request and output no verdict."
     step_ready: str = "Mark a draft pull request ready for review after checks pass (#5021)."
     step_ready_pull: str = "Number of the pull request to mark ready."

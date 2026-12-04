@@ -1,12 +1,12 @@
-"""The roadmap step `watch`: one pure function gives the verdict of a pull request, and block mode
-watches the pull request until it settles (ADR 0049; #5021)."""
+"""The roadmap step `watch`: one pure function gives the verdict of a pull request, and the step
+reads the pull request once and gives that verdict (ADR 0049; #5021, #8502)."""
 
 from __future__ import annotations
 
 import json
 import logging
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
@@ -14,13 +14,10 @@ from typing import Final
 from devops_cli.config.constants import (
     CONST_CI_TEST_JOB_NAME,
 )
-from devops_cli.core import clock
-from devops_cli.exceptions import GitHubOperationError
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
 from devops_cli.github.merge_readiness import merge_conflict
 from devops_cli.github.pr_threads import ReviewThread
 from devops_cli.github.session import get_github_session
-from devops_cli.output import print_warning
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.failure import (
     FailureClass,
@@ -34,9 +31,6 @@ logger = logging.getLogger(__name__)
 
 # Pattern for skip-ci in commit message (Owner decision 2026-11-13 / #5482 Phase 3)
 _SKIP_CI_RE = re.compile(r"\[(?:skip ci|ci skip)\]", re.IGNORECASE)
-
-# A monitor stops when this many polls in a row fail to read the pull request (#4838).
-_MAX_CONSECUTIVE_READ_FAILURES = 3
 
 # The classes of a failed check that a fix-checks unit takes (ADR 0049; #5027). A
 # `ci_infra` failure, such as a failed `Semantic PR title`, gets no unit.
@@ -445,61 +439,15 @@ def _read_watch_state(
     )
 
 
-def watch(
-    repo: str,
-    pull: int,
-    expected_head: str | None = None,
-    *,
-    timeout: int = 3600,
-    interval: int = 60,
-    block: bool = True,
-    status_callback: Callable[[WatchState, int], None] | None = None,
-) -> WatchVerdict:
-    """Watch pull request `pull` of `repo` until its verdict settles.
+def watch(repo: str, pull: int, expected_head: str | None = None) -> WatchVerdict:
+    """Read pull request `pull` of `repo` and its check runs once, and give their verdict.
 
-    A failed read is read again at the next poll (#4838).
-    Block mode polls every `interval` seconds up to `timeout` seconds.
+    A failed read raises its error. A head whose commit message holds `[skip ci]` gets PENDING,
+    as `verdict` gives no verdict for it. The watch row of the Service reads the open pull
+    requests again at its own interval (#8502).
     """
-    valid_interval = max(1, interval)
-    valid_timeout = max(1, timeout)
-    start_time = clock.monotonic()
-    deadline = start_time + valid_timeout
-    failures = 0
-
-    while True:
-        now = clock.monotonic()
-        elapsed = int(now - start_time)
-        try:
-            state = _read_watch_state(repo, pull, expected_head)
-            failures = 0
-        except GitHubOperationError as exc:
-            failures += 1
-            if failures >= _MAX_CONSECUTIVE_READ_FAILURES or not block:
-                raise
-            print_warning(
-                f"Failed to read PR #{pull} ({failures} of {_MAX_CONSECUTIVE_READ_FAILURES}): "
-                f"{exc}. Polling again in {valid_interval}s..."
-            )
-            clock.sleep(valid_interval)
-            continue
-
-        if status_callback is not None:
-            status_callback(state, elapsed)
-
-        res = verdict(state)
-        if res is None:
-            return WatchVerdict(
-                verdict=PRVerdict.PENDING,
-                reason="Head commit has [skip ci]: no verdict.",
-            )
-
-        if not block or res.verdict != PRVerdict.PENDING:
-            return res
-
-        if now + valid_interval > deadline:
-            return WatchVerdict(
-                verdict=PRVerdict.PENDING,
-                reason=f"Watch of PR #{pull} timed out after {elapsed}s with checks still pending.",
-            )
-
-        clock.sleep(valid_interval)
+    state = _read_watch_state(repo, pull, expected_head)
+    return verdict(state) or WatchVerdict(
+        verdict=PRVerdict.PENDING,
+        reason="Head commit has [skip ci]: no verdict.",
+    )
