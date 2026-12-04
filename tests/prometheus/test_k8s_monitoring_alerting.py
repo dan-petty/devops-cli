@@ -235,6 +235,10 @@ SERVED_SERIES = frozenset(
         # The memory limit and the working set of the roadmap Service's container (#4116).
         "kube_pod_container_resource_limits",
         "container_memory_working_set_bytes",
+        # The tasks and the task limit of each pod of namespace devops (#8405): cAdvisor of the
+        # kubelet, kept by k8s-monitoring (#6342).
+        "container_threads",
+        "container_threads_max",
         # Not in the chart's default allow list: `metricsTuning.includeMetrics` keeps it (#1817).
         "kube_ingress_path",
         # The kubelet, scraped by k8s-monitoring (its default allow list), reports these only for

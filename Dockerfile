@@ -212,10 +212,14 @@ FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d
 
 # libatomic1: the Node runtime inside the Python package `playwright`, which runs the browser client
 # of the page fetch, loads it (#8050). The stages of smoke.Dockerfile start that runtime.
+# tini: PID 1 of the Service and MCP server containers, which reaps each orphan of `git` and `gh`.
+# With `devops` as PID 1, each orphan stayed a zombie until the pod reached its process limit
+# (#8405), as in the runner (#8054).
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     git \
     ca-certificates \
     libatomic1 \
+    tini \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/python3.14/site-packages/pip* /usr/local/bin/pip*
 
@@ -270,7 +274,7 @@ USER 1000:1000
 # (Trivy DS-0026).
 HEALTHCHECK NONE
 
-ENTRYPOINT ["devops"]
+ENTRYPOINT ["tini", "--", "devops"]
 
 # The service stage. No build caches it (`no-cache-filters: service`), so it takes the security
 # updates of the apt packages since `service-deps`, and then the project.
@@ -301,7 +305,7 @@ USER 1000:1000
 HEALTHCHECK NONE
 
 EXPOSE 8000
-ENTRYPOINT ["devops"]
+ENTRYPOINT ["tini", "--", "devops"]
 CMD ["serve", "--host", "0.0.0.0", "--no-docs"]
 
 # Test-only stage for `service-image-test.yml` (#6408): built from `service` with dev test

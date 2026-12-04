@@ -165,6 +165,25 @@ serverFiles:
             annotations:
               summary: 'The roadmap Service container in {{ $labels.pod }} uses {{ $value | humanizePercentage }} of its memory limit'
               description: 'The working set of container service of pod {{ $labels.namespace }}/{{ $labels.pod }} has been above 85% of its memory limit for 10 minutes, and the kernel kills the container at 100% (docs/CLUSTER.md, Roadmap service).'
+          # The kubelet limits the tasks (processes and threads) of each pod (`podPidsLimit`, 4096).
+          # At the limit, no fork works, and each job of the pod fails (#8054, #8405). Orphans that
+          # PID 1 did not reap grew by about 480 each hour in the Service pod, which reached the
+          # limit 8 hours after its start. The cAdvisor series of the pod cgroup, with empty
+          # `container` and `image` labels, counts each task of the pod, and its
+          # `container_threads_max` is the limit of the pod. A node with no limit gives 0, and
+          # `> 0` removes it. At 50% for 15 minutes, the rule fires about 4 hours before the limit
+          # at that rate. Other pods of the namespace used at most 560 tasks after #8059.
+          - alert: DevopsPodProcessesNearLimit
+            expr: >-
+              max by (namespace, pod) (container_threads{namespace="devops", container="", image=""})
+              / max by (namespace, pod) (container_threads_max{namespace="devops", container="", image=""} > 0)
+              > 0.5
+            for: 15m
+            labels:
+              severity: warning
+            annotations:
+              summary: 'The pod {{ $labels.pod }} uses {{ $value | humanizePercentage }} of its process limit'
+              description: 'The tasks of pod {{ $labels.namespace }}/{{ $labels.pod }} have been above 50% of its process limit for 15 minutes. At 100%, no process or thread of the pod can start (docs/CLUSTER.md, Roadmap service).'
           # A surge release keeps the old pod available until the new pod is ready (#6107). A drain
           # of the node of the volume, or a restart of the pod, has no available replica for a few
           # minutes.
