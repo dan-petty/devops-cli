@@ -124,8 +124,8 @@ def test_due_steps_conflict(
 def test_due_steps_failed(
     is_bot: bool, check_name: str, expected_steps: tuple[DueStep, ...]
 ) -> None:
-    """FAILED verdict gives fix_checks for a bot PR whose check failed with the class test, lint,
-    types or plan check (#5027), and nothing for a CI_INFRA failure or a person's PR."""
+    """FAILED verdict gives fix_checks for a bot PR whose check failed with the class test, lint
+    or types (#5027), and nothing for a CI_INFRA failure or a person's PR."""
     state = WatchState(
         pull=103,
         head_sha="c" * 40,

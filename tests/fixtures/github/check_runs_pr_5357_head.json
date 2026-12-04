@@ -1,6 +1,6 @@
 {
- "description": "The answer of GET /repos/dan-petty/devops-cli/commits/f7064d0f0cf3803ddf60630afadf38bbaa2b4167/check-runs?per_page=100, read on 2026-11-13, in the order GitHub sent it and cut to the fields devops-cli reads. The head of pull request 5357 has 25 checks. 20 of them have two runs in two check suites: a run of the push from 04:32Z and a run of a close and reopen from 06:41Z. The Fail-to-Pass Check run of 04:32Z failed and its run of 06:41Z passed. The latest run of each check passed (20) or was skipped (5).",
- "total_count": 45,
+ "description": "The answer of GET /repos/dan-petty/devops-cli/commits/f7064d0f0cf3803ddf60630afadf38bbaa2b4167/check-runs?per_page=100, read on 2026-11-13, in the order GitHub sent it and cut to the fields devops-cli reads and to the checks that the repository still runs (the two runs of the check that gated a plan pull request are cut). The head of pull request 5357 has 24 checks. 19 of them have two runs in two check suites: a run of the push from 04:32Z and a run of a close and reopen from 06:41Z. The Fail-to-Pass Check run of 04:32Z failed and its run of 06:41Z passed. The latest run of each check passed (20) or was skipped (4).",
+ "total_count": 43,
  "check_runs": [
   {
    "id": 131738655582,
@@ -17,23 +17,6 @@
    },
    "check_suite": {
     "id": 117467460567
-   }
-  },
-  {
-   "id": 131736801188,
-   "name": "Plan Check",
-   "status": "completed",
-   "conclusion": "skipped",
-   "started_at": "2026-11-13T06:41:40Z",
-   "completed_at": "2026-11-13T06:41:39Z",
-   "html_url": "https://github.com/dan-petty/devops-cli/actions/runs/43380455712/job/131736801188",
-   "app": {
-    "id": 15368,
-    "slug": "github-actions",
-    "name": "GitHub Actions"
-   },
-   "check_suite": {
-    "id": 117467461042
    }
   },
   {
@@ -442,23 +425,6 @@
    },
    "check_suite": {
     "id": 117430598251
-   }
-  },
-  {
-   "id": 131691118943,
-   "name": "Plan Check",
-   "status": "completed",
-   "conclusion": "skipped",
-   "started_at": "2026-11-13T04:32:45Z",
-   "completed_at": "2026-11-13T04:32:44Z",
-   "html_url": "https://github.com/dan-petty/devops-cli/actions/runs/43366195016/job/131691118943",
-   "app": {
-    "id": 15368,
-    "slug": "github-actions",
-    "name": "GitHub Actions"
-   },
-   "check_suite": {
-    "id": 117430079612
    }
   },
   {

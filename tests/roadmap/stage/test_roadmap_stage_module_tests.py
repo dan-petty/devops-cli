@@ -133,8 +133,8 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
         "`src/devops_cli/lang/en/messages.py` gains the message of the new problem.",
         "`src/devops_cli/roadmap/stage/stage_change.py` gives the `paths` gate the record when the caller passes it.",
         "`src/devops_cli/roadmap/stage/stage_request.py` and `src/devops_cli/roadmap/stage/stage.py` carry the record to the gates of the job.",
-        "`src/devops_cli/roadmap/plan_recheck.py` carries the record to the gates of the merged plan.",
-        "`docs/ROADMAP_WORKFLOW.md` and `docs/roadmap/plan-check.md` state the rule.",
+        "`src/devops_cli/roadmap/stage/stage_registry.py` carries the record to the gates of the merged plan.",
+        "`docs/ROADMAP_WORKFLOW.md` and `docs/roadmap/stage.md` state the rule.",
     ],
     "skip_specs": False,
     "feasibility": [
@@ -145,7 +145,7 @@ PLAN_OF_THIS_CHANGE: dict[str, Any] = {
         "The path check has no such rule: `read_file` of `src/devops_cli/roadmap/stage/stage_paths.py` showed `src/devops_cli/roadmap/stage/stage_paths.py:446:def path_problems`, which reports a named path that the tree lacks and that no group creates, and it never reads the test of a group.",
         "The rule joins the `paths` gate: `read_file` of `src/devops_cli/roadmap/stage/stage_change.py` showed `src/devops_cli/roadmap/stage/stage_change.py:1890:def check_gates(` with `src/devops_cli/roadmap/stage/stage_change.py:1927:*path_problems(proposal.groups, tree, manifest_references, change=change),`.",
         'The record has a model in the staged tree: `read_file` of `src/devops_cli/roadmap/stage/stage_paths.py` showed `src/devops_cli/roadmap/stage/stage_paths.py:377:def record_module_tests(` with `src/devops_cli/roadmap/stage/stage_paths.py:78:_TEST_MODULE_PATTERNS: Final[tuple[str, ...]] = ("test_*.py", "*_test.py")`.',
-        "The record comes from the caller: `src/devops_cli/roadmap/stage/stage_request.py:def gate_arguments` is a pure function of the request and the record, and `src/devops_cli/roadmap/plan_recheck.py:345:manifest_references=record_test_references(proposal.groups, shared.test_search),` shows the shape that the recheck passes.",
+        "The record comes from the caller: `src/devops_cli/roadmap/stage/stage_request.py:def gate_arguments` is a pure function of the request and the record, and `src/devops_cli/roadmap/stage/stage_registry.py:345:manifest_references=record_test_references(proposal.groups, shared.test_search),` shows the shape that the recheck passes.",
     ],
     "existing_tool": (
         "No open, maintained tool or library covers this rule: it reads the `src/` layout and the "

@@ -218,7 +218,7 @@ def test_a_check_that_no_rule_requires_and_failed_keeps_the_release_from_merging
 
 def test_a_check_that_no_rule_requires_and_is_skipped_or_running_does_not_refuse() -> None:
     states = {name: "success" for name in REQUIRED} | {
-        "Plan Check": "skipped",
+        "Mutation": "skipped",
         "Docs": "in_progress",
     }
 

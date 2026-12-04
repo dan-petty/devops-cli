@@ -1,7 +1,7 @@
 """The check runs that GitHub sent for the head of pull request 5357, recorded in
 `tests/fixtures/github/check_runs_pr_5357_head.json` (#5383).
 
-20 of the 25 checks of that head have two runs in two check suites: a run of the push and a newer
+19 of the 24 checks of that head have two runs in two check suites: a run of the push and a newer
 run of a close and reopen. The older run of Fail-to-Pass Check failed and its newer run passed.
 """
 

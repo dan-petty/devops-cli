@@ -10,17 +10,12 @@ the plan what its step reads.
 from __future__ import annotations
 
 import io
-import os
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from markdown_it.token import Token
 
-from devops_cli.ai.context_budget import truncate_to_token_limit
-from devops_cli.ai.context_packer import ContextPacker, PackingConfig
-from devops_cli.config.constants import CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import block_marker_of
 from devops_cli.roadmap.markdown import commonmark_parser
@@ -262,26 +257,6 @@ def parse_task_groups(tasks_md: str) -> list[TaskGroup]:
     return groups
 
 
-def named_files(source: Path, group: TaskGroup) -> list[Path]:
-    """The files of the checkout that the group names: each code span of its tasks that is an
-    existing file inside the checkout. A span that names a file that does not exist yet is
-    left out."""
-    root = source.resolve()
-    resolved = (Path(os.path.normpath(root / span)) for span in group.named_paths)
-    return [path for path in resolved if path.is_relative_to(root) and os.path.isfile(path)]
-
-
-def packed_file(path: Path) -> str:
-    """A file for the inputs: a Python file as its signatures, any other as its start."""
-    if path.suffix == ".py":
-        config = PackingConfig(
-            max_tokens=CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS, strip_private=False
-        )
-        return ContextPacker().pack_file(path, config=config).content
-    text = path.read_text(encoding="utf-8", errors="replace")
-    return truncate_to_token_limit(text, CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS)
-
-
 __all__ = [
     "ADDS_LINE",
     "CHECKBOXES",
@@ -291,8 +266,6 @@ __all__ = [
     "adds_problem",
     "code_spans",
     "file_lines",
-    "named_files",
-    "packed_file",
     "parse_task_groups",
     "section_text",
 ]

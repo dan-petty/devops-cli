@@ -13,15 +13,6 @@ name: PR Checks
 # a commit message may start with, such as `Merge`: release-please reads none of them. The first
 # line has at most 72 characters. The job also refuses a title of a type that ships no release,
 # hidden or not listed, when the pull request changes runtime code (#5224).
-#
-# The job `plan-check` runs `devops roadmap plan-check` on a plan pull request of the roadmap
-# Service, and shows the form problems of the plan in its check run (#3103). It is advisory: it
-# is not the independent review, which runs outside this repository, and it posts no
-# `service-vetted` status. It becomes a required check of the ruleset `main` (ADR 0043) after the
-# plan reader gives no false alarm on 20 plan pull requests in a row. An agent then adds it to the
-# root `tf/github/dan-petty` of dan-petty/infra and runs `devops tf converge` after the merge
-# (SECURITY.md, Agent Steps; #8227 lets the command apply this change). A job that its condition
-# skips reports Success (see fail-to-pass.yml), so every other pull request passes.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
@@ -71,68 +62,3 @@ jobs:
         run: |
           gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json files --jq '.files[].path' > "$RUNNER_TEMP/files.txt"
           uv run python -m devops_cli.github.release_title --title "$PR_TITLE" --files "$RUNNER_TEMP/files.txt"
-
-  # `!cancelled()` lets the job run after a failed title check, and skips it in a cancelled run
-  # (#3975). The command then reports that check as a problem. Without the condition, GitHub skips
-  # a job whose needed job failed. The condition reads the author of the pull request, not
-  # `github.actor`, because a person who pushes to the branch of the Service becomes the actor.
-  # GitHub compares both operators with no regard to case.
-  plan-check:
-    name: Plan Check
-    needs: semantic-title
-    if: "${{ !cancelled() && github.event.pull_request.user.login == 'devops-cli-service[bot]' && (startsWith(github.event.pull_request.title, 'docs(spec): plan #') || startsWith(github.event.pull_request.title, 'docs(openspec): plan #')) }}"
-    # An edit of the pull request cancels the run that read the plan form, so a delivery form
-    # never meets a run that its earlier plan event started (#3829).
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      checks: read
-      contents: read
-      pull-requests: read
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Set up uv toolchain
-        uses: ./.github/actions/setup-toolchain
-        with:
-          cache-suffix: plan-check
-
-      # The Node that `.node-version` names runs the OpenSpec that package-lock.json pins, which the
-      # command runs from node_modules/.bin (#6409).
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-
-      - name: Install OpenSpec
-        run: npm ci --ignore-scripts
-
-      # The command counts tokens with the exact encoding and stops when the cache is missing.
-      # tiktoken names a cache file by the SHA-1 of its blob URL and does not download the file
-      # when the cache directory is empty, so the step copies the committed encodings there, as
-      # `tests/conftest.py` does for the tests. No network and no unpinned input is involved.
-      - name: Prepare the tiktoken cache
-        env:
-          TIKTOKEN_CACHE_DIR: ${{ runner.temp }}/tiktoken-cache
-        run: |
-          mkdir -p "$TIKTOKEN_CACHE_DIR"
-          for encoding in o200k_base cl100k_base; do
-            url="https://openaipublic.blob.core.windows.net/encodings/${encoding}.tiktoken"
-            key="$(printf '%s' "$url" | sha1sum | cut -d ' ' -f 1)"
-            cp "tests/fixtures/tiktoken/${encoding}.tiktoken" "$TIKTOKEN_CACHE_DIR/$key"
-          done
-
-      - name: Check the Plan
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TIKTOKEN_CACHE_DIR: ${{ runner.temp }}/tiktoken-cache
-        run: uv run devops roadmap plan-check "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"

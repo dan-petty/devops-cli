@@ -4027,10 +4027,6 @@ class RoadmapMessages:
     )
     stage_heading_returned: str = "## Returned to New"
     stage_returned_line: str = "- #{number} {title}: waits for {issues}."
-    plan_phrase_variant: str = (
-        "The text `{span}` differs from the declared phrase `{phrase}`. A plan and its "
-        "implementation must quote one phrase with one text."
-    )
     stage_job_time_premise: str = (
         "The item states that `{check}` stays under {limit:.0f} s, but its last {runs} "
         "runs average {mean:.0f} s."
@@ -4110,10 +4106,6 @@ class RoadmapMessages:
     stage_rejected_deletes: str = ", and the job deletes the branch `{branch}`"
     stage_left_planned: str = "Its plan is on {branch}: the change folder `{folder}` is there."
     stage_left_archived: str = "Its change is archived on {branch}: the folder `{folder}` is there."
-    stage_closing: str = (
-        "The title or the body of the pull request has the closing keyword {keyword} before an "
-        "issue reference. A pull request that plans an item closes no issue."
-    )
     # The stage agent on stock Coder (#6705): what `RequireVerification` tells the agent when it
     # sends a run back to its checks, and the stop of a model request after the time budget.
     stage_agent_verify: str = (
@@ -4183,8 +4175,8 @@ class RoadmapMessages:
     )
     # The body of a plan when no text of the chain fits the plan form (#6705).
     stage_candidate_no_body: str = (
-        "No text gives a body of the plan pull request of #{number} that fits the plan form: the "
-        "candidate, the Why of the proposal and the issue title. {error}"
+        "The summary of the issue title gives no body of the plan pull request of #{number} that "
+        "fits the plan form. {error}"
     )
     stage_validate_unreadable: str = (
         "OpenSpec exited with 0 and printed no report that the stage job can read."
@@ -4278,7 +4270,6 @@ class RoadmapMessages:
         "\n\nThe `openspec` binary was not on PATH, so `openspec validate` did not run. The "
         "OpenSpec gate of CI judges the change."
     )
-    stage_problem_unhandled_test_reference: str = "{path}: unhandled reference to {name!r}."
     stage_probe_path_present: str = "The path `{path}` is a file of the staging commit."
     stage_probe_path_missing: str = "The path `{path}` is no file of the staging commit. {removal}"
     stage_probe_path_missing_root: str = (
@@ -5114,198 +5105,9 @@ class RoadmapMessages:
         "it."
     )
     plan_read_bad_spec: str = "`{path}` is no spec delta under `specs/<capability>/`."
-    plan_check_line: str = "{path}: {rule}: {message}"
-    plan_check_title: str = "The title is not `docs(spec): plan #{number} <summary>`."
-    plan_check_unscoped_title: str = "The title is not `docs: plan #{number} <summary>`."
-    plan_check_title_long: str = (
-        "The text of the title after the colon has {length} characters, and the limit is {limit}."
-    )
-    plan_check_body_plans: str = "The body needs the line `Plans #{number}`, and it has none."
-    plan_check_body_plans_other: str = (
-        "The body names `Plans #{found}`, and the pull request plans #{number}."
-    )
-    plan_check_body_closes: str = (
-        "The body holds the closing keyword `{keyword}` before an issue reference. A plan pull "
-        "request closes no issue."
-    )
-    plan_check_body_long: str = (
-        "The text above `Plans` has {length} characters, and the limit is {limit}."
-    )
-    plan_check_check_missing: str = "The pull request has no check `{name}`."
-    plan_check_check_failed: str = (
-        "The check `{name}` has the state `{state}`, and it needs `success`."
-    )
-    plan_check_check_pending: str = (
-        "The check `{name}` was still in progress at the wait limit. The required check gates the"
-        " merge, so the plan check reports no problem for it."
-    )
-    plan_check_check_unread: str = "The check `{name}` could not be read: {reason}."
     plan_check_folder_none: str = "The head holds no change folder `openspec/changes/{issue}-*/`."
     plan_check_folder_many: str = (
         "The head holds {count} change folders for issue #{issue}: {folders}."
-    )
-    plan_check_read: str = "The plan reader cannot read `{path}`: {reason}"
-    plan_check_moved_changed: str = (
-        "The base spec of `{capability}` moved since the plan at the requirement `{requirement}`: "
-        "{before} became {after}."
-    )
-    plan_check_moved_missing: str = (
-        "The base spec of `{capability}` no longer holds the requirement `{requirement}`."
-    )
-    plan_check_issue_dependency: str = (
-        "The plan depends on issue #{number}, and that issue is open. The plan merges after the "
-        "issue that it must deliver first, so the issue closes before the plan merges."
-    )
-    plan_check_group_over_budget: str = (
-        "Group {number}, `{title}`, measures {tokens} tokens. A step takes at most {budget} "
-        "tokens (`roadmap.stage.step_tokens`). Split the group."
-    )
-    plan_check_group_no_files: str = (
-        "Group {number}, `{title}`, packs no file. No code span in its tasks names a file of the "
-        "head commit, so the step starts with none of the files that it changes. Name each file "
-        "that the group changes in a code span of a task."
-    )
-    plan_check_changed: str = "The plan check could not read the pull request {number}: {reason}"
-    plan_check_removed: str = "The pull request {number} has no title in GitHub."
-    plan_check_ok: str = "The plan check found no problem."
-    plan_check_request_pull: str = "the pull request {number} and its base"
-    plan_check_request_body: str = "the body of pull request {number}"
-    plan_check_request_issue: str = "the issue that the body plans"
-    plan_check_request_issue_condition: str = "the body holds the line `Plans #`"
-    plan_check_request_dependency_issue: str = "the state of each issue that the plan depends on"
-    plan_check_request_checks: str = "the checks of the head commit"
-    # `devops roadmap plan-recheck` (#3492).
-    plan_recheck_line: str = "{result} {folder}"
-    plan_recheck_reason: str = "  {reason}"
-    plan_recheck_refusal: str = "  [{gate}] {message}"
-    plan_recheck_closed: str = "Issue #{issue} is closed. `openspec archive` clears the folder."
-    plan_recheck_delivered: str = (
-        "The plan marks {paths} as new, and `{branch}` holds them. "
-        "Close issue #{issue} when it is done."
-    )
-    # The mechanical rewrite of a merged plan (#3556).
-    plan_rewrite_design_stub: str = (
-        "# Design\n\nThis plan was written before the file `design.md` was required. "
-        "It records no design decision.\n"
-    )
-    plan_rewrite_note_design: str = "Add the file `design.md` with a stub."
-    plan_rewrite_note_verification: str = (
-        "Group {group}: add the line `Verification:` with `{command}` under its first task."
-    )
-    plan_rewrite_note_mark_verification: str = (
-        "Group {group}: mark the verification command `{command}` with `$ `."
-    )
-    plan_rewrite_note_path: str = (
-        "Group {group}: change the sample path `{path}` to the bare name `{name}`."
-    )
-    plan_rewrite_changed: str = (
-        "Changed {count} files in `{source}`. Review the diff, and open a pull request."
-    )
-    plan_rewrite_need_source: str = (
-        "The option --confirm needs --source: the rewrite goes to the working tree of that "
-        "checkout, and not to the model clone."
-    )
-    plan_rewrite_file_differs: str = (
-        "The file `{path}` differs from the default branch, so the command writes no file. "
-        "Restore the file, or run the command in a clean checkout."
-    )
-    plan_recheck_openspec: str = "`openspec validate` finds: {problem}"
-    plan_recheck_results: str = (
-        "Results: ok {ok}, rewrite {rewrite}, new-plan {new_plan}, delivered {delivered}, "
-        "cleanup {cleanup}."
-    )
-    plan_recheck_live: str = (
-        "{live} folders count. {cleanup} folders of closed issues are left out of every count."
-    )
-    plan_recheck_unverified: str = (
-        "{count} of {live} folders have no marked `Verification:` command."
-    )
-    plan_recheck_unreadable: str = "{count} of {live} folders fail the plan reader."
-    # The refusals of each gate and the comparison with a branch (#3498).
-    plan_recheck_case: str = "case to review"
-    plan_recheck_none: str = "none"
-    plan_recheck_gates: str = "Refusals by gate: {counts}."
-    plan_recheck_branch: str = (
-        "Branch `{ref}` against `{default}`: {branch_folders} folders on the branch, "
-        "{default_folders} on `{default}`."
-    )
-    plan_recheck_gate: str = (
-        "Gate {gate}: {default_count} on `{default}`, {branch_count} on `{ref}`."
-    )
-    plan_recheck_gate_line: str = "  {side}: {folder}: {message}"
-    plan_recheck_both: str = "both"
-    plan_recheck_new: str = "New refusals on `{ref}`: {count}."
-    plan_recheck_new_line: str = "  {label}: {folder} [{gate}] {message}"
-    plan_recheck_unread: str = "Not read on `{ref}`: {folders}."
-    plan_recheck_failed: str = (
-        "Folders of `{ref}` that are not ok against the base {base}: {folders}."
-    )
-    plan_recheck_no_failed: str = "Each folder of `{ref}` is ok against the base {base}."
-    plan_recheck_request_fetch: str = "update the default branch of the model clone"
-    plan_recheck_request_tree: str = "list the files of the default branch"
-    plan_recheck_request_files: str = "read the files of each change folder"
-    plan_recheck_request_branch_tree: str = "list the files of the branch to compare"
-    plan_recheck_request_branch_files: str = "read the files of each change folder of the branch"
-    plan_recheck_request_closed: str = "the issue of a folder that is not in the open issues"
-    plan_recheck_request_closed_condition: str = "the issue is not open"
-    plan_recheck_request_changed: str = "list the files that the branch changes from the base"
-    # The open plan branches of `devops roadmap plan-recheck --branches` (#3969).
-    plan_branches_no_folder: str = (
-        "The head of pull request #{number} holds no change folder of the plan of issue #{issue}, "
-        "so the run leaves the branch `{branch}` as it is."
-    )
-    plan_branches_line: str = "Pull request #{number} on `{branch}`: {result}."
-    plan_branches_change: str = "  changes `{path}`"
-    plan_branches_reason: str = "  {reason}"
-    plan_branches_results: str = (
-        "{branches} open plan branches: {rewritten} rewritten, {unchanged} unchanged, "
-        "{conflict} conflict, {invalid} invalid."
-    )
-    plan_branches_none: str = (
-        "No open draft plan pull request holds the default branch as its base."
-    )
-    plan_branches_conflict: str = (
-        "The rebase of `{branch}` onto `{default}` conflicts, so the run leaves the branch as it "
-        "is."
-    )
-    plan_branches_conflict_paths: str = " The files that are not merged: {paths}."
-    plan_branches_unfit: str = (
-        "The rebase of `{branch}` onto `{default}` leaves a tree that the rewrite does not fit, so "
-        "the run leaves the branch as it is: {reason}"
-    )
-    plan_branches_invalid: str = (
-        "The rewritten plan of pull request #{number} fails a check, so the run leaves the branch "
-        "`{branch}` as it is: {reason}"
-    )
-    plan_branches_commit: str = "docs(spec): rewrite the plan of #{issue}"
-    plan_branches_commit_body: str = (
-        "The mechanical rewrite of `plan_rewrite` repairs the plan of the branch. "
-        "`devops roadmap plan-recheck --branches` made the commit."
-    )
-    # The requests of the dry run of `devops roadmap plan-recheck --branches` (#3969).
-    plan_branches_request_specs: str = "read each base spec of the default branch"
-    plan_branches_request_fetch: str = (
-        "fetch the branch of an open plan pull request and the default branch"
-    )
-    plan_branches_request_head: str = "read the head commit of the branch"
-    plan_branches_request_branch_tree: str = "list the files of the branch head"
-    plan_branches_request_files: str = "read the files of the change folder of the branch"
-    plan_branches_write_worktree: str = "open a temporary worktree at the head of the branch"
-    plan_branches_write_rebase: str = "rebase the worktree onto the default branch"
-    plan_branches_write_add: str = "stage the files that the rewrite changes"
-    plan_branches_write_commit: str = "commit the rewrite once"
-    plan_branches_write_push: str = "push the commit with a lease on the head that the run read"
-    plan_recheck_branches_with_branch: str = (
-        "The --branches option takes no --branch: it reads each open plan branch itself."
-    )
-    plan_recheck_branches_json: str = (
-        "The --branches pass prints one line for each open plan branch, so it takes no --json."
-    )
-    plan_recheck_base_needs_branch: str = (
-        "--base needs --branch: the run judges the folders that the branch changes from the base."
-    )
-    plan_recheck_candidate_needs_base: str = (
-        "--candidate needs --base: only a run with a base judges the texts of the stage plan."
     )
     # The dry runs of `devops roadmap` (#412, #1125): the requests a run makes, none made.
     plan_dry_run: str = (

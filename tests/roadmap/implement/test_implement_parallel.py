@@ -24,6 +24,30 @@ def test_two_items_that_share_a_path_conflict() -> None:
     assert conflicts(one, frozenset()) is True
 
 
+def test_a_plan_with_no_changes_line_has_no_change_set_and_runs_alone() -> None:
+    """A plan that only passes `openspec validate` has no `Changes` line. Its change set is empty,
+    and an empty set conflicts with every other set, so its Job runs alone (#8039)."""
+    neutral_tasks = (
+        "# Tasks\n\n## 1. Fix it\n\n- [ ] 1.1 Fix the bug\n  - Verification: `$ make test`\n"
+    )
+    other_tasks = "# Tasks\n\n## 1. Group\n\nChanges: `src/devops_cli/b.py`\n\n- [ ] 1.1 Do it\n"
+
+    neutral = change_files(neutral_tasks)
+    other = change_files(other_tasks)
+
+    assert neutral == frozenset()
+    assert conflicts(neutral, other) is True
+    assert conflicts(other, neutral) is True
+
+
+def test_a_changes_line_without_the_group_form_names_its_paths() -> None:
+    """The `Changes:` line is the only source of the paths of a group. A group with no `Kind`
+    line, which a stage reader refused, names them all the same (#8039)."""
+    tasks = "# Tasks\n\n## 1. Group\n\nChanges: `src/devops_cli/a.py`, `tests/test_a.py`\n\n- [ ] 1.1 Do it\n"
+
+    assert change_files(tasks) >= {"src/devops_cli/a.py", "tests/test_a.py"}
+
+
 def test_two_items_that_share_a_capability_spec_conflict(tmp_path: Path) -> None:
     change_a = tmp_path / "change-a"
     (change_a / "specs" / "my-cap").mkdir(parents=True)

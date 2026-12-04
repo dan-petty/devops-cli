@@ -180,6 +180,21 @@ def test_draft_readiness_refuses_unarchived_change_with_every_task_ticked() -> N
     assert result.answer is Answer.REFUSE
 
 
+def test_draft_readiness_accepts_a_neutral_plan_for_the_implement_kind() -> None:
+    """A plan that only passes `openspec validate` has `make test` tasks and no `Kind`, `Reads` or
+    `Changes` line, and no `design.md`. The implement pull request that delivers it is ready when
+    each task is ticked and the change is archived (#8039)."""
+    tasks_text = "## 1. Fix it\n\n- [x] 1.1 Fix the bug\n  - Verification: `$ make test`\n"
+    draft = Draft(
+        kind=DraftKind.IMPLEMENT,
+        pull=_PULL,
+        change=ChangeFacts(archived=True, tasks_text=tasks_text),
+        checks=_PASSING,
+    )
+
+    assert draft_readiness(draft).answer is Answer.READY
+
+
 def test_draft_readiness_refuses_missing_change_for_implement_kind() -> None:
     draft = Draft(
         kind=DraftKind.IMPLEMENT,
@@ -464,34 +479,18 @@ def test_read_draft_keeps_the_title_and_the_body_of_the_stage_plan_pull() -> Non
     assert (draft.pull.title, draft.pull.body) == (pull.title, pull.body)
 
 
-def test_a_stage_plan_draft_with_a_placeholder_group_title_is_refused() -> None:
-    draft = Draft(
-        kind=DraftKind.STAGE_PLAN,
-        pull=_PULL,
-        checks=_PASSING,
-        change=ChangeFacts(
-            archived=False, tasks_text="## 1. x\n- [ ] 1.1 Task\n", archive_required=False
-        ),
-    )
-    readiness = draft_readiness(draft)
+def test_a_stage_plan_draft_reads_no_group_title() -> None:
+    """The readiness of a plan pull request judges the title and the body and the checks. A group
+    title of `tasks.md` is the text of the plan, and `openspec validate` reads it (#8039)."""
+    for tasks_text in ("## 1. x\n- [ ] 1.1 Task\n", "## 1. Archive\n- [ ] 1.1 Task\n"):
+        draft = Draft(
+            kind=DraftKind.STAGE_PLAN,
+            pull=_PULL,
+            checks=_PASSING,
+            change=ChangeFacts(archived=False, tasks_text=tasks_text, archive_required=False),
+        )
 
-    assert readiness.answer is Answer.REFUSE
-    assert "group 1" in readiness.reason
-    assert "x" in readiness.reason
-
-
-def test_a_stage_plan_draft_with_a_valid_group_title_is_ready() -> None:
-    draft = Draft(
-        kind=DraftKind.STAGE_PLAN,
-        pull=_PULL,
-        checks=_PASSING,
-        change=ChangeFacts(
-            archived=False, tasks_text="## 1. Archive\n- [ ] 1.1 Task\n", archive_required=False
-        ),
-    )
-    readiness = draft_readiness(draft)
-
-    assert readiness.answer is Answer.READY
+        assert draft_readiness(draft).answer is Answer.READY
 
 
 def test_kind_of_resolves_colliding_pr_as_stage_plan_when_title_is_plan() -> None:
