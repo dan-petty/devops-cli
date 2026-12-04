@@ -653,6 +653,179 @@ serverFiles:
             annotations:
               summary: "Model group {{ $labels.model }} median time to first token exceeded 30s for 15m"
               description: "Median time to first token for hosted model group {{ $labels.model }} stayed above 30s for 15 minutes. Read the latency panels of the LLM stack dashboard and check upstream provider health (k8s/README.md, Alerting)."
+      # Job grades, Wilson 95% confidence bounds, infrastructure cut share, and per-success
+      # resources across 6h, 24h, and 7d windows (#5172). Consumes the 1-minute remote-write
+      # series produced by the homelab Loki ruler (dan-petty/homelab#293).
+      - name: roadmap-job-grades
+        rules:
+          # 6h window measures
+          - record: devops_cli:job_attempts:sum6h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false"}[6h]))
+          - record: devops_cli:job_all_attempts:sum6h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m[6h]))
+          - record: devops_cli:job_infra_share:ratio6h
+            expr: >-
+              (sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="true"}[6h])) or (0 * devops_cli:job_all_attempts:sum6h))
+              / (devops_cli:job_all_attempts:sum6h > 0)
+          - record: devops_cli:job_successes:sum6h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false", success="true"}[6h])) or (0 * devops_cli:job_attempts:sum6h)
+          - record: devops_cli:job_first_pass_attempts:sum6h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false", success="true", first_pass="true"}[6h])) or (0 * devops_cli:job_attempts:sum6h)
+          - record: devops_cli:job_success_ratio:ratio6h
+            expr: devops_cli:job_successes:sum6h / (devops_cli:job_attempts:sum6h > 0)
+          - record: devops_cli:job_first_pass_ratio:ratio6h
+            expr: devops_cli:job_first_pass_attempts:sum6h / (devops_cli:job_attempts:sum6h > 0)
+          - record: devops_cli:job_success_wilson_lower:ratio6h
+            expr: >-
+              ((devops_cli:job_success_ratio:ratio6h + 1.9208 / (devops_cli:job_attempts:sum6h > 0))
+              - 1.96 * sqrt((devops_cli:job_success_ratio:ratio6h * (1 - devops_cli:job_success_ratio:ratio6h) + 0.9604 / (devops_cli:job_attempts:sum6h > 0)) / (devops_cli:job_attempts:sum6h > 0)))
+              / (1 + 3.8416 / (devops_cli:job_attempts:sum6h > 0))
+          - record: devops_cli:job_success_wilson_upper:ratio6h
+            expr: >-
+              ((devops_cli:job_success_ratio:ratio6h + 1.9208 / (devops_cli:job_attempts:sum6h > 0))
+              + 1.96 * sqrt((devops_cli:job_success_ratio:ratio6h * (1 - devops_cli:job_success_ratio:ratio6h) + 0.9604 / (devops_cli:job_attempts:sum6h > 0)) / (devops_cli:job_attempts:sum6h > 0)))
+              / (1 + 3.8416 / (devops_cli:job_attempts:sum6h > 0))
+          - record: devops_cli:job_point_grade:grade6h
+            expr: >-
+              ((devops_cli:job_first_pass_ratio:ratio6h == 1) * 0 + 100)
+              or (((devops_cli:job_first_pass_ratio:ratio6h < 1) and (devops_cli:job_success_ratio:ratio6h >= 0.9)) * 0 + 90)
+              or (((devops_cli:job_first_pass_ratio:ratio6h < 1) and (devops_cli:job_success_ratio:ratio6h >= 0.8) and (devops_cli:job_success_ratio:ratio6h < 0.9)) * 0 + 80)
+              or (((devops_cli:job_first_pass_ratio:ratio6h < 1) and (devops_cli:job_success_ratio:ratio6h >= 0.7) and (devops_cli:job_success_ratio:ratio6h < 0.8)) * 0 + 70)
+              or (((devops_cli:job_first_pass_ratio:ratio6h < 1) and (devops_cli:job_success_ratio:ratio6h >= 0.6) and (devops_cli:job_success_ratio:ratio6h < 0.7)) * 0 + 60)
+              or (((devops_cli:job_first_pass_ratio:ratio6h < 1) and (devops_cli:job_success_ratio:ratio6h < 0.6)) * 0 + 0)
+          - record: devops_cli:job_grade:grade6h
+            expr: devops_cli:job_point_grade:grade6h and (devops_cli:job_attempts:sum6h >= 30)
+          - record: devops_cli:job_tokens_per_success:ratio6h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_tokens:sum1m{success="true"}[6h])) / (devops_cli:job_successes:sum6h > 0)
+          - record: devops_cli:job_seconds_per_success:ratio6h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_seconds:sum1m{success="true"}[6h])) / (devops_cli:job_successes:sum6h > 0)
+          - record: devops_cli:job_cost_usd_micros_per_success:ratio6h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_cost_usd_micros:sum1m{success="true"}[6h])) / (devops_cli:job_successes:sum6h > 0)
+          - record: devops_cli:job_model_calls_per_success:ratio6h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_model_calls:sum1m{success="true"}[6h])) / (devops_cli:job_successes:sum6h > 0)
+          - record: devops_cli:job_gh_requests_per_success:ratio6h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_gh_requests:sum1m{success="true"}[6h])) / (devops_cli:job_successes:sum6h > 0)
+          # 24h window measures
+          - record: devops_cli:job_attempts:sum24h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false"}[24h]))
+          - record: devops_cli:job_all_attempts:sum24h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m[24h]))
+          - record: devops_cli:job_infra_share:ratio24h
+            expr: >-
+              (sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="true"}[24h])) or (0 * devops_cli:job_all_attempts:sum24h))
+              / (devops_cli:job_all_attempts:sum24h > 0)
+          - record: devops_cli:job_successes:sum24h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false", success="true"}[24h])) or (0 * devops_cli:job_attempts:sum24h)
+          - record: devops_cli:job_first_pass_attempts:sum24h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false", success="true", first_pass="true"}[24h])) or (0 * devops_cli:job_attempts:sum24h)
+          - record: devops_cli:job_success_ratio:ratio24h
+            expr: devops_cli:job_successes:sum24h / (devops_cli:job_attempts:sum24h > 0)
+          - record: devops_cli:job_first_pass_ratio:ratio24h
+            expr: devops_cli:job_first_pass_attempts:sum24h / (devops_cli:job_attempts:sum24h > 0)
+          - record: devops_cli:job_success_wilson_lower:ratio24h
+            expr: >-
+              ((devops_cli:job_success_ratio:ratio24h + 1.9208 / (devops_cli:job_attempts:sum24h > 0))
+              - 1.96 * sqrt((devops_cli:job_success_ratio:ratio24h * (1 - devops_cli:job_success_ratio:ratio24h) + 0.9604 / (devops_cli:job_attempts:sum24h > 0)) / (devops_cli:job_attempts:sum24h > 0)))
+              / (1 + 3.8416 / (devops_cli:job_attempts:sum24h > 0))
+          - record: devops_cli:job_success_wilson_upper:ratio24h
+            expr: >-
+              ((devops_cli:job_success_ratio:ratio24h + 1.9208 / (devops_cli:job_attempts:sum24h > 0))
+              + 1.96 * sqrt((devops_cli:job_success_ratio:ratio24h * (1 - devops_cli:job_success_ratio:ratio24h) + 0.9604 / (devops_cli:job_attempts:sum24h > 0)) / (devops_cli:job_attempts:sum24h > 0)))
+              / (1 + 3.8416 / (devops_cli:job_attempts:sum24h > 0))
+          - record: devops_cli:job_point_grade:grade24h
+            expr: >-
+              ((devops_cli:job_first_pass_ratio:ratio24h == 1) * 0 + 100)
+              or (((devops_cli:job_first_pass_ratio:ratio24h < 1) and (devops_cli:job_success_ratio:ratio24h >= 0.9)) * 0 + 90)
+              or (((devops_cli:job_first_pass_ratio:ratio24h < 1) and (devops_cli:job_success_ratio:ratio24h >= 0.8) and (devops_cli:job_success_ratio:ratio24h < 0.9)) * 0 + 80)
+              or (((devops_cli:job_first_pass_ratio:ratio24h < 1) and (devops_cli:job_success_ratio:ratio24h >= 0.7) and (devops_cli:job_success_ratio:ratio24h < 0.8)) * 0 + 70)
+              or (((devops_cli:job_first_pass_ratio:ratio24h < 1) and (devops_cli:job_success_ratio:ratio24h >= 0.6) and (devops_cli:job_success_ratio:ratio24h < 0.7)) * 0 + 60)
+              or (((devops_cli:job_first_pass_ratio:ratio24h < 1) and (devops_cli:job_success_ratio:ratio24h < 0.6)) * 0 + 0)
+          - record: devops_cli:job_grade:grade24h
+            expr: devops_cli:job_point_grade:grade24h and (devops_cli:job_attempts:sum24h >= 30)
+          - record: devops_cli:job_tokens_per_success:ratio24h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_tokens:sum1m{success="true"}[24h])) / (devops_cli:job_successes:sum24h > 0)
+          - record: devops_cli:job_seconds_per_success:ratio24h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_seconds:sum1m{success="true"}[24h])) / (devops_cli:job_successes:sum24h > 0)
+          - record: devops_cli:job_cost_usd_micros_per_success:ratio24h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_cost_usd_micros:sum1m{success="true"}[24h])) / (devops_cli:job_successes:sum24h > 0)
+          - record: devops_cli:job_model_calls_per_success:ratio24h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_model_calls:sum1m{success="true"}[24h])) / (devops_cli:job_successes:sum24h > 0)
+          - record: devops_cli:job_gh_requests_per_success:ratio24h
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_gh_requests:sum1m{success="true"}[24h])) / (devops_cli:job_successes:sum24h > 0)
+          # 7d window measures
+          - record: devops_cli:job_attempts:sum7d
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false"}[7d]))
+          - record: devops_cli:job_all_attempts:sum7d
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m[7d]))
+          - record: devops_cli:job_infra_share:ratio7d
+            expr: >-
+              (sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="true"}[7d])) or (0 * devops_cli:job_all_attempts:sum7d))
+              / (devops_cli:job_all_attempts:sum7d > 0)
+          - record: devops_cli:job_successes:sum7d
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false", success="true"}[7d])) or (0 * devops_cli:job_attempts:sum7d)
+          - record: devops_cli:job_first_pass_attempts:sum7d
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_attempts:count1m{infra="false", success="true", first_pass="true"}[7d])) or (0 * devops_cli:job_attempts:sum7d)
+          - record: devops_cli:job_success_ratio:ratio7d
+            expr: devops_cli:job_successes:sum7d / (devops_cli:job_attempts:sum7d > 0)
+          - record: devops_cli:job_first_pass_ratio:ratio7d
+            expr: devops_cli:job_first_pass_attempts:sum7d / (devops_cli:job_attempts:sum7d > 0)
+          - record: devops_cli:job_success_wilson_lower:ratio7d
+            expr: >-
+              ((devops_cli:job_success_ratio:ratio7d + 1.9208 / (devops_cli:job_attempts:sum7d > 0))
+              - 1.96 * sqrt((devops_cli:job_success_ratio:ratio7d * (1 - devops_cli:job_success_ratio:ratio7d) + 0.9604 / (devops_cli:job_attempts:sum7d > 0)) / (devops_cli:job_attempts:sum7d > 0)))
+              / (1 + 3.8416 / (devops_cli:job_attempts:sum7d > 0))
+          - record: devops_cli:job_success_wilson_upper:ratio7d
+            expr: >-
+              ((devops_cli:job_success_ratio:ratio7d + 1.9208 / (devops_cli:job_attempts:sum7d > 0))
+              + 1.96 * sqrt((devops_cli:job_success_ratio:ratio7d * (1 - devops_cli:job_success_ratio:ratio7d) + 0.9604 / (devops_cli:job_attempts:sum7d > 0)) / (devops_cli:job_attempts:sum7d > 0)))
+              / (1 + 3.8416 / (devops_cli:job_attempts:sum7d > 0))
+          - record: devops_cli:job_point_grade:grade7d
+            expr: >-
+              ((devops_cli:job_first_pass_ratio:ratio7d == 1) * 0 + 100)
+              or (((devops_cli:job_first_pass_ratio:ratio7d < 1) and (devops_cli:job_success_ratio:ratio7d >= 0.9)) * 0 + 90)
+              or (((devops_cli:job_first_pass_ratio:ratio7d < 1) and (devops_cli:job_success_ratio:ratio7d >= 0.8) and (devops_cli:job_success_ratio:ratio7d < 0.9)) * 0 + 80)
+              or (((devops_cli:job_first_pass_ratio:ratio7d < 1) and (devops_cli:job_success_ratio:ratio7d >= 0.7) and (devops_cli:job_success_ratio:ratio7d < 0.8)) * 0 + 70)
+              or (((devops_cli:job_first_pass_ratio:ratio7d < 1) and (devops_cli:job_success_ratio:ratio7d >= 0.6) and (devops_cli:job_success_ratio:ratio7d < 0.7)) * 0 + 60)
+              or (((devops_cli:job_first_pass_ratio:ratio7d < 1) and (devops_cli:job_success_ratio:ratio7d < 0.6)) * 0 + 0)
+          - record: devops_cli:job_grade:grade7d
+            expr: devops_cli:job_point_grade:grade7d and (devops_cli:job_attempts:sum7d >= 30)
+          - record: devops_cli:job_tokens_per_success:ratio7d
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_tokens:sum1m{success="true"}[7d])) / (devops_cli:job_successes:sum7d > 0)
+          - record: devops_cli:job_seconds_per_success:ratio7d
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_seconds:sum1m{success="true"}[7d])) / (devops_cli:job_successes:sum7d > 0)
+          - record: devops_cli:job_cost_usd_micros_per_success:ratio7d
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_cost_usd_micros:sum1m{success="true"}[7d])) / (devops_cli:job_successes:sum7d > 0)
+          - record: devops_cli:job_model_calls_per_success:ratio7d
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_model_calls:sum1m{success="true"}[7d])) / (devops_cli:job_successes:sum7d > 0)
+          - record: devops_cli:job_gh_requests_per_success:ratio7d
+            expr: >-
+              sum by (roadmap_job, repo) (sum_over_time(devops_cli:job_gh_requests:sum1m{success="true"}[7d])) / (devops_cli:job_successes:sum7d > 0)
       # The four SLO groups of #4709: the render of the Sloth specs of
       # k8s/devops/monitoring/slos/, which hold the objective and the 28-day window of each SLO and
       # the four burn-rate rows of docs/guidelines/sre.md. A person changes a spec and renders the

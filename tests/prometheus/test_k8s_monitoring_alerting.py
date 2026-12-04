@@ -96,6 +96,7 @@ ROADMAP_SERVICE_TOOLS_RULE_TESTS = (
 ROADMAP_SERVICE_OUTCOMES_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "roadmap_service_outcomes_tests.yaml"
 )
+ROADMAP_JOB_GRADES_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_job_grades_tests.yaml"
 BROWSER_RULE_TESTS = FIXTURES / "prometheus_rules" / "browser_tests.yaml"
 RESEARCH_RULE_TESTS = FIXTURES / "prometheus_rules" / "research_tests.yaml"
 REPOS_DRIFT_RULE_TESTS = FIXTURES / "prometheus_rules" / "repos_drift_tests.yaml"
@@ -132,6 +133,8 @@ ROADMAP_SERVICE_ITEMS_GROUP = "roadmap-service-items"
 ROADMAP_SERVICE_TOOLS_GROUP = "roadmap-service-tools"
 # Outcome and decision-point fallback rules (#4868).
 ROADMAP_SERVICE_OUTCOMES_GROUP = "roadmap-service-outcomes"
+# Job grades, Wilson bounds, and per-success resource recording rules (#5172).
+ROADMAP_JOB_GRADES_GROUP = "roadmap-job-grades"
 # Each group of the roadmap Service, with a file of promtool unit tests of its rules. A group
 # whose cases need two evaluation intervals has one file for each interval.
 ROADMAP_SERVICE_GROUP_TESTS = (
@@ -143,6 +146,7 @@ ROADMAP_SERVICE_GROUP_TESTS = (
     (ROADMAP_SERVICE_ITEMS_GROUP, ROADMAP_SERVICE_ITEMS_RULE_TESTS),
     (ROADMAP_SERVICE_TOOLS_GROUP, ROADMAP_SERVICE_TOOLS_RULE_TESTS),
     (ROADMAP_SERVICE_OUTCOMES_GROUP, ROADMAP_SERVICE_OUTCOMES_RULE_TESTS),
+    (ROADMAP_JOB_GRADES_GROUP, ROADMAP_JOB_GRADES_RULE_TESTS),
 )
 # The page fetches of the browser server and its Deployment (#8050).
 BROWSER_GROUP = "browser"
