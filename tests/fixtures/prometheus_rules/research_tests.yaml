@@ -68,3 +68,41 @@ tests:
       - eval_time: 200h
         alertname: ResearchCriticalFindings
         exp_alerts: []
+
+  - name: The scheduled sweeps stop
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_research_open_findings{job="research-sweep", instance="research-sweep", severity="critical"}'
+        values: '0 _x5 0 _x5 0 _x72'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: ResearchSweepNotRunning
+        exp_alerts: []
+      - eval_time: 48h
+        alertname: ResearchSweepNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The scheduled research sweep sent no sample in 1 day"
+              description: "CronJob research-sweep sent a sample of devops_cli_research_open_findings in the last 7 days but none in the last day. Read the status and the log of its last Job with `kubectl -n devops get jobs -l app.kubernetes.io/name=research-sweep` (k8s/README.md, Alerting)."
+
+  - name: A sample one hour old stays quiet
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_research_open_findings{job="research-sweep", instance="research-sweep", severity="critical"}'
+        values: '0x2'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: ResearchSweepNotRunning
+        exp_alerts: []
+
+  - name: No sample from research-sweep stays quiet
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_research_open_findings{job="devops-cli", instance="workstation", severity="critical"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: ResearchSweepNotRunning
+        exp_alerts: []

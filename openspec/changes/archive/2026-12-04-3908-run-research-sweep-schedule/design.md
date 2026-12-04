@@ -1,0 +1,14 @@
+# Design
+
+## Decisions
+
+- **Kubernetes CronJob `research-sweep`.** Runs `devops research sweep --root /work/repos/dan-petty/devops-cli --confirm` every 6 hours (`0 */6 * * *`) with `concurrencyPolicy: Forbid`, matching `k8s/devops/cronjob-repos-drift.yaml`. An init container clones `https://github.com/dan-petty/devops-cli.git` with `--base-dir /work/repos` into the `work` `emptyDir` because `devops repos clone` writes `<base-dir>/<org>/<name>` (`src/devops_cli/commands/repos.py:267-278`). The main container takes `DEVOPS_CLI_AI_API_KEY` and `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` via `secretKeyRef` without `envFrom` or `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK`, sets `OTEL_SERVICE_NAME=research-sweep` and `OTEL_RESOURCE_ATTRIBUTES=service.instance.id=research-sweep`, and stays within the default perimeter (`k8s/devops/networkpolicy.yaml`).
+- **Candidate cap and ordering.** `ResearchConfig.max_candidates_per_sweep` (`ge=1`, default `DEFAULT_RESEARCH_MAX_CANDIDATES_PER_SWEEP = 10`) caps new `intake_candidate` calls per `run_sweep` call. Unfiled actionable findings are sorted by severity order (`CRITICAL`, `HIGH`, then lower severities via `CONST_SEVERITY_ORDER`), then `advisory_id`, then `source_id`. Findings past the cap increment `SweepReport.deferred` and add a digest summary line while keeping all findings in `open_findings` for `RESEARCH_OPEN_FINDINGS`.
+- **Alert rule `ResearchSweepNotRunning`.** Added to the `research` group in `k8s/devops/monitoring/prometheus-rules-values.yaml` with `count(last_over_time(devops_cli_research_open_findings{job="research-sweep"}[7d])) > 0 unless count(last_over_time(devops_cli_research_open_findings{job="research-sweep"}[1d])) > 0` at severity `warning` and `for: 0m`, matching `RepositoryDriftCheckStopped`.
+
+## Rejected alternatives
+
+- **Roadmap Service row `research_watch`.** ADR 0021 (`docs/adr/0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md`) routes scheduled work to cluster pods and removes Service polling rows.
+- **Argo CronWorkflow in `devops`.** A single-command schedule needs no WorkflowTemplate; `k8s/devops/cronjob-repos-drift.yaml` and `k8s/devops/cronjob-openrouter-reconcile.yaml` run single commands as Kubernetes CronJobs.
+- **`absent_over_time` for `ResearchSweepNotRunning`.** `absent_over_time` over 1 day fires on a new cluster before the first sweep; `count(...[7d]) > 0 unless count(...[1d]) > 0` matches `RepositoryDriftCheckStopped` (`k8s/devops/monitoring/prometheus-rules-values.yaml:625-634`) and stays quiet before the first run.
+- **Pass `max_candidates` as a CLI flag only.** `ResearchConfig` (`src/devops_cli/config/settings.py:2572`) already holds `max_requests_per_sweep`; adding `max_candidates_per_sweep` there keeps configuration consistent without changing CronJob args.

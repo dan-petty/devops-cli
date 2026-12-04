@@ -192,6 +192,7 @@ RULE_GROUP_TESTS = (
 RULE_TEST_IDS = [rule_tests.stem for _, rule_tests in RULE_GROUP_TESTS]
 # The groups whose promtool unit tests `promtool test rules` runs on the product rules.
 PROMTOOL_UNIT_TESTS = (
+    (RESEARCH_GROUP, RESEARCH_RULE_TESTS),
     (LLM_GATEWAY_GROUP, LLM_GATEWAY_RULE_TESTS),
     (RAG_INGEST_GROUP, RAG_INGEST_RULE_TESTS),
     (DEVOPS_CLI_COMMANDS_GROUP, DEVOPS_CLI_COMMANDS_RULE_TESTS),

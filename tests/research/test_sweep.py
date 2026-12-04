@@ -562,3 +562,87 @@ def test_low_severity_finding_for_eol_component_is_actionable_and_filed(
     ]
     assert swept.open_findings["LOW"] == 1
     assert len(store.issues()) == 1
+
+
+def test_max_candidates_files_critical_first_and_leaves_remaining_findings_in_digest(
+    github_api: GitHubApiFake, model_fake: ModelFake
+) -> None:
+    """With more new actionable findings than the default cap (10), the sweep files critical
+    findings before high findings and then by advisory id, and records the left count (#3908)."""
+    findings = [
+        _finding(f"GHSA-high-{i:02d}", severity="HIGH", name=f"pkg-h{i:02d}")
+        for i in range(9, 0, -1)
+    ] + [
+        _finding(f"GHSA-crit-{i:02d}", severity="CRITICAL", name=f"pkg-c{i:02d}")
+        for i in range(3, 0, -1)
+    ]
+    _route_search(github_api)
+    store = _roadmap()
+    for _ in range(12):
+        model_fake.answer(json.dumps(_PROPOSAL))
+
+    swept = _sweep(
+        _report(*findings), store, GatewayIntakeModel(AIConfig(), embedder=model_fake), confirm=True
+    )
+
+    filed_ids = [entry.advisory_id for entry in swept.entries if entry.result == SweepResult.FILED]
+    expected_ids = [
+        "GHSA-crit-01",
+        "GHSA-crit-02",
+        "GHSA-crit-03",
+        *(f"GHSA-high-{i:02d}" for i in range(1, 8)),
+    ]
+    lines = digest_lines(swept)
+    assert (
+        len(store.issues()),
+        model_fake.call_count,
+        filed_ids,
+        swept.deferred,
+        swept.open_findings["CRITICAL"],
+        swept.open_findings["HIGH"],
+    ) == (10, 10, expected_ids, 2, 3, 9)
+    assert "2 findings left" in lines[-1]
+
+
+def test_max_candidates_per_sweep_setting_caps_command_intake_calls(
+    cli: Callable[..., Any],
+    github_api: GitHubApiFake,
+    roadmap_store: Any,
+    model_fake: ModelFake,
+    embedder: Any,
+    keyring_store: Any,
+) -> None:
+    """`research.max_candidates_per_sweep` caps intake calls in `devops research sweep` (#3908)."""
+    serve_recorded_osv_on_github(github_api)
+    github_api.route(
+        "GET", KevClient.URL, github_json(recorded("known_exploited_vulnerabilities.json"))
+    )
+    _route_search(github_api)
+    roadmap_store.seed_file(
+        ".github/labels.yml", (REPO_ROOT / ".github/labels.yml").read_text("utf-8")
+    )
+    for _ in range(2):
+        model_fake.answer(json.dumps(_PROPOSAL))
+
+    result = cli(
+        "research",
+        "sweep",
+        "--root",
+        str(RECORDED_REPO),
+        "--repo",
+        _REPO,
+        "--confirm",
+        "--json",
+        env={"DEVOPS_CLI_RESEARCH_MAX_CANDIDATES_PER_SWEEP": "1"},
+    )
+
+    payload = json.loads(result.output)
+    filed = [entry["advisory_id"] for entry in payload["entries"] if entry["result"] == "filed"]
+    assert (
+        result.exit_code,
+        len(roadmap_store.issues()),
+        model_fake.call_count,
+        filed,
+        payload["deferred"],
+        payload["open_findings"]["CRITICAL"],
+    ) == (0, 1, 1, ["GHSA-6757-jp84-gxfx"], 1, 2), result.output

@@ -5984,6 +5984,7 @@ class ResearchMessages:
         "{filed} filed, {planned} planned, {before} filed before, {other} not actionable or "
         "skipped. Open findings by severity: {severities}."
     )
+    sweep_deferred: str = "{count} findings left for the next run."
     sweep_none: str = "No advisory affects a pin."
     sweep_incomplete: str = (
         "{count} lookups got no answer. The gauge of open findings is not set, because the "
