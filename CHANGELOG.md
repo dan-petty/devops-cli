@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.279.8](https://github.com/dan-petty/devops-cli/compare/v0.279.7...v0.279.8) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker digest to 6b82876 ([#8373](https://github.com/dan-petty/devops-cli/issues/8373)) ([99acb56](https://github.com/dan-petty/devops-cli/commit/99acb561ce84395235e60dcf62281729532bb7d0))
+
 ## [0.279.7](https://github.com/dan-petty/devops-cli/compare/v0.279.6...v0.279.7) (2026-12-04)
 
 
