@@ -164,3 +164,5 @@ ADR 0001, ADR 0016 and the rules of ADR 0021 section 3 stay as they are. GitHub 
 2026-12-03: Amended by ADR 0047, sections 3 and 4: Valkey AOF and a k8up backup keep the insights, with no hidden blocks, and no due mark.
 
 2026-12-03: Amended by ADR 0048, sections 1, 3 and 4: each count and USD ceiling is a hard setting, and RowMode replaces the first plan-only runs.
+
+2026-12-04: Fact out of date: the capability `openspec/specs/roadmap-alternatives/spec.md` is now nine nested capabilities, and the items of one nested capability merge one after the other (#6442).

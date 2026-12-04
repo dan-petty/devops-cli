@@ -1816,7 +1816,7 @@ class AlternativesConfig(RowCadenceConfig):
     )
 
     inventory_paths: list[str] = Field(
-        description="Paths of a clone, relative to its root, whose files the alternatives check reads for the tools that the repository deploys; a covers or partly tool that they name as a whole word is in use",
+        description="Paths of a clone, relative to its root, whose files the alternatives check reads for the tools that the repository deploys; a covers or partly tool is in use when they hold its full owner/name, a package install line that names it, or an exact entry of the tool list of the source modules",
         default_factory=lambda: list(DEFAULT_ROADMAP_ALTERNATIVES_INVENTORY_PATHS),
     )
 

@@ -32,8 +32,9 @@ and the design of #4563 planned `limits` as a dependency that the repository alr
 
 ### Modified Capabilities
 
-- `roadmap-alternatives`: the requirement "A tool in use gives in-use with no proposal" states the
-  structured-reference rule of the deployed files in place of the whole word.
+- `roadmap-alternatives`: the requirement "A tool in use gives in-use with no proposal" reads a
+  structured reference of the deployed files, and the new requirement "A structured reference of the
+  deployed files marks a tool in use" states the three references in place of the whole word.
 
 ## Impact
 
@@ -41,9 +42,9 @@ and the design of #4563 planned `limits` as a dependency that the repository alr
   no longer takes `in-use` from the deployed files, so the reply of the model decides its verdict and a
   `partly` reply stays `partly`.
 - The items #4563, #5497 and #4416: their next refine round reads the new verdicts.
-- The census replay of `tests/roadmap/test_roadmap_alternatives_project_facts.py` measures 40 of the 58
-  tools in use over the deployed paths of the base and 34 of the 58 with no deployed reference, so its
-  floor of 55 and its fixture are the work of #7157, which lands first.
+- The census replay of `tests/roadmap/test_roadmap_alternatives_project_facts.py` finds each of the 40
+  target tools in use with the structured-reference rule, over the fixture that #7157 re-recorded and
+  the owner-approved floor of 40.
 - No setting, no command name and no message of the CLI changes.
 
 ## Feasibility
@@ -65,10 +66,10 @@ The premise of the issue holds at the base commit `c303919b74a2df8352d52f6f8d140
   `any(_whole_word(name).search(self.deployed) for name in tool_names(url))` at `:347`.
 - The reproduction of the issue on the base gives three lines: `limits True`, `requests True` and
   `github True`, from `Inventory(frozenset(), text).uses(...)` over the text of the clone.
-- The census replay measures 40 of the 58 tools in use over the deployed paths of the base and 34 of
-  the 58 with no deployed reference, so the floor of 55 does not hold under the structured rule. The
-  floor, the fixture and the census scenario are the work of #7157, which lands first, and no task of
-  this plan compensates for them.
+- The census replay of the base measured 40 of the 58 tools in use over the deployed paths and 34 of
+  the 58 with no deployed reference, so the floor of 55 did not hold under the structured rule. #7157
+  re-recorded the fixture with structured reference lines and set the owner-approved floor of 40 of
+  the 40 target tools, and this change passes it.
 
 The first checks that the implementation runs against the real system:
 
