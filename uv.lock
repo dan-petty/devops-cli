@@ -924,7 +924,7 @@ wheels = [
 
 [[package]]
 name = "devops-cli"
-version = "0.285.2"
+version = "0.285.3"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
