@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.285.1](https://github.com/dan-petty/devops-cli/compare/v0.285.0...v0.285.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **docs:** check stale issue cues per sentence ([#8189](https://github.com/dan-petty/devops-cli/issues/8189)) ([#8432](https://github.com/dan-petty/devops-cli/issues/8432)) ([71fc047](https://github.com/dan-petty/devops-cli/commit/71fc047e29a6a5895c52db8c8b1fe4dff4be5948))
+* **roadmap:** pass replies, cited files, and PRs to refine judge ([#8182](https://github.com/dan-petty/devops-cli/issues/8182)) ([#8428](https://github.com/dan-petty/devops-cli/issues/8428)) ([dc65435](https://github.com/dan-petty/devops-cli/commit/dc654354847f98916a7ee8acd073cf99c7a4ac96))
+
 ## [0.285.0](https://github.com/dan-petty/devops-cli/compare/v0.284.2...v0.285.0) (2026-12-04)
 
 
