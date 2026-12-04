@@ -211,3 +211,60 @@ def test_promtool_gives_the_expected_samples_of_each_case(cases: Path, tmp_path:
     )
     result = promtool("test", "rules", unit_tests)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_dashboard_query_helpers_reject_invalid_durations_derived_vars_and_missing_targets() -> (
+    None
+):
+    """Query helpers raise `ValidationError` on non-positive durations, derived keys, missing `__interval`, missing targets, or unfilled vars (#1877)."""
+    from devops_cli.exceptions.validation import ValidationError
+
+    with pytest.raises(ValidationError, match="not a positive duration"):
+        duration_seconds("0s")
+    with pytest.raises(ValidationError, match="give __range and __interval"):
+        grafana_values({"__range_s": "60"}, {})
+    with pytest.raises(ValidationError, match="gives __interval"):
+        summed_bars("up", "1h", {})
+
+    no_target = {
+        "constants": {},
+        "tests": [
+            {
+                "eval_time": "1h",
+                "promql_expr_test": [
+                    {
+                        "panel": "Missing",
+                        "ref_id": "A",
+                        "expr": "up",
+                        "exp_samples": [],
+                    }
+                ],
+            }
+        ],
+    }
+    with pytest.raises(ValidationError, match="expected 1 target"):
+        promtool_file_for_dashboard("sample", no_target, {"panels": []})
+
+    unfilled = {
+        "constants": {},
+        "tests": [
+            {
+                "eval_time": "1h",
+                "promql_expr_test": [
+                    {
+                        "panel": "Panel",
+                        "ref_id": "A",
+                        "expr": 'up{job="$missing"}',
+                        "exp_samples": [],
+                    }
+                ],
+            }
+        ],
+    }
+    dash = {
+        "panels": [
+            {"title": "Panel", "targets": [{"refId": "A", "datasource": {"uid": "prometheus"}}]}
+        ]
+    }
+    with pytest.raises(ValidationError, match="unfilled"):
+        promtool_file_for_dashboard("sample", unfilled, dash)

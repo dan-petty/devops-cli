@@ -326,3 +326,14 @@ def test_apply_verdict_mitigated_fields() -> None:
         updated.verified_by,
         updated.mitigating_mechanism,
     ) == ("MITIGATED", True, True, "human", "ExponentialBackoff")
+
+
+def test_apply_verdict_rejects_unknown_status_and_missing_verified_by() -> None:
+    """`apply_verdict` raises `ValidationError` on invalid status or empty `by` for `VERIFIED` (#1877)."""
+    from devops_cli.exceptions.validation import ValidationError
+
+    finding = Finding(title="t", location="a.py:1")
+    with pytest.raises(ValidationError, match="Invalid finding status"):
+        apply_verdict(finding, "UNKNOWN", by="human")
+    with pytest.raises(ValidationError, match="non-empty verified_by"):
+        apply_verdict(finding, "VERIFIED", by=" ")

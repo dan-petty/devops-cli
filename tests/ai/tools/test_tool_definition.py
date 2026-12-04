@@ -133,3 +133,11 @@ def test_a_tool_is_called_and_executed_like_its_function() -> None:
         Tool(fetch).execute(host="example.com"),
         asyncio.run(fetch_inside_a_running_loop()),
     ) == (8, 15, "fetched example.com", "fetched example.com")
+
+
+def test_tool_requires_callable_function() -> None:
+    """Passing `None` to `Tool` raises `ValidationError` (#1877)."""
+    from devops_cli.exceptions.validation import ValidationError
+
+    with pytest.raises(ValidationError, match="callable function"):
+        Tool(None)  # type: ignore[arg-type]

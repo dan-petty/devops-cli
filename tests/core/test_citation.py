@@ -165,3 +165,23 @@ def test_render_permalink_formats_commit_path_and_line_range() -> None:
 
     assert single == "https://github.com/dan-petty/devops-cli/blob/deadbeef/src/a.py#L7"
     assert ranged == "https://github.com/dan-petty/devops-cli/blob/deadbeef/src/a.py#L7-L12"
+
+
+def test_parse_citation_rejects_invalid_line_range_and_unknown_format() -> None:
+    """`parse_citation` raises `ValidationError` on invalid structured line ranges or unknown text (#1877)."""
+    import pytest
+
+    from devops_cli.exceptions.validation import ValidationError
+
+    with pytest.raises(ValidationError, match="Expected 1 int or 2-element line range"):
+        parse_citation(
+            {
+                "path": "a.py",
+                "commit": "deadbeef",
+                "lines": [1, 2, 3],
+                "span_hash": "0" * 16,
+                "doc_class": "hand-written",
+            }
+        )
+    with pytest.raises(ValidationError, match="Unrecognized citation format"):
+        parse_citation("not a citation")

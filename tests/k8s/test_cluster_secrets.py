@@ -44,3 +44,21 @@ def test_the_secret_row_holds_the_two_ids_and_the_key_under_their_variables() ->
         [],
         True,
     )
+
+
+def test_cluster_secret_builders_reject_missing_sources() -> None:
+    """`ValidationError` is raised when unvalidated secret models omit every source (#1877)."""
+    import pytest
+
+    from devops_cli.exceptions.validation import ValidationError
+    from devops_cli.k8s.cluster_secrets import (
+        DerivedInputModel,
+        SecretEntryModel,
+        _build_plain_source,
+        _build_secret_entry,
+    )
+
+    with pytest.raises(ValidationError, match="derived input has no source"):
+        _build_plain_source(DerivedInputModel.model_construct())
+    with pytest.raises(ValidationError, match="entry has no source"):
+        _build_secret_entry(SecretEntryModel.model_construct(key="K"))

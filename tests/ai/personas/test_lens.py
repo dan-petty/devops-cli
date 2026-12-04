@@ -192,3 +192,21 @@ def test_lens_counter_series_product_stays_within_84_and_records_span_and_profil
         attrs == {"caller": "chat", "lens": "devsecops", "source": "rule"} and value == 1.0
         for attrs, value in points
     )
+
+
+def test_load_lens_rules_rejects_duplicate_rule_ids(tmp_path: object) -> None:
+    """`load_lens_rules` raises `ValidationError` when a TOML file repeats a rule id (#1877)."""
+    from pathlib import Path
+
+    from devops_cli.exceptions.validation import ValidationError
+
+    assert isinstance(tmp_path, Path)
+    toml_file = tmp_path / "lens.toml"
+    toml_file.write_text(
+        '[[rules]]\nid = "dup"\nmatcher = "label"\npattern = "a"\nlens = "pm"\n'
+        '[[rules]]\nid = "dup"\nmatcher = "label"\npattern = "b"\nlens = "qa"\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValidationError, match="Duplicate lens rule id"):
+        load_lens_rules(toml_file)

@@ -343,6 +343,7 @@ def test_devops_cli_error_bounds_top_level_and_nested_details() -> None:
             "top": "a" * over,
             "nested": {"inner": "b" * over},
             "items": ["c" * over, {"k": "d" * over}],
+            "pair": ("e" * over,),
         },
     )
 
@@ -350,6 +351,7 @@ def test_devops_cli_error_bounds_top_level_and_nested_details() -> None:
     assert len(err.details["nested"]["inner"]) == CONST_MAX_ERROR_DETAIL_LENGTH
     assert len(err.details["items"][0]) == CONST_MAX_ERROR_DETAIL_LENGTH
     assert len(err.details["items"][1]["k"]) == CONST_MAX_ERROR_DETAIL_LENGTH
+    assert len(err.details["pair"][0]) == CONST_MAX_ERROR_DETAIL_LENGTH
 
 
 def test_unexpected_error_class_declares_expected_codes() -> None:

@@ -110,3 +110,18 @@ def test_agent_override_swaps_the_model(model_fake: ModelFake) -> None:
     with agent.override(model=model_fake):
         res = agent.run_sync("What is the k8s status?")
     assert res.output == "Mocked Agent Response"
+
+
+def test_embedding_result_invalid_index_type_and_empty_first() -> None:
+    """`EmbeddingResult` raises `ValidationTypeError` on invalid index type and `ValidationError` on empty `.first()` (#1877)."""
+    from devops_cli.ai.rag.embeddings import EmbeddingResult
+    from devops_cli.exceptions.validation import ValidationError as DevOpsValidationError
+    from devops_cli.exceptions.validation import ValidationTypeError
+
+    empty = EmbeddingResult(
+        embeddings=[], inputs=[], model_name="local-embed", provider_name="ollama"
+    )
+    with pytest.raises(ValidationTypeError, match="integers or strings"):
+        _ = empty[1.5]  # type: ignore[index]
+    with pytest.raises(DevOpsValidationError, match="no vectors"):
+        empty.first()

@@ -133,3 +133,14 @@ def test_a_failed_scrape_leaves_the_snapshot_unhealthy_with_its_error(prom_serve
     assert snapshot.scrape_error == f"HTTP 500 response from {prom_server}/error"
     assert len(snapshot.warnings) == 0
     assert snapshot.is_healthy is False
+
+
+def test_build_scrape_url_rejects_missing_host_and_invalid_port() -> None:
+    """`_build_scrape_url` raises `SandboxValidationError` on missing host or invalid port (#1877)."""
+    from devops_cli.exceptions.sandbox import SandboxValidationError
+    from devops_cli.sandbox.metrics import _build_scrape_url
+
+    with pytest.raises(SandboxValidationError, match="no valid host"):
+        _build_scrape_url("http:///metrics", "/metrics")
+    with pytest.raises(SandboxValidationError, match="Invalid scrape target port"):
+        _build_scrape_url("http://example.com:99999", "/metrics")
