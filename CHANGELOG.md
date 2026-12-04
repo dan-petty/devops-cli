@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.285.0](https://github.com/dan-petty/devops-cli/compare/v0.284.2...v0.285.0) (2026-12-04)
+
+
+### Features
+
+* **vault:** align vault commands with API route names ([#5234](https://github.com/dan-petty/devops-cli/issues/5234)) ([#8423](https://github.com/dan-petty/devops-cli/issues/8423)) ([d1bf954](https://github.com/dan-petty/devops-cli/commit/d1bf954b53a092708f8a2622bb4262de8d22de43))
+
 ## [0.284.2](https://github.com/dan-petty/devops-cli/compare/v0.284.1...v0.284.2) (2026-12-04)
 
 
