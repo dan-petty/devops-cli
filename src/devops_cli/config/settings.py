@@ -1489,7 +1489,7 @@ class RoadmapStageConfig(RowCadenceConfig):
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT,
     )
     step_tokens: Annotated[int, Variable()] = Field(
-        description="No code reads this setting now. The step planner of the stage job is deleted (#8039). The setting stays until the ConfigMap `devops-cli-config` in the cluster holds no `step_tokens` key, and then a later change deletes it",
+        description="No code reads this setting now. The step planner of the stage job is deleted. The setting stays until the ConfigMap `devops-cli-config` in the cluster holds no `step_tokens` key, and then a later change deletes it",
         default=DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
         ge=1000,
     )

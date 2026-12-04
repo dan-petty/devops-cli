@@ -31,13 +31,13 @@ Kind: behavior
   - Verification: `$ ! git grep -n -E 'plan_drift|FIX_PLAN_LABEL|RoadmapFixPlanConfig|steps.fix_plan' -- src/devops_cli/roadmap tests/roadmap tests/commands .github k8s`
 - [x] 2.4 Delete the legacy planner of `stage.py`, the round mode and `--phase all` of `devops roadmap stage`, `run_stage_job`, the toolbox, the stage tools, the stage evals with their golden set, the decision point `stage.verify_screen` and the modules and tests that only they reach. Delete a module only after `git grep` finds no importer.
   - Verification: `$ ! git grep -n -E 'plan_stage|_Planner|run_stage_job|revise_plan|build_roadmap_mcp_toolset|stage_toolbox|stage_split|stage_jev_screen|roadmap_stage_change|STAGE_EVAL' -- src tests ':!tests/fixtures' .github k8s`
-- [ ] 2.5 Run the import check of the stage.
+- [x] 2.5 Run the import check of the stage.
   - Verification: `$ uv run python -c "import devops_cli.roadmap.run, devops_cli.commands.roadmap_jobs, devops_cli.commands.roadmap"`
-- [ ] 2.6 Run the type check of the stage.
+- [x] 2.6 Run the type check of the stage.
   - Verification: `$ uv run mypy --python-version 3.14 --strict src`
-- [ ] 2.7 Regenerate and check the documents of the stage.
+- [x] 2.7 Regenerate and check the documents of the stage.
   - Verification: `$ uv run devops docs generate && git diff --exit-code && uv run devops docs check`
-- [ ] 2.8 Run the scoped tests of the stage.
+- [x] 2.8 Run the scoped tests of the stage.
   - Verification: `$ uv run devops ci test tests/roadmap tests/commands tests/config tests/review tests/github tests/docs`
 
 ## 3. Prepare, publish and the held check use only the security controls and openspec validate
@@ -89,20 +89,20 @@ Kind: behavior
 
 Kind: other
 
-- [ ] 6.1 Remove the 13 legacy fields of the stage settings, the removed task and decision point, and the dashboards and instruments of `fix_plan` and the stage gates. Correct the stale command lines of `openspec/config.yaml`. The setting `step_tokens` stays, because both live ConfigMaps still hold `step_tokens: 64000` (AW-T7); this change removes the key from the committed ConfigMaps, and a later change deletes the setting.
+- [x] 6.1 Remove the 13 legacy fields of the stage settings, the removed task and decision point, and the dashboards and instruments of `fix_plan` and the stage gates. Correct the stale command lines of `openspec/config.yaml`. The setting `step_tokens` stays, because both live ConfigMaps still hold `step_tokens: 64000` (AW-T7); this change removes the key from the committed ConfigMaps, and a later change deletes the setting.
   - Verification: `$ ! git grep -n -E 'gate_returns|verify_repair_rounds|stage_review|stage\.verify_screen' -- src k8s docs`
-- [ ] 6.2 Write the REMOVED and MODIFIED lists of the spec delta with a scratch script, and delete the change folders of closed issues that hold stage deltas.
+- [x] 6.2 Write the REMOVED and MODIFIED lists of the spec delta with a scratch script, and delete the change folders of closed issues that hold stage deltas.
   - Verification: `$ uv run devops openspec check`
-- [ ] 6.3 Rewrite the documents that name a deleted command, row, gate, label or setting: the stage, roadmap workflow, cluster, job success, tools, implement and agentic jobs pages, the telemetry, errors, testing and contributing documents, `CONTEXT.md`, and the status history of the ADRs that the change touches. Rewrite the living specs that name the deleted `plan-check` command, the job `Plan Check` or the plan check, such as `openspec-check`, `pull-request-form`, `pr-grounding`, `roadmap-plan-check` and `roadmap-plan-recheck`. Stage 4 already deleted the `plan-check` and `plan-recheck` pages.
+- [x] 6.3 Rewrite the documents that name a deleted command, row, gate, label or setting: the stage, roadmap workflow, cluster, job success, tools, implement and agentic jobs pages, the telemetry, errors, testing and contributing documents, `CONTEXT.md`, and the status history of the ADRs that the change touches. Rewrite the living specs that name the deleted `plan-check` command, the job `Plan Check` or the plan check, such as `openspec-check`, `pull-request-form`, `pr-grounding`, `roadmap-plan-check` and `roadmap-plan-recheck`. Stage 4 already deleted the `plan-check` and `plan-recheck` pages.
   - Verification: `$ ! git grep -n -E 'check_gates|plan_stage|fix-plan|plan-check|plan-recheck|Plan Check' -- src tests docs k8s .github openspec/specs CONTEXT.md`
-- [ ] 6.4 Regenerate and check the generated documents.
+- [x] 6.4 Regenerate and check the generated documents.
   - Verification: `$ uv run devops docs generate && git diff --exit-code && uv run devops docs check`
-- [ ] 6.5 Validate every specification and change.
+- [x] 6.5 Validate every specification and change.
   - Verification: `$ openspec validate --all --strict`
-- [ ] 6.6 Run the scoped tests of config, k8s, telemetry and docs, and the import check and the type check.
+- [x] 6.6 Run the scoped tests of config, k8s, telemetry and docs, and the import check and the type check.
   - Verification: `$ uv run devops ci test tests/config tests/k8s tests/telemetry tests/docs`
 
-- [ ] 6.7 Archive the change in the last commit, after every task above is ticked.
+- [x] 6.7 Archive the change in the last commit, after every task above is ticked.
   - Verification: `$ ! test -d openspec/changes/8039-neutral-stage-plan`
 
 ## Workflow follow-up

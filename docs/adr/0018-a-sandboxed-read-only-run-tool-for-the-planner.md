@@ -128,4 +128,4 @@ The merge of the pull request that adds this record is the approval of this reco
 
 2026-11-13: Fact out of date: the cluster declares RuntimeClass `gvisor` for `runsc`, on the nodes with the label `node-restriction.kubernetes.io/gvisor=true` (#5431).
 2026-11-22: Fact out of date: control 2, `devops k8s deploy-stack` renders ConfigMap `devops-cli-config-sandbox` from the active config; a person does not make it (#4147).
-2026-12-04: Fact out of date: the stage Job has no planner and no run tool: the stage agent runs stock `Coder` (#8039). The manifests of this record stay until a later change decides on them.
+2026-12-04: Fact out of date: the stage Job has no planner and no run tool: the stage agent runs stock `Coder`. The manifests of this record stay, and a later change decides on them.
