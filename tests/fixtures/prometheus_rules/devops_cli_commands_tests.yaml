@@ -1,0 +1,73 @@
+# promtool rule unit tests of the alert group devops-cli-commands in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#8408). DevopsCommandFailuresHigh fires when
+# more than 1000 commands of one command group fail in one hour in one job, for 15 minutes: a
+# command that fails in a loop. A busy hour of failed commands, the failures of two jobs or of two
+# groups together, and the commands that succeed stay quiet.
+#
+# tests/prometheus/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files`
+# names, beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts
+# each series at time 0, one sample each `interval`. A counter that starts at 0 gives no
+# extrapolation before its first sample, so a counter that grows by 100 each minute gives an
+# increase of 100 times the minutes since its start, up to 6000 for a full hour.
+rule_files:
+  - devops_cli_commands.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: A command that fails 100 times each minute fires after 15 minutes above 1000
+    interval: 1m
+    input_series:
+      # The loop of #8401: about 6000 failed `devops gh` commands each hour. The increase passes
+      # 1000 at the 11th minute.
+      - series: 'devops_cli_command_total{job="devops-cli", command="gh", status="error"}'
+        values: '0+100x90'
+    alert_rule_test:
+      # Above 1000 for 9 minutes only: the alert waits.
+      - eval_time: 20m
+        alertname: DevopsCommandFailuresHigh
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: DevopsCommandFailuresHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: devops-cli
+              command: gh
+            exp_annotations:
+              summary: "More than 1000 devops gh commands of devops-cli failed in the last hour"
+              description: 'More than 1000 commands of the group gh failed in one hour in devops-cli, for 15 minutes: a command fails in a loop. Find the commands and the class of their error in Loki with {service_name="devops-cli"} | log_logger="devops_cli.command_result" | cli_command="gh". Stop the process that runs the loop, and record the cause in an issue (docs/TELEMETRY.md, Failed-Command Record).'
+      # The last failure is at 90m. The hour after it holds no new failure, so the alert ends.
+      - eval_time: 155m
+        alertname: DevopsCommandFailuresHigh
+        exp_alerts: []
+
+  - name: A busy hour of 480 failed commands stays quiet
+    interval: 1m
+    input_series:
+      # The most failed commands of one group and one job in one hour in the 15 days to
+      # 2026-12-04, other than the two loops.
+      - series: 'devops_cli_command_total{job="devops-cli", command="gh", status="error"}'
+        values: '0+8x120'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: DevopsCommandFailuresHigh
+        exp_alerts: []
+
+  - name: Two jobs, two groups and the commands that succeed do not add up
+    interval: 1m
+    input_series:
+      # 600 failed commands each hour in each series: 1200 for `gh`, and 1200 in `devops-cli`.
+      - series: 'devops_cli_command_total{job="devops-cli", command="gh", status="error"}'
+        values: '0+10x120'
+      - series: 'devops_cli_command_total{job="roadmap-service", command="gh", status="error"}'
+        values: '0+10x120'
+      - series: 'devops_cli_command_total{job="devops-cli", command="pr", status="error"}'
+        values: '0+10x120'
+      # 12000 commands that succeed each hour.
+      - series: 'devops_cli_command_total{job="devops-cli", command="gh", status="ok"}'
+        values: '0+200x120'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: DevopsCommandFailuresHigh
+        exp_alerts: []

@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -17,8 +18,37 @@ from typer._click.core import Context
 from typer._click.exceptions import NoArgsIsHelpError, UsageError
 from typer.core import TyperCommand, TyperGroup
 
-from devops_cli.config.constants import CONST_HELP_OPTION_NAMES
+from devops_cli.config.constants import CONST_ERROR_TYPE_OTHER, CONST_HELP_OPTION_NAMES
 from devops_cli.exceptions.base import DevOpsCLIError
+
+
+@dataclass(frozen=True, slots=True)
+class CommandRun:
+    """The last command that started in a run of a command group: its Click command path, such as
+    `devops gh issue view`, which holds the command names and no argument value, and the
+    `error.type` of the error that ended it, if one did (#8408)."""
+
+    path: str
+    error_type: str | None = None
+
+
+# `main._delegate` clears it before it runs a command group and reads it for the record of a
+# failed command. Each command of an `OTelTyper` app sets it when it starts and when it fails.
+COMMAND_RUN: ContextVar[CommandRun | None] = ContextVar("devops_command_run", default=None)
+
+
+def error_type(error: BaseException) -> str:
+    """The OpenTelemetry `error.type` of an error that ended a command: the name of its class.
+
+    An exit, `typer.Exit` or `SystemExit`, wraps the error that the command handled: it gives the
+    class of the error that it was raised from or raised while handling, as the semantic
+    conventions let an instrumentation unwrap a wrapper type. An exit with no such error gives
+    `_OTHER`, the fallback value of `error.type`.
+    """
+    if not isinstance(error, (typer.Exit, SystemExit)):
+        return type(error).__name__
+    cause = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
+    return CONST_ERROR_TYPE_OTHER if cause is None else type(cause).__name__
 
 
 def _subcommand_labels(cmd_name: str, command_path: str | None) -> dict[str, str]:
@@ -115,6 +145,8 @@ def _execute_traced_cli_command(
     if context is not None:
         attrs["cli.command_path"] = context.command_path
     labels = _subcommand_labels(cmd_name, context.command_path if context is not None else None)
+    run = CommandRun(context.command_path if context is not None else cmd_name)
+    COMMAND_RUN.set(run)
     with trace_span(span_name, attributes=attrs) as span_h:
         span_h.add_event("subcommand_started", {"command": cmd_name})
         try:
@@ -122,6 +154,7 @@ def _execute_traced_cli_command(
             _record_cli_success(span_h, cmd_name, labels, time.perf_counter() - start_time)
             return res
         except Exception as exc:
+            COMMAND_RUN.set(CommandRun(run.path, error_type(exc)))
             _record_cli_failure(span_h, cmd_name, labels, time.perf_counter() - start_time, exc)
             raise
 

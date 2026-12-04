@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import logging
 import sys
 import time
 from importlib import import_module
@@ -12,12 +13,28 @@ from typing import Final
 import typer
 
 from devops_cli import __version__
-from devops_cli.config.constants import CONST_CLI_ROOT_LEVEL_COMMANDS, CONST_REVIEW_COMMAND_WORDS
-from devops_cli.core.cli import UsageRecordingGroup, new_typer, require_working_directory
+from devops_cli.config.constants import (
+    CONST_CLI_ROOT_LEVEL_COMMANDS,
+    CONST_COMMAND_RESULT_LOGGER,
+    CONST_ERROR_TYPE_OTHER,
+    CONST_REVIEW_COMMAND_WORDS,
+)
+from devops_cli.core.cli import (
+    COMMAND_RUN,
+    UsageRecordingGroup,
+    error_type,
+    new_typer,
+    require_working_directory,
+)
 from devops_cli.dry_run import dry_run_requested_by_environment, is_dry_run, set_dry_run
 from devops_cli.lang import HELP
 
 _timing: dict[str, float] = {}
+
+# The one record of a failed command (#8408). The root logger stays at WARNING, so this logger
+# takes INFO for the record of a command that reported its own failure.
+_RESULT_LOG = logging.getLogger(CONST_COMMAND_RESULT_LOGGER)
+_RESULT_LOG.setLevel(logging.INFO)
 
 
 def reset_timing() -> None:
@@ -111,6 +128,43 @@ def _runs_a_review(command_name: str, args: list[str]) -> bool:
     return not CONST_REVIEW_COMMAND_WORDS.isdisjoint({(command_name,), (command_name, subcommand)})
 
 
+def _log_failed_command(
+    command_name: str,
+    exit_code: int,
+    error: str | None = None,
+    unhandled: BaseException | None = None,
+) -> None:
+    """Log the one record of a command that ended with a non-zero exit code (#8408).
+
+    The record names the Click command path of the last command that started, such as
+    `devops gh issue view`, or the command group when none started. The path holds no argument
+    value, as the command span does (#1996). The record also holds the exit code, the `error.type`
+    of the error (`error`, else the one that the command run recorded) and the trace id of the
+    command span. A command that reported its own failure, such as `gh issue view` of a missing
+    issue, gives an INFO record: its caller has the error and the exit code, and nobody must act
+    on the record. An exception that no command handled gives an ERROR record with its traceback:
+    devops-cli has a fault to fix. `stacklevel` names `_delegate` as the function of the record.
+    """
+    run = COMMAND_RUN.get()
+    path = run.path if run is not None else f"devops {command_name}"
+    kind = error or (run.error_type if run is not None else None) or CONST_ERROR_TYPE_OTHER
+    _RESULT_LOG.log(
+        logging.INFO if unhandled is None else logging.ERROR,
+        "Command '%s' failed with exit code %s (%s)",
+        path,
+        exit_code,
+        kind,
+        exc_info=unhandled,
+        stacklevel=2,
+        extra={
+            "cli.command": command_name,
+            "cli.command_path": path,
+            "cli.exit_code": exit_code,
+            "error.type": kind,
+        },
+    )
+
+
 def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
     # Fast dispatch for help queries skips devops_cli.telemetry and the tracer span.
     # Arguments after `--` belong to a passed-through command (`devops k8s run-job -- review
@@ -171,6 +225,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
         ) as span_h,
     ):
         span_h.add_event("command_delegated", {"command": command_name, "module": module_path})
+        run_token = COMMAND_RUN.set(None)
         try:
             result = command.main(
                 args=effective_args,
@@ -200,7 +255,8 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
             # `NoSuchOption`) come from `typer.TyperException`, not from `click.ClickException`.
             # Their message quotes what the person typed, such as "Got unexpected extra argument
             # (<value>)", so the span records the class and the exit code of the error and not
-            # the message (#2024). The root app shows the error box of Typer for the error.
+            # the message (#2024). The root app shows the error box of Typer for the error, and
+            # records it as `cli_usage_error`, so the command logs no record of its own (#4839).
             dur = time.perf_counter() - start_time
             span_h.set_attribute("cli.exit_code", exc.exit_code)
             span_h.set_attribute("cli.duration_seconds", dur)
@@ -233,17 +289,11 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
             )
             emit(COMMAND_DURATION, dur, {"command": command_name})
             if code != 0:
-                import logging
-
-                logging.getLogger("devops_cli.main").error(
-                    "Command '%s' failed with exit code %s", command_name, code
-                )
+                _log_failed_command(command_name, code, error_type(exc))
             raise typer.Exit(code) from exc
         except Exception as exc:
             if isinstance(exc, typer.Exit):
                 raise
-            import logging
-
             from devops_cli.exceptions.base import DevOpsCLIError, UnexpectedError
             from devops_cli.output import print_error
 
@@ -266,9 +316,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
             )
             emit(COMMAND_TOTAL, 1.0, {"command": command_name, "status": "error"})
             emit(COMMAND_DURATION, dur, {"command": command_name})
-            logging.getLogger("devops_cli.main").error(
-                "Command '%s' failed: %s", command_name, exc, exc_info=True
-            )
+            _log_failed_command(command_name, err.exit_code, error_type(exc), unhandled=exc)
             print_error(err.message, safe=True)
             raise typer.Exit(err.exit_code) from exc
         else:
@@ -276,8 +324,10 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
             # exit code. Raised inside the `try`, this exit fell into `except Exception`, which
             # counted the command a second time and logged the exit with a traceback (#1468).
             if exit_code != 0:
+                _log_failed_command(command_name, exit_code)
                 raise typer.Exit(exit_code)
         finally:
+            COMMAND_RUN.reset(run_token)
             from devops_cli.telemetry.tracer import get_tracer
 
             get_tracer().flush()

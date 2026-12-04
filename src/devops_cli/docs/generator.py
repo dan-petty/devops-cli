@@ -1435,9 +1435,23 @@ class DocGenerator:
             "descriptions.",
             "- **Reported Failures**: A command that prints its own error and exits with a "
             "non-zero code is counted one time in `devops_cli_command_total`, with the status "
-            "`error`. Its command span records the exit code in `cli.exit_code`. devops-cli logs "
-            "no record for that exit. The log export gets the records that the command logs and "
-            "the record of an unhandled exception.",
+            "`error`. Its command span records the exit code in `cli.exit_code`.",
+            "- **Failed-Command Record**: devops-cli logs one record for each command that ends "
+            "with a non-zero exit code, on the logger `devops_cli.command_result`. The record "
+            "holds the command group (`cli.command`), the command path of the last command that "
+            "started (`cli.command_path`, such as `devops gh issue view`), the exit code "
+            "(`cli.exit_code`) and the class of the error (`error.type`). It carries the trace id "
+            "of the command span, and it holds no argument value. When the command exits after "
+            "it handles an error, `error.type` is the class of that error. When no class is "
+            "known, `error.type` is `_OTHER`. A command that reports its own failure gives an "
+            "INFO record, because its caller has the error and the exit code. The log export "
+            "keeps the INFO records of this logger, as it keeps the result line of a roadmap "
+            "job. An exception that no command handles gives an ERROR record with its traceback. "
+            "A usage error gives no record on this logger, because the usage-error record is its "
+            "one record. Find the records in Loki with "
+            '`{service_name="devops-cli"} | log_logger="devops_cli.command_result"`. The alert '
+            "`DevopsCommandFailuresHigh` fires when more than 1000 commands of one command group "
+            "fail in one hour in one job, for 15 minutes (k8s/README.md, Alerting).",
             "- **W3C `traceparent` Injection**: Subprocesses, sandbox containers (`devops sandbox "
             "deploy`, `devops docker sandbox`, `devops test sandbox`) and commands run with "
             "`devops sandbox exec` receive the active span as `TRACEPARENT` in their environment "
