@@ -68,17 +68,15 @@ def test_cli_milestones_close_command(
 
 
 def test_cli_labels_list(gh_edge: ProcessFake) -> None:
-    """devops gh label list prints table of labels or info if empty."""
-    gh_edge.answer(["gh", "label", "list"], ProcessAnswer(stdout="[]"))
+    """devops gh label list prints gh label list output unchanged."""
+    gh_edge.answer(["gh", "label", "list"], ProcessAnswer(stdout="[]\n"))
     res = runner.invoke(gh_app, ["label", "list", "-R", "o/empty"])
-    assert res.exit_code == 0
-    assert "No remote repository labels found" in res.output
+    assert (res.exit_code, res.output) == (0, "[]\n")
 
-    labels = [{"name": "type/bug", "color": "d73a4a", "description": "Bug"}]
-    gh_edge.answer(["gh", "label", "list"], ProcessAnswer(stdout=json.dumps(labels)))
+    payload = '[{"name":"type/bug"}]\n'
+    gh_edge.answer(["gh", "label", "list"], ProcessAnswer(stdout=payload))
     res = runner.invoke(gh_app, ["label", "list", "-R", "o/labelled"])
-    assert res.exit_code == 0
-    assert "type/bug" in res.output
+    assert (res.exit_code, res.output) == (0, payload)
 
 
 def test_cli_labels_sync(tmp_path: Path, gh_edge: ProcessFake) -> None:

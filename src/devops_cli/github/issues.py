@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from devops_cli.config.constants import CONST_GH_CLI
 from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
+from devops_cli.core.passthrough import gh_output_flags
 from devops_cli.exceptions.git import (
     GitHubOperationError,
     GitHubUnreadError,
@@ -540,20 +541,7 @@ def _issue_repo_flags(repo: str | None) -> list[str]:
     return ["--repo", repo] if repo else []
 
 
-def _format_flags(
-    *,
-    json_fields: str | None = None,
-    jq_expr: str | None = None,
-    template: str | None = None,
-) -> list[str]:
-    flags: list[str] = []
-    if json_fields:
-        flags.extend(["--json", json_fields])
-    if jq_expr:
-        flags.extend(["--jq", jq_expr])
-    if template:
-        flags.extend(["--template", template])
-    return flags
+_format_flags = gh_output_flags
 
 
 def issue_view_args(

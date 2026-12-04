@@ -106,6 +106,43 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "required": frozenset(),
         "bounds": {"limit": {"ge": 1, "le": DEFAULT_GH_REST_PER_PAGE}},
     },
+    # Read-only pass-through flags for status, label list, and secret list (#5228).
+    ("gh", "status"): {
+        "allowed": frozenset({"org", "exclude", "json_fields", "jq_expr", "template", "dry_run"}),
+        "required": frozenset(),
+    },
+    ("gh", "label", "list"): {
+        "allowed": frozenset(
+            {
+                "repo",
+                "search",
+                "sort",
+                "order",
+                "limit",
+                "json_fields",
+                "jq_expr",
+                "template",
+                "dry_run",
+            }
+        ),
+        "required": frozenset(),
+        "bounds": {"limit": {"ge": 1, "le": DEFAULT_GH_REST_PER_PAGE}},
+    },
+    ("gh", "secret", "list"): {
+        "allowed": frozenset(
+            {
+                "repo",
+                "environment",
+                "org",
+                "app",
+                "json_fields",
+                "jq_expr",
+                "template",
+                "dry_run",
+            }
+        ),
+        "required": frozenset(),
+    },
     # No `root`: the tools read the repository of the server's working directory.
     ("research", "advisories"): {"allowed": frozenset(), "required": frozenset()},
     ("research", "inventory"): {"allowed": frozenset(), "required": frozenset()},

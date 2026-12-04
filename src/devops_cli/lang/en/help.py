@@ -1516,7 +1516,7 @@ class GHCommandHelp:
     run_log: str = "Display full execution logs for the workflow run."
     run_job: str = "Filter workflow run logs to a specific job ID."
     label_app: str = "Manage declarative repository labels and audit PR taxonomy."
-    label_list: str = "List all repository labels."
+    label_list: str = "List repository labels via gh label list."
     label_sync: str = "Synchronize repository labels against declarative schema."
     label_audit: str = "Audit pull requests for mandatory type/ and scope/ taxonomy."
     milestones_app: str = (
@@ -1619,6 +1619,8 @@ class GHCommandHelp:
         "Seal GitHub Actions secrets into a repository or one of its environments, "
         "and list the repository secrets."
     )
+    secret_list: str = "List repository, environment, or organization secrets via gh secret list."
+    status: str = "Show issues, pull requests, and notifications across subscribed repositories via gh status."
     secret_sync: str = (
         "Seal secrets from the OS keyring, HashiCorp Vault or a file with libsodium, and put them "
         "into the repository or, with --env, into one environment of it. No value shows in the "

@@ -25,6 +25,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_GH_API_PAGINATE_TIMEOUT_SECONDS,
     DEFAULT_GH_LABEL_LIST_LIMIT,
+    DEFAULT_GH_REST_PER_PAGE,
     DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
     DEFAULT_PROJECT_METRICS_RELEASE_LIMIT,
 )
@@ -62,6 +63,8 @@ from devops_cli.github.issues import (
 )
 from devops_cli.github.labels import (
     audit_repository_labels,
+    label_list_args,
+    plan_label_list,
     sync_repository_labels,
 )
 from devops_cli.github.metrics import (
@@ -104,8 +107,13 @@ from devops_cli.github.rate_limit_view import (
 )
 from devops_cli.github.rate_limiter import get_github_rate_limiter, run_gh
 from devops_cli.github.secrets import (
-    list_repository_secrets,
+    plan_secret_list,
+    secret_list_args,
     sync_repository_secrets,
+)
+from devops_cli.github.status import (
+    gh_status_args,
+    plan_gh_status,
 )
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import (
@@ -237,36 +245,62 @@ def _get_repo_prs(repo: str | None = None, limit: int = 30) -> list[dict[str, An
 # =============================================================================
 
 
-@label_app.command("list")
+@label_app.command("list", help=HELP.gh.label_list)
 @dry_run_class("request-plan")
 def list_labels(
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    search: Annotated[
+        str | None, typer.Option("--search", "-S", help="Search label names and descriptions")
+    ] = None,
+    sort: Annotated[
+        str | None, typer.Option("--sort", help="Sort fetched labels: created or name")
+    ] = None,
+    order: Annotated[
+        str | None, typer.Option("--order", help="Order of labels returned: asc or desc")
+    ] = None,
+    limit: Annotated[
+        int, typer.Option("--limit", "-L", min=1, help="Maximum number of labels to fetch")
+    ] = DEFAULT_GH_REST_PER_PAGE,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """List all labels defined in the remote repository."""
-    target_repo = _resolve_repo(repo)
+    """List repository labels via gh label list."""
     if dry_run or is_dry_run():
-        planned = labels_list_requests(target_repo)
-        render_request_plan(f"Plan for listing labels in {target_repo}", planned)
+        planned = plan_label_list(
+            repo=repo,
+            search=search,
+            sort=sort,
+            order=order,
+            limit=limit,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+        )
+        render_request_plan("Plan for gh label list", planned)
         return
-    labels = _get_repo_labels(repo)
-    if not labels:
-        print_info("No remote repository labels found or gh CLI not configured.")
-        return
-
-    columns = ["Label Name", "Color", "Description"]
-    rows = [
-        [
-            f"#{lbl.get('color', '')} {lbl.get('name', '')}",
-            lbl.get("color", ""),
-            lbl.get("description", "") or "—",
-        ]
-        for lbl in labels
-    ]
-    print_table("Repository Labels", columns, rows)
+    _run_gh_passthrough(
+        label_list_args(
+            repo=repo,
+            search=search,
+            sort=sort,
+            order=order,
+            limit=limit,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+        )
+    )
 
 
 @label_app.command("sync")
@@ -1641,65 +1675,50 @@ def rate_limit_cmd(
     )
 
 
-@app.command("status")
+@app.command("status", help=HELP.gh.status)
 @dry_run_class("request-plan")
 def gh_status_cmd(
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-    json_output: Annotated[
-        bool,
-        typer.Option("--json", help="Emit structured JSON service status summary"),
-    ] = False,
-    emit_telemetry: Annotated[
-        bool,
-        typer.Option(
-            "--emit-telemetry",
-            help="Emit operational service status metrics over OpenTelemetry to Prometheus",
-        ),
-    ] = False,
+    org: Annotated[
+        str | None, typer.Option("--org", "-o", help="Report status within an organization")
+    ] = None,
+    exclude: Annotated[
+        list[str] | None,
+        typer.Option("--exclude", "-e", help="Exclude repositories in owner/name format"),
+    ] = None,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Display GitHub published operational status, key components, and active incidents."""
+    """Show status of relevant issues, pull requests, and notifications via gh status."""
     if dry_run or is_dry_run():
-        from devops_cli.telemetry.service_status import service_status_requests
-
-        planned = service_status_requests(("github",))
-        resolved = resolve_format(output_format, json_output=json_output)
-        if resolved != CONST_OUTPUT_FORMAT_TABLE:
-            emit_serialized({"dry_run": True, "requests": [r.__dict__ for r in planned]}, resolved)
-            return
-        render_request_plan("Plan for GitHub status", planned)
+        planned = plan_gh_status(
+            org=org,
+            exclude=exclude,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+        )
+        render_request_plan("Plan for gh status", planned)
         return
-    from devops_cli.exceptions.telemetry import ServiceStatusError
-    from devops_cli.telemetry.service_status import (
-        emit_service_status_telemetry,
-        fetch_github_status,
-        render_statuspage_summary,
+    _run_gh_passthrough(
+        gh_status_args(
+            org=org,
+            exclude=exclude,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+        )
     )
-
-    try:
-        summary = fetch_github_status()
-    except ServiceStatusError as exc:
-        print_error(f"Failed to fetch GitHub status: {exc.message}")
-        raise typer.Exit(1) from exc
-
-    if emit_telemetry:
-        emit_service_status_telemetry(summary, "github")
-
-    resolved = resolve_format(output_format, json_output=json_output)
-    if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        emit_serialized(summary.model_dump(), resolved)
-        return
-
-    render_statuspage_summary(summary, "GitHub")
-
-    if emit_telemetry:
-        print_success("Emitted GitHub service status metrics to Prometheus.")
 
 
 # =============================================================================
@@ -2139,32 +2158,62 @@ def sync_secrets_cmd(
         print_success(summary)
 
 
-@secret_app.command("list")
+@secret_app.command("list", help=HELP.gh.secret_list)
 @dry_run_class("request-plan")
 def list_secrets_cmd(
     repo: Annotated[str | None, typer.Option("--repo", "-R", help="Target repository")] = None,
+    environment: Annotated[
+        str | None, typer.Option("--env", "-e", help="List secrets for an environment")
+    ] = None,
+    org: Annotated[
+        str | None, typer.Option("--org", "-o", help="List secrets for an organization")
+    ] = None,
+    app: Annotated[
+        str | None,
+        typer.Option(
+            "--app",
+            "-a",
+            help="List secrets for an application: actions, agents, codespaces, dependabot",
+        ),
+    ] = None,
+    json_fields: Annotated[
+        str | None, typer.Option("--json", help="Output JSON with the specified fields")
+    ] = None,
+    jq_expr: Annotated[
+        str | None, typer.Option("--jq", "-q", help="Filter JSON output using a jq expression")
+    ] = None,
+    template: Annotated[
+        str | None, typer.Option("--template", "-t", help="Format JSON output using a Go template")
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """List Actions secrets configured in the repository (names only, values are hidden)."""
-    target_repo = _resolve_repo(repo)
+    """List secrets configured in a repository, environment, or organization via gh secret list."""
     if dry_run or is_dry_run():
-        from devops_cli.github.secrets import list_secrets_requests
-
-        planned = list_secrets_requests(target_repo)
-        render_request_plan(f"Plan for listing secrets ({target_repo})", planned)
+        planned = plan_secret_list(
+            repo=repo,
+            environment=environment,
+            org=org,
+            app=app,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+        )
+        render_request_plan("Plan for gh secret list", planned)
         return
-
-    secrets = list_repository_secrets(target_repo)
-    if not secrets:
-        print_info(f"No repository secrets found for {target_repo}.")
-        return
-
-    columns = ["#", "Secret Name"]
-    rows = [[str(idx + 1), s] for idx, s in enumerate(secrets)]
-    print_table(f"Repository Secrets ({target_repo})", columns, rows)
+    _run_gh_passthrough(
+        secret_list_args(
+            repo=repo,
+            environment=environment,
+            org=org,
+            app=app,
+            json_fields=json_fields,
+            jq_expr=jq_expr,
+            template=template,
+        )
+    )
 
 
 # =============================================================================

@@ -24,25 +24,6 @@ devops cloudflare status [OPTIONS]
 
 ---
 
-## `devops cloudflare service-status`
-
-**Display Cloudflare published operational status, key components, and active incidents.**
-
-```bash
-devops cloudflare service-status [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
-| `--json`, `-j` | `boolean` | - | Output status details in JSON format |
-| `--emit-telemetry` | `boolean` | - | Emit operational service status metrics over OpenTelemetry to Prometheus |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
 ## `devops cloudflare dns`
 
 **List or synchronize Cloudflare DNS records.**

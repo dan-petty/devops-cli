@@ -53,7 +53,7 @@ devops gh rate-limit [OPTIONS]
 
 ## `devops gh status`
 
-**Display GitHub published operational status, key components, and active incidents.**
+**Show issues, pull requests, and notifications across subscribed repositories via gh status.**
 
 ```bash
 devops gh status [OPTIONS]
@@ -63,9 +63,11 @@ devops gh status [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
-| `--json` | `boolean` | - | Emit structured JSON service status summary |
-| `--emit-telemetry` | `boolean` | - | Emit operational service status metrics over OpenTelemetry to Prometheus |
+| `--org`, `-o` | `string` | - | Report status within an organization |
+| `--exclude`, `-e` | `string` | - | Exclude repositories in owner/name format |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -121,7 +123,7 @@ devops gh label COMMAND [ARGS]...
 
 ### `devops gh label list`
 
-**List all labels defined in the remote repository.**
+**List repository labels via gh label list.**
 
 ```bash
 devops gh label list [OPTIONS]
@@ -132,6 +134,13 @@ devops gh label list [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--repo`, `-R` | `string` | - | Target repository |
+| `--search`, `-S` | `string` | - | Search label names and descriptions |
+| `--sort` | `string` | - | Sort fetched labels: created or name |
+| `--order` | `string` | - | Order of labels returned: asc or desc |
+| `--limit`, `-L` | `integer` | `100` | Maximum number of labels to fetch |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops gh label sync`
@@ -824,7 +833,7 @@ devops gh secret sync [OPTIONS]
 
 ### `devops gh secret list`
 
-**List Actions secrets configured in the repository (names only, values are hidden).**
+**List repository, environment, or organization secrets via gh secret list.**
 
 ```bash
 devops gh secret list [OPTIONS]
@@ -835,6 +844,12 @@ devops gh secret list [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--repo`, `-R` | `string` | - | Target repository |
+| `--env`, `-e` | `string` | - | List secrets for an environment |
+| `--org`, `-o` | `string` | - | List secrets for an organization |
+| `--app`, `-a` | `string` | - | List secrets for an application: actions, agents, codespaces, dependabot |
+| `--json` | `string` | - | Output JSON with the specified fields |
+| `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
+| `--template`, `-t` | `string` | - | Format JSON output using a Go template |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

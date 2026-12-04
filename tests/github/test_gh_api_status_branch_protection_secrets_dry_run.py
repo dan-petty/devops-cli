@@ -99,11 +99,10 @@ def test_commands_dry_run_json_output(cli: Callable[..., Any], tmp_path: Path) -
     assert data_rl.get("dry_run") is True
     assert "requests" in data_rl
 
-    # 2. gh status --json --dry-run
-    res_st = cli("gh", "status", "--json", "--dry-run")
+    # 2. gh status --dry-run (pass-through shows planned gh status invocation)
+    res_st = cli("gh", "status", "--org", "dan-petty", "--dry-run")
     assert res_st.exit_code == 0
-    data_st = json.loads(res_st.output)
-    assert data_st.get("dry_run") is True
+    assert "gh status" in res_st.output
 
     # 3. status --json --dry-run
     res_s = cli("status", "--json", "--dry-run")

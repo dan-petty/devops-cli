@@ -44,16 +44,12 @@ def _board_with_every_view() -> str:
 
 
 def test_gh_labels_list(gh_edge: ProcessFake) -> None:
-    """devops gh label list outputs label records."""
-    labels = [
-        {"name": "type/feature", "color": "0E8A16", "description": "Feature addition"},
-        {"name": "type/bug", "color": "D73A4A", "description": "Bug fix"},
-    ]
-    gh_edge.answer(["gh", "label", "list"], ProcessAnswer(stdout=json.dumps(labels)))
+    """devops gh label list prints gh label list output unchanged."""
+    payload = '[{"name":"type/feature"},{"name":"type/bug"}]\n'
+    gh_edge.answer(["gh", "label", "list"], ProcessAnswer(stdout=payload))
     result = runner.invoke(app, ["label", "list"])
     assert result.exit_code == 0
-    assert "type/feature" in result.output
-    assert "type/bug" in result.output
+    assert result.output == payload
 
 
 def test_gh_labels_sync_dry_run(gh_edge: ProcessFake) -> None:

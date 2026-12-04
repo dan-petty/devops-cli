@@ -127,6 +127,64 @@ def get_repository_public_key(repo: str, environment: str | None = None) -> GitH
             ) from exc
 
 
+def secret_list_args(
+    *,
+    repo: str | None = None,
+    environment: str | None = None,
+    org: str | None = None,
+    app: str | None = None,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+) -> list[str]:
+    """Build CLI arguments for `gh secret list` pass-through."""
+    from devops_cli.core.passthrough import gh_output_flags
+
+    cmd = [CONST_GH_CLI, "secret", "list"]
+    if environment:
+        cmd.extend(["--env", environment])
+    if org:
+        cmd.extend(["--org", org])
+    if app:
+        cmd.extend(["--app", app])
+    cmd.extend(gh_output_flags(json_fields=json_fields, jq_expr=jq_expr, template=template))
+    if repo:
+        cmd.extend(["--repo", repo])
+    return cmd
+
+
+def plan_secret_list(
+    *,
+    repo: str | None = None,
+    environment: str | None = None,
+    org: str | None = None,
+    app: str | None = None,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+) -> list[PlannedRequest]:
+    """Planned request for `devops gh secret list`."""
+    from devops_cli.roadmap.request_plan import planned_gh
+
+    target_repo = repo or ":owner/:repo"
+    if org:
+        target = f"orgs/{org}/actions/secrets"
+    elif environment:
+        target = f"repos/{target_repo}/environments/{environment}/secrets"
+    else:
+        target = f"repos/{target_repo}/actions/secrets"
+    args = secret_list_args(
+        repo=repo,
+        environment=environment,
+        org=org,
+        app=app,
+        json_fields=json_fields,
+        jq_expr=jq_expr,
+        template=template,
+    )
+    return [planned_gh(args[1:], target)]
+
+
 def list_secrets_args(repo: str) -> list[str]:
     """Arguments for listing repository Actions secrets."""
     return ["api", f"repos/{repo}/actions/secrets"]
