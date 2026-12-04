@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 import time_machine
 
 from devops_cli.telemetry.instruments import INSTRUMENTS, InstrumentKind
@@ -137,6 +138,45 @@ def test_ci_freshness_emits_outdated_tracked_libyears_and_oldest_pending(
     assert _sorted_samples(samples["devops_cli_dependency_update_oldest_pending_seconds"]) == [
         ({"repository": "dan-petty/clean-repo"}, 0.0),
         ({"repository": "dan-petty/devops-cli"}, 864000.0),
+    ]
+
+
+def test_ci_freshness_runs_outside_a_git_work_tree(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cli: Callable[..., Any],
+    otlp: FakeCollector,
+) -> None:
+    """The Renovate pod runs `devops ci freshness` in a home folder with no checkout (#8335)."""
+    outside = tmp_path / "home"
+    outside.mkdir()
+    report_path = outside / "renovate-report.json"
+    report_path.write_text(
+        json.dumps(
+            {
+                "repositories": {
+                    "dan-petty/clean-repo": {
+                        "packageFiles": {
+                            "github-actions": [
+                                {
+                                    "packageFile": ".github/workflows/ci.yml",
+                                    "deps": [{"depName": "actions/checkout", "updates": []}],
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(outside)
+
+    res = cli("ci", "freshness", "--report", str(report_path))
+
+    assert (res.exit_code, "git work tree" in res.output) == (0, False), res.output
+    assert _sample_map(otlp)["devops_cli_dependencies_tracked"] == [
+        ({"manager": "github-actions", "repository": "dan-petty/clean-repo"}, 1.0)
     ]
 
 

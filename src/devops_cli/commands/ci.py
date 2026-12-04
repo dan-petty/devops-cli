@@ -1645,7 +1645,9 @@ def _run_checks_lifecycle(
     )
 
 
-_SUBCOMMANDS_WITHOUT_GATE_ROOT: Final[frozenset[str]] = frozenset({"job-time"})
+# Subcommands that read no checkout: `job-time` reads a run log, `freshness` reads a Renovate report
+# in a pod with no work tree (#8335).
+_SUBCOMMANDS_WITHOUT_GATE_ROOT: Final[frozenset[str]] = frozenset({"job-time", "freshness"})
 
 
 def _row_name_callback(value: list[str] | str | None) -> list[str] | str | None:
