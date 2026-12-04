@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.285.3](https://github.com/dan-petty/devops-cli/compare/v0.285.2...v0.285.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **argo:** Apply the AppProjects before the Application ([#8425](https://github.com/dan-petty/devops-cli/issues/8425)) ([92e9968](https://github.com/dan-petty/devops-cli/commit/92e9968ae2e3b354c75a678fb0de008fcc5a3e6b))
+* **github:** hold installation on rate-limited token mint ([#7934](https://github.com/dan-petty/devops-cli/issues/7934)) ([#8484](https://github.com/dan-petty/devops-cli/issues/8484)) ([847f762](https://github.com/dan-petty/devops-cli/commit/847f762dcf24415212e08a2aae3ae6988a4a4701))
+* **roadmap:** Read the funnel items with GraphQL searches ([#8444](https://github.com/dan-petty/devops-cli/issues/8444)) ([9b99122](https://github.com/dan-petty/devops-cli/commit/9b99122d859d84c83c943cd86686b801e553495d))
+* **telemetry:** use OTel SDK encoders for spans, metrics, logs ([#2536](https://github.com/dan-petty/devops-cli/issues/2536)) ([#8482](https://github.com/dan-petty/devops-cli/issues/8482)) ([59986b3](https://github.com/dan-petty/devops-cli/commit/59986b385a765ec50cd141cf3d4ab4100979dbde))
+
 ## [0.285.2](https://github.com/dan-petty/devops-cli/compare/v0.285.1...v0.285.2) (2026-12-04)
 
 
