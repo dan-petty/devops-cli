@@ -23,6 +23,10 @@
 # "Kubernetes Qn" is query n of the Queries of docs/K8S_PERFORMANCE.md of PR #5492 at d0f6e42d:
 # https://github.com/dan-petty/devops-cli/blob/d0f6e42d117badb5f5b68d47eb25a74e33f01609/docs/K8S_PERFORMANCE.md#queries
 version: 1
+colors:
+  roadmap-service: cat.1
+  github: cat.2
+  prometheus: cat.3
 sections:
   - {id: activity, title: Activity}
   - {id: openspec, title: OpenSpec}

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from devops_cli.design.report import render_report
+from devops_cli.design.report import render_report, report_environment
 from tests.support.design_tokens import PACKAGE_DESIGN_DIR
 
 
@@ -262,3 +263,13 @@ def test_fonts_link() -> None:
     assert "Source+Sans+3" in href
     assert "Source+Code+Pro" in href
     assert "display=swap" in href
+
+
+def test_report_environment_autoescapes_a_review_template(tmp_path: Path) -> None:
+    """`report_environment` loads templates from `template_dir` with HTML autoescaping."""
+    template_path = tmp_path / "page.html.j2"
+    template_path.write_text("<title>{{ title }}</title>", encoding="utf-8")
+
+    rendered = report_environment(tmp_path).get_template("page.html.j2").render(title="A < B")
+
+    assert rendered == "<title>A &lt; B</title>"

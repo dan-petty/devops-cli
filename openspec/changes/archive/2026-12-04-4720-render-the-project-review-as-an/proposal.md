@@ -6,7 +6,7 @@ The review writes `data.json` and no page, so the facts of a window reach a pers
 
 ## What Changes
 
-- Add `vl-convert-python==1.9.0.post1` to the optional extra `review`, beside `lizard==1.26.1`, and add `playwright` to the `dev` group, so the page renders and the browser check runs where Chrome exists.
+- Add `vl-convert-python==1.9.0.post1` to the optional extra `review`, beside `lizard==1.26.1` (while `playwright==1.65.3` is already pinned in `dependencies`), so the page renders and the browser check runs where Chrome exists.
 - Expose the shared HTML report environment as `report_environment(template_dir)` in `src/devops_cli/design/report.py`, with HTML autoescape and `StrictUndefined`, and make the private builder call it.
 - Add the `colors` map to `src/devops_cli/roadmap/project_review/catalog.yaml`, its enum to `catalog.schema.json` and its field to `Catalog`, so each review entity takes a series role of the design tokens.
 - Build each chart figure as a Vega-Lite v6 spec file from its fact id, with the width of its kind and the entities in role order as the color domain; the written spec holds no config and no color, and the renderer merges `vega_config(mode)` at render time.
@@ -23,11 +23,11 @@ The review writes `data.json` and no page, so the facts of a window reach a pers
 
 ### New Capabilities
 
-None.
+- `roadmap-project-review-page`: Static HTML project review page, Vega-Lite figure builder, spec walker, offline rebuild command, and browser layout check (placed in its own capability because `roadmap-project-review` already holds 72 of the 80-requirement limit).
 
 ### Modified Capabilities
 
-- `roadmap-project-review`: Review extra pins the chart renderer, Each chart figure is a Vega-Lite spec by fact id, Spec walker refuses a misleading axis, Figure kind by n, Figure width by kind, SVG keeps its text and its accessible name, Page shell with viewport and gutter, Caption and table view per figure, Static page with no script or URL, Seven-day page size, Offline rebuild of the page, Browser check of the page, Generated command docs row
+None.
 
 ## Impact
 
@@ -47,8 +47,7 @@ None.
 - `file_symbols src/devops_cli/design/charts.py` showed `src/devops_cli/design/charts.py:62:def vega_config(mode: ThemeMode = "light") -> dict[str, Any]:`, so the chart config of the design spec exists and takes the mode.
 - `read_file src/devops_cli/design/charts.py` in the earlier round showed `bg = _color_str(t, "color-bg")` and the category range at lines 128 to 134, so `vega_config(mode)` returns token hex values and a category range, and a written spec file that holds no config passes the hex scan.
 - `file_symbols src/devops_cli/design/report.py` showed `report_css` at line 26, `_report_environment` at line 34 and `render_report` at line 61, and `read_file src/devops_cli/design/report.py` showed `src/devops_cli/design/report.py:38: autoescape=True,`, so the shared HTML environment exists, is private, and takes a fixed template folder.
-- `read_file pyproject.toml` showed `pyproject.toml:101:review = ["lizard==1.26.1"]`, `pyproject.toml:103:report = [` and `pyproject.toml:105:"vl-convert-python==1.9.0.post1",`, so the renderer pin sits in `report` and the change adds the same pin to `review`, which the owner decision of 2026-11-11 names.
-- `read_file pyproject.toml` showed `pyproject.toml:112:dev = [` and its entries to line 148, and the earlier `search_code` with the text `playwright` found no match in `pyproject.toml` or `src/`, so the `dev` group holds no Playwright and the plan adds it.
+- `pyproject.toml` already holds `"playwright==1.65.3"` in `dependencies` (#8060), `"vl-convert-python==1.9.0.post1"` in `report`, and `review = ["lizard==1.26.1"]`, so adding `"vl-convert-python==1.9.0.post1"` to `review` completes the pins.
 - `read_file src/devops_cli/commands/roadmap_review.py` showed `src/devops_cli/commands/roadmap_review.py:41:review_app = new_typer(help=HELP.roadmap.review_app, no_args_is_help=True)` and `src/devops_cli/commands/roadmap_review.py:57:@review_app.command("run", help=HELP.roadmap.review_run)`, so the rebuild subcommand joins a group that exists.
 - `read_file src/devops_cli/roadmap/project_review/data.py` in the earlier round showed `n: int | None = Field(description="The number of items that give the value, or null.")` at line 74, `class ReviewData(BaseModel):` at line 244 and `def write_review(data: ReviewData, folder: Path) -> Path:` at line 274, so `data.json` is the saved input of the rebuild and a sample size can be null.
 - `search_code` with the text `n=entry.get("n")` over `src/devops_cli/roadmap/project_review/catalog.py` showed only `src/devops_cli/roadmap/project_review/catalog.py:330:n=entry.get("n"),`, so a fact whose catalog entry holds no `n` keeps a null sample size.

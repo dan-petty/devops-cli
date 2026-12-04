@@ -99,7 +99,10 @@ dependencies = [
 # The readers of `devops roadmap review run` (#4686): lizard measures the complexity of the hot
 # files of a window. `uv sync --all-groups --all-extras` (the dev setup and CI), the devcontainer
 # image and the Service image install the extra.
-review = ["lizard==1.26.1"]
+review = [
+    "lizard==1.26.1",
+    "vl-convert-python==1.9.0.post1",
+]
 # Report chart builders and static SVG rendering (#4758, #4720).
 report = [
     "altair==6.3.0",

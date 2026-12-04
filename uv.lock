@@ -1020,6 +1020,7 @@ report = [
 ]
 review = [
     { name = "lizard" },
+    { name = "vl-convert-python" },
 ]
 
 [package.dev-dependencies]
@@ -1155,6 +1156,7 @@ requires-dist = [
     { name = "uvicorn", specifier = "==0.55.0" },
     { name = "valkey", specifier = "==6.2.0" },
     { name = "vl-convert-python", marker = "extra == 'report'", specifier = "==1.9.0.post1" },
+    { name = "vl-convert-python", marker = "extra == 'review'", specifier = "==1.9.0.post1" },
 ]
 provides-extras = ["review", "report"]
 

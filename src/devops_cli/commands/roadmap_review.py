@@ -29,6 +29,7 @@ from devops_cli.roadmap.project_review.readiness import (
     evaluate_repository_readiness,
     planned_readiness,
 )
+from devops_cli.roadmap.project_review.rebuild import rebuild_review
 from devops_cli.roadmap.project_review.review import (
     planned_review,
     render_readiness,
@@ -105,3 +106,15 @@ def run_cmd(
         write_stdout(data.model_dump_json(indent=2) + "\n")
     else:
         write_stdout(render_review(data, written) + "\n")
+
+
+@review_app.command("rebuild", help=HELP.roadmap.review_rebuild)
+@dry_run_class("no-external-request")
+def rebuild_cmd(
+    data_file: Annotated[Path, typer.Argument(help=HELP.roadmap.review_rebuild_data)],
+) -> None:
+    """Write `review.html`, `summary.md`, and `charts/<id>.vl.json` beside `data_file` offline."""
+    written = rebuild_review(data_file)
+    write_stdout(
+        MESSAGES.roadmap.review_rebuilt.format(count=len(written), folder=data_file.parent) + "\n"
+    )

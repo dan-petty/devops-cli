@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en"{% if theme %} data-theme="{{ theme }}"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <style>
+{{ css | safe }}
+
+.report-frame {
+  padding-inline: max(var(--size-gutter), env(safe-area-inset-left))
+    max(var(--size-gutter), env(safe-area-inset-right));
+}
+
+figure svg {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+}
+
+.chart-variant {
+  display: none;
+}
+
+.chart-narrow.chart-light {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .chart-narrow.chart-light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .chart-narrow.chart-dark {
+    display: block;
+  }
+}
+
+:root[data-theme="dark"] .chart-narrow.chart-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .chart-narrow.chart-dark {
+  display: block;
+}
+
+:root[data-theme="light"] .chart-narrow.chart-dark {
+  display: none;
+}
+
+:root[data-theme="light"] .chart-narrow.chart-light {
+  display: block;
+}
+
+@media (min-width: 40rem) {
+  figure.has-wide .chart-narrow {
+    display: none;
+  }
+  figure.has-wide .chart-wide.chart-light {
+    display: block;
+  }
+  :root[data-theme="dark"] figure.has-wide .chart-wide.chart-light {
+    display: none;
+  }
+  :root[data-theme="dark"] figure.has-wide .chart-wide.chart-dark {
+    display: block;
+  }
+  :root[data-theme="light"] figure.has-wide .chart-wide.chart-dark {
+    display: none;
+  }
+  :root[data-theme="light"] figure.has-wide .chart-wide.chart-light {
+    display: block;
+  }
+}
+
+@media (min-width: 40rem) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) figure.has-wide .chart-wide.chart-light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) figure.has-wide .chart-wide.chart-dark {
+    display: block;
+  }
+}
+
+details.figure-table {
+  margin-top: var(--space-2);
+}
+
+details.figure-table summary {
+  cursor: pointer;
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+}
+  </style>
+</head>
+<body>
+  <main class="report-frame">
+    <div class="report-content">
+      <h1>{{ title }}</h1>
+      <p class="report-byline">{{ window.kind }} {{ window.id }} · {{ window.start_utc }} to {{ window.end_utc }}</p>
+
+      <section class="report-summary" aria-label="Summary">
+        <p>{{ summary }}</p>
+      </section>
+
+      {% for section in sections %}
+      <section>
+        <h2>{{ section.number }}. {{ section.title }}</h2>
+        {% if section.summary_rows %}
+        {% set table_id = "summary-table-" ~ section.number %}
+        <p class="table-caption" id="{{ table_id }}">Table {{ section.number }}-1. {{ section.title }} summary ({{ window.id }}).</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="{{ table_id }}">
+          <table>
+            <thead>
+              <tr>
+                <th>Fact</th>
+                <th class="num">Value</th>
+                <th>Unit</th>
+                <th>Status</th>
+                <th>Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in section.summary_rows %}
+              <tr>
+                <td>{{ row.id }}</td>
+                <td class="num">{{ row.value }}</td>
+                <td>{{ row.unit }}</td>
+                <td>{{ row.status }}</td>
+                <td>{{ row.source }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+
+        {% for fig in section.figures %}
+        <figure data-fact-id="{{ fig.fact_id }}"{% if fig.has_wide %} class="has-wide"{% endif %}>
+          {% if not fig.is_table %}
+          <div class="chart-variant chart-narrow chart-light">{{ fig.narrow_light_svg | safe }}</div>
+          <div class="chart-variant chart-narrow chart-dark">{{ fig.narrow_dark_svg | safe }}</div>
+          {% if fig.has_wide %}
+          <div class="chart-variant chart-wide chart-light">{{ fig.wide_light_svg | safe }}</div>
+          <div class="chart-variant chart-wide chart-dark">{{ fig.wide_dark_svg | safe }}</div>
+          {% endif %}
+          {% endif %}
+          <figcaption>Figure {{ fig.index }}. {{ fig.caption }}</figcaption>
+          <details class="figure-table">
+            <summary>Table view (n={{ fig.n }}, {{ window.id }})</summary>
+            <div class="scroll-box" tabindex="0" role="region" aria-label="Data table for {{ fig.fact_id }}">
+              <table>
+                <thead>
+                  <tr>
+                    {% for col in fig.columns %}
+                    <th>{{ col }}</th>
+                    {% endfor %}
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for trow in fig.table_rows %}
+                  <tr>
+                    {% for cell in trow %}
+                    <td>{{ cell }}</td>
+                    {% endfor %}
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </figure>
+        {% endfor %}
+      </section>
+      {% endfor %}
+
+      <section>
+        <h2>Method and data</h2>
+        <p>Reads recorded: {{ collection_summary }}.</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

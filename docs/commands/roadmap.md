@@ -605,6 +605,20 @@ devops roadmap review run [OPTIONS]
 | `--json` | `boolean` | - | Print data.json to standard output. |
 | `--dry-run` | `boolean` | - | Start no program and send no request: print the git commands that a run starts, then the shared reads, then each fact of the catalog with its reader kind and its query, with placeholders, or list each repository of service.repos with sections and conditions when no window is given. |
 
+### `devops roadmap review rebuild`
+
+**Rebuild review.html, summary.md, and charts/\<id\>.vl.json beside a saved data.json with no network request.**
+
+```bash
+devops roadmap review rebuild <data_file>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<data_file>` | `path` | Yes | Path to the saved data.json file to rebuild. |
+
 ---
 
 ## `devops roadmap step`
