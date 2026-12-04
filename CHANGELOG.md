@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.279.4](https://github.com/dan-petty/devops-cli/compare/v0.279.3...v0.279.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* **agents:** fix the exceptions of the person-to-agent rewrites ([#8322](https://github.com/dan-petty/devops-cli/issues/8322)) ([674d12e](https://github.com/dan-petty/devops-cli/commit/674d12e1012144e92b37732dbc67abecc2fd7171))
+
 ## [0.279.3](https://github.com/dan-petty/devops-cli/compare/v0.279.2...v0.279.3) (2026-12-03)
 
 
