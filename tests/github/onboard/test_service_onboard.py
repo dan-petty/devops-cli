@@ -90,6 +90,14 @@ def _post_json(harness: OnboardHarness, path_suffix: str) -> list[dict[str, Any]
     ]
 
 
+def _patch_json(harness: OnboardHarness, path_suffix: str) -> list[dict[str, Any]]:
+    return [
+        json.loads(req.content)
+        for req in harness.api.sent
+        if req.method == "PATCH" and req.url.path.endswith(path_suffix)
+    ]
+
+
 def _as_other_jobs_write(report: str, section: str) -> str:
     """The body of the onboarding issue after intake and refine wrote in it: the report, the
     section of refine when `section` holds one, and the roadmap record at the end."""
@@ -290,6 +298,114 @@ def test_complete_repository_sends_zero_writes(onboard_github: OnboardHarness, c
     assert onboard_github.writes() == []
     assert result.issue_number is None
     assert result.issue_action == "none"
+
+
+def test_a_clean_round_closes_the_marked_issue_with_one_comment(
+    onboard_github: OnboardHarness,
+) -> None:
+    session = get_github_session()
+    settings = load_settings()
+    first = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    assert first.issue_number is not None
+    number = first.issue_number
+    onboard_github.state.merge_template_pull()
+    onboard_github.state.onboard(release_flow=True)
+    onboard_github.api.sent.clear()
+
+    result = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+
+    assert onboard_github.writes() == [
+        f"POST /repos/{REPO}/issues/{number}/comments",
+        f"PATCH /repos/{REPO}/issues/{number}",
+    ]
+    assert _post_json(onboard_github, f"/issues/{number}/comments") == [
+        {"body": "The Service onboarding round found no missing row and no person step."}
+    ]
+    assert _patch_json(onboard_github, f"/issues/{number}") == [
+        {"state": "closed", "state_reason": "completed"}
+    ]
+    assert (result.issue_number, result.issue_action) == (number, "closed")
+    assert onboard_github.state.issues[number - 1]["state"] == "closed"
+
+
+def test_the_round_after_the_close_sends_no_write(onboard_github: OnboardHarness) -> None:
+    session = get_github_session()
+    settings = load_settings()
+    first = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    assert first.issue_number is not None
+    number = first.issue_number
+    onboard_github.state.merge_template_pull()
+    onboard_github.state.onboard(release_flow=True)
+    closed = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    assert closed.issue_action == "closed"
+    onboard_github.api.sent.clear()
+
+    result = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+
+    assert onboard_github.writes() == []
+    assert (result.issue_number, result.issue_action) == (None, "none")
+    assert len(onboard_github.state.comments) == 1
+    assert onboard_github.state.issues[number - 1]["state"] == "closed"
+
+
+def test_a_person_step_keeps_the_marked_issue_open(onboard_github: OnboardHarness) -> None:
+    session = get_github_session()
+    settings = load_settings()
+    first = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+    assert first.issue_number is not None
+    number = first.issue_number
+    onboard_github.state.merge_template_pull()
+    onboard_github.state.onboard(release_flow=True)
+    onboard_github.state.installed = False
+    onboard_github.api.sent.clear()
+
+    result = run_onboard_for_repo(
+        REPO, session=session, settings=settings, workdir=onboard_github.workdir
+    )
+
+    assert not [
+        body for body in _patch_json(onboard_github, f"/issues/{number}") if "state" in body
+    ]
+    assert _post_json(onboard_github, "/comments") == []
+    assert (result.issue_number, result.issue_action) == (number, "updated")
+    assert onboard_github.state.issues[number - 1]["state"] == "open"
+
+
+def test_an_open_issue_without_the_marker_stays_open(onboard_github: OnboardHarness) -> None:
+    onboard_github.state.onboard(release_flow=True)
+    onboard_github.state.issues.append(
+        {
+            "number": 1,
+            "state": "open",
+            "title": "A repository issue",
+            "body": "This issue holds no onboarding marker.\n",
+            "labels": [],
+        }
+    )
+    onboard_github.api.sent.clear()
+
+    result = run_onboard_for_repo(
+        REPO,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    assert onboard_github.writes() == []
+    assert (result.issue_number, result.issue_action) == (None, "none")
+    assert onboard_github.state.issues[0]["state"] == "open"
 
 
 def test_onboarding_issue_redacts_secrets_and_lists_person_steps(

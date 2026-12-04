@@ -50,6 +50,10 @@ _ACTIONABLE_STATES: Final[frozenset[RowState]] = frozenset(
 _INFORMATIVE_ACTIONABLE_STATES: Final[frozenset[RowState]] = frozenset(
     {RowState.PENDING, RowState.MISSING, RowState.INVALID}
 )
+# The comment that the round posts on the marked issue before it closes that issue.
+_CLOSING_COMMENT: Final[str] = (
+    "The Service onboarding round found no missing row and no person step."
+)
 
 
 @dataclass(frozen=True)
@@ -61,7 +65,7 @@ class OnboardServiceResult:
     missing_dependencies: tuple[str, ...]
     kept_files: tuple[str, ...]
     issue_number: int | None = None
-    issue_action: Literal["none", "created", "updated"] = "none"
+    issue_action: Literal["none", "created", "updated", "closed"] = "none"
 
 
 def _actionable_rows(report: OnboardReport) -> tuple[Row, ...]:
@@ -233,6 +237,19 @@ def _sync_onboarding_issue(
     return number, "updated"
 
 
+def _close_onboarding_issue(session: GitHubSession, repo: str) -> int | None:
+    """Post `_CLOSING_COMMENT` on the open marker-identified onboarding issue of `repo` and close
+    that issue as completed. Return the number of the issue, or None when no marked issue is open
+    (#8233)."""
+    existing = _find_open_onboarding_issue(session, repo)
+    if existing is None:
+        return None
+    number = int(existing["number"])
+    session.client.create_issue_comment(repo, number, _CLOSING_COMMENT)
+    session.client.close_issue(repo, number)
+    return number
+
+
 def _run_with_workdir(
     repo_ref: RepoRef,
     *,
@@ -258,13 +275,14 @@ def _run_with_workdir(
     )
     actionable = _actionable_rows(final_report)
     if not actionable and not final_report.person_steps:
+        closed = _close_onboarding_issue(session, repo_ref.display)
         return OnboardServiceResult(
             repo=repo_ref.display,
             report=final_report,
             missing_dependencies=missing,
             kept_files=kept_files,
-            issue_number=None,
-            issue_action="none",
+            issue_number=closed,
+            issue_action="closed" if closed is not None else "none",
         )
 
     body = _render_onboarding_issue(
