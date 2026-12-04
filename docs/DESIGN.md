@@ -65,7 +65,7 @@ Renovate's npm manager proposes each new release of Style Dictionary, and the CI
 
 ### Checks
 
-- **The CI job "Design Tokens"** runs on a pull request that changes a file of its path filter: `design/`, the lock, `src/devops_cli/design/`, `docs/assets/css/`, `.github/labels.yml`, the `Makefile` or `ci.yml`. It installs the lock, runs `make design-tokens`, fails when an output is not the build, and runs `tests/design`. It takes less than 1 minute.
+- **The CI job "Design Tokens"** in `.github/workflows/design-tokens.yml` starts on a pull request that changes a file of its native `on.pull_request.paths` filter: `design/`, the lock, `src/devops_cli/design/`, `docs/assets/css/`, `.github/labels.yml`, the `Makefile` or `.github/workflows/design-tokens.yml`. It installs the lock, runs `make design-tokens`, fails when an output is not the build, and runs `tests/design`. It takes less than 1 minute.
 - **`tests/design`** checks with coloraide:
   1. The light and the dark theme hold the same names in the sources, in the flat JSON and in each CSS file.
   2. The `hex` of each source color is the color of its `components`.
