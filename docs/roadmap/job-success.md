@@ -102,7 +102,9 @@ Each roadmap workflow gets a job grade from its result lines: `100`, `90`, `80`,
 
 ### The held-grade rule
 
-A workflow holds a floor `F` (`90`, `80`, `70`, `60`, or `100` for every attempt being a first pass) when its 7-day ratio `p >= F` with 30 or more attempts at 3 daily checks in a row. It keeps `F` until the Wilson 95% upper bound falls strictly below `F`. The held grade is the highest floor that the workflow holds, and `devops roadmap step grade-check` tracks held-grade transitions across 14 daily 7-day checks (#5173).
+A workflow holds a floor `F` (`90`, `80`, `70`, `60`, or `100` for every attempt being a first pass) when its 7-day ratio `p >= F` with 30 or more attempts at 3 daily checks in a row, and keeps `F` until the Wilson 95% upper bound falls strictly below `F`. The held grade is the highest floor that the workflow holds.
+
+`devops roadmap step grade-check` tracks held-grade transitions across 14 daily 7-day checks (#5173).
 
 ## The forge outcome of implement
 
