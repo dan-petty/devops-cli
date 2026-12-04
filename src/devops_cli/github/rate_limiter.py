@@ -310,10 +310,10 @@ def load_disk_quota(path: Path) -> dict[str, QuotaState]:
     return valid_quotas
 
 
-def _load_disk_global_meta(path: Path) -> tuple[int, float, int, float]:
-    """Load global request count, last request timestamp, total throttles, and wait seconds from disk."""
+def _load_disk_global_meta(path: Path) -> tuple[int, float, int, float, float]:
+    """Load global request count, last request timestamp, throttles, wait seconds, and held_until from disk."""
     if not path.is_file():
-        return 0, 0.0, 0, 0.0
+        return 0, 0.0, 0, 0.0, 0.0
     try:
         content = path.read_text(encoding="utf-8")
         raw = json.loads(content)
@@ -324,10 +324,17 @@ def _load_disk_global_meta(path: Path) -> tuple[int, float, int, float]:
                 last_epoch = float(g.get("last_request_epoch", 0.0))
                 throttles = int(g.get("total_throttles", 0))
                 wait_sec = float(g.get("total_wait_seconds", 0.0))
-                return max(0, total), max(0.0, last_epoch), max(0, throttles), max(0.0, wait_sec)
+                held_until = float(g.get("held_until", 0.0))
+                return (
+                    max(0, total),
+                    max(0.0, last_epoch),
+                    max(0, throttles),
+                    max(0.0, wait_sec),
+                    max(0.0, held_until),
+                )
     except (OSError, json.JSONDecodeError, ValueError, TypeError) as err:
         logger.warning("Failed to load global rate limit metadata from %s: %s", path, err)
-    return 0, 0.0, 0, 0.0
+    return 0, 0.0, 0, 0.0, 0.0
 
 
 def save_disk_quota(
@@ -337,6 +344,7 @@ def save_disk_quota(
     last_request_epoch: float = 0.0,
     total_throttles: int = 0,
     total_wait_seconds: float = 0.0,
+    held_until: float = 0.0,
 ) -> None:
     """Persist rate limit quota state and global request metrics to disk atomically."""
     try:
@@ -347,6 +355,7 @@ def save_disk_quota(
                 "last_request_epoch": max(0.0, last_request_epoch),
                 "total_throttles": max(0, total_throttles),
                 "total_wait_seconds": max(0.0, total_wait_seconds),
+                "held_until": max(0.0, held_until),
             }
         }
         for k, v in quotas.items():
@@ -899,13 +908,14 @@ class GitHubRateLimiter:
         if not self.persist_path:
             return
         disk_quotas = load_disk_quota(self.persist_path)
-        disk_reqs, disk_last_req, disk_throttles, disk_wait_sec = _load_disk_global_meta(
-            self.persist_path
+        disk_reqs, disk_last_req, disk_throttles, disk_wait_sec, disk_held_until = (
+            _load_disk_global_meta(self.persist_path)
         )
         self._total_requests = max(self._total_requests, disk_reqs)
         self._last_request_epoch = max(self._last_request_epoch, disk_last_req)
         self._total_throttles = max(self._total_throttles, disk_throttles)
         self._total_wait_seconds = max(self._total_wait_seconds, disk_wait_sec)
+        self._held_until = max(self._held_until, disk_held_until)
         for subcmd, d_state in disk_quotas.items():
             if subcmd in self._quotas:
                 self._quotas[subcmd] = merge_single_quota(d_state, self._quotas[subcmd])
@@ -922,7 +932,13 @@ class GitHubRateLimiter:
                 last_request_epoch=self._last_request_epoch,
                 total_throttles=self._total_throttles,
                 total_wait_seconds=self._total_wait_seconds,
+                held_until=self._held_until,
             )
+
+    def _set_held_until_locked(self, wait_seconds: float) -> None:
+        """Advance and persist `_held_until` under `_lock` (and `disk_quota_lock` if persisted)."""
+        self._held_until = max(self._held_until, time.time() + max(0.0, wait_seconds))
+        self._persist_to_disk_locked()
 
     def record_throttle(self, wait_seconds: float, *, resource: str) -> None:
         """Record a throttle of a request on `resource` and the wait before its retry, in the
@@ -938,7 +954,37 @@ class GitHubRateLimiter:
         """Hold every request this limiter paces, on any resource and from any thread, until
         `wait_seconds` from now: the wait before the retry of a request GitHub rate-limited."""
         with self._lock:
-            self._held_until = max(self._held_until, time.time() + wait_seconds)
+            if self.persist_path:
+                with disk_quota_lock(self.persist_path):
+                    self._sync_from_disk_locked()
+                    self._set_held_until_locked(wait_seconds)
+            else:
+                self._set_held_until_locked(wait_seconds)
+
+    def hold_for_rate_limit(
+        self, retry_after: float | None = None, *, resource: str = "core"
+    ) -> float:
+        """Hold every request of this identity for `retry_after` when given, else
+        `secondary_rate_wait`, and count one throttle on `resource` (#7934)."""
+        wait = (
+            float(retry_after)
+            if retry_after is not None and retry_after > 0.0
+            else self.secondary_rate_wait
+        )
+        self.hold_requests(wait)
+        self.record_throttle(wait, resource=resource)
+        return wait
+
+    def wait_hold(self) -> float:
+        """Wait until any active hold on the ledger ends, sleeping outside `_lock` (#7934)."""
+        with self._lock:
+            if self.persist_path:
+                with disk_quota_lock(self.persist_path):
+                    self._sync_from_disk_locked()
+            wait = max(0.0, self._held_until - time.time())
+        if wait > 0.0:
+            clock.sleep(wait)
+        return wait
 
     def get_total_throttles(self) -> int:
         """Return total tracked rate limit throttle events across processes."""

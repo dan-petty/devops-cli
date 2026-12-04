@@ -222,7 +222,9 @@ def mint_installation_token(
     permission that the token asks for. GitHub also refuses with HTTP 401, and the error message
     includes GitHub's reason. An exchange that GitHub does not answer (a 5xx or no connection),
     or that it rate-limits, is no refusal of the App: it raises `GitHubUnreadError` or
-    `GitHubRateLimitError`, and the next call mints again (#6671).
+    `GitHubRateLimitError` (carrying the wait in `retry_after` when GitHub names it), records the
+    hold on the installation's ledger so the next exchange waits, and the next call mints again
+    (#6671, #7934).
     """
     import httpx2
     from gidgethub import HTTPException

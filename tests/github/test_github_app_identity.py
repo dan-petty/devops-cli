@@ -1001,3 +1001,104 @@ def test_fix_conflict_phases_scope_token_permissions(
         ("fix_conflict_publish_ambient", publish_token_permissions(workflows=False)),
         ("fix_conflict_publish_wf", publish_token_permissions(workflows=True)),
     ]
+
+
+def test_a_rate_limited_exchange_carries_the_wait_github_asked_for(
+    app_identity: GitHubApiFake,
+) -> None:
+    """A rate-limited installation token exchange carries GitHub's retry-after wait (#7934)."""
+    app_identity.route(
+        "POST",
+        MINT,
+        github_json({"message": "Too many"}, status=429, headers={"retry-after": "30"}),
+    )
+
+    with pytest.raises(GitHubRateLimitError) as raised:
+        github_token()
+
+    assert raised.value.details.get("retry_after") == 30.0
+
+
+def test_a_429_holds_the_next_exchange_for_the_retry_after(
+    app_identity: GitHubApiFake, clock: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 429 exchange with retry-after holds the next exchange until 30 s pass, and five session
+    requests cause two exchanges (#7934)."""
+    from devops_cli.github import rate_limiter
+
+    monkeypatch.setattr(rate_limiter, "clock", clock)
+    app_identity.route(
+        "POST",
+        MINT,
+        github_json({"message": "Too many"}, status=429, headers={"retry-after": "30"}),
+        _installation_token("ghs_after_429", timedelta(hours=1)),
+    )
+    app_identity.route("GET", REPO, github_json({"name": "app"}))
+
+    with pytest.raises(GitHubRateLimitError, match="has no installation token") as raised:
+        get_github_session().rest("GET", REPO)
+    assert raised.value.exit_code == 1
+    after_first_exchange = clock.monotonic()
+    for _ in range(4):
+        assert get_github_session().rest("GET", REPO) == {"name": "app"}
+    after_exchanges = clock.monotonic()
+
+    mints = [req for req in app_identity.requested if req == f"POST {API}{MINT}"]
+    assert (
+        after_first_exchange < 1.0,
+        after_exchanges - after_first_exchange >= 30.0,
+        len(mints),
+        30.0 in clock.waits,
+    ) == (True, True, 2, True)
+
+
+def test_a_429_with_no_retry_after_holds_sixty_seconds(
+    app_identity: GitHubApiFake, clock: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 429 exchange without retry-after holds the next exchange for 60 s (#7934)."""
+    from devops_cli.github import rate_limiter
+
+    monkeypatch.setattr(rate_limiter, "clock", clock)
+    app_identity.route(
+        "POST",
+        MINT,
+        github_json({"message": "Too many"}, status=429),
+        _installation_token("ghs_after_60", timedelta(hours=1)),
+    )
+    app_identity.route("GET", REPO, github_json({"name": "app"}))
+
+    with pytest.raises(GitHubRateLimitError, match="has no installation token") as raised:
+        get_github_session().rest("GET", REPO)
+    assert raised.value.exit_code == 1
+    assert get_github_session().rest("GET", REPO) == {"name": "app"}
+
+    mints = [req for req in app_identity.requested if req == f"POST {API}{MINT}"]
+    assert (len(mints), clock.monotonic() >= 60.0, 60.0 in clock.waits) == (2, True, True)
+
+
+def test_a_403_with_retry_after_holds_the_header(
+    app_identity: GitHubApiFake, clock: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 403 rate-limit exchange with retry-after holds the next exchange for that wait (#7934)."""
+    from devops_cli.github import rate_limiter
+
+    monkeypatch.setattr(rate_limiter, "clock", clock)
+    app_identity.route(
+        "POST",
+        MINT,
+        github_json(
+            {"message": "You have exceeded a secondary rate limit"},
+            status=403,
+            headers={**quota_headers(4999), "retry-after": "30"},
+        ),
+        _installation_token("ghs_after_403", timedelta(hours=1)),
+    )
+    app_identity.route("GET", REPO, github_json({"name": "app"}))
+
+    with pytest.raises(GitHubRateLimitError, match="has no installation token") as raised:
+        get_github_session().rest("GET", REPO)
+    assert raised.value.exit_code == 1
+    assert get_github_session().rest("GET", REPO) == {"name": "app"}
+
+    mints = [req for req in app_identity.requested if req == f"POST {API}{MINT}"]
+    assert (len(mints), clock.monotonic() >= 30.0, 30.0 in clock.waits) == (2, True, True)

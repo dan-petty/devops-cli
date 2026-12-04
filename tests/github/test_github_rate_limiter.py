@@ -2310,3 +2310,53 @@ def test_rate_limiter_rejects_negative_timing_options_and_negative_points(tmp_pa
     limiter = GitHubRateLimiter(persist_path=persist)
     with pytest.raises(ValidationError, match="charged points"):
         limiter.charge_points("graphql", -1)
+
+
+def test_a_hold_of_one_limiter_waits_a_second_limiter_of_the_same_ledger(
+    tmp_path: Path, clock: ClockFake
+) -> None:
+    """A hold recorded on a persisted ledger waits a second limiter reading the same file (#7934)."""
+    cache_file = tmp_path / "gh_quota.json"
+    limiter_a = GitHubRateLimiter(persist_path=cache_file)
+    limiter_b = GitHubRateLimiter(persist_path=cache_file)
+
+    recorded = limiter_a.hold_for_rate_limit(30.0, resource="core")
+    waited = limiter_b.wait_hold()
+    again = limiter_b.wait_hold()
+
+    assert (
+        recorded,
+        waited,
+        again,
+        clock.waits,
+        limiter_b.get_total_throttles(),
+        limiter_b.get_total_wait_seconds(),
+    ) == (30.0, 30.0, 0.0, [30.0], 1, 30.0)
+
+
+def test_a_rate_limit_with_no_retry_after_holds_the_secondary_wait(
+    tmp_path: Path, clock: ClockFake
+) -> None:
+    """A rate-limited hold that names no retry-after waits the 60 s floor and counts once (#7934)."""
+    from devops_cli.config.defaults import DEFAULT_GH_SECONDARY_RATE_WAIT
+
+    cache_file = tmp_path / "gh_quota.json"
+    limiter_a = GitHubRateLimiter(persist_path=cache_file)
+    limiter_b = GitHubRateLimiter(persist_path=cache_file)
+
+    recorded = limiter_a.hold_for_rate_limit(None, resource="core")
+    waited = limiter_b.wait_hold()
+
+    assert (
+        recorded,
+        waited,
+        clock.waits,
+        limiter_b.get_total_throttles(),
+        limiter_b.get_total_wait_seconds(),
+    ) == (
+        DEFAULT_GH_SECONDARY_RATE_WAIT,
+        DEFAULT_GH_SECONDARY_RATE_WAIT,
+        [DEFAULT_GH_SECONDARY_RATE_WAIT],
+        1,
+        DEFAULT_GH_SECONDARY_RATE_WAIT,
+    )
