@@ -2,7 +2,8 @@
 
 `prepare_run` runs `prepare` on a stage repository, and `hand_over` writes the outputs of an agent
 phase in `out/`, as a stub agent leaves them: the patch of the files that it gives, made from the
-base with `git diff` in the clone of `prepare`, the body candidate and the outcome.
+base with `git diff` in the clone of `prepare`, and the outcome. `plan_files` is a neutral plan: a
+delta, a proposal and tasks with `make test`, and no `design.md`.
 
 `PreCommit` is the fake `pre-commit` of the agent phase, which runs `pre-commit --version` and
 installs the git hooks before its first model request (#8039); `stage_pre_commit` is its fixture.
@@ -23,13 +24,10 @@ import pytest
 from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
-    CONST_ROADMAP_STAGE_CANDIDATE_OUT_FILE,
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
 )
 from devops_cli.core.process import build_subprocess_env
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.stage.stage_change import StageProposal, render_change
-from tests.support.builders import make_stage_proposal
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.git_calls import git_for_real
@@ -82,13 +80,34 @@ def stage_pre_commit(process_fake: ProcessFake) -> PreCommit:
     return PreCommit(process_fake)
 
 
-def plan_files(
-    created: date, proposal: StageProposal | None = None, change: str = PHASE_CHANGE
-) -> dict[str, str]:
-    """The files of the change folder of the stock plan, dated `created`."""
-    return render_change(
-        change, proposal or make_stage_proposal(), {"comment-thread"}, created=created
-    )
+def plan_files(created: date, change: str = PHASE_CHANGE) -> dict[str, str]:
+    """The files of a neutral change folder, dated `created`: the date file, a proposal, tasks that
+    verify with `make test`, and one spec delta. It holds no `design.md`, no `Reads` line and no
+    `Changes` line."""
+    root = f"openspec/changes/{change}"
+    return {
+        f"{root}/.openspec.yaml": f"schema: spec-driven\ncreated: {created.isoformat()}\n",
+        f"{root}/proposal.md": (
+            "## Why\n\nThe job drops the last comment of a thread.\n\n"
+            "## What Changes\n\n- The job keeps the last comment.\n\n"
+            "## Capabilities\n\n### Modified Capabilities\n\n"
+            "- `comment-thread`: the job keeps every comment.\n\n"
+            "## Impact\n\n- `src/devops_cli/sample.py`\n"
+        ),
+        f"{root}/tasks.md": (
+            "## 1. Keep the comment\n\n"
+            "- [ ] 1.1 Write a failing test, then keep the last comment of a thread.\n"
+            "  - Verification: `$ make test`\n"
+        ),
+        f"{root}/specs/comment-thread/spec.md": (
+            "## MODIFIED Requirements\n\n"
+            "### Requirement: The job keeps every comment\n\n"
+            "The job SHALL keep every comment of a thread.\n\n"
+            "#### Scenario: The last comment stays\n\n"
+            "- **WHEN** a thread ends with a comment\n"
+            "- **THEN** the job keeps that comment\n"
+        ),
+    }
 
 
 def prepare_run(
@@ -121,13 +140,12 @@ def hand_over(
     files: Mapping[str, str | bytes | None],
     *,
     outcome: Mapping[str, Any] | None = None,
-    candidate: str | None = None,
     links: Mapping[str, str] | None = None,
     modes: Mapping[str, int] | None = None,
 ) -> bytes:
     """Write the outputs of a stub agent phase and give the patch: `files` (text, bytes, or None
     for a removal) in the clone of `prepare`, each link of `links` and each mode of `modes`, as a
-    patch from the base; the body candidate; and `outcome` (`{"end": "ended"}` by default)."""
+    patch from the base; and `outcome` (`{"end": "ended"}` by default)."""
     clone = agent_clone(folders)
     base = run_git(clone, "rev-parse", "HEAD^")
     changed = [*files, *(links or {}), *(modes or {})]
@@ -161,10 +179,6 @@ def hand_over(
         PHASE_ROOT,
         *changed,
     )
-    if candidate is not None:
-        (folders.out / CONST_ROADMAP_STAGE_CANDIDATE_OUT_FILE).write_text(
-            candidate, encoding="utf-8"
-        )
     (folders.out / CONST_ROADMAP_PHASE_OUTCOME_FILE).write_text(
         json.dumps(dict(outcome or {"end": "ended"})), encoding="utf-8"
     )

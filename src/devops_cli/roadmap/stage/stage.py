@@ -16,10 +16,7 @@ that is not Ready, whatever the filter says: a `status` filter can only narrow t
 It also leaves out an item that an agent or a person claimed with an `owner/*` label (#2910), every item of a repository whose default branch holds no `openspec/config.yaml` (`uses_openspec`, #4629), an item with the label `needs-split`, a tracker (sub-issues or the label `type/epic`), an item whose author has no write access
 (the model reads the body), an item whose "Dependencies" section names an open issue, a held item
 (`worktree_add.issue_holder`, which also counts a stray local branch of the new name with a commit
-that `origin` lacks) unless its one draft pull request fails the plan check with no unresolved review
-thread, its branch at the commit of `stage.sha` with commits of the App alone and no path outside the
-change folder, and the job has not re-staged the plan of the same text (`stage_held.may_replace`,
-#3387), an item whose plan a person rejected until its text or a file that the reason names changes (`stage_rejected`, #3503), an item whose plan is already on the default branch or whose
+that `origin` lacks; a draft plan that fails a check is repaired by `fix-checks`), an item whose plan a person rejected until its text or a file that the reason names changes (`stage_rejected`, #3503), an item whose plan is already on the default branch or whose
 change is archived there (`planned.read_planned_changes`, one read of the tree for the round), an
 item whose title gives no branch name or whose summary is over `SUMMARY_MAX_CHARS` units (#3369), an item whose text looks like a secret, an item whose last plan or write failed less than
 the wait of its failure class ago (`RETRY_AFTER`; its record holds `stage.failed_at`,
@@ -115,11 +112,7 @@ from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.project import uses_openspec
 from devops_cli.openspec.tool import OpenSpecTool, isolated_openspec
-from devops_cli.roadmap.agent_run import (
-    RunTrace,
-    ToolCallRecord,
-    body_error_text,
-)
+from devops_cli.roadmap.agent_run import body_error_text
 from devops_cli.roadmap.body_hash import body_hashes, hash_text, without_alternatives
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.clone_git import branch_authors, default_branch, git
@@ -130,7 +123,6 @@ from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of,
 from devops_cli.roadmap.implement.record_clear import run_clear_marks
 from devops_cli.roadmap.intake.intake_flag import flag_holds
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
-from devops_cli.roadmap.owner_question import OwnerQuestion, QuestionOption
 from devops_cli.roadmap.plan_read import (
     tree_files,
 )
@@ -153,27 +145,10 @@ from devops_cli.roadmap.refine.refine import (
 )
 from devops_cli.roadmap.refine.refine_investigation import task_window
 from devops_cli.roadmap.return_item import apply_return, plan_return
-from devops_cli.roadmap.stage.plan_state import (
-    event_key,
-    groups_section,
-    state_text,
-    write_state,
-)
-from devops_cli.roadmap.stage.stage_change import (
-    MeasuredGroup,
-    StageProposal,
-    safe_text,
-)
+from devops_cli.roadmap.stage.plan_state import event_key, state_text, write_state
+from devops_cli.roadmap.stage.stage_change import safe_text
 from devops_cli.roadmap.stage.stage_filter import split_filter_entry
-from devops_cli.roadmap.stage.stage_held import (
-    DraftRead,
-    held_draft,
-    may_replace,
-    restage_record,
-    restaged_now,
-)
 from devops_cli.roadmap.stage.stage_left_out import LeftOutKind, log_left_out
-from devops_cli.roadmap.stage.stage_moved import MovedPath, moved_paths
 from devops_cli.roadmap.stage.stage_pending import PendingStage, orphan_mark
 from devops_cli.roadmap.stage.stage_phases import delete_plan_branch, push_plan
 from devops_cli.roadmap.stage.stage_rejected import (
@@ -184,12 +159,7 @@ from devops_cli.roadmap.stage.stage_rejected import (
     recorded_rejection,
     staged_plans,
 )
-from devops_cli.roadmap.stage.stage_removal_references import scan_removal_references
 from devops_cli.roadmap.stage.stage_time import job_time_failure, job_time_premise
-from devops_cli.roadmap.stage.stage_verify import (
-    Finding,
-    findings_section,
-)
 from devops_cli.roadmap.step_metrics import observe_step
 from devops_cli.roadmap.stores.store import (
     STAGE_PLAN_KEYS,
@@ -198,7 +168,6 @@ from devops_cli.roadmap.stores.store import (
     Item,
     ItemTree,
     OpenPull,
-    OwnerQuestionRecordKey,
     RefineRecordKey,
     RoadmapStore,
     StageRecordKey,
@@ -284,14 +253,11 @@ def parse_filters(options: Iterable[str], defaults: Sequence[str] | None = None)
 
 @dataclass(frozen=True)
 class StageTarget:
-    """An item to stage with the type and the slug of its branch. `replace_pull` is the draft pull
-    request whose plan the job replaces on the branch of the item (#3387), or None for a new
-    branch."""
+    """An item to stage with the type and the slug of its branch."""
 
     item: Item
     type_: str
     slug: str
-    replace_pull: int | None = None
 
     @property
     def change(self) -> str:
@@ -435,7 +401,6 @@ class _Judge:
         missing: tuple[str, ...] = (),
         busy: Mapping[int, str] | None = None,
         job: str | None = None,
-        draft_of: Callable[[Item], DraftRead | None] | None = None,
     ) -> None:
         self._store = store
         self._holder_of = holder_of
@@ -446,24 +411,10 @@ class _Judge:
         self._missing = missing
         self._busy = busy or {}
         self._job = job
-        self._draft_of = draft_of
-        self._draft_reads: dict[int, DraftRead | None] = {}
-
-    def draft_read(self, item: Item) -> DraftRead | None:
-        """The facts of the one draft pull request of `item`, read once for the selection (#3387)."""
-        if self._draft_of is None:
-            return None
-        if item.number not in self._draft_reads:
-            self._draft_reads[item.number] = self._draft_of(item)
-        return self._draft_reads[item.number]
 
     def target(self, item: Item) -> StageTarget:
-        """The target of `item`, with the draft pull request that the job replaces (#3387)."""
-        read = self.draft_read(item)
-        return replace(
-            _target_of(item),
-            replace_pull=read.pull if read is not None and may_replace(read) else None,
-        )
+        """The target of `item`."""
+        return _target_of(item)
 
     def reason(self, item: Item, *, named: bool) -> tuple[LeftOutKind, str] | None:
         """The kind and the text of the reason the job leaves `item` out, or None when it may
@@ -617,18 +568,8 @@ class _Judge:
         return None if rejected is None else hold_reason(self._store, item, rejected)
 
     def _held(self, item: Item) -> str | None:
-        """A branch of origin holds the item (`worktree_add.issue_holder`), unless the job replaces
-        its own draft plan that fails the plan check (#3387). A plan that the job re-staged once
-        stays held, and the reason names the failed plan check."""
-        reason = self._holder_of(item.number, _target_of(item).branch)
-        if reason is None:
-            return None
-        read = self.draft_read(item)
-        if may_replace(read):
-            return None
-        if restaged_now(item) and read is not None and read.problems:
-            return MESSAGES.roadmap.plan_check_failed.format(count=len(read.problems))
-        return reason
+        """A branch of origin holds the item (`worktree_add.issue_holder`)."""
+        return self._holder_of(item.number, _target_of(item).branch)
 
     def _flagged(self, item: Item) -> str | None:
         """Intake flagged the item as fixed before (#5509): the job leaves it out for the days of
@@ -753,7 +694,6 @@ def select_stageable(
     named: bool = True,
     busy: Mapping[int, str] | None = None,
     job: str | None = None,
-    draft_of: Callable[[Item], DraftRead | None] | None = None,
 ) -> StageSelection:
     """The items to stage, up to `limit`, and those the filter names that the job leaves out.
 
@@ -768,9 +708,7 @@ def select_stageable(
     `openspec/config.yaml` the job takes no item (#4629). With `named` false, the item of
     `item_number` keeps every rule of a round, as a stage Job selects it (#5483). `busy` names
     the stage Job of each item that a Job works on, and `job` is the stage Job of this pod: an
-    item that another stage Job works on stays out (#4559). `draft_of` reads the facts of the one
-    draft pull request of a held item, so that the job stages the item again when the draft plan
-    fails the plan check (#3387); with None, every held item stays out.
+    item that another stage Job works on stays out (#4559).
     """
     opened = _open_items(store)
     judge = _Judge(
@@ -783,7 +721,6 @@ def select_stageable(
         missing,
         busy,
         job,
-        draft_of,
     )
     if item_number is not None:
         return _named_item(judge, store, item_number, named=named)
@@ -809,44 +746,13 @@ def select_stageable(
 @dataclass(frozen=True)
 class StagedChange:
     """A change ready to write: the target, the title and the body of its draft pull request, the
-    files by path from the repository root, the measure of each task group, whether
-    `openspec validate` ran on it (it does not without the binary), the budget of the run, and
-    what the plan runs and the review runs of the toolbox did (#3037, #3039). The trace is empty
-    for an item planned with one call and no review. `proposal` is the plan that the files render. `findings` are the points that each model
-    review of the plan raised in each repair round (#3153, #3039): the comment lists them.
-    `open_findings` are the findings of the last review that keep the draft open (#3264); they
-    are a part of `findings`."""
+    files by path from the repository root, and whether `openspec validate` ran on it."""
 
     target: StageTarget
     title: str
     body: str
     files: Mapping[str, str]
-    groups: tuple[MeasuredGroup, ...]
     validated: bool
-    budget: int
-    proposal: StageProposal
-    trace: RunTrace = field(default_factory=RunTrace)
-    findings: tuple[Finding, ...] = ()
-    open_findings: tuple[Finding, ...] = ()
-    pulls_requests: int = 0
-    warnings: tuple[str, ...] = ()
-    # The comments of the item that the plan request held whole, which the comment of the staged
-    # item names (#6167).
-    comments: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class OverBudget:
-    """An item with a task group over the budget after the split: a person decides."""
-
-    target: StageTarget
-    groups: tuple[MeasuredGroup, ...]
-    budget: int
-
-    @property
-    def worst(self) -> MeasuredGroup:
-        """The first group over the budget."""
-        return next(group for group in self.groups if group.tokens > self.budget)
 
 
 @dataclass(frozen=True)
@@ -880,18 +786,12 @@ class FalsePremise:
 @dataclass(frozen=True)
 class StageAttempt:
     """The counts of one item that a round tried (#4845): the plan calls that the attempt made to
-    the model, the review runs of the model, the replies that the checks sent back, the input and
-    output tokens of the runs, and the seconds of the plan. The planner counts each plan call
-    itself, so a client with no trace counts its calls too. An attempt that starts from a kept
-    plan has no count of plan calls (None), also when the checks refuse the kept plan and the
-    attempt asks for a new plan: an earlier attempt made the first calls, so the line leaves
-    `plan_calls` out and does not write 0 (#5166). A review run of a client with no trace counts
-    no run and no token."""
+    the model, the input and output tokens of the runs, and the seconds of the plan. An attempt
+    that starts from a kept plan has no count of plan calls (None): the line leaves `plan_calls`
+    out and does not write 0 (#5166)."""
 
     number: int
     plan_calls: int | None = 0
-    gate_returns: int = 0
-    verify_rounds: int = 0
     tokens: int = 0
     seconds: int = 0
 
@@ -900,8 +800,6 @@ class StageAttempt:
         plan_calls = {} if self.plan_calls is None else {"plan_calls": self.plan_calls}
         return {
             **plan_calls,
-            "gate_returns": self.gate_returns,
-            "verify_rounds": self.verify_rounds,
             "tokens": self.tokens,
             "seconds": self.seconds,
         }
@@ -982,8 +880,8 @@ class KeptBranch:
 
 @dataclass(frozen=True)
 class StagePlan:
-    """What a run does: the changes ready to write, the items stopped on a group over the budget,
-    the items that failed, and the issues left out with their reasons. `missing` holds the project
+    """What a run does: the changes ready to write, the items that failed, and the issues left out
+    with their reasons. `missing` holds the project
     files that the default branch lacks, which onboarding adds (#4629). `attempts` holds the
     counts of each item that the planner tried (#4845). `queue` is the queue of the selection
     (`StageSelection.queue`, #5470). `resets` holds the items whose body holds a record that was
@@ -992,9 +890,7 @@ class StagePlan:
 
     repo: str
     sha: str = ""
-    budget: int = 0
     ready: tuple[StagedChange, ...] = ()
-    over_budget: tuple[OverBudget, ...] = ()
     failed: tuple[StageFailure, ...] = ()
     left_out: tuple[LeftOut, ...] = ()
     removals: tuple[Removal, ...] = ()
@@ -1015,25 +911,6 @@ class StagePlan:
 
 def _stage_error(message: str, target: StageTarget) -> RoadmapStageError:
     return RoadmapStageError(message, failed_items=[target.item.number])
-
-
-def _check_removal_references(
-    source: Path, target: StageTarget, files: Mapping[str, str]
-) -> tuple[str, ...]:
-    """Scan `source` for removed entity references, raise on test references, return source warnings."""
-    scan = scan_removal_references(source, files)
-    if scan.has_test_failures:
-        lines = [
-            MESSAGES.roadmap.stage_problem_unhandled_test_reference.format(path=p, name=name)
-            for name, paths in sorted(scan.unhandled_tests.items())
-            for p in sorted(paths)
-        ]
-        raise _stage_error(" ".join(lines), target)
-    return tuple(
-        MESSAGES.roadmap.stage_problem_unhandled_test_reference.format(path=p, name=name)
-        for name, paths in sorted(scan.unhandled_sources.items())
-        for p in sorted(paths)
-    )
 
 
 class StageClient(Protocol):
@@ -1402,24 +1279,6 @@ class StageRead(NamedTuple):
     missing: tuple[str, ...]
 
 
-def _held_draft_of(repo: str, source: Path, default: str) -> Callable[[Item], DraftRead | None]:
-    """The read of the one draft pull request of a held item (#3387). A read that GitHub refuses
-    holds the item as it did before: the job replaces a draft only when it proves that its plan
-    fails, and a failure to read the draft is no proof. An unauthenticated session and a broken
-    quota still stop the run."""
-
-    def read(item: Item) -> DraftRead | None:
-        try:
-            return held_draft(item, repo=repo, source=source, default=default)
-        except GitHubRateLimitError, GitHubUnauthenticatedError:
-            raise
-        except GitHubOperationError as exc:
-            logger.warning("The draft of #%d could not be read: %s", item.number, exc)
-            return None
-
-    return read
-
-
 def read_stage_selection(
     store: RoadmapStore,
     *,
@@ -1465,7 +1324,6 @@ def read_stage_selection(
         named=named,
         busy=busy,
         job=job,
-        draft_of=_held_draft_of(repo, source, planned.default),
     )
     return StageRead(sha, heads, planned, selection, missing)
 
@@ -1613,11 +1471,9 @@ _GIT_OPERATION: Final[str] = "roadmap.stage"
 
 @dataclass(frozen=True)
 class StageApplied:
-    """What a run wrote: the items it staged, the items it stopped on a group over the budget, and
-    the items whose writes failed."""
+    """What a run wrote: the items it staged, and the items whose writes failed."""
 
     staged: tuple[int, ...] = ()
-    stopped: tuple[int, ...] = ()
     failed: tuple[StageFailure, ...] = ()
     removed: tuple[int, ...] = ()
     returned: tuple[int, ...] = ()
@@ -1628,21 +1484,6 @@ class StageApplied:
 def _git(cwd: Path, *args: str) -> str:
     """The output of `git <args>` in `cwd` for the stage job."""
     return git(cwd, *args, operation=_GIT_OPERATION)
-
-
-def _lease(target: StageTarget) -> str | None:
-    """The lease of the push of the plan commit. A re-stage takes over the pushed branch, so its
-    push needs the commit that `stage.sha` records: a commit that a person or the fix-plan step
-    pushed after the job read the branch refuses the push, and keeps the branch (#3387). Any other
-    plan takes the tip that `prepare` finds (None)."""
-    if target.replace_pull is None:
-        return None
-    recorded = target.item.job_record.get(StageRecordKey.SHA)
-    if not recorded:
-        raise _stage_error(
-            MESSAGES.roadmap.stage_restage_no_sha.format(number=target.item.number), target
-        )
-    return recorded
 
 
 def _open_pull(repo: str, source: Path, change: StagedChange, sha: str) -> CreatedPull:
@@ -1671,169 +1512,6 @@ def _open_pull(repo: str, source: Path, change: StagedChange, sha: str) -> Creat
         raise
 
 
-def _update_pull(repo: str, pull: int, change: StagedChange) -> CreatedPull:
-    """Set the title and the body of the draft pull request `pull` that the job replaces, and give
-    it back with the labels it holds, so that the label steps judge the draft as the job made it
-    (#3387). The job opens no second pull request, and a refused update keeps the branch, which
-    holds the plan that a person may have read."""
-    client = get_github_session().client
-    labels = client.get_pull_status(repo, pull).labels
-    client.update_pull(repo, pull, title=change.title, body=change.body)
-    return CreatedPull(number=pull, html_url="", labels=labels)
-
-
-def _published_pull(repo: str, source: Path, change: StagedChange, sha: str) -> CreatedPull:
-    """The draft pull request of the pushed branch: the one that the target names, which the job
-    updates, or a new draft (#3387)."""
-    replaced = change.target.replace_pull
-    if replaced is None:
-        return _open_pull(repo, source, change, sha)
-    return _update_pull(repo, replaced, change)
-
-
-def _grouped_run_calls(trace: RunTrace) -> str:
-    """Format `trace.tool_calls` grouped by run index and row (#5460)."""
-    texts = MESSAGES.roadmap
-    grouped: dict[int, tuple[str, list[ToolCallRecord]]] = {}
-    for call in trace.tool_calls:
-        if call.run_index not in grouped:
-            grouped[call.run_index] = (call.row or "plan", [])
-        grouped[call.run_index][1].append(call)
-    sections: list[str] = []
-    call_number = 0
-    for run_index, (row, group_calls) in grouped.items():
-        lines = []
-        for call in group_calls:
-            call_number += 1
-            lines.append(
-                texts.stage_comment_call.format(
-                    index=call_number,
-                    name=call.name,
-                    argument=call.argument.replace("`", "'"),
-                )
-            )
-        sections.append(
-            texts.stage_comment_run_group.format(
-                run_index=run_index, row=row, calls="\n".join(lines)
-            )
-        )
-    return texts.stage_comment_calls.format(calls="\n\n".join(sections))
-
-
-def run_report(trace: RunTrace) -> str:
-    """The report of the plan runs of an item: the counts, each tool call grouped by run in order,
-    and one line of the calls and the empty answers of each tool (#3240, #5460). It is empty for
-    an item that was planned with one call, which made no run of the toolbox."""
-    if not trace.requests:
-        return ""
-    texts = MESSAGES.roadmap
-    if trace.tool_calls:
-        listed = _grouped_run_calls(trace)
-    else:
-        listed = texts.stage_comment_no_calls.format(
-            offered=sum(1 for tools in trace.offered if tools), requests=len(trace.offered)
-        )
-    counts = ", ".join(
-        texts.stage_comment_tool_count.format(name=name, calls=made, empty=empty)
-        for name, (made, empty) in trace.tool_counts().items()
-    )
-    return texts.stage_comment_run.format(
-        requests=trace.requests,
-        input_tokens=trace.input_tokens,
-        output_tokens=trace.output_tokens,
-        calls=listed,
-    ) + (texts.stage_comment_tool_counts.format(counts=counts) if counts else "")
-
-
-def _named_paths(change: StagedChange) -> list[str]:
-    """The paths that the plan of `change` names: the reads and the changes of each group, once
-    each, in the order of the groups (#3309)."""
-    return list(
-        dict.fromkeys(
-            path
-            for measured in change.groups
-            for path in (*measured.group.reads, *measured.group.changes)
-        )
-    )
-
-
-def _moved_section(moved: Sequence[MovedPath]) -> str:
-    """The section of the comment that lists the named paths that the default branch changed after
-    the base commit of the plan, each with its commits (#3309). It is empty when no path moved."""
-    if not moved:
-        return ""
-    texts = MESSAGES.roadmap
-    lines = "\n".join(
-        texts.stage_comment_moved_path.format(
-            path=entry.path, commits="; ".join(safe_text(commit) for commit in entry.commits)
-        )
-        for entry in moved
-    )
-    return f"{texts.stage_comment_moved}{lines}"
-
-
-def _moved_for(checkout: Path, sha: str, change: StagedChange) -> tuple[MovedPath, ...]:
-    """The named paths of `change` that the default branch changed after the base commit `sha`
-    (#3309). The default branch is fetched for each item, just before its publish, so the
-    comparison holds a commit that landed during the plans of the earlier items. A run with no
-    base commit to compare reads no git."""
-    if not sha:
-        return ()
-    default = default_branch(checkout, operation=_GIT_OPERATION)
-    _git(checkout, "fetch", "-q", "origin", default)
-    return tuple(moved_paths(checkout, sha, f"origin/{default}", _named_paths(change)))
-
-
-def _warnings_section(warnings: Sequence[str]) -> str:
-    """The section of the comment that lists warnings, or empty text for none (#3324)."""
-    if not warnings:
-        return ""
-    lines = "\n".join(f"- {w}" for w in warnings)
-    return MESSAGES.roadmap.stage_comment_warnings.format(warnings=lines)
-
-
-def _notes(change: StagedChange, moved: Sequence[MovedPath] = ()) -> str:
-    """The notes of the comment of a stage run: the facts of the run only (#6197). The named paths
-    that moved first, then the report of the plan runs, the read of the open pull requests, the
-    comments of the item that the request held whole, a validation that did not run, and the
-    warnings (#3309, #3252, #6167). The plan-state comment holds the groups and the findings."""
-    unvalidated = "" if change.validated else MESSAGES.roadmap.stage_comment_not_validated
-    read = (
-        MESSAGES.roadmap.stage_comment_overlaps.format(requests=change.pulls_requests)
-        if change.pulls_requests
-        else ""
-    )
-    if change.comments:
-        read += MESSAGES.roadmap.stage_comment_item_comments.format(
-            names=", ".join(change.comments)
-        )
-    warnings = _warnings_section(change.warnings)
-    return _moved_section(moved) + run_report(change.trace) + read + unvalidated + warnings
-
-
-def plan_state_text(change: StagedChange, pull: int) -> str:
-    """The plan-state comment of `change` on its draft pull request `pull` (#6197): the branch,
-    the groups with their tokens, the open findings of the last review, and every other finding of
-    each review round as advice (#3264, #3153)."""
-    advisory = tuple(finding for finding in change.findings if finding not in change.open_findings)
-    return state_text(
-        change.target.branch,
-        pull,
-        groups=groups_section(change.budget, change.groups),
-        open_findings=change.open_findings,
-        advisory=findings_section(advisory),
-    )
-
-
-def _restage_note(change: StagedChange) -> str:
-    """The line of the comment that names the draft pull request whose plan the job replaced
-    (#3387). It is empty for a branch that the job made."""
-    replaced = change.target.replace_pull
-    if replaced is None:
-        return ""
-    return MESSAGES.roadmap.stage_comment_restaged.format(pull=replaced)
-
-
 def _label_pull(store: RoadmapStore, pull_number: int, title: str) -> str:
     """Add the labels of `title` to draft pull request `pull_number`. A refused label gives a
     failure note for the comment. Rejected credentials stop the run."""
@@ -1860,7 +1538,6 @@ class PlanPush(Protocol):
         files: Mapping[str, str],
         staged: str,
         message: str,
-        lease: str | None,
         identity: tuple[str, str],
     ) -> str: ...
 
@@ -1871,25 +1548,16 @@ def _stage_one(
     source: Path,
     base: str,
     change: StagedChange,
-    moved: Sequence[MovedPath],
     now: datetime,
     push: PlanPush = push_plan,
 ) -> int:
     """Push the plan commit and open the draft of one item, then record them, write the plan-state
     comment of the draft and post the comment of the run (#6197). The plan is written on the
     staged commit `base` (#3301) and goes onto the tip of the default branch as one commit, which
-    the phases of `stage_phases` write and push from a new repository (#6704). A target that names
-    a draft pull request replaces the plan of that draft on its branch: the job edits the state
-    comment of that draft, and the comment of the run names the draft (#3387). The Status of the
-    item stays as it is. `moved` is the named paths that the default branch changed after `base`
-    (#3309). The intent mark `stage.pending`
-    goes first, before the push, so that a later round finds the branch if the record write fails
+    the phases of `stage_phases` write and push from a new repository (#6704). The Status of the
+    item stays as it is. The intent mark `stage.pending` goes first, before the push, so that a later round finds the branch if the record write fails
     or the worker dies (#4051); the record clears it."""
     target = change.target
-    source_warnings = _check_removal_references(source, target, change.files)
-    if source_warnings:
-        combined = tuple(dict.fromkeys((*change.warnings, *source_warnings)))
-        change = replace(change, warnings=combined)
     store.set_marks(
         target.item,
         {StageRecordKey.PENDING: PendingStage(branch=target.branch, time=now).record},
@@ -1902,10 +1570,9 @@ def _stage_one(
         files=change.files,
         staged=base,
         message=f"{change.title}\n\nPlans #{number}.",
-        lease=_lease(target),
         identity=(_git(source, "config", "user.name"), _git(source, "config", "user.email")),
     )
-    pull = _published_pull(repo, source, change, sha)
+    pull = _open_pull(repo, source, change, sha)
     store.set_marks(
         target.item,
         {
@@ -1913,11 +1580,6 @@ def _stage_one(
             StageRecordKey.PR: str(pull.number),
             StageRecordKey.SHA: sha,
             StageRecordKey.TEXT_HASH: body_hashes(target.item.body)[0],
-            StageRecordKey.RESTAGE: (
-                restage_record(target.item, pull.number)
-                if target.replace_pull is not None
-                else None
-            ),
             StageRecordKey.NEEDS_SPLIT: None,
             StageRecordKey.FILE_CAP: None,
             StageRecordKey.FAILED_AT: None,
@@ -1933,70 +1595,18 @@ def _stage_one(
     )
     label_note = _label_pull(store, pull.number, change.title)
     number = target.item.number
-    write_state(store, repo, number, pull.number, plan_state_text(change, pull.number))
+    write_state(store, repo, number, pull.number, state_text(target.branch, pull.number))
+    unvalidated = "" if change.validated else MESSAGES.roadmap.stage_comment_not_validated
     store.comment(
         number,
         MESSAGES.roadmap.stage_comment_event.format(
             marker=CONST_ROADMAP_STAGE_COMMENT_MARKER,
             key=event_key(pull.number),
             pull=pull.number,
-            notes=f"{_notes(change, moved)}{_restage_note(change)}{label_note}",
+            notes=f"{unvalidated}{label_note}",
         ),
     )
     return pull.number
-
-
-def _budget_question(stopped: OverBudget, worst: MeasuredGroup) -> OwnerQuestion:
-    """The one owner question of a stop on the budget (#3077): split the group that is over it or
-    raise the budget of the step, with the group and its tokens as the evidence."""
-    texts = MESSAGES.roadmap
-    title = safe_text(worst.group.title)
-    return OwnerQuestion(
-        marker=CONST_ROADMAP_STAGE_COMMENT_MARKER,
-        question=texts.stage_owner_question.format(
-            title=title, tokens=worst.tokens, budget=stopped.budget
-        ),
-        options=tuple(
-            QuestionOption(text=text, result=result)
-            for text, result in texts.stage_owner_question_options.items()
-        ),
-        recommendation=texts.stage_owner_question_recommendation,
-        evidence=(
-            texts.stage_owner_question_evidence.format(
-                title=title, tokens=worst.tokens, url=stopped.target.item.url
-            ),
-        ),
-    )
-
-
-def _stop_on_budget(store: RoadmapStore, stopped: OverBudget) -> None:
-    """Ask the owner whether to split the group that is still over the budget or raise its budget,
-    then record the question: the job leaves the item alone until a person answers. The frame is
-    the one comment of the stop, so the step asks one question and ends (#3077). The comment goes
-    first, so a failed write never leaves a record that no one was told about."""
-    worst = stopped.worst
-    texts = MESSAGES.roadmap
-    number = stopped.target.item.number
-    question = _budget_question(stopped, worst)
-    store.comment(number, question.render())
-    store.set_marks(
-        stopped.target.item,
-        {
-            StageRecordKey.NEEDS_SPLIT: texts.stage_needs_split_group.format(
-                title=worst.group.title, tokens=worst.tokens
-            ),
-            StageRecordKey.FILE_CAP: str(CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS),
-            StageRecordKey.FAILED_AT: None,
-            StageRecordKey.FAILED_ERROR: None,
-            StageRecordKey.FAILED_DETAIL: None,
-            StageRecordKey.FAILED_STEP: None,
-            StageRecordKey.FAILED_CLASS: None,
-            StageRecordKey.PENDING: None,
-            OwnerQuestionRecordKey.HASH: question.hash,
-            OwnerQuestionRecordKey.TEXT: question.question,
-            OwnerQuestionRecordKey.ANSWER: None,
-        },
-    )
 
 
 def _write_failure(item: Item, exc: DevOpsCLIError) -> StageFailure:
@@ -2326,7 +1936,6 @@ class StageWriter:
         self._rejected: list[int] = []
         self._returned: list[int] = []
         self._staged: list[int] = []
-        self._stopped: list[int] = []
         self._failed: list[StageFailure] = []
         self._pulls: dict[int, int] = {}
 
@@ -2334,7 +1943,6 @@ class StageWriter:
         """What the round wrote so far."""
         return StageApplied(
             tuple(self._staged),
-            tuple(self._stopped),
             tuple(self._failed),
             tuple(self._removed),
             tuple(self._returned),
@@ -2417,10 +2025,10 @@ class StageWriter:
     def settle(
         self,
         target: StageTarget,
-        result: StagedChange | OverBudget | Blocked | FalsePremise | StageFailure,
+        result: StagedChange | Blocked | FalsePremise | StageFailure,
     ) -> None:
         """Write the result of one selected item: its rejection, if a person rejected its plan,
-        then the branch and the draft pull request of a change, the stop on the budget, the return
+        then the branch and the draft pull request of a change, the return
         for open blockers, the return for a false premise, or the record of a failure."""
         with self._recording((result,) if isinstance(result, StageFailure) else ()):
             try:
@@ -2431,7 +2039,7 @@ class StageWriter:
     def _settle(
         self,
         item: Item,
-        result: StagedChange | OverBudget | Blocked | FalsePremise | StageFailure,
+        result: StagedChange | Blocked | FalsePremise | StageFailure,
     ) -> None:
         store, source = self._store, self._source
         if (rejection := self._rejections.pop(item.number, None)) is not None:
@@ -2455,10 +2063,6 @@ class StageWriter:
             )
         if isinstance(result, StagedChange):
             write_each([(item, partial(self._stage, result))], self._staged, self._failed)
-        elif isinstance(result, OverBudget):
-            write_each(
-                [(item, partial(_stop_on_budget, store, result))], self._stopped, self._failed
-            )
         elif isinstance(result, Blocked):
             write_each(
                 [(item, partial(_return_blocked, store, result, repo=self._repo))],
@@ -2474,10 +2078,9 @@ class StageWriter:
 
     def _stage(self, change: StagedChange) -> None:
         with observe_step(self._repo, _ROW, StepName.APPLY):
-            moved = _moved_for(self._source, self._sha, change)
             now = self._now or datetime.now(UTC)
             pull_number = _stage_one(
-                self._store, self._repo, self._source, self._sha, change, moved, now, self._push
+                self._store, self._repo, self._source, self._sha, change, now, self._push
             )
         self._pulls[change.target.item.number] = pull_number
 
@@ -2507,7 +2110,6 @@ class StageResult(StrEnum):
     """How a run handled an item, as `devops_cli_roadmap_stage_total` labels it."""
 
     STAGED = "staged"
-    NEEDS_SPLIT = "needs_split"
     FAILED = "failed"
     DEGENERATE = "degenerate"
     SKIPPED = "skipped"
@@ -2515,21 +2117,15 @@ class StageResult(StrEnum):
 
 def stage_results(plan: StagePlan, applied: StageApplied) -> dict[int, StageResult]:
     """The result of each item a run handled, by issue number. A write that failed moves its item
-    from staged or needs_split to failed, so an item has one result (#2659). An item staged with
-    an open finding is a failed attempt, so the round counts no staged plan (#3264)."""
+    from staged to failed, so an item has one result (#2659)."""
     results = dict.fromkeys((left.number for left in plan.left_out), StageResult.SKIPPED)
     results |= dict.fromkeys(applied.staged, StageResult.STAGED)
-    results |= dict.fromkeys(applied.stopped, StageResult.NEEDS_SPLIT)
     results |= dict.fromkeys(applied.returned, StageResult.SKIPPED)
     results |= dict.fromkeys(applied.rejected, StageResult.SKIPPED)
     results |= {
         failure.number: StageResult.DEGENERATE if failure.degenerate else StageResult.FAILED
         for failure in (*plan.failed, *applied.failed)
     }
-    open_items = {change.target.item.number for change in plan.ready if change.open_findings}
-    results |= dict.fromkeys(
-        (number for number in applied.staged if number in open_items), StageResult.FAILED
-    )
     return results
 
 
@@ -2606,14 +2202,10 @@ def _section(heading: str, lines: Sequence[str]) -> list[str]:
 
 
 def render_stage_plan(plan: StagePlan) -> str:
-    """The plan as the report of the command: the items to stage with their groups, the items
-    stopped on the budget, those left out and those that failed, and the staged branches to
-    remove or to keep."""
+    """The plan as the report of the command: the items to stage, those left out and those that
+    failed, and the staged branches to remove or to keep."""
     texts = MESSAGES.roadmap
-    lines = [
-        texts.stage_title.format(repo=plan.repo),
-        texts.stage_budget.format(budget=plan.budget),
-    ]
+    lines = [texts.stage_title.format(repo=plan.repo)]
     if plan.sha:
         lines.append(texts.stage_staged_commit.format(sha=plan.sha))
     if CONST_OPENSPEC_CONFIG_PATH in plan.missing and plan.planned is not None:
@@ -2627,20 +2219,9 @@ def render_stage_plan(plan: StagePlan) -> str:
             number=c.target.item.number,
             title=c.target.item.title,
             branch=c.target.branch,
-            count=len(c.groups),
-            largest=max(g.tokens for g in c.groups),
             note="" if c.validated else texts.stage_unvalidated,
         )
         for c in plan.ready
-    ]
-    over = [
-        texts.stage_over_line.format(
-            number=o.target.item.number,
-            title=o.target.item.title,
-            group=o.worst.group.title,
-            tokens=o.worst.tokens,
-        )
-        for o in plan.over_budget
     ]
     left = [
         texts.stage_left_line.format(number=x.number, title=x.title, reason=x.reason)
@@ -2675,7 +2256,6 @@ def render_stage_plan(plan: StagePlan) -> str:
         for r in plan.rejections
     ]
     lines += _section(texts.stage_heading_ready, ready)
-    lines += _section(texts.stage_heading_over, over)
     lines += _section(texts.stage_heading_left, left)
     lines += _section(
         texts.item_heading_unmatched,
@@ -2706,7 +2286,7 @@ def render_stage_plan(plan: StagePlan) -> str:
     lines += _section(texts.stage_heading_removals, removals)
     lines += _section(texts.stage_heading_kept, kept)
     lines += _section(texts.stage_heading_resets, resets)
-    if not (ready or over or left or failed or removals or kept or returned or rejected or resets):
+    if not (ready or left or failed or removals or kept or returned or rejected or resets):
         lines += ["", texts.stage_nothing]
     return "\n".join(lines)
 
@@ -2735,7 +2315,6 @@ __all__ = [
     "CleanupRead",
     "KeptBranch",
     "LeftOut",
-    "OverBudget",
     "PlanPush",
     "PlannedQueue",
     "PremiseKind",
@@ -2764,7 +2343,6 @@ __all__ = [
     "parse_filters",
     "plan_body_hash",
     "plan_defects",
-    "plan_state_text",
     "priority_order",
     "raise_for_failed",
     "read_cleanup_round",

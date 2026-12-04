@@ -44,15 +44,15 @@ Kind: behavior
 
 Kind: behavior
 
-- [ ] 3.1 Write failing tests: a neutral plan (a delta, a proposal, tasks with `make test`, no `design.md`, no `Reads` or `Changes` lines) is accepted and pushed with the lease; the recorded commands of one Job are the branch check, `pre-commit --version` and `openspec validate --strict`; the plan that the tool refuses is refused, also for an INFO line only; prepare commits only `.openspec.yaml`; the result line carries no group, finding, trace or gate fields; the held check reads no plan.
+- [x] 3.1 Write failing tests: a neutral plan (a delta, a proposal, tasks with `make test`, no `design.md`, no `Reads` or `Changes` lines) is accepted and pushed with the lease; the recorded commands of one Job are the branch check, `pre-commit --version` and `openspec validate --strict`; the plan that the tool refuses is refused, also for an INFO line only; prepare commits only `.openspec.yaml`; the result line carries no group, finding, trace or gate fields; the held check reads no plan.
   - Verification: `$ uv run devops ci test tests/roadmap/stage tests/roadmap/phases`
 - [ ] 3.2 Delete the scaffold files, the issue listing, the group measure, the budget stop, the gate, recheck and openspec checks of publish, the removal reference check and the plan problems of the held check. Keep the path, mode, UTF-8, secret, date, link and workflow refusals.
   - Verification: `$ ! git grep -n -E 'check_recheck|check_gate\b|recheck_plans|_check_removal_references|measure_groups|_BudgetStop|CONST_ROADMAP_STAGE_CANDIDATE' -- src`
-- [ ] 3.3 Run the import check of the stage.
+- [x] 3.3 Run the import check of the stage.
   - Verification: `$ uv run python -c "import devops_cli.roadmap.run, devops_cli.commands.roadmap_jobs, devops_cli.commands.roadmap"`
-- [ ] 3.4 Run the type check of the stage.
+- [x] 3.4 Run the type check of the stage.
   - Verification: `$ uv run mypy --python-version 3.14 --strict src`
-- [ ] 3.5 Regenerate and check the documents of the stage.
+- [x] 3.5 Regenerate and check the documents of the stage.
   - Verification: `$ uv run devops docs generate && git diff --exit-code && uv run devops docs check`
 
 ## 4. Delete every reader that rejects a plan that passes openspec validate

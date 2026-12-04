@@ -4238,76 +4238,22 @@ class RoadmapMessages:
     stage_push_no_change: str = (
         "The plan of #{number} changes no file of the default branch, so the job pushed nothing."
     )
-    # A re-stage pushes with a lease on the commit that `stage.sha` records, and the record of the
-    # item holds none (#3387).
-    stage_restage_no_sha: str = (
-        "The record of #{number} holds no `stage.sha`, so the job cannot push the plan that "
-        "replaces the one of its draft pull request."
-    )
-    # The branch of a re-stage is not at the commit that `stage.sha` records (#3387, #6710).
-    stage_restage_moved: str = (
-        "The branch `{branch}` is at `{tip}` on origin, not at the commit `{recorded}` that the plan "
-        "replaces, so the job pushes nothing."
-    )
     git_failed: str = "`git {command}` failed: {reason}"
     # The comments of the stage job; each starts with its marker. The plan-state comment of a plan
-    # pull request (#6197): its hidden key line, the branch and the pull request, then the task
-    # groups and the findings. The stage job edits it in place.
+    # pull request (#6197): its hidden key line, the branch and the pull request. The stage job edits
+    # it in place.
     plan_state_comment: str = (
         "{marker}\n{key}\nPlan state: branch `{branch}`, draft pull request #{pull}. The pull "
         "request plans the item and closes no issue. The stage job edits "
-        "this comment, and a comment of each run tells what the run did.{groups}"
+        "this comment, and a comment of each run tells what the run did."
     )
-    plan_state_groups: str = (
-        "\n\nThe task groups, with the tokens of the inputs of each step, for a budget of "
-        "{budget} tokens:\n\n{groups}"
-    )
-    # The comment of one stage or restage run (#6197): the facts of that run only, after its
-    # hidden event line. The plan-state comment holds the branch, the groups and the findings.
+    # The comment of one stage run (#6197): the facts of that run only, after its hidden event
+    # line. The plan-state comment holds the branch.
     stage_comment_event: str = (
         "{marker}\n{key}\nThe stage job staged the plan of draft pull request #{pull}. The plan "
-        "state comment of #{pull} holds the branch, the task groups and the findings.{notes}"
+        "state comment of #{pull} holds the branch.{notes}"
     )
-    # The draft pull request whose plan the job replaced on the branch of the item (#3387).
-    stage_comment_restaged: str = (
-        "\n\nThis run replaced the plan of draft pull request #{pull} on the same branch, and "
-        "opened no second pull request."
-    )
-    stage_comment_group: str = "{index}. {title}: {tokens} tokens"
-    # The named paths that the default branch changed after the commit that the planner read
-    # (#3309): the heading, and one line for each path with its commits.
-    stage_comment_moved: str = (
-        "\n\nThe default branch changed these paths that the plan names, after the commit that "
-        "the planner read. Read the commits before you judge the plan:\n\n"
-    )
-    stage_comment_moved_path: str = "- `{path}`: {commits}"
     stage_comment_labels_failed: str = "\n\nLabels not added to #{pull}: {error}"
-    stage_comment_overlaps: str = (
-        "\n\nThe stage job read the open pull requests and their files in {requests} GraphQL "
-        "request(s)."
-    )
-    # The comments of the item that the first plan request held whole (#6167).
-    stage_comment_item_comments: str = (
-        "\n\nThe plan request held these comments of the item whole: {names}."
-    )
-    # The report of the runs of the toolbox for this plan, the planner and the review (#3037,
-    # #3039), after the task groups.
-    stage_comment_run: str = (
-        "\n\nThe runs of the planner and the review made {requests} model request(s), and used "
-        "{input_tokens} input tokens and {output_tokens} output tokens. {calls}"
-    )
-    stage_comment_calls: str = "The tool calls, in order:\n\n{calls}"
-    stage_comment_run_group: str = "Run {run_index} ({row}):\n\n{calls}"
-    # A run with no tool call states that the run offered tools and the model chose none. A run
-    # whose window ends its tools before the least calls fails the item (#3880).
-    stage_comment_no_calls: str = (
-        "The model made no tool call. The run offered tools on {offered} of {requests} "
-        "request(s), and the model called none."
-    )
-    stage_comment_call: str = "{index}. `{name}({argument})`"
-    # The line after the list of calls (#3240): the calls and the empty answers of each tool.
-    stage_comment_tool_counts: str = "\n\nTool calls: {counts}"
-    stage_comment_tool_count: str = "{name}={calls} (empty={empty})"
     # The model review of the plan (#3153): a finding with its severity (#5411), its evidence, what
     # goes back to the planner, and the section of the comment.
     stage_finding: str = "- {severity} `{type}` at {where}: {problem}{quote}"
@@ -4329,28 +4275,7 @@ class RoadmapMessages:
         "\n\nThe `openspec` binary was not on PATH, so `openspec validate` did not run. The "
         "OpenSpec gate of CI judges the change."
     )
-    stage_comment_warnings: str = "\n\nWarnings:\n{warnings}"
     stage_problem_unhandled_test_reference: str = "{path}: unhandled reference to {name!r}."
-    # The owner question that a stop on the budget asks (#3077): the group that is still over the
-    # budget, the two answers and what the job does with each, the answer that the job recommends,
-    # and the evidence that the owner reads. The question and the option texts make the hash, so
-    # two items that ask one question share a frame.
-    stage_owner_question: str = (
-        'The inputs of the step of the task group "{title}" hold {tokens} tokens, over the '
-        "budget of {budget} tokens, also after the model split the groups once. Split the group "
-        "or raise the budget of the step?"
-    )
-    stage_owner_question_options: dict[str, str] = field(
-        default_factory=lambda: {
-            "Split the group": "An agent splits the group and runs the item again.",
-            "Raise the budget": "A person raises the budget of the step and runs the item again.",
-        }
-    )
-    stage_owner_question_recommendation: str = (
-        "Split the group: the plan check keeps the budget of the step."
-    )
-    stage_owner_question_evidence: str = 'The task group "{title}" holds {tokens} tokens: {url}'
-    stage_needs_split_group: str = "{title} ({tokens} tokens)"
     stage_probe_path_present: str = "The path `{path}` is a file of the staging commit."
     stage_probe_path_missing: str = "The path `{path}` is no file of the staging commit. {removal}"
     stage_probe_path_missing_root: str = (
@@ -4381,22 +4306,16 @@ class RoadmapMessages:
     )
     # The report of `devops roadmap stage`.
     stage_title: str = "# Stage plan for {repo}"
-    stage_budget: str = "The budget of one step is {budget} tokens."
     stage_staged_commit: str = "The staged commit is {sha}."
     stage_nothing: str = "No item to stage."
     stage_heading_ready: str = "## To stage"
-    stage_heading_over: str = "## Stopped: a task group is over the budget"
     stage_heading_left: str = "## Left out"
     stage_heading_failed: str = "## Failed"
     stage_heading_removals: str = "## Staged branches to remove"
     stage_heading_kept: str = "## Staged branches kept"
     stage_heading_resets: str = "## Records to replace"
-    stage_ready_line: str = (
-        "- #{number} {title}: branch `{branch}`, {count} task group(s), the largest {largest} "
-        "tokens{note}"
-    )
+    stage_ready_line: str = "- #{number} {title}: branch `{branch}`{note}"
     stage_unvalidated: str = ", `openspec validate` did not run"
-    stage_over_line: str = '- #{number} {title}: the task group "{group}" holds {tokens} tokens'
     stage_left_line: str = "- #{number} {title}: {reason}"
     stage_failed_line: str = "- #{number} {title}: {error}{reason}"
     stage_removal_line: str = "- #{number}: `{branch}`{note}"
@@ -5245,7 +5164,6 @@ class RoadmapMessages:
     )
     plan_check_changed: str = "The plan check could not read the pull request {number}: {reason}"
     plan_check_removed: str = "The pull request {number} has no title in GitHub."
-    plan_check_failed: str = "The plan check found {count} problem(s)."
     plan_check_ok: str = "The plan check found no problem."
     plan_check_request_pull: str = "the pull request {number} and its base"
     plan_check_request_body: str = "the body of pull request {number}"

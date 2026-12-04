@@ -146,11 +146,7 @@ class CountLimit:
 # jobs write the counts of their fix rounds on the line, so a count over its limit is a fix round.
 FIRST_PASS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyType(
     {
-        RoadmapJob.STAGE: (
-            CountLimit("plan_calls", 1),
-            CountLimit("gate_returns", 0),
-            CountLimit("verify_rounds", 1),
-        ),
+        RoadmapJob.STAGE: (CountLimit("plan_calls", 1),),
         RoadmapJob.IMPLEMENT: (
             CountLimit("repair_rounds", 0),
             CountLimit("extensions", 0),
@@ -176,11 +172,7 @@ FIRST_PASS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyTyp
 # unknown, and the job grade `100` needs it.
 FIRST_PASS_LIMITS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyType(
     {
-        RoadmapJob.STAGE: (
-            CountLimit("plan_calls", 1),
-            CountLimit("gate_returns", 0),
-            CountLimit("verify_rounds", 1),
-        ),
+        RoadmapJob.STAGE: (CountLimit("plan_calls", 1),),
         RoadmapJob.IMPLEMENT: (CountLimit("repair_rounds", 0),),
         RoadmapJob.JEV: (CountLimit("retries", 0),),
         RoadmapJob.CODE_REVIEW: (CountLimit("chunk_retries", 0), CountLimit("fallbacks", 0)),

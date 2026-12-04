@@ -39,18 +39,6 @@ from devops_cli.roadmap.failure import (
     failure_lines,
     left_action,
 )
-from devops_cli.roadmap.stage.stage import (
-    StageApplied,
-    StagedChange,
-    StagePlan,
-    StageResult,
-    StageTarget,
-    stage_results,
-)
-from devops_cli.roadmap.stage.stage_eval_cases import DefectType, Severity
-from devops_cli.roadmap.stage.stage_verify import Finding, Locator, PlanPart
-from devops_cli.roadmap.stores.store import Item
-from tests.support.builders import make_stage_proposal
 
 TEXTS = MESSAGES.roadmap
 
@@ -580,36 +568,6 @@ def test_the_log_of_a_stage_job_on_a_spent_key_is_spend_limit_and_waits_for_a_pe
 )
 def test_a_text_with_no_spend_limit_error_is_not_spend_limit(text: str) -> None:
     assert classify_failure(FailureEvidence(text=text)) is not FailureClass("spend_limit")
-
-
-def test_a_staged_item_with_an_open_finding_is_a_failed_attempt_not_a_staged_plan() -> None:
-    item = Item(
-        number=1, title="fix(roadmap): the job drops a comment", url="https://example.com/1"
-    )
-    open_finding = Finding(
-        type=DefectType.OTHER,
-        severity=Severity.MAJOR,
-        where=Locator(part=PlanPart.TASKS, section="1"),
-        problem="The task group says placeholder.",
-        quote="placeholder",
-    )
-    change = StagedChange(
-        target=StageTarget(item, "fix", "the-job-drops-a-comment"),
-        title="docs(spec): plan #1",
-        body="Plans #1",
-        files={},
-        groups=(),
-        validated=True,
-        budget=1000,
-        proposal=make_stage_proposal(),
-        open_findings=(open_finding,),
-    )
-
-    results = stage_results(
-        StagePlan(repo="example/roadmap", ready=(change,)), StageApplied(staged=(1,))
-    )
-
-    assert results == {1: StageResult.FAILED}
 
 
 class _CustomAIError(AIClientError):

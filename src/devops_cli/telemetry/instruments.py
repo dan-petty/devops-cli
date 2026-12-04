@@ -435,8 +435,7 @@ ROADMAP_STAGE_TOTAL = Instrument(
     InstrumentKind.COUNTER,
     "1",
     "Items that a stage round handled, one count for each item, by repository and result: staged for an item "
-    "written as a branch and a draft pull request, needs_split for an item stopped on a task "
-    "group over the budget, failed for an item that failed in the plan or in the writes, "
+    "written as a branch and a draft pull request, failed for an item that failed in the plan or in the writes, "
     "degenerate for an item whose plan reply was a placeholder in every text (the job sent no "
     "second request), and skipped for an item the job left out with a reason. The label reason "
     "names the rule of a skipped item, such as title_type, held, failed_lately, queue_full, "

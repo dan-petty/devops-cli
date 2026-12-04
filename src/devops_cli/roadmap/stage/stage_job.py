@@ -52,7 +52,7 @@ Its end is `succeeded`, with no failure.
 
 **Ends.** The exit code of the command is the end of the Job:
 
-- 0 (`result`): the item has a result: staged, needs_split or skipped.
+- 0 (`result`): the item has a result: staged or skipped.
 - 1 (`failure`): the plan or a write of the item failed with a non-retryable failure, or the provider key was refused. The writer records the failure.
 - 75 (`evicted`): a failure whose class a retry can help (such as `provider` or `ci_infra`), or SIGTERM before the time budget ends, from an eviction, a node drain or a person. The check-out stays, and the pod failure policy of the Job runs the pod again. The check-out names the Job, so that pod removes the branch of the intent mark of the pod before it at once, and plans the item again.
 - 143 (`deadline`): SIGTERM after the time budget, or a time budget that ends before a model call.

@@ -1,8 +1,9 @@
 """The title and the body of a plan pull request from the body candidate of the stage agent (#6705).
 
-The stage agent writes the change folder only and no body candidate. A candidate, the line
-`# <summary>` and then the text of the body, still comes to `devops roadmap plan-recheck
---candidate` and to `publish` as `candidate.md` of `out/`. They build the title and the body here:
+The stage agent writes the change folder only and no body candidate, so `publish` builds the plan
+title and body from the issue title (`plan_texts` with no candidate and no Why). A candidate, the
+line `# <summary>` and then the text of the body, still comes to `devops roadmap plan-recheck
+--candidate` until that command goes (#8039). They build the title and the body here:
 
 - The title is `staging_title` of the summary of the candidate. A candidate with no summary, or
   with a summary that does not fit the title, gives the title of the summary of the issue title.

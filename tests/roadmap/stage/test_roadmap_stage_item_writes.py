@@ -24,7 +24,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_REJECTED_MARKER,
 )
 from devops_cli.exceptions import RoadmapStageError, ServiceStoppingError, ended_by_stop
-from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.service_stop import begin_service_stop
 from devops_cli.roadmap.stores.store import CloseReason, ItemField, StageRecordKey
@@ -35,7 +34,6 @@ from tests.support.roadmap_stage import (
     STAGE_REPO,
     VALID_REPORT,
     StageRepo,
-    advance_origin,
     no_findings,
     seed_stageable,
     stage_round,
@@ -43,8 +41,6 @@ from tests.support.roadmap_stage import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.model import ModelFake
     from tests.support.fakes.openspec import OpenSpecFake
@@ -332,33 +328,6 @@ def test_phase_order_removals_and_rejections_of_unselected_items_come_before_the
         ("comment", 3, "staged"),  # the plan-state comment of the draft (#6197)
         ("comment", 3, "staged"),  # the comment of the run
     ]
-
-
-def test_phase_order_the_moved_paths_are_read_for_each_item_just_before_its_publish(
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-    tmp_path: Path,
-) -> None:
-    """A commit that changes a named path lands on the default branch during the plan of item 2.
-    Item 1 was written before it landed, so its comment lists no moved path. Item 2 is written
-    after, so its comment does."""
-    store = _roadmap(2, openspec_fake, github_api)
-    no_findings(model_fake)
-
-    def plan(prompt: str) -> Any:
-        if _number_of(prompt) == 2:
-            advance_origin(stage_repo, tmp_path, MOVED)
-        return make_stage_proposal()
-
-    model_fake.answer(plan)
-
-    _round(store, stage_repo)
-
-    assert [
-        MESSAGES.roadmap.stage_comment_moved in _staged_comments(store, n)[-1] for n in (1, 2)
-    ] == [False, True]
 
 
 # ── A plan writes nothing ─────────────────────────────────────────────────────

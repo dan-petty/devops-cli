@@ -4156,12 +4156,9 @@ CONST_ROADMAP_IMPLEMENT_RUNS_DIR: Final[str] = "roadmap/implement-runs"
 CONST_ROADMAP_STAGE_RUNS_DIR: Final[str] = "roadmap/stage-runs"
 """The folder, in the data folder, of the run folders of the stage write: the clone of `prepare`, the
 change folder of the agent work and the patch that `publish` applies (#6704)."""
-# The files of the stage Job on the phases (#6705). The agent phase writes the patch of the change
-# folder and the outcome in `out/`. `prepare` writes the issue listing in `state/` and a copy of it
-# in `work/`.
+# The file of the stage Job on the phases (#6705). The agent phase writes the patch of the change
+# folder and the outcome in `out/`.
 CONST_ROADMAP_STAGE_PLAN_PATCH_FILE: Final[str] = "plan.patch"
-CONST_ROADMAP_STAGE_CANDIDATE_OUT_FILE: Final[str] = "candidate.md"
-CONST_ROADMAP_STAGE_ISSUES_FILE: Final[str] = "issues.json"
 # The folder under `work/` that holds the GitHub read snapshot of `--phase prepare` (#6831),
 # the limits on its open-issue JSONL index, and the character cap per pull-request file patch.
 CONST_ROADMAP_STAGE_GITHUB_DIR: Final[str] = "github"
