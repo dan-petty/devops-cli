@@ -51,7 +51,10 @@ import httpx2
 import tenacity
 import yaml
 
-from devops_cli.config.defaults import DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
+from devops_cli.config.defaults import (
+    DEFAULT_DOCKER_TIMEOUT_SECONDS,
+    DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+)
 from devops_cli.core import clock
 from devops_cli.core.binaries import check_binary
 from devops_cli.core.process import PlannedProcessResult, run_subprocess
@@ -88,12 +91,17 @@ _UPDATER_KIND = "ImageUpdater"
 _PLAN = ("upgrade.cattle.io/v1", "Plan")
 _PLAN_CONTAINERS = ("prepare", "upgrade")
 _KUSTOMIZE = ("kubectl", "kustomize")
-# The `set-namespace` function of the KRM function catalog (Apache-2.0), tag v0.4.7 of 2026-11-02,
+# The `set-namespace` function of the KRM function catalog (Apache-2.0, license text:
+# https://github.com/kptdev/krm-functions-catalog/blob/master/LICENSE), tag v0.4.7 of 2026-11-02,
 # pinned by digest: a tag moves, and a moving image changes each render of a folder (#7899).
 _SET_NAMESPACE_IMAGE = (
     "ghcr.io/kptdev/krm-functions-catalog/set-namespace"
     "@sha256:fb2bedbc08f3e16bcf17bbe6e31cd2a37b649da3383682f40f246f2432e3e0d8"
 )
+# The cluster-scoped kinds that the function changes and Argo CD does not: it renames a Namespace
+# to the namespace of its config, and it gives that namespace to the subjects of a
+# ClusterRoleBinding. The lint sends neither (#7899).
+_KINDS_THE_FUNCTION_CHANGES = frozenset({"Namespace", "ClusterRoleBinding"})
 # The container engines that start the function, in the order of preference.
 _CONTAINER_ENGINES = ("docker", "podman")
 # The annotation that gives each item that the function gets its place in the stream: the function
@@ -515,13 +523,17 @@ def _function_command(engine: str) -> list[str]:
 def _needs_namespace(document: Any) -> bool:
     """Whether `document` is a Kubernetes object that names no namespace: it holds `apiVersion`
     and `kind`, and its `metadata`, if any, names none. A document that names one keeps it, and
-    the function would overwrite it (#7899)."""
+    the function would overwrite it. A kind in `_KINDS_THE_FUNCTION_CHANGES` stays out. Null
+    `annotations` is an empty mapping (#7899)."""
     if not isinstance(document, dict) or not document.get("apiVersion") or not document.get("kind"):
+        return False
+    if document["kind"] in _KINDS_THE_FUNCTION_CHANGES:
         return False
     metadata = document.get("metadata", {})
     if not isinstance(metadata, dict) or metadata.get("namespace"):
         return False
-    return isinstance(metadata.get("annotations", {}), dict)
+    annotations = metadata.get("annotations")
+    return annotations is None or isinstance(annotations, dict)
 
 
 def _function_items(answer: str, command: list[str], sent: int) -> dict[int, dict[str, Any]]:
@@ -582,7 +594,10 @@ def _run_namespace_function(
         )
     for index, document in enumerate(documents):
         metadata = document.setdefault("metadata", {})
-        metadata.setdefault("annotations", {})[_INDEX_ANNOTATION] = str(index)
+        metadata["annotations"] = {
+            **(metadata.get("annotations") or {}),
+            _INDEX_ANNOTATION: str(index),
+        }
     resource_list = {
         "apiVersion": "config.kubernetes.io/v1",
         "kind": "ResourceList",
@@ -601,7 +616,7 @@ def _run_namespace_function(
         capture_output=True,
         text=True,
         check=False,
-        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+        timeout=DEFAULT_DOCKER_TIMEOUT_SECONDS,
     )
     if isinstance(proc, PlannedProcessResult):
         return None
