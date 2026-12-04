@@ -22,7 +22,7 @@ Security auditing and vulnerability scanning in `devops-cli` provide an end-to-e
 ## 2. Architecture & Audit Matrix
 
 ```mermaid
-graph TD
+flowchart TD
     A[Security Audit Subsystem] --> B[SSH Key Permissions & Algorithms]
     A --> C[Python Code AST Security Bandit]
     A --> D[Package Dependency CVEs uv audit]

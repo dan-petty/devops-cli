@@ -43,6 +43,20 @@
   --md-code-hl-punctuation-color: var(--color-fg);
   --md-code-hl-special-color: var(--color-fg);
   --md-code-hl-variable-color: var(--color-fg);
+  --md-mermaid-font-family: var(--font-family-sans);
+  --md-mermaid-edge-color: var(--color-fg-muted);
+  --md-mermaid-node-bg-color: var(--color-surface);
+  --md-mermaid-node-fg-color: var(--color-border-strong);
+  --md-mermaid-label-bg-color: var(--color-bg);
+  --md-mermaid-label-fg-color: var(--color-fg);
+  --md-mermaid-sequence-actor-bg-color: var(--color-surface);
+  --md-mermaid-sequence-message-fg-color: var(--color-fg);
+  --md-mermaid-sequence-label-fg-color: var(--color-fg);
+  --md-mermaid-sequence-loop-fg-color: var(--color-fg);
+  --md-mermaid-sequence-note-fg-color: var(--color-fg);
+  --md-mermaid-sequence-box-fg-color: var(--color-fg);
+  --md-mermaid-sequence-number-bg-color: var(--color-fg);
+  --md-mermaid-sequence-number-fg-color: var(--color-bg);
 }
 
 /* The palette CSS of the theme sets the link color again for the primary color. */

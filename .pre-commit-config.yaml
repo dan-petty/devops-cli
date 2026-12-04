@@ -317,6 +317,14 @@ repos:
         require_serial: true
         stages: [pre-push, manual]
 
+      - id: pygrep-mermaid-graph
+        name: mermaid blocks start with flowchart, not graph (#4755)
+        entry: '(?m)^```mermaid\s+graph\b'
+        language: pygrep
+        args: [--multiline]
+        types: [markdown]
+        stages: [pre-commit, manual]
+
   # commitizen checks each commit message with `[tool.commitizen]` of pyproject.toml: Conventional
   # Commits, and a first line of at most 72 characters. The limit is a flag here, because `cz check`
   # reads no such key of the table. `commitizen-branch` reads the commits that the pushed branch has

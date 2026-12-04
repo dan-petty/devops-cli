@@ -21,7 +21,7 @@ The Workstation REST API Service Engine (`devops serve` / `src/devops_cli/server
 ## 2. Architecture & Service Components
 
 ```mermaid
-graph TD
+flowchart TD
     A[devops serve] --> B[FastAPI Application Factory]
     B --> C[CORS & Timing Middleware]
     B --> D[REST Route Handlers]

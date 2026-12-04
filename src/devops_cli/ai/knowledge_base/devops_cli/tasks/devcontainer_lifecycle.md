@@ -21,7 +21,7 @@ DevContainer lifecycle automation in `devops-cli` standardizes the provisioning,
 ## 2. Architecture & Container Lifecycle Hooks
 
 ```mermaid
-graph TD
+flowchart TD
     A[devops devcontainer init] --> B[Generate devcontainer.json & mcp.json]
     B --> C[Scaffold AGENTS.md, CLAUDE.md, GEMINI.md, copilot-instructions.md]
     D[Container Start: postCreateCommand] --> E[devops devcontainer post-create]

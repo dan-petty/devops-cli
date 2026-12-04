@@ -18,7 +18,7 @@ tags:
 REST API architecture and service engineering in `devops-cli` provides an enterprise-ready, asynchronous HTTP interface for toolchain inspection, health probing, workspace discovery, and observability metrics. Built on FastAPI and Uvicorn (`devops serve`), the service engine exposes OpenAPI v3.1 interactive schemas, Prometheus metric series, and latency profiling headers.
 
 ```mermaid
-graph TD
+flowchart TD
     A[Client: Browser, Curl, IDE Extension, CI Sidecar] --> B[Uvicorn ASGI Server :8000]
     B --> C[FastAPI App: CORS & Process Timing Middleware]
     C --> D[OpenTelemetry Request Tracer trace_span]

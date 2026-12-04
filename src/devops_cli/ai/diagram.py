@@ -43,7 +43,7 @@ def generate_architecture_diagram(root_dir: Path | None = None) -> DiagramResult
     )
 
     mermaid_lines = [
-        "graph TD",
+        "flowchart TD",
         "    subgraph CLI[DevOps CLI Application]",
         "        Core[devops_cli.core]",
         "        Config[devops_cli.config / Keyring]",
@@ -80,7 +80,7 @@ def generate_architecture_diagram(root_dir: Path | None = None) -> DiagramResult
 def generate_threat_diagram(root_dir: Path | None = None) -> DiagramResult:
     """Analyze trust boundaries, network egress, and secrets to build STRIDE threat diagram."""
     mermaid_lines = [
-        "graph LR",
+        "flowchart LR",
         "    subgraph UserSpace[User Workstation Boundary]",
         "        User((Developer / Agent))",
         "        CLI[devops-cli Binary]",

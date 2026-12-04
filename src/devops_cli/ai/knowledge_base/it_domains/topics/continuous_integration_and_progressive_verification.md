@@ -18,7 +18,7 @@ tags:
 Continuous Integration (CI) and Progressive Verification ensure that software modifications maintain high code quality, strict static type safety, thorough test coverage, zero security regressions, and synchronized documentation. In `devops-cli`, continuous integration is governed by a progressive testing strategy paired with a local quality gate (`devops ci`) and remote GitHub Actions workflows.
 
 ```mermaid
-graph TD
+flowchart TD
     A[Active Feature Development / Bugfix] --> B[1. Fast Lint: uv run ruff check]
     B --> C[2. Fast Strict Typecheck: uv run mypy]
     C --> D[3. Fast Targeted Unit Test: uv run devops ci test tests/test_x.py]

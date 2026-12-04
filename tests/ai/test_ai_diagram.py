@@ -19,18 +19,20 @@ def test_diagram_generation() -> None:
     """Verify architecture and threat modeling diagram generators."""
     arch = generate_architecture_diagram()
     assert arch.diagram_type == "arch"
-    assert "graph TD" in arch.mermaid_code
+    assert arch.mermaid_code.startswith("flowchart TD")
+    assert "graph TD" not in arch.mermaid_code
 
     threat = generate_threat_diagram()
     assert threat.diagram_type == "threat"
-    assert "graph LR" in threat.mermaid_code
+    assert threat.mermaid_code.startswith("flowchart LR")
+    assert "graph LR" not in threat.mermaid_code
 
 
 def test_diagram_cli() -> None:
     """Verify devops ai diagram CLI command."""
     res_arch = runner.invoke(root_app, ["--dry-run", "ai", "diagram", "arch"])
     assert res_arch.exit_code == 0
-    assert "graph TD" in res_arch.output
+    assert "flowchart TD" in res_arch.output
 
     res_threat = runner.invoke(ai_app, ["diagram", "threat", "--json"])
     assert res_threat.exit_code == 0

@@ -19,16 +19,16 @@ from __future__ import annotations
 
 import functools
 import http.server
+import re
 import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from axe_playwright_python.sync_playwright import Axe
-from playwright.sync_api import Browser, Page, Playwright, sync_playwright
-from playwright.sync_api import Error as PlaywrightError
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, Page, Playwright
 
 PAGES: Final[tuple[str, ...]] = ("", "docs/DESIGN/", "docs/CLI_REFERENCE/")
 WIDTHS: Final[tuple[int, ...]] = (400, 1280)
@@ -40,6 +40,7 @@ MIN_RATIO: Final[float] = 4.5
 READING_SIZE_PX: Final[dict[int, str]] = {400: "16px", 1280: "18px"}
 READING_TEXT: Final[str] = ".md-content .md-typeset"
 TIMEOUT_MS: Final[int] = 20_000
+MERMAID_TIMEOUT_MS: Final[int] = 45_000
 # The theme script sets the scheme from the system preference after the page loads.
 SCHEME_WAIT_MS: Final[int] = 5_000
 _WAIT_FOR_SCHEME: Final[str] = """([expected, limit]) => new Promise(resolve => {
@@ -55,6 +56,62 @@ _AXE_OPTIONS: Final[dict[str, Any]] = {
     "runOnly": ["color-contrast"],
     "resultTypes": ["passes", "violations", "incomplete"],
 }
+_PRE_MERMAID_RE: Final[re.Pattern[str]] = re.compile(r'<pre\s+class="mermaid"')
+_SHADOW_CAPTURE_SCRIPT: Final[str] = """(() => {
+  const attach = Element.prototype.attachShadow;
+  const roots = new WeakMap();
+  window.__testShadowRoot = (element) => roots.get(element) || element.shadowRoot;
+  Element.prototype.attachShadow = function (init) {
+    const root = attach.call(this, init);
+    roots.set(this, root);
+    return root;
+  };
+})();"""
+_MERMAID_WAIT_SCRIPT: Final[str] = """(expectedCount) => {
+  if (document.querySelectorAll('pre.mermaid').length > 0) return false;
+  const hosts = Array.from(document.querySelectorAll('div.mermaid'));
+  const getter = window.__testShadowRoot || ((el) => el.shadowRoot);
+  return (
+    hosts.length >= expectedCount &&
+    hosts.every((el) => Boolean(getter(el)?.querySelector('svg')))
+  );
+}"""
+_MERMAID_STATE_SCRIPT: Final[str] = """() => {
+  const probe = document.createElement('div');
+  probe.style.color = 'var(--color-surface)';
+  probe.style.display = 'none';
+  document.body.appendChild(probe);
+  const surface = getComputedStyle(probe).color;
+  probe.remove();
+
+  const hosts = Array.from(document.querySelectorAll('div.mermaid'));
+  const getter = window.__testShadowRoot || ((el) => el.shadowRoot);
+  const svgs = hosts.map((el) => getter(el)?.querySelector('svg')).filter(Boolean);
+  const selector =
+    '.node rect, .node polygon, .node circle:not(.state-start):not(.state-end), .node ellipse, g.stateGroup rect, g.classGroup rect, rect.actor';
+  const nodeFills = [];
+  for (const svg of svgs) {
+    for (const shape of svg.querySelectorAll(selector)) {
+      nodeFills.push(getComputedStyle(shape).fill);
+    }
+  }
+  return {
+    scheme: document.body.dataset.mdColorScheme || '',
+    remainingPre: document.querySelectorAll('pre.mermaid').length,
+    divCount: hosts.length,
+    svgCount: svgs.length,
+    hasMermaidGlobal: typeof window.mermaid,
+    hasShadowHelper: typeof window.__testShadowRoot,
+    surface,
+    nodeFills,
+  };
+}"""
+_MERMAID_SWITCH_DARK_SCRIPT: Final[str] = """() => {
+  const radio = document.querySelector('input[name="__palette"][data-md-color-scheme="slate"]');
+  if (!radio) return false;
+  radio.click();
+  return true;
+}"""
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -76,11 +133,21 @@ def serve(site: Path) -> Iterator[str]:
         server.server_close()
 
 
+def _playwright_error() -> type[Exception]:
+    """Return Playwright's error class when Playwright is installed."""
+    try:
+        from playwright.sync_api import Error
+    except ModuleNotFoundError:
+        return TimeoutError
+    return Error
+
+
 def launch_chrome(playwright: Playwright) -> Browser:
     """Start the Google Chrome of the runner image, or stop with a message that names it."""
+    playwright_error = _playwright_error()
     try:
         return playwright.chromium.launch(channel="chrome")
-    except PlaywrightError as error:
+    except playwright_error as error:
         sys.exit(
             "Google Chrome did not start with the Playwright channel chrome. "
             f"The runner image must hold it: {str(error).splitlines()[0]}"
@@ -123,6 +190,8 @@ def check_view(page: Page, url: str, width: int, scheme: str) -> list[str]:
     )
     if size != READING_SIZE_PX[width]:
         failures.append(f"{label}: {READING_TEXT} is {size}, expected {READING_SIZE_PX[width]}")
+    from axe_playwright_python.sync_playwright import Axe
+
     results = Axe().run(page, options=_AXE_OPTIONS).response
     pairs = _pairs(results)
     if not pairs:
@@ -139,17 +208,140 @@ def check_view(page: Page, url: str, width: int, scheme: str) -> list[str]:
     return failures
 
 
-def check_scheme(browser: Browser, base: str, scheme: str) -> list[str]:
+def discover_mermaid_pages(site: Path) -> list[tuple[str, int]]:
+    """Return `(relative_url, block_count)` for each HTML page under `site` with Mermaid blocks."""
+    pages: list[tuple[str, int]] = []
+    for html_path in sorted(site.rglob("*.html")):
+        count = len(_PRE_MERMAID_RE.findall(html_path.read_text(encoding="utf-8", errors="ignore")))
+        if count == 0:
+            continue
+        rel = html_path.relative_to(site)
+        if rel.name == "index.html":
+            url_path = "" if rel.parent == Path(".") else f"{rel.parent.as_posix()}/"
+        else:
+            url_path = rel.as_posix()
+        pages.append((url_path, count))
+    return pages
+
+
+def _attach_error_listeners(page: Page) -> list[str]:
+    """Record browser console errors, page errors, and failed requests when supported."""
+    events: list[str] = []
+    on = getattr(page, "on", None)
+    if callable(on):
+        on("pageerror", lambda err: events.append(f"pageerror: {err}"))
+        on(
+            "console",
+            lambda msg: (
+                events.append(f"console.{msg.type}: {msg.text}")
+                if getattr(msg, "type", "") == "error"
+                else None
+            ),
+        )
+        on(
+            "requestfailed",
+            lambda req: events.append(f"requestfailed: {req.url} ({req.failure})"),
+        )
+    return events
+
+
+def _evaluate_mermaid(page: Page, expected_count: int) -> dict[str, Any]:
+    """Wait for Mermaid rendering on the active page and return rendered DOM state."""
+    playwright_error = _playwright_error()
+    try:
+        page.wait_for_function(_MERMAID_WAIT_SCRIPT, arg=expected_count, timeout=MERMAID_TIMEOUT_MS)
+    except playwright_error as error:
+        state: dict[str, Any] = page.evaluate(_MERMAID_STATE_SCRIPT)
+        return {**state, "timedOut": str(error).splitlines()[0]}
+    result: dict[str, Any] = page.evaluate(_MERMAID_STATE_SCRIPT)
+    return result
+
+
+def _mermaid_state_failures(label: str, state: dict[str, Any], expected_count: int) -> list[str]:
+    """Return failures when SVG count, unrendered blocks, or node fills fail the token check."""
+    if state.get("timedOut"):
+        return [
+            f"{label}: timed out waiting for Mermaid SVG ({state['timedOut']}; "
+            f"mermaid={state.get('hasMermaidGlobal')}, shadow={state.get('hasShadowHelper')}, "
+            f"remainingPre={state.get('remainingPre')}, divCount={state.get('divCount')}, "
+            f"svgCount={state.get('svgCount')})"
+        ]
+    failures: list[str] = []
+    remaining = int(state.get("remainingPre", 0))
+    if remaining > 0:
+        failures.append(f"{label}: {remaining} Mermaid block(s) remained as <pre> text")
+    svg_count = int(state.get("svgCount", 0))
+    if svg_count < expected_count:
+        failures.append(f"{label}: found {svg_count} Mermaid SVG(s), expected {expected_count}")
+    surface = str(state.get("surface", ""))
+    node_fills = [str(fill) for fill in state.get("nodeFills", [])]
+    if not node_fills:
+        failures.append(f"{label}: found no Mermaid diagram node shape")
+    mismatched = [fill for fill in node_fills if fill != surface]
+    if mismatched:
+        failures.append(
+            f"{label}: node fill(s) {sorted(set(mismatched))} do not match --color-surface {surface}"
+        )
+    return failures
+
+
+def check_mermaid_page(
+    page: Page, base: str, path: str, expected_count: int, scheme: str
+) -> list[str]:
+    """Load `path` in `scheme` and verify rendered Mermaid SVGs and surface fills."""
+    label = f"{path or '/'} {scheme} mermaid"
+    events = _attach_error_listeners(page)
+    page.set_viewport_size({"width": 1280, "height": HEIGHT})
+    page.goto(base + path, wait_until="load", timeout=TIMEOUT_MS)
+    carried = page.evaluate(_WAIT_FOR_SCHEME, [SCHEMES[scheme], SCHEME_WAIT_MS])
+    if carried != SCHEMES[scheme]:
+        return [f"{label}: body has data-md-color-scheme {carried}, expected {SCHEMES[scheme]}"]
+    state = _evaluate_mermaid(page, expected_count)
+    failures = _mermaid_state_failures(label, state, expected_count)
+    if state.get("timedOut") and events:
+        failures.append(f"{label}: browser events: {'; '.join(events[:10])}")
+    return failures
+
+
+def check_mermaid_theme_switch(page: Page, base: str, path: str, expected_count: int) -> list[str]:
+    """Load `path` in light mode, switch palette to dark, and verify dark surface fills."""
+    failures = check_mermaid_page(page, base, path, expected_count, "light")
+    switched = page.evaluate(_MERMAID_SWITCH_DARK_SCRIPT)
+    if not switched:
+        return [*failures, f"{path or '/'} switch mermaid: dark palette toggle not found"]
+    carried = page.evaluate(_WAIT_FOR_SCHEME, [SCHEMES["dark"], SCHEME_WAIT_MS])
+    if carried != SCHEMES["dark"]:
+        return [
+            *failures,
+            f"{path or '/'} switch mermaid: body scheme is {carried}, expected {SCHEMES['dark']}",
+        ]
+    state = _evaluate_mermaid(page, expected_count)
+    return [
+        *failures,
+        *_mermaid_state_failures(f"{path or '/'} switch-dark mermaid", state, expected_count),
+    ]
+
+
+def check_scheme(
+    browser: Browser, base: str, scheme: str, mermaid_pages: list[tuple[str, int]]
+) -> list[str]:
     """Check each page at each width with the browser color scheme `scheme`."""
     context = browser.new_context(color_scheme=scheme)  # type: ignore[arg-type]
+    context.add_init_script(_SHADOW_CAPTURE_SCRIPT)
     page = context.new_page()
     try:
-        return [
+        failures = [
             failure
             for width in WIDTHS
             for path in PAGES
             for failure in check_view(page, base + path, width, scheme)
         ]
+        for path, count in mermaid_pages:
+            page_failures = check_mermaid_page(page, base, path, count, scheme)
+            failures.extend(page_failures)
+            if any("timed out" in item for item in page_failures):
+                break
+        return failures
     finally:
         context.close()
 
@@ -159,12 +351,27 @@ def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print(f"usage: {Path(argv[0]).name} <built site folder>", file=sys.stderr)
         return 2
+    site = Path(argv[1])
+    mermaid_pages = discover_mermaid_pages(site)
+    if not mermaid_pages:
+        print("FAIL no Mermaid pages found in built site", file=sys.stderr)
+        return 1
     failures: list[str] = []
-    with serve(Path(argv[1])) as base, sync_playwright() as playwright:
+    from playwright.sync_api import sync_playwright
+
+    with serve(site) as base, sync_playwright() as playwright:
         browser = launch_chrome(playwright)
         try:
             for scheme in SCHEMES:
-                failures.extend(check_scheme(browser, base, scheme))
+                failures.extend(check_scheme(browser, base, scheme, mermaid_pages))
+            context = browser.new_context(color_scheme="light")
+            context.add_init_script(_SHADOW_CAPTURE_SCRIPT)
+            page = context.new_page()
+            try:
+                first_path, first_count = mermaid_pages[0]
+                failures.extend(check_mermaid_theme_switch(page, base, first_path, first_count))
+            finally:
+                context.close()
         finally:
             browser.close()
     for failure in failures:

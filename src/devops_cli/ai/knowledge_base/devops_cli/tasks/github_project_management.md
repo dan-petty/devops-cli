@@ -28,7 +28,7 @@ GitHub project governance in `devops-cli` standardizes repository metadata acros
 ## 2. Architecture & Governance Lifecycle
 
 ```mermaid
-graph TD
+flowchart TD
     A[Declarative Schemas<br/>.github/labels.yml & project-template.json] -->|devops gh label sync| B[Remote GitHub Labels]
     E[Issues placed by devops roadmap intake] -->|Built-in board workflows| F[GitHub Projects v2 Items]
     G[zensical.toml] -->|"pages.yml: devops docs site build --strict"| H[GitHub Pages Deployment]

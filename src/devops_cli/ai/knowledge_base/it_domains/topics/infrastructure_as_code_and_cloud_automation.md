@@ -18,7 +18,7 @@ tags:
 Infrastructure as Code (IaC) is the practice of managing and provisioning cloud compute, networking, storage, and Kubernetes infrastructure through machine-readable definition files rather than manual web console interactions. In `devops-cli`, IaC workflows are standardized around OpenTofu and Terraform, providing declarative state management, provider locking, automated plan validation, and drift detection.
 
 ```mermaid
-graph LR
+flowchart LR
     A[HCL Configuration tf/] --> B[devops tofu init Provider Resolution]
     B --> C[devops tofu plan Execution Plan]
     C --> D[Security Scanning Trivy]

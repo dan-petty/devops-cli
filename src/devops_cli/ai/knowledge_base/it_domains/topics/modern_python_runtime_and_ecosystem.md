@@ -17,7 +17,7 @@ tags:
 The modern Python ecosystem has evolved rapidly, delivering significant performance enhancements, advanced static typing standards, and high-performance Rust-based developer tooling. In `devops-cli`, development strictly aligns with Python 3.14+ runtime standards, `uv` packaging, strict `mypy` typing, `ruff` linting and formatting, `pydantic v2` data modeling, and standard library dynamic parsers.
 
 ```mermaid
-graph LR
+flowchart LR
     A[Python 3.14+ Runtime] --> B[Package & Lockfile Management: uv / uv.lock]
     A --> C[Strict Static Typing: mypy --strict]
     A --> D[Fast Linting & Formatting: ruff]
