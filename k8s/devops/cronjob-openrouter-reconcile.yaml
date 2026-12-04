@@ -1,8 +1,9 @@
 # Daily reconciliation of LiteLLM gateway OpenRouter spend against OpenRouter Activity API (#6165).
 #
-# Reads `DEVOPS_CLI_OPENROUTER_API_KEY` from the optional Secret `openrouter-activity` via
-# `secretKeyRef`, and queries Prometheus inside `monitoring` over TCP 9090 (permitted by
-# NetworkPolicy `openrouter-reconcile-egress` and `dan-petty/homelab#310`).
+# Reads the management key `DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY` (#8342) from the optional
+# Secret `openrouter-activity` via `secretKeyRef`, and queries Prometheus inside `monitoring`
+# over TCP 9090 (permitted by NetworkPolicy `openrouter-reconcile-egress` and
+# `dan-petty/homelab#310`).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -74,11 +75,11 @@ spec:
                   value: /home/devops/.data
                 - name: DEVOPS_CLI_PROMETHEUS_URL
                   value: http://prometheus-server.monitoring.svc.cluster.local:9090
-                - name: DEVOPS_CLI_OPENROUTER_API_KEY
+                - name: DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY
                   valueFrom:
                     secretKeyRef:
                       name: openrouter-activity
-                      key: DEVOPS_CLI_OPENROUTER_API_KEY
+                      key: DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY
                       optional: true
                 - name: OTEL_SERVICE_NAME
                   value: openrouter-reconcile

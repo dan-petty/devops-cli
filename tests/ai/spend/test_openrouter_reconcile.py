@@ -17,7 +17,7 @@ PROMETHEUS_URL = "http://prometheus.example.com:9090"
 OPENROUTER_TOKEN = "example-openrouter-token"
 ENV = {
     "DEVOPS_CLI_PROMETHEUS_URL": PROMETHEUS_URL,
-    "DEVOPS_CLI_OPENROUTER_API_KEY": OPENROUTER_TOKEN,
+    "DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY": OPENROUTER_TOKEN,
 }
 
 
@@ -178,13 +178,9 @@ def test_cli_reconcile_exits_on_tolerance_and_reports_totals(
     ) == (expected_exit, True, True, True)
 
 
-def test_openrouter_activity_secret_row_adopts_from_gateway_secrets() -> None:
-    """Secret `devops/openrouter-activity` adopts `DEVOPS_CLI_OPENROUTER_API_KEY` (#6165)."""
-    from devops_cli.k8s.cluster_secrets import (
-        CLUSTER_SECRETS,
-        OPTIONAL_FEATURE_SECRETS,
-        SecretKeyRef,
-    )
+def test_openrouter_activity_secret_row_holds_the_management_key() -> None:
+    """Secret `devops/openrouter-activity` holds the management key and adopts no gateway key (#8342)."""
+    from devops_cli.k8s.cluster_secrets import CLUSTER_SECRETS, OPTIONAL_FEATURE_SECRETS
 
     rows = [secret for secret in CLUSTER_SECRETS if secret.ref == "devops/openrouter-activity"]
     assert len(rows) == 1
@@ -196,13 +192,7 @@ def test_openrouter_activity_secret_row_adopts_from_gateway_secrets() -> None:
         entry.required,
         entry.adopt_from,
         row.ref in OPTIONAL_FEATURE_SECRETS,
-    ) == (
-        "devops",
-        "DEVOPS_CLI_OPENROUTER_API_KEY",
-        False,
-        SecretKeyRef("llm", "llm-gateway-secrets", "openrouter-api-key"),
-        True,
-    )
+    ) == ("devops", "DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY", False, None, True)
 
 
 def test_cli_reconcile_dry_run_plans_both_requests(cli: Callable[..., Any], web: WebFake) -> None:
@@ -297,7 +287,12 @@ def test_cli_reconcile_error_and_json_paths(
         "reconcile-openrouter",
         "--day",
         "2026-11-17",
-        env={"DEVOPS_CLI_PROMETHEUS_URL": PROMETHEUS_URL, "DEVOPS_CLI_OPENROUTER_API_KEY": ""},
+        env={
+            "DEVOPS_CLI_PROMETHEUS_URL": PROMETHEUS_URL,
+            "DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY": "",
+            # The inference key of the gateway cannot read the activity endpoint (#8342).
+            "DEVOPS_CLI_OPENROUTER_API_KEY": OPENROUTER_TOKEN,
+        },
     )
 
     web.serve(

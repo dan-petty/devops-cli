@@ -3594,6 +3594,12 @@ def get_openrouter_api_key(settings: Settings | None = None) -> str | None:
     return _resolve("openrouter.api_key", active_settings)
 
 
+def get_openrouter_management_key(settings: Settings | None = None) -> str | None:
+    """Resolve the OpenRouter management key that the activity endpoint needs (#8342)."""
+    active_settings = settings or load_settings()
+    return _resolve("openrouter.management_key", active_settings)
+
+
 def _canonical_key(key: str) -> str:
     """The settings key that a dotted key names: `otel.<field>` names `telemetry.<field>`."""
     return "telemetry." + key[5:] if key.startswith("otel.") else key

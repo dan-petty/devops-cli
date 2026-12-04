@@ -802,10 +802,9 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
         stack="devops",
         entries=(
             SecretEntry(
-                "DEVOPS_CLI_OPENROUTER_API_KEY",
-                KeyringSource.for_credential("openrouter.api_key"),
+                "DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY",
+                KeyringSource.for_credential("openrouter.management_key"),
                 required=False,
-                adopt_from=SecretKeyRef("llm", "llm-gateway-secrets", "openrouter-api-key"),
             ),
         ),
         labels={"app.kubernetes.io/name": "openrouter-reconcile"},

@@ -292,7 +292,7 @@ Every Secret the stacks read comes from the workstation's OS keyring. `devops k8
 | `devops/devops-cli` | `DEVOPS_CLI_MCP_IMPLEMENT_TOKEN` | keyring `mcp_token` | no | adopt from `devops/mcp-server DEVOPS_CLI_MCP_TOKEN`; else skip with a warning | devops | `deployment/roadmap-service` |
 | `devops/devops-cli` | `DEVOPS_CLI_QDRANT_API_KEY` | keyring `qdrant_read_only_api_key` | yes | adopt from `llm/qdrant-api-key read-only-api-key`; else generate `token_urlsafe(32)` | devops | `deployment/roadmap-service` |
 | `devops/qdrant-api-key` | `api-key` | keyring `qdrant_api_key` | yes | adopt from `llm/qdrant-api-key api-key`; else generate `token_urlsafe(32)` | devops | none |
-| `devops/openrouter-activity` | `DEVOPS_CLI_OPENROUTER_API_KEY` | keyring `openrouter_api_key` | no | adopt from `llm/llm-gateway-secrets openrouter-api-key`; else skip with a warning | devops | none |
+| `devops/openrouter-activity` | `DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY` | keyring `openrouter_management_key` | no | none: a person types the management key (`devops config set openrouter.management_key`); else skip with a warning (the key of the gateway cannot read the activity, #8342) | devops | none |
 
 - The keyring must be unlocked (`devops devcontainer unlock-keyring`); a locked or missing keyring stops the push before anything is read or written, and stops deploy-stack before it applies anything.
 - A value the keyring lacks but the cluster holds is adopted into the keyring, so a first push changes nothing live. Only values nobody types are generated, and each is stored in the keyring before it is pushed.

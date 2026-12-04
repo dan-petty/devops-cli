@@ -27,7 +27,7 @@ from devops_cli.ai.spend.openrouter_reconcile import (
     evaluation_timestamp,
 )
 from devops_cli.config.constants import CONST_AI_BACKEND_HOST_UNKNOWN
-from devops_cli.config.settings import get_openrouter_api_key, load_settings
+from devops_cli.config.settings import get_openrouter_management_key, load_settings
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
@@ -1130,16 +1130,18 @@ def cost_reconcile_openrouter(
             PlannedRequest(
                 method="GET",
                 target=f"{OPENROUTER_ACTIVITY_URL}?date={target_day.isoformat()}",
-                env=(("DEVOPS_CLI_OPENROUTER_API_KEY", "<openrouter-api-key>"),),
+                env=(("DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY", "<openrouter-management-key>"),),
             ),
         ]
         render_request_plan("Plan for ai spend reconcile-openrouter", planned)
         return
 
-    api_key = get_openrouter_api_key(settings)
+    api_key = get_openrouter_management_key(settings)
     if not api_key:
         print_error(
-            "OpenRouter API key is not configured (set openrouter.api_key or DEVOPS_CLI_OPENROUTER_API_KEY).",
+            "OpenRouter management key is not configured (set openrouter.management_key or "
+            "DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY). The activity endpoint refuses the inference "
+            "key of the gateway.",
             prefix=False,
         )
         raise typer.Exit(1)
