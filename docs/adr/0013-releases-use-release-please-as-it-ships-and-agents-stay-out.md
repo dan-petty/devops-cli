@@ -1,9 +1,10 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-23
 decision-makers: [owner]
 issue: 1861
 supersedes: ["0012"]
+superseded-by: ["0050"]
 amended-by: ["0040"]
 body-hash: 925b8bc4bfb68188c23ad6382749a15c83793ac24e662e45e8bd2975cb8dd1d5
 ---
@@ -44,3 +45,4 @@ ADR 0013 supersedes [ADR 0012](0012-releases-are-derived-by-release-please-from-
 2026-11-26: Fact out of date: section Decision, a release is a draft until `Upload Release Assets` attaches its files and publishes it (#7328).
 2026-12-01: Fact out of date: section Decision, `release.yml` calls the release workflow of `github-workflows`, and for a release it calls `publish.yml`, whose jobs publish (#7980).
 2026-12-03: Fact out of date: section Decision, an agent sets the milestones too (AGENTS.md, #8243).
+2026-12-04: Superseded by ADR 0050.

@@ -6463,21 +6463,6 @@ class ReleaseMessages:
     refusal_file: str = (
         "Pull request {number} changes `{path}`, which release-please does not write."
     )
-    refusal_checks_unread: str = "The checks of {subject} could not be read: {reason}."
-    refusal_no_required: str = "The rules of {base} name no required check."
-    refusal_required_missing: str = (
-        "The required check `{name}` has not run on the head of pull request {number}."
-    )
-    refusal_required_state: str = (
-        "The required check `{name}` is {state} on the head of pull request {number}."
-    )
-    refusal_other_failed: str = "The check `{name}` failed on the head of pull request {number}."
-    refusal_base_red: str = "The required check `{name}` failed on the head of {base}."
-    refusal_mergeable: str = (
-        "GitHub does not report pull request {number} as mergeable (state: {state})."
-    )
-    subject_pull: str = "the head of pull request {number}"
-    subject_base: str = "the head of {base}"
     picked: str = "Pull request {number} may merge at {sha}."
     none_picked: str = "No release pull request may merge now."
     no_release_pull: str = "No open pull request has the label `{label}`."

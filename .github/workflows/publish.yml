@@ -1,6 +1,6 @@
 name: Publish
 
-# The publication of one release (#7980, ADR 0013). release.yml, which the repository template
+# The publication of one release (#7980, ADR 0050). release.yml, which the repository template
 # renders, calls this workflow in the run that creates a release, also when its release job then
 # fails. It gives the tag of the release and the commit that the tag names, and it passes no secret:
 # each job uses the job token, and OIDC for the attestations.

@@ -1,12 +1,13 @@
 name: Release Merge
 
-# The release pull request of release-please merges by itself every 6 hours when it passes every
-# guard of `devops_cli.release.merge_candidate` (#3921, RELEASE_CYCLE.md). The module reads the
-# pull request and prints the one it may merge; this workflow then squash-merges that commit with
-# the release App token. It never edits the pull request, the tag, CHANGELOG.md or a version. The
-# App token merges, because a merge that GITHUB_TOKEN makes starts no workflow, and then no run of
-# `Release` creates the release. To hold a release, set the label `hold-release` on its pull
-# request. To stop the schedule, disable this workflow in the Actions tab.
+# The release pull request of release-please arms auto-merge every 6 hours when it passes every
+# static guard of `devops_cli.release.merge_candidate` (#5249, RELEASE_CYCLE.md). The module reads
+# the pull request and prints the one that may arm auto-merge; this workflow then arms auto-merge
+# with `--match-head-commit` using the release App token. It never edits the pull request, the tag,
+# CHANGELOG.md or a version. GitHub gates the actual merge on the required checks of `main`. The
+# App token arms auto-merge, because a merge that GITHUB_TOKEN makes starts no workflow, and then no
+# run of `Release` creates the release. To hold a release, set the label `hold-release` on its
+# pull request. To stop the schedule, disable this workflow in the Actions tab.
 on:
   schedule:
     - cron: "0 */6 * * *"
@@ -29,11 +30,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: release
-    # GITHUB_TOKEN only reads: the pull request, its files, the checks and the rules of main.
+    # GITHUB_TOKEN only reads: the pull request and its compared files.
     permissions:
       contents: read
       pull-requests: read
-      checks: read
 
     steps:
       - name: Mint the Release App Token
@@ -72,8 +72,9 @@ jobs:
           uv run --locked --no-dev python -m devops_cli.release.merge_candidate \
             --repo "$REPOSITORY" --app-login "$APP_LOGIN" >> "$GITHUB_OUTPUT"
 
-      # `--match-head-commit` makes the merge fail when release-please pushed to the pull request
-      # after the pick, so GitHub never merges a commit that the guards did not judge.
+      # `--auto` lets GitHub merge once required checks pass; `--match-head-commit` makes it fail
+      # when release-please pushed to the pull request after the pick, so GitHub never merges a
+      # commit that the static guards did not judge.
       - name: Merge the Release Pull Request
         if: steps.pick.outputs.number != ''
         env:
@@ -81,4 +82,4 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           NUMBER: ${{ steps.pick.outputs.number }}
           HEAD_SHA: ${{ steps.pick.outputs.sha }}
-        run: gh pr merge "$NUMBER" --repo "$REPOSITORY" --squash --match-head-commit "$HEAD_SHA"
+        run: gh pr merge "$NUMBER" --repo "$REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"

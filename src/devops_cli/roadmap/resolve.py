@@ -89,7 +89,7 @@ ALLOWED_OWNER_CLASS_SOURCES: Final[frozenset[str]] = frozenset(
         "AGENTS.md:16",
         "AGENTS.md:21",
         "CONTRIBUTING.md",
-        "docs/adr/0013-releases-use-release-please-as-it-ships-and-agents-stay-out.md",
+        "docs/adr/0050-release-please-drafts-and-auto-merges-releases.md",
         "docs/adr/0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md",
     }
 )
@@ -149,10 +149,10 @@ OWNER_ONLY_CLASSES: Final[tuple[OwnerOnlyClass, ...]] = (
     OwnerOnlyClass(
         kind="releases",
         description="Changing the release workflow or triggering a release.",
-        source_path="docs/adr/0013-releases-use-release-please-as-it-ships-and-agents-stay-out.md",
+        source_path="docs/adr/0050-release-please-drafts-and-auto-merges-releases.md",
         quote=(
-            "On 2026-10-23 the owner decided to keep agents as far from the release workflow "
-            "as possible, because open tools already do it well."
+            "Agents change the release workflow only through ordinary pull requests, "
+            "and never merge releases"
         ),
     ),
     OwnerOnlyClass(

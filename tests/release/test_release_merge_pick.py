@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+import yaml
 
 from devops_cli.github.session import get_github_session
 from devops_cli.release.merge_candidate import (
@@ -26,6 +27,7 @@ from tests.support.fakes.github import (
     pull_request_file_payload,
     route_compare_files,
 )
+from tests.support.paths import REPO_ROOT
 
 APP = "example-release[bot]"
 REPO = "example/project"
@@ -33,29 +35,15 @@ RELEASE_HEAD = "a" * 40
 BASE_HEAD = "b" * 40
 STALE_BASE = "d" * 40
 MAIN_FILE = "src/devops_cli/main.py"
-REQUIRED = ("Static Analysis", "Tests & Coverage", "Semantic PR title")
-
-
-def _runs(sha: str) -> str:
-    return f"/repos/{REPO}/commits/{sha}/check-runs?per_page=100"
-
-
-def _check_runs(*names: str, failing: tuple[str, ...] = ()) -> dict[str, Any]:
-    return {
-        "total_count": len(names),
-        "check_runs": [
-            {
-                "name": name,
-                "status": "completed",
-                "conclusion": "failure" if name in failing else "success",
-            }
-            for name in names
-        ],
-    }
 
 
 def _detail(
-    number: int, *, labels: tuple[str, ...] = (RELEASE_LABEL,), sha: str = RELEASE_HEAD
+    number: int,
+    *,
+    labels: tuple[str, ...] = (RELEASE_LABEL,),
+    sha: str = RELEASE_HEAD,
+    mergeable: bool | None = False,
+    mergeable_state: str = "blocked",
 ) -> dict[str, Any]:
     return {
         "number": number,
@@ -70,16 +58,13 @@ def _detail(
         },
         "base": {"ref": "main", "sha": STALE_BASE},
         "labels": [{"name": label} for label in labels],
-        "mergeable": True,
-        "mergeable_state": "clean",
+        "mergeable": mergeable,
+        "mergeable_state": mergeable_state,
     }
 
 
 def _serve_repository(api: GitHubApiFake, *, pulls: dict[int, dict[str, Any]]) -> None:
-    """Route the reads of the pick: the open pull requests, the rules, `main`, and the checks,
-    files and detail of each pull request. The compare of `main` and the head lists the files of
-    the release. The pulls files list and the compare from the stale `base.sha` also hold
-    `MAIN_FILE`, as GitHub answers after the merge base moved."""
+    """Route static reads of the pick: open pulls, pull detail, and base-to-head compare."""
     api.route(
         "GET",
         f"/repos/{REPO}/pulls?state=open&base=main&per_page=100",
@@ -87,23 +72,6 @@ def _serve_repository(api: GitHubApiFake, *, pulls: dict[int, dict[str, Any]]) -
             [{"number": number, "labels": detail["labels"]} for number, detail in pulls.items()]
         ),
     )
-    api.route(
-        "GET",
-        f"/repos/{REPO}/rules/branches/main?per_page=100",
-        github_json(
-            [
-                {"type": "deletion"},
-                {
-                    "type": "required_status_checks",
-                    "parameters": {
-                        "required_status_checks": [{"context": name} for name in REQUIRED]
-                    },
-                },
-            ]
-        ),
-    )
-    api.route("GET", f"/repos/{REPO}/branches/main", github_json({"commit": {"sha": BASE_HEAD}}))
-    api.route("GET", _runs(BASE_HEAD), github_json(_check_runs(*REQUIRED)))
     for number, detail in pulls.items():
         api.route("GET", f"/repos/{REPO}/pulls/{number}", github_json(detail))
         head = detail["head"]["sha"]
@@ -112,7 +80,6 @@ def _serve_repository(api: GitHubApiFake, *, pulls: dict[int, dict[str, Any]]) -
         api.route("GET", f"/repos/{REPO}/pulls/{number}/files?per_page=100", github_json(stale))
         route_compare_files(api, REPO, "main", head, *release, merge_base=BASE_HEAD)
         route_compare_files(api, REPO, STALE_BASE, head, *stale, merge_base=STALE_BASE)
-        api.route("GET", _runs(detail["head"]["sha"]), github_json(_check_runs(*REQUIRED, "Docs")))
 
 
 def test_the_pick_returns_the_release_pull_request_that_passes_every_guard(
@@ -222,3 +189,16 @@ def test_main_fails_when_github_cannot_be_read_so_a_failed_read_never_looks_like
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "The release pull request could not be read" in captured.err
+
+
+def test_release_merge_workflow_arms_auto_merge_without_checks_permission() -> None:
+    """`release-merge.yml` removes `checks: read` and passes `--auto` to `gh pr merge`."""
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "release-merge.yml").read_text(encoding="utf-8")
+    )
+    job = workflow["jobs"]["merge"]
+    assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
+    merge_run = job["steps"][-1]["run"]
+    assert "--auto" in merge_run
+    assert "--squash" in merge_run
+    assert "--match-head-commit" in merge_run
