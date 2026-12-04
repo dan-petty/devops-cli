@@ -34,10 +34,9 @@
   `JUDGE_OPEN_TYPES` at `src/devops_cli/roadmap/refine/refine_judge.py:44`. The finding is advice,
   as a `task_order` finding already is.
 - **The round passes the pull request read behind the repository name**:
-  `pull_reads=None if not repo else session_pull_reads` is the form of the stage planner at
-  `src/devops_cli/roadmap/stage/stage.py:3655`, so a run with no repository reads no pull request,
-  and `session_pull_reads` at `src/devops_cli/roadmap/stage/stage_overlap.py:124` opens the session
-  only on the first read.
+  `pull_reads=None if not repo else session_pull_reads` reuses `session_pull_reads` in
+  `src/devops_cli/roadmap/stage/stage_pull_files.py`, so a run with no repository reads no pull request,
+  and `get_github_session()` opens the session only on the first read.
 - **The result hash covers the full verification payload**: `reviewed_body` at
   `src/devops_cli/roadmap/refine/refine_judge.py:126` serializes `given.payload()` (from
   `src/devops_cli/roadmap/stage/stage_verify.py:504`) with `sort_keys=True`, so `body_hash`

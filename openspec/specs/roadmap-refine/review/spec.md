@@ -24,7 +24,7 @@ The review of an item SHALL run with a plain client that has no tool, and its pr
 - **THEN** the client has no tool, and the instructions of the review name no tool and no repair round
 
 ### Requirement: A refusal of the review is a job failure that a later round fixes
-A blocker or major finding of type `missing_path`, `false_premise`, `ignores_existing_code` or `spec_delta_wrong`, or a placeholder, that quotes the input and names a place of the proposal or the issue SHALL be open. With an open finding, refine SHALL keep the item New, record `refine.judge` `refused`, the failed check `judge_refused` and the open findings in `refine.judge_findings`, and write no comment. The next request SHALL give them as `judge_findings`. Another finding SHALL be advice.
+A blocker or major finding of type `false_premise`, `ignores_existing_code` or `spec_delta_wrong`, or a placeholder, that quotes the input and names a place of the proposal or the issue SHALL be open. With an open finding, refine SHALL keep the item New, record `refine.judge` `refused`, the failed check `judge_refused` and the open findings in `refine.judge_findings`, and write no comment. The next request SHALL give them as `judge_findings`. Another finding SHALL be advice.
 
 #### Scenario: The review refuses
 - **WHEN** the review finds a major `false_premise` that quotes the problem statement, and a `contrived_test` with no quote
@@ -48,6 +48,10 @@ A blocker or major finding of type `missing_path`, `false_premise`, `ignores_exi
 
 #### Scenario: A finding about tasks
 - **WHEN** the review finds a major `task_order` or `verify_form` finding that quotes the input
+- **THEN** the finding is advice, because a proposal holds no task group, and the item is Ready with `refine.judge` `approved`
+
+#### Scenario: A missing-path finding
+- **WHEN** the review finds a major `missing_path` finding that quotes the input, and no other open finding
 - **THEN** the finding is advice, because a proposal holds no task group, and the item is Ready with `refine.judge` `approved`
 
 #### Scenario: A finding on a key that the proposal does not have
@@ -83,3 +87,36 @@ When an item names a code-scanning alert, the refine review SHALL supply the rul
 #### Scenario: Proposal contradicts the alert rule
 - **WHEN** An item names a code-scanning alert and the proposal addresses a different scanner rule
 - **THEN** The review refuses the proposal with a false premise defect and keeps the item in status New
+
+### Requirement: The review reads the trusted replies of the item
+The review of a refine proposal SHALL include the text of each trusted reply that refine read in the body of the verification input, beside the issue body and the proposal.
+
+#### Scenario: An item with one trusted reply
+- **WHEN** refine reviews a proposal for an item that holds one trusted reply
+- **THEN** the body of the verification input holds the text of that reply
+
+#### Scenario: An item with no trusted reply
+- **WHEN** refine reviews a proposal for an item that holds no trusted reply
+- **THEN** the body of the verification input holds the issue body outside the refine section and no reply section
+
+### Requirement: The review reads the files that the proposal names
+The review of a refine proposal SHALL include the start of each repository file that the `block_paths` of the proposal and the `sources` of its `key_questions` name in the `files` of the verification input.
+
+#### Scenario: A block path names a source file
+- **WHEN** the proposal of refine holds `src/devops_cli/roadmap/refine/refine_judge.py` in its `block_paths`
+- **THEN** the `files` of the verification input holds the text of that file
+
+#### Scenario: A key question source names a source file
+- **WHEN** the `sources` of a `key_questions` entry hold `src/devops_cli/roadmap/refine/refine_judge.py` or `src/devops_cli/roadmap/refine/refine_judge.py:1`
+- **THEN** the `files` of the verification input holds the text of `src/devops_cli/roadmap/refine/refine_judge.py`
+
+### Requirement: The review reads the files of a named pull request
+The review of a refine proposal SHALL include the changed files of each pull request that the issue body, a trusted reply or the proposal names in the `pull_requests` of the verification input.
+
+#### Scenario: The issue body names a pull request
+- **WHEN** the body of the item names `PR #123` and the GitHub client returns the files of that pull request
+- **THEN** the `pull_requests` of the verification input holds an entry for the number 123 with its files
+
+#### Scenario: The review reads no unnamed pull request
+- **WHEN** the body, the trusted replies and the proposal name no pull request
+- **THEN** the `pull_requests` of the verification input is empty and the review opens no GitHub session
