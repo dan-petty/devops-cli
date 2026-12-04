@@ -206,8 +206,9 @@ The agent phase SHALL rebase once, before the agent starts, onto the tip of the 
 #### Scenario: A conflict that no rule settles
 - **WHEN** `main` changes a source file that the branch changed
 - **THEN** the item stops with the class `conflict`, the comment names the conflicting path, and `origin` keeps the item branch as it was
+
 ### Requirement: The delivery title takes the type of the changes and fits the first line
-The job SHALL set the delivery title with the type that the changed paths select, the scope of the issue and the summary of the plan, else of the issue. It SHALL take the summary of the issue when the other title does not fit 72 characters or holds a closing keyword. A title that has no Conventional Commit type, does not fit with no scope or closes an issue SHALL stop the item.
+The job SHALL set the delivery title with the type of the changed paths, the scope of the issue and the summary of the plan or of the issue. It SHALL take the summary of the issue when the other title does not fit 72 characters or holds a closing keyword. It SHALL drop the scope when the target repository declares no `scope/<scope>` label and the scope is not `ci`, `deps`, `docs`, `main` or `spec`. A title that has no type, does not fit with no scope or closes an issue SHALL stop the item.
 
 #### Scenario: A test-only change
 - **WHEN** the staged plan changes only paths under `tests/` and the issue title starts with `perf(roadmap):`
@@ -232,3 +233,15 @@ The job SHALL set the delivery title with the type that the changed paths select
 #### Scenario: A title that commitizen refuses
 - **WHEN** the title of the issue has no Conventional Commit type, or its summary does not fit with no scope
 - **THEN** the job stops the item, and the title of the pull request is not written
+
+#### Scenario: An undeclared scope
+- **WHEN** `_title` reads the item title `fix(test): mock HTTP in IPv6 zone probe test`, the changed paths under `tests/` and the label names of a `.github/labels.yml` that declares no `scope/test`
+- **THEN** the title is `test: mock HTTP in the IPv6 zone probe test`
+
+#### Scenario: A declared scope
+- **WHEN** `_title` reads the item title `fix(roadmap): keep the delivery scope` and the label names of a `.github/labels.yml` that declares `scope/roadmap`
+- **THEN** the title is `fix(roadmap): keep the delivery scope`
+
+#### Scenario: A special scope
+- **WHEN** `_title` reads an item title with the scope `spec` and the label names of a `.github/labels.yml` that declares no `scope/spec`
+- **THEN** the title keeps the scope `spec`

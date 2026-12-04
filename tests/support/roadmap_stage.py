@@ -35,6 +35,18 @@ if TYPE_CHECKING:
 STAGE_REPO = "example/roadmap"
 STAGE_NAME = "devops-roadmap[bot]"
 STAGE_EMAIL = "1+devops-roadmap[bot]@users.noreply.github.com"
+# The `.github/labels.yml` of the repository on `main`: the type labels that intake gives, and the
+# scope labels that the title check of the repository accepts (#8179).
+STAGE_LABELS = """\
+- name: type/docs
+  color: 0075CA
+- name: type/bug
+  color: D73A4A
+- name: scope/spec
+  color: 0E8A16
+- name: scope/roadmap
+  color: 0E8A16
+"""
 # The reads of the open step before it writes a plan pull request of the stage job, which gives it
 # no store (#5974): the labels file and the release-please config of the default branch. The fake
 # answers 404 for each, so the step checks no scope and finds no hidden type.
@@ -182,6 +194,9 @@ def _build_stage_repo(root: Path) -> StageRepo:
     run_git(clone, "switch", "-q", "-c", "main")
     files = {
         "CONTEXT.md": "# Context\nThe job reads comments.\n",
+        # The scope labels that the title check of the repository accepts, and the type labels
+        # that intake gives (#8179).
+        ".github/labels.yml": STAGE_LABELS,
         "openspec/config.yaml": "schema: spec-driven\n",
         "openspec/specs/roadmap-refine/spec.md": "# roadmap-refine Specification\n",
         "src/devops_cli/sample.py": SAMPLE_SOURCE,

@@ -43,11 +43,12 @@ import json
 import re
 import subprocess
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
+import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from devops_cli.ai.client.models import AIClientError, AICredentialsError
@@ -60,6 +61,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS,
     CONST_ROADMAP_IMPLEMENT_RUNS_DIR,
     CONST_ROADMAP_IMPLEMENT_SCRATCH_DIR,
+    CONST_ROADMAP_LABELS_PATH,
     CONST_ROADMAP_PHASE_INPUT_FILE,
     CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
@@ -67,6 +69,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_PATCH_MAX_BYTES,
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_PHASE_SUMMARY_FILE,
+    CONST_ROADMAP_SCOPE_LABEL_PREFIX,
     publish_token_permissions,
 )
 from devops_cli.config.settings import load_settings
@@ -91,7 +94,7 @@ from devops_cli.openspec.project import uses_openspec
 from devops_cli.output import print_info
 from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.claim import claimed_by
-from devops_cli.roadmap.commit_title import commit_type
+from devops_cli.roadmap.commit_title import commit_type, scopeless_title
 from devops_cli.roadmap.failure import FailureAction, FailureClass, StepName
 from devops_cli.roadmap.implement.implement import GIT_OPERATION, ImplementPlan, ImplementTarget
 from devops_cli.roadmap.implement.implement_pull import (
@@ -136,6 +139,7 @@ from devops_cli.roadmap.status_sync import StatusFacts, job_holds, write_status
 from devops_cli.roadmap.step_files import section_text
 from devops_cli.roadmap.step_metrics import observe_implement
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult, Item, RoadmapStore
+from devops_cli.roadmap.title_labels import declared_label_names, title_labels
 from devops_cli.security.sanitizer import mask_secrets
 
 _SHA = r"^[0-9a-f]{40}$"
@@ -146,6 +150,10 @@ _WORK_MESSAGE: Final[str] = "{title} (#{number})"
 _WHY_HEADINGS: Final[frozenset[str]] = frozenset({"why"})
 _SUMMARY_HEADINGS: Final[frozenset[str]] = frozenset({"summary"})
 _WHAT_CHANGES_HEADINGS: Final[frozenset[str]] = frozenset({"what changes"})
+# The scopes that the check `PR title / Semantic PR title` accepts in every repository, with no
+# `scope/*` label (`.github/workflows/pr-title.yml`). The check refuses another scope that the
+# label file of the target repository declares no label for, so the delivery title drops it (#8179).
+_PR_TITLE_SPECIAL_SCOPES: Final[tuple[str, ...]] = ("ci", "deps", "docs", "main", "spec")
 
 
 class _Model(BaseModel):
@@ -616,12 +624,53 @@ def _change(tree: NewTree, number: int) -> tuple[str, bool] | None:
     return None
 
 
-def _title(item: Item, summary: str | None, changed: tuple[str, ...], step: str) -> str:
+def valid_scope_labels(declared: Collection[str]) -> tuple[str, ...]:
+    """The label names that the title check of the target repository accepts: `declared`, the
+    names of the labels of its `.github/labels.yml`, then `scope/<scope>` for each scope of
+    `_PR_TITLE_SPECIAL_SCOPES`, which the check accepts with no label (#8179)."""
+    special = tuple(
+        f"{CONST_ROADMAP_SCOPE_LABEL_PREFIX}{scope}" for scope in _PR_TITLE_SPECIAL_SCOPES
+    )
+    return (*declared, *special)
+
+
+def _declared_labels(tree: NewTree, step: str) -> tuple[str, ...]:
+    """The label names that `.github/labels.yml` of the new tree declares, or none when the tree
+    holds no such file. A file that is not YAML or not a label list stops the item at `step`."""
+    text = tree.text(CONST_ROADMAP_LABELS_PATH)
+    if text is None:
+        return ()
+    try:
+        return declared_label_names(text)
+    except (yaml.YAMLError, ValidationError) as exc:
+        reason = MESSAGES.roadmap.implement_stop_labels_refused.format(
+            path=CONST_ROADMAP_LABELS_PATH, error=exc
+        )
+        raise _PublishStop(StopFacts(step=step, reason=reason)) from exc
+
+
+def _refused_scope_title(title: str, declared: Collection[str]) -> str:
+    """`title` without its scope when the title check of the target repository refuses it (#8179):
+    a scope that is no label of `declared` and is no special scope goes, and the summary stays."""
+    if title_labels(title, valid_scope_labels(declared)).undeclared_scope is None:
+        return title
+    return scopeless_title(title)
+
+
+def _title(
+    item: Item,
+    summary: str | None,
+    changed: tuple[str, ...],
+    step: str,
+    declared: Collection[str],
+) -> str:
     """The title of the pull request (#2714, #4127, #5341): the type of the changed paths, the
     scope of the issue and the summary of the plan; else, or when that title holds a closing
-    keyword, the summary of the title of the issue. A title with no Conventional Commit type or
-    over the limit of commitizen, and a title of the issue with a closing keyword, which a squash
-    merge would put in the subject, stop the item before the push (#3292, #6670)."""
+    keyword, the summary of the title of the issue. A scope that the title check of the target
+    repository refuses goes from the title, and the summary stays (#8179). A title with no
+    Conventional Commit type or over the limit of commitizen, and a title of the issue with a
+    closing keyword, which a squash merge would put in the subject, stop the item before the push
+    (#3292, #6670)."""
     title = delivery_title(item.title)
     if summary is not None:
         issue_kind = commit_type(item.title)
@@ -631,6 +680,7 @@ def _title(item: Item, summary: str | None, changed: tuple[str, ...], step: str)
         # another issue (#6670).
         if issue_kind and closing_keyword_in(candidate) is None:
             title = candidate
+    title = _refused_scope_title(title, declared)
     texts = MESSAGES.roadmap
     if (keyword := closing_keyword_in(title)) is not None:
         reason = texts.implement_title_closing_keyword.format(keyword=keyword, title=title)
@@ -671,7 +721,7 @@ def _describe(store: RoadmapStore, state: ImplementState, item: Item, tree: NewT
     # The title of a draft that exists is a write of the pull request; a new branch gets it at
     # its first push.
     step = MESSAGES.roadmap.implement_step_names["pull_request" if state.pull else "push"]
-    title = _title(item, summary, tree.changed, step)
+    title = _title(item, summary, tree.changed, step, _declared_labels(tree, step))
     if found is None:
         return _Facts("", False, title, None, "", tree.changed)
     change, archived = found

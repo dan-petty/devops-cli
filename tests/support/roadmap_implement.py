@@ -36,7 +36,7 @@ from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.git_calls import git, git_for_real
 from tests.support.model_script import ModelScript, say
-from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, StageRepo
+from tests.support.roadmap_stage import STAGE_LABELS, STAGE_NAME, STAGE_REPO, StageRepo
 
 BRANCH = "fix/1-the-job-drops-a-comment"
 CHANGE = "1-the-job-drops-a-comment"
@@ -49,16 +49,7 @@ BODY = (
 )
 
 # The labels file of the repository: it declares the scope of `TITLE`, and no other scope.
-LABELS_FILE = """\
-- name: type/docs
-  color: 0075CA
-- name: type/bug
-  color: D73A4A
-- name: scope/spec
-  color: 0E8A16
-- name: scope/roadmap
-  color: 0E8A16
-"""
+LABELS_FILE = STAGE_LABELS
 
 PROPOSAL = (
     "# Proposal\n\n## Why\n\nThe job drops the last comment of a thread (#1). It must keep it.\n\n"
