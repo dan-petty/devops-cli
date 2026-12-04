@@ -51,6 +51,7 @@ from devops_cli.telemetry import instruments as _instruments
 from devops_cli.telemetry.instruments import (
     AI_REQUESTS_TOTAL,
     AI_SPEND_USD_TOTAL,
+    COMMAND_TOTAL,
     DECISION_POINT_TOTAL,
     GITHUB_REQUESTS_TOTAL,
     GITHUB_THROTTLE_WAIT,
@@ -104,6 +105,7 @@ AI_SPEND_RULE_TESTS = FIXTURES / "prometheus_rules" / "ai_spend_tests.yaml"
 OPENROUTER_RECONCILE_RULE_TESTS = FIXTURES / "prometheus_rules" / "openrouter_reconcile_tests.yaml"
 LLM_GATEWAY_RULE_TESTS = FIXTURES / "prometheus_rules" / "llm_gateway_tests.yaml"
 RAG_INGEST_RULE_TESTS = FIXTURES / "prometheus_rules" / "rag_ingest_tests.yaml"
+DEVOPS_CLI_COMMANDS_RULE_TESTS = FIXTURES / "prometheus_rules" / "devops_cli_commands_tests.yaml"
 # The SLO groups of #4709: the render of the Sloth specs of k8s/devops/monitoring/slos/, one case
 # file for each.
 SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS = (
@@ -162,6 +164,8 @@ OPENROUTER_RECONCILE_GROUP = "openrouter-reconcile"
 LLM_GATEWAY_GROUP = "llm-gateway"
 # The rule over the freshness of the RAG index, which fires on a missing series too (#4566).
 RAG_INGEST_GROUP = "rag-ingest"
+# The rule over the commands that fail in a loop, of each command group and job (#8408).
+DEVOPS_CLI_COMMANDS_GROUP = "devops-cli-commands"
 # The four SLO groups of #4709, one for each Sloth spec of k8s/devops/monitoring/slos/: the row
 # runs of the roadmap Service, the duration of its runner Jobs and the requests and the latency of
 # the LLM gateway.
@@ -179,6 +183,7 @@ RULE_GROUP_TESTS = (
     (OPENROUTER_RECONCILE_GROUP, OPENROUTER_RECONCILE_RULE_TESTS),
     (LLM_GATEWAY_GROUP, LLM_GATEWAY_RULE_TESTS),
     (RAG_INGEST_GROUP, RAG_INGEST_RULE_TESTS),
+    (DEVOPS_CLI_COMMANDS_GROUP, DEVOPS_CLI_COMMANDS_RULE_TESTS),
     (SLO_ROADMAP_SERVICE_ROUNDS_GROUP, SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS),
     (SLO_RUNNER_JOBS_DURATION_GROUP, SLO_RUNNER_JOBS_DURATION_RULE_TESTS),
     (SLO_LLM_GATEWAY_REQUESTS_GROUP, SLO_LLM_GATEWAY_REQUESTS_RULE_TESTS),
@@ -189,6 +194,7 @@ RULE_TEST_IDS = [rule_tests.stem for _, rule_tests in RULE_GROUP_TESTS]
 PROMTOOL_UNIT_TESTS = (
     (LLM_GATEWAY_GROUP, LLM_GATEWAY_RULE_TESTS),
     (RAG_INGEST_GROUP, RAG_INGEST_RULE_TESTS),
+    (DEVOPS_CLI_COMMANDS_GROUP, DEVOPS_CLI_COMMANDS_RULE_TESTS),
     # The roadmap Service case files run in the same gate (#3666): before this, no gate ran them.
     *ROADMAP_SERVICE_GROUP_TESTS,
 )
@@ -332,6 +338,8 @@ SERVED_SERIES = frozenset(
         # GitHub's record of the failed deliveries of the hooks, set by the metrics row (#5017).
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
         AI_REQUESTS_TOTAL.name,
+        # The commands of each devops process, by command group and status (#8408).
+        COMMAND_TOTAL.name,
         # The USD spend of the model calls, priced by the model that the client asked for (#4222).
         AI_SPEND_USD_TOTAL.name,
         # The page fetches of the Service through the browser server (#8050).

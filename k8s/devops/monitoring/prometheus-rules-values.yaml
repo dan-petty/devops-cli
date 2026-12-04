@@ -1,6 +1,7 @@
 # The alert rules of devops-cli: the rule groups that watch the `devops_cli_*` series of the
-# roadmap Service, of its page fetches, of `devops research sweep`, of the model spend and of the
-# RAG ingest workflow. They are product content, so they stay in devops-cli (#5292).
+# roadmap Service, of its page fetches, of `devops research sweep`, of the model spend, of the
+# RAG ingest workflow and of the failed commands of each devops process. They are product
+# content, so they stay in devops-cli (#5292).
 #
 # Application `prometheus` gives the prometheus chart this file after the environment values
 # (monitoring/prometheus-values.yaml of dan-petty/homelab), as its second `$values` file, and
@@ -571,6 +572,27 @@ serverFiles:
             annotations:
               summary: "RAG index{{ with $labels.repo }} for repository {{ . }}{{ end }} is behind"
               description: "{{ with $labels.repo }}No RAG ingestion run succeeded for repository {{ . }} in the last two schedule periods{{ else }}Prometheus has no series devops_cli_rag_ingest_last_success_timestamp_seconds, so no RAG ingestion run reported a success{{ end }} (k8s/README.md, Alerting)."
+      # The commands of each devops process that fail in a loop (#8408). devops_cli_command_total
+      # counts each command of a workstation (job devops-cli), of the Service and of its Jobs, by
+      # command group and status. The loop of `devops gh api rate_limit` (#8401) failed about 6000
+      # times each hour for 31 hours on 2026-12-03 and 2026-12-04, and a loop of 2026-11-22 about
+      # 7000 times each hour for 8 hours. In each other hour of the 15 days to 2026-12-04, one
+      # group of one job failed at most 480 times. The rule does not read the ratio of failed
+      # commands, because a check that finds a problem exits 1: from 2026-11-28 to 2026-12-02,
+      # 32% to 44% of the runs of `pr` failed each day, and on 2026-12-02 the ratio of 8 groups
+      # was above 50% in a 15-minute window. A loop sends samples for the full hour, so the rule
+      # needs no part for a series that starts in the hour (#2505): 1000 is far above a first
+      # count.
+      - name: devops-cli-commands
+        rules:
+          - alert: DevopsCommandFailuresHigh
+            expr: sum by (job, command) (increase(devops_cli_command_total{status="error"}[1h])) > 1000
+            for: 15m
+            labels:
+              severity: warning
+            annotations:
+              summary: "More than 1000 devops {{ $labels.command }} commands of {{ $labels.job }} failed in the last hour"
+              description: 'More than 1000 commands of the group {{ $labels.command }} failed in one hour in {{ $labels.job }}, for 15 minutes: a command fails in a loop. Find the commands and the class of their error in Loki with {service_name="{{ $labels.job }}"} | log_logger="devops_cli.command_result" | cli_command="{{ $labels.command }}". Stop the process that runs the loop, and record the cause in an issue (docs/TELEMETRY.md, Failed-Command Record).'
       # The nightly drift check of the repository settings (#6783). CronJob repos-drift runs
       # `devops repos onboard --all --plan` each night and sets devops_cli_repos_drift_rows for
       # each repository of service.repos: the rows off the baseline (state="drift") and the rows

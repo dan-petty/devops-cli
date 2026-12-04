@@ -9,6 +9,7 @@ import traceback
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Final, override
 
+from devops_cli.config.constants import CONST_COMMAND_RESULT_LOGGER
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.telemetry.tracer import (
     _normalize_code_filepath,
@@ -194,6 +195,11 @@ def _resolve_exporter(
 
 
 _JOB_RESULT_LOGGER: Final[str] = "devops_cli.roadmap.job_result"
+# The loggers whose INFO records are events that the export keeps: the result line of a roadmap
+# job, and the record of a command that reported its own failure (#8408).
+_INFO_EVENT_LOGGERS: Final[frozenset[str]] = frozenset(
+    {_JOB_RESULT_LOGGER, CONST_COMMAND_RESULT_LOGGER}
+)
 
 
 class OTelLoggingHandler(logging.Handler):
@@ -219,7 +225,7 @@ class OTelLoggingHandler(logging.Handler):
     @override
     def emit(self, record: logging.LogRecord) -> None:
         """Translate a LogRecord to an OTLP log record and queue it for export."""
-        threshold = logging.INFO if record.name == _JOB_RESULT_LOGGER else self._min_level
+        threshold = logging.INFO if record.name in _INFO_EVENT_LOGGERS else self._min_level
         if record.levelno < threshold:
             return
         if getattr(_LOG_RECURSION_GUARD, "active", False):
