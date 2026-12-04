@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.279.5](https://github.com/dan-petty/devops-cli/compare/v0.279.4...v0.279.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ci:** run ci freshness outside a git work tree ([#8337](https://github.com/dan-petty/devops-cli/issues/8337)) ([03a2764](https://github.com/dan-petty/devops-cli/commit/03a2764d3e330e646a24e93e8d622eef116186fd))
+* **deps:** update dan-petty/devtools Docker tag to v1.10.7 ([#8346](https://github.com/dan-petty/devops-cli/issues/8346)) ([6e1710c](https://github.com/dan-petty/devops-cli/commit/6e1710c8c17bffbc9e17984dda572d22d74ddaed))
+* **k8s:** give a folder path source its destination namespace ([2741e4c](https://github.com/dan-petty/devops-cli/commit/2741e4ce4fa93b6e2f6e41e1eab08938b6626201))
+* **k8s:** give a folder path source its destination namespace ([#8340](https://github.com/dan-petty/devops-cli/issues/8340)) ([2741e4c](https://github.com/dan-petty/devops-cli/commit/2741e4ce4fa93b6e2f6e41e1eab08938b6626201))
+* **roadmap:** Drop a scope the title check refuses ([#8277](https://github.com/dan-petty/devops-cli/issues/8277)) ([59fd698](https://github.com/dan-petty/devops-cli/commit/59fd6980775c7133cebe0a729153b4cf72a9ccf1))
+* **roadmap:** scope the checks that the implement prompt asks for ([#8339](https://github.com/dan-petty/devops-cli/issues/8339)) ([8b3fbc4](https://github.com/dan-petty/devops-cli/commit/8b3fbc4478c2d3da82d56021903a6fa351022ae8))
+
+
+### Code Refactoring
+
+* **roadmap:** delete the legacy stage planner and toolbox ([#8332](https://github.com/dan-petty/devops-cli/issues/8332)) ([e6e4dec](https://github.com/dan-petty/devops-cli/commit/e6e4decca71c4017cd2a6069a499a0bd9ce41bbc))
+
 ## [0.279.4](https://github.com/dan-petty/devops-cli/compare/v0.279.3...v0.279.4) (2026-12-04)
 
 
