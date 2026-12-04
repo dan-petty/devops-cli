@@ -216,10 +216,14 @@ ignore = [
 ]
 allowed-confusables = ["–", "×", "ℹ"]
 
-# Ruff has no baseline. Each file that had a hit of BLE001, S110 or S112 when #8409 selected the
-# rules has an entry that ignores only the rules that it had. Do not add an entry for a new file:
+# Ruff has no baseline file. Each file that had a hit of BLE001, S110 or S112 when #8409 selected
+# the rules has an entry that ignores only the rules that it had. Do not add an entry for a new file:
 # catch only the errors that the code can handle, or raise the error again. When a change removes
-# the last hit of a rule in a file, remove that rule from the entry, and remove an empty entry.
+# the last hit of a rule in a file, remove that rule from the entry. Remove an empty entry and the
+# entry of a deleted file: Ruff does not report an entry that ignores nothing. In a listed file,
+# Ruff does not refuse a new hit of a listed rule, and the BLE001 advisory of `devops review` does
+# not report it.
+# #8416 replaces the table with a `# noqa` on each line, as C901 does.
 [tool.ruff.lint.per-file-ignores]
 "src/devops_cli/ai/agents/tools.py" = ["BLE001"]
 "src/devops_cli/ai/analyze/outlines.py" = ["BLE001", "S110"]
@@ -338,7 +342,6 @@ allowed-confusables = ["–", "×", "ℹ"]
 "tests/roadmap/refine/test_roadmap_refine_alert.py" = ["BLE001", "S110"]
 "tests/roadmap/stage/test_roadmap_stage_job.py" = ["BLE001"]
 "tests/roadmap/test_roadmap_decision_step.py" = ["BLE001"]
-"tests/roadmap/test_roadmap_plan_read.py" = ["BLE001"]
 "tests/sandbox/test_sandbox_policy.py" = ["BLE001", "S112"]
 "tests/server/test_service_memory.py" = ["BLE001"]
 "tests/support/fakes/kubernetes.py" = ["BLE001"]
