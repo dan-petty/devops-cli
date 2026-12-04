@@ -35,6 +35,7 @@ from devops_cli.config.settings import GitHubAppConfig, ServiceConfig
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.run import service_lanes
+from devops_cli.roadmap.stage.stage_size import SIZE_BUCKETS
 from devops_cli.server.routes.webhooks import create_webhook_router
 from devops_cli.server.service import RepoWorker, ServiceManager, TriggerBatch
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
@@ -98,9 +99,18 @@ def test_each_failure_class_exists_at_zero_for_each_repository() -> None:
 
     series = _series(CONST_SERVICE_METRIC_IMPLEMENT_FAILURES)
     expected = {
-        frozenset({("class", klass.value), ("repo", repo)}): 0.0
+        frozenset(
+            {
+                ("class", klass.value),
+                ("repo", repo),
+                ("size_bucket", size_bucket),
+                ("item_class", item_class),
+            }
+        ): 0.0
         for klass in FailureClass
         for repo in REPOS
+        for size_bucket in SIZE_BUCKETS
+        for item_class in CONST_BRANCH_TYPES
     }
 
     assert {key: series.get(key) for key in expected} == expected
@@ -127,9 +137,17 @@ def test_implement_jobs_counter_exists_at_zero_for_each_item_class_and_result() 
     series = _series(CONST_SERVICE_METRIC_IMPLEMENT_JOBS)
     results = ("succeeded", "failed", "gone")
     expected = {
-        frozenset({("repo", repo), ("item_class", item_class), ("result", result)}): 0.0
+        frozenset(
+            {
+                ("repo", repo),
+                ("item_class", item_class),
+                ("size_bucket", size_bucket),
+                ("result", result),
+            }
+        ): 0.0
         for repo in REPOS
         for item_class in CONST_BRANCH_TYPES
+        for size_bucket in SIZE_BUCKETS
         for result in results
     }
 

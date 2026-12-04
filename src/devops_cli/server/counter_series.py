@@ -29,6 +29,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_SOURCE_WEBHOOK,
 )
 from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.stage.stage_size import SIZE_BUCKETS
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 
 _SERVICE_JOB_RESULTS = (
@@ -87,14 +88,31 @@ def prime_service_counters(
     repo_names = list(repos)
     GLOBAL_METRICS.prime_counter(
         CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-        ({"class": klass.value, "repo": repo} for klass in FailureClass for repo in repo_names),
+        (
+            {
+                "class": klass.value,
+                "repo": repo,
+                "size_bucket": size_bucket,
+                "item_class": item_class,
+            }
+            for klass in FailureClass
+            for repo in repo_names
+            for size_bucket in SIZE_BUCKETS
+            for item_class in CONST_BRANCH_TYPES
+        ),
     )
     GLOBAL_METRICS.prime_counter(
         CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
         (
-            {"repo": repo, "item_class": item_class, "result": result}
+            {
+                "repo": repo,
+                "item_class": item_class,
+                "size_bucket": size_bucket,
+                "result": result,
+            }
             for repo in repo_names
             for item_class in CONST_BRANCH_TYPES
+            for size_bucket in SIZE_BUCKETS
             for result in ("succeeded", "failed", "gone")
         ),
     )

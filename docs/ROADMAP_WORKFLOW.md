@@ -144,6 +144,7 @@ These are all the keys of the job record, by the job that writes them:
 | Consolidate | `consolidate.declined` | The ids of the groups that a person declined for the Item as the anchor, joined by commas, written by `devops roadmap consolidate --decline <group-id> --confirm`. A group id follows its members, so a group whose members changed is a new group |
 | Claim | `claim.replaced_status` | The Status that the Item held before an agent claimed it, restored when the claim is released |
 | Stage | `stage.branch`, `stage.pr`, `stage.sha` | The staged branch, its draft pull request and its last commit |
+| Stage | `stage.size` | The size measures of the staged plan as JSON (`groups`, `tasks`, `requirements`, `paths`). The removal of a closed item's staged branch and a plan rejection keep it, and a new plan overwrites it (#4815) |
 | Stage | `stage.needs_split`, `stage.file_cap` | The stop that an earlier release recorded for a group over the budget, and the cap of that measure. The stage job writes neither now, and a staged plan clears them |
 | Stage | `stage.ready` | The plan pull request that the Service has seen leave the draft state |
 | Stage | `stage.jev` | The head commit that the Jev completeness check held a draft on, as `<sha>:held` or `<sha>:error`. A held head is not asked again; an error is asked again in the next round and its note is posted once. A new head commit is checked again. The check runs only when the setting `roadmap.stage.jev_completeness` is true |
