@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import subprocess
 from collections.abc import Callable, Iterator
 from importlib.resources import files
@@ -1685,6 +1686,16 @@ _KUBE_SYSTEM_ACCOUNT = (
     "apiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: system\n  namespace: kube-system\n"
 )
 _NOT_A_MANIFEST = "# not a manifest\nname: plain\n"
+_CLUSTER_ROLE = (
+    "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: reader\n"
+)
+_NAMESPACE = "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: team\n"
+_CLUSTER_ROLE_BINDING = (
+    "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\n"
+    "metadata:\n  name: reader\n"
+    "roleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: ClusterRole\n  name: reader\n"
+    "subjects:\n  - kind: ServiceAccount\n    name: app\n    namespace: team\n"
+)
 
 
 def _folder_tree(root: Path, files: dict[str, str], *, destination: str | None = "web") -> Path:
@@ -1707,21 +1718,27 @@ def _folder_tree(root: Path, files: dict[str, str], *, destination: str | None =
 
 def _function(process_fake: ProcessFake) -> list[dict[str, Any]]:
     """The `set-namespace` function as the real image answered it (#7899): it gives the namespace
-    of the function config to each item, an explicit namespace included, and no namespace to a
-    ClusterRole. It answers the items sorted by kind and name. Return the `ResourceList` of each
-    call."""
+    of the function config to each item, an explicit namespace included. It renames a Namespace,
+    gives the namespace to the ServiceAccount subjects of a ClusterRoleBinding, and gives no
+    namespace to the other cluster-scoped kinds that it knows, such as a ClusterRole. It answers
+    the items sorted by kind and name. Return the `ResourceList` of each call."""
     sent: list[dict[str, Any]] = []
 
     def answer(call: ProcessCall) -> ProcessAnswer:
         resource_list = yaml.safe_load(str(call.stdin))
-        sent.append(resource_list)
+        sent.append(copy.deepcopy(resource_list))
         namespace = resource_list["functionConfig"]["data"]["namespace"]
         items = sorted(
             resource_list["items"],
             key=lambda item: (item["kind"], item["metadata"].get("name", "")),
         )
         for item in items:
-            if item["kind"] != "ClusterRole":
+            if item["kind"] == "Namespace":
+                item["metadata"]["name"] = namespace
+            elif item["kind"] == "ClusterRoleBinding":
+                for subject in item["subjects"]:
+                    subject["namespace"] = namespace
+            elif item["kind"] != "ClusterRole":
                 item["metadata"]["namespace"] = namespace
         return ProcessAnswer(
             stdout=yaml.safe_dump({**resource_list, "items": items, "results": []})
@@ -1787,6 +1804,7 @@ def test_a_folder_object_that_names_a_namespace_is_never_sent_to_the_function(
             "a-system.yaml": _KUBE_SYSTEM_ACCOUNT,
             "b-account.yaml": _UNNAMED_ACCOUNT,
             "c-plain.yaml": _NOT_A_MANIFEST,
+            "d-role.yaml": _CLUSTER_ROLE,
         },
     )
     sent = _function(process_fake)
@@ -1794,7 +1812,7 @@ def test_a_folder_object_that_names_a_namespace_is_never_sent_to_the_function(
     objects = _folder_render(root, tmp_path / "work")
 
     assert ([item["metadata"]["name"] for item in sent[0]["items"]], objects) == (
-        ["app"],
+        ["app", "reader"],
         [
             {
                 "apiVersion": "v1",
@@ -1807,8 +1825,62 @@ def test_a_folder_object_that_names_a_namespace_is_never_sent_to_the_function(
                 "metadata": {"name": "app", "namespace": "web"},
             },
             {"name": "plain"},
+            {
+                "apiVersion": "rbac.authorization.k8s.io/v1",
+                "kind": "ClusterRole",
+                "metadata": {"name": "reader"},
+            },
         ],
     )
+
+
+def test_a_folder_cluster_object_that_the_function_changes_is_never_sent_to_it(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The real function renames a Namespace to the function-config namespace, and gives that
+    namespace to the subjects of a ClusterRoleBinding. Argo CD does neither, so the lint sends
+    neither object, and the render keeps them as the files hold them (#7899)."""
+    root = _folder_tree(
+        tmp_path,
+        {
+            "a-namespace.yaml": _NAMESPACE,
+            "b-account.yaml": _UNNAMED_ACCOUNT,
+            "c-binding.yaml": _CLUSTER_ROLE_BINDING,
+        },
+    )
+    sent = _function(process_fake)
+
+    objects = _folder_render(root, tmp_path / "work")
+
+    assert (
+        [item["kind"] for item in sent[0]["items"]],
+        [(doc["kind"], doc["metadata"]["name"]) for doc in objects],
+        objects[2]["subjects"][0]["namespace"],
+        objects[1]["metadata"]["namespace"],
+    ) == (
+        ["ServiceAccount"],
+        [("Namespace", "team"), ("ServiceAccount", "app"), ("ClusterRoleBinding", "reader")],
+        "team",
+        "web",
+    )
+
+
+def test_a_folder_object_with_null_annotations_goes_to_the_function(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """`annotations:` with no value is an empty mapping, as for Kubernetes: the object gets the
+    namespace like one with no annotations (#7899)."""
+    account = f"{_UNNAMED_ACCOUNT}  annotations:\n"
+    root = _folder_tree(tmp_path, {"account.yaml": account})
+    sent = _function(process_fake)
+
+    objects = _folder_render(root, tmp_path / "work")
+
+    assert (
+        [item["metadata"]["name"] for item in sent[0]["items"]],
+        [(doc["metadata"]["name"], doc["metadata"]["namespace"]) for doc in objects],
+        [doc["metadata"].get("annotations") for doc in objects],
+    ) == (["app"], [("app", "web")], [None])
 
 
 def test_the_render_keeps_the_order_of_the_folder_files(
