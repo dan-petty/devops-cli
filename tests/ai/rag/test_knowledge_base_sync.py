@@ -65,7 +65,7 @@ def test_chunk_point_records_metadata(tmp_path: Path, qdrant: Any, embedder: Any
     )
     assert stats["total_chunks"] > 0
 
-    points = qdrant.collections["devops_docs"]
+    points = qdrant.collections["devops_rag"]
     assert len(points) > 0
     payload = points[0]["payload"]
     assert (
@@ -135,8 +135,8 @@ def test_rag_drift_detects_wiped_qdrant_collection_with_intact_cache(
     )
 
     # 1. Initial indexing
-    indexer.index_workspace(tmp_path)
-    assert len(qdrant.collections["devops_code"]) > 0
+    indexer.index_workspace(tmp_path, visibility="public")
+    assert len(qdrant.collections["devops_rag"]) > 0
 
     # Clean drift
     detector = RAGDriftDetector(root_dir=tmp_path, indexer=indexer, cache_dir=cache_dir)
@@ -144,8 +144,7 @@ def test_rag_drift_detects_wiped_qdrant_collection_with_intact_cache(
     assert (clean_report.drift_score, clean_report.stale_files) == (0.0, [])
 
     # 2. Simulate wiped Qdrant collection while cache file remains on disk
-    qdrant.collections["devops_code"].clear()
-    qdrant.collections["devops_docs"].clear()
+    qdrant.collections["devops_rag"].clear()
 
     wiped_report = detector.detect_drift()
     assert (wiped_report.drift_score > 0.0, "app.py" in wiped_report.stale_files) == (True, True)
@@ -154,7 +153,7 @@ def test_rag_drift_detects_wiped_qdrant_collection_with_intact_cache(
 def test_rag_drift_detects_kb_digest_drift(tmp_path: Path, qdrant: Any, embedder: Any) -> None:
     """Verify that rag drift flags kb_drift when recorded digest differs from installed digest."""
     qdrant.upsert_points(
-        "devops_docs",
+        "devops_rag",
         [
             {
                 "id": "1",

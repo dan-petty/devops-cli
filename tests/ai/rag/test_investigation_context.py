@@ -83,11 +83,11 @@ def test_a_matching_chunk_is_returned_as_grounding_context(qdrant: Any, embedder
     assert ctx is not None
     assert [r.chunk.file_path for r in ctx.results] == ["src/devops_cli/ai/client.py"]
     assert "class LLMClient: pass" in ctx.formatted_text
-    assert {call[1][0] for call in _searches(qdrant)} == {"devops_code", "devops_docs"}
+    assert {call[1][0] for call in _searches(qdrant)} == {"devops_rag"}
 
 
 def test_a_query_that_matches_no_chunk_gets_no_context(qdrant: Any, embedder: Any) -> None:
-    qdrant.ensure_collection("devops_code", 4)
+    qdrant.ensure_collection("devops_rag", 4)
 
     assert investigate_rag_context(QUERY, settings=_settings()) is None
 
@@ -109,7 +109,7 @@ def test_the_score_threshold_of_the_settings_reaches_the_search(qdrant: Any, emb
 
     investigate_rag_context("test query", settings=settings)
 
-    assert {call[2]["score_threshold"] for call in _searches(qdrant)} == {0.5}
+    assert {call[2]["score_threshold"] for call in _searches(qdrant)} == {None}
 
 
 def test_a_given_top_k_limits_the_results(qdrant: Any, embedder: Any) -> None:

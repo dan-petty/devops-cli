@@ -449,7 +449,7 @@ def plan_ai_rag_ingest(
 ) -> list[PlannedRequest]:
     """Plan managed repository RAG ingestion requests."""
     settings = load_settings()
-    col = collection or "devops-code"
+    col = collection or "devops_rag"
     target_repos = list(repo) if repo else list(settings.service.repos or ["<owner>/<repo>"])
     requests: list[PlannedRequest] = []
     for item in target_repos:
@@ -487,7 +487,7 @@ def plan_ai_rag_index(
     **kwargs: Any,
 ) -> list[PlannedRequest]:
     """Plan workspace codebase scanning and Qdrant indexing requests."""
-    col = collection or "devops-code"
+    col = collection or "devops_rag"
     return [
         PlannedRequest(
             method="POST",
@@ -508,7 +508,7 @@ def plan_ai_rag_index_kb(
     **kwargs: Any,
 ) -> list[PlannedRequest]:
     """Plan knowledge base indexing requests into Qdrant."""
-    col = collection or "devops-docs"
+    col = collection or "devops_rag"
     return [
         PlannedRequest(
             method="POST",
@@ -535,7 +535,7 @@ def plan_ai_rag_query(
     **kwargs: Any,
 ) -> list[PlannedRequest]:
     """Plan semantic search requests over Qdrant collections."""
-    col = collection or "devops-code"
+    col = collection or "devops_rag"
     search_payload: dict[str, Any] = {
         "vector": "<query-vector>",
         "limit": 10 if top_k is None else top_k,

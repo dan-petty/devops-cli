@@ -50,7 +50,7 @@ def test_a_workspace_of_several_repos_indexes_each_as_its_own_project(
     (tmp_path / "wiki").mkdir()
     (tmp_path / "wiki" / "index.md").write_text("# Team Wiki\nWelcome to internal docs.", "utf-8")
 
-    stats = _indexer(tmp_path, qdrant, embedder).index_workspace(tmp_path)
+    stats = _indexer(tmp_path, qdrant, embedder).index_workspace(tmp_path, visibility="public")
 
     assert stats["indexed_files"] >= 3
     assert (stats["code_chunks"] >= 2, stats["doc_chunks"] >= 1) == (True, True)
@@ -79,7 +79,7 @@ def test_a_readme_of_the_tree_and_knowledge_base_stay_in_the_tree_project(
     )
     (kb / "guide.md").write_text("# KB Guide\nTree copy knowledge base.\n", encoding="utf-8")
 
-    _indexer(tmp_path, qdrant, embedder).index_workspace(repo, include_kb=True)
+    _indexer(tmp_path, qdrant, embedder).index_workspace(repo, include_kb=True, visibility="public")
 
     projects = _projects(qdrant, "test_docs")
     assert "repo" in projects
@@ -95,11 +95,11 @@ def test_two_projects_with_one_readme_keep_their_points_when_one_is_deleted(
             "# Common Title\nContent common to both repos.", encoding="utf-8"
         )
     indexer = _indexer(tmp_path, qdrant, embedder)
-    indexer.index_workspace(tmp_path / "repo-a", project="proj-a")
-    indexer.index_workspace(tmp_path / "repo-b", project="proj-b")
+    indexer.index_workspace(tmp_path / "repo-a", project="proj-a", visibility="public")
+    indexer.index_workspace(tmp_path / "repo-b", project="proj-b", visibility="public")
     before = _projects(qdrant, "test_docs")
 
     (tmp_path / "repo-a" / "README.md").unlink()
-    indexer.index_workspace(tmp_path / "repo-a", project="proj-a")
+    indexer.index_workspace(tmp_path / "repo-a", project="proj-a", visibility="public")
 
     assert (before, _projects(qdrant, "test_docs")) == ({"proj-a", "proj-b"}, {"proj-b"})

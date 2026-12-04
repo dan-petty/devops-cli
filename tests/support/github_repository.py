@@ -983,11 +983,11 @@ class OnboardHarness:
         return [call for call in self.processes.calls if word in call.argv]
 
     def seed_index(self, *, visibility: str = "public") -> None:
-        """Hold points of REPO in both RAG collections, as the pass writes them."""
+        """Hold points of REPO in the RAG collection with code and docs categories."""
         embedder = FakeEmbedder()
-        for collection, path in (
-            (DEFAULT_RAG_COLLECTION, "src/main.py"),
-            (DEFAULT_RAG_DOCS_COLLECTION, "docs/index.md"),
+        for collection, path, category in (
+            (DEFAULT_RAG_COLLECTION, "src/main.py", "code"),
+            (DEFAULT_RAG_DOCS_COLLECTION, "docs/index.md", "docs"),
         ):
             seed_chunk(
                 self.qdrant,
@@ -995,6 +995,7 @@ class OnboardHarness:
                 f"text of {path}\n",
                 collection=collection,
                 file_path=path,
+                category=category,
                 project_name=REPO,
                 visibility=visibility,
             )

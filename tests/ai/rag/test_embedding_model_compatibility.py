@@ -9,10 +9,9 @@ import pytest
 
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
-from devops_cli.ai.rag.models import CodeChunk, SearchResult
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from devops_cli.config.constants import CONST_EXIT_FAILURE
-from tests.support.fakes.qdrant import seed_chunk
+from tests.support.fakes.qdrant import seed_chunk, seed_scored_chunk
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -35,7 +34,7 @@ def test_a_collection_refuses_an_index_run_with_a_different_model_and_keeps_its_
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
 
     with pytest.raises(EmbeddingsError) as exc_info:
-        indexer.index_workspace(tmp_path, project="p", include_kb=False)
+        indexer.index_workspace(tmp_path, project="p", include_kb=False, visibility="public")
 
     err = exc_info.value
     assert (
@@ -48,7 +47,7 @@ def test_a_collection_refuses_an_index_run_with_a_different_model_and_keeps_its_
     assert [
         call[0] for call in qdrant.calls if call[0] in ("delete_collection", "upsert_points")
     ] == []
-    assert len(qdrant.collections["devops_code"]) == 1
+    assert len(qdrant.collections["devops_rag"]) == 1
 
 
 def test_search_checks_the_model_of_a_collection_once_per_process(
@@ -58,8 +57,8 @@ def test_search_checks_the_model_of_a_collection_once_per_process(
     retriever = SemanticRetriever(
         qdrant=qdrant,
         embedder=embedder,
-        code_collection="devops_code",
-        docs_collection="devops_docs",
+        code_collection="devops_rag",
+        docs_collection="devops_rag",
     )
 
     with pytest.raises(EmbeddingsError) as exc_info:
@@ -93,32 +92,32 @@ def test_hybrid_query_returns_fusion_order_without_weighted_reranking(
     qdrant: Any, embedder: Any
 ) -> None:
     """With `hybrid=True`, `SemanticRetriever` returns RRF fused order unchanged (#4965)."""
-
-    def make_result(chunk_id: str, vector_score: float, content: str) -> SearchResult:
-        chunk = CodeChunk(
-            id=chunk_id,
-            file_path=f"src/{chunk_id}.py",
-            start_line=1,
-            end_line=5,
-            content=content,
-            language="python",
-            doc_type="code",
-        )
-        return SearchResult(chunk=chunk, score=vector_score, vector_score=vector_score)
-
-    first = make_result("high_dense", 0.95, "unrelated helper code")
-    second = make_result("exact_symbol", 0.30, "def target_symbol_name(): pass")
+    query_vec = embedder.embed_query("target_symbol_name")
+    seed_scored_chunk(
+        qdrant,
+        query_vec,
+        0.95,
+        "unrelated helper code",
+        point_id="high_dense",
+        file_path="src/high_dense.py",
+        embedding_model=embedder.model,
+    )
+    seed_scored_chunk(
+        qdrant,
+        query_vec,
+        0.30,
+        "def target_symbol_name(): pass",
+        point_id="exact_symbol",
+        file_path="src/exact_symbol.py",
+        embedding_model=embedder.model,
+    )
     retriever = SemanticRetriever(
         qdrant=qdrant, embedder=embedder, default_top_k=2, default_score_threshold=0.0
     )
 
-    # High cosine score alone vs exact lexical + semantic match: RRF fusion promotes exact_symbol.
-    from devops_cli.ai.rag.retriever import hybrid_search_results
+    ranked = retriever.search("target_symbol_name", hybrid=True)
 
-    fused = hybrid_search_results("target_symbol_name", [first, second])
-    ranked = retriever._rank_results(fused, 2, hybrid=True)
-
-    assert [r.chunk.id for r in ranked] == [r.chunk.id for r in fused]
+    assert [r.chunk.id for r in ranked] == ["exact_symbol", "high_dense"]
     assert all(r.rerank_score is None for r in ranked)
 
 

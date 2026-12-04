@@ -282,7 +282,7 @@ def _inspect_qdrant_drift(
         return stale_files, False, None, None
 
     updated_stale = list(stale_files)
-    collections = (indexer.code_collection, indexer.docs_collection)
+    collections = tuple(dict.fromkeys((indexer.code_collection, indexer.docs_collection)))
     qdrant_points = sum(_count_collection_project_points(qdrant, c, project) for c in collections)
 
     if qdrant_points == 0 and active_paths:
@@ -381,7 +381,13 @@ class RAGDriftDetector:
             logger.info(
                 "Auto-syncing RAG index for %s (drift: %s)", self.project, report.drift_score
             )
-            index_res = self.indexer.index_workspace(self.root_dir, project=self.project)
+            stored = self.indexer.read_project_state(self.project)
+            vis = stored.get("visibility") or "public"
+            index_res = self.indexer.index_workspace(
+                self.root_dir,
+                project=self.project,
+                visibility=vis,
+            )
             reindexed = int(index_res.get("indexed_files", 0))
             if report.current_head_commit:
                 _save_indexed_commit(self.cache_dir, report.current_head_commit)

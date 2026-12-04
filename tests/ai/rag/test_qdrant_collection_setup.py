@@ -35,8 +35,13 @@ def test_new_collections_are_created_with_int8_quantization_held_in_ram() -> Non
         QdrantClient(served.url, api_key="test-key", timeout=5.0).ensure_collection("docs", 768)
 
     body = _created(served)
-    assert (body["vectors"]["size"], body["quantization_config"]) == (
+    assert (
+        body["vectors"]["dense"]["size"],
+        body["sparse_vectors"],
+        body["quantization_config"],
+    ) == (
         768,
+        {"bm25": {"modifier": "idf"}},
         {"scalar": {"type": "int8", "quantile": 0.99, "always_ram": True}},
     )
 
@@ -56,6 +61,9 @@ _PAYLOAD_INDEXES: list[tuple[str, Any]] = [
     ("project_name", {"type": "keyword", "is_tenant": True}),
     ("file_path", "keyword"),
     ("visibility", "keyword"),
+    ("category", "keyword"),
+    ("language", "keyword"),
+    ("symbol_names", "keyword"),
     ("indexed_at", "datetime"),
     ("commit", "keyword"),
     ("doc_class", "keyword"),

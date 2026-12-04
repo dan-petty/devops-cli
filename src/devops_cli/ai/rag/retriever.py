@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import logging
 import time
@@ -10,7 +9,6 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
-from devops_cli.ai.lexical import bm25_scores
 from devops_cli.ai.personas import Persona
 from devops_cli.ai.rag.embeddings import EmbedderProtocol, EmbeddingsError
 from devops_cli.ai.rag.models import CodeChunk, RAGContext, SearchResult
@@ -25,7 +23,7 @@ from devops_cli.config.defaults import (
     DEFAULT_RAG_MAX_CHUNKS_PER_FILE,
 )
 from devops_cli.exceptions import DevOpsCLIError
-from devops_cli.telemetry import ContextPropagatingThread, trace_span
+from devops_cli.telemetry import trace_span
 from devops_cli.telemetry.instruments import RAG_QUERY_DURATION, emit
 
 logger = logging.getLogger(__name__)
@@ -99,8 +97,11 @@ def _search_collection(
     fetch_limit: int,
     threshold: float | None,
     active_filter: dict[str, Any] | None,
+    query_text: str | None = None,
+    prefetch_limit: int = 100,
+    rrf_k: int = 61,
 ) -> list[dict[str, Any]]:
-    """Query one collection's points; a collection whose search fails adds none."""
+    """Query one collection's points; a collection whose search fails returns none."""
     try:
         points: list[dict[str, Any]] = qdrant.search_points(
             collection,
@@ -108,59 +109,14 @@ def _search_collection(
             limit=fetch_limit,
             score_threshold=threshold,
             filter_payload=active_filter,
+            query_text=query_text,
+            prefetch_limit=prefetch_limit,
+            rrf_k=rrf_k,
         )
         return points
     except Exception as exc:
         logger.debug("Failed searching collection %s: %s", collection, exc)
         return []
-
-
-def _search_collections(
-    qdrant: Any,
-    target_collections: list[str],
-    query_vec: list[float],
-    fetch_limit: int,
-    threshold: float | None,
-    active_filter: dict[str, Any] | None,
-) -> list[dict[str, Any]]:
-    """Query Qdrant points across target collections at once, pooled in the collections' order.
-
-    Each collection is a round trip of its own, so searching them one after the other added
-    their latencies (#975). Pooling in the collections' order, not the order the replies come
-    back in, keeps fusion and ranking, and so the result, the same as a sequential search.
-
-    The first collection is searched on the caller's thread and the rest on daemon threads,
-    joined before this returns. A pool's threads would be joined however the caller left, so
-    Ctrl-C would wait out the other searches, up to three attempts of `qdrant.timeout` each
-    against a stalled Qdrant, and the interpreter would wait for them again on exit. Daemon
-    threads are not, so an interrupt leaves at once and abandons the searches still running.
-    """
-    search = functools.partial(
-        _search_collection,
-        qdrant=qdrant,
-        query_vec=query_vec,
-        fetch_limit=fetch_limit,
-        threshold=threshold,
-        active_filter=active_filter,
-    )
-    replies: list[list[dict[str, Any]]] = [[] for _ in target_collections]
-
-    def search_into(index: int) -> None:
-        replies[index] = search(target_collections[index])
-
-    others = [
-        ContextPropagatingThread(
-            target=search_into, args=(index,), name=f"devops-rag-search-{index}", daemon=True
-        )
-        for index in range(1, len(replies))
-    ]
-    for thread in others:
-        thread.start()
-    if replies:
-        search_into(0)
-    for thread in others:
-        thread.join()
-    return [point for points in replies for point in points]
 
 
 def _optional_str(payload: dict[str, Any], key: str) -> str | None:
@@ -205,60 +161,6 @@ def _project_search_results(raw_results: list[dict[str, Any]]) -> list[SearchRes
             )
         )
     return results
-
-
-def lexical_rerank(query: str, results: list[SearchResult]) -> list[SearchResult]:
-    """Rank candidate chunks by BM25 relevance to the literal query text.
-
-    Dense similarity smooths over the exact tokens that make a query specific — an error
-    code, a flag, a symbol name — so a literal match can rank below a merely thematic one.
-    Scoring the same candidates lexically recovers those, and fusing the two orderings
-    keeps the semantic matches that BM25 would miss.
-    """
-    if not results:
-        return []
-    ranked = bm25_scores(query, [res.chunk.content for res in results])
-    return [results[match.index] for match in ranked]
-
-
-def hybrid_search_results(
-    query: str, dense_results: list[SearchResult], k: int = 60
-) -> list[SearchResult]:
-    """Fuse dense and lexical rankings of the same candidate pool."""
-    lexical = lexical_rerank(query, dense_results)
-    if not lexical:
-        return dense_results
-    return reciprocal_rank_fusion(dense_results, lexical, k=k)
-
-
-def reciprocal_rank_fusion(
-    dense_results: list[SearchResult],
-    sparse_results: list[SearchResult],
-    k: int = 60,
-) -> list[SearchResult]:
-    """Combine dense vector and sparse keyword results using Reciprocal Rank Fusion (RRF)."""
-    scores: dict[str, float] = {}
-    chunk_map: dict[str, SearchResult] = {}
-
-    for rank, res in enumerate(dense_results):
-        cid = res.chunk.id or f"{res.chunk.file_path}:{res.chunk.start_line}"
-        scores[cid] = scores.get(cid, 0.0) + (1.0 / (k + rank + 1))
-        chunk_map[cid] = res
-
-    for rank, res in enumerate(sparse_results):
-        cid = res.chunk.id or f"{res.chunk.file_path}:{res.chunk.start_line}"
-        scores[cid] = scores.get(cid, 0.0) + (1.0 / (k + rank + 1))
-        if cid not in chunk_map:
-            chunk_map[cid] = res
-
-    sorted_ids = sorted(scores.keys(), key=lambda x: scores[x], reverse=True)
-    fused: list[SearchResult] = []
-    for cid in sorted_ids:
-        item = chunk_map[cid]
-        item.fused_score = scores[cid]
-        item.score = scores[cid]
-        fused.append(item)
-    return fused
 
 
 # The search terms each persona adds to a query, and the category it searches (None: all).
@@ -418,14 +320,14 @@ class SemanticRetriever:
         self.default_score_threshold = default_score_threshold
 
     def _resolve_collections(self, collection: str | None, category: str | None) -> list[str]:
-        """Select which collections a query should target."""
+        """Select the single collection a query targets."""
         if collection:
             return [collection]
+        if self.code_collection == self.docs_collection:
+            return [self.code_collection]
         if category == "docs":
             return [self.docs_collection]
-        if category in ("code", "iac", "config"):
-            return [self.code_collection]
-        return [self.code_collection, self.docs_collection]
+        return [self.code_collection]
 
     def _rank_results(
         self,
@@ -436,25 +338,21 @@ class SemanticRetriever:
     ) -> list[SearchResult]:
         """Produce the final ordering from the candidate pool."""
         if hybrid:
-            # Fusion already ordered the candidates; re-sorting by raw score would
-            # discard the lexical contribution entirely.
             return results[:k]
         return sorted(results, key=lambda r: r.score, reverse=True)[:k]
 
     def _search_limits(
         self, top_k: int | None, score_threshold: float | None, *, hybrid: bool
     ) -> tuple[int, int, float | None]:
-        """The result count, the points fetched per collection, and the score threshold.
-
-        Hybrid fusion fetches three times the result count, and at least 10, to choose from.
-        """
+        """The result count, the server fetch limit, and the score threshold."""
         k = max(1, min(top_k if top_k is not None else self.default_top_k, 100))
-        fetch_limit = max(k * 3, 10) if hybrid else k
+        if hybrid:
+            return k, 50, None
         raw_threshold = (
             score_threshold if score_threshold is not None else self.default_score_threshold
         )
         threshold = max(0.0, min(raw_threshold, 1.0)) if raw_threshold is not None else None
-        return k, fetch_limit, threshold
+        return k, k, threshold
 
     def _verify_collections_for_search(self, collections: Sequence[str]) -> None:
         """Verify once per process that collections' points match active query model."""
@@ -518,19 +416,23 @@ class SemanticRetriever:
             )
             self._verify_collections_for_search(target_collections)
             with _timed_stage("search"):
-                raw_results = _search_collections(
-                    self.qdrant,
-                    target_collections,
-                    query_vec,
-                    fetch_limit,
-                    threshold,
-                    active_filter,
+                raw_results = _search_collection(
+                    target_collections[0],
+                    qdrant=self.qdrant,
+                    query_vec=query_vec,
+                    fetch_limit=fetch_limit,
+                    threshold=threshold,
+                    active_filter=active_filter,
+                    query_text=query if hybrid else None,
+                    prefetch_limit=100,
+                    rrf_k=61,
                 )
 
             with _timed_stage("ranking"):
                 results = _project_search_results(raw_results)
-                if hybrid and results:
-                    results = hybrid_search_results(query, results)
+                if hybrid:
+                    for item in results:
+                        item.fused_score = item.score
                     search_span.set_attribute("rag.hybrid", True)
                 final_results = self._rank_results(results, k, hybrid=hybrid)
 

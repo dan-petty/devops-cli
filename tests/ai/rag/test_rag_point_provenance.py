@@ -159,7 +159,7 @@ def test_default_search_excludes_changes_archive_and_fixtures(
         embedder=embedder,
         cache_dir=tmp_path / ".cache",
     )
-    indexer.index_workspace(tmp_path, commit="deadbeef1234", force=True)
+    indexer.index_workspace(tmp_path, commit="deadbeef1234", visibility="public", force=True)
 
     retriever = SemanticRetriever(qdrant=cast(Any, qdrant), embedder=embedder)
     results = retriever.search("deployment workflow", top_k=10, hybrid=False)
@@ -173,9 +173,9 @@ def test_retriever_formats_provenance_fields_in_context(
 ) -> None:
     """retrieve_context prints commit, doc_class, generated_from, and adr_status on a hit."""
     query_vec = embedder.embed_query("adr generated status")
-    qdrant.ensure_collection("devops_docs", len(query_vec))
+    qdrant.ensure_collection("devops_rag", len(query_vec))
     qdrant.upsert_points(
-        "devops_docs",
+        "devops_rag",
         [
             {
                 "id": "p-prov",
@@ -227,11 +227,13 @@ def test_knowledge_base_indexed_only_from_tree_copy(
         embedder=embedder,
         cache_dir=tmp_path / ".cache",
     )
-    indexer.index_workspace(tree_dir, project="owner/tree-repo", include_kb=True, force=True)
+    indexer.index_workspace(
+        tree_dir, project="owner/tree-repo", include_kb=True, visibility="public", force=True
+    )
     kb_stats = indexer.index_knowledge_base(force=True)
 
     assert kb_stats["indexed_files"] == 0
-    docs_points = qdrant.collections.get("devops_docs", [])
+    docs_points = qdrant.collections.get("devops_rag", [])
     projects = {p["payload"]["project_name"] for p in docs_points}
     assert projects == {"owner/tree-repo"}
     assert CONST_RAG_KB_PROJECT not in projects

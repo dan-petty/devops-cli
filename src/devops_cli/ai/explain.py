@@ -245,7 +245,7 @@ _RAG_SECTIONS: list[dict[str, Any]] = [
                     "High-performance vector database storing dense embeddings with cosine "
                     "similarity distance and metadata filtering."
                 ),
-                "Collection namespaces: devops_code and devops_docs",
+                "Collection namespace: devops_rag",
             ),
             (
                 "Top-K Context Retrieval",

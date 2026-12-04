@@ -59,7 +59,7 @@ def test_a_workspace_that_was_indexed_has_no_drift(
 ) -> None:
     workspace = _workspace(tmp_path)
     (workspace / "main.py").write_text("def hello(): pass\n", encoding="utf-8")
-    indexer.index_workspace(workspace, include_kb=False)
+    indexer.index_workspace(workspace, include_kb=False, visibility="public")
 
     report = _detector(workspace, indexer).detect_drift(
         last_indexed_commit="commit_123", current_commit="commit_123"
@@ -90,7 +90,7 @@ def test_a_file_changed_after_it_was_indexed_is_stale(
     workspace = _workspace(tmp_path)
     service = workspace / "service.py"
     service.write_text("class Service: pass\n", encoding="utf-8")
-    indexer.index_workspace(workspace, include_kb=False)
+    indexer.index_workspace(workspace, include_kb=False, visibility="public")
     service.write_text("class Service:\n    changed = True\n", encoding="utf-8")
 
     report = _detector(workspace, indexer).detect_drift()
@@ -105,7 +105,7 @@ def test_a_file_deleted_after_it_was_indexed_is_reported_deleted(
     (workspace / "keep.py").write_text("x = 1\n", encoding="utf-8")
     missing = workspace / "missing_file.py"
     missing.write_text("y = 2\n", encoding="utf-8")
-    indexer.index_workspace(workspace, include_kb=False)
+    indexer.index_workspace(workspace, include_kb=False, visibility="public")
     missing.unlink()
 
     report = _detector(workspace, indexer).detect_drift()
@@ -132,8 +132,8 @@ def test_a_store_that_holds_no_point_of_the_project_makes_every_file_stale(
 ) -> None:
     workspace = _workspace(tmp_path)
     (workspace / "main.py").write_text("def hello(): pass\n", encoding="utf-8")
-    indexer.index_workspace(workspace, include_kb=False)
-    qdrant.collections["devops_code"] = []
+    indexer.index_workspace(workspace, include_kb=False, visibility="public")
+    qdrant.collections["devops_rag"] = []
 
     report = _detector(workspace, indexer).detect_drift()
 

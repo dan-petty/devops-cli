@@ -35,21 +35,25 @@ def test_indexing_stores_files_skips_unchanged_ones_and_purges_deleted_ones(
     doc_file.write_text("# App Documentation\nHow to run app.\n", encoding="utf-8")
     indexer = _indexer(tmp_path, qdrant, embedder)
 
-    first = indexer.index_workspace(tmp_path)
-    second = indexer.index_workspace(tmp_path)
+    first = indexer.index_workspace(tmp_path, visibility="public")
+    second = indexer.index_workspace(tmp_path, visibility="public")
     doc_file.unlink()
-    third = indexer.index_workspace(tmp_path)
+    third = indexer.index_workspace(tmp_path, visibility="public")
 
     assert (first["indexed_files"], first["removed_files"]) == (2, 0)
     assert first["total_chunks"] >= 2
     assert (second["indexed_files"], second["skipped_files"], second["removed_files"]) == (0, 2, 0)
     assert (third["indexed_files"], third["skipped_files"], third["removed_files"]) == (0, 1, 1)
-    assert qdrant.collections[indexer.docs_collection] == []
+    assert [
+        p
+        for p in qdrant.collections[indexer.docs_collection]
+        if p.get("payload", {}).get("category") == "docs"
+    ] == []
 
 
 def test_a_search_finds_what_was_indexed(tmp_path: Path, qdrant: Any, embedder: Any) -> None:
     (tmp_path / "app.py").write_text("def run_app():\n    print('app running')\n", encoding="utf-8")
-    _indexer(tmp_path, qdrant, embedder).index_workspace(tmp_path)
+    _indexer(tmp_path, qdrant, embedder).index_workspace(tmp_path, visibility="public")
 
     retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder)
     results = retriever.search("how to run app", top_k=5)
@@ -67,10 +71,14 @@ def test_indexing_the_workspace_and_the_knowledge_base_do_not_purge_each_other(
     (workspace / "main.py").write_text("print('hello workspace')", encoding="utf-8")
     indexer = _indexer(tmp_path, qdrant, embedder)
 
-    workspace_stats = indexer.index_workspace(workspace, project="my-workspace")
+    workspace_stats = indexer.index_workspace(
+        workspace, project="my-workspace", visibility="public"
+    )
     code_points = len(qdrant.collections[indexer.code_collection])
     kb_stats = indexer.index_knowledge_base()
-    workspace_again = indexer.index_workspace(workspace, project="my-workspace")
+    workspace_again = indexer.index_workspace(
+        workspace, project="my-workspace", visibility="public"
+    )
 
     assert workspace_stats["indexed_files"] == 1
     assert (kb_stats["indexed_files"], kb_stats["removed_files"]) == (0, 0)
@@ -99,7 +107,9 @@ def test_indexing_skips_ignored_lock_and_hidden_files(
     (tmp_path / "build").mkdir()
     (tmp_path / "build" / "out.py").write_text("print('built')", encoding="utf-8")
 
-    _indexer(tmp_path, qdrant, embedder).index_workspace(tmp_path, include_kb=False)
+    _indexer(tmp_path, qdrant, embedder).index_workspace(
+        tmp_path, include_kb=False, visibility="public"
+    )
 
     assert _indexed_files(qdrant) == set(kept)
 
@@ -123,7 +133,9 @@ def test_indexing_skips_vendored_files_and_keeps_generated_ones(
         "# devops ai rag index\n\nIndex the workspace.\n", encoding="utf-8"
     )
 
-    _indexer(tmp_path, qdrant, embedder).index_workspace(tmp_path, include_kb=False)
+    _indexer(tmp_path, qdrant, embedder).index_workspace(
+        tmp_path, include_kb=False, visibility="public"
+    )
 
     assert _indexed_files(qdrant) == {"main.py", "kept.py", "reference.md"}
 
@@ -188,7 +200,7 @@ def test_the_stats_count_the_vectors_of_each_collection(
 ) -> None:
     (tmp_path / "main.py").write_text("print('hi')", encoding="utf-8")
     indexer = _indexer(tmp_path, qdrant, embedder)
-    indexer.index_workspace(tmp_path, include_kb=False)
+    indexer.index_workspace(tmp_path, include_kb=False, visibility="public")
 
     stats = {stat.collection_name: stat for stat in indexer.get_stats()}
 
