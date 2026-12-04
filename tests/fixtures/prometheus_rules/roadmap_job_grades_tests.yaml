@@ -1,0 +1,255 @@
+# promtool rule unit tests of the recording group `roadmap-job-grades` in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#5172).
+#
+# Each input series comes from the Loki ruler 1-minute remote-write metrics (dan-petty/homelab#293).
+# Using evaluation_interval: 1h keeps 7d multi-window cases at 168 rounds (under MAX_PROMTOOL_ROUNDS = 1000).
+rule_files:
+  - roadmap-job-grades.rules.yaml
+
+evaluation_interval: 1h
+
+tests:
+  - name: Ratio measures, Wilson 95% bounds, point grade 80, and no gated grade under 30 attempts for 22 of 25 across 6h, 24h, and 7d
+    interval: 1h
+    input_series:
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0x165 20 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="false", infra="false", failure_class="none"}'
+        values: '0x165 2 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="model"}'
+        values: '0x165 3 0x2'
+    promql_expr_test:
+      - expr: devops_cli:job_attempts:sum6h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_attempts:sum6h{roadmap_job="stage", repo="example/app"}'
+            value: 25
+      - expr: devops_cli:job_attempts:sum24h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_attempts:sum24h{roadmap_job="stage", repo="example/app"}'
+            value: 25
+      - expr: devops_cli:job_attempts:sum7d
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_attempts:sum7d{roadmap_job="stage", repo="example/app"}'
+            value: 25
+      - expr: devops_cli:job_successes:sum6h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_successes:sum6h{roadmap_job="stage", repo="example/app"}'
+            value: 22
+      - expr: devops_cli:job_first_pass_attempts:sum6h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_first_pass_attempts:sum6h{roadmap_job="stage", repo="example/app"}'
+            value: 20
+      - expr: devops_cli:job_infra_share:ratio6h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_infra_share:ratio6h{roadmap_job="stage", repo="example/app"}'
+            value: 0
+      - expr: devops_cli:job_success_ratio:ratio6h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_success_ratio:ratio6h{roadmap_job="stage", repo="example/app"}'
+            value: 0.88
+      - expr: devops_cli:job_success_ratio:ratio24h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_success_ratio:ratio24h{roadmap_job="stage", repo="example/app"}'
+            value: 0.88
+      - expr: devops_cli:job_success_ratio:ratio7d
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_success_ratio:ratio7d{roadmap_job="stage", repo="example/app"}'
+            value: 0.88
+      - expr: round(devops_cli:job_success_wilson_lower:ratio6h, 0.001)
+        eval_time: 168h
+        exp_samples:
+          - labels: '{roadmap_job="stage", repo="example/app"}'
+            value: 0.7
+      - expr: round(devops_cli:job_success_wilson_upper:ratio6h, 0.001)
+        eval_time: 168h
+        exp_samples:
+          - labels: '{roadmap_job="stage", repo="example/app"}'
+            value: 0.958
+      - expr: round(devops_cli:job_success_wilson_lower:ratio24h, 0.001)
+        eval_time: 168h
+        exp_samples:
+          - labels: '{roadmap_job="stage", repo="example/app"}'
+            value: 0.7
+      - expr: round(devops_cli:job_success_wilson_upper:ratio24h, 0.001)
+        eval_time: 168h
+        exp_samples:
+          - labels: '{roadmap_job="stage", repo="example/app"}'
+            value: 0.958
+      - expr: round(devops_cli:job_success_wilson_lower:ratio7d, 0.001)
+        eval_time: 168h
+        exp_samples:
+          - labels: '{roadmap_job="stage", repo="example/app"}'
+            value: 0.7
+      - expr: round(devops_cli:job_success_wilson_upper:ratio7d, 0.001)
+        eval_time: 168h
+        exp_samples:
+          - labels: '{roadmap_job="stage", repo="example/app"}'
+            value: 0.958
+      - expr: devops_cli:job_point_grade:grade6h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_point_grade:grade6h{roadmap_job="stage", repo="example/app"}'
+            value: 80
+      - expr: devops_cli:job_point_grade:grade24h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_point_grade:grade24h{roadmap_job="stage", repo="example/app"}'
+            value: 80
+      - expr: devops_cli:job_point_grade:grade7d
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_point_grade:grade7d{roadmap_job="stage", repo="example/app"}'
+            value: 80
+      - expr: devops_cli:job_grade:grade6h
+        eval_time: 168h
+        exp_samples: []
+      - expr: devops_cli:job_grade:grade24h
+        eval_time: 168h
+        exp_samples: []
+      - expr: devops_cli:job_grade:grade7d
+        eval_time: 168h
+        exp_samples: []
+
+  - name: Infrastructure cuts stay out of ratios and attempt gate while counting in infrastructure share
+    interval: 1h
+    input_series:
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="implement", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0x165 18 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="implement", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="lint"}'
+        values: '0x165 7 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="implement", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="true", failure_class="provider"}'
+        values: '0x165 25 0x2'
+    promql_expr_test:
+      - expr: devops_cli:job_attempts:sum24h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_attempts:sum24h{roadmap_job="implement", repo="example/app"}'
+            value: 25
+      - expr: devops_cli:job_success_ratio:ratio24h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_success_ratio:ratio24h{roadmap_job="implement", repo="example/app"}'
+            value: 0.72
+      - expr: devops_cli:job_first_pass_ratio:ratio24h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_first_pass_ratio:ratio24h{roadmap_job="implement", repo="example/app"}'
+            value: 0.72
+      - expr: devops_cli:job_infra_share:ratio24h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_infra_share:ratio24h{roadmap_job="implement", repo="example/app"}'
+            value: 0.5
+      - expr: devops_cli:job_point_grade:grade24h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_point_grade:grade24h{roadmap_job="implement", repo="example/app"}'
+            value: 70
+      - expr: devops_cli:job_grade:grade24h
+        eval_time: 168h
+        exp_samples: []
+
+  - name: Grade bands at 30+ attempts, window boundaries, and per-success resources
+    interval: 1h
+    input_series:
+      # Workflow holding grade 100 (all first pass) across 40 successes, plus known resource sums.
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0x165 40 0x2'
+      - series: 'devops_cli:job_tokens:sum1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="true"}'
+        values: '0x165 40000 0x2'
+      - series: 'devops_cli:job_seconds:sum1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="true"}'
+        values: '0x165 800 0x2'
+      - series: 'devops_cli:job_cost_usd_micros:sum1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="true"}'
+        values: '0x165 12000 0x2'
+      - series: 'devops_cli:job_model_calls:sum1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="true"}'
+        values: '0x165 160 0x2'
+      - series: 'devops_cli:job_gh_requests:sum1m{roadmap_job="refine", repo="example/app", version="1.0.0", success="true"}'
+        values: '0x165 200 0x2'
+      # Workflow with 36/40 successes (30 first pass) -> grade 90.
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="intake", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0x165 30 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="intake", repo="example/app", version="1.0.0", success="true", first_pass="false", infra="false", failure_class="none"}'
+        values: '0x165 6 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="intake", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="timeout"}'
+        values: '0x165 4 0x2'
+      # Workflow with 30/40 -> grade 70.
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="alternatives", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0x165 30 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="alternatives", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="model"}'
+        values: '0x165 10 0x2'
+      # Workflow with 25/40 -> grade 60; and 20/40 -> grade 0; and window split (20 in 6h, 35 in 24h).
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="fix_checks", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0x165 25 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="fix_checks", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="tests"}'
+        values: '0x165 15 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="review", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '0x165 20 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="review", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="model"}'
+        values: '0x165 20 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="retitle", repo="example/app", version="1.0.0", success="true", first_pass="false", infra="false", failure_class="none"}'
+        values: '0x50 15 0x99 12 0x14 16 0x2'
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="retitle", repo="example/app", version="1.0.0", success="false", first_pass="false", infra="false", failure_class="model"}'
+        values: '0x150 3 0x14 4 0x2'
+    promql_expr_test:
+      - expr: devops_cli:job_grade:grade7d
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_grade:grade7d{roadmap_job="refine", repo="example/app"}'
+            value: 100
+          - labels: 'devops_cli:job_grade:grade7d{roadmap_job="intake", repo="example/app"}'
+            value: 90
+          - labels: 'devops_cli:job_grade:grade7d{roadmap_job="alternatives", repo="example/app"}'
+            value: 70
+          - labels: 'devops_cli:job_grade:grade7d{roadmap_job="fix_checks", repo="example/app"}'
+            value: 60
+          - labels: 'devops_cli:job_grade:grade7d{roadmap_job="review", repo="example/app"}'
+            value: 0
+          - labels: 'devops_cli:job_grade:grade7d{roadmap_job="retitle", repo="example/app"}'
+            value: 80
+      - expr: devops_cli:job_grade:grade6h{roadmap_job="retitle"}
+        eval_time: 168h
+        exp_samples: []
+      - expr: devops_cli:job_grade:grade24h{roadmap_job="retitle"}
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_grade:grade24h{roadmap_job="retitle", repo="example/app"}'
+            value: 80
+      - expr: devops_cli:job_attempts:sum7d{roadmap_job="retitle"}
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_attempts:sum7d{roadmap_job="retitle", repo="example/app"}'
+            value: 50
+      - expr: devops_cli:job_tokens_per_success:ratio6h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_tokens_per_success:ratio6h{roadmap_job="refine", repo="example/app"}'
+            value: 1000
+      - expr: devops_cli:job_seconds_per_success:ratio24h
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_seconds_per_success:ratio24h{roadmap_job="refine", repo="example/app"}'
+            value: 20
+      - expr: devops_cli:job_cost_usd_micros_per_success:ratio7d
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_cost_usd_micros_per_success:ratio7d{roadmap_job="refine", repo="example/app"}'
+            value: 300
+      - expr: devops_cli:job_model_calls_per_success:ratio7d
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_model_calls_per_success:ratio7d{roadmap_job="refine", repo="example/app"}'
+            value: 4
+      - expr: devops_cli:job_gh_requests_per_success:ratio7d
+        eval_time: 168h
+        exp_samples:
+          - labels: 'devops_cli:job_gh_requests_per_success:ratio7d{roadmap_job="refine", repo="example/app"}'
+            value: 5
