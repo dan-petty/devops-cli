@@ -31,7 +31,7 @@ hold for the new title. When the summary of a corrected title stays too long, th
 title with its old summary, and the next round shortens it as for any listed type.
 
 - A Planned item takes the summary of the title of its plan pull request, which the job record
-  names (`stage.pr`). The stage job bounds that summary (`STAGE_SUMMARY_MAX_CHARS`). The job makes
+  names (`stage.pr`). The job makes
   no model call for a Planned item. When the pull request has no usable title, the job leaves the
   item and comments the reason.
 - Another item gets one request to the background model, and one more with the faults of the

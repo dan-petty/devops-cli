@@ -22,7 +22,7 @@ from devops_cli.roadmap import failure as failure_module
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.stage.stage import StageApplied, StageFailure, StagePlan
 from devops_cli.roadmap.stores.store import StageRecordKey
-from tests.support.builders import make_stage_proposal
+from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import (
@@ -171,10 +171,10 @@ def _plan_answers(model_fake: ModelFake, failing: Exception | None = None, **pro
     def plan(prompt: str) -> Any:
         request = json.loads(prompt)
         if "plan" in request or request["number"] != 1:
-            return make_stage_proposal()
+            return make_plan_reply()
         if failing is not None:
             raise failing
-        return make_stage_proposal(**proposal)
+        return make_plan_reply(**proposal)
 
     no_findings(model_fake)
     model_fake.answer(plan)

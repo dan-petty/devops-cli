@@ -430,28 +430,3 @@ def test_collect_context_omits_adr_index_when_none_in_force(stage_repo: StageRep
     assert "ADR " not in ctx
     assert "### ADRs in force" not in ctx
     assert "Project Context" in ctx or "### CONTEXT.md" in ctx or len(ctx) > 0
-
-
-def test_stage_trace_gate_refuses_adr_only_in_index(stage_repo: StageRepo) -> None:
-    """The trace gate refuses a read claim for an ADR listed only in the index (#5465)."""
-    from devops_cli.roadmap.agent_run import TraceFacts
-    from devops_cli.roadmap.stage.stage_change import check_proposal
-    from devops_cli.roadmap.stage.stage_paths import StagedTree
-    from tests.support.builders import make_stage_proposal
-
-    adr_path = "docs/adr/0101-first.md"
-    stage_repo.track({adr_path: "---\nstatus: accepted\n---\n# First rule\n\nSECRET_ADR_BODY\n"})
-    sha = stage_repo.git("rev-parse", "HEAD")
-
-    ctx = collect_context(stage_repo.clone, sha, "body", max_tokens=4000)
-    assert ("ADR 0101: First rule" in ctx, "SECRET_ADR_BODY" in ctx) == (True, False)
-
-    plan = make_stage_proposal(feasibility=[f"I read `{adr_path}` and followed it."])
-    problems = check_proposal(
-        plan,
-        ["comment-thread"],
-        StagedTree([adr_path]),
-        trace=TraceFacts(),
-        registry=[],
-    )
-    assert any("did not read" in problem and adr_path in problem for problem in problems)

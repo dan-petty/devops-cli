@@ -21,7 +21,6 @@ from devops_cli.roadmap.refine.refine import (
     body_questions,
     title_dependencies,
 )
-from devops_cli.roadmap.stage.stage_criteria import acceptance_criteria, requirement_lines
 
 
 @contextmanager
@@ -88,23 +87,3 @@ def test_three_refine_reads_build_one_parser() -> None:
     assert q == ["[ ] Question 1?"]
     assert d == [123]
     assert t.unmatched == ("feat(repos): test title",)
-
-
-def test_stage_criteria_reads_build_one_parser() -> None:
-    commonmark_parser.cache_clear()
-    body = """\
-### What should happen
-
-- The stage job calls `devops pr ready` after the checks pass.
-
-### Acceptance criteria
-
-- An acceptance criterion.
-"""
-    with parser_builds() as builds:
-        r = requirement_lines(body)
-        a = acceptance_criteria(body)
-
-    assert len(builds) == 1
-    assert len(r) >= 1
-    assert a == ["An acceptance criterion."]

@@ -12,7 +12,6 @@ from types import CodeType
 from devops_cli.roadmap.stage.stage_registry import (
     RegistryCount,
     declarations_in,
-    missing_test_paths,
 )
 
 
@@ -43,21 +42,6 @@ def test_a_declaration_holds_its_entry_with_its_path_and_line(tmp_path: Path) ->
         "tests/roadmap/test_roadmap_limit_classes.py",
         test_file.as_posix(),
     )
-
-
-def test_a_spec_naming_a_missing_test_module_returns_its_name(tmp_path: Path) -> None:
-    spec_text = "The scenario runs with `tests/test_missing_example.py`."
-    assert missing_test_paths(tmp_path, [spec_text]) == ["tests/test_missing_example.py"]
-
-
-def test_a_docstring_naming_an_existing_test_module_returns_nothing(tmp_path: Path) -> None:
-    test_path = "tests/roadmap/test_roadmap_limit_classes.py"
-    target = tmp_path / test_path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("REGISTRY_COUNTS = ()\n", encoding="utf-8")
-
-    docstring = f'"""Test limits in `{test_path}`."""'
-    assert missing_test_paths(tmp_path, [docstring]) == []
 
 
 def test_declarations_in_handles_missing_file_or_syntax_error(tmp_path: Path) -> None:
@@ -127,9 +111,3 @@ def test_a_module_that_names_the_counts_only_in_a_comment_gives_no_entry(tmp_pat
         assert _entries(module) == ()
 
     assert parsed == [text]
-
-
-def test_missing_test_paths_with_collection() -> None:
-    known = {"tests/test_existing.py"}
-    texts = ["Refers to tests/test_existing.py and tests/test_other.py"]
-    assert missing_test_paths(known, texts) == ["tests/test_other.py"]

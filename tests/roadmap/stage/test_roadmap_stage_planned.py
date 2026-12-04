@@ -13,7 +13,7 @@ from devops_cli.exceptions import GitOperationError
 from devops_cli.roadmap.planned import open_plan_creates, read_planned_changes
 from devops_cli.roadmap.stage.stage import StagePlan, parse_filters
 from devops_cli.roadmap.stores.store import GitHubState, ItemField, StageRecordKey
-from tests.support.builders import make_stage_proposal
+from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -44,7 +44,7 @@ def store() -> InMemoryRoadmapStore:
 def stage_edges(model_fake: ModelFake, openspec_fake: OpenSpecFake) -> None:
     """A model that gives a valid plan for any item, and no OpenSpec on the path: an item that the
     job does not leave out is staged."""
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
     openspec_fake.installed = False
 
 

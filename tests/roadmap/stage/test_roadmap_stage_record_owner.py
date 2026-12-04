@@ -36,7 +36,7 @@ from devops_cli.roadmap.stores.store import (
     encode_job_record,
     split_record,
 )
-from tests.support.builders import make_stage_proposal
+from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import API, RunnerSession, github_json
 from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -215,7 +215,7 @@ def test_the_record_that_the_stage_job_writes_names_its_plan_by_number_and_head_
         "POST", f"{pulls}/5/requested_reviewers", github_json({"requested_reviewers": []})
     )
     openspec_fake.script_sequence(validate_args("1-the-job-drops-a-comment"), (0, VALID_REPORT))
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     plan = stage_plan(
         store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()), now=LATER

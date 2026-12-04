@@ -10,20 +10,16 @@ import pytest
 
 from devops_cli.config.defaults import DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT
 from devops_cli.exceptions.roadmap import RoadmapStageError
-from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.stage.stage import parse_filters, select_stageable
 from devops_cli.roadmap.stage.stage_change import (
     SUMMARY_MAX_CHARS,
-    StageProposal,
-    content_problems,
     delivery_title,
-    group_title_problems,
     plan_summary,
     staging_title,
 )
 from devops_cli.roadmap.stores.store import ItemField
-from tests.support.builders import _STAGE_PROPOSAL, make_stage_proposal, stage_summary_limit
+from tests.support.builders import make_plan_reply
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo, stage_plan
 
@@ -38,8 +34,13 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 LONG_SUMMARY = "Report a clear error when a merge key is unset in the file"
 
 
-# The largest number that the schema supports: the lead of the title is longest for it.
+# The largest number of 6 digits: the lead of the title is longest for it.
 LARGEST_NUMBER = 999999
+
+
+def _room() -> int:
+    """The most characters of a summary that the title of the largest number holds whole."""
+    return SUMMARY_MAX_CHARS - len(_summary_of(staging_title(LARGEST_NUMBER, "")))
 
 
 def _summary_of(title: str) -> str:
@@ -137,108 +138,17 @@ def test_a_staging_title_cuts_nothing_and_refuses_a_summary_that_does_not_fit(
 
 def test_the_guard_of_the_title_counts_units_so_a_number_with_seven_digits_refuses_emoji() -> None:
     """24 emoji are 24 characters and 48 units: with the lead of 14 the title has 62 units, and the
-    guard is the only gate here, because the schema blocks the reply first for a smaller number."""
+    guard refuses it."""
     with pytest.raises(RoadmapStageError, match="would have 62 characters after the colon"):
         staging_title(10**6, "\U0001f600" * 24)
 
 
-@pytest.mark.parametrize("invisible", ["\u200b", "\ufeff", "\u2063", "\xad", "\u2800", "\u3164"])
-def test_the_schema_refuses_a_summary_that_shows_nothing_to_a_reader(invisible: str) -> None:
-    with pytest.raises(ValueError, match="The summary has no text"):
-        make_stage_proposal(summary=invisible * 3)
-
-
-@pytest.mark.parametrize("summary", ["x", "todo", "TBD", "placeholder"])
-def test_the_schema_refuses_a_summary_that_is_a_placeholder_word(summary: str) -> None:
-    """The title lead `plan #<number> ` makes a placeholder summary read as text, so the schema
-    refuses the summary itself (#3395)."""
-    with pytest.raises(ValueError, match="placeholder"):
-        make_stage_proposal(summary=summary)
-
-
-def test_the_placeholder_summary_message_names_the_field_and_the_text() -> None:
-    expected = MESSAGES.roadmap.stage_problem_text_placeholder.format(field="summary", text="todo")
-
-    with pytest.raises(ValueError, match="placeholder") as raised:
-        make_stage_proposal(summary="todo")
-
-    assert expected in str(raised.value)
-
-
-def test_a_plan_that_refuses_a_placeholder_summary_accepts_its_own_summary() -> None:
-    """The rule that this change adds judges the plan that adds it (#3404)."""
-    plan = make_stage_proposal(summary="Refuse a placeholder plan summary")
-
-    assert content_problems(plan) == []
-
-
-def test_a_plan_with_a_placeholder_group_title_is_refused_naming_the_group_and_title() -> None:
-    group = {**_STAGE_PROPOSAL["groups"][0], "title": "x"}
-    plan = make_stage_proposal(groups=[group])
-
-    problems = content_problems(plan)
-
-    expected = MESSAGES.roadmap.stage_problem_text_placeholder.format(
-        field="title of group 1", text="x"
-    )
-    assert expected in problems
-
-
-def test_a_plan_with_a_short_real_group_title_like_archive_has_no_length_problem() -> None:
-    group = {**_STAGE_PROPOSAL["groups"][0], "title": "Archive"}
-    plan = make_stage_proposal(groups=[group])
-
-    assert content_problems(plan) == []
-
-
-def test_group_title_problems_direct_call_with_tasks_markdown() -> None:
-    tasks_md = "## 1. x\n\nKind: other. Reads: none. Changes: `src/foo.py`.\n"
-    problems = group_title_problems(tasks_md)
-
-    expected = MESSAGES.roadmap.stage_problem_text_placeholder.format(
-        field="title of group 1", text="x"
-    )
-    assert problems == [expected]
-
-
-def test_a_plan_that_refuses_a_placeholder_group_title_accepts_its_own_plan() -> None:
-    """The rule that this change adds judges the plan that adds it (#3404).
-
-    Builds a StageProposal and asserts that content_problems returns no problem.
-    """
-    plan = make_stage_proposal(
-        summary="Refuse a placeholder group title in a plan",
-        feasibility=["A plan with a group title `x` reaches ready."],
-        groups=[
-            {
-                **_STAGE_PROPOSAL["groups"][0],
-                "title": "Refuse a placeholder group title",
-                "test": (
-                    "test_a_plan_with_a_placeholder_group_title_is_refused: proves that `x` "
-                    "fails on the base; builds a StageProposal and asserts that "
-                    "content_problems returns no problem."
-                ),
-                "changes": ["src/devops_cli/roadmap/stage/stage_change.py"],
-                "creates": [],
-                "creates_lines": {},
-            }
-        ],
-    )
-
-    assert content_problems(plan) == []
-
-
-def test_the_schema_message_tells_that_an_emoji_counts_as_two() -> None:
-    with pytest.raises(ValueError, match="an emoji counts as two"):
-        make_stage_proposal(summary="\U0001f600" * 24)
-
-
-def test_a_number_with_more_digits_than_the_schema_supports_stops_the_item_and_cuts_nothing() -> (
+def test_a_number_with_more_digits_than_the_largest_number_stops_the_item_and_cuts_nothing() -> (
     None
 ):
-    """The schema accepts 47 characters, which is the room for 6 digits. A number of 7 digits
+    """The room of a number of 6 digits is the most that the title holds. A number of 7 digits
     leaves less, so the title fails loud instead of ending with `...`."""
-    summary = "a" * stage_summary_limit()
+    summary = "a" * _room()
 
     with pytest.raises(RoadmapStageError, match="characters after the colon") as raised:
         staging_title(10**6, summary)
@@ -247,56 +157,17 @@ def test_a_number_with_more_digits_than_the_schema_supports_stops_the_item_and_c
 
 
 @pytest.mark.parametrize("number", [1, 42, 999, 3249, 12345, LARGEST_NUMBER])
-def test_a_summary_of_the_most_characters_that_the_schema_accepts_fits_the_first_line(
+def test_a_summary_of_the_most_characters_that_the_title_holds_fits_the_first_line(
     number: int,
 ) -> None:
-    """The job once built a title that its check refused (#3249): the schema accepted 60
-    characters, the lead of the title took some, and the cut summary ended with `...`."""
-    summary = "a" * stage_summary_limit()
+    """The job once built a title that its check refused (#3249): the room of the summary was
+    60 characters, the lead of the title took some, and the cut summary ended with `...`."""
+    summary = "a" * _room()
 
-    title = staging_title(number, make_stage_proposal(summary=summary).summary)
+    title = staging_title(number, summary)
 
     assert title == f"docs(spec): plan #{number} {summary}"
     assert len(title) <= 72
-
-
-def test_the_limit_of_the_schema_is_the_room_that_the_title_leaves_for_the_largest_number() -> None:
-    lead = _summary_of(staging_title(LARGEST_NUMBER, ""))
-
-    assert stage_summary_limit() == SUMMARY_MAX_CHARS - len(lead)
-    assert len(_summary_of(staging_title(LARGEST_NUMBER, "a" * stage_summary_limit()))) == (
-        SUMMARY_MAX_CHARS
-    )
-
-
-def test_the_constants_of_the_limit_name_the_largest_number_that_the_schema_supports() -> None:
-    from devops_cli.roadmap.stage.stage_change import ISSUE_NUMBER_DIGITS, STAGE_SUMMARY_MAX_CHARS
-
-    assert (10**ISSUE_NUMBER_DIGITS - 1, STAGE_SUMMARY_MAX_CHARS) == (
-        LARGEST_NUMBER,
-        stage_summary_limit(),
-    )
-
-
-def test_the_schema_refuses_a_summary_that_is_too_long_for_the_title_and_names_both_counts() -> (
-    None
-):
-    limit = stage_summary_limit()
-
-    with pytest.raises(ValueError, match=rf"{limit + 1} characters in the title.*limit is {limit}"):
-        make_stage_proposal(summary="a" * (limit + 1))
-
-
-def test_the_schema_refuses_a_summary_that_the_title_would_cut_after_the_handle_has_a_code_span() -> (
-    None
-):
-    """A handle gets two backticks in the title, so a summary at the limit grows past the room."""
-    limit = stage_summary_limit()
-    summary = "a" * (limit - len("@maintainer") - 1) + " @maintainer"
-
-    assert len(summary) == limit
-    with pytest.raises(ValueError, match=rf"{limit + 2} characters in the title.*limit is {limit}"):
-        make_stage_proposal(summary=summary)
 
 
 @pytest.mark.parametrize(
@@ -309,18 +180,16 @@ def test_the_schema_refuses_a_summary_that_the_title_would_cut_after_the_handle_
         lambda full: full[:1] + "\t" * 12 + full[2:],
     ],
 )
-def test_the_schema_measures_the_summary_as_the_title_shows_it_so_spare_whitespace_costs_nothing(
+def test_the_title_measures_the_summary_as_it_shows_it_so_spare_whitespace_costs_nothing(
     spare: Callable[[str], str],
 ) -> None:
     """The limit counts the one-line text of the title, so a trailing newline or a run of spaces
-    that the title collapses does not make the model write the reply again."""
-    limit = stage_summary_limit()
+    that the title collapses costs nothing."""
+    limit = _room()
     summary = spare("a" * limit)
 
-    proposal = make_stage_proposal(summary=summary)
-
     assert len(summary) > limit
-    assert len(_summary_of(staging_title(1, proposal.summary))) <= SUMMARY_MAX_CHARS
+    assert len(_summary_of(staging_title(1, summary))) <= SUMMARY_MAX_CHARS
 
 
 def _utf16_units(text: str) -> int:
@@ -335,33 +204,16 @@ def test_the_limit_counts_a_character_outside_the_basic_plane_as_two_like_the_ci
 ) -> None:
     """47 emoji are 47 characters for Python but 94 units for the CI check, which refuses the
     title (#3249). The limit counts units, so half as many fit, and the title passes both."""
-    limit = stage_summary_limit()
+    limit = _room()
     fits = symbol * (limit // 2)
 
-    title = staging_title(LARGEST_NUMBER, make_stage_proposal(summary=fits).summary)
+    title = staging_title(LARGEST_NUMBER, fits)
 
     assert _utf16_units(_summary_of(title)) <= SUMMARY_MAX_CHARS
-    with pytest.raises(ValueError, match=rf"{limit // 2 * 2 + 2} characters in the title"):
-        make_stage_proposal(summary=symbol * (limit // 2 + 1))
-
-
-@pytest.mark.parametrize("blank", [" ", "\n", "\t \xa0", "\u2028"])
-def test_the_schema_refuses_a_summary_that_has_no_text_once_the_title_shows_it(
-    blank: str,
-) -> None:
-    """The title of a blank summary is `plan #12 ` with nothing after the number."""
-    with pytest.raises(ValueError, match="The summary has no text"):
-        make_stage_proposal(summary=blank)
-
-
-def test_the_json_schema_of_the_summary_holds_both_bounds_for_the_model() -> None:
-    schema = StageProposal.model_json_schema()["properties"]["summary"]
-
-    assert (schema["minLength"], schema["maxLength"]) == (1, stage_summary_limit())
 
 
 def test_the_title_error_names_the_count_and_the_limit_for_a_number_that_is_too_large() -> None:
-    summary = "a" * stage_summary_limit()
+    summary = "a" * _room()
 
     with pytest.raises(
         RoadmapStageError,
@@ -369,13 +221,6 @@ def test_the_title_error_names_the_count_and_the_limit_for_a_number_that_is_too_
         r"and the limit is 60\.",
     ):
         staging_title(10**6, summary)
-
-
-def test_the_summary_error_tells_that_a_handle_or_a_link_gets_a_code_span() -> None:
-    summary = "a" * (stage_summary_limit() - len("@maintainer") - 1) + " @maintainer"
-
-    with pytest.raises(ValueError, match="A handle or a link gets a code span in the title"):
-        make_stage_proposal(summary=summary)
 
 
 def test_a_summary_with_a_handle_has_it_in_a_code_span_so_that_the_title_pings_no_one() -> None:
@@ -410,9 +255,9 @@ def test_a_title_still_turns_the_opener_of_a_comment_into_an_entity() -> None:
 def test_a_summary_with_words_in_angle_brackets_fits_as_the_check_counts_it() -> None:
     """commitizen counts the characters of the title that GitHub shows, so a word in angle
     brackets costs its own length and not three more for an entity (#3504)."""
-    summary = "a" * (stage_summary_limit() - len(" <b>")) + " <b>"
+    summary = "a" * (_room() - len(" <b>")) + " <b>"
 
-    title = staging_title(LARGEST_NUMBER, make_stage_proposal(summary=summary).summary)
+    title = staging_title(LARGEST_NUMBER, summary)
 
     assert title == f"docs(spec): plan #{LARGEST_NUMBER} {summary}"
     assert len(title) <= 72
@@ -436,7 +281,7 @@ def test_the_staging_pull_request_of_a_bug_and_a_feature_has_the_docs_type_and_t
         labels=(label,),
         fields={ItemField.STATUS: "Ready", ItemField.PRIORITY: "P1-High"},
     )
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
     openspec_fake.installed = False
 
     plan = stage_plan(

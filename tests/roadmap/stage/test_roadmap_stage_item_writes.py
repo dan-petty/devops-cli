@@ -27,7 +27,7 @@ from devops_cli.exceptions import RoadmapStageError, ServiceStoppingError, ended
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.service_stop import begin_service_stop
 from devops_cli.roadmap.stores.store import CloseReason, ItemField, StageRecordKey
-from tests.support.builders import make_stage_proposal
+from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import (
@@ -47,7 +47,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
-Cli = Callable[..., Any]
 
 PULLS = f"/repos/{STAGE_REPO}/pulls"
 TOPICS = ("comment", "label", "milestone", "assignee", "reviewer")
@@ -56,7 +55,6 @@ EVIDENCE = (
     "The premise does not hold: `src/devops_cli/roadmap/runner_tools.py` names `bwrap` in "
     "`NOT_IN_RUNNER`, so the runner can run no review. I ran the command and it failed closed."
 )
-MOVED = {"src/devops_cli/sample.py": "def keep(comments):\n    return comments\n"}
 
 
 class WorkerKilled(BaseException):
@@ -187,7 +185,7 @@ def test_killed_between_items_the_first_item_is_written_and_the_others_have_noth
     def plan(prompt: str) -> Any:
         if _number_of(prompt) == 2:
             raise WorkerKilled("the worker was killed")
-        return make_stage_proposal()
+        return make_plan_reply()
 
     model_fake.answer(plan)
 
@@ -224,7 +222,7 @@ def test_a_stop_of_the_service_during_item_one_stages_it_and_takes_no_next_item(
     def plan(prompt: str) -> Any:
         planned.append(_number_of(prompt))
         begin_service_stop()
-        return make_stage_proposal()
+        return make_plan_reply()
 
     model_fake.answer(plan)
 
@@ -312,7 +310,7 @@ def test_phase_order_removals_and_rejections_of_unselected_items_come_before_the
     def plan(prompt: str) -> Any:
         number = _number_of(prompt)
         store.events.append(("plan", number))
-        return make_stage_proposal()
+        return make_plan_reply()
 
     model_fake.answer(plan)
 
@@ -353,7 +351,7 @@ def test_a_cut_reply_failure_records_failed_detail_and_staging_clears_it(
                 "The output token limit of the request (provider default) cut the reply "
                 "(finish_reason=length, output_tokens=8192)."
             )
-        return make_stage_proposal()
+        return make_plan_reply()
 
     model_fake.answer(plan)
 

@@ -362,7 +362,7 @@ _FINDING_LINE: Final[re.Pattern[str]] = re.compile(
 
 def open_findings_of(body: str) -> tuple[str, ...]:
     """The open findings that the plan comment `body` lists first, as `<severity> `<type>`:
-    <problem>`: the lines of the section that `open_findings_section` wrote (#3264). Its first
+    <problem>`: the lines of the section that the plan comment of the stage job wrote (#3264). Its first
     sentence finds the section, so a comment written before the rename of the label still reads.
     A comment with no such section gives none, and a line of another form is left out."""
     heading = MESSAGES.roadmap.stage_comment_open_findings.split("{findings}")[0].strip()

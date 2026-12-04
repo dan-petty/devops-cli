@@ -288,8 +288,6 @@ stateDiagram-v2
 
 The runner image builds FROM the devtools image (`ghcr.io/dan-petty/devtools`, #4361), which gives the tools that the gate and the hooks need, listed in `RUNNER_TOOLS` in `src/devops_cli/roadmap/runner_tools.py`. It holds `actionlint`, `shellcheck`, Trivy, npm and osv-scanner, so a hook of a repository can run them. The image scan of the runner reports its findings to code scanning and stops no build, because the tool binaries of the devtools image hold fixed findings at their newest release. SECURITY.md records this exception (Dedicated Development Resources and Sandboxes).
 
-A verification command of a plan starts with a program of `VERIFICATION_FIRST_WORDS` (`src/devops_cli/roadmap/verification_command.py`) or with the `!` of a negative search (`! git grep`). The stage gate and the plan reader read the same rule (`read_verification`).
-
 ## The model of each job
 
 The setting `ai.tasks.stage.model` sets the model of the stage planner, and of the call that splits the groups. The variable is `DEVOPS_CLI_AI_TASK_STAGE_MODEL`. A field of `ai.tasks.stage` that is not set takes the value of `ai`, and of no other task.

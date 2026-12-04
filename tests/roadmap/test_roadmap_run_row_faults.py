@@ -37,6 +37,7 @@ from devops_cli.exceptions import (
 )
 from devops_cli.roadmap.run import read_intake_record
 from devops_cli.roadmap.stage.stage import parse_filters
+from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (
@@ -51,7 +52,6 @@ from tests.support.roadmap_stage import (
     VALID_REPORT,
     StageRepo,
     apply_stage,
-    make_stage_proposal,
     seed_stageable,
     stage_plan,
     validate_args,
@@ -139,7 +139,7 @@ def test_service_stop_between_stage_items_preserves_first_stage_work(
 
     openspec_fake.script_sequence(validate_args("1-the-job-drops-a-comment"), (0, VALID_REPORT))
     openspec_fake.script_sequence(validate_args("2-the-job-drops-a-label"), (0, VALID_REPORT))
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     # Second item's write raises ServiceStoppingError
     stop_exc = ServiceStoppingError("the Service is stopping")
@@ -189,7 +189,7 @@ def test_failed_marks_write_records_stage_failure_and_keeps_draft_pr(
     )
 
     openspec_fake.script_sequence(validate_args("1-the-job-drops-a-comment"), (0, VALID_REPORT))
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     # Fail the set_marks write that follows opening the draft pull request (the second set_marks call)
     secret_text = "secret_ghp_token12345"

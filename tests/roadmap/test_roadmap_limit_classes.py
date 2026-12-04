@@ -120,14 +120,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "the size of the problem text of a refused reply that the job keeps for a person",
     ),
-    "CONST_ROADMAP_READ_BACK_VALUE_MAX_CHARS": (
-        "kept",
-        "the size of one value of a read-back difference in the Job log line; protects a log",
-    ),
-    "CONST_ROADMAP_READ_BACK_TEXT_BEFORE_CHARS": (
-        "kept",
-        "the text before the first difference that a read-back log line shows; protects a log",
-    ),
     "CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN": (
         "kept",
         "the violations that a failure line, a log line and the refused file name; protects a log",
@@ -521,10 +513,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "GitHub comment of 65,536 characters, read by a person",
     ),
     "CONST_ROADMAP_IMPLEMENT_REASON_PATHS": ("kept", "paths in a stop reason, read by a person"),
-    "CONST_ROADMAP_IMPLEMENT_VERIFY_CHARS": (
-        "kept",
-        "the words of a verification command must fit one process argument list (E2BIG at about 128000)",
-    ),
     "CONST_ROADMAP_IMPLEMENT_CHECK_LOG_CHARS": (
         "kept",
         "GitHub comment of 65,536 characters, read by a person; the end of a log holds the failure",

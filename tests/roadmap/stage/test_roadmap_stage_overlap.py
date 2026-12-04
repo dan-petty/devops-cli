@@ -10,15 +10,10 @@ from typing import Any
 import pytest
 
 from devops_cli.roadmap.stage.stage_overlap import (
-    OpenPull,
     OpenPulls,
-    cited_instruments,
-    metric_senders,
     open_pulls,
-    overlaps,
 )
 
-_INSTRUMENT = "devops_cli_github_requests_total"
 _APP_SLUG = "devops-cli-service"
 _TITLE_LEFT_OUT = "(title left out: an account with no write access opened the item)"
 _PERSON: Mapping[str, Any] = {
@@ -81,101 +76,6 @@ def app_slug(config: Callable[..., Path]) -> str:
     """The slug of the Service App, so that the login of its bot is `<slug>[bot]`."""
     config(service={"github_app": {"slug": _APP_SLUG}})
     return _APP_SLUG
-
-
-def test_metric_senders_lists_each_other_file_that_holds_a_cited_instrument() -> None:
-    files = {
-        _INSTRUMENT: ["src/devops_cli/telemetry/instruments.py", "docs/TELEMETRY.md"],
-    }
-
-    senders = metric_senders([_INSTRUMENT], lambda name: files[name])
-
-    assert senders == {
-        _INSTRUMENT: ("docs/TELEMETRY.md", "src/devops_cli/telemetry/instruments.py")
-    }
-
-
-def test_metric_senders_ignores_a_name_that_no_instrument_holds() -> None:
-    assert metric_senders(["devops_cli_dashboard_panel"], lambda name: ["docs/panel.md"]) == {}
-
-
-def test_cited_instruments_keeps_the_names_that_instruments_holds() -> None:
-    text = f"The panel reads `{_INSTRUMENT}` and `devops_cli_dashboard_panel`."
-
-    assert cited_instruments(text) == [_INSTRUMENT]
-
-
-def test_a_pull_that_changes_a_cited_path_is_one_overlap() -> None:
-    reads = FakeReads([[_pull(3173, "feat(telemetry): add a panel", "docs/TELEMETRY.md")]])
-
-    read = open_pulls(reads, "example/roadmap")
-    found = overlaps(read.pulls, ["docs/TELEMETRY.md", "src/devops_cli/stage.py"])
-
-    assert read.requests == 1
-    assert [(entry.number, entry.title, entry.state, entry.paths) for entry in found] == [
-        (3173, "feat(telemetry): add a panel", "open", ("docs/TELEMETRY.md",))
-    ]
-
-
-def test_a_pull_that_changes_no_cited_path_is_no_overlap() -> None:
-    reads = FakeReads([[_pull(3173, "feat(telemetry): add a panel", "docs/TELEMETRY.md")]])
-
-    read = open_pulls(reads, "example/roadmap")
-
-    assert overlaps(read.pulls, ["src/devops_cli/roadmap/stage/stage.py"]) == ()
-
-
-def test_a_plan_pull_request_carries_the_plan_mark() -> None:
-    reads = FakeReads(
-        [
-            [
-                _pull(
-                    3252,
-                    "docs(spec): plan #3252 stage context",
-                    "src/devops_cli/roadmap/stage/stage_overlap.py",
-                ),
-                _pull(
-                    3251,
-                    "docs(openspec): plan #3251 legacy stage context",
-                    "src/devops_cli/roadmap/stage/stage_overlap.py",
-                ),
-                _pull(
-                    3253, "feat(roadmap): stage context", "src/devops_cli/roadmap/stage/stage.py"
-                ),
-            ]
-        ]
-    )
-
-    read = open_pulls(reads, "example/roadmap")
-
-    assert [pull.plan for pull in read.pulls] == [True, True, False]
-    assert overlaps(read.pulls, ["src/devops_cli/roadmap/stage/stage_overlap.py"])[0].plan is True
-
-
-def test_a_pull_request_of_an_outside_account_keeps_its_plan_mark_and_gives_no_title() -> None:
-    stranger = {
-        "authorAssociation": "NONE",
-        "author": {"__typename": "User", "login": "a-stranger"},
-    }
-    reads = FakeReads(
-        [[_pull(9, "docs(spec): plan #9 of an outside account", "src/app.py", author=stranger)]]
-    )
-
-    read = open_pulls(reads, "example/roadmap")
-
-    assert (read.pulls, read.requests) == (
-        (OpenPull(9, _TITLE_LEFT_OUT, "open", ("src/app.py",), plan=True),),
-        1,
-    )
-    assert [overlap.entry() for overlap in overlaps(read.pulls, ["src/app.py"])] == [
-        {
-            "number": 9,
-            "title": _TITLE_LEFT_OUT,
-            "state": "open",
-            "plan": True,
-            "paths": ["src/app.py"],
-        }
-    ]
 
 
 def test_a_pull_request_whose_author_github_does_not_give_has_no_title() -> None:

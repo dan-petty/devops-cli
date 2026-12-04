@@ -20,7 +20,7 @@ from devops_cli.roadmap.request_plan import StoreRequests, stage_requests
 from devops_cli.roadmap.stage import stage as stage_module
 from devops_cli.roadmap.stage.stage import StagePlan, parse_filters
 from devops_cli.roadmap.stores.store import CloseReason, ItemField, StageRecordKey
-from tests.support.builders import make_stage_proposal
+from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import API, github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import (
@@ -176,7 +176,7 @@ def test_a_round_after_the_marks_write_fails_removes_the_orphan_and_plans_the_it
     model_fake: ModelFake,
     github_api: GitHubApiFake,
 ) -> None:
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
     # The first write of marks is the intent mark, the second one is the record after the draft.
     staging.fail_write(write="set_marks", at=2)
 
@@ -238,7 +238,7 @@ def test_a_worker_killed_after_the_push_leaves_a_branch_that_the_next_round_dele
     model_fake: ModelFake,
     github_api: GitHubApiFake,
 ) -> None:
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
     plan = stage_plan(
         staging, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()), now=NOW
     )
@@ -424,7 +424,7 @@ def test_a_closed_item_with_the_mark_is_not_an_orphan(
 def test_a_staged_item_costs_one_more_write_of_marks_for_the_intent_request_count(
     staging: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake
 ) -> None:
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     with patch.object(staging, "open_pulls", wraps=staging.open_pulls) as reads:
         _, staged, _ = _stage_round(staging, stage_repo, now=NOW)
