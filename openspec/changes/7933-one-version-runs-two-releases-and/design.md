@@ -1,0 +1,20 @@
+# Design
+
+## Decisions
+
+- **The guard is a job of `.github/workflows/publish.yml`, not of `.github/workflows/release.yml`.** `RELEASE_CYCLE.md` gives `release.yml` to the repository template of `github-workflows`. It says that `copier update` writes that file again. It names `publish.yml` as the file of this repository. The builds of the release are the job `image` and the job `devcontainer-image` of `publish.yml`. The guard sits in front of both, and a template update keeps it.
+- **The guard reads the newest 100 releases with one call.** It runs `gh api "repos/$REPOSITORY/releases?per_page=100"`, with no `--paginate`. The repository ships about 19 releases a day, so 100 releases cover about 1.6 days. The run starts a few minutes after release-please makes the release, so the release of the run and its draft are in that page. A draft that is older than the page is out of scope, and the guard does not see it. A manual re-run of a version that is older than the page also passes the guard and fails at the upload, as it does now. This plan does not cover that case.
+- **The guard writes `published` to its job output. Each image job states the whole condition.** The condition is `!cancelled() && needs.guard.result == 'success' && needs.guard.outputs.published != 'true'`. The `needs.guard.result` part is needed. With `!cancelled()` alone, a failed guard gives an empty output, the comparison passes and the build starts. The comment at the head of `publish.yml` says why no job states a bare `success()`.
+- **The guard holds `contents: write`, which the delete of a release needs, and no other scope.** The caller grants `contents: write` to the job `publish` of `.github/workflows/release.yml`. The guard keeps a permission that the call holds. The guard checks out no repository, so it packs no file and restores no cache.
+- **One job deletes the draft and stops the run.** It uses one read of the releases. A second cleanup job would read the same list again. It could disagree with the guard about the state of the tag.
+- **The tag and the repository reach the run block through the environment.** No expression reaches a run block. `tests/invariants/test_workflow_contracts.py` refuses such an expression, and zizmor refuses it as template injection.
+- **A contract test states the condition of each job.** The test asserts that each job that builds or pushes an image needs `guard` and carries the full condition above. It asserts the same for `assets`. A later edit that removes the condition fails the test.
+- **The publication of a version that is not published keeps its order.** The guard passes and each image job runs. The job `assets` publishes the release after the upload.
+
+## Rejected alternatives
+
+- **A guard job in `.github/workflows/release.yml`.** `RELEASE_CYCLE.md` says "Do not edit `release.yml` by hand". `copier update` writes the file again from the template of `github-workflows`, so the next template update drops the guard. The two builds that the guard must stop are in `publish.yml`.
+- **A guard on the commit of the tag.** A re-run names the same commit of a published version. The merge of a second release pull request for one version does the same. Such a guard passes, and the run fails again on the immutable release with the HTTP 422 of the report.
+- **A concurrency group alone.** `.github/workflows/release.yml` already holds `group: release` with `cancel-in-progress: false`. The second run of v0.264.1 waited for the first and then built and published. A group serializes two runs and skips neither.
+- **Deleting a draft by its tag, as `gh release delete v0.264.1` does.** The published release and the draft hold the same tag. The tag names two releases, and the command takes one of them. The route `repos/<owner>/devops-cli/releases/<draft-id>` names one release.
+- **Cancelling the run in progress.** A cancel can stop a run after it attaches the files and before `gh release edit "$TAG" --draft=false`. This leaves a draft with files and no publication.
