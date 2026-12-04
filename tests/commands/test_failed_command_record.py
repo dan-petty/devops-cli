@@ -50,6 +50,15 @@ def _records(otlp: FakeCollector) -> list[dict[str, Any]]:
     ]
 
 
+def _delegate_records(otlp: FakeCollector) -> list[dict[str, Any]]:
+    """Each exported record that `_delegate` writes, on any logger."""
+    return [
+        record
+        for record in otlp.log_records
+        if plain_attributes(record["attributes"]).get("code.function") == "_delegate"
+    ]
+
+
 def _summary(record: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
     """The severity, the body and the command fields of a record."""
     attributes = plain_attributes(record["attributes"])
@@ -105,8 +114,10 @@ def test_a_failed_pass_through_leaves_one_info_record_that_names_its_sub_command
     [
         (["refuse", _TOKEN], 7, "devops stub refuse", "RefusedError"),
         (["nested", "report"], 3, "devops stub nested report", "TimeoutError"),
+        (["leave"], 4, "devops stub leave", "ValueError"),
+        (["interrupt"], 130, "devops stub interrupt", "KeyboardInterrupt"),
     ],
-    ids=["devops-error", "exit-from-a-handled-error"],
+    ids=["devops-error", "exit-from-a-handled-error", "sys-exit-from-a-handled-error", "interrupt"],
 )
 def test_a_reported_failure_leaves_one_info_record_with_the_class_of_its_error(
     cli: Callable[..., Any],
@@ -116,8 +127,9 @@ def test_a_reported_failure_leaves_one_info_record_with_the_class_of_its_error(
     path: str,
     error: str,
 ) -> None:
-    """A `DevOpsCLIError` gives its own class. An exit raised from a handled error gives the class
-    of that error."""
+    """A `DevOpsCLIError` gives its own class. An exit raised from a handled error, or
+    `sys.exit` while the command handles an error, gives the class of that error. An interrupt
+    gives `KeyboardInterrupt`."""
     result = cli("stub", *args)
 
     records = _records(otlp)
@@ -183,7 +195,8 @@ def test_an_unhandled_exception_leaves_one_error_record_with_its_traceback(
 def test_a_command_that_succeeds_or_stops_on_a_usage_error_leaves_no_command_record(
     cli: Callable[..., Any], otlp: FakeCollector, args: list[str], exit_code: int
 ) -> None:
-    """A usage error keeps its own record, `cli_usage_error`, so the command adds none."""
+    """A usage error keeps its own record, `cli_usage_error`, so the command adds none, on the
+    result logger or on another logger."""
     result = cli("stub", *args)
 
-    assert (result.exit_code, _records(otlp)) == (exit_code, [])
+    assert (result.exit_code, _records(otlp), _delegate_records(otlp)) == (exit_code, [], [])

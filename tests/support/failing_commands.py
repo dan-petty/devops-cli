@@ -9,6 +9,8 @@ three words below `devops`.
 
 from __future__ import annotations
 
+import sys
+
 import typer
 
 from devops_cli.core.cli import OTelTyper, new_typer
@@ -33,6 +35,19 @@ def report() -> None:
         raise typer.Exit(3) from error
 
 
+def leave() -> None:
+    """Handle an error and end the process with `sys.exit(4)`, which no exit seam wraps."""
+    try:
+        raise ValueError("the reply is not valid")
+    except ValueError:
+        sys.exit(4)
+
+
+def interrupt() -> None:
+    """Stop as Ctrl-C stops a command. Typer gives the exit code 130."""
+    raise KeyboardInterrupt
+
+
 def crash() -> None:
     """Raise an error that no code handles."""
     raise ValueError("no code handles this error")
@@ -44,9 +59,12 @@ def succeed() -> None:
 
 
 def _stub_app() -> OTelTyper:
-    """The stub group: `refuse`, `crash` and `succeed`, and `report` in the group `nested`."""
+    """The stub group: `refuse`, `leave`, `interrupt`, `crash` and `succeed`, and `report` in the
+    group `nested`."""
     stub = new_typer()
     stub.command("refuse")(refuse)
+    stub.command("leave")(leave)
+    stub.command("interrupt")(interrupt)
     stub.command("crash")(crash)
     stub.command("succeed")(succeed)
     nested = new_typer()

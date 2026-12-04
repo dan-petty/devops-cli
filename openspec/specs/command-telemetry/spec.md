@@ -402,6 +402,14 @@ When a delegated devops command ends with a non-zero exit code, `devops` SHALL l
 - **WHEN** a command of a nested group handles a `TimeoutError` and raises `typer.Exit(3)` from it
 - **THEN** one INFO record holds the command path with the group, the nested group and the command, the `cli.exit_code` `3` and the `error.type` `TimeoutError`
 
+#### Scenario: A command calls sys.exit after it handles an error
+- **WHEN** a command handles a `ValueError` and calls `sys.exit(4)`
+- **THEN** one INFO record holds the `cli.exit_code` `4` and the `error.type` `ValueError`
+
+#### Scenario: An interrupt ends a command
+- **WHEN** a `KeyboardInterrupt` (Ctrl-C) ends a command
+- **THEN** one INFO record holds the `cli.exit_code` `130` and the `error.type` `KeyboardInterrupt`
+
 ### Requirement: The level of the record of a failed command shows who must act
 The record of a failed command SHALL have the level INFO when the command reported its own failure, because its caller has the error and the exit code. It SHALL have the level ERROR, with the traceback of the error, when an exception that no command handled ended the command.
 

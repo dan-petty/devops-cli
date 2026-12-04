@@ -679,9 +679,6 @@ CONST_CLI_ROOT_LEVEL_COMMANDS: Final[frozenset[str]] = frozenset({"format", "lin
 # The logger of the one record of a failed command (#8408). `main` writes the record, and the log
 # bridge of telemetry exports its INFO records, as it does the result line of a roadmap job.
 CONST_COMMAND_RESULT_LOGGER: Final[str] = "devops_cli.command_result"
-# The fallback value of the OpenTelemetry attribute `error.type`, for an error with no class to
-# name (#8408).
-CONST_ERROR_TYPE_OTHER: Final[str] = "_OTHER"
 # The command words that run a `devops review` command, which reads a tree devops-cli does not
 # own: the root command enters that rule before it opens the command's span and so builds the
 # process's tracer, whose endpoint a project config could otherwise name (#972).

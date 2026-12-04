@@ -14,11 +14,12 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 import typer
+from opentelemetry.semconv.attributes.error_attributes import ErrorTypeValues
 from typer._click.core import Context
 from typer._click.exceptions import NoArgsIsHelpError, UsageError
 from typer.core import TyperCommand, TyperGroup
 
-from devops_cli.config.constants import CONST_ERROR_TYPE_OTHER, CONST_HELP_OPTION_NAMES
+from devops_cli.config.constants import CONST_HELP_OPTION_NAMES
 from devops_cli.exceptions.base import DevOpsCLIError
 
 
@@ -48,7 +49,7 @@ def error_type(error: BaseException) -> str:
     if not isinstance(error, (typer.Exit, SystemExit)):
         return type(error).__name__
     cause = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
-    return CONST_ERROR_TYPE_OTHER if cause is None else type(cause).__name__
+    return ErrorTypeValues.OTHER.value if cause is None else type(cause).__name__
 
 
 def _subcommand_labels(cmd_name: str, command_path: str | None) -> dict[str, str]:
@@ -156,6 +157,12 @@ def _execute_traced_cli_command(
         except Exception as exc:
             COMMAND_RUN.set(CommandRun(run.path, error_type(exc)))
             _record_cli_failure(span_h, cmd_name, labels, time.perf_counter() - start_time, exc)
+            raise
+        except BaseException as exc:
+            # A `KeyboardInterrupt` or a `SystemExit` is not an `Exception`. Typer turns the
+            # interrupt into the exit code 130 and drops the error, so the record of the failed
+            # command reads its class here (#8408).
+            COMMAND_RUN.set(CommandRun(run.path, error_type(exc)))
             raise
 
 

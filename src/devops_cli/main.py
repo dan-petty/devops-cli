@@ -11,12 +11,12 @@ from importlib import import_module
 from typing import Final
 
 import typer
+from opentelemetry.semconv.attributes.error_attributes import ErrorTypeValues
 
 from devops_cli import __version__
 from devops_cli.config.constants import (
     CONST_CLI_ROOT_LEVEL_COMMANDS,
     CONST_COMMAND_RESULT_LOGGER,
-    CONST_ERROR_TYPE_OTHER,
     CONST_REVIEW_COMMAND_WORDS,
 )
 from devops_cli.core.cli import (
@@ -147,7 +147,7 @@ def _log_failed_command(
     """
     run = COMMAND_RUN.get()
     path = run.path if run is not None else f"devops {command_name}"
-    kind = error or (run.error_type if run is not None else None) or CONST_ERROR_TYPE_OTHER
+    kind = error or (run.error_type if run is not None else None) or ErrorTypeValues.OTHER.value
     _RESULT_LOG.log(
         logging.INFO if unhandled is None else logging.ERROR,
         "Command '%s' failed with exit code %s (%s)",
@@ -272,7 +272,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
             emit(COMMAND_TOTAL, 1.0, {"command": command_name, "status": "error"})
             emit(COMMAND_DURATION, dur, {"command": command_name})
             raise
-        except SystemExit as exc:  # pragma: no cover - defensive for wrapped click exits
+        except SystemExit as exc:
             dur = time.perf_counter() - start_time
             code = exc.code if isinstance(exc.code, int) else 1
             span_h.set_attribute("cli.exit_code", code)
