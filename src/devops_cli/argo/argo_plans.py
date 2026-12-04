@@ -7,16 +7,31 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from devops_cli.argo.fleet import resolve_cluster_app_name
 from devops_cli.argo.sync import build_sync_request_body
+from devops_cli.config.constants import (
+    CONST_ARGO_PLURAL_APP_PROJECTS,
+    CONST_ARGO_PLURAL_APPLICATIONS,
+)
 from devops_cli.config.defaults import (
     DEFAULT_ARGOCD_NAMESPACE,
     DEFAULT_K8S_NAMESPACE,
 )
 from devops_cli.dry_run.requests import PlannedRequest
+
+_APP_PROJECTS_MANIFEST: Final[str] = "appprojects.yaml"
+_KIND_APP_PROJECT: Final[str] = "AppProject"
+_KIND_APPLICATION: Final[str] = "Application"
+# The target of a planned apply names its resource by a placeholder, so the dry run holds no
+# cluster value.
+_BOOTSTRAP_PLACEHOLDERS: Final[dict[str, str]] = {
+    CONST_ARGO_PLURAL_APP_PROJECTS: "<app-project>",
+    CONST_ARGO_PLURAL_APPLICATIONS: "<root-app>",
+}
 
 
 def resolve_argocd_base_url(settings: Any | None = None) -> str:
@@ -102,21 +117,49 @@ def plan_argocd_apps_sync(
     ]
 
 
+@dataclass(frozen=True)
+class BootstrapManifest:
+    """One manifest that a bootstrap applies: its kind, its API plural and its file."""
+
+    kind: str
+    plural: str
+    path: Path
+
+
+def bootstrap_manifests(root_application: Path | str) -> tuple[BootstrapManifest, ...]:
+    """The manifests that a bootstrap applies, in order: the AppProjects beside the root
+    Application when the folder holds that file, then the root Application.
+
+    The AppProject `root` must exist before Argo CD admits an Application of that project, so a
+    new or recovered cluster needs the projects file first (#8162).
+    """
+    application = Path(root_application)
+    projects = application.with_name(_APP_PROJECTS_MANIFEST)
+    manifests = [BootstrapManifest(_KIND_APPLICATION, CONST_ARGO_PLURAL_APPLICATIONS, application)]
+    if projects.is_file():
+        manifests.insert(
+            0, BootstrapManifest(_KIND_APP_PROJECT, CONST_ARGO_PLURAL_APP_PROJECTS, projects)
+        )
+    return tuple(manifests)
+
+
 def plan_argocd_bootstrap_gitops(
     manifest_path: Path | str,
     context: str | None = None,
 ) -> list[PlannedRequest]:
-    """Plan bootstrapping GitOps root application on Kubernetes cluster."""
-    path = Path(manifest_path)
+    """Plan bootstrapping the GitOps root application, and the AppProjects of its folder."""
     from devops_cli.config.commands import build_kubectl_cmd
 
-    argv = tuple(build_kubectl_cmd(["apply", "-f", str(path)], context=context))
     return [
         PlannedRequest(
             method="CustomObjectsApi.create_namespaced_custom_object",
-            target=f"argoproj.io/v1alpha1/namespaces/{DEFAULT_ARGOCD_NAMESPACE}/applications/<root-app>",
-            argv=argv,
+            target=(
+                f"argoproj.io/v1alpha1/namespaces/{DEFAULT_ARGOCD_NAMESPACE}"
+                f"/{item.plural}/{_BOOTSTRAP_PLACEHOLDERS[item.plural]}"
+            ),
+            argv=tuple(build_kubectl_cmd(["apply", "-f", str(item.path)], context=context)),
         )
+        for item in bootstrap_manifests(manifest_path)
     ]
 
 
