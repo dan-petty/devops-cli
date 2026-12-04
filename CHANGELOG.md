@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.284.1](https://github.com/dan-petty/devops-cli/compare/v0.284.0...v0.284.1) (2026-12-04)
+
+
+### Code Refactoring
+
+* **ai:** run live Jev calls via build_agent ([#5282](https://github.com/dan-petty/devops-cli/issues/5282)) ([#8417](https://github.com/dan-petty/devops-cli/issues/8417)) ([464515d](https://github.com/dan-petty/devops-cli/commit/464515d45e5bd2e8807377eeaa13fbf7e93747df))
+
 ## [0.284.0](https://github.com/dan-petty/devops-cli/compare/v0.283.0...v0.284.0) (2026-12-04)
 
 
