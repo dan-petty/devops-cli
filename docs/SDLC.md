@@ -195,7 +195,7 @@ The `.pre-commit-config.yaml` suite intercepts flawed commits before they enter 
 - `detect-private-key`: Scans staged files for RSA, SSH, and EC private keys (excluding the synthetic keys in `tests/ai/test_review_prompt_guardrails.py` and `tests/security/test_security_gitleaks.py`).
 - `check-merge-conflict`: Blocks accidental commits containing unresolved conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`).
 - `check-yaml`, `check-toml`, `check-json`: Validates configuration syntax across all structured files.
-- `ruff`: Enforces lint rules, among them the complexity cap (`C901`) and the nesting cap of 4 blocks (`PLR1702`), and code formatting.
+- `ruff`: Enforces lint rules, among them the complexity cap (`C901`), the nesting cap of 4 blocks (`PLR1702`), the swallowed errors (`BLE001`, `S110`, `S112`) and the log calls (`LOG`, `G004`, `PLE1205`, `PLE1206`), and code formatting.
 - `rumdl-check`: Runs `rumdl check` (`MD038`, `MD051`, and `MD057`) over staged Markdown files using `.rumdl.toml` to catch padded or broken code spans, broken relative links, and same-file heading anchors.
 - `ast-grep-scan` and `ast-grep-test`: Run the ast-grep rules over staged Python files under `src/` and `tests/` and staged CSS files under `docs/assets/css/site/`, and run rule tests when `.ast-grep/` or `sgconfig.yml` changes.
 - `openspec-validate`: Runs `openspec validate --all --strict` when a commit changes `openspec/` (under a second, #7928).

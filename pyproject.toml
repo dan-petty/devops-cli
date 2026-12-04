@@ -184,7 +184,12 @@ line-length = 100
 exclude = ["repos"]
 
 [tool.ruff.lint]
-# BLE family left out: #423 owns BLE001 and requires triage before enforcement.
+# Swallowed errors (#1347, #8409): BLE001 (an `except` of `Exception` or `BaseException` that
+# does not raise the error again or log its traceback), S110 and S112 (an `except` of all errors
+# with only `pass` or only `continue`). `[tool.ruff.lint.per-file-ignores]` lists the files that
+# have hits.
+# Log calls: LOG (the rules of the logging module), G004 (an f-string as the message), PLE1205
+# and PLE1206 (more or fewer arguments than the format of the message).
 # SIM family left out: readability preference; SIM115 (unclosed file) kept.
 # C901 is the complexity cap of 10 (standard McCabe, #586).
 # PLR1702 caps a function at 4 nested blocks (#1876). It is a preview rule in Ruff 0.16, so lint
@@ -198,6 +203,8 @@ select = [
     "C901", "PLR1702", "PGH004", "PGH003", "RUF100", "SIM115", "PT011", "PT015", "PT017", "PT018",
     "TID251",
     "PLE2502", "PLE2510", "PLE2512", "PLE2513", "PLE2514", "PLE2515",
+    "BLE001", "S110", "S112",
+    "LOG", "G004", "PLE1205", "PLE1206",
 ]
 ignore = [
     "E501",      # ruff format owns line length
@@ -208,6 +215,141 @@ ignore = [
     "ASYNC109",  # subprocess timeouts cancel and reap child rather than abandoning it
 ]
 allowed-confusables = ["–", "×", "ℹ"]
+
+# Ruff has no baseline file. Each file that had a hit of BLE001, S110 or S112 when #8409 selected
+# the rules has an entry that ignores only the rules that it had. Do not add an entry for a new file:
+# catch only the errors that the code can handle, or raise the error again. When a change removes
+# the last hit of a rule in a file, remove that rule from the entry. Remove an empty entry and the
+# entry of a deleted file: Ruff does not report an entry that ignores nothing. In a listed file,
+# Ruff does not refuse a new hit of a listed rule, and the BLE001 advisory of `devops review` does
+# not report it.
+# #8416 replaces the table with a `# noqa` on each line, as C901 does.
+[tool.ruff.lint.per-file-ignores]
+"src/devops_cli/ai/agents/tools.py" = ["BLE001"]
+"src/devops_cli/ai/analyze/outlines.py" = ["BLE001", "S110"]
+"src/devops_cli/ai/ast/engine.py" = ["BLE001"]
+"src/devops_cli/ai/benchmark/document_chunker.py" = ["BLE001", "S110", "S112"]
+"src/devops_cli/ai/benchmark/embedding_runner.py" = ["BLE001"]
+"src/devops_cli/ai/benchmark/runner.py" = ["BLE001", "S110"]
+"src/devops_cli/ai/client/base.py" = ["BLE001", "S110"]
+"src/devops_cli/ai/client/network.py" = ["BLE001", "S110"]
+"src/devops_cli/ai/client/ollama.py" = ["BLE001"]
+"src/devops_cli/ai/client/structured.py" = ["BLE001"]
+"src/devops_cli/ai/client/unified.py" = ["BLE001"]
+"src/devops_cli/ai/context_budget.py" = ["BLE001"]
+"src/devops_cli/ai/controller/manager.py" = ["BLE001"]
+"src/devops_cli/ai/function_signature.py" = ["BLE001"]
+"src/devops_cli/ai/gateway.py" = ["BLE001"]
+"src/devops_cli/ai/harness/slots.py" = ["BLE001"]
+"src/devops_cli/ai/inspection.py" = ["BLE001", "S110"]
+"src/devops_cli/ai/library/drift_auditor.py" = ["BLE001"]
+"src/devops_cli/ai/library/introspector.py" = ["BLE001", "S112"]
+"src/devops_cli/ai/mcp/dispatcher.py" = ["BLE001", "S110"]
+"src/devops_cli/ai/mcp/server.py" = ["BLE001", "S110"]
+"src/devops_cli/ai/personas/__init__.py" = ["BLE001"]
+"src/devops_cli/ai/rag/drift.py" = ["BLE001"]
+"src/devops_cli/ai/rag/embeddings.py" = ["BLE001", "S110"]
+"src/devops_cli/ai/rag/indexer.py" = ["BLE001"]
+"src/devops_cli/ai/rag/investigator.py" = ["BLE001"]
+"src/devops_cli/ai/rag/library_store.py" = ["BLE001"]
+"src/devops_cli/ai/rag/metadata.py" = ["BLE001"]
+"src/devops_cli/ai/rag/qdrant.py" = ["BLE001"]
+"src/devops_cli/ai/rag/retriever.py" = ["BLE001"]
+"src/devops_cli/ai/repomap.py" = ["BLE001"]
+"src/devops_cli/ai/response_cache.py" = ["BLE001", "S110"]
+"src/devops_cli/ai/response_repair.py" = ["BLE001"]
+"src/devops_cli/ai/review/path_classes.py" = ["BLE001"]
+"src/devops_cli/ai/review/pipeline.py" = ["BLE001"]
+"src/devops_cli/ai/review/template_sweep.py" = ["BLE001", "S112"]
+"src/devops_cli/ai/review_schema.py" = ["BLE001", "S110", "S112"]
+"src/devops_cli/ai/spend/ledger.py" = ["BLE001", "S110"]
+"src/devops_cli/ai/spend/pricing.py" = ["BLE001", "S112"]
+"src/devops_cli/ai/spend/prometheus.py" = ["BLE001"]
+"src/devops_cli/ai/test_gen.py" = ["BLE001", "S110"]
+"src/devops_cli/ai/tools/__init__.py" = ["BLE001"]
+"src/devops_cli/ai/tools/builtin_tools.py" = ["BLE001"]
+"src/devops_cli/ai/toolsets/__init__.py" = ["BLE001"]
+"src/devops_cli/argo/crd.py" = ["BLE001"]
+"src/devops_cli/argo/fleet.py" = ["BLE001"]
+"src/devops_cli/argo/gitops.py" = ["BLE001", "S112"]
+"src/devops_cli/ci/cache.py" = ["BLE001"]
+"src/devops_cli/commands/ai.py" = ["BLE001"]
+"src/devops_cli/commands/analyze.py" = ["BLE001", "S110", "S112"]
+"src/devops_cli/commands/argo.py" = ["BLE001"]
+"src/devops_cli/commands/devcontainer.py" = ["BLE001"]
+"src/devops_cli/commands/gh.py" = ["BLE001"]
+"src/devops_cli/commands/k8s/cluster_context.py" = ["BLE001"]
+"src/devops_cli/commands/k8s/cluster_runtime.py" = ["BLE001", "S110"]
+"src/devops_cli/commands/k8s/diagnostics.py" = ["BLE001"]
+"src/devops_cli/commands/k8s/networking.py" = ["BLE001"]
+"src/devops_cli/commands/k8s/stack_lifecycle.py" = ["BLE001"]
+"src/devops_cli/commands/rag.py" = ["BLE001"]
+"src/devops_cli/commands/repos.py" = ["BLE001"]
+"src/devops_cli/config/metadata.py" = ["BLE001"]
+"src/devops_cli/core/cleanup.py" = ["BLE001"]
+"src/devops_cli/core/gitignore.py" = ["BLE001"]
+"src/devops_cli/core/repo.py" = ["BLE001"]
+"src/devops_cli/core/validation.py" = ["BLE001", "S110"]
+"src/devops_cli/crypto/ssh_keys.py" = ["BLE001"]
+"src/devops_cli/crypto/tls_certificates.py" = ["BLE001"]
+"src/devops_cli/docker/engine.py" = ["BLE001"]
+"src/devops_cli/docker/sandbox.py" = ["BLE001"]
+"src/devops_cli/git/operations.py" = ["BLE001", "S110"]
+"src/devops_cli/git/worktree.py" = ["BLE001"]
+"src/devops_cli/github/issues.py" = ["BLE001"]
+"src/devops_cli/github/metrics.py" = ["BLE001"]
+"src/devops_cli/github/pages.py" = ["BLE001"]
+"src/devops_cli/github/secrets.py" = ["BLE001"]
+"src/devops_cli/http/pool.py" = ["BLE001"]
+"src/devops_cli/k8s/context.py" = ["BLE001"]
+"src/devops_cli/k8s/doctor.py" = ["BLE001", "S110"]
+"src/devops_cli/k8s/informer.py" = ["BLE001"]
+"src/devops_cli/k8s/logql.py" = ["BLE001"]
+"src/devops_cli/k8s/port_forward_daemon.py" = ["BLE001"]
+"src/devops_cli/k8s/security_stream.py" = ["BLE001", "S110"]
+"src/devops_cli/k8s/service.py" = ["BLE001"]
+"src/devops_cli/k8s/service_proxy.py" = ["BLE001"]
+"src/devops_cli/output/console.py" = ["BLE001"]
+"src/devops_cli/review/fingerprint.py" = ["BLE001"]
+"src/devops_cli/roadmap/run.py" = ["BLE001"]
+"src/devops_cli/sandbox/engine.py" = ["BLE001"]
+"src/devops_cli/sandbox/host.py" = ["BLE001"]
+"src/devops_cli/sandbox/logs.py" = ["BLE001"]
+"src/devops_cli/sandbox/metrics.py" = ["BLE001"]
+"src/devops_cli/security/base.py" = ["BLE001", "S110"]
+"src/devops_cli/security/kubeconform.py" = ["BLE001"]
+"src/devops_cli/security/kubelinter.py" = ["BLE001"]
+"src/devops_cli/security/registry.py" = ["BLE001"]
+"src/devops_cli/security/sanitizer.py" = ["BLE001"]
+"src/devops_cli/security/secrets.py" = ["BLE001"]
+"src/devops_cli/security/vulnerability_lookup.py" = ["BLE001"]
+"src/devops_cli/server/service.py" = ["BLE001", "S110"]
+"src/devops_cli/telemetry/logfire.py" = ["BLE001"]
+"src/devops_cli/telemetry/memory_profiler.py" = ["BLE001", "S110"]
+"src/devops_cli/telemetry/tracer.py" = ["BLE001", "S110"]
+"src/devops_cli/tf/env.py" = ["BLE001"]
+"src/devops_cli/ui/dashboard.py" = ["BLE001"]
+"src/devops_cli/ui/data_providers.py" = ["BLE001"]
+"src/devops_cli/ui/refresh.py" = ["BLE001"]
+"src/devops_cli/ui/state.py" = ["BLE001", "S112"]
+"src/devops_cli/ui/widgets.py" = ["BLE001"]
+"tests/ai/client/test_ai_streaming.py" = ["BLE001"]
+"tests/commands/test_review_adjudication.py" = ["BLE001"]
+"tests/github/test_github_session.py" = ["BLE001"]
+"tests/http/test_http_egress.py" = ["BLE001"]
+"tests/invariants/test_hermetic_floor.py" = ["BLE001", "S112"]
+"tests/invariants/test_suite_refuses_real_programs.py" = ["BLE001"]
+"tests/roadmap/refine/test_roadmap_refine_alert.py" = ["BLE001", "S110"]
+"tests/roadmap/stage/test_roadmap_stage_job.py" = ["BLE001"]
+"tests/roadmap/test_roadmap_decision_step.py" = ["BLE001"]
+"tests/sandbox/test_sandbox_policy.py" = ["BLE001", "S112"]
+"tests/server/test_service_memory.py" = ["BLE001"]
+"tests/support/fakes/kubernetes.py" = ["BLE001"]
+"tests/support/fakes/model.py" = ["BLE001", "S110"]
+"tests/support/git_scenarios.py" = ["BLE001"]
+"tests/support/host_paths.py" = ["BLE001", "S110"]
+"tests/support/roadmap_github_store.py" = ["BLE001", "S110"]
+"tests/support/workspace_tripwire.py" = ["BLE001"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
