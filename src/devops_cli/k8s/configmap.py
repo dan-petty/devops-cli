@@ -130,6 +130,10 @@ def render_devops_configmap_content(
         repos, github_app, poll_interval_seconds, github_requests_per_hour
     )
     _apply_infra_repos(config, infra_repos)
+    if isinstance(roadmap := config.get("roadmap"), dict) and isinstance(
+        resolve := roadmap.get("resolve"), dict
+    ):
+        resolve["repos"] = list(repos)
     if drop_secret_keys:
         config = drop_credential_keys(config)
     data[_CONFIG_KEY] = yaml.dump(config, Dumper=_BlockDumper, sort_keys=False)

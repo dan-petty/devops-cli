@@ -7,6 +7,7 @@ resources:
 - configmap.yaml
 - configmap-sandbox.yaml
 - configmap-overrides.yaml
+- configmap-roadmap-limits.yaml
 - cronjob.yaml
 - cronjob-runner.yaml
 - cronjob-stage.yaml
@@ -22,6 +23,8 @@ resources:
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-infra-drift.yaml
 - cronworkflow-infra-drift.yaml
+- workflowtemplate-roadmap-resolve.yaml
+- cronworkflow-roadmap-resolve.yaml
 - workflowtemplate-devops-cli-noop.yaml
 - mcp-server
 - valkey-roadmap

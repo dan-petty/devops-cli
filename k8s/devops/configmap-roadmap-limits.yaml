@@ -1,0 +1,10 @@
+# Concurrency limits shared by the steward roadmap Workflows (#4809, ADR 0021, ADR 0049).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: roadmap-limits
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+data:
+  steward: "1"
