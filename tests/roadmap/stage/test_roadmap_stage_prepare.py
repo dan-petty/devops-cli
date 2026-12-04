@@ -28,7 +28,6 @@ from devops_cli.exceptions import git as git_errors
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.stage.stage_change import render_change
 from devops_cli.roadmap.stage.stage_job import StageJobExit
 from devops_cli.roadmap.stage.stage_job_phases import (
     StageAgentInput,
@@ -37,12 +36,18 @@ from devops_cli.roadmap.stage.stage_job_phases import (
 )
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
-from tests.support.builders import make_stage_proposal
+from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import RunnerSession, github_json
 from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_implement import merge_plan
-from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, StageRepo, seed_stageable
+from tests.support.roadmap_stage import (
+    STAGE_NAME,
+    STAGE_REPO,
+    StageRepo,
+    plan_files,
+    seed_stageable,
+)
 
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
@@ -261,22 +266,8 @@ def test_a_blocker_of_an_open_plan_returns_the_item_in_prepare(
     folders: RunFolders,
 ) -> None:
     blocker = store.seed_issue("feat(roadmap): add the module", fields=FIELDS)
-    group = make_stage_proposal().groups[0]
-    creates = group.model_copy(
-        update={
-            "changes": [*group.changes, "src/devops_cli/new_module.py"],
-            "creates": [*group.creates, "src/devops_cli/new_module.py"],
-            "creates_lines": {**group.creates_lines, "src/devops_cli/new_module.py": 20},
-        }
-    )
-    stage_repo.track(
-        render_change(
-            f"{blocker}-add-the-module",
-            make_stage_proposal(groups=[creates]),
-            {"comment-thread"},
-            created=NOW.date(),
-        )
-    )
+    reply = make_plan_reply(creates=["src/devops_cli/new_module.py"])
+    stage_repo.track(plan_files(f"{blocker}-add-the-module", reply, NOW.date()))
     number = seed_stageable(store, body="Call `src/devops_cli/new_module.py` from the job.")
 
     run = _prepare(store, stage_repo, folders, number)

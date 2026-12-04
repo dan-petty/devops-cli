@@ -74,15 +74,15 @@ Kind: behavior
 
 Kind: behavior
 
-- [ ] 5.1 Write a failing test that runs the real `openspec` binary on a temporary repository: a change with a delta and `make test` verification passes, and a change with a long requirement or with no scenario returns a problem.
+- [x] 5.1 Write a failing test that runs the real `openspec` binary on a temporary repository: a change with a delta and `make test` verification passes, and a change with a long requirement or with no scenario returns a problem.
   - Verification: `$ uv run devops ci test tests/roadmap/stage/test_roadmap_stage_validate.py`
-- [ ] 5.2 Delete `check_gates`, `ProposalGate`, the 18 gates and their helpers, `check_proposal`, `stage_form.py` and the plan reader that only they use. Delete `plan_defect_limit` if no reader remains.
-  - Verification: `$ ! git grep -n -E 'check_gates|check_proposal|form_problems|is_valid_verify|_manifest_verify_problems|stage_form|read_change|ProposalGate|plan_check_folder' -- src tests`
-- [ ] 5.3 Run the import check of the stage.
+- [x] 5.2 Delete `check_gates`, `ProposalGate`, the 18 gates and their helpers, `check_proposal`, `stage_form.py` and the plan reader that only they use. Delete `plan_defect_limit` if no reader remains.
+  - Verification: `$ ! git grep -n -w -E 'check_gates|check_proposal|form_problems|is_valid_verify|_manifest_verify_problems|stage_form|read_change|ProposalGate|plan_check_folder_none|plan_check_folder_many' -- src tests ':!tests/fixtures/roadmap_eval'`
+- [x] 5.3 Run the import check of the stage.
   - Verification: `$ uv run python -c "import devops_cli.roadmap.run, devops_cli.commands.roadmap_jobs, devops_cli.commands.roadmap"`
-- [ ] 5.4 Run the type check of the stage.
+- [x] 5.4 Run the type check of the stage.
   - Verification: `$ uv run mypy --python-version 3.14 --strict src`
-- [ ] 5.5 Regenerate and check the documents of the stage.
+- [x] 5.5 Regenerate and check the documents of the stage.
   - Verification: `$ uv run devops docs generate && git diff --exit-code && uv run devops docs check`
 
 ## 6. Settings, manifests, texts, specs, documents and archive

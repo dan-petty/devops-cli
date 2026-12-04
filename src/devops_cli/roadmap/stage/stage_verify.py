@@ -1,8 +1,7 @@
 """The verification pass of the stage job: a model reads the plan before the draft opens (#3153).
 
-The deterministic gates of the job (`check_proposal`, `openspec validate`) judge the shape of a
-plan and its paths. A reviewer also finds false premises, code that already exists and tests that
-prove nothing. The pass sends the issue, the plan and the start of each file that the plan cites
+`openspec validate` judges the shape of a plan. A reviewer also finds false premises, code that
+already exists and tests that prove nothing. The pass sends the issue, the plan and the start of each file that the plan cites
 to the model of the task `ai.tasks.stage_review`, and gets findings of the nine defect types
 of the golden set (`stage_eval_cases.DefectType`). A reply with another type fails the schema, and
 `chat_structured` sends it back once. In the stage job and in its eval the model is an agent: it
@@ -655,23 +654,6 @@ def finding_line(finding: Finding) -> str:
     )
 
 
-def findings_section(findings: Sequence[Finding]) -> str:
-    """The section of the comment of the job that lists `findings`, or an empty text for none."""
-    if not findings:
-        return ""
-    lines = "\n".join(finding_line(finding) for finding in findings)
-    return MESSAGES.roadmap.stage_comment_findings.format(findings=lines)
-
-
-def open_findings_section(findings: Sequence[Finding]) -> str:
-    """The section of the comment that lists the open `findings` first, or an empty text for
-    none (#3264)."""
-    if not findings:
-        return ""
-    lines = "\n".join(finding_line(finding) for finding in findings)
-    return MESSAGES.roadmap.stage_comment_open_findings.format(findings=lines)
-
-
 __all__ = [
     "OPEN_SEVERITIES",
     "OPEN_TYPES",
@@ -685,8 +667,6 @@ __all__ = [
     "cited_files",
     "cited_paths",
     "finding_line",
-    "findings_section",
     "open_findings",
-    "open_findings_section",
     "verify",
 ]

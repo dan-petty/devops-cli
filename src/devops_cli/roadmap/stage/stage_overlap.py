@@ -1,12 +1,7 @@
-"""The open plans and metric senders that a stage context names (#3252).
+"""The open pull requests that the stage job reads (#3252).
 
-A plan is written without knowledge of the open pull requests that edit the same files. Two plans
-that edit `INSTRUMENTS` or the generated `docs/TELEMETRY.md` can merge one after the other and
-force a regenerate. This module reads the open pull requests with their changed files in one
-GraphQL request for each 100 through the session, compares them with the paths that the item body
-cites, and marks a plan pull request by its title. It also lists the other files that hold a cited
-metric name, from `git grep -w` at the staged commit. The stage context carries both lists, and
-`check_proposal` refuses a plan that names no overlap.
+This module reads the open pull requests with their changed files in one GraphQL request for each
+100 through the session, and marks a plan pull request by its title.
 
 The reads are data: a title is masked with the secret masker, and a failed read adds no entry and
 never stops the item.
@@ -19,19 +14,14 @@ fixed text `trust.TITLE_LEFT_OUT` stands for its title. The same GraphQL request
 
 from __future__ import annotations
 
-import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Final, Protocol
 
-from devops_cli.exceptions.git import GitOperationError
 from devops_cli.github.client import PullRequest
-from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.commit_title import commit_scope, commit_type
 from devops_cli.roadmap.trust import TITLE_LEFT_OUT, is_trusted
 from devops_cli.security.sanitizer import mask_secrets
-from devops_cli.telemetry.instruments import INSTRUMENTS
 
 # The most pull requests that one GraphQL page holds.
 PULL_PAGE_SIZE: Final[int] = 100
@@ -42,9 +32,6 @@ _PLAN_SCOPES: Final[frozenset[str]] = frozenset({"spec", "openspec"})
 # the login of that bot. GraphQL gives the login with no such end.
 _BOT_TYPE: Final[str] = "Bot"
 _BOT_SUFFIX: Final[str] = "[bot]"
-# A metric name of devops-cli, as `INSTRUMENTS` writes it.
-_METRIC: Final[re.Pattern[str]] = re.compile(r"\bdevops_cli_[a-z0-9_]+\b")
-
 _OPEN_PULLS_QUERY: Final[str] = f"""
 query OpenPullRequests($owner: String!, $name: String!, $cursor: String) {{
   repository(owner: $owner, name: $name) {{
@@ -93,40 +80,11 @@ class OpenPull:
 
 
 @dataclass(frozen=True)
-class Overlap:
-    """An open pull request that changes a path the item cites."""
-
-    number: int
-    title: str
-    state: str
-    plan: bool
-    paths: tuple[str, ...]
-
-    def entry(self) -> dict[str, Any]:
-        """The entry as the model reads it."""
-        return {
-            "number": self.number,
-            "title": self.title,
-            "state": self.state,
-            "plan": self.plan,
-            "paths": list(self.paths),
-        }
-
-
-@dataclass(frozen=True)
 class OpenPulls:
     """The open pull requests and the number of GraphQL requests that read them."""
 
     pulls: tuple[OpenPull, ...]
     requests: int
-
-
-def session_pull_reads() -> PullReads:
-    """The client of the process's GitHub session, read when the context is built, so a plan that
-    names no cited path needs no GitHub identity."""
-    from devops_cli.github.session import get_github_session
-
-    return get_github_session().client
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
@@ -218,59 +176,10 @@ def open_pulls(reads: PullReads, repo: str) -> OpenPulls:
     return OpenPulls(tuple(pulls), requests)
 
 
-def overlaps(pulls: Sequence[OpenPull], paths: Iterable[str]) -> tuple[Overlap, ...]:
-    """One entry for each pull whose files meet `paths`, with the shared paths sorted."""
-    cited = {path for path in paths if path}
-    found: list[Overlap] = []
-    for pull in pulls:
-        shared = tuple(sorted(set(pull.files) & cited))
-        if shared:
-            found.append(Overlap(pull.number, pull.title, pull.state, pull.plan, shared))
-    return tuple(found)
-
-
-def metric_senders(
-    names: Iterable[str], grep: Callable[[str], Iterable[str]]
-) -> dict[str, tuple[str, ...]]:
-    """For each name that `INSTRUMENTS` holds, the other files that `grep` finds it in, sorted.
-    A name that no instrument holds, and a name that no file holds, lists nothing."""
-    known = {instrument.name for instrument in INSTRUMENTS}
-    senders: dict[str, tuple[str, ...]] = {}
-    for name in sorted(set(names) & known):
-        files = tuple(sorted({path for path in grep(name) if path}))
-        if files:
-            senders[name] = files
-    return senders
-
-
-def cited_instruments(text: str) -> list[str]:
-    """The metric names that `text` cites and that `INSTRUMENTS` holds."""
-    known = {instrument.name for instrument in INSTRUMENTS}
-    return sorted(set(_METRIC.findall(text)) & known)
-
-
-def grep_at(source: Path, sha: str, name: str, *, operation: str) -> tuple[str, ...]:
-    """The files that hold `name` at `sha` as a word, from `git grep -F -w`. The name is a fixed
-    string: a dot of a dotted name is no regex wildcard, so `a.b` does not match the path `a/b`.
-    A name that no file holds, and a failed read, gives no file."""
-    try:
-        listing = git(source, "grep", "-F", "-w", "-l", "-e", name, sha, operation=operation)
-    except GitOperationError:
-        return ()
-    prefix = f"{sha}:"
-    return tuple(sorted({line.removeprefix(prefix) for line in listing.splitlines() if line}))
-
-
 __all__ = [
     "PULL_PAGE_SIZE",
     "OpenPull",
     "OpenPulls",
-    "Overlap",
     "PullReads",
-    "cited_instruments",
-    "grep_at",
-    "metric_senders",
     "open_pulls",
-    "overlaps",
-    "session_pull_reads",
 ]

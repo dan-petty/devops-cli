@@ -14,7 +14,7 @@ import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,10 +22,9 @@ import pytest
 
 from devops_cli.roadmap.stage import stage_phases
 from devops_cli.roadmap.stage.stage import StageApplied, StagePlan
-from devops_cli.roadmap.stage.stage_change import StageGroup, StageProposal
 from devops_cli.roadmap.stage.stage_verify import Finding, Verification
 from devops_cli.roadmap.stores.store import ItemField
-from tests.support.builders import make_stage_proposal
+from tests.support.builders import PlanReply
 from tests.support.fakes.github import API
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
@@ -264,24 +263,56 @@ def seed_stageable(
     )
 
 
-# The update that makes a heavy group light: it reads no file and its tasks name none.
-NO_FILES = {"reads": [], "implementation": "Keep the last comment"}
+PROPOSAL_TEXT = """# Proposal
 
+## Why
 
-def heavy_group(repo: StageRepo, *, files: int = 4) -> StageGroup:
-    """A task group that reads `files` large Python files of the clone and names each one in its
-    implementation task, as the step finds a file to read. The step packs each file to the file
-    cap, so the group measures about `files` times that cap: far over a budget of a few thousand
-    tokens when `files` is 4."""
-    names = [f"src/devops_cli/big_{i}.py" for i in range(files)]
-    lines = [f"def function_{i}(value):\n    return value + {i}\n" for i in range(1500)]
-    repo.track({name: "\n".join(lines) for name in names})
-    spans = ", ".join(f"`{name}`" for name in names)
-    return (
-        make_stage_proposal()
-        .groups[0]
-        .model_copy(update={"reads": names, "implementation": f"Keep the last comment in {spans}"})
-    )
+Issue #1: the job drops the last comment of a thread.
+
+## What Changes
+
+- `src/devops_cli/sample.py` keeps the last comment.
+
+## Capabilities
+
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
+- `comment-thread`: The job keeps every comment
+
+## Impact
+
+- Code: `src/devops_cli/sample.py`
+- Tests: `tests/test_sample.py`
+"""
+
+TASKS_TEXT = """# Tasks
+
+## 1. Keep the last comment
+
+Kind: behavior. Reads: `src/devops_cli/sample.py`. Changes: `src/devops_cli/sample.py`, {creates}.
+
+- [ ] 1.1 Write `test_the_job_keeps_the_last_comment` in `tests/test_sample.py`
+  - Verification: `$ uv run devops ci test tests/test_sample.py` fails on the base
+- [ ] 1.2 Keep the last comment in `src/devops_cli/sample.py`
+  - Verification: `$ uv run devops ci test tests/test_sample.py` passes
+"""
+
+SPEC_TEXT = """## Purpose
+Defines how the job reads the comments of a thread, so none is lost.
+
+## ADDED Requirements
+
+### Requirement: The job keeps every comment
+The job SHALL keep every comment of a thread.
+
+#### Scenario: The last comment
+- **WHEN** a thread has two comments
+- **THEN** both comments are kept
+"""
 
 
 def validate_args(change: str) -> tuple[str, ...]:
@@ -466,22 +497,33 @@ def stage_plan(
     return replace(plan, ready=tuple(ready), failed=(*plan.failed, *failed))
 
 
+def plan_files(change: str, reply: PlanReply, created: date) -> dict[str, str]:
+    """The files of the change `change` that the stand-in model plans, by path from the root of
+    the repository: a plan with one group, one spec delta and the paths of `reply.creates`
+    marked `(new)`."""
+    root = f"openspec/changes/{change}"
+    marks = ", ".join(f"`{path}` (new)" for path in reply.creates)
+    return {
+        f"{root}/.openspec.yaml": f"schema: spec-driven\ncreated: {created.isoformat()}\n",
+        f"{root}/proposal.md": PROPOSAL_TEXT,
+        f"{root}/design.md": "# Design\n\n## Decisions\n\n- **Keep the list**: It is simplest.\n",
+        f"{root}/tasks.md": TASKS_TEXT.format(creates=marks),
+        f"{root}/specs/comment-thread/spec.md": SPEC_TEXT,
+    }
+
+
 def _staged(client: Any, target: StageTarget, now: datetime | None) -> StagedChange:
-    """The change of one target: the proposal that the model answers, rendered."""
+    """The change of one target: the plan that the stand-in model answers, written as files."""
     from devops_cli.roadmap.stage.stage import StagedChange
-    from devops_cli.roadmap.stage.stage_change import (
-        pull_request_body,
-        render_change,
-        staging_title,
-    )
+    from devops_cli.roadmap.stage.stage_change import pull_request_body, staging_title
 
     request = {"number": target.item.number, "title": target.item.title}
-    proposal = client.chat_structured("Plan the change.", json.dumps(request), StageProposal)
-    files = render_change(target.change, proposal, set(), created=(now or NOW_DEFAULT).date())
+    reply = client.chat_structured("Plan the change.", json.dumps(request), PlanReply)
+    files = plan_files(target.change, reply, (now or NOW_DEFAULT).date())
     return StagedChange(
         target,
-        staging_title(target.item.number, proposal.summary),
-        pull_request_body(target.item.number, target.change, proposal.pull_request_body),
+        staging_title(target.item.number, reply.summary),
+        pull_request_body(target.item.number, target.change, reply.pull_request_body),
         files,
         True,
     )

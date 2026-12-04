@@ -66,8 +66,8 @@ FILLER = (
 )
 # The evidence of #3255: a real sentence. The pass lists no return that gives one.
 SENTENCE = (
-    "The premise is not false: `form_problems` is defined at src/devops_cli/roadmap/stage/stage_form.py:85 "
-    "and `title_problems` is imported by a test, so both gates exist and can be tightened."
+    "The premise is not false: `title_problems` is defined at src/devops_cli/roadmap/sample.py:85 "
+    "and `body_problems` is imported by a test, so both checks exist and can be tightened."
 )
 # The comments of other roadmap jobs after the comment of the job that stalled the item, as on
 # #3064, #3148 and #3246 (#4799). The owner's login posts the retitle and intake comments, so the

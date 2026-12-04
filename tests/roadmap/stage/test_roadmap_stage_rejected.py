@@ -3,7 +3,6 @@ on the issue, returns the item to New and holds it until its text or a named fil
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -31,7 +30,7 @@ from devops_cli.roadmap.stage.stage_rejected import (
     recorded_rejection,
 )
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
-from tests.support.builders import make_stage_proposal
+from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import (
@@ -594,7 +593,7 @@ def test_a_run_that_names_the_item_stages_a_new_plan_and_the_item_stays_ready(
         github_json({"requested_reviewers": []}),
     )
     no_findings(model_fake)
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     plan = stage_plan(
         store,
@@ -709,19 +708,6 @@ def _staged_second(store: InMemoryRoadmapStore, api: GitHubApiFake) -> tuple[int
 # ── The request ───────────────────────────────────────────────────────────────
 
 
-def _requests(model_fake: ModelFake) -> list[dict[str, object]]:
-    """The planner requests of the run, as JSON."""
-    found: list[dict[str, object]] = []
-    for call_ in model_fake.calls:
-        try:
-            request = json.loads(call_.prompt)
-        except ValueError:
-            continue
-        if isinstance(request, dict) and "body" in request:
-            found.append(request)
-    return found
-
-
 def test_a_staged_plan_clears_the_record_of_the_rejection(
     store: InMemoryRoadmapStore,
     stage_repo: StageRepo,
@@ -742,7 +728,7 @@ def test_a_staged_plan_clears_the_record_of_the_rejection(
         github_json({"requested_reviewers": []}),
     )
     no_findings(model_fake)
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     plan = stage_plan(
         store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(("status=ready",))

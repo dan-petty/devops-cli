@@ -1,10 +1,8 @@
 """The base specs under `openspec/specs/` as the stage job reads them (#3013).
 
-The model gets the purpose and the requirement names of each capability, so that it can choose the
-capability a requirement belongs to. `openspec list --specs --json` names the capabilities, flat as
-`<name>` or nested as `<area>/<name>` (#4622), and the job reads the file of each one. `check_proposal` compares the name of each ADDED requirement
-with the names of the base spec of its capability, and it reads the statement of each base
-requirement to refuse a plan that leaves one naming a removed command (#3287).
+`read_spec` reads the purpose and the requirements of one spec file, and `requirement_text` gives
+the text of a requirement of a capability that a cited command names. `openspec list --specs
+--json` names the capabilities, flat as `<name>` or nested as `<area>/<name>` (#4622).
 """
 
 from __future__ import annotations
@@ -17,9 +15,7 @@ from devops_cli.roadmap.step_files import code_spans
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
-    from devops_cli.openspec.tool import OpenSpecTool
 
 REQUIREMENT_TEXT_MAX_COUNT: Final[int] = 12
 """The maximum number of base requirements that the stage context holds."""
@@ -27,8 +23,6 @@ REQUIREMENT_TEXT_MAX_COUNT: Final[int] = 12
 REQUIREMENT_TEXT_MAX_CHARS: Final[int] = 6000
 """The maximum characters of base requirement text that the stage context holds."""
 
-_SPECS_DIRECTORY: Final[tuple[str, str]] = ("openspec", "specs")
-_SPEC_FILE: Final[str] = "spec.md"
 _PURPOSE: Final[re.Pattern[str]] = re.compile(r"^## Purpose[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 _REQUIREMENT: Final[re.Pattern[str]] = re.compile(r"^### Requirement:[ \t]*(.+?)[ \t]*$", re.M)
 _SCENARIO: Final[str] = "#### Scenario:"
@@ -76,27 +70,6 @@ def read_spec(text: str) -> BaseSpec:
         statements,
         tuple(match.group(1) for match in _SCENARIO_NAME.finditer(text)),
     )
-
-
-def spec_names(tool: OpenSpecTool, source: Path) -> list[str]:
-    """The name of each capability that `openspec list --specs --json` finds in the checkout
-    `source`, in the order of the tool."""
-    listing = tool.read_json(["list", "--specs", "--json"], source)
-    return [spec["id"] for spec in listing["specs"]]
-
-
-def read_base_specs(source: Path, tool: OpenSpecTool | None) -> dict[str, BaseSpec]:
-    """The base spec of each capability that OpenSpec finds under `openspec/specs/` of the
-    checkout `source`, by capability name. With no OpenSpec, the job knows no base spec, as the
-    tool `read_spec` reads none."""
-    specs = source.joinpath(*_SPECS_DIRECTORY)
-    if tool is None or not specs.is_dir():
-        return {}
-    return {
-        name: read_spec(path.read_text(encoding="utf-8"))
-        for name in sorted(spec_names(tool, source))
-        if (path := specs / name / _SPEC_FILE).is_file()
-    }
 
 
 def _matches_spans(statement: str, spans: tuple[str, ...]) -> bool:

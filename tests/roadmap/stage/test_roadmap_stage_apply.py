@@ -27,7 +27,7 @@ from devops_cli.roadmap.stage.stage import (
     render_stage_plan,
 )
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
-from tests.support.builders import make_stage_proposal
+from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import API, github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import (
@@ -107,7 +107,7 @@ def _pushed(repo: StageRepo) -> list[str]:
 def test_a_ready_bug_is_staged_with_one_commit_by_the_app(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake, opened: GitHubApiFake
 ) -> None:
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     applied = _stage(store, stage_repo)
 
@@ -144,7 +144,7 @@ def test_a_ready_bug_is_staged_with_one_commit_by_the_app(
 def test_the_draft_pull_request_holds_the_labels_of_its_title(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake, opened: GitHubApiFake
 ) -> None:
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
     _stage(store, stage_repo)
     assert store._roadmap.issues[5].labels == ("type/docs", "scope/spec")
 
@@ -152,7 +152,7 @@ def test_the_draft_pull_request_holds_the_labels_of_its_title(
 def test_a_refused_label_keeps_the_staged_item_and_notes_in_the_comment(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake, opened: GitHubApiFake
 ) -> None:
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
     store.fail_write(write="label_issue")
     applied = apply_stage(
         store,
@@ -178,7 +178,7 @@ def test_an_unauthenticated_error_from_label_issue_ends_the_run(
 
     from devops_cli.exceptions.git import GitHubUnauthenticatedError
 
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
     with patch.object(store, "label_issue", side_effect=GitHubUnauthenticatedError("bad token")):
         with pytest.raises(GitHubUnauthenticatedError, match="bad token"):
             _stage(store, stage_repo)
@@ -187,7 +187,7 @@ def test_an_unauthenticated_error_from_label_issue_ends_the_run(
 def test_the_clone_keeps_its_head_and_no_worktree_after_a_stage(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake, opened: GitHubApiFake
 ) -> None:
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     _stage(store, stage_repo)
 
@@ -202,7 +202,7 @@ def test_a_staged_item_gets_a_plan_state_comment_an_event_comment_and_a_record(
     """The plan-state comment of the pull request holds the branch and the pull request, and the
     comment of the run holds neither (#6197). It holds no task group. The record holds no copy of
     the groups, and the Status stays."""
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     _stage(store, stage_repo)
 
@@ -258,7 +258,7 @@ def _two_items(stage_repo: StageRepo, store: _CommentRefused, model_fake: ModelF
     for i in range(3, 5):
         store.seed_issue(f"placeholder {i}")
     store.seed_pull("staging PR", head_ref=BRANCH, draft=True)
-    model_fake.answer(make_stage_proposal(), make_stage_proposal())
+    model_fake.answer(make_plan_reply(), make_plan_reply())
     return stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
 
 
@@ -356,7 +356,7 @@ def test_staging_or_stopping_an_item_clears_its_failure_record(
         item,
         {StageRecordKey.FAILED_AT: NOW.isoformat(), StageRecordKey.FAILED_ERROR: "AIClientError"},
     )
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     applied = _stage(store, stage_repo)
 
@@ -395,7 +395,7 @@ def test_a_refused_push_stops_its_item_and_the_others_are_staged(
         store.seed_issue(f"placeholder {i}")
     store.seed_pull("staging PR", head_ref="fix/2-the-job-drops-a-label", draft=True)
     _refuse_pushes_of(stage_repo, "/1-")
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     applied = _stage(store, stage_repo)
 
@@ -420,7 +420,7 @@ def test_a_pull_request_that_cannot_open_leaves_no_remote_branch(
     github_api: GitHubApiFake,
 ) -> None:
     github_api.route("POST", PULLS, github_json({"message": "Validation Failed"}, status=422))
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     applied = _stage(store, stage_repo)
 
@@ -445,7 +445,7 @@ def test_a_refused_draft_deletes_the_pushed_branch_where_the_push_went(
     keeps no branch on `origin`, and the item fails with the error of the refusal (#6710)."""
     stage_repo.git("config", "remote.origin.pushurl", str(tmp_path / "elsewhere.git"))
     github_api.route("POST", PULLS, github_json({"message": "Validation Failed"}, status=422))
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     applied = _stage(store, stage_repo)
 
@@ -469,13 +469,11 @@ def test_a_run_with_nothing_to_stage_writes_nothing(
 
 # ── The report of the plan run (#3037) ────────────────────────────────────────
 
-_SECRET = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
-
 
 def test_the_comment_of_an_item_planned_with_one_call_has_no_report(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, model_fake: ModelFake, opened: GitHubApiFake
 ) -> None:
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
 
     _stage(store, stage_repo)
 
@@ -492,7 +490,7 @@ def test_a_staged_branch_holds_the_commit_that_main_gained_after_the_staged_comm
 ) -> None:
     """The plan reads the staged commit (#3301), and the job pushes it on the default branch of the
     push (#4380): a run takes minutes, and `main` moves in that time."""
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
     plan = stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
     advance_origin(stage_repo, tmp_path, {"later.txt": "later\n"})
 
@@ -512,7 +510,7 @@ def test_a_staged_branch_that_conflicts_with_main_is_not_pushed(
     opened: GitHubApiFake,
     tmp_path: Path,
 ) -> None:
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
     plan = stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))
     advance_origin(stage_repo, tmp_path, {f"openspec/changes/{CHANGE}/proposal.md": "Other.\n"})
 
@@ -530,7 +528,7 @@ def test_the_report_names_the_staged_commit_that_the_probe_read(
     opened: GitHubApiFake,
     tmp_path: Path,
 ) -> None:
-    model_fake.answer(make_stage_proposal())
+    model_fake.answer(make_plan_reply())
     advance_origin(stage_repo, tmp_path, {"later.txt": "later\n"})
 
     plan = stage_plan(store, repo=STAGE_REPO, source=stage_repo.clone, filters=parse_filters(()))

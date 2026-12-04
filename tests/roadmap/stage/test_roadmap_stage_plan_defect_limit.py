@@ -22,7 +22,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.stage.stage import StageFailure, StagePlan
 from devops_cli.roadmap.stores.store import StageRecordKey
-from tests.support.builders import make_stage_proposal
+from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import (
@@ -65,8 +65,6 @@ PROBLEMS = (
 )
 # The reason of a plan run that stops after the checks refused a reply (#4491).
 STOP = "The plan run stopped: the run reached its request limit of 40."
-# A path that the plan changes and that the clone does not hold, so the `paths` gate refuses it.
-MISSING = "tests/test_missing.py"
 
 
 def _record(store: InMemoryRoadmapStore, number: int) -> dict[str, str]:
@@ -303,8 +301,8 @@ def _plan_answers(model_fake: ModelFake, **proposal: Any) -> None:
     def plan(prompt: str) -> Any:
         request = json.loads(prompt)
         if "plan" in request or request["number"] != 1:
-            return make_stage_proposal()
-        return make_stage_proposal(**proposal)
+            return make_plan_reply()
+        return make_plan_reply(**proposal)
 
     no_findings(model_fake)
     model_fake.answer(plan)
@@ -326,25 +324,6 @@ def test_a_staged_item_clears_its_count(
     assert StageRecordKey.BRANCH.value in record
     assert StageRecordKey.PLAN_DEFECTS.value not in record
     assert StageRecordKey.PLAN_DEFECTS_BODY.value not in record
-
-
-def _placeholders() -> Any:
-    """A reply with `x` or `placeholder` in every text of the plan."""
-    group = (
-        make_stage_proposal()
-        .groups[0]
-        .model_copy(
-            update={
-                "test": "x",
-                "implementation": "placeholder",
-                "documentation": None,
-                "verify": "x",
-            }
-        )
-    )
-    return make_stage_proposal(
-        why="x", existing_tool="placeholder", feasibility=["x"], groups=[group]
-    )
 
 
 def test_plan_unreadable_counts_toward_the_limit() -> None:

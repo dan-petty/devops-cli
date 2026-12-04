@@ -8,17 +8,11 @@ module.
 from __future__ import annotations
 
 import ast
-import re
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Final
 
 _TARGET_CONSTANT: Final[str] = "REGISTRY_COUNTS"
-_TESTS_DIRECTORY: Final[str] = "tests"
-_TEST_MODULE_NAME: Final[re.Pattern[str]] = re.compile(
-    r"\btests/(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+\.py\b"
-)
 
 
 @dataclass(frozen=True)
@@ -148,41 +142,3 @@ def declarations_in(path: Path) -> tuple[Declaration, ...]:
         )
         for line, value in _declared_values(tree)
     )
-
-
-def matches(
-    table: Sequence[RegistryCount],
-    texts: Sequence[str],
-    paths: Sequence[str],
-) -> list[RegistryCount]:
-    """Return each entry whose token appears in `texts` or in `paths`, with `path:line`."""
-    matched: list[RegistryCount] = []
-    seen: set[tuple[str, int, str]] = set()
-    for entry in table:
-        if any(entry.token in text for text in texts) or any(entry.token in path for path in paths):
-            key = (entry.declaring_path, entry.line, entry.token)
-            if key not in seen:
-                seen.add(key)
-                matched.append(entry)
-    return matched
-
-
-def missing_test_paths(
-    root: Path | Any,
-    texts: Sequence[str],
-) -> list[str]:
-    """Read the test module names of each text, keep the ones that name no file of the commit,
-    and return them sorted."""
-    found: set[str] = set()
-    for text in texts:
-        for match in _TEST_MODULE_NAME.finditer(text):
-            path = match.group(0)
-            if hasattr(root, "has") and callable(root.has):
-                exists = bool(root.has(path))
-            elif isinstance(root, Path):
-                exists = (root / path).is_file()
-            else:
-                exists = path in root
-            if not exists:
-                found.add(path)
-    return sorted(found)

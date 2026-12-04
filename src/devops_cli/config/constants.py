@@ -3898,11 +3898,6 @@ CONST_ROADMAP_STAGE_SPEC_MAX_CHARS: Final[int] = 16000
 # So the file is at most about 2 x (128 KiB + 8,000 characters) in size.
 CONST_ROADMAP_STAGE_REFUSED_REPLY_MAX_BYTES: Final[int] = 131_072
 CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS: Final[int] = 8_000
-# A fact of a plan that reads back with another value (#5952): the Job log and the error give the
-# two values at the first difference, each masked and cut to this many characters. A text starts
-# this many characters before its first different character, so the log shows what comes before.
-CONST_ROADMAP_READ_BACK_VALUE_MAX_CHARS: Final[int] = 200
-CONST_ROADMAP_READ_BACK_TEXT_BEFORE_CHARS: Final[int] = 40
 # A failure of the plan run for a broken schema (#4269) names at most 3 violations. Each of their
 # texts (the location, the type and the message) is masked for secrets and cut to 200 characters,
 # so the failure line, the log and the refused-reply file stay small and hold no model text of any
@@ -4194,9 +4189,6 @@ CONST_ROADMAP_IMPLEMENT_DEADLINE_LOG_LINES: Final[int] = 20
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS: Final[str] = "roadmap.devops-cli/progress"
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT: Final[str] = "roadmap.devops-cli/progress-at"
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED: Final[str] = "roadmap.devops-cli/stalled"
-# The characters of all the words of a verification command. A word of 300000 characters made
-# `execve` fail with E2BIG (#3263).
-CONST_ROADMAP_IMPLEMENT_VERIFY_CHARS: Final[int] = 2000
 CONST_ROADMAP_RUN_STATE_FILENAME: Final[str] = "schedule.json"
 # The Service's intake record beside schedule.json: what intake decided and left (#1360).
 CONST_ROADMAP_INTAKE_RECORD_FILENAME: Final[str] = "intake.json"

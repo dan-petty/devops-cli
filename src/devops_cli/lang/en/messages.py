@@ -3618,27 +3618,6 @@ class RoadmapMessages:
     agent_hooks_install_failed: str = "The install of the git hooks failed: {output}"
     runner_tools_ready: str = "All {count} runner tools are on PATH and run."
     implement_phase_left_out: str = "The run left item #{item} out: {reason}"
-    search_reason_start: str = "it does not start with `! git grep`"
-    search_reason_option: str = "the option `{word}` is not allowed (the options are {letters})"
-    search_reason_no_text: str = "it gives no text to search"
-    search_reason_literal: str = (
-        "the text `{word}` is not a literal of letters, digits, spaces and the signs {signs}"
-    )
-    search_reason_no_path: str = "it gives no path"
-    search_reason_path: str = "the word `{word}` is not a path of the checkout"
-    search_reason_e_value: str = "the option `-e` has no literal after it"
-    search_reason_e_dash: str = "the text `{word}` starts with `-`, so it is not an `-e` literal"
-    search_reason_e_forms: str = (
-        "the word `{word}` is not allowed with `-e`, so use one literal, or `-e` literals and then "
-        "`--`"
-    )
-    verify_reason_unparsed: str = "it is not a valid command line"
-    verify_reason_bytes: str = "a word holds a NUL byte or a character that cannot be encoded"
-    verify_reason_long: str = "it is longer than {limit} characters"
-    verify_reason_program: str = "`{program}` is not one of: {allowed}"
-    verify_reason_git: str = (
-        "`git` runs only as the negative search `! git grep -n <literal> -- <paths>`"
-    )
     # `devops roadmap implement` as a job (#2665): why it leaves an item out, and its plan.
     implement_left_not_ready: str = "Its Status is {status}, not Ready or Planned."
     implement_left_not_staged: str = (
@@ -4257,10 +4236,6 @@ class RoadmapMessages:
     stage_finding_where: str = "{part} ({section})"
     stage_finding_where_capability: str = "{part} {capability} ({section})"
     stage_finding_quote: str = ' Evidence: "{quote}"'
-    stage_comment_findings: str = (
-        "\n\nA model review of the plan found these points. They stop no draft, and a second "
-        "agent judges them:\n\n{findings}"
-    )
     stage_comment_open_findings: str = (
         "\n\nA model review of the plan found these open findings. The review of this pull "
         "request reads them in the plan-state comment:\n\n"
@@ -4288,12 +4263,6 @@ class RoadmapMessages:
     stage_probe_touched: str = "Commit {commit} last added or removed its text."
     stage_probe_name_never: str = "No commit in the history added or removed its text."
     stage_probe_skipped: str = "Not probed, the bound of {bound} commands is reached: {items}"
-    # A plan that says a call site runs no named check, while the staging commit calls the check in
-    # the body of the call site or of a helper of it, or in another source file (#3416).
-    stage_probe_claim_found: str = (
-        "`{name}` is called at {where}, so the plan claim that `{site}` runs no such check is "
-        "false."
-    )
     stage_kept_reason: str = (
         "The branch holds {count} commit(s) by another author past the default branch, so the "
         "job keeps the branch and its draft."
@@ -4564,551 +4533,41 @@ class RoadmapMessages:
             "pull_reviewers": "the pull request author is not the owner",
         }
     )
-    stage_none: str = "None."
-    stage_fits_one_pr: str = "The change fits one pull request."
-    stage_pending_review: str = (
-        "Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD)."
-    )
-    stage_bad_path: str = "'{path}' is not a path inside the repository."
-    stage_bad_change_path: str = (
-        "`{path}` is the change folder or a path under it. A task group must not change or "
-        "create `openspec/changes` or a path under it."
-    )
-    stage_own_change_changes: str = (
-        "`{path}` is under `{change}`. A task group must not change files of its own change."
-    )
-    stage_own_change_task: str = (
-        "Group {group} names `{path}` in a task. A task must not name a path of the "
-        "plan's own change folder."
-    )
-    stage_scenario_untested_code: str = (
-        "Scenario '{scenario}' names `{code}` with no behavior test."
-    )
-    stage_scenario_no_behavior_task: str = (
-        "Scenario '{scenario}' of requirement '{requirement}' has no behavior task."
-    )
-    stage_scenario_config_proof: str = (
-        "Scenario '{scenario}' names `{path}`, a manifest, a workflow or a config file that the "
-        "plan changes. Name in its `when` or its `then` the validator command or the live check "
-        "that proves it, such as `uv run devops ci --check --only k8s`. A test that reads the "
-        "file asserts a value of it, and it is no proof."
-    )
-    stage_reference_uncovered_file: str = (
-        "The quoted search lists `{path}`. Add a task group or a design decision for it."
-    )
-    stage_problem_reference_uncovered: str = (
-        "The move plan leaves out `{path}`. Add a task group that changes it or mark it "
-        "unchanged with a reason."
-    )
-    stage_reference_no_reason: str = "The reference `{path}` is unchanged, but gives no reason."
     stage_bad_capability: str = (
         "'{capability}' is not a name. Use lowercase letters and digits joined by single hyphens, "
         "and a slash between the area and the name of a nested capability."
     )
-    stage_problem_purpose: str = (
-        "The capability {capability} is not in openspec/specs/, so its entry needs a purpose of "
-        "at least {count} characters."
-    )
-    stage_problem_modified: str = (
-        "The capability {capability} is not in openspec/specs/, so it has no requirement to "
-        "modify, rename or remove. Add the requirements instead."
-    )
-    stage_problem_keyword: str = "The requirement {requirement} does not say SHALL or MUST."
     # A requirement text that the strict OpenSpec validation of the spec refuses (#4524).
     stage_problem_requirement_long: str = (
         "The text of the requirement {requirement} has {length} characters, and the most is "
         "{limit}. Move the details into a scenario, or split the requirement."
-    )
-    stage_problem_text_short: str = (
-        "The text of {field} has {length} characters, and the least is {least}. Write a real "
-        "sentence."
     )
     stage_problem_text_placeholder: str = (
         "The text of {field} is the placeholder `{text}`. Write the real text."
     )
     # A free-text field of a model reply that holds a placeholder (#3478).
     reply_placeholder: str = "The text is a placeholder. Write the real text."
-    stage_problem_no_quote: str = (
-        "The feasibility list quotes no line of the probes, word for word. Quote at least one "
-        "line of the probes in feasibility."
-    )
-    # A feasibility line that names an earlier reply or corrects the model (#4111).
-    stage_problem_meta_text: str = (
-        "The feasibility line {line} holds the phrase `{phrase}`, which refers to an earlier "
-        "reply or corrects the model. Write the system fact alone."
-    )
-    stage_problem_no_cost: str = (
-        "builds_own is true, and existing_tool gives no cost. Write the tokens to build the code "
-        "(for example `80k tokens`) and the time (for example `4 hours`)."
-    )
-    stage_problem_message_file: str = (
-        "A task text names `MESSAGES.roadmap`, and no group lists `{path}` in `changes`. Add the "
-        "message to that file, and list the file in the group that adds it."
-    )
-    # A plan that adds a rule of the plan check gives the test that accepts its own plan (#3404).
-    stage_problem_self_acceptance: str = (
-        "A behavior group changes `{path}`, and no group test builds the plan's own "
-        "`StageProposal` and asserts that `content_problems` returns no problem. Add a group test "
-        "that builds the plan's own `StageProposal` and asserts that `content_problems` returns "
-        "no problem for it, because the rule that the plan adds judges the plan itself."
-    )
-    # A plan that adds or changes a gate quotes the defect the gate refuses (#3386).
-    stage_problem_gate_defect_quote: str = (
-        "A group changes `{path}`, and feasibility quotes no defective text in a code span. "
-        "Feasibility must quote the defective text that the gate refuses in a code span."
-    )
-    # A plan that adds or changes a gate tests that the check fails on the base (#3386).
-    stage_problem_gate_defect_test: str = (
-        "A group changes `{path}`, and the test task does not state that it fails on the base. "
-        "The test task must quote the defective text and state that it fails on the base."
-    )
-    # A plan whose gate test skips a case states the non-goal (#3386).
-    stage_problem_gate_non_goal: str = (
-        "A gate test skips a case, and the plan does not state a non-goal. "
-        "The plan must state the skipped case as a non-goal in the decisions, rejected alternatives or spec delta."
-    )
-    # A plan that adds a field to StageProposal updates the prompt reply keys (#3328).
-    stage_problem_prompt_key: str = (
-        "A group adds the field `{field}` to `StageProposal`, and no group updates `{path}` with "
-        "the reply key. Add a group that changes `{path}` and lists the reply key bullet and its "
-        "rule."
-    )
-    # A plan that names a security trigger has non-blank security text in design.md (#3247).
-    stage_problem_security: str = (
-        "The plan matches the security trigger `{trigger}` and has no security text. Add a "
-        "non-blank `## Security` section to `design.md`."
-    )
-    # A plan with a decision requires at least one rejected alternative with a fact (#3257).
-    stage_problem_no_alternative: str = (
-        "The plan states the decision '{decision}' and gives no rejected alternative. Add at least "
-        "one alternative to the `## Rejected alternatives` section of `design.md`."
-    )
-    stage_problem_alternative_fact: str = (
-        "The rejected alternative '{alternative}' gives only an opinion. State a fact: a cited path "
-        "or symbol, a line, a quoted command output, or a number."
-    )
-    # An other group that changes only tests names the test function that it updates (#3433).
-    stage_problem_test_only: str = (
-        "The group '{title}' changes only tests, and its implementation names no test function in "
-        "a code span. Name the test function that the group updates in a code span, or remove the group."
-    )
-    # A plan that introduces a command or program states its runner capabilities in feasibility (#3258).
-    stage_problem_runner_command: str = (
-        "The plan adds '{command}' to the Job, but Feasibility names no runner capability for "
-        "it ({capability})."
-    )
-    stage_problem_runner_verify: str = (
-        "The verify command runs '{program}' from NOT_IN_RUNNER, but Feasibility names no runner "
-        "capability for it ({capability})."
-    )
-    # A plan states the work of each task once: a duplicate task spends the budget of the group on
-    # no change (#3456).
-    stage_group_one: str = "group {first}"
-    stage_group_two: str = "groups {first} and {second}"
-    stage_problem_duplicate_task: str = (
-        "Task {first} and task {second} of {groups} state the same work. Write the work once, in "
-        "one task."
-    )
-    stage_problem_what_changes_path: str = (
-        "A What Changes item names `{path}`, and no group lists it in `changes` or `creates`. List "
-        "the path in the group that changes or creates it, or remove it from What Changes."
-    )
-    stage_problem_skip_with_specs: str = "skip_specs is true, and the reply still gives specs."
-    stage_problem_no_specs: str = "skip_specs is false, and the reply gives no spec delta."
-    stage_problem_specs_not_needed: str = (
-        "skip_specs is false, and every path in `changes` is under {prefixes}. These paths need "
-        "no spec delta. Set skip_specs to true and give no specs."
-    )
-    stage_problem_duplicate_requirement: str = (
-        "The requirement {requirement} is in the added requirements of {capability}, and "
-        "openspec/specs/{capability}/spec.md already has it. Change it with modified, or give "
-        "the new requirement another name."
-    )
-    # A rename that `openspec archive` refuses, or a removal that it skips, and that `openspec
-    # validate --strict` passes (#5340).
-    stage_problem_rename_unknown: str = (
-        "The renamed requirement {requirement} is not in openspec/specs/{capability}/spec.md. "
-        "Give the exact name of a requirement of that spec as from_name."
-    )
-    stage_problem_rename_taken: str = (
-        "The new name {requirement} of a renamed requirement is in "
-        "openspec/specs/{capability}/spec.md already. Give to_name a name that the spec does not "
-        "have."
-    )
-    stage_problem_remove_unknown: str = (
-        "The removed requirement {requirement} is not in openspec/specs/{capability}/spec.md. "
-        "Give the exact name of a requirement of that spec."
-    )
-    # An added requirement removes a command or an option, and a base requirement of the capability
-    # still names it: the archive would leave both in the living spec (#3287).
-    stage_problem_stale_command: str = (
-        "The requirement {requirement} of openspec/specs/{capability}/spec.md names `{command}`, "
-        "and an added requirement says that `{command}` must not exist. Change that requirement "
-        "with modified and write its text without `{command}`, or keep the command."
-    )
-    stage_problem_stale_command_text: str = (
-        "The modified requirement {requirement} of {capability} keeps `{command}`, and an added "
-        "requirement says that `{command}` must not exist. Write the modified text without "
-        "`{command}`."
-    )
-    stage_problem_criterion: str = (
-        'The issue lists the acceptance criterion "{criterion}", and `criteria` has no entry with '
-        "this text. Add an entry that copies the text, with the number of the group that "
-        "delivers it or pending-person and a reason."
-    )
-    stage_problem_criterion_unknown: str = (
-        'The entry of `criteria` for "{criterion}" is no acceptance criterion that a '
-        "person wrote in the issue body. Copy the text of a top-level item under the heading "
-        "`Acceptance criteria` or give an empty list."
-    )
-    stage_problem_criterion_group: str = (
-        'The entry of `criteria` for "{criterion}" names group {group}, and the plan has '
-        "{count} groups."
-    )
-    stage_problem_refine_decisions: str = (
-        "The refine block holds Chosen decisions, but `decisions` is empty."
-    )
-    stage_problem_refine_rejected: str = (
-        "The refine block holds Rejected alternatives, but `rejected` is empty."
-    )
-    stage_criterion_bad_group: str = "A criterion group is a number from 1, not {group}."
-    stage_criterion_no_reason: str = (
-        'The criterion "{criterion}" is pending-person and has no reason.'
-    )
-    stage_criteria_title: str = "Criteria"
-    # The section of a proposal that records a weakened check (#3320, #3490). The plan reader reads
-    # a bullet of the section by this form, and `{check}` names a test as `path::name`.
-    stage_weakened_checks_title: str = "Weakened checks"
-    stage_weakened_entry: str = "**{check}**: Stopped: {stopped} Safeguard: {safeguard}"
-    # A line starts with a fixed word, so that a criterion cannot start a block (a heading or a task).
-    stage_criteria_line: str = "Group {group}: {criterion}"
-    stage_criteria_pending: str = "Pending person: {entry}"
-    stage_problem_path: str = (
-        "Group {group} names `{path}` in {place}. The staged commit has no such file, and no "
-        "group up to group {group} creates it. Name a file that exists. In a stage reply, make "
-        "the group that creates it list it in `creates`. In a change folder, add the ` (new)` "
-        "mark to the path on the `Changes:` line of `tasks.md`. {hint}"
-    )
-    stage_problem_model_attribute: str = (
-        "The plan reads `{reference}`, but `{path}` defines no such field. "
-        "Add `{path}` to a group's `changes`."
-    )
-    # A design claim about a class under `src/` quotes the class at the staged commit (#3407).
-    stage_problem_class_claim: str = (
-        "The plan names `{name}` in the {section} and gives no code span that holds text of the "
-        "class at the staged commit. Add a code span with a line of `{name}`, or name no class."
-    )
-    # A design claim about a member of a class under `src/` names a member that the class body
-    # defines (#3458).
-    stage_problem_class_member: str = (
-        "The plan names `{name}.{member}` in the {section}, and the class `{name}` at the staged "
-        "commit defines no `{member}` member. Name a member that the class defines, or name no "
-        "member."
-    )
-    # A design claim that names a module under `src/` quotes a statement of that module (#3458).
-    stage_problem_module_quote: str = (
-        "The plan names `{path}` in the {section} and gives no code span that holds a statement "
-        "of that module at the staged commit. Add a code span with a line of `{path}`, or name no "
-        "module."
-    )
-    stage_problem_verify: str = (
-        "Group {group} gives the `verify` command `{command}`. A `verify` command starts with "
-        "`uv run devops`, such as `uv run devops ci test tests/roadmap/test_feature.py`, or is a "
-        "`! git grep -n <name>` check that a name is gone. Give a command of one of these forms."
-    )
-    stage_problem_verify_backtick: str = (
-        "Group {group} gives the `verify` command `` {command} ``, and it holds a backtick. The "
-        "plan writes the command in a code span, and a backtick ends that span. Give a command "
-        "with no backtick."
-    )
-    stage_problem_verify_run: str = (
-        "Group {group} gives the `verify` command `{command}`, and the step cannot run it: "
-        "{reason}. Give `uv run devops <command>` or `! git grep -n <name> src/ tests/`."
-    )
-    stage_problem_behavior_verify_test: str = (
-        "Group {group} gives the `verify` command `{command}`, which runs no test module of the "
-        "group. Run {module}."
-    )
-    stage_problem_manifest_kind: str = (
-        "Group {group} has the kind other and changes `{path}`. "
-        "Use the kind manifest for a group that creates or changes a case path."
-    )
-    stage_problem_manifest_verify: str = (
-        "Group {group} gives the `verify` command `{command}`. The `verify` command of a manifest "
-        "group must be `uv run devops ci test` followed by a path of the group or its folder."
-    )
-    stage_problem_task: str = (
-        "Group {group} ({title}) has the {part} task `{text}`, and it holds one word. A task "
-        "holds a verb and an object, such as `Add a test in tests/roadmap/test_feature.py for "
-        "<behavior>`. Write the task as a sentence."
-    )
-    stage_problem_test_path: str = (
-        "Group {group} creates `{path}`, and the directory `{directory}` does not mirror the code "
-        "that the plan changes. A new test goes in {expected}. Move it there."
-    )
-    stage_test_path_mirror: str = (
-        "the folder under `tests/` that mirrors the package of the source code that it tests, "
-        "and never in `tests/invariants/`"
-    )
-    stage_problem_move_prefix: str = (
-        "Group {group} moves the prefix `{prefix}` in `{folder}`, and the staged tree also holds "
-        "`{path}`. No group names `{path}` in `changes`. List every module of the prefix in the "
-        "group that moves it, or in a later group."
-    )
-    stage_problem_move_verify: str = (
-        "Group {group} gives the `verify` command `{command}` for the moved prefix `{prefix}`, "
-        "and its literal `{literal}` names one module of the moved prefix. Search the dotted "
-        "prefix, such as `{expected}`, so the check covers every module."
-    )
-    stage_problem_group_files: str = (
-        "Group {group} ({title}) lists {count} paths in `changes`. A task group allows at most "
-        "{limit} paths in `changes`, unless the group is a prefix move. Split the group into "
-        "smaller task groups."
-    )
     cleanup_round: str = (
         "The cleanup row of {repo} deleted {deleted} branch(es), kept {kept}, found {young} orphan "
         "mark(s) too young and judged {rejected} closed plan(s)."
     )
     cleanup_failed: str = "The cleanup of {count} item(s) failed: {items}."
     cleanup_sigterm: str = "SIGTERM stopped the cleanup. The next round runs it again."
-    stage_problem_search_no_hit: str = (
-        "Group {group} gives the `verify` command `{command}` with the literal `{literal}`, and "
-        "the staged tree holds no match. A search that finds nothing already passes before the "
-        "change and proves nothing. Search a name that exists before the change."
-    )
-    stage_problem_search_created: str = (
-        "Group {group} gives the `verify` command `{command}` with the literal `{literal}`, and "
-        "the plan creates `{path}`, whose import path `{import_path}` contains the literal. The "
-        "search can never pass on the produced tree. Search a name that the plan does not keep."
-    )
-    stage_problem_path_later: str = (
-        "Group {group} names `{path}` in {place}. The staged commit has no such file, and group "
-        "{later} creates it after group {group}. Move group {later} before group {group}, or "
-        "move the work that needs `{path}` into group {later} or a group after it."
-    )
-    stage_problem_dependencies: str = (
-        "The open pull request #{pull} changes `{path}`, and no entry of `dependencies` names it. "
-        "Add an entry that names #{pull} and `{path}`, or show in that entry why the overlap is "
-        "no dependency."
-    )
-    stage_problem_creates: str = (
-        "The open issue #{number} plans to create `{path}`. This plan creates it too. Remove the "
-        "path from this plan, or wait until #{number} closes."
-    )
-    stage_problem_open_change_evidence: str = (
-        "The feasibility line cites `{path}`, the proposal or design of a change that is not "
-        "archived. Prove the claim with the source at the staged commit, not with another "
-        "change's plan."
-    )
-    stage_problem_citation_stale: str = (
-        "The {field} of the plan cites `{path}`, and the staged file holds no such text there. "
-        "Cite the text of the line in a code span at the staged commit, or cite a symbol as "
-        "`path:def name` or `path:class name`, which stays true when the line moves."
-    )
-    stage_problem_citation_short: str = (
-        "The {field} of the plan cites `{path}` with fewer than {least} characters of the line. "
-        "Quote at least {least} characters of the line, or cite a symbol as `path:def name` or "
-        "`path:class name`."
-    )
-    stage_problem_registry: str = (
-        "The plan adds the item {token} but names no task for `{path}` ({location}). Add a task "
-        "that names the declared path."
-    )
-    stage_problem_missing_test_file: str = (
-        "The test path `{path}` names no file of the staged commit. Correct the path or add the "
-        "test file. {hint}"
-    )
-    stage_problem_missing_caller: str = (
-        "The plan changes `{function}` and leaves out `{path}`, which calls it."
-    )
-    stage_problem_missing_perimeter_test: str = (
-        "The plan changes `{path}` and leaves out `{test}`, a test that references the manifest. "
-        "Add the test to the `Changes:` line of the group that changes the manifest: the "
-        "implement job cannot edit a test outside that list."
-    )
-    stage_problem_missing_module_test: str = (
-        "Group {group} changes `{path}` and names no existing test of that module. Add `{test}` "
-        "to `reads`, to the `Changes:` line or to a task of the group: the implement job cannot "
-        "edit a test that the plan leaves out."
-    )
-    stage_problem_constant_mismatch: str = (
-        "{constant} is {staged} in the staged tree, but the plan says {plan}."
-    )
-    stage_problem_constant_undefined: str = (
-        "The plan claims the constant '{constant}' with the value {value}, but the staged "
-        "tree does not define that name as a module-level integer."
-    )
-    stage_problem_trace_tool: str = (
-        "The Feasibility section names the tool `{tool}`, but the run did not call it."
-    )
-    stage_problem_trace_path: str = (
-        "The Feasibility section states that `{path}` was read, but the run did not read it."
-    )
-    stage_problem_command_reference: str = "The plan cites `{command}`: {problem}."
-    stage_problem_mcp_exposure_key: str = "The plan cites the MCP exposure table key {key}, but CONST_MCP_EXPOSURE_TABLE does not have it."
-    stage_path_same_name: str = "These files have the same name: {names}."
-    stage_path_no_same_name: str = "No file has this name."
-    stage_path_places: dict[str, str] = field(
-        default_factory=lambda: {
-            "reads": "`reads`",
-            "changes": "`changes`",
-            "task": "a task",
-            "verify": "`verify`",
-        }
-    )
-    stage_impact_line: str = "{kind}: {paths}"
-    stage_impact_code: str = "Code"
-    stage_impact_documents: str = "Documents"
-    stage_impact_tests: str = "Tests"
-    # The line under the heading of a task group: its kind, and the files that it reads and changes.
-    # The plan reader reads the kind from this line (#5205).
-    stage_group_files: str = "Kind: {kind}. Reads: {reads}. Changes: {changes}."
     # The empty value of `reads` ends in no stop of its own: `stage_group_files` ends the sentence.
     stage_group_no_reads: str = "none"
     stage_group_new: str = " (new)"
-    # The line under the files line of a group that creates a path: each created path in a code span
-    # and its estimated number of lines. The plan reader reads them from this line (#5217).
-    stage_group_new_lines: str = "New lines: {lines}"
-    # The last line of `## Existing Tool Considered` of the proposal when the plan builds its own
-    # tool instead of adopting one. The plan reader reads the cost mark from it (#5217).
-    stage_builds_own: str = "This change builds its own tool."
-    # The line under the kind and the files of a group: the identifiers that a behavior group adds,
-    # each in a code span. The plan reader reads them from this line (#3453).
-    stage_group_adds: str = "Adds: {adds}"
-    stage_bad_block_start: str = (
-        "The text '{text}' starts with a mark of markdown (a heading, a quote, a list marker, a "
-        "box, a rule, a fence or a comment). Start it with a word."
-    )
-    stage_blank_text: str = "A task text holds only full stops and spaces."
-    stage_bad_creates: str = "'{path}' is in creates, and it is not in changes."
-    stage_creates_no_estimate: str = (
-        "'{path}' is in creates, and it has no line estimate. Give its estimated number of lines "
-        "in creates_lines."
-    )
-    stage_estimate_not_creates: str = "'{path}' is in creates_lines, and it is not in creates."
-    stage_bad_living_spec: str = (
-        "'{path}' is under openspec/specs/, and only openspec archive writes living specs. "
-        "Name a file of the change folder instead."
-    )
     # The implement step reads a verification command from the line `Verification:` under a task,
     # and from no other text (`step_files`). So a task is its work, a line break, and that line.
     # The command is the code span that starts with `$ `. The step reads no other code span as one.
     stage_task_test: str = "{test}\n  - Verification: `$ {verify}` fails on the base"
-    stage_task_pass: str = "{work}\n  - Verification: `$ {verify}` passes"
-    stage_task_process: str = "{work}, and run this check by hand: {process}"
-    stage_task_documents: str = "{work}\n  - Verification: `$ uv run devops ci docs` passes"
-    # The step that regenerates the documents. A group that changes a command, an option or a
-    # message ends its documents task with it. The plan reader splits the task at this text.
-    stage_task_regenerate: str = ", and run `{command}`"
-    # A documentation text that starts with a path gets the verb Edit, and the path in a code span.
-    stage_document_path: str = "Edit `{path}`{rest}"
-    stage_kind_no_test: str = (
-        "The group '{title}' has the kind behavior, and it has no test. "
-        "Give it the failing test to write first."
-    )
-    stage_kind_no_verify: str = (
-        "The group '{title}' has the kind behavior, and it has no verify. "
-        "Give it the command that runs its test."
-    )
-    stage_kind_behavior_process: str = (
-        "The group '{title}' has the kind behavior, and it has a process. "
-        "Its test is its check, so set process to null."
-    )
-    stage_kind_no_source: str = (
-        "The group '{title}' has the kind behavior, and it changes no path under src/ that is "
-        "code: a .py file outside the knowledge base. A prompt, a pin, a template or other data "
-        "under src/ is no code. Use the kind manifest for a group that changes only a rule, a "
-        "dashboard or a case file, and the kind other for a group with no test. Or add the path of "
-        "the code that it changes."
-    )
-    stage_kind_other_test: str = (
-        "The group '{title}' has the kind other, and it has a test. "
-        "A group of this kind has no test, so set test to null."
-    )
-    stage_kind_no_check: str = (
-        "The group '{title}' has the kind other, and it has neither verify nor process. "
-        "Give it the command or the steps that prove it."
-    )
-    stage_kind_two_checks: str = (
-        "The group '{title}' has the kind other, and it has both verify and process. "
-        "Keep one of them."
-    )
-    stage_kind_manifest_no_test: str = (
-        "The group '{title}' has the kind manifest, and it has no test. "
-        "Give it the failing case to write first."
-    )
-    stage_kind_manifest_no_verify: str = (
-        "The group '{title}' has the kind manifest, and it has no verify. "
-        "Give it the command that runs its case."
-    )
-    stage_kind_manifest_process: str = (
-        "The group '{title}' has the kind manifest, and it has a process. "
-        "Its case is its check, so set process to null."
-    )
-    stage_kind_adds_other: str = (
-        "The group '{title}' has the kind {kind}, and it has adds. "
-        "Only a behavior group adds an identifier, so set adds to an empty list."
-    )
     stage_title_lead: str = "plan #{number} "
     stage_title_long: str = (
         "The title of item {number} would have {length} characters after the colon, and the "
         "limit is {limit}. The summary of the plan does not fit the number of this item."
     )
-    stage_summary_blank: str = "The summary has no text. Write a summary of the plan."
-    stage_summary_cut: str = (
-        "The summary ends with `...`, so it reads as a cut text. Write a whole summary."
-    )
-    stage_summary_long: str = (
-        "The summary has {length} characters in the title, and the limit is {limit}. "
-        "A handle or a link gets a code span in the title, and an emoji counts as two. "
-        "Write a shorter summary."
-    )
-    # The plan check of a plan pull request (#3201): the reader of the change folder and the
-    # problems that the command reports.
-    plan_read_missing_file: str = "The change folder has no `{name}`."
-    plan_read_bad_proposal: str = "`proposal.md` has no `## Why` section."
-    plan_read_bad_weakened: str = (
-        "`proposal.md` holds a line in `## Weakened checks` that is no entry: {text}. The form is "
-        "`- **<check>**: Stopped: <stopped> Safeguard: <safeguard>`."
-    )
     plan_read_bad_tasks: str = "`tasks.md` holds a group with no `Reads: ... Changes: ...` line."
-    plan_read_bad_reference: str = (
-        "`design.md` holds a line in `## Unchanged references` that is no entry: {text}. The form "
-        "is `- `<path>` (<kind>): <reason>`."
-    )
-    plan_read_bad_task: str = "`tasks.md` holds a task that the reader cannot read: {text}"
-    # The reason of a malformed `Adds:` line of a group (#3453).
-    plan_read_adds_outside_span: str = (
-        "The `Adds:` line of a group names {text} outside a code span. Write each identifier that "
-        "the group adds in a code span, such as `_delivery_title`."
-    )
-    plan_read_bad_group: str = "Group `{title}` breaks a rule of the plan: {reason}"
-    plan_read_bad_verification: str = (
-        "Group {group} names the verification `{command}`, and the step cannot run it: {reason}."
-    )
-    plan_read_unmarked_verification: str = (
-        "Group {group} names the verification span `{command}` that does not start with `$ `. Add"
-        " `$ ` before the command, as in `$ uv run devops ci test <path>`."
-    )
-    plan_read_bad_criterion: str = (
-        "`tasks.md` holds a criterion that the reader cannot read: {text}"
-    )
-    plan_read_bad_criterion_model: str = (
-        "`tasks.md` holds a criterion that breaks a rule of the plan: {text} ({reason})"
-    )
-    plan_read_bad_requirement: str = (
-        "`{path}` holds a requirement with no scenario, so the reader cannot read it."
-    )
-    plan_read_bad_rename: str = "`{path}` holds a RENAMED line with no pair: write each FROM line with its TO line after it."
-    plan_read_bad_removal: str = (
-        "`{path}` holds a removed requirement with no `**Reason**:` line, so the reader cannot read "
-        "it."
-    )
-    plan_read_bad_spec: str = "`{path}` is no spec delta under `specs/<capability>/`."
-    plan_check_folder_none: str = "The head holds no change folder `openspec/changes/{issue}-*/`."
-    plan_check_folder_many: str = (
-        "The head holds {count} change folders for issue #{issue}: {folders}."
-    )
+    plan_folder_none: str = "The head holds no change folder `openspec/changes/{issue}-*/`."
+    plan_folder_many: str = "The head holds {count} change folders for issue #{issue}: {folders}."
     # The dry runs of `devops roadmap` (#412, #1125): the requests a run makes, none made.
     plan_dry_run: str = (
         "Dry run: no request was made. A run makes these requests, in order; a value in "
