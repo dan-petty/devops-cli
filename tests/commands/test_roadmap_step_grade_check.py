@@ -59,3 +59,42 @@ def test_grade_check_cli_writes_json_result_on_off_mode(
     payload = json.loads(result.output.splitlines()[-1])
     assert payload["job"] == "grade_check"
     assert payload["repo"] == "octo/repo"
+
+
+def test_grade_check_cli_all_flag_and_error_handling(
+    cli: Cli, config: Callable[..., Any], github_api: GitHubApiFake
+) -> None:
+    """Verify `--all`, mutual exclusion with `--repo`, empty repos, and CLI errors (#5173)."""
+    import httpx2
+
+    both = cli("roadmap", "step", "grade-check", "--all", "--repo", "octo/repo")
+    assert both.exit_code == 1
+
+    config({"service": {"repos": []}})
+    empty = cli("roadmap", "step", "grade-check", "--all")
+    assert empty.exit_code == 1
+
+    config(
+        {
+            "service": {"repos": ["octo/one", "octo/two"]},
+            "roadmap": {"grade_check": {"mode": "off"}},
+        }
+    )
+    multi = cli("roadmap", "step", "grade-check", "--all")
+    assert multi.exit_code == 0
+    assert "octo/one" in multi.output
+    assert "octo/two" in multi.output
+
+    config({"roadmap": {"grade_check": {"mode": "plan"}}})
+    github_api.serve(lambda req: httpx2.Response(500, text="loki down"))
+    failed = cli(
+        "roadmap",
+        "step",
+        "grade-check",
+        "--repo",
+        "octo/repo",
+        "--loki-url",
+        "http://loki.example.invalid:3100",
+    )
+    assert failed.exit_code == 1
+    assert "Could not run grade-check" in failed.output

@@ -414,7 +414,7 @@ def _render_body(
 def _snapshot_from_loki(
     repo: str, loki_url: str, day_end: datetime, repo_ref: RepoRef
 ) -> dict[str, tuple[int, int, int]]:
-    from devops_cli.roadmap.job_grade_report import GradeWindow
+    from devops_cli.roadmap.job_grade_report import GradeWindow, _first_passes
 
     span = int(GradeWindow.D7.span.total_seconds())
     counts_res = _query_count_split(
@@ -437,7 +437,6 @@ def _snapshot_from_loki(
     )
     attempts_by_job: dict[str, int] = {}
     success_by_job: dict[str, int] = {}
-    fp_by_job: dict[str, int] = {}
     for series in counts_res.series:
         labels = series.labels
         if (
@@ -452,16 +451,11 @@ def _snapshot_from_loki(
         attempts_by_job[job] = attempts_by_job.get(job, 0) + count
         if labels.get("success") == "true":
             success_by_job[job] = success_by_job.get(job, 0) + count
-    for series in fp_res.series:
-        labels = series.labels
-        if (
-            labels.get("infra") == "true"
-            or (labels.get("repo") or "").casefold() != repo.casefold()
-        ):
-            continue
-        job = str(labels.get("roadmap_job") or "")
-        if job and labels.get("success") == "true":
-            fp_by_job[job] = fp_by_job.get(job, 0) + int(float(series.value or 0))
+    fp_by_job = {
+        job: count
+        for (job, s_repo), count in _first_passes(fp_res).items()
+        if (s_repo or "").casefold() == repo.casefold()
+    }
     return {
         job: (attempts_by_job[job], success_by_job.get(job, 0), fp_by_job.get(job, 0))
         for job in attempts_by_job
@@ -472,18 +466,19 @@ def _sample_items_for_class(
     job: str, repo: str, failure_class: str, loki_url: str, end: datetime
 ) -> tuple[int, ...]:
     expr = (
-        f"topk(3, sum by (item) (count_over_time({RESULT_LINES} "
+        f"sum by (item) (count_over_time({RESULT_LINES} "
         f"| regexp `{ITEM_FIELDS}` "
-        f'| roadmap_job="{job}", repo="{repo}", infra="false", failure_class="{failure_class}" '
-        f"[{GradeWindow.D7.value}])))"
+        f'| roadmap_job="{job}" | repo="{repo}" | infra="false" | failure_class="{failure_class}" '
+        f"[{GradeWindow.D7.value}]))"
     )
     result = query_loki_metrics([expr], loki_url, at=_utc_stamp(end))[0]
-    items: list[int] = []
+    counts: dict[int, int] = {}
     for series in result.series:
         raw_item = series.labels.get("item", "")
         if raw_item.isdigit():
-            items.append(int(raw_item))
-    return tuple(sorted(set(items))[:3])
+            item_num = int(raw_item)
+            counts[item_num] = counts.get(item_num, 0) + int(float(series.value or 0))
+    return tuple(item for item, _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:3])
 
 
 def _efficiency_per_success(

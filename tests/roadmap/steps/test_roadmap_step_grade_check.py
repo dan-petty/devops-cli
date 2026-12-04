@@ -409,3 +409,132 @@ def test_grade_check_k8s_cronworkflow_and_workflowtemplate_exist() -> None:
     assert wt["kind"] == "WorkflowTemplate"
     container = wt["spec"]["templates"][0]["container"]
     assert "grade-check" in container["args"]
+
+
+def test_fetch_grade_histories_reads_loki_streams_and_computes_baselines(
+    github_api: GitHubApiFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Verify `fetch_grade_histories` queries Loki streams via LogQL and extracts baselines (#5173)."""
+    from devops_cli.roadmap.failure import FailureClass
+    from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+    from devops_cli.server.json_logs import JsonLogFormatter
+    from tests.support.fakes.loki import LokiFake
+    from tests.support.roadmap_job_grades import SERVICE_STREAM
+
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.job_result")
+    for idx in range(2):
+        log_job_result(
+            RoadmapJob.STAGE,
+            REPO,
+            100 + idx,
+            "failed",
+            failure=FailureClass.PLAN_DEFECT,
+            counts={"plan_calls": 1, "tokens": 1000, "seconds": 20},
+        )
+    log_job_result(
+        RoadmapJob.STAGE,
+        REPO,
+        102,
+        "staged",
+        counts={"plan_calls": 1, "tokens": 2000, "seconds": 10},
+    )
+    log_job_result(
+        RoadmapJob.STAGE,
+        REPO,
+        103,
+        "failed",
+        failure=FailureClass.PROVIDER,
+        counts={"plan_calls": 1, "tokens": 500, "seconds": 5},
+    )
+    log_job_result(
+        RoadmapJob.STAGE,
+        "other/repo",
+        104,
+        "staged",
+        counts={"plan_calls": 1, "tokens": 100, "seconds": 1},
+    )
+    loki = LokiFake()
+    for record in caplog.records:
+        if record.getMessage().startswith("roadmap job result:"):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    loki.serve(github_api)
+
+    histories = grade_check_module.fetch_grade_histories(REPO, LOKI_URL, now=NOW)
+
+    assert len(histories) == 1
+    stage = histories[0]
+    assert (stage.job, stage.repo, len(stage.snapshots)) == ("stage", REPO, 14)
+    latest = stage.snapshots[-1]
+    assert (latest.attempts, latest.successes, latest.first_pass) == (3, 1, 1)
+    assert stage.tokens_per_success == 4500.0
+    assert stage.seconds_per_success == 55.0
+    assert stage.baseline_tokens_median == 4500.0
+    assert stage.top_classes[0].failure_class == "plan_defect"
+    assert stage.top_classes[0].sample_items == (100, 101)
+
+
+def test_grade_check_edge_branches_off_mode_loki_error_and_seconds_jump(
+    github_api: GitHubApiFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Verify empty snapshots, off mode, Loki failure logging, and seconds jump trigger (#5173)."""
+    import httpx2
+
+    from devops_cli.exceptions import ServiceRequestError
+
+    assert grade_check_module.evaluate_held_grade([]) == JobGrade.TOO_FEW
+    assert grade_check_module.parse_grade_marker("plain body without marker") is None
+    assert (
+        grade_check_module.evaluate_held_grade(
+            [_snap(day_offset=0, attempts=0, successes=0, first_pass=0)]
+        )
+        == JobGrade.TOO_FEW
+    )
+
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.job_result")
+    off_res = grade_check_module.run_grade_check(REPO, loki_url=LOKI_URL, mode="off")
+    assert off_res.mode == "off"
+    assert any("result=checked" in rec.getMessage() for rec in caplog.records)
+
+    github_api.serve(
+        lambda req: (
+            httpx2.Response(500, text="loki error")
+            if req.url.path == "/loki/api/v1/query"
+            else None
+        )
+    )
+    caplog.clear()
+    with pytest.raises(ServiceRequestError, match="500"):
+        grade_check_module.run_grade_check(REPO, loki_url=LOKI_URL, mode="plan", now=NOW)
+    assert any("result=failed" in rec.getMessage() for rec in caplog.records)
+
+    github_api.serve(lambda req: None)
+    # Seconds jump (> +25%) at held grade 80 triggers perf(...) issue while token jump does not.
+    key = grade_check_module.grade_issue_key("stage", REPO)
+    closed_hit = {
+        "number": 99,
+        "state": "closed",
+        "title": "old",
+        "body": f"<!-- {grade_check_module.GRADE_ISSUE_MARKER}: job=stage repo={REPO} key={key} grade=80 classes=none -->",
+    }
+    _seed_issue_search(github_api, [closed_hit])
+    sec_jump = grade_check_module.WorkflowGradeHistory(
+        job="stage",
+        repo=REPO,
+        snapshots=tuple(
+            _snap(day_offset=13 - idx, attempts=50, successes=43, first_pass=30)
+            for idx in range(14)
+        ),
+        top_classes=(),
+        tokens_per_success=1000.0,
+        baseline_tokens_median=1000.0,
+        seconds_per_success=130.0,
+        baseline_seconds_median=100.0,
+    )
+    res = grade_check_module.run_grade_check(
+        REPO, loki_url=LOKI_URL, mode="on", confirm=False, histories=[sec_jump], now=NOW
+    )
+    assert len(res.creates) == 1
+    assert res.creates[0].trigger == "seconds"
+    assert res.creates[0].candidate.title.startswith("perf(roadmap): cut the stage seconds")
