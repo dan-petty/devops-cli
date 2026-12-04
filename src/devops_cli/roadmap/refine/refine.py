@@ -4426,6 +4426,7 @@ def refine_one_item(
         findings: tuple[str, ...] = ()
         if is_ready and is_bot_filed(item):
             from devops_cli.roadmap.refine.refine_judge import judge as review
+            from devops_cli.roadmap.stage.stage_pull_files import session_pull_reads
 
             judge, findings = review(
                 verifier,
@@ -4436,6 +4437,8 @@ def refine_one_item(
                 unchanged=is_unchanged(item, current_body),
                 repo=repo,
                 alert=alert,
+                replies=comments,
+                pull_reads=None if not repo else session_pull_reads,
             )
             is_ready = judge is JudgeVerdict.APPROVED
         needs_split = not proposal.fits_one_pr

@@ -18,37 +18,63 @@ the author is (`trust`).
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
+from urllib.parse import urlsplit
 
 from devops_cli.roadmap.body_hash import extract_section_and_outside, hash_text
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType
+from devops_cli.roadmap.stage.stage_pull_files import (
+    PullReads,
+    named_pull_requests,
+    pull_request_files,
+)
 from devops_cli.roadmap.stage.stage_verify import (
     VerificationInput,
+    cited_files,
     finding_line,
     open_findings,
     verify,
 )
-from devops_cli.roadmap.stores.store import Item, JudgeVerdict, RefineRecordKey
+from devops_cli.roadmap.stores.store import IssueComment, Item, JudgeVerdict, RefineRecordKey
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.refine.refine import RefinementProposal
     from devops_cli.roadmap.stage.stage import StageClient
     from devops_cli.security.code_scanning import CodeScanningAlert
 
-# The open types of this review (#3039). A proposal of refine holds no task group and no verify
-# command, so a `task_order`, a `verify_form` or a `criterion_dropped` finding on it is advice and
-# refuses no item (#3448).
+# The open types of this review (#3039, #8182). A proposal of refine holds no task group and
+# no verify command, so a `missing_path`, `task_order`, `verify_form` or `criterion_dropped`
+# finding on it is advice and refuses no item (#3448).
 JUDGE_OPEN_TYPES: Final[frozenset[DefectType]] = frozenset(
     {
-        DefectType.MISSING_PATH,
         DefectType.FALSE_PREMISE,
         DefectType.IGNORES_EXISTING_CODE,
         DefectType.SPEC_DELTA_WRONG,
     }
 )
+_LINE_RANGE_RE: Final[re.Pattern[str]] = re.compile(r":\d+(?:-\d+)?$")
+
+
+def _cited_proposal_names(proposal: RefinementProposal) -> list[str]:
+    """Return unique repository file paths cited by `block_paths` and `key_questions` sources."""
+    raw_entries = [
+        *proposal.block_paths,
+        *(src for answer in proposal.key_questions for src in answer.sources),
+    ]
+    names: dict[str, None] = {}
+    for entry in raw_entries:
+        cleaned = entry.strip()
+        if not cleaned or urlsplit(cleaned).scheme in {"http", "https"}:
+            continue
+        path = _LINE_RANGE_RE.sub("", cleaned)
+        if path:
+            names.setdefault(path, None)
+    return list(names)
 
 
 def proposal_body_hash(proposal_body: str) -> str:
@@ -86,6 +112,8 @@ def judge(
     unchanged: bool,
     repo: str,
     alert: CodeScanningAlert | None = None,
+    replies: Sequence[IssueComment] = (),
+    pull_reads: Callable[[], PullReads] | None = None,
 ) -> tuple[JudgeVerdict, tuple[str, ...]]:
     """The verdict on `proposal` for `item`, and the lines of the open findings that refuse it.
 
@@ -93,6 +121,8 @@ def judge(
     `unchanged` since, keeps its approval with no model call: the review looks again only after the
     body changes. `client_of` makes the client of the verification task, only when a call is made.
     `alert` is the code scanning alert that `item` names, when it names one (#5258).
+    `replies` holds trusted comments read for `item`, and `pull_reads` supplies a lazy GitHub
+    client for pull requests named in the body, replies, or proposal (#8182).
     Each review that calls the model logs one result line for `repo` with its verdict and the count
     of its open findings (#4845).
     """
@@ -111,22 +141,37 @@ def judge(
     else:
         judge_body = outside_body
 
+    reply_sections = "".join(
+        f"\n\n### Trusted reply\n\n{reply.body}" for reply in replies if reply.body
+    )
+    judge_body = f"{judge_body}{reply_sections}"
+
+    plan_data = proposal.model_dump(mode="json")
+    numbers = named_pull_requests((judge_body, json.dumps(plan_data, sort_keys=True)))
+    pulls = (
+        pull_request_files(source, repo, numbers, pull_reads, operation="roadmap.refine.judge")
+        if numbers and pull_reads is not None
+        else {}
+    )
+
     given = VerificationInput.of(
         number=item.number,
         title=item.title,
         body=judge_body,
-        plan=proposal.model_dump(mode="json"),
+        plan=plan_data,
         source=source,
+        pull_requests=pulls,
     )
+    cited_names = _cited_proposal_names(proposal)
+    files = cited_files(source, {"groups": [{"reads": cited_names}]}) if cited_names else {}
+    if files:
+        given = replace(given, files=files)
     with attempt_context():
         findings = open_findings(verify(client_of(), given), given, types=JUDGE_OPEN_TYPES)
         verdict = JudgeVerdict.REFUSED if findings else JudgeVerdict.APPROVED
         prior = item.job_record.get(RefineRecordKey.TRIES) or ""
         round_num = (int(prior) if prior.isdecimal() else 0) + 1
-        reviewed_body = json.dumps(
-            {"body": judge_body, "plan": proposal.model_dump(mode="json")},
-            sort_keys=True,
-        )
+        reviewed_body = json.dumps(given.payload(), sort_keys=True)
         log_judge_result(
             repo,
             item.number,

@@ -94,7 +94,6 @@ is the input of one internal verification call, and a check that grounds a model
 sources lives inside this repository, beside the prompt that reads it.
 
 The change builds no tool and deletes no internal code. It reuses `cited_files` of
-`src/devops_cli/roadmap/stage/stage_verify.py`, `named_pull_requests` and `pull_request_files` of
-`src/devops_cli/roadmap/stage/stage_pull_files.py`, and `session_pull_reads` of
-`src/devops_cli/roadmap/stage/stage_overlap.py`, so its own cost is 2 files of about 60 lines and
-no new test fixture of the GitHub client.
+`src/devops_cli/roadmap/stage/stage_verify.py`, and `named_pull_requests`, `pull_request_files`
+and `session_pull_reads` of `src/devops_cli/roadmap/stage/stage_pull_files.py`, so its own cost
+is 2 files of about 60 lines and no new test fixture of the GitHub client.

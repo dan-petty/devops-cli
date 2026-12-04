@@ -156,9 +156,17 @@ def _priority(name: str) -> tuple[int, str]:
     return (0 if name.startswith(_CHANGE_FOLDER) else 1, name)
 
 
+def session_pull_reads() -> PullReads:
+    """Return the process GitHub client used to read pull requests lazily."""
+    from devops_cli.github.session import get_github_session
+
+    return get_github_session().client
+
+
 __all__ = [
     "PullReads",
     "PullRequestFiles",
     "named_pull_requests",
     "pull_request_files",
+    "session_pull_reads",
 ]

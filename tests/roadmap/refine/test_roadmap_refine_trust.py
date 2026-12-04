@@ -734,3 +734,49 @@ def test_the_model_reads_only_the_replies_of_trusted_authors(
         "The owner says: keep it small.",
         "The App says: see #1.",
     ]
+
+
+def test_the_review_reads_the_trusted_replies_of_the_item(
+    store: InMemoryRoadmapStore, git_repo: Path
+) -> None:
+    """The refine review sees every trusted reply of the item in its request body (#8182)."""
+    number = _seed(store)
+    store.seed_comment(
+        number,
+        "The owner confirmed: check refine_judge.py.",
+        author_association="OWNER",
+        author_login="owner",
+    )
+    verifier = _Verifier()
+
+    _round(store, git_repo, _Proposer(), verifier)
+
+    (prompt,) = verifier.prompts
+    review_body = json.loads(prompt)["body"]
+    assert "The owner confirmed: check refine_judge.py." in review_body
+    assert "### Trusted reply" in review_body
+
+
+def test_a_refused_round_holds_retry_and_tries_1_while_replies_reach_review(
+    store: InMemoryRoadmapStore, git_repo: Path
+) -> None:
+    """When the review refuses with replies in input, the job record still holds retry and tries 1 (#8182)."""
+    number = _seed(store)
+    store.seed_comment(
+        number,
+        "The owner replied before review.",
+        author_association="OWNER",
+        author_login="owner",
+    )
+    verifier = _Verifier(_FALSE_PREMISE)
+
+    _round(store, git_repo, _Proposer(), verifier)
+
+    (prompt,) = verifier.prompts
+    assert "The owner replied before review." in json.loads(prompt)["body"]
+    assert (
+        _status(store, number),
+        _record(store, number, RefineRecordKey.JUDGE),
+        _record(store, number, RefineRecordKey.NEXT_STEP),
+        _record(store, number, RefineRecordKey.TRIES),
+    ) == ("New", "refused", "retry", "1")
