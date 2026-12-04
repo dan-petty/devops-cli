@@ -267,6 +267,9 @@ def test_quiet_logfire_turns_the_console_and_the_pydantic_ai_instrumentation_off
     quiet_logfire()
 
     assert calls == [
-        ("configure", {"console": False, "service_version": "test-suite"}),
+        (
+            "configure",
+            {"console": False, "distributed_tracing": True, "service_version": "test-suite"},
+        ),
         ("instrument_all", False),
     ]

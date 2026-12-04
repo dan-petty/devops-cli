@@ -66,6 +66,9 @@ class _VettedConnection(Connection):
                 sock.close()
                 failures.append(exc)
                 continue
+            except BaseException:
+                sock.close()
+                raise
             sock.settimeout(self.socket_timeout)
             return sock
         raise failures[-1]

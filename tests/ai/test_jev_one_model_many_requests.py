@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from devops_cli.ai import pydantic_ai_bridge
 from devops_cli.ai.client.factory import build_agent
 from devops_cli.ai.jev import create_jev_model
+from devops_cli.ai.pydantic_ai_bridge import close_model_http_client
 from devops_cli.config.settings import Settings
 
 PASSAGES = ["The page is blank after Pay.", "The sky is blue."]
@@ -81,22 +82,30 @@ def test_agent_run_sync_answers_twice_with_one_model(loopback_gateway: Settings)
         model, output_type=_BugOut, settings=loopback_gateway, request_type="decision"
     )
 
-    answers = [agent.run_sync(PASSAGES[0]).output.is_bug for _ in range(2)]
+    try:
+        answers = [agent.run_sync(PASSAGES[0]).output.is_bug for _ in range(2)]
+    finally:
+        close_model_http_client(model)
 
     assert answers == [0.9, 0.9]
 
 
 def test_fresh_models_from_settings_answer_across_runs(loopback_gateway: Settings) -> None:
     """Consecutive calls building Jev models from `settings` both succeed on the thread loop."""
-    results = [
-        build_agent(
-            create_jev_model(settings=loopback_gateway),
-            output_type=_BugOut,
-            settings=loopback_gateway,
-            request_type="decision",
-        ).run_sync(PASSAGES[0])
-        for _ in range(2)
-    ]
+    models = [create_jev_model(settings=loopback_gateway) for _ in range(2)]
+    try:
+        results = [
+            build_agent(
+                model,
+                output_type=_BugOut,
+                settings=loopback_gateway,
+                request_type="decision",
+            ).run_sync(PASSAGES[0])
+            for model in models
+        ]
+    finally:
+        for model in models:
+            close_model_http_client(model)
 
     assert [r.response.model_name for r in results] == ["typesafe/jev-1.14-20261014"] * 2
 
@@ -112,10 +121,14 @@ def test_a_failing_request_raises_and_next_call_succeeds(loopback_gateway: Setti
     with pytest.raises(ValueError, match="no answer"):
         failing_agent.run_sync("x")
 
-    ok = build_agent(
-        create_jev_model(settings=loopback_gateway),
-        output_type=_BugOut,
-        settings=loopback_gateway,
-        request_type="decision",
-    ).run_sync("x")
+    model = create_jev_model(settings=loopback_gateway)
+    try:
+        ok = build_agent(
+            model,
+            output_type=_BugOut,
+            settings=loopback_gateway,
+            request_type="decision",
+        ).run_sync("x")
+    finally:
+        close_model_http_client(model)
     assert ok.output.is_bug == 0.9

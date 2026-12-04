@@ -67,19 +67,19 @@ def listener() -> Iterator[_Listener]:
 @pytest.fixture
 def stand_in() -> Iterator[subprocess.Popen[bytes]]:
     """A process in a session of its own that runs until it is signalled."""
-    proc = subprocess.Popen(
+    with subprocess.Popen(
         ["git", "hash-object", "--stdin"],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
-    )
-    try:
-        yield proc
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+    ) as proc:
+        try:
+            yield proc
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
 
 
 def _forward_calls(fake: ProcessFake) -> list[tuple[str, ...]]:

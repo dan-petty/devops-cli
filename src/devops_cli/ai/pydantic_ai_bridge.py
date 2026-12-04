@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, cast
 
 from pydantic_ai.concurrency import AnyConcurrencyLimit
@@ -419,8 +421,86 @@ def build_auto_tool_model(
     return _wrap_model_concurrency(auto_model, model_concurrency)
 
 
+def _has_current_thread_event_loop() -> bool:
+    """Return whether the current thread already has a running or set event loop."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        return True
+    try:
+        asyncio.get_event_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+def close_thread_event_loop() -> None:
+    """Close any non-running, non-closed event loop bound to the current thread."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        return
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        return
+    if loop.is_running():
+        return
+    if not loop.is_closed():
+        try:
+            loop.run_until_complete(loop.shutdown_asyncgens())
+            loop.run_until_complete(loop.shutdown_default_executor())
+        finally:
+            loop.close()
+    asyncio.set_event_loop(None)
+
+
+def close_model_http_client(model_obj: Any) -> None:
+    """Close an explicit `http_client` on `model_obj`'s provider using its thread event loop."""
+    provider = getattr(model_obj, "_provider", None)
+    client = getattr(provider, "client", None)
+    aclose = getattr(client, "aclose", None)
+    if aclose is None or getattr(client, "is_closed", False):
+        return
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        return
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = None
+    if loop is not None and not loop.is_closed() and not loop.is_running():
+        loop.run_until_complete(aclose())
+
+
+@contextmanager
+def managed_thread_event_loop() -> Iterator[None]:
+    """Close any thread-local event loop opened within the block by synchronous agent runs.
+
+    Third-party `pydantic_graph._utils.get_event_loop()` binds a new event loop to the thread
+    without closing it. A later `asyncio.run` resets the thread loop to `None`, leaving the old
+    loop and its async generators unclosed until garbage collection.
+    """
+    had_loop = _has_current_thread_event_loop()
+    try:
+        yield
+    finally:
+        if not had_loop:
+            close_thread_event_loop()
+
+
 __all__ = [
     "build_auto_tool_model",
     "build_fallback_cascade_model",
+    "close_model_http_client",
+    "close_thread_event_loop",
+    "managed_thread_event_loop",
     "resolve_pydantic_ai_model",
 ]

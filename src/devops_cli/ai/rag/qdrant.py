@@ -737,6 +737,12 @@ class QdrantClient:
 
     def _ensure_payload_indexes(self, name: str, existing_schema: dict[str, Any]) -> None:
         """Create missing payload indexes on the collection."""
+        inner = getattr(self._get_client(), "_client", None)
+        if inner is not None:
+            from qdrant_client.local.qdrant_local import QdrantLocal
+
+            if isinstance(inner, QdrantLocal):
+                return
         from devops_cli.config.constants import CONST_RAG_PAYLOAD_INDEXES
 
         for spec in CONST_RAG_PAYLOAD_INDEXES:

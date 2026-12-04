@@ -39,6 +39,7 @@ from pydantic_ai.models.decision import (
     NoulAnswer,
 )
 
+from devops_cli.ai.pydantic_ai_bridge import managed_thread_event_loop
 from devops_cli.config.constants import (
     CONST_AI_JEV_MODEL,
     CONST_ROADMAP_DECISION_STEP_CONCURRENCY,
@@ -294,10 +295,11 @@ def decide_all(
     from devops_cli.ai.jev import create_jev_model
 
     decider = model or create_jev_model(model_name, settings=settings, timeout=timeout)
-    return [
-        _run_sync_one(request, decider, model_name, settings, timeout, output_type)
-        for request in requests
-    ]
+    with managed_thread_event_loop():
+        return [
+            _run_sync_one(request, decider, model_name, settings, timeout, output_type)
+            for request in requests
+        ]
 
 
 async def adecide_all(

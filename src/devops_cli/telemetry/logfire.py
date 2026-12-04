@@ -84,6 +84,7 @@ class LogfireBridge:
                 console=None if console else False,
                 additional_span_processors=processors,
                 inspect_arguments=False,
+                distributed_tracing=True,
                 scrubbing=logfire.ScrubbingOptions(extra_patterns=PRIVATE_HOST_PATTERNS),
             )
 

@@ -233,6 +233,7 @@ def test_pydantic_agent_keeps_private_host_out_of_telemetry_when_capture_off(
     logfire.configure(
         send_to_logfire=False,
         additional_span_processors=[_CapturingSpanProcessor(captured_logfire_spans)],
+        distributed_tracing=True,
         scrubbing=logfire.ScrubbingOptions(extra_patterns=PRIVATE_HOST_PATTERNS),
     )
 
