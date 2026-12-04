@@ -3,6 +3,7 @@ kind: Kustomization
 configurations:
 - kustomizeconfig.yaml
 resources:
+- priorityclasses.yaml
 - serviceaccount.yaml
 - configmap.yaml
 - configmap-sandbox.yaml

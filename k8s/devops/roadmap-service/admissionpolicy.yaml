@@ -16,8 +16,8 @@
 # the old template that the Service patches or deletes keeps working.
 # The pod keeps the label `app.kubernetes.io/name: devops-cli-job`, because the NetworkPolicies of
 # the stack select pods by that label: a Job pod with the label of the Service would take its
-# egress to the API server. A runner Job runs its pod once, and no Job has a `command`,
-# `imagePullSecrets`, a `priorityClassName` or a `nodeName`.
+# egress to the API server. A runner Job runs its pod once, sets `priorityClassName: batch`,
+# and has no `command`, `imagePullSecrets` or `nodeName`.
 # A runner Job and a stage Job run as three containers, one after the other (#3700, #6814, ADR
 # 0030): the init
 # containers `prepare` and `agent` and the container `publish`. Only `prepare` and `publish` read
@@ -284,12 +284,14 @@ spec:
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "project-review")))
       message: The pod label app.kubernetes.io/name must be devops-cli-job, or devops-cli-planner-run for a planner run Job with no component label, and the pod label app.kubernetes.io/component is roadmap-stage on the pod of a stage Job and on no other pod, and is never project-review.
       reason: Forbidden
-    # Fields that reach beyond the pod: a priority class can preempt other pods, and a node name
-    # skips the scheduler.
+    # Every Job of the Service runs at the batch priority class (`preemptionPolicy: Never`) so a
+    # pending service pod can preempt it after a node loss (#5013), and no nodeName skips the
+    # scheduler.
     - expression: >-
-        !has(object.spec.template.spec.priorityClassName) &&
+        has(object.spec.template.spec.priorityClassName) &&
+        object.spec.template.spec.priorityClassName == "batch" &&
         !has(object.spec.template.spec.nodeName)
-      message: The pod must not set priorityClassName or nodeName.
+      message: The pod must set priorityClassName to batch and must not set nodeName.
       reason: Forbidden
     # Another entry would let the pod use another Secret of the namespace.
     - expression: >-

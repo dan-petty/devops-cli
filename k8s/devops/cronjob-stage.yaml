@@ -69,6 +69,7 @@ spec:
             app.kubernetes.io/part-of: devops-cli-stack
         spec:
           restartPolicy: Never
+          priorityClassName: batch
           # After the time budget, a SIGTERM makes the Job check in with up to 4 GitHub writes in
           # the request budget of the pod. A SIGKILL that cuts them leaves the check-out, which the
           # Service recovers at a later round.
