@@ -489,7 +489,9 @@ devops k8s rbac-audit [OPTIONS]
 source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the
 builds in one run with the .kube-linter.yaml of the repository that holds the tree. In a
 chart render and in a Kustomize build of a path source, a namespaced object that names no
-namespace takes the destination namespace of its Application. A git source of another public
+namespace takes the destination namespace of its Application. A path folder with no
+kustomization gets it from the set-namespace function of the KRM function catalog, which runs
+as a container with docker or podman. A git source of another public
 repository is fetched at its revision. With --no-charts, render no chart source and name each
 one that was not linted. With TARGET, lint it with the
 .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source
