@@ -325,7 +325,12 @@ def test_the_orphan_of_the_job_goes_and_the_other_branch_of_an_agent_is_kept_oth
 def test_a_mark_younger_than_the_age_limit_is_left_alone_and_costs_no_request(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, github_api: GitHubApiFake, age: timedelta
 ) -> None:
-    _orphan(store, stage_repo, github_api, marked=LATER - age)
+    _orphan(
+        store,
+        stage_repo,
+        github_api,
+        marked=LATER - age,
+    )
 
     plan, removed, reads = _round(store, stage_repo)
 
@@ -358,7 +363,12 @@ def test_a_young_mark_is_left_alone_until_it_reaches_the_age_limit_young_mark(
 def test_a_mark_of_exactly_the_age_limit_is_judged(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, github_api: GitHubApiFake
 ) -> None:
-    _, closing = _orphan(store, stage_repo, github_api, marked=LATER - MARK_AGE)
+    _, closing = _orphan(
+        store,
+        stage_repo,
+        github_api,
+        marked=LATER - MARK_AGE,
+    )
 
     plan, removed, _ = _round(store, stage_repo)
 
