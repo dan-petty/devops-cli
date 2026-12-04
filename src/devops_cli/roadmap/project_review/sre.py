@@ -39,6 +39,9 @@ _STAGE_TOTAL_TEMPLATE: Final = (
     'sum(increase(devops_cli_roadmap_stage_total{{repo="{repo}", result!="skipped"}}[{window}]))'
 )
 _ALERTS_QUERY: Final = 'ALERTS{alertstate="firing"}'
+# Prometheus and kube-prometheus-stack fire `Watchdog` on purpose as a dead man's switch, so the
+# review leaves it out of the incident timeline, the incident triggers and the firing series-hours.
+_SKIPPED_ALERT_NAMES: Final[frozenset[str]] = frozenset({"Watchdog"})
 _ONE_HOUR: Final = "1h"
 _FIVE_MINUTES: Final = "5m"
 _SECONDS_PER_HOUR: Final = 3600.0
@@ -285,6 +288,8 @@ def _evaluate_alert_series(
         if not series.values:
             continue
         alertname = series.labels.get("alertname", "alert")
+        if alertname in _SKIPPED_ALERT_NAMES:
+            continue
         severity = series.labels.get("severity", "")
         is_critical = severity == "critical" or alertname == "NodeNotReady"
         max_run_seconds, events = _trace_alert_series(series)

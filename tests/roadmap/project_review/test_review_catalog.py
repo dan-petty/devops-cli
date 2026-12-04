@@ -4,7 +4,7 @@ metric query with no `{repo}`, a query by node, a rows fact by namespace or pod 
 project namespaces (#6615), a base metric that the query does not read, a `not_before` that is not
 UTC and a `no_series_reason` with a base (#6612); fills the placeholders of a window; gives the
 stage SLI by the outcomes of the stage items; and counts the runner Jobs that start in the window
-(#6612)."""
+(#6612), and leaves the always-firing `Watchdog` alert out of the firing series-hours (#8174)."""
 
 from __future__ import annotations
 
@@ -571,6 +571,58 @@ def test_the_runner_jobs_started_are_the_implement_jobs_that_start_in_the_window
     ]
     unit_tests = tmp_path / "runner_jobs.yaml"
     unit_tests.write_text(yaml.safe_dump({"tests": tests}, sort_keys=False), encoding="utf-8")
+
+    result = promtool("test", "rules", unit_tests)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def _firing_alert(alertname: str, severity: str) -> dict[str, str]:
+    """A series of the alert `alertname` that fires in each minute of the test."""
+    labels = f'alertname="{alertname}", alertstate="firing", severity="{severity}"'
+    return {"series": f"ALERTS{{{labels}}}", "values": "1x120"}
+
+
+@pytest.mark.live("promtool")
+def test_the_firing_series_hours_leave_out_the_watchdog_alert(tmp_path: Path) -> None:
+    """Prometheus and kube-prometheus-stack fire `Watchdog` on purpose as a dead man's switch, so
+    the fact leaves it out and keeps each other alert (#8174). Each firing series gives 12 samples
+    in the 1 hour range at a step of 5 min, so `count_over_time` gives 12, and 12 / 12 is 1."""
+    hour = ReviewWindow(
+        kind=WindowKind.PERIOD,
+        id="w",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        start=datetime(1970, 1, 1, 1, tzinfo=UTC),
+        end=datetime(1970, 1, 1, 2, tzinfo=UTC),
+        previous_id=None,
+    )
+    [fact] = [fact for fact in load_catalog().facts if fact.id == "prometheus.alerts_firing_hours"]
+    query = render_query(fact.query, window_placeholders(hour, "example/project", NAMESPACES))
+    series = [
+        _firing_alert("Watchdog", "warning"),
+        _firing_alert("HighLatency", "warning"),
+    ]
+    expected = [{"labels": '{alertname="HighLatency"}', "value": 1}]
+    unit_tests = tmp_path / "alerts_firing_hours.yaml"
+    unit_tests.write_text(
+        yaml.safe_dump(
+            {
+                "tests": [
+                    {
+                        "name": "firing series-hours",
+                        "interval": "1m",
+                        "input_series": series,
+                        "promql_expr_test": [
+                            {"expr": query, "eval_time": "60m", "exp_samples": expected}
+                        ],
+                    }
+                ]
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
 
     result = promtool("test", "rules", unit_tests)
 

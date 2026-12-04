@@ -452,14 +452,14 @@ facts:
   - id: prometheus.alerts_firing_hours
     reader: prometheus
     section: alerts
-    query: sum by (alertname) (count_over_time(ALERTS{alertstate="firing"}[{range}:5m])) / 12
+    query: sum by (alertname) (count_over_time(ALERTS{alertstate="firing", alertname!="Watchdog"}[{range}:5m])) / 12
     shape: rows
     base: 'prometheus_rule_group_rules'
     base_reason: >-
       ALERTS has a series only while an alert is pending or firing. prometheus_rule_group_rules
       shows that Prometheus evaluates the alert rules, so an empty answer is "no alert fired".
     unit: series-hours
-    definition: The firing series-hours of each alert, from ALERTS with a step of 5 minutes (SRE Q10).
+    definition: The firing series-hours of each alert but the always-firing Watchdog dead man's switch, from ALERTS with a step of 5 minutes (SRE Q10).
   - id: prometheus.notifications
     reader: prometheus
     section: alerts

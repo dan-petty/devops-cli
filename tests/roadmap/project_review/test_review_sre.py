@@ -1,4 +1,5 @@
-"""Tests for SRE SLO tables, low-sample rule, incident triggers, and T10 timelines (#4714)."""
+"""Tests for SRE SLO tables, low-sample rule, incident triggers, and T10 timelines (#4714), and
+for the skip of the always-firing `Watchdog` alert (#8174)."""
 
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ import httpx2
 import pytest
 
 from devops_cli.config.settings import RoadmapIncidentTriggersConfig
+from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
 from devops_cli.roadmap.project_review.data import (
     ReviewData,
     ReviewWindow,
@@ -21,7 +23,7 @@ from devops_cli.roadmap.project_review.data import (
 )
 from devops_cli.roadmap.project_review.git_read import Commit, FileChange
 from devops_cli.roadmap.project_review.review import render_review
-from devops_cli.roadmap.project_review.sre import evaluate_sre
+from devops_cli.roadmap.project_review.sre import _evaluate_alert_series, evaluate_sre
 from devops_cli.roadmap.project_review.window import Tag
 from tests.support.fakes.http import WebFake
 
@@ -308,6 +310,59 @@ def test_nodenotready_for_thirty_minutes_adds_incident_while_fifteen_does_not(
         now=END,
     )
     assert too_short.incident is None
+
+
+def _firing_series(alertname: str, severity: str, *, samples: int = 6) -> PrometheusSeries:
+    """A series of `alertname` that fires at 5 min steps from an hour into the window."""
+    base_ts = START.timestamp() + 3600
+    return PrometheusSeries(
+        labels={"alertname": alertname, "severity": severity},
+        values=[(base_ts + index * 300, "1") for index in range(samples)],
+    )
+
+
+def test_a_firing_watchdog_series_and_one_other_alert_give_one_timeline_entry() -> None:
+    """Prometheus and kube-prometheus-stack fire `Watchdog` on purpose as a dead man's switch, so
+    the review leaves it out and keeps each other alert at its severity (#8174)."""
+    result = PrometheusQueryResult(
+        status="success",
+        series=[_firing_series("Watchdog", "warning"), _firing_series("HighLatency", "warning")],
+    )
+
+    triggers, timeline = _evaluate_alert_series(result, 5.0)
+
+    assert ([entry.event for entry in timeline], triggers) == (
+        ["ALERTS firing: HighLatency (severity=warning)"],
+        [],
+    )
+
+
+def test_a_critical_alert_over_the_threshold_raises_a_trigger_with_no_watchdog_entry() -> None:
+    """A critical alert keeps its incident trigger, and the `Watchdog` alert of the same window
+    stays out of the timeline (#8174). Two samples 5 min apart fire for 10 min, which is past the
+    critical threshold of 5 min."""
+    result = PrometheusQueryResult(
+        status="success",
+        series=[
+            _firing_series("Watchdog", "warning"),
+            _firing_series("APIDown", "critical", samples=2),
+        ],
+    )
+
+    triggers, timeline = _evaluate_alert_series(result, 5.0)
+
+    assert [entry.event for entry in timeline] == ["ALERTS firing: APIDown (severity=critical)"]
+    assert len(triggers) == 1
+    assert "APIDown" in triggers[0]
+
+
+def test_a_firing_watchdog_series_alone_gives_no_timeline_and_no_trigger() -> None:
+    """A window that holds only the `Watchdog` alert has no incident event (#8174)."""
+    result = PrometheusQueryResult(status="success", series=[_firing_series("Watchdog", "warning")])
+
+    triggers, timeline = _evaluate_alert_series(result, 5.0)
+
+    assert (triggers, timeline) == ([], [])
 
 
 def test_revert_commit_on_main_adds_incident_and_utc_timeline_entry(
