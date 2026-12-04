@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-import xml.etree.ElementTree as ET
+import xml.parsers.expat
 from datetime import UTC, datetime
 from typing import Any
 
@@ -139,6 +139,52 @@ def test_spec_problems_refuses_zero_false_bar_and_unitless_axis() -> None:
     assert any("Latency" in item for item in problems)
 
 
+class _SvgAccumulator:
+    def __init__(self) -> None:
+        self.root_attrs: dict[str, str] = {}
+        self.collected: dict[str, list[str]] = {"title": [], "desc": [], "text": []}
+        self.images = 0
+        self.stack: list[str] = []
+        self.buf: list[str] = []
+
+    def start(self, name: str, attrs: dict[str, str]) -> None:
+        local = name.rsplit(":", 1)[-1].rsplit("}", 1)[-1]
+        if not self.root_attrs and local == "svg":
+            self.root_attrs.update(attrs)
+        if local == "image":
+            self.images += 1
+        self.stack.append(local)
+        if local in self.collected:
+            self.buf.clear()
+
+    def end(self, name: str) -> None:
+        local = name.rsplit(":", 1)[-1].rsplit("}", 1)[-1]
+        if self.stack:
+            self.stack.pop()
+        if local in self.collected:
+            self.collected[local].append("".join(self.buf))
+
+    def char(self, data: str) -> None:
+        if self.stack and self.stack[-1] in self.collected:
+            self.buf.append(data)
+
+
+def _parse_svg(svg_text: str) -> tuple[dict[str, str], list[str], list[str], list[str], int]:
+    acc = _SvgAccumulator()
+    parser = xml.parsers.expat.ParserCreate()
+    parser.StartElementHandler = acc.start
+    parser.EndElementHandler = acc.end
+    parser.CharacterDataHandler = acc.char
+    parser.Parse(svg_text, True)
+    return (
+        acc.root_attrs,
+        acc.collected["title"],
+        acc.collected["desc"],
+        acc.collected["text"],
+        acc.images,
+    )
+
+
 def test_render_spec_and_svg_markup_keep_text_and_accessible_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -172,16 +218,10 @@ def test_render_spec_and_svg_markup_keep_text_and_accessible_name(
 
     assert len(seen) == 1
     assert seen[0]["config"] == vega_config("light")
-    root = ET.fromstring(markup)
-    assert root.attrib.get("role") == "img"
-    titles = root.findall("{http://www.w3.org/2000/svg}title")
-    descs = root.findall("{http://www.w3.org/2000/svg}desc")
-    texts = root.findall(".//{http://www.w3.org/2000/svg}text")
-    images = root.findall(".//{http://www.w3.org/2000/svg}image")
-    assert len(titles) == 1
-    assert titles[0].text == "Merged pull requests"
-    assert len(descs) == 1
-    assert descs[0].text == "12 pull requests merged in the 7-day window."
-    assert any(t.text == "Merged pull requests" for t in texts)
-    assert images == []
-    assert float(root.attrib["width"]) <= 360.0
+    root_attrs, titles, descs, texts, images = _parse_svg(markup)
+    assert root_attrs.get("role") == "img"
+    assert titles == ["Merged pull requests"]
+    assert descs == ["12 pull requests merged in the 7-day window."]
+    assert any(text == "Merged pull requests" for text in texts)
+    assert images == 0
+    assert float(root_attrs["width"]) <= 360.0
