@@ -32,7 +32,7 @@ None.
 
 ## Feasibility
 
-- `git grep -n "step watch"` on `origin/main` (release 0.285.5) finds the command only in its registration (`src/devops_cli/commands/roadmap_step.py:35`), its own module, its tests and the archived change of #5021. No manifest, workflow or skill calls it.
+- `git grep -n "step watch"` on `origin/main` (release 0.285.5) finds the command only in its own module, its command tests, its generated reference `docs/commands/roadmap.md` and the archived change of #5021. `git grep -n 'command("watch"'` finds its registration at `src/devops_cli/commands/roadmap_step.py:35`. No manifest, workflow or skill calls it.
 - `src/devops_cli/roadmap/watch_row.py:113-123` imports `verdict`, `due_steps` and the other pure functions of the module, and not `watch`. The row runs every `DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES` (3) minutes.
 - `devops pr monitor`, also registered as `devops pr wait` (`src/devops_cli/commands/pr.py:863-864`), waits for the checks of a pull request.
 - The new tests fail on the base. `test_watch_reads_once_and_returns_pending` fails because the loop waits and reads the pull request again until the quota of the rate limiter is out of date. `test_watch_cmd_refuses_poll_options` fails because the command takes `--interval 5` and exits 1, not 2.

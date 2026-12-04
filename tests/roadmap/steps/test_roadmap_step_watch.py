@@ -256,8 +256,8 @@ def test_watch_reads_state_and_returns_verdict(
 def test_watch_reads_once_and_returns_pending(
     github_api_and_gh: tuple[GitHubApiFake, ProcessFake], clock: ClockFake
 ) -> None:
-    """A check that still runs gives PENDING at once: the step reads the pull request one time
-    and does not wait (#8502)."""
+    """A check that still runs gives PENDING at once: the step reads the pull request and its
+    check runs one time and does not wait (#8502)."""
     api, _gh = github_api_and_gh
     api.route(
         "GET",
@@ -296,4 +296,7 @@ def test_watch_reads_once_and_returns_pending(
     assert clock.waits == []
     assert [r for r in api.requested if r.endswith("/repos/owner/repo/pulls/10")] == [
         "GET https://api.github.com/repos/owner/repo/pulls/10"
+    ]
+    assert [r for r in api.requested if "/check-runs" in r] == [
+        "GET https://api.github.com/repos/owner/repo/commits/a1b2c3d4e5f6/check-runs?per_page=100"
     ]
