@@ -54,6 +54,7 @@ from devops_cli.config.constants import (
     CONST_TOOL_VERSION_UNKNOWN,
 )
 from devops_cli.exceptions.validation import ValidationError
+from devops_cli.security.sarif import SarifError, from_sarif
 
 if TYPE_CHECKING:
     from devops_cli.security.tool_executor import ToolExecutor, ToolRequest, ToolResult
@@ -235,25 +236,13 @@ def _parse_semgrep_canary(raw_output: str | Mapping[str, Any]) -> frozenset[tupl
 
 
 def _parse_sarif_canary(raw_output: str | Mapping[str, Any]) -> frozenset[tuple[str, int]]:
-    """Extract `(rule_id, line)` pairs from SARIF 2.1.0 output."""
-    payload = _load_json_dict(raw_output)
-    runs = payload.get("runs")
-    if not isinstance(runs, list) or not runs or not isinstance(runs[0], Mapping):
+    """Extract `(rule_id, line)` pairs from the results of every run of SARIF 2.1.0 output. An
+    output that is not SARIF 2.1.0 gives no pair, so the canary fails."""
+    try:
+        findings = from_sarif(_load_json_dict(raw_output))
+    except SarifError:
         return frozenset()
-    pairs: set[tuple[str, int]] = set()
-    for res in runs[0].get("results") or ():
-        if not isinstance(res, Mapping):
-            continue
-        rule_id = str(res.get("ruleId") or "")
-        locs = res.get("locations")
-        line = None
-        if isinstance(locs, list) and locs and isinstance(locs[0], Mapping):
-            phys = locs[0].get("physicalLocation")
-            if isinstance(phys, Mapping) and isinstance(phys.get("region"), Mapping):
-                line = phys["region"].get("startLine")
-        if rule_id and isinstance(line, int):
-            pairs.add((rule_id, line))
-    return frozenset(pairs)
+    return frozenset((finding.rule_id, finding.line) for finding in findings if finding.line)
 
 
 def _parse_bandit_canary(raw_output: str | Mapping[str, Any]) -> frozenset[tuple[str, int]]:

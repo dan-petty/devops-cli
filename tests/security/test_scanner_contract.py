@@ -15,6 +15,7 @@ recorded canary output, through the default executor and as the executor that a 
 
 from __future__ import annotations
 
+import json
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -34,6 +35,7 @@ from tests.support.fakes.git import GitFake
 from tests.support.fakes.process import ProcessAnswer
 from tests.support.fakes.scanners import ScannerFake, ScannerRun
 from tests.support.fakes.tool_executor import FAKE_EXECUTOR, ToolAnswer
+from tests.support.paths import FIXTURES
 
 ReviewScan = Callable[[Path, Path], ScanOutcome]
 
@@ -168,3 +170,24 @@ def test_a_canary_run_gets_the_recorded_canary_answer_and_not_the_answer_of_the_
         scanner_fake.runs,
         [request.tool for request in scanner_fake.canaries.requests],
     ) == (True, [], [tool])
+
+
+def _recorded_outputs() -> list[tuple[str, str]]:
+    """The name and the standard output of each recorded scanner run that is not empty."""
+    runs_dir = FIXTURES / "scanner_runs"
+    runs: list[tuple[str, str]] = []
+    for name in ("recorded_runs", "runs_with_findings"):
+        recorded = json.loads((runs_dir / f"{name}.json").read_text(encoding="utf-8"))
+        runs.extend((f"{name}/{tool}", run["stdout"]) for tool, run in recorded.items())
+    verbose = json.loads((runs_dir / "kubeconform_verbose_run.json").read_text(encoding="utf-8"))
+    runs.append(("kubeconform_verbose_run", verbose["stdout"]))
+    return [(name, stdout) for name, stdout in runs if stdout.strip()]
+
+
+@pytest.mark.parametrize(
+    ("name", "stdout"), _recorded_outputs(), ids=[name for name, _ in _recorded_outputs()]
+)
+def test_each_recorded_scanner_output_is_one_json_document(name: str, stdout: str) -> None:
+    """The scanner base reads the output of a tool with one `json.loads`: no scanner writes
+    records line by line."""
+    assert isinstance(json.loads(stdout), dict | list), name

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -14,105 +15,19 @@ from devops_cli.config.constants import (
     CONST_RUFF_CACHE_DIR_ENV,
     CONST_RUFF_CACHE_DIR_NAME,
     CONST_RUFF_CONFIG_FILE_NAMES,
-    CONST_SARIF_LEVEL_TO_SEVERITY,
-    CONST_SARIF_LEVEL_WARNING,
-    CONST_SARIF_LEVELS,
 )
+from devops_cli.config.defaults import DEFAULT_SECURITY_SCANNER_TIMEOUT_SECONDS
 from devops_cli.security.base import (
     BaseSecurityScanner,
     ScanOutcome,
     ToolCacheDir,
+    relativize_scan_path,
     tree_cache_dir,
 )
+from devops_cli.security.sarif import findings_from_sarif
 
 if TYPE_CHECKING:
     from devops_cli.security.tool_executor import ToolExecutor
-
-
-def _extract_physical_location(loc_dict: dict[str, Any]) -> tuple[str, int | None, int | None]:
-    """Extract file path, start line, and end line from a SARIF physical location dict."""
-    phys = loc_dict.get("physicalLocation")
-    if not isinstance(phys, dict):
-        return "", None, None
-    uri = ""
-    artifact = phys.get("artifactLocation")
-    if isinstance(artifact, dict):
-        uri = artifact.get("uri", "")
-    region = phys.get("region")
-    if isinstance(region, dict):
-        start = region.get("startLine")
-        end = region.get("endLine", start)
-        return uri, start, end
-    return uri, None, None
-
-
-def _parse_sarif_result_to_finding(
-    res: dict[str, Any],
-    rules_by_id: dict[str, dict[str, Any]],
-    default_path: str = "",
-) -> Finding:
-    """Parse a single SARIF result into a Finding object."""
-    rule_id = res.get("ruleId") or "RUFF"
-    rule_desc = rules_by_id.get(rule_id, {})
-    message = res.get("message", {}).get("text") or "Ruff finding detected"
-
-    uri, start_line, end_line = "", None, None
-    locations = res.get("locations")
-    if isinstance(locations, list) and locations and isinstance(locations[0], dict):
-        uri, start_line, end_line = _extract_physical_location(locations[0])
-
-    path_str = uri or default_path or "workspace"
-    if start_line is not None and end_line is not None and start_line != end_line:
-        loc = f"{path_str}:{start_line}-{end_line}"
-    elif start_line is not None:
-        loc = f"{path_str}:{start_line}"
-    else:
-        loc = path_str
-
-    level = res.get("level")
-    sev = (
-        CONST_SARIF_LEVEL_TO_SEVERITY.get(level, "MEDIUM")
-        if isinstance(level, str) and level in CONST_SARIF_LEVELS
-        else CONST_SARIF_LEVEL_TO_SEVERITY[CONST_SARIF_LEVEL_WARNING]
-    )
-
-    help_uri = rule_desc.get("helpUri", "")
-    fix_msg = f"Remediate {rule_id}"
-    if help_uri:
-        fix_msg += f". See {help_uri}"
-
-    return Finding(
-        severity=sev,
-        location=loc,
-        title=f"[{rule_id}] {message}",
-        description=f"Ruff {rule_id}: {message}",
-        fix=fix_msg,
-        confidence_score=None,
-    )
-
-
-def parse_ruff_sarif(data: dict[str, Any], default_path: str = "") -> list[Finding]:
-    """Parse Ruff SARIF payload into a list of Finding objects."""
-    runs = data.get("runs")
-    if not isinstance(runs, list) or not runs:
-        return []
-    run_obj = runs[0]
-    if not isinstance(run_obj, dict):
-        return []
-
-    rules_by_id: dict[str, dict[str, Any]] = {}
-    driver = run_obj.get("tool", {}).get("driver", {})
-    if isinstance(driver, dict):
-        for r in driver.get("rules", []):
-            if isinstance(r, dict) and "id" in r:
-                rules_by_id[r["id"]] = r
-
-    results = run_obj.get("results") or []
-    return [
-        _parse_sarif_result_to_finding(res, rules_by_id, default_path)
-        for res in results
-        if isinstance(res, dict)
-    ]
 
 
 def _extract_line_from_location(location: str) -> int | None:
@@ -234,6 +149,24 @@ class RuffScanner(BaseSecurityScanner):
     config_names: ClassVar[tuple[str, ...]] = CONST_RUFF_CONFIG_FILE_NAMES
     config_search_upward: ClassVar[bool] = True
 
+    def __init__(self, tool_executor: ToolExecutor | None = None) -> None:
+        super().__init__(tool_executor)
+        self._tree: Path | None = None
+
+    def scan(
+        self,
+        target_path: Any,
+        timeout: float = DEFAULT_SECURITY_SCANNER_TIMEOUT_SECONDS,
+        *,
+        isolated: bool = False,
+        tree: Path | None = None,
+        **kwargs: Any,
+    ) -> ScanOutcome:
+        """Scan as every scanner does, and keep `tree`, the scanned tree, so that each path of a
+        finding is relative to it. `build_command` also reads `tree`."""
+        self._tree = tree
+        return super().scan(target_path, timeout, isolated=isolated, tree=tree, **kwargs)
+
     def build_command(
         self,
         target_path: Path | list[Path],
@@ -278,11 +211,16 @@ class RuffScanner(BaseSecurityScanner):
         return (ToolCacheDir(CONST_RUFF_CACHE_DIR_ENV, cache),)
 
     def parse_output(self, data: Any, target_path: Path | list[Path]) -> list[Finding]:
-        """Parse Ruff SARIF JSON payload into Finding objects."""
-        if not isinstance(data, dict):
+        """The findings of Ruff's SARIF output. Ruff names each file with an absolute `file` URI,
+        so the path of each finding is made relative to the scanned tree. The description and the
+        fix of a finding come from its result: the message, and the fix that Ruff offers.
+
+        An empty output is a run with no findings. `findings_from_sarif` raises `SarifError` for
+        any other output that is not a SARIF 2.1.0 object, and the scan fails."""
+        if isinstance(data, str) and not data.strip():
             return []
-        tgt_str = str(target_path) if isinstance(target_path, Path) else ""
-        return parse_ruff_sarif(data, default_path=tgt_str)
+        path_of = partial(relativize_scan_path, root=self._tree) if self._tree else None
+        return findings_from_sarif(data, path_of=path_of, text_from_result=True)
 
     def dry_run_scan(self, target_path: Path | list[Path], **kwargs: Any) -> list[Finding]:
         """Return simulated Ruff findings for dry-run validation."""

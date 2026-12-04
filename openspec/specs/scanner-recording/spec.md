@@ -26,3 +26,14 @@ The test suite MUST provide `tests/security/test_scanner_record.py` marked with 
 #### Scenario: Record route writes sanitized outputs
 - **WHEN** `record_scanner_fixtures` runs against a `tmp_path` output directory with a stub `semgrep` on `PATH`
 - **THEN** all three JSON files exist, the semgrep entry captures stub version and argv, and committed `recorded_runs.json` holds `{tree}/app.py` with no `/tmp/scanner-recording`
+
+### Requirement: The recorder records a run with findings of each JSON scanner
+`record_scanner_fixtures` SHALL record a run with findings of Trivy, zizmor, kube-linter, Ruff and golangci-lint with the command that each adapter makes, over the tree of the tool in `tests/fixtures/scanner_runs/trees/`. The recorder SHALL write the Python file of the Ruff run into the copied tree. It SHALL read the version of kube-linter with `kube-linter version` and of golangci-lint with `golangci-lint version --short`.
+
+#### Scenario: The recorded runs of the JSON scanners
+- **WHEN** a test reads `tests/fixtures/scanner_runs/runs_with_findings.json`
+- **THEN** it holds a run of Trivy, zizmor, kube-linter and Ruff, and each output parses with one `json.loads`
+
+#### Scenario: The recorded Ruff run
+- **WHEN** the scanner fake answers a Ruff scan of a tree with the recorded Ruff run
+- **THEN** the scan gives F401 at `app.py:1` with the fix `Remove unused import: \`os\`` and BLE001 at `app.py:7` with the fix `See https://docs.astral.sh/ruff/rules/blind-except`

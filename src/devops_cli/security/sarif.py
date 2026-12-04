@@ -22,10 +22,13 @@ Reference: https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html
 from __future__ import annotations
 
 import json
+import logging
 import shlex
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from devops_cli.config.constants import (
     CONST_SARIF_FINGERPRINT_KEY,
@@ -45,11 +48,15 @@ from devops_cli.config.constants import (
 from devops_cli.security.normalization import (
     NormalizedFinding,
     normalize_severity,
+    to_finding,
 )
 
 if TYPE_CHECKING:
+    from devops_cli.ai.review_schema import Finding
     from devops_cli.security.base import ScanOutcome
     from devops_cli.security.tool_executor import ToolRun
+
+logger = logging.getLogger(__name__)
 
 CONST_SARIF_TOOL_NAME = "devops-cli"
 CONST_SARIF_TOOL_URI = "https://github.com/dan-petty/devops-cli"
@@ -108,7 +115,9 @@ def _location_for(finding: NormalizedFinding) -> list[dict[str, Any]]:
     """Build the physical location for a result, omitting it when there is no path."""
     if not finding.path:
         return []
-    physical: dict[str, Any] = {"artifactLocation": {"uri": finding.path}}
+    # A URI reference holds no space and no '@', '+' or ':' in a path segment: percent-encode the
+    # path, and `from_sarif` decodes it back (RFC 3986, 2.1).
+    physical: dict[str, Any] = {"artifactLocation": {"uri": quote(finding.path, safe="/")}}
     if finding.line is not None:
         # SARIF regions are one-based; a zero or negative line is not expressible, so it is
         # dropped rather than written as an invalid region a consumer would reject.
@@ -483,14 +492,53 @@ def _text_of(container: Any, key: str) -> str:
     return ""
 
 
-def _physical_location_of(location: dict[str, Any]) -> tuple[str, int | None, int | None]:
+def _resolved_uri(artifact: dict[str, Any], base_ids: Mapping[str, Any]) -> str:
+    """The URI of an artifact location, resolved through the chain of its `uriBaseId` in the
+    `originalUriBaseIds` of its run (SARIF 2.1.0, 3.4.4 and 3.14.14).
+
+    The chain stops at a base id that it met before, and at a base id that the run does not
+    define. The URI then stays relative: a consumer finds the artifact from other information.
+    """
+    uri: str = artifact["uri"]
+    base_id = artifact.get("uriBaseId")
+    met: set[str] = set()
+    while isinstance(base_id, str) and base_id not in met:
+        met.add(base_id)
+        base = base_ids.get(base_id)
+        if not isinstance(base, dict):
+            break
+        base_uri = base.get("uri")
+        if isinstance(base_uri, str):
+            uri = urljoin(base_uri, uri)
+        base_id = base.get("uriBaseId")
+    return uri
+
+
+def _decoded_path(uri: str) -> str:
+    """The path that a URI names: the local path of a `file` URI, else the URI with each
+    percent escape decoded. A relative URI stays relative.
+
+    Raises :class:`SarifError` for a `file` URI that names a host or is not absolute, which names
+    no local path.
+    """
+    try:
+        if urlsplit(uri).scheme == "file":
+            return str(Path.from_uri(uri))
+    except ValueError as exc:
+        raise SarifError(f"artifact URI '{uri}' names no local path: {exc}") from exc
+    return unquote(uri)
+
+
+def _physical_location_of(
+    location: dict[str, Any], base_ids: Mapping[str, Any]
+) -> tuple[str, int | None, int | None]:
     physical = location.get("physicalLocation")
     if not isinstance(physical, dict):
         return "", None, None
     path, line, end_line = "", None, None
     artifact = physical.get("artifactLocation")
     if isinstance(artifact, dict) and isinstance(artifact.get("uri"), str):
-        path = artifact["uri"]
+        path = _decoded_path(_resolved_uri(artifact, base_ids))
     region = physical.get("region")
     if isinstance(region, dict):
         start = region.get("startLine")
@@ -511,13 +559,15 @@ def _logical_symbol_of(location: dict[str, Any]) -> str | None:
     return None
 
 
-def _location_of(result: dict[str, Any]) -> tuple[str, int | None, int | None, str | None]:
+def _location_of(
+    result: dict[str, Any], base_ids: Mapping[str, Any]
+) -> tuple[str, int | None, int | None, str | None]:
     """Extract path, line, end line, and logical name from a result's first location."""
     locations = result.get("locations")
     if not isinstance(locations, list) or not locations or not isinstance(locations[0], dict):
         return "", None, None, None
     first = locations[0]
-    path, line, end_line = _physical_location_of(first)
+    path, line, end_line = _physical_location_of(first, base_ids)
     symbol = _logical_symbol_of(first)
     return path, line, end_line, symbol
 
@@ -548,16 +598,35 @@ def _logical_locations_of(result: dict[str, Any]) -> list[dict[str, Any]]:
     return []
 
 
+def _first_fix_description(result: dict[str, Any]) -> str:
+    """The description of the first fix that a result offers (SARIF 2.1.0, 3.27.30 and 3.55.2)."""
+    fixes = result.get("fixes")
+    if isinstance(fixes, list) and fixes and isinstance(fixes[0], dict):
+        return _text_of(fixes[0], "description")
+    return ""
+
+
+def _help_uri_of(rule: dict[str, Any]) -> str:
+    """The URI of the documentation of a rule (SARIF 2.1.0, 3.49.12)."""
+    help_uri = rule.get("helpUri")
+    return help_uri.strip() if isinstance(help_uri, str) else ""
+
+
 def _finding_from_result(
     result: dict[str, Any],
     rules: list[dict[str, Any]],
     tool: str,
     tool_version: str | None = None,
+    base_ids: Mapping[str, Any] | None = None,
 ) -> NormalizedFinding:
-    """Convert one SARIF result into a normalized finding."""
+    """Convert one SARIF result into a normalized finding.
+
+    Raises :class:`SarifError` when the URI of the result names no local path.
+    """
     rule = _resolve_rule(result, rules)
     rule_id = result.get("ruleId") or rule.get("id") or f"{tool}.unknown"
-    path, line, end_line, symbol = _location_of(result)
+    path, line, end_line, symbol = _location_of(result, base_ids or {})
+    help_uri = _help_uri_of(rule)
     message = _text_of(result, "message") or _text_of(rule, "shortDescription")
     raw_fps = result.get("partialFingerprints")
     partial_fps = raw_fps if isinstance(raw_fps, dict) else {}
@@ -578,11 +647,13 @@ def _finding_from_result(
         symbol=symbol,
         description=_text_of(rule, "fullDescription") or message,
         fix=_text_of(rule, "help"),
+        references=(help_uri,) if help_uri else (),
         tool_version=tool_version,
         partial_fingerprints=partial_fps,
         rule_properties=rule_props,
         baseline_state=baseline_state,
         logical_locations=tuple(logical_locs),
+        fix_description=_first_fix_description(result),
     )
 
 
@@ -591,7 +662,12 @@ def from_sarif(document: Any) -> list[NormalizedFinding]:
 
     Raises :class:`SarifError` when the document is not SARIF at all. A malformed *result*
     inside an otherwise valid document is skipped rather than fatal: discarding an entire
-    scan because one tool emitted one bad entry loses every real finding alongside it.
+    scan because one tool emitted one bad entry loses every real finding alongside it. A result
+    whose `file` URI names no local path is such a result, and a warning names it.
+
+    The path of a finding is the path that the URI of its first location names, resolved through
+    the `originalUriBaseIds` of its run, with each percent escape decoded: the local path of a
+    `file` URI, and a relative path for a relative URI.
     """
     if not isinstance(document, dict):
         raise SarifError("SARIF document must be a JSON object")
@@ -609,14 +685,52 @@ def from_sarif(document: Any) -> list[NormalizedFinding]:
         tool = _driver_name(run)
         tool_version = _driver_version(run)
         rules = _driver_rules(run)
+        raw_base_ids = run.get("originalUriBaseIds")
+        base_ids = raw_base_ids if isinstance(raw_base_ids, dict) else {}
         results = run.get("results")
         if not isinstance(results, list):
             continue
         for result in results:
-            if isinstance(result, dict):
-                findings.append(
-                    _finding_from_result(result, rules, tool, tool_version=tool_version)
+            if not isinstance(result, dict):
+                continue
+            try:
+                finding = _finding_from_result(
+                    result, rules, tool, tool_version=tool_version, base_ids=base_ids
                 )
+            except SarifError as exc:
+                logger.warning("Skipped a SARIF result of %s: %s", tool, exc)
+                continue
+            findings.append(finding)
+    return findings
+
+
+def findings_from_sarif(
+    document: Any,
+    *,
+    path_of: Callable[[str], str] | None = None,
+    text_from_result: bool = False,
+) -> list[Finding]:
+    """The display findings of a SARIF document, as `from_sarif` reads it.
+
+    `path_of` maps the path of each finding, such as to a path relative to the scanned tree.
+    With `text_from_result`, the description of a finding is its message, and its fix is the
+    description of the first fix of its result, else a pointer to the `helpUri` of its rule, else
+    empty. A tool such as Ruff writes a manual page into the `fullDescription` of a rule and the
+    message template into its `help`, so neither describes the result.
+
+    Raises :class:`SarifError` when the document is not SARIF 2.1.0.
+    """
+    findings: list[Finding] = []
+    for normalized in from_sarif(document):
+        finding = normalized
+        if path_of is not None and finding.path:
+            finding = replace(finding, path=path_of(finding.path))
+        if text_from_result:
+            see = f"See {finding.references[0]}" if finding.references else ""
+            finding = replace(
+                finding, description=finding.message, fix=finding.fix_description or see
+            )
+        findings.append(to_finding(finding))
     return findings
 
 
@@ -631,6 +745,7 @@ def read_sarif(source: Path) -> list[NormalizedFinding]:
 
 __all__ = [
     "SarifError",
+    "findings_from_sarif",
     "from_sarif",
     "read_sarif",
     "to_sarif",

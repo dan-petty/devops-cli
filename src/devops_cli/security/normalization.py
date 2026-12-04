@@ -146,6 +146,8 @@ class NormalizedFinding:
     occurrence_index: int = 0
     end_line: int | None = None
     cwe: str | None = None
+    # The description of the first fix that the tool offers for the result (SARIF 2.1.0, 3.55.2).
+    fix_description: str = ""
 
     @property
     def rank(self) -> int:

@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from devops_cli.ai.review.flags import ReviewStageFlags
 from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
 from devops_cli.ai.review_schema import Finding, ReviewSessionPayload
+from devops_cli.config.commands import BIN_RUFF
 from devops_cli.config.constants import (
     CONST_COMPLEXITY_SOURCE,
 )
 from devops_cli.core.code_metrics import FunctionComplexity
+from devops_cli.security.base import ScanOutcome
 from devops_cli.security.complexity import (
     compute_complexity_deltas,
     evaluate_single_function_delta,
@@ -24,9 +29,16 @@ from devops_cli.security.mypy import (
 from devops_cli.security.ruff import (
     RuffScanner,
     filter_or_group_advisories,
-    parse_ruff_sarif,
+    run_ruff_scan,
 )
-from tests.support.fakes.tool_executor import ToolExecutorFake
+from tests.support.fakes.scanners import ScannerFake
+from tests.support.fakes.tool_executor import ToolAnswer, ToolExecutorFake
+from tests.support.paths import FIXTURES
+
+# The recorded output of the Ruff canary, and the directory that Ruff ran in, which its URIs name.
+_RECORDED_CANARY_OUTPUTS = FIXTURES / "review_canary" / "recorded_outputs.json"
+_RECORDED_RUFF_URI = "file:///workspace/canary.py"
+_B006_HELP_URI = "https://docs.astral.sh/ruff/rules/mutable-argument-default"
 
 # The report of a scan; no group analysis, so no model sees the admitted findings.
 _NO_GROUP_ANALYSIS = ReviewStageFlags(group_analysis=False)
@@ -192,67 +204,194 @@ def test_complexity_table_rendering_in_markdown(tmp_path: Path) -> None:
 # ── Acceptance Criterion 3: Ruff SARIF Parsing ───────────────────────────────
 
 
-def test_ruff_sarif_parsing_and_command_building(tmp_path: Path) -> None:
-    """Verify RuffScanner parses SARIF output and constructs correct command list."""
+def _ruff_tree(tmp_path: Path) -> Path:
+    """A tree that a review gives Ruff: a project that names its Python version, and one file."""
+    tree = (tmp_path / "tree").resolve()
+    tree.mkdir()
+    (tree / "pyproject.toml").write_text('[project]\nrequires-python = ">=3.14"\n', "utf-8")
+    # The recorded Ruff output names line 21 of the file.
+    (tree / "canary.py").write_text("x = 1\n" * 20 + "def f(x=[]):\n    return x\n", "utf-8")
+    return tree
+
+
+def _recorded_ruff_sarif(tree: Path, uri: str = "canary.py") -> dict[str, Any]:
+    """The SARIF that Ruff 0.16.8 printed for its canary, as
+    `tests/fixtures/review_canary/recorded_outputs.json` holds it, with its absolute `file` URI
+    moved from the directory that Ruff ran in to `uri` under `tree`."""
+    recorded = json.loads(_RECORDED_CANARY_OUTPUTS.read_text(encoding="utf-8"))
+    text = json.dumps(recorded["ruff"]["output"])
+    sarif: dict[str, Any] = json.loads(text.replace(_RECORDED_RUFF_URI, f"{tree.as_uri()}/{uri}"))
+    return sarif
+
+
+def _scan_with_ruff_output(tree: Path, stdout: str, exit_code: int = 1) -> ScanOutcome:
+    """The Ruff scan of a review over `tree`, whose Ruff answers `stdout`."""
+    executor = ToolExecutorFake()
+    executor.script(BIN_RUFF, ToolAnswer(exit_code=exit_code, stdout=stdout))
+    return run_ruff_scan(
+        [tree / "canary.py"],
+        isolated=True,
+        tree=tree,
+        require_version=True,
+        tool_executor=executor,
+    )
+
+
+def _b006(location: str, fix: str) -> Finding:
+    """The display finding of the B006 result of the recorded Ruff output at `location`."""
+    return Finding(
+        severity="HIGH",
+        location=location,
+        title="[B006] Do not use mutable data structures for argument defaults",
+        description="Do not use mutable data structures for argument defaults",
+        fix=fix,
+        references=[_B006_HELP_URI],
+    )
+
+
+def test_a_ruff_finding_names_its_file_relative_to_the_scanned_tree(tmp_path: Path) -> None:
+    """Ruff names each file with an absolute `file` URI. The scan reads it as a path relative to
+    the tree, so review admission finds the file in the commit."""
+    tree = _ruff_tree(tmp_path)
+
+    outcome = _scan_with_ruff_output(tree, json.dumps(_recorded_ruff_sarif(tree)))
+
+    assert (outcome.status, outcome.findings) == (
+        "ran",
+        [_b006("canary.py:21", f"See {_B006_HELP_URI}")],
+    )
+
+
+def test_the_recorded_ruff_run_gives_its_findings_relative_to_the_tree(
+    tmp_path: Path, scanner_fake: ScannerFake
+) -> None:
+    """Ruff 0.17.6 names its file with an absolute `file` URI and offers a fix for F401 only. The
+    scan reads each finding at its path in the tree, with the fix that Ruff offers, else the page
+    of its rule."""
+    tree = _ruff_tree(tmp_path)
+    (tree / "app.py").write_text("import os\n", encoding="utf-8")
+    scanner_fake.script_run_with_findings("ruff", tree=tree)
+
+    outcome = RuffScanner().scan([tree / "app.py"], isolated=True, tree=tree)
+
+    assert (outcome.status, outcome.findings) == (
+        "ran",
+        [
+            Finding(
+                severity="HIGH",
+                location="app.py:1",
+                title="[F401] `os` imported but unused",
+                description="`os` imported but unused",
+                fix="Remove unused import: `os`",
+                references=["https://docs.astral.sh/ruff/rules/unused-import"],
+            ),
+            Finding(
+                severity="HIGH",
+                location="app.py:7",
+                title="[BLE001] Do not catch blind exception: `Exception`",
+                description="Do not catch blind exception: `Exception`",
+                fix="See https://docs.astral.sh/ruff/rules/blind-except",
+                references=["https://docs.astral.sh/ruff/rules/blind-except"],
+            ),
+        ],
+    )
+
+
+def test_a_percent_encoded_ruff_uri_names_the_decoded_file(tmp_path: Path) -> None:
+    """Ruff percent-encodes the path in a URI: `%40` is `@`, and `%2520` is `%20` in the name."""
+    tree = _ruff_tree(tmp_path)
+    (tree / "sub@dir").mkdir()
+    (tree / "sub@dir" / "b%20.py").write_text("x = 1\n", encoding="utf-8")
+    sarif = _recorded_ruff_sarif(tree, uri="sub%40dir/b%2520.py")
+
+    outcome = _scan_with_ruff_output(tree, json.dumps(sarif))
+
+    assert [finding.location for finding in outcome.findings] == ["sub@dir/b%20.py:21"]
+
+
+def test_the_fix_of_a_ruff_finding_is_the_fix_that_ruff_offers(tmp_path: Path) -> None:
+    """The description of a Ruff finding is its message, and its fix is the description of the
+    first fix of its result. The `help` of a Ruff rule is the message template, such as
+    'Do not catch blind exception: `{name}`', so the scan never reads it."""
+    tree = _ruff_tree(tmp_path)
+    sarif = _recorded_ruff_sarif(tree)
+    sarif["runs"][0]["tool"]["driver"]["rules"][0]["help"] = {"text": "Template: `{name}`"}
+    sarif["runs"][0]["results"][0]["fixes"] = [
+        {"description": {"text": "Replace with `None`; initialize within function"}}
+    ]
+
+    outcome = _scan_with_ruff_output(tree, json.dumps(sarif))
+
+    assert outcome.findings == [
+        _b006("canary.py:21", "Replace with `None`; initialize within function")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stdout", "outcome"),
+    [
+        ("", ("ran", [], "")),
+        (
+            "[]",
+            ("failed", [], "Scanner execution failed: SARIF document must be a JSON object"),
+        ),
+        (
+            "{}",
+            (
+                "failed",
+                [],
+                "Scanner execution failed: Unsupported SARIF version 'None'; expected 2.1.0",
+            ),
+        ),
+        (
+            "Ruff printed no SARIF",
+            ("failed", [], "Scanner execution failed: SARIF document must be a JSON object"),
+        ),
+    ],
+    ids=["empty", "list", "object", "text"],
+)
+def test_a_ruff_output_that_is_not_sarif_is_a_failed_scan(
+    tmp_path: Path, stdout: str, outcome: tuple[str, list[Finding], str]
+) -> None:
+    """Only an empty output is a clean scan. Any other output that is not a SARIF 2.1.0 object
+    fails the scan, also when Ruff exits 0."""
+    scan = _scan_with_ruff_output(_ruff_tree(tmp_path), stdout, exit_code=0)
+
+    assert (scan.status, scan.findings, scan.reason) == outcome
+
+
+def test_ruff_command_selects_the_advisory_rules_and_writes_sarif(tmp_path: Path) -> None:
+    """RuffScanner asks Ruff for SARIF, with the advisory rules on top of the configured rules."""
     sample_file = tmp_path / "pricing.py"
     sample_file.write_text("x = 1\n", encoding="utf-8")
-    sample_sarif = {
-        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-        "version": "2.1.0",
-        "runs": [
-            {
-                "tool": {
-                    "driver": {
-                        "name": "ruff",
-                        "rules": [
-                            {
-                                "id": "BLE001",
-                                "name": "blind-except",
-                                "helpUri": "https://docs.astral.sh/ruff/rules/blind-except/",
-                            }
-                        ],
-                    }
-                },
-                "results": [
-                    {
-                        "ruleId": "BLE001",
-                        "level": "warning",
-                        "message": {"text": "Do not catch blind exception: `Exception`"},
-                        "locations": [
-                            {
-                                "physicalLocation": {
-                                    "artifactLocation": {"uri": "src/pricing.py"},
-                                    "region": {"startLine": 55, "endLine": 55},
-                                }
-                            }
-                        ],
-                    }
-                ],
-            }
-        ],
-    }
 
-    findings = parse_ruff_sarif(sample_sarif)
-    assert len(findings) == 1
-    f = findings[0]
-    assert (
-        f.location,
-        f.severity,
-        f.title,
-        "https://docs.astral.sh/ruff/rules/blind-except/" in f.fix,
-    ) == (
-        "src/pricing.py:55",
-        "MEDIUM",
-        "[BLE001] Do not catch blind exception: `Exception`",
-        True,
-    )
-
-    scanner = RuffScanner()
-    cmd = scanner.build_command(
+    cmd = RuffScanner().build_command(
         sample_file, advisory_rules=["BLE001"], config_path="pyproject.toml"
     )
-    assert any("--extend-select=BLE001" in arg for arg in cmd)
-    assert any("--output-format=sarif" in arg for arg in cmd)
+
+    assert ("--extend-select=BLE001" in cmd, "--output-format=sarif" in cmd) == (True, True)
+
+
+def test_a_ruff_finding_in_a_changed_file_passes_review_admission(
+    tmp_path: Path, scanner_fake: ScannerFake
+) -> None:
+    """The review admits the Ruff finding of a changed file with the path of the file in the
+    commit."""
+    tree = _ruff_tree(tmp_path)
+    scanner_fake.script(
+        BIN_RUFF, ToolAnswer(exit_code=1, stdout=json.dumps(_recorded_ruff_sarif(tree)))
+    )
+    orchestrator = ReviewPipelineOrchestrator(
+        session_id="ruff-admission", target_dir=tree, tool_executor=scanner_fake
+    )
+
+    by_file = orchestrator._run_review_evidence(["canary.py"])
+
+    assert [
+        (finding.producer, finding.location, finding.title) for finding in by_file["canary.py"]
+    ] == [
+        ("ruff", "canary.py:21", "[B006] Do not use mutable data structures for argument defaults")
+    ]
 
 
 # ── Acceptance Criterion 4: Advisory Rules Filtering ─────────────────────────

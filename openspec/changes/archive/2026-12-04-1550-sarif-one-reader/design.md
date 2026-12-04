@@ -1,0 +1,23 @@
+# Design
+
+## Decisions
+
+- **One reader.** `from_sarif` reads every SARIF document: the output of Ruff and golangci-lint, the canary output of both, the SARIF that `devops scan` reads (`commands/scan.py`) and the session SARIF that `review/score.py` reads back. `findings_from_sarif` only maps the normalized findings to display findings, so no second reader of the document exists.
+- **URI decoding in the reader.** A location URI resolves through the `uriBaseId` chain of its run (SARIF 2.1.0, 3.4.4 and 3.14.14). A base id met before, or a base id that the run does not define, stops the chain. The reader reads the scheme with `urlsplit(uri).scheme`, so the ast-grep rule `net-scheme-affix` holds. It decodes a `file` URI with `Path.from_uri` and any other URI with `unquote` only. A relative URI stays relative: `tests/security/test_sarif_fuzzing.py` gives the reader relative URIs over `a-z0-9_./` and expects the same path back.
+- **A malformed URI drops one result.** `Path.from_uri` raises `ValueError` for `file://host/x` and for `file:a.py`. The reader raises `SarifError` for that result, and `from_sarif` skips it with a warning, as its docstring says of a malformed result.
+- **Relative paths in the scanner.** `from_sarif` has no scan tree, and `commands/scan.py` and `review/score.py` read SARIF with no tree. `RuffScanner` keeps the tree that `run_ruff_scan` gives to `scan`, as `BanditScanner` does, and gives `relativize_scan_path` of that tree to `findings_from_sarif`. It also gives `tree` on to `super().scan`, because `RuffScanner.build_command` reads it.
+- **The text of a Ruff finding.** In Ruff 0.17.6 the `fullDescription` of a rule is its manual page, and its `help` is the message template with unfilled fields. With `text_from_result`, `findings_from_sarif` takes the description from the message and the fix from `fixes[0].description`, else `See <helpUri>`. Other SARIF keeps `fix` from `rule.help`, because `to_sarif` writes the fix text there.
+- **Empty output against a bad output.** `parse_output` returns `[]` only for an empty or blank string. `ToolExecutorFake` answers an empty output with exit code 0, and `base._handle_non_json_output` gives that text to `parse_output`, so the guard keeps a scan with no output a scan that ran. Every other value goes to `from_sarif`, which raises `SarifError` for a value that is not a SARIF 2.1.0 object. The `except Exception` of `BaseSecurityScanner._run` turns the error into a failed scan.
+- **One JSON document.** `_parse_json` calls `json.loads` once. Each recorded run parses as one document, and output that is not JSON goes to `parse_output` as text, as before.
+- **Writer escapes.** `to_sarif` writes `quote(path, safe="/")`, so a space, `@`, `+` and `:` in a path become escapes. The reader decodes them in the same change, so the session SARIF that `review/score.py` reads back keeps its paths.
+- **Recordings.** The recorder writes the Ruff input file into the copied tree, because the Ruff hook of the repository lints each committed Python file and refuses the blind `except` that the run needs. The Trivy tree holds a Dockerfile that hadolint accepts. The golangci-lint tree and command are in the recorder, but its run is not recorded: golangci-lint needs a Go toolchain to load a package, and the devcontainer has none.
+
+## Rejected alternatives
+
+- **Relativize in `from_sarif`.** `from_sarif` has no tree. `read_sarif` in `commands/scan.py:912` and `review/score.py:459` reads documents with no tree, and a relative path from the current directory would be wrong there (#2098).
+- **Normalize a relative URI in the reader.** `test_sarif_results_extraction_clause_3_27` in `tests/security/test_sarif_fuzzing.py` expects each relative URI over `a-z0-9_./` back with no change, such as `./a`.
+- **`if not data` as the empty guard.** It returns `[]` for the JSON values `[]`, `{}` and `null`, so a bad document reads as a clean scan.
+- **Keep the NDJSON guess.** No scanner writes NDJSON: each run in `recorded_runs.json`, `runs_with_findings.json` and `kubeconform_verbose_run.json` parses with one `json.loads`. The guess caught `Exception` two times (`BLE001` and `S110` at `base.py:50`, `BLE001` at `base.py:61`).
+- **`rule.help` as the fix of a Ruff finding.** For BLE001 it is `Do not catch blind exception: \`{name}\``, with the field unfilled.
+- **`rule.fullDescription` as the description of a Ruff finding.** The rule docs of Ruff 0.17.6 have a median size of 0.8 KB and a maximum of 3.9 KB, and 37 of the 977 name a CWE. The CWE regex at `review/analysis.py:375-376` reads `description`, so the page would give each finding of such a rule a CWE that the result does not name.
+- **`sarif-om`.** Its last release is 1.0.4 of 2019-10-05, and it reads no URI.

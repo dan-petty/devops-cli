@@ -44,8 +44,7 @@ from devops_cli.security.base import (
     _evaluate_preflight,
     tree_cache_dir,
 )
-from devops_cli.security.normalization import to_finding
-from devops_cli.security.sarif import SarifError, from_sarif
+from devops_cli.security.sarif import findings_from_sarif
 
 if TYPE_CHECKING:
     from devops_cli.security.tool_executor import ToolExecutor
@@ -236,23 +235,12 @@ class GolangciLintScanner(BaseSecurityScanner):
         return cmd
 
     def parse_output(self, data: Any, target_path: Any) -> list[Finding]:
-        """Parse raw golangci-lint SARIF payload into Finding models."""
-        if not data:
+        """The findings of golangci-lint's SARIF output. An empty output is a run with no
+        findings. `findings_from_sarif` raises `SarifError` for any other output that is not a
+        SARIF 2.1.0 object, and the scan fails: a bad document never reads as a clean scan."""
+        if isinstance(data, str) and not data.strip():
             return []
-        if isinstance(data, str):
-            try:
-                data = json.loads(data)
-            except (json.JSONDecodeError, ValueError) as exc:
-                logger.debug("Failed decoding golangci-lint output as JSON: %s", exc)
-                return []
-        if not isinstance(data, dict):
-            return []
-        try:
-            normalized = from_sarif(data)
-            return [to_finding(item) for item in normalized]
-        except SarifError as exc:
-            logger.debug("Failed parsing golangci-lint SARIF document: %s", exc)
-            return []
+        return findings_from_sarif(data)
 
 
 def run_golangci_lint_scan(

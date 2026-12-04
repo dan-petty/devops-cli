@@ -25,6 +25,7 @@ from devops_cli.review.canary import (
     evaluate_canary_gate,
     get_canary_cache,
     materialize_canary_fixtures,
+    parse_canary_output,
     resolve_mypy_python_version,
     resolve_review_kubernetes_version,
     resolve_ruff_target_version,
@@ -438,6 +439,34 @@ def test_the_ruff_canary_keeps_no_cache(tmp_path: Path) -> None:
     request = build_canary_request("ruff", tmp_path, language_version="py314")
 
     assert "--no-cache" in request.arguments
+
+
+def test_the_sarif_canary_reads_the_results_of_every_run() -> None:
+    """The SARIF canary of Ruff and golangci-lint reads each run of the document, as every reader
+    of SARIF does, and not only the first run."""
+
+    def run(rule: str, line: int) -> dict[str, Any]:
+        location = {"physicalLocation": {"artifactLocation": {"uri": "canary.py"}}}
+        location["physicalLocation"]["region"] = {"startLine": line}
+        return {
+            "tool": {"driver": {"name": "ruff"}},
+            "results": [{"ruleId": rule, "locations": [location]}],
+        }
+
+    document = {"version": "2.1.0", "runs": [run("B006", 21), run("F401", 3)]}
+
+    assert parse_canary_output("ruff", json.dumps(document)) == frozenset(
+        {("B006", 21), ("F401", 3)}
+    )
+
+
+@pytest.mark.parametrize(
+    "output", ["", "[]", "{}", "not json"], ids=["empty", "list", "object", "text"]
+)
+def test_a_sarif_canary_output_that_is_not_sarif_gives_no_result(output: str) -> None:
+    """An output that is not a SARIF 2.1.0 document gives the canary no result, so the canary
+    fails."""
+    assert parse_canary_output("golangci-lint", output) == frozenset()
 
 
 def test_golangci_lint_canary_fixture_request_and_drift(

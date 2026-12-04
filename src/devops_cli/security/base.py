@@ -40,27 +40,13 @@ logger = logging.getLogger(__name__)
 _TOOL_SUCCEEDED = frozenset({"ran", "coverage_gap"})
 
 
-def _parse_json_or_ndjson(raw_stdout: str) -> tuple[bool, Any]:
-    """Parse stdout as standard single JSON document or multi-line NDJSON records."""
-    text = raw_stdout.strip()
-    if not text:
-        return False, None
+def _parse_json(raw_stdout: str) -> tuple[bool, Any]:
+    """Parse stdout as one JSON document. Each scanner writes one document, never records line
+    by line. Output that is not JSON goes to `parse_output` as text."""
     try:
-        return True, json.loads(text)
-    except Exception:
-        pass
-
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    if not lines:
+        return True, json.loads(raw_stdout)
+    except json.JSONDecodeError:
         return False, None
-
-    records: list[Any] = []
-    for ln in lines:
-        try:
-            records.append(json.loads(ln))
-        except Exception:
-            return False, None
-    return True, records
 
 
 def _cut(text: str, limit: int) -> str:
@@ -727,7 +713,7 @@ class BaseSecurityScanner(ABC):
         proc = subprocess.CompletedProcess(cmd, result.exit_code, result.stdout, result.stderr)
         if (gap := self.coverage_gap(proc, target_path)) is not None:
             return ScanOutcome("coverage_gap", [], gap)
-        is_valid_json, data = _parse_json_or_ndjson(proc.stdout)
+        is_valid_json, data = _parse_json(proc.stdout)
         if not is_valid_json:
             return _handle_non_json_output(self, proc, target_path)
         return _handle_json_output(self, data, proc.returncode, proc.stderr or "", target_path)
