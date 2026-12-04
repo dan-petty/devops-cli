@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.279.6](https://github.com/dan-petty/devops-cli/compare/v0.279.5...v0.279.6) (2026-12-04)
+
+
+### Bug Fixes
+
+* **k8s:** keep a Namespace out of the folder namespace function ([#8353](https://github.com/dan-petty/devops-cli/issues/8353)) ([a343f4c](https://github.com/dan-petty/devops-cli/commit/a343f4c222ab45e73316b07fd7b5cbfa06486a1d))
+* **k8s:** read the OpenRouter activity with a management key ([#8344](https://github.com/dan-petty/devops-cli/issues/8344)) ([ee9b9c0](https://github.com/dan-petty/devops-cli/commit/ee9b9c0e99fc6763154ff901f92c350e7e749707))
+* **repos:** the template PR writes only missing files ([#8341](https://github.com/dan-petty/devops-cli/issues/8341)) ([5cdc0d1](https://github.com/dan-petty/devops-cli/commit/5cdc0d108b20f63e14c272ca2bc553e42ccb59d9))
+
 ## [0.279.5](https://github.com/dan-petty/devops-cli/compare/v0.279.4...v0.279.5) (2026-12-04)
 
 
