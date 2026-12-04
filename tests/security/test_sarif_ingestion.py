@@ -401,3 +401,114 @@ def test_a_non_mapping_rule_entry_is_ignored() -> None:
         rules=["nonsense", {"id": "good", "help": {"text": "guidance"}}],
     )
     assert from_sarif(document)[0].fix == "guidance"
+
+
+def _located(uri: str, **artifact: Any) -> dict[str, Any]:
+    """A result at line 1 of the artifact that `uri` names."""
+    return {
+        "ruleId": "r",
+        "message": {"text": "m"},
+        "locations": [
+            {
+                "physicalLocation": {
+                    "artifactLocation": {"uri": uri, **artifact},
+                    "region": {"startLine": 1},
+                }
+            }
+        ],
+    }
+
+
+def test_a_file_uri_decodes_to_the_local_path_with_each_escape_decoded_once(
+    tmp_path: Path,
+) -> None:
+    """Ruff writes each location as an absolute, percent-encoded `file` URI: `%20` is a space,
+    and `%2520` is the three characters `%20` of the file name."""
+    uri = f"{tmp_path.as_uri()}/sub%20dir/b%2520.py"
+    assert [f.path for f in from_sarif(_document([_located(uri)]))] == [
+        str(tmp_path / "sub dir" / "b%20.py")
+    ]
+
+
+def test_a_relative_uri_decodes_its_escapes_and_stays_relative() -> None:
+    """A relative URI names a path that the consumer finds from other information (SARIF 2.1.0,
+    3.4.4), so the reader decodes it and makes it no absolute path."""
+    assert [f.path for f in from_sarif(_document([_located("src/a%20b.py")]))] == ["src/a b.py"]
+
+
+def test_a_uri_base_id_resolves_through_the_chain_of_the_run() -> None:
+    """A base id names a base URI of the run, which can name a base id of its own (SARIF 2.1.0,
+    3.14.14)."""
+    document = _document([_located("a%20b.py", uriBaseId="SRCROOT")])
+    document["runs"][0]["originalUriBaseIds"] = {
+        "SRCROOT": {"uri": "src/", "uriBaseId": "REPO"},
+        "REPO": {"uri": "file:///repo/"},
+    }
+    assert [f.path for f in from_sarif(document)] == ["/repo/src/a b.py"]
+
+
+def test_a_uri_base_id_that_the_run_does_not_define_leaves_the_uri_relative() -> None:
+    """With no base URI to resolve against, the URI stays relative to the consumer's root."""
+    document = _document([_located("src/a.py", uriBaseId="%SRCROOT%")])
+    assert [f.path for f in from_sarif(document)] == ["src/a.py"]
+
+
+def test_a_loop_of_uri_base_ids_stops_at_the_first_base_id_met_again() -> None:
+    """Two base ids that name each other make no endless resolution (SARIF 2.1.0, 3.14.14)."""
+    document = _document([_located("a.py", uriBaseId="A")])
+    document["runs"][0]["originalUriBaseIds"] = {
+        "A": {"uri": "x/", "uriBaseId": "B"},
+        "B": {"uri": "y/", "uriBaseId": "A"},
+    }
+    assert [f.path for f in from_sarif(document)] == ["y/x/a.py"]
+
+
+@pytest.mark.parametrize(
+    ("artifact", "base_ids"),
+    [
+        ({"uri": "file://host/x.py"}, {}),
+        ({"uri": "file:x.py"}, {}),
+        ({"uri": "a.py", "uriBaseId": "SRC"}, {"SRC": {"uri": "http://[bad/"}}),
+        ({"uri": "http://[bad/", "uriBaseId": "SRC"}, {"SRC": {"uri": "src/"}}),
+    ],
+    ids=["host", "not-absolute", "malformed-base", "malformed-uri-with-base"],
+)
+def test_a_malformed_uri_drops_only_its_own_result(
+    artifact: dict[str, str], base_ids: dict[str, Any]
+) -> None:
+    """A `file` URI that names a host or is not absolute names no local path, and a malformed URI
+    or base URI names no artifact: the reader skips that result and keeps the others."""
+    document = _document([_located(**artifact), _located("kept.py")])
+    document["runs"][0]["originalUriBaseIds"] = base_ids
+    assert [f.path for f in from_sarif(document)] == ["kept.py"]
+
+
+def test_the_fix_of_a_result_and_the_help_uri_of_its_rule_are_read() -> None:
+    """The description of the first fix of a result (SARIF 2.1.0, 3.55.2) and the `helpUri` of its
+    rule (3.49.12) reach the finding. The fix text stays the help of the rule, which `to_sarif`
+    writes."""
+    result = _located("a.py")
+    result["fixes"] = [{"description": {"text": "Replace with `None`"}}]
+    document = _document(
+        [result],
+        rules=[{"id": "r", "help": {"text": "guidance"}, "helpUri": "https://example.com/r"}],
+    )
+    [finding] = from_sarif(document)
+    assert (finding.fix, finding.fix_description, finding.references) == (
+        "guidance",
+        "Replace with `None`",
+        ("https://example.com/r",),
+    )
+
+
+def test_a_path_with_a_space_and_an_at_sign_is_percent_encoded_and_reads_back() -> None:
+    """The writer encodes a path as a URI reference, and the reader decodes it back."""
+    original = make_normalized_finding(path="node_modules/@types/a b.ts", line=3)
+    document = to_sarif([original])
+    uri = document["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"][
+        "uri"
+    ]
+    assert (uri, [f.path for f in from_sarif(document)]) == (
+        "node_modules/%40types/a%20b.ts",
+        ["node_modules/@types/a b.ts"],
+    )

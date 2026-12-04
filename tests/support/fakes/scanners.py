@@ -64,6 +64,16 @@ layout. kubeconform ran on 2026-10-28 over a manifest with two invalid resources
 resource with no schema (#2214). tflint 0.65.0 ran on 2026-10-30 with `--format json --recursive`
 over a tree of two `.tf` files, one in `modules/network`; it exited 2 with six warnings of its
 bundled `terraform` ruleset, and the file name of each issue is relative to the tree (#2427).
+Four runs were recorded on 2026-12-04 with the command that each adapter makes, over the tree of
+the tool in `tests/fixtures/scanner_runs/trees/` (#1550). Trivy 0.77.0 ran `trivy config` over a
+Dockerfile with no `USER` and no `HEALTHCHECK`; it found DS-0002 and DS-0026. zizmor 1.33.1 ran
+offline over a workflow that runs on `pull_request_target`, checks out the head of the pull request
+and puts its title in a shell command; it found five audits. kube-linter 0.8.3 ran over a
+Deployment with a privileged container; it exited 1 with six reports. Ruff 0.17.6 ran over a
+project whose `app.py` has an unused import and a blind `except`. The recorder writes that
+`app.py`, because the Ruff hook of this repository lints each committed Python file. Ruff exited 1,
+and each URI of its SARIF is the `file` URI of `{tree}/app.py`. golangci-lint has no recorded run
+with findings: it needs a Go toolchain to load a package, and the host of the recording had none.
 """
 
 from __future__ import annotations

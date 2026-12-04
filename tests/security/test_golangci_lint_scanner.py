@@ -110,7 +110,9 @@ def test_golangci_lint_build_command() -> None:
     """build_command passes v2 SARIF stdout output, --default=none, and enabled linters (#5072)."""
     scanner = GolangciLintScanner()
     cmd = scanner.build_command(Path("."))
-    assert cmd[:3] == ["golangci-lint", "run", "--output.sarif.path=stdout"]
+    # Without --show-stats=false, golangci-lint 2.x writes its stats text to stdout after the
+    # SARIF document, and the output is not one JSON document.
+    assert cmd[:4] == ["golangci-lint", "run", "--output.sarif.path=stdout", "--show-stats=false"]
     assert "--default=none" in cmd
     assert "--out-format" not in cmd
     assert "--disable-all" not in cmd
@@ -214,6 +216,79 @@ def test_golangci_lint_sarif_output_conversion() -> None:
     assert finding.location == "pkg/worker/worker.go:42"
     assert "cancel function not called" in finding.title
     assert finding.severity == "HIGH"
+
+
+def test_golangci_lint_reads_a_percent_encoded_uri_as_the_decoded_path() -> None:
+    """golangci-lint SARIF goes through the one SARIF reader, which decodes each escape of a
+    relative URI and keeps the path relative."""
+    sarif = {
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {"driver": {"name": "golangci-lint"}},
+                "results": [
+                    {
+                        "ruleId": "govet",
+                        "level": "error",
+                        "message": {"text": "printf: wrong type"},
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": "pkg/a%40b.go"},
+                                    "region": {"startLine": 6},
+                                }
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+
+    findings = GolangciLintScanner().parse_output(sarif, Path("."))
+
+    assert [finding.location for finding in findings] == ["pkg/a@b.go:6"]
+
+
+@pytest.mark.parametrize(
+    ("stdout", "outcome"),
+    [
+        ("", ("ran", [], "")),
+        (
+            "[]",
+            ("failed", [], "Scanner execution failed: SARIF document must be a JSON object"),
+        ),
+        (
+            "{}",
+            (
+                "failed",
+                [],
+                "Scanner execution failed: Unsupported SARIF version 'None'; expected 2.1.0",
+            ),
+        ),
+        (
+            "level=error msg=no SARIF",
+            ("failed", [], "Scanner execution failed: SARIF document must be a JSON object"),
+        ),
+    ],
+    ids=["empty", "list", "object", "text"],
+)
+def test_a_golangci_lint_output_that_is_not_sarif_is_a_failed_scan(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    tool_executor_fake: ToolExecutorFake,
+    stdout: str,
+    outcome: tuple[str, list[Finding], str],
+) -> None:
+    """Only an empty output is a clean scan. Any other output that is not a SARIF 2.1.0 object
+    fails the scan, also when golangci-lint exits 0: a bad document never reads as a clean scan."""
+    module = _go_module(tmp_path / "module")
+    _answer_go_env(process_fake, _toolchain(tmp_path / "go"), tmp_path / "gomodcache")
+    tool_executor_fake.script(BIN_GOLANGCI_LINT, ToolAnswer(stdout=stdout))
+
+    scan = GolangciLintScanner(tool_executor=tool_executor_fake).scan(module)
+
+    assert (scan.status, scan.findings, scan.reason) == outcome
 
 
 def test_golangci_lint_missing_binary_records_unavailable(

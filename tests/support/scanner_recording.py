@@ -26,8 +26,41 @@ _CLEAN_RULES = """rules:
 """
 
 _CLEAN_TOOLS: tuple[str, ...] = ("semgrep", "gitleaks", "bandit", "osv-scanner")
-_FINDINGS_TOOLS: tuple[str, ...] = ("gitleaks", "pluto", "polaris", "uv", "kubeconform", "tflint")
+_FINDINGS_TOOLS: tuple[str, ...] = (
+    "gitleaks",
+    "pluto",
+    "polaris",
+    "uv",
+    "kubeconform",
+    "tflint",
+    "trivy",
+    "zizmor",
+    "kube-linter",
+    "ruff",
+    "golangci-lint",
+)
+
+# The Python file that Ruff scans for its run with findings: an unused import, which Ruff can fix,
+# and a blind `except`. The repository's own Ruff hook lints each committed Python file, so the
+# recorder writes this file into the copied tree, beside the `pyproject.toml` of the tree.
+_RUFF_FINDINGS_FILE = """import os
+
+
+def load(path, cache):
+    try:
+        return cache[path]
+    except Exception:
+        return None
+"""
 _CANARY_TOOLS: tuple[str, ...] = ("semgrep", "ruff", "bandit", "mypy", "kube-linter", "pluto")
+
+
+# The version command of a tool that has no `--version` flag, or whose `--version` line does not
+# end with the version: kube-linter refuses the flag, and golangci-lint ends the line with a date.
+_VERSION_ARGS: dict[str, tuple[str, ...]] = {
+    "kube-linter": ("version",),
+    "golangci-lint": ("version", "--short"),
+}
 
 
 def _sanitize(text: str, replacements: Sequence[tuple[str, str]]) -> str:
@@ -45,11 +78,13 @@ def _tool_version(
     run_fn: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     which_fn: Callable[[str], str | None] = shutil.which,
 ) -> str:
-    """Read `<tool> --version` output or fall back to empty string."""
+    """Read the last word of the first line that the version command of `tool` prints, or fall
+    back to empty string."""
     exe = which_fn(tool)
     if exe is None:
         return ""
-    res = run_fn([exe, "--version"], capture_output=True, text=True, check=False)
+    version_args = _VERSION_ARGS.get(tool, ("--version",))
+    res = run_fn([exe, *version_args], capture_output=True, text=True, check=False)
     line = (res.stdout or res.stderr).strip().splitlines()[0] if (res.stdout or res.stderr) else ""
     parts = line.split()
     return parts[-1] if parts else line
@@ -166,6 +201,62 @@ def _findings_command(tool: str, tree: Path, workdir: Path) -> tuple[list[str], 
             tree / "k8s",
         ),
         "tflint": (["tflint", "--format", "json", "--recursive"], tree),
+        "trivy": (
+            [
+                "trivy",
+                "config",
+                str(tree / "Dockerfile"),
+                "--severity",
+                "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL",
+                "--format",
+                "json",
+                "--quiet",
+                "--skip-dirs",
+                ".venv",
+                "--skip-dirs",
+                "**/.venv",
+                "--skip-dirs",
+                "**/node_modules",
+                "--skip-dirs",
+                "tests/fixtures",
+            ],
+            tree,
+        ),
+        "zizmor": (
+            ["zizmor", "--offline", "--no-exit-codes", "--format", "json", str(tree / ".github")],
+            tree,
+        ),
+        "kube-linter": (
+            ["kube-linter", "lint", str(tree / "k8s/deploy.yaml"), "--format", "json"],
+            tree,
+        ),
+        "ruff": (
+            [
+                "ruff",
+                "check",
+                "--output-format=sarif",
+                "--target-version=py314",
+                "--extend-select=BLE001",
+                str(tree / "app.py"),
+            ],
+            tree,
+        ),
+        "golangci-lint": (
+            [
+                "golangci-lint",
+                "run",
+                "--output.sarif.path=stdout",
+                "--show-stats=false",
+                "--default=none",
+                "--enable",
+                "errcheck",
+                "--enable",
+                "govet",
+                "--enable",
+                "staticcheck",
+            ],
+            tree,
+        ),
     }
     return commands[tool]
 
@@ -190,6 +281,8 @@ def _record_findings_entry(
     else:
         tree.mkdir(parents=True, exist_ok=True)
     (tree / "k8s").mkdir(parents=True, exist_ok=True)
+    if tool == "ruff":
+        (tree / "app.py").write_text(_RUFF_FINDINGS_FILE, encoding="utf-8")
     argv, cwd = _findings_command(tool, tree, workdir)
     exe = which_fn(tool) or tool
     res = run_fn([exe, *argv[1:]], cwd=cwd, capture_output=True, text=True, check=False)
