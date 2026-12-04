@@ -60,6 +60,7 @@ from devops_cli.roadmap.decision_step import (
     Band,
     CutsModelMismatchError,
     SecretInDigestError,
+    StepDecision,
     Thresholds,
     adecide_all,
     band_of,
@@ -145,6 +146,7 @@ class DecisionPoint[T]:
     guards: tuple[Guard, ...] = ()
     requires_fit_bar: bool = False
     supports_rule_mode: bool = False
+    output_type: type[BaseModel] | None = None
 
     def __post_init__(self) -> None:
         texts = MESSAGES.roadmap
@@ -402,7 +404,10 @@ class ResolverChain[T]:
         return self.point.request(state)
 
     def _finish_model_attempt(
-        self, response: DecisionResponse, answers: dict[str, float], subject: object
+        self,
+        response: StepDecision | DecisionResponse,
+        answers: dict[str, float],
+        subject: object,
     ) -> _Resolved:
         resolved = self._after_response(response, answers)
         band_name = resolved.band.value if resolved.band is not None else NO_BAND
@@ -412,7 +417,7 @@ class ResolverChain[T]:
     def _resolve(
         self, state: dict[str, Any], answers: dict[str, float], *, subject: object = None
     ) -> _Resolved:
-        """Evaluate guards, then rule, then decision model on the blocking portal."""
+        """Evaluate guards, then rule, then decision model via `Agent.run_sync`."""
         if (blocked := self._failed_guard(state)) is not None:
             return blocked
         if (started := self._started(state)) is not None:
@@ -425,6 +430,7 @@ class ResolverChain[T]:
                 model_name=self._model_name,
                 settings=self._settings,
                 timeout=self.point.timeout,
+                output_type=self.point.output_type,
             )
             return self._finish_model_attempt(response, answers, subject)
         except BaseException as exc:
@@ -447,6 +453,7 @@ class ResolverChain[T]:
                 model_name=self._model_name,
                 settings=self._settings,
                 timeout=self.point.timeout,
+                output_type=self.point.output_type,
             )
             return self._finish_model_attempt(response, answers, subject)
         except BaseException as exc:
@@ -472,7 +479,9 @@ class ResolverChain[T]:
             return _Resolved(Resolver.RULE, band, rule_band=band)
         return None if self._model_name else _Resolved(Resolver.FALLBACK)
 
-    def _after_response(self, response: DecisionResponse, answers: dict[str, float]) -> _Resolved:
+    def _after_response(
+        self, response: StepDecision | DecisionResponse, answers: dict[str, float]
+    ) -> _Resolved:
         """Record model answers; in `rule` mode keep `model_band=None` without cuts (#4847)."""
         if self.mode is Mode.RULE:
             answers.update(probabilities_of(response))
@@ -484,7 +493,9 @@ class ResolverChain[T]:
             )
         return self._banded(response, answers)
 
-    def _banded(self, response: DecisionResponse, answers: dict[str, float]) -> _Resolved:
+    def _banded(
+        self, response: StepDecision | DecisionResponse, answers: dict[str, float]
+    ) -> _Resolved:
         """The decision of the model: its answers go into `answers`, and the cuts of the point give
         the band and the flagged questions. The record names the model of the answer, the dated
         snapshot that served the request."""

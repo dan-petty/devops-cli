@@ -93,7 +93,7 @@ def test_one_request_holds_a_noul_question_per_criterion_and_one_score_question(
         "criterion_2": "noul",
         "tests": "score",
     }
-    assert CRITERIA[0] in body["questions"]["criterion_1"]["instructions"]
+    assert CRITERIA[0] in str(body["questions"]["criterion_1"]["instructions"])
     assert body["state"]["diff"] == DIFF
     assert body["state"]["criteria"] == {"criterion_1": CRITERIA[0], "criterion_2": CRITERIA[1]}
 

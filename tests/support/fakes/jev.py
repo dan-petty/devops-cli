@@ -53,6 +53,7 @@ class JevFake:
 
     def __init__(self) -> None:
         self.picks: dict[str, Pick] = {}
+        self.omitted: set[str] = set()
         self.confidence: float = _PICK_SHARE
         self.answered: str = CONST_AI_JEV_MODEL
         self.requests: list[dict[str, Any]] = []
@@ -78,6 +79,10 @@ class JevFake:
     def fail(self, status: int) -> None:
         """Answer every request with this HTTP status."""
         self.status = status
+
+    def omit(self, *names: str) -> None:
+        """Leave these question names out of every reply to simulate partial answers."""
+        self.omitted.update(names)
 
     def unreachable(self, error: Exception) -> None:
         """Raise this transport error for every request."""
@@ -142,7 +147,11 @@ class JevFake:
         self.requests.append(body)
         if self.status is not None:
             return self.status, {"error": "the fake refuses"}
-        answers = {name: self._answer(name, q) for name, q in body["questions"].items()}
+        answers = {
+            name: self._answer(name, q)
+            for name, q in body["questions"].items()
+            if name not in self.omitted
+        }
         usage = {"input_tokens": 64, "output_tokens": len(answers)}
         return 200, {"model": self.answered, "answers": answers, "usage": usage}
 

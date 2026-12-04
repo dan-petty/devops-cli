@@ -1,19 +1,21 @@
-"""A Jev decision call records its tokens and cost in the spend ledger (#4296).
+"""A Jev decision call records its tokens and cost in the spend ledger (#4296, #5282).
 
-A Jev call runs no Agent, so the spend hook of `build_agent` never sees it. The call now goes
-through `record_jev_spend`, which prices the answer at the Jev price of the pricing registry.
+Jev calls run through `build_agent`, so the per-request spend hook sees each call's `RunUsage` and
+prices the answer at the Jev price of the pricing registry.
 """
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import pytest
-from pydantic_ai.models.decision import ChoiceQuestion, DecisionRequest
+from pydantic import BaseModel, Field
 
-from devops_cli.ai.jev import decide_with_jev
+from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.jev import prompt_for_state
 from devops_cli.ai.spend import ledger as ledger_module
 from devops_cli.ai.spend.ledger import SpendLedger, get_spend_ledger, reset_spend_ledger
 from devops_cli.ai.spend.pricing import PricingRegistry, reset_pricing_registry
@@ -22,10 +24,14 @@ from devops_cli.config.constants import CONST_AI_JEV_MODEL
 if TYPE_CHECKING:
     from tests.support.fakes.jev import JevFake
 
-REQUEST = DecisionRequest(
-    state={"title": "Record the cost"},
-    questions={"pick": ChoiceQuestion(instructions="Which?", criteria={"a": "A", "b": "B"})},
-)
+
+class _PickOut(BaseModel):
+    pick: (
+        Annotated[Literal["a"], Field(description="A")]
+        | Annotated[Literal["b"], Field(description="B")]
+    ) = Field(description="Which?")
+
+
 # The answer of `JevFake`: 64 input tokens and one output token per answer. The ledger keeps
 # the cost at 6 decimal places, so 2.688e-6 USD becomes 3e-6.
 PROMPT_TOKENS = 64
@@ -42,9 +48,15 @@ def ledger(isolate_data_dir: Path) -> Iterator[SpendLedger]:
     reset_pricing_registry()
 
 
-def test_one_jev_call_records_its_tokens_and_price(jev: JevFake, ledger: SpendLedger) -> None:
-    decide_with_jev(REQUEST, model=jev.model)
+def _run_one(jev: JevFake) -> Any:
+    agent = build_agent(jev.model, output_type=_PickOut, request_type="decision")
+    return agent.run_sync(prompt_for_state({"title": "Record the cost"}))
 
+
+def test_one_jev_call_records_its_tokens_and_price(jev: JevFake, ledger: SpendLedger) -> None:
+    result = _run_one(jev)
+
+    assert (result.usage.input_tokens, result.usage.output_tokens) == (PROMPT_TOKENS, 1)
     (row,) = ledger.get_lifetime_report(group_by="model").models
 
     assert (
@@ -64,7 +76,7 @@ def test_the_cost_report_lists_the_jev_model(
     from devops_cli.commands import ai_cost
 
     monkeypatch.setattr(ai_cost, "get_spend_ledger", lambda: ledger)
-    decide_with_jev(REQUEST, model=jev.model)
+    _run_one(jev)
 
     result = cli("ai", "cost", "report", "--by", "model", "--format", "json")
 
@@ -79,9 +91,14 @@ def test_a_ledger_that_fails_leaves_the_answer(
 
     monkeypatch.setattr(ledger_module, "track_request_spend", fail)
 
-    response = decide_with_jev(REQUEST, model=jev.model)
+    with contextlib.nullcontext():
+        result = _run_one(jev)
 
-    assert (response.model_name, response.usage.input_tokens) == (CONST_AI_JEV_MODEL, PROMPT_TOKENS)
+    assert (result.response.model_name, result.usage.input_tokens, result.output.pick) == (
+        CONST_AI_JEV_MODEL,
+        PROMPT_TOKENS,
+        "a",
+    )
 
 
 def test_a_workstation_with_no_setting_prices_the_jev_model(tmp_path: Path) -> None:

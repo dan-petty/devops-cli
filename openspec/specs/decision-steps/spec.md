@@ -70,16 +70,20 @@ A decision step SHALL send the case to the existing path when Jev raises an erro
 - **THEN** the existing path runs and no request goes to Jev
 
 ### Requirement: Decision requests use one event loop and a time limit
-`decide_all` SHALL send all requests of one call on the blocking portal that `decide_with_jev` uses, so that a model that the requests share stays on the loop of its lock and client, and it SHALL NOT call `asyncio.run`. `adecide_all` SHALL await the same gathered requests for a caller that runs in an event loop. Both SHALL raise `TimeoutError` when a request does not end within `timeout` seconds, so that the step fails open and no caller waits for good.
+`decide_all` SHALL send requests via `build_agent(...).run_sync(...)` with an output model holding one bounded float field (`Field(ge=0, le=1)`) per closed question, and SHALL NOT use `asyncio.run` or `BlockingPortal`. `adecide_all` SHALL await `build_agent(...).run(...)` for async callers. Both SHALL raise `TimeoutError` past `timeout` seconds.
 
 #### Scenario: A shared model serves every request on one loop
-- **WHEN** `decide_all` sends three requests with one model over a fake Jev endpoint
-- **THEN** The endpoint records the same event loop for the three requests
+- **WHEN** `decide_all` sends three requests with one model over `JevFake`
+- **THEN** The endpoint records the same thread event loop for the three requests
 
 #### Scenario: A request that is never answered
-- **WHEN** The fake Jev endpoint holds a request open and `decide_all` runs with a timeout of 0.01 seconds
+- **WHEN** `JevFake` holds a request open and `decide_all` runs with a timeout of 0.01 seconds
 - **THEN** `decide_all` raises `TimeoutError`
 
 #### Scenario: A call from a thread with a running loop
-- **WHEN** `decide_all` and `adecide_all` run inside a coroutine that `asyncio.run` runs, with the fake Jev endpoint
-- **THEN** Both return the responses in order and raise no `RuntimeError`
+- **WHEN** `adecide_all` awaits requests inside a coroutine that `asyncio.run` runs with `JevFake`
+- **THEN** It returns the responses in order and raises no `RuntimeError`
+
+#### Scenario: Raw probabilities feed band_of
+- **WHEN** `JevFake` answers 0.9 to a flag question and 0.1 to other questions
+- **THEN** `probabilities_of` holds those raw probabilities and `band_of` returns the matching band for fitted cuts

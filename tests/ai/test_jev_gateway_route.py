@@ -1,4 +1,4 @@
-"""The Jev client and the LLM gateway agree on one route (#4289).
+"""The Jev client and the LLM gateway agree on one route (#4289, #5282).
 
 `SystemOneModel` posts the Decisions protocol to `{ai.gateway_url}/systemone`. A LiteLLM
 pass-through serves that path and forwards it to the System One endpoint of OpenRouter, which
@@ -11,9 +11,10 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from pydantic_ai.models.decision import DecisionRequest, NoulAnswer, NoulQuestion
+from pydantic import BaseModel, Field
 
-from devops_cli.ai.jev import decide_with_jev
+from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.jev import create_jev_model, prompt_for_state
 from devops_cli.ai.pydantic_ai_bridge import resolve_pydantic_ai_model
 from devops_cli.config.constants import CONST_AI_JEV_MODEL
 from devops_cli.config.settings import Settings
@@ -29,6 +30,10 @@ OPENROUTER_ANSWER: dict[str, Any] = {
 }
 
 
+class _IsBug(BaseModel):
+    is_bug: float = Field(ge=0, le=1, description="Is this a software defect?")
+
+
 def _gateway_settings() -> Settings:
     settings = Settings()
     settings.ai.provider = "gateway"
@@ -37,19 +42,20 @@ def _gateway_settings() -> Settings:
 
 
 def _ask_jev_once(web: WebFake, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Send one Noul question through the model that the bridge builds, and return the request."""
+    """Send one Noul question through `build_agent` + `create_jev_model`, and return the request."""
     from devops_cli.ai import pydantic_ai_bridge
 
     monkeypatch.setattr(pydantic_ai_bridge, "get_ai_api_key", lambda _s: "sk-test")
     web.respond("POST", f"{EXAMPLE_GATEWAY}/systemone", 200, OPENROUTER_ANSWER)
-    response = decide_with_jev(
-        DecisionRequest(
-            state={"report": "The page is blank after Pay."},
-            questions={"is_bug": NoulQuestion(instructions="Is this a software defect?")},
-        ),
-        settings=_gateway_settings(),
+    settings = _gateway_settings()
+    agent = build_agent(
+        create_jev_model(settings=settings),
+        output_type=_IsBug,
+        settings=settings,
+        request_type="decision",
     )
-    assert isinstance(response.answers["is_bug"], NoulAnswer)
+    result = agent.run_sync(prompt_for_state({"report": "The page is blank after Pay."}))
+    assert result.output.is_bug == pytest.approx(0.96)
     return web.recorded[0]
 
 
@@ -67,7 +73,7 @@ def test_the_client_posts_the_body_that_openrouter_documents(
     )
     assert request.json["questions"]["is_bug"] == {
         "type": "noul",
-        "instructions": "Is this a software defect?",
+        "instructions": {"field": "is_bug", "question": "Is this a software defect?"},
     }
     assert request.headers["authorization"] == "Bearer sk-test"
 
@@ -80,16 +86,16 @@ def test_the_client_reads_the_answer_that_openrouter_adds_fields_to(
 
     monkeypatch.setattr(pydantic_ai_bridge, "get_ai_api_key", lambda _s: "sk-test")
     web.respond("POST", f"{EXAMPLE_GATEWAY}/systemone", 200, OPENROUTER_ANSWER)
-
-    response = decide_with_jev(
-        DecisionRequest(
-            state="The page is blank after Pay.",
-            questions={"is_bug": NoulQuestion(instructions="Is this a software defect?")},
-        ),
-        settings=_gateway_settings(),
+    settings = _gateway_settings()
+    agent = build_agent(
+        create_jev_model(settings=settings),
+        output_type=_IsBug,
+        settings=settings,
+        request_type="decision",
     )
+    result = agent.run_sync("The page is blank after Pay.")
 
-    assert (response.model_name, response.answers["is_bug"].noul, response.usage.input_tokens) == (
+    assert (result.response.model_name, result.output.is_bug, result.usage.input_tokens) == (
         "typesafe/jev-1.14-20261014",
         0.96,
         476,

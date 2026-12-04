@@ -91,7 +91,7 @@ def test_a_case_that_jev_cannot_decide_is_listed_and_agrees_on_no_field(jev: Jev
 def test_a_jev_that_flags_every_neighbour_has_a_false_duplicate_for_each_new_item(
     jev: JevFake,
 ) -> None:
-    jev.picks = {"duplicate_of_1": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
+    jev.picks = {"duplicates.1": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
 
     score = evaluate_duplicates(DUPLICATE_CASES, _jev(jev), LABELS_YML)
 
@@ -112,7 +112,7 @@ def test_a_jev_that_flags_nothing_has_no_false_duplicate_and_misses_every_duplic
 
 
 def _scores(triage_false: int, jev_false: int, jev: JevFake) -> list[ModelScores]:
-    flagged = {"duplicate_of_1": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
+    flagged = {"duplicates.1": CONST_ROADMAP_JEV_DUPLICATE_THRESHOLD}
     jev.picks = flagged if jev_false else {}
     labels = LabelScore(cases=1, agreed={"type": 1, "priority": 0, "value": 1, "effort": 0})
     jev_dup = evaluate_duplicates(DUPLICATE_CASES, _jev(jev), LABELS_YML)

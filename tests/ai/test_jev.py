@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx2
 import pytest
@@ -25,6 +25,9 @@ from devops_cli.ai.pydantic_ai_bridge import resolve_pydantic_ai_model
 from devops_cli.config.constants import CONST_AI_JEV_MODEL, CONST_URL_TYPESAFE_API_BASE
 from devops_cli.config.settings import Settings
 from tests.support.fakes.http import WebFake
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _EXAMPLE_GATEWAY = "http://example.com:4000/v1"
 
@@ -348,3 +351,63 @@ def test_auto_tool_model_executes_closed_set_tool_on_jev_and_hands_off_free_text
 
     assert result.output.summary == "lint passed"
     assert calls == ["jev", "lm"]
+
+
+def test_live_jev_modules_hold_no_event_loop_glue() -> None:
+    """Live Jev callers use Agent.run/run_sync directly with no BlockingPortal or asyncio.run (#5282)."""
+    import re
+    from pathlib import Path
+
+    pattern = re.compile(r"asyncio\.run|blocking_portal|BlockingPortal")
+    for rel in (
+        "src/devops_cli/ai/jev.py",
+        "src/devops_cli/roadmap/decision_step.py",
+        "src/devops_cli/roadmap/intake/intake_jev.py",
+    ):
+        text = Path(rel).read_text(encoding="utf-8")
+        assert pattern.search(text) is None, f"Unexpected loop glue in {rel}"
+
+
+def test_build_agent_with_jev_records_usage_spend_and_no_style_noise(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`build_agent` over `SystemOneModel` avoids prose style background and records spend (#5282)."""
+    from pydantic import Field
+
+    from devops_cli.ai.client.factory import build_agent
+    from devops_cli.ai.spend.ledger import SpendLedger, get_spend_ledger, reset_spend_ledger
+    from devops_cli.ai.spend.pricing import reset_pricing_registry
+
+    monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path))
+    reset_spend_ledger()
+    reset_pricing_registry()
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        return httpx2.Response(
+            200,
+            json=_system_one_json(
+                {"flag": {"type": "noul", "noul": 0.85, "confidence": 0.9}},
+                input_tokens=64,
+            ),
+        )
+
+    class Check(BaseModel):
+        flag: float = Field(ge=0, le=1, description="Does the item need review?")
+
+    try:
+        agent = build_agent(_mock_jev_model(handler), output_type=Check, request_type="decision")
+        result = agent.run_sync("short evidence")
+        assert result.output.flag == pytest.approx(0.85)
+        assert result.usage.input_tokens == 64
+        assert result.usage.output_tokens == 1
+        assert "background" not in str(seen[0]["questions"]["flag"]["instructions"])
+        ledger: SpendLedger = get_spend_ledger()
+        (row,) = ledger.get_lifetime_report(group_by="model").models
+        assert (row.model, row.prompt_tokens, row.request_count) == (CONST_AI_JEV_MODEL, 64, 1)
+        assert round(row.approx_spend_usd, 6) == pytest.approx(round(64 * 0.042 / 1_000_000, 6))
+    finally:
+        reset_spend_ledger()
+        reset_pricing_registry()
