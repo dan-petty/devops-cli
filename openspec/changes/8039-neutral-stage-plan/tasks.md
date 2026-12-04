@@ -61,7 +61,7 @@ Kind: behavior
 
 - [ ] 4.1 Write failing tests: the implement judge accepts a plan with no `design.md`, no `Reads` or `Changes` lines and `make test` tasks; `implement_parallel` runs a plan with no `Changes` line alone; the draft readiness rule reads no group title; the workflow contract tests and fixtures name no `Plan Check`.
   - Verification: `$ uv run devops ci test tests/roadmap/implement tests/invariants tests/release`
-- [ ] 4.2 Delete the job `Plan Check`, `plan_check.py`, `plan_phrases.py`, `plan_recheck.py`, `plan_branches.py`, `plan_rewrite.py`, the commands `plan-check` and `plan-recheck`, the check of change folders, the group branch of `implement_parallel`, and the Prometheus rule lines on deleted series.
+- [ ] 4.2 Delete the job `Plan Check`, `plan_check.py`, `plan_phrases.py`, `plan_recheck.py`, `plan_branches.py`, `plan_rewrite.py`, the commands `plan-check` and `plan-recheck`, the check of change folders, the group branch of `implement_parallel`, the functions `measure_groups` and `recheck_plans`, the message `plan_recheck_gate`, and the Prometheus rule lines on deleted series.
   - Verification: `$ ! git grep -n -E 'plan_check|plan_recheck|plan_branches|plan_rewrite|plan_phrases|Plan Check' -- src tests .github`
 - [ ] 4.3 Run the import check of the stage.
   - Verification: `$ uv run python -c "import devops_cli.roadmap.run, devops_cli.commands.roadmap_jobs, devops_cli.commands.roadmap"`

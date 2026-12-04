@@ -433,6 +433,27 @@ def test_a_pull_request_that_cannot_open_leaves_no_remote_branch(
     assert _comments(store) == []
 
 
+def test_a_refused_draft_deletes_the_pushed_branch_where_the_push_went(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    model_fake: ModelFake,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """GitHub refuses the draft of a new plan. The delete of the pushed branch goes to the
+    repository on GitHub, as the push of `publish` does, so a push URL in the clone of the job
+    keeps no branch on `origin`, and the item fails with the error of the refusal (#6710)."""
+    stage_repo.git("config", "remote.origin.pushurl", str(tmp_path / "elsewhere.git"))
+    github_api.route("POST", PULLS, github_json({"message": "Validation Failed"}, status=422))
+    model_fake.answer(make_stage_proposal())
+
+    applied = _stage(store, stage_repo)
+
+    assert [failure.error for failure in applied.failed] == ["GitHubOperationError"]
+    assert f"POST {API}{PULLS}" in github_api.requested
+    assert _pushed(stage_repo) == ["main"]
+
+
 def test_a_run_with_nothing_to_stage_writes_nothing(
     stage_repo: StageRepo, model_fake: ModelFake, github_api: GitHubApiFake
 ) -> None:

@@ -291,10 +291,6 @@ The runner image builds FROM the devtools image (`ghcr.io/dan-petty/devtools`, #
 
 A verification command of a plan starts with a program of `VERIFICATION_FIRST_WORDS` (`src/devops_cli/roadmap/verification_command.py`) or with the `!` of a negative search (`! git grep`). The stage gate and the plan reader read the same rule (`read_verification`).
 
-## The open plans in the stage context
-
-Before the planner writes a change, the stage job reads the open pull requests of the repository and the files that each one changes, in one GraphQL request for each 100 open pull requests. It lists each pull request whose files meet a path that the item body cites, with its number, title, state, plan mark and shared paths. For each metric name that the item body cites and that `INSTRUMENTS` holds, it lists the other files that hold the name at the staged commit. The stage prompt tells the planner to write each entry into `dependencies`, and the gate refuses a plan whose `dependencies` field is empty when the context lists an overlap. The comment of the staged item states the number of GraphQL requests.
-
 ## The model of each job
 
 The setting `ai.tasks.stage.model` sets the model of the stage planner, and of the call that splits the groups. The variable is `DEVOPS_CLI_AI_TASK_STAGE_MODEL`. A field of `ai.tasks.stage` that is not set takes the value of `ai`, and of no other task.
