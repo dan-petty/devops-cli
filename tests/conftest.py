@@ -865,13 +865,16 @@ def unserved_side_channel_port(prevent_external_network_calls: None) -> Iterator
 # Rich reads COLUMNS once, when a console is built, and `devops_cli.output.console` caches one per
 # process. Set the terminal before any test module is imported, so a console built during
 # collection is not left at the 80-column non-terminal default for its whole xdist worker.
-_TERMINAL_ENV = {"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb"}
+# TYPER_USE_RICH=1 pins Rich help for every caller: an agent caller gets plain Click help at 80
+# columns, which ignores COLUMNS and wraps a phrase that a test asserts (#8325).
+_TERMINAL_ENV = {"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb", "TYPER_USE_RICH": "1"}
 os.environ.update(_TERMINAL_ENV)
 
 # Typer forces a terminal when GITHUB_ACTIONS, FORCE_COLOR or PY_COLORS is set, which under TERM=dumb
-# causes Rich to report an 80x25 terminal size and ignore COLUMNS. Clear FORCE_TERMINAL so test
-# consoles always honour COLUMNS in every environment (#1041).
-typer.rich_utils.FORCE_TERMINAL = None
+# causes Rich to report an 80x25 terminal size and ignore COLUMNS. `None` leaves Rich's own
+# FORCE_COLOR check in charge, which forces that dumb terminal. False makes test consoles always
+# honour COLUMNS in every environment (#1041, #8325).
+typer.rich_utils.FORCE_TERMINAL = False
 
 
 @pytest.fixture(autouse=True)
@@ -893,7 +896,7 @@ def reset_dry_run_state():
     import devops_cli.dry_run.state as dry_run_state
     import devops_cli.output.console as console_module
 
-    typer.rich_utils.FORCE_TERMINAL = None
+    typer.rich_utils.FORCE_TERMINAL = False
     os.environ.update(_TERMINAL_ENV)
     os.environ.pop("DEVOPS_CLI_DRY_RUN", None)
     dry_run_state.reset_dry_run_state()
