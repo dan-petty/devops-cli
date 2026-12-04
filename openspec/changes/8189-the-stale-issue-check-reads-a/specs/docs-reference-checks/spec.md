@@ -26,3 +26,10 @@ The docs check SHALL report `<path>:<line>: #<issue> with "<cue>"` for each sent
 #### Scenario: No pending cue
 - **WHEN** the branch adds the change folder of issue 2162 and `docs/TESTING.md` holds the line `Delivered in #2162`
 - **THEN** `check_stale_issue_cues` returns no finding
+
+### Requirement: An archived change folder counts
+The docs check SHALL take the issue number from a change folder that the branch adds under the OpenSpec archive directory.
+
+#### Scenario: Archived change folder
+- **WHEN** the branch adds the archived change folder of issue 1847 and `docs/TESTING.md` holds the line `tracked in #1847`
+- **THEN** `check_stale_issue_cues` returns the finding `docs/TESTING.md:1: #1847 with "tracked in #1847"`
