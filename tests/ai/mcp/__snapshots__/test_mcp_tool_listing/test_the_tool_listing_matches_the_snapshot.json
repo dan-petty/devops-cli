@@ -2693,7 +2693,7 @@
     }
   },
   "gh_label_list": {
-    "description": "List all labels defined in the remote repository.",
+    "description": "List repository labels via gh label list.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -2701,6 +2701,49 @@
           "default": false,
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
+        },
+        "jq_expr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter JSON output using a jq expression"
+        },
+        "json_fields": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output JSON with the specified fields"
+        },
+        "limit": {
+          "default": 100,
+          "description": "Maximum number of labels to fetch",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "order": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Order of labels returned: asc or desc"
         },
         "repo": {
           "anyOf": [
@@ -2713,6 +2756,42 @@
           ],
           "default": null,
           "description": "Target repository"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Search label names and descriptions"
+        },
+        "sort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sort fetched labels: created or name"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Format JSON output using a Go template"
         }
       },
       "type": "object"
@@ -3147,6 +3226,181 @@
       "required": [
         "run_id"
       ],
+      "type": "object"
+    }
+  },
+  "gh_secret_list": {
+    "description": "List repository, environment, or organization secrets via gh secret list.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "List secrets for an application: actions, agents, codespaces, dependabot"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "List secrets for an environment"
+        },
+        "jq_expr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter JSON output using a jq expression"
+        },
+        "json_fields": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output JSON with the specified fields"
+        },
+        "org": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "List secrets for an organization"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Target repository"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Format JSON output using a Go template"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "gh_status": {
+    "description": "Show issues, pull requests, and notifications across subscribed repositories via gh status.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "exclude": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Exclude repositories in owner/name format"
+        },
+        "jq_expr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter JSON output using a jq expression"
+        },
+        "json_fields": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output JSON with the specified fields"
+        },
+        "org": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Report status within an organization"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Format JSON output using a Go template"
+        }
+      },
       "type": "object"
     }
   },

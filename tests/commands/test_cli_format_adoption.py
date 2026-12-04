@@ -81,7 +81,6 @@ CONST_CLI_VALUE_COMMANDS: Final[frozenset[str]] = frozenset(
         "cloudflare dns delete",
         "cloudflare dns list",
         "cloudflare dns sync",
-        "cloudflare service-status",
         "cloudflare status",
         "cloudflare tunnel routes",
         "cloudflare tunnel sync",
@@ -100,7 +99,6 @@ CONST_CLI_VALUE_COMMANDS: Final[frozenset[str]] = frozenset(
         "gh project workflows list",
         "gh rate-limit",
         "gh run list",
-        "gh status",
         "grafana dashboards lint",
         "k8s chaos",
         "k8s doctor",
@@ -197,6 +195,6 @@ def test_negative_control_detects_missing_format_option() -> None:
 
 
 def test_value_commands_registry_is_non_empty_and_sorted() -> None:
-    """Verify CONST_CLI_VALUE_COMMANDS invariant: 135 registered value commands."""
+    """Verify CONST_CLI_VALUE_COMMANDS invariant: 133 registered value commands."""
     assert isinstance(CONST_CLI_VALUE_COMMANDS, frozenset)
-    assert len(CONST_CLI_VALUE_COMMANDS) == 135
+    assert len(CONST_CLI_VALUE_COMMANDS) == 133

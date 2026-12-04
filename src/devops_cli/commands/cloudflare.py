@@ -14,7 +14,6 @@ from devops_cli.cloudflare.cloudflare_plans import (
     plan_cloudflare_dns_delete,
     plan_cloudflare_dns_list,
     plan_cloudflare_dns_sync,
-    plan_cloudflare_service_status,
     plan_cloudflare_status,
     plan_cloudflare_tunnel_routes,
     plan_cloudflare_tunnel_sync,
@@ -162,81 +161,6 @@ def cloudflare_status(
         zone=zone,
         tunnel_id=settings.cloudflare.tunnel,
     )
-
-
-@app.command("service-status")
-@dry_run_class("request-plan")
-@trace_span("cloudflare.service_status")
-def cloudflare_service_status(
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-    json_output: Annotated[
-        bool,
-        typer.Option("--json", "-j", help="Output status details in JSON format"),
-    ] = False,
-    emit_telemetry: Annotated[
-        bool,
-        typer.Option(
-            "--emit-telemetry",
-            help="Emit operational service status metrics over OpenTelemetry to Prometheus",
-        ),
-    ] = False,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Display Cloudflare published operational status, key components, and active incidents."""
-    set_dry_run(dry_run)
-    resolved = resolve_format(output_format, json_output=json_output)
-    if is_dry_run():
-        plan = plan_cloudflare_service_status()
-        if resolved != CONST_OUTPUT_FORMAT_TABLE:
-            payload: dict[str, Any] = {
-                "dry_run": True,
-                "requests": [r.__dict__ for r in plan],
-                "page": {
-                    "id": "statuspage-cloudflare",
-                    "name": "Cloudflare",
-                    "url": "https://www.cloudflarestatus.com/api/v2/summary.json",
-                },
-                "status": {"indicator": "none", "description": "All Systems Operational"},
-                "components": [],
-                "incidents": [],
-            }
-            emit_serialized(payload, resolved)
-            return
-        render_request_plan(
-            "Planned requests for devops cloudflare service-status (DRY RUN):", plan
-        )
-        return
-
-    from devops_cli.exceptions.telemetry import ServiceStatusError
-    from devops_cli.telemetry.service_status import (
-        emit_service_status_telemetry,
-        fetch_cloudflare_status,
-        render_statuspage_summary,
-    )
-
-    try:
-        summary = fetch_cloudflare_status()
-    except ServiceStatusError as exc:
-        print_error(f"Failed to fetch Cloudflare service status: {exc.message}")
-        raise typer.Exit(1) from exc
-
-    if emit_telemetry:
-        emit_service_status_telemetry(summary, "cloudflare")
-
-    if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        emit_serialized(summary.model_dump(), resolved)
-        return
-
-    render_statuspage_summary(summary, "Cloudflare")
-
-    if emit_telemetry:
-        print_success("Emitted Cloudflare service status metrics to Prometheus.")
 
 
 @dns_app.command("list")

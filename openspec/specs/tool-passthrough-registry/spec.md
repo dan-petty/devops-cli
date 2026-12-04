@@ -58,3 +58,10 @@ Wrapper commands SHALL remove conflicting short flags (`-t` on `devops scan triv
 
 - **WHEN** `tests/core/test_tool_short_flags.py` runs `find_short_flag_collisions` on the live `devops` CLI tree and on synthetic Click commands with mismatched short flags, conflicting devops-owned short flags, and aligned short flags (`-n` to `--namespace`)
 - **THEN** the live CLI tree reports zero collisions, mismatched and devops-owned synthetic cases fail, and aligned short flags pass
+
+### Requirement: Pass-through registry holds gh status, gh label list, and gh secret list read entries
+`devops_cli.core.passthrough.REGISTRY` SHALL register `'gh status'`, `'gh label list'`, and `'gh secret list'` with `runner` equal to `run_gh`, `mode` equal to `'read'`, non-empty `owned_options` and `refused_options`, positive `run_cost` and `timeout`, and `mcp_allowlist` whose entries all define caps and belong to `owned_options`.
+
+#### Scenario: Registry contains valid read contracts for status, label list, and secret list
+- **WHEN** `tests/core/test_passthrough.py` inspects `REGISTRY['gh status']`, `REGISTRY['gh label list']`, and `REGISTRY['gh secret list']`
+- **THEN** every entry has `mode == 'read'`, `runner is run_gh`, valid `mcp_allowlist` keys inside `owned_options`, and resolves cleanly via `resolve_devops_argv`

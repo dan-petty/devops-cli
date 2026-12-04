@@ -84,3 +84,8 @@ hints:
     typed: --comments
     reason: other_name
     hint: "Use `devops gh api repos/{owner}/{repo}/pulls/comments`."
+
+  - command_path: cloudflare
+    typed: service-status
+    reason: other_name
+    hint: "Did you mean: devops status --service all"

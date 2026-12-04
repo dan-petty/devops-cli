@@ -353,28 +353,18 @@ def test_sync_repository_secrets_handles_upload_rejection(
 def test_cli_secrets_list_displays_entries(
     cli: Callable[..., Any], process_fake: ProcessFake
 ) -> None:
-    process_fake.answer(
-        ["gh", "api", "repos/dan-petty/devops-cli/actions/secrets"],
-        ProcessAnswer(
-            stdout='{"secrets": [{"name": "GITHUB_TOKEN"}, {"name": "DOCKER_PASSWORD"}]}'
-        ),
-    )
+    payload = "GITHUB_TOKEN  Updated 2026-12-01\nDOCKER_PASSWORD  Updated 2026-12-01\n"
+    process_fake.answer(["gh", "secret", "list"], ProcessAnswer(stdout=payload))
     res = cli("gh", "secret", "list", "--repo", "dan-petty/devops-cli")
-    assert res.exit_code == 0
-    assert "GITHUB_TOKEN" in res.stdout
-    assert "DOCKER_PASSWORD" in res.stdout
+    assert (res.exit_code, res.stdout) == (0, payload)
 
 
 def test_cli_secrets_list_reports_empty_when_no_secrets(
     cli: Callable[..., Any], process_fake: ProcessFake
 ) -> None:
-    process_fake.answer(
-        ["gh", "api", "repos/dan-petty/devops-cli/actions/secrets"],
-        ProcessAnswer(stdout='{"secrets": []}'),
-    )
-    res = cli("gh", "secret", "list", "--repo", "dan-petty/devops-cli")
-    assert res.exit_code == 0
-    assert "No repository secrets found" in res.stdout
+    process_fake.answer(["gh", "secret", "list"], ProcessAnswer(stdout="[]\n"))
+    res = cli("gh", "secret", "list", "--json", "name", "--repo", "dan-petty/devops-cli")
+    assert (res.exit_code, res.stdout) == (0, "[]\n")
 
 
 def test_cli_secrets_sync_dry_run_previews_sync(

@@ -309,7 +309,9 @@ def test_gh_request_resource_classifies_porcelain_graphql_commands() -> None:
     assert gh_request_resource(["issue", "edit", "5"]) == "graphql"
     assert gh_request_resource(["issue", "close", "5"]) == "graphql"
     assert gh_request_resource(["issue", "reopen", "5"]) == "graphql"
+    assert gh_request_resource(["status"]) == "graphql"
     assert gh_request_resource(["label", "list"]) == "core"
+    assert gh_request_resource(["secret", "list"]) == "core"
 
 
 def test_gh_request_resource_classifies_rest_endpoints_without_substring_false_positives() -> None:

@@ -379,6 +379,8 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("gh", "rate-limit"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "run", "list"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "run", "view"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
+    (("gh", "secret", "list"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
+    (("gh", "status"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "views", "audit"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "views", "spec"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "views", "sync"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
@@ -3381,7 +3383,7 @@ CONST_GH_API_PROTECTED_ROUTES: Final[tuple[tuple[str, frozenset[str], str], ...]
 )
 
 # gh porcelain command groups that use the GraphQL API (#1415).
-CONST_GH_GRAPHQL_GROUPS: Final[frozenset[str]] = frozenset({"project"})
+CONST_GH_GRAPHQL_GROUPS: Final[frozenset[str]] = frozenset({"project", "status"})
 
 # gh porcelain commands that use the GraphQL API (#1415).
 CONST_GH_GRAPHQL_PORCELAIN_COMMANDS: Final[frozenset[tuple[str, str]]] = frozenset(

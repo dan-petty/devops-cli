@@ -61,7 +61,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`gh_issue_status`](#gh_issue_status) | `true` | Show status of relevant issues via gh issue status. |
 | [`gh_issue_triage`](#gh_issue_triage) | `true` | Audit open issues for mandatory taxonomy labels, count open issues by label, and report those with no priority/* label as awaiting intake. |
 | [`gh_issue_view`](#gh_issue_view) | `true` | View one issue with comments, JSON, jq, or Go template options. |
-| [`gh_label_list`](#gh_label_list) | `true` | List all labels defined in the remote repository. |
+| [`gh_label_list`](#gh_label_list) | `true` | List repository labels via gh label list. |
 | [`gh_label_sync`](#gh_label_sync) | `false` | Synchronize repository labels with the workflow labels and the declarative YAML schema. |
 | [`gh_milestones_close`](#gh_milestones_close) | `false` | Close the milestone with this title or number. |
 | [`gh_milestones_edit`](#gh_milestones_edit) | `false` | Edit a milestone's title, description, state, or due date; fields left out stay as they are. |
@@ -74,6 +74,8 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`gh_rate_limit`](#gh_rate_limit) | `true` | Display GitHub REST and GraphQL API rate limits, quotas, and reset countdowns. |
 | [`gh_run_list`](#gh_run_list) | `true` | List recent workflow runs for the repository or branch. |
 | [`gh_run_view`](#gh_run_view) | `true` | View details and failure logs of a specific workflow run. |
+| [`gh_secret_list`](#gh_secret_list) | `true` | List repository, environment, or organization secrets via gh secret list. |
+| [`gh_status`](#gh_status) | `true` | Show issues, pull requests, and notifications across subscribed repositories via gh status. |
 | [`gh_views_audit`](#gh_views_audit) | `true` | Audit remote project views against standardized template specifications. |
 | [`gh_views_spec`](#gh_views_spec) | `true` | Output JSON schema specification for all configured project views. |
 | [`gh_views_sync`](#gh_views_sync) | `false` | Synchronize standardized views with the remote GitHub Projects v2 board. |
@@ -1022,7 +1024,7 @@ View one issue with comments, JSON, jq, or Go template options.
 
 ### `gh_label_list`
 
-List all labels defined in the remote repository.
+List repository labels via gh label list.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -1031,6 +1033,13 @@ List all labels defined in the remote repository.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `repo` | `string` | No | - | Target repository |
+| `search` | `string` | No | - | Search label names and descriptions |
+| `sort` | `string` | No | - | Sort fetched labels: created or name |
+| `order` | `string` | No | - | Order of labels returned: asc or desc |
+| `limit` | `integer` | No | `100` | Maximum number of labels to fetch |
+| `json_fields` | `string` | No | - | Output JSON with the specified fields |
+| `jq_expr` | `string` | No | - | Filter JSON output using a jq expression |
+| `template` | `string` | No | - | Format JSON output using a Go template |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `gh_label_sync`
@@ -1201,6 +1210,42 @@ View details and failure logs of a specific workflow run.
 | `full_log` | `boolean` | No | `False` | Display full execution logs for the workflow run. |
 | `job` | `string` | No | - | Filter workflow run logs to a specific job ID. |
 | `repo` | `string` | No | - | Target repository |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
+### `gh_secret_list`
+
+List repository, environment, or organization secrets via gh secret list.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `repo` | `string` | No | - | Target repository |
+| `environment` | `string` | No | - | List secrets for an environment |
+| `org` | `string` | No | - | List secrets for an organization |
+| `app` | `string` | No | - | List secrets for an application: actions, agents, codespaces, dependabot |
+| `json_fields` | `string` | No | - | Output JSON with the specified fields |
+| `jq_expr` | `string` | No | - | Filter JSON output using a jq expression |
+| `template` | `string` | No | - | Format JSON output using a Go template |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
+### `gh_status`
+
+Show issues, pull requests, and notifications across subscribed repositories via gh status.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `org` | `string` | No | - | Report status within an organization |
+| `exclude` | `array[string]` | No | - | Exclude repositories in owner/name format |
+| `json_fields` | `string` | No | - | Output JSON with the specified fields |
+| `jq_expr` | `string` | No | - | Filter JSON output using a jq expression |
+| `template` | `string` | No | - | Format JSON output using a Go template |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `gh_views_audit`

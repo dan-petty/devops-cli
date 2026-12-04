@@ -25,7 +25,6 @@ from devops_cli.config.constants import (
 )
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.models.cloudflare import AccessNames
-from devops_cli.telemetry.service_status import service_status_requests
 
 
 def _format_subdomain(sub: str, domain: str) -> str:
@@ -57,11 +56,6 @@ def plan_cloudflare_status(
         )
     )
     return requests
-
-
-def plan_cloudflare_service_status() -> list[PlannedRequest]:
-    """Generate planned requests for Cloudflare operational service status."""
-    return service_status_requests(("cloudflare",))
 
 
 def plan_cloudflare_dns_list(

@@ -7,7 +7,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from devops_cli.config.defaults import DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS
+from devops_cli.config.defaults import (
+    DEFAULT_GH_REST_PER_PAGE,
+    DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+)
 from devops_cli.github.rate_limiter import run_gh
 
 ToolMode = Literal["read", "write"]
@@ -195,11 +198,169 @@ _GH_ISSUE_REOPEN_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
     "--repo": McpOptionRule(arity=1, max_length=200, description="Target OWNER/REPO."),
 }
 
+_GH_STATUS_OWNED: Final[dict[str, OwnedOption]] = {
+    "--org": OwnedOption(
+        flags=("-o", "--org"), description="Report status within an organization."
+    ),
+    "--exclude": OwnedOption(
+        flags=("-e", "--exclude"),
+        description="Repositories to exclude in owner/name format.",
+    ),
+    "--json": OwnedOption(
+        flags=("--json",),
+        description="Output JSON with the specified fields.",
+    ),
+    "--jq": OwnedOption(
+        flags=("-q", "--jq"),
+        description="Filter JSON output using a jq expression.",
+    ),
+    "--template": OwnedOption(
+        flags=("-t", "--template"),
+        description="Format JSON output using a Go template.",
+    ),
+}
+
+_GH_STATUS_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
+    "--org": McpOptionRule(arity=1, max_length=200, description="GitHub organization login."),
+    "--exclude": McpOptionRule(
+        arity=1,
+        max_length=512,
+        description="Comma-separated or repeated owner/name repositories to exclude.",
+    ),
+    "--json": McpOptionRule(arity=1, max_length=512, description="Comma-separated JSON fields."),
+    "--jq": McpOptionRule(arity=1, max_length=512, description="jq filter expression."),
+    "--template": McpOptionRule(arity=1, max_length=512, description="Go template expression."),
+}
+
+_GH_LABEL_LIST_OWNED: Final[dict[str, OwnedOption]] = {
+    "--repo": OwnedOption(flags=("-R", "--repo"), description="Target OWNER/REPO repository."),
+    "--search": OwnedOption(
+        flags=("-S", "--search"),
+        description="Search label names and descriptions.",
+    ),
+    "--sort": OwnedOption(flags=("--sort",), description="Sort labels by created or name."),
+    "--order": OwnedOption(flags=("--order",), description="Order labels asc or desc."),
+    "--limit": OwnedOption(
+        flags=("-L", "--limit"),
+        description="Maximum number of labels to fetch.",
+    ),
+    "--json": OwnedOption(
+        flags=("--json",),
+        description="Output JSON with the specified fields.",
+    ),
+    "--jq": OwnedOption(
+        flags=("-q", "--jq"),
+        description="Filter JSON output using a jq expression.",
+    ),
+    "--template": OwnedOption(
+        flags=("-t", "--template"),
+        description="Format JSON output using a Go template.",
+    ),
+}
+
+_GH_LABEL_LIST_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
+    "--repo": McpOptionRule(arity=1, max_length=200, description="Validated OWNER/REPO."),
+    "--search": McpOptionRule(arity=1, max_length=256, description="Search query string."),
+    "--sort": McpOptionRule(arity=1, max_length=32, description="Sort field: created or name."),
+    "--order": McpOptionRule(arity=1, max_length=16, description="Sort direction: asc or desc."),
+    "--limit": McpOptionRule(
+        arity=1, max_value=DEFAULT_GH_REST_PER_PAGE, description="Maximum number of labels."
+    ),
+    "--json": McpOptionRule(arity=1, max_length=512, description="Comma-separated JSON fields."),
+    "--jq": McpOptionRule(arity=1, max_length=512, description="jq filter expression."),
+    "--template": McpOptionRule(arity=1, max_length=512, description="Go template expression."),
+}
+
+_GH_SECRET_LIST_OWNED: Final[dict[str, OwnedOption]] = {
+    "--repo": OwnedOption(flags=("-R", "--repo"), description="Target OWNER/REPO repository."),
+    "--env": OwnedOption(
+        flags=("-e", "--env"),
+        description="List secrets for an environment.",
+    ),
+    "--org": OwnedOption(
+        flags=("-o", "--org"),
+        description="List secrets for an organization.",
+    ),
+    "--app": OwnedOption(
+        flags=("-a", "--app"),
+        description="List secrets for an application: actions, agents, codespaces, dependabot.",
+    ),
+    "--json": OwnedOption(
+        flags=("--json",),
+        description="Output JSON with the specified fields.",
+    ),
+    "--jq": OwnedOption(
+        flags=("-q", "--jq"),
+        description="Filter JSON output using a jq expression.",
+    ),
+    "--template": OwnedOption(
+        flags=("-t", "--template"),
+        description="Format JSON output using a Go template.",
+    ),
+}
+
+_GH_SECRET_LIST_MCP_ALLOWLIST: Final[dict[str, McpOptionRule]] = {
+    "--repo": McpOptionRule(arity=1, max_length=200, description="Validated OWNER/REPO."),
+    "--env": McpOptionRule(arity=1, max_length=200, description="Deployment environment name."),
+    "--org": McpOptionRule(arity=1, max_length=200, description="GitHub organization login."),
+    "--app": McpOptionRule(arity=1, max_length=64, description="Target GitHub secret app scope."),
+    "--json": McpOptionRule(arity=1, max_length=512, description="Comma-separated JSON fields."),
+    "--jq": McpOptionRule(arity=1, max_length=512, description="jq filter expression."),
+    "--template": McpOptionRule(arity=1, max_length=512, description="Go template expression."),
+}
+
 _WRITE_PAGE_RULE: Final[PageRule] = PageRule(
     flags=(), default_limit=1, max_limit=1, items_per_unit=1
 )
 
 REGISTRY: Final[dict[str, PassthroughEntry]] = {
+    "gh status": PassthroughEntry(
+        devops_paths=("devops gh status",),
+        runner=run_gh,
+        mode="read",
+        owned_options=_GH_STATUS_OWNED,
+        refused_options={
+            "--hostname": "Custom GitHub Enterprise hosts are refused to prevent unintended egress.",
+            "--web": "Interactive browser launches are refused in automated and wrapper execution.",
+        },
+        mcp_allowlist=_GH_STATUS_MCP_ALLOWLIST,
+        run_cost=1,
+        page_rule=PageRule(flags=(), default_limit=1, max_limit=1, items_per_unit=1),
+        timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    ),
+    "gh label list": PassthroughEntry(
+        devops_paths=("devops gh label list",),
+        runner=run_gh,
+        mode="read",
+        owned_options=_GH_LABEL_LIST_OWNED,
+        refused_options={
+            "--hostname": "Custom GitHub Enterprise hosts are refused to prevent unintended egress.",
+            "--web": "Interactive browser launches are refused in automated and wrapper execution.",
+        },
+        mcp_allowlist=_GH_LABEL_LIST_MCP_ALLOWLIST,
+        run_cost=1,
+        page_rule=PageRule(
+            flags=("-L", "--limit"),
+            default_limit=DEFAULT_GH_REST_PER_PAGE,
+            max_limit=DEFAULT_GH_REST_PER_PAGE,
+            items_per_unit=DEFAULT_GH_REST_PER_PAGE,
+        ),
+        timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    ),
+    "gh secret list": PassthroughEntry(
+        devops_paths=("devops gh secret list",),
+        runner=run_gh,
+        mode="read",
+        owned_options=_GH_SECRET_LIST_OWNED,
+        refused_options={
+            "--hostname": "Custom GitHub Enterprise hosts are refused to prevent unintended egress.",
+            "--user": "Personal user Codespaces secrets are omitted from repository automation.",
+        },
+        mcp_allowlist=_GH_SECRET_LIST_MCP_ALLOWLIST,
+        run_cost=1,
+        page_rule=PageRule(flags=(), default_limit=1, max_limit=1, items_per_unit=1),
+        timeout=DEFAULT_GH_SUBPROCESS_TIMEOUT_SECONDS,
+    ),
     "gh run list": PassthroughEntry(
         devops_paths=("devops gh run list",),
         runner=run_gh,
@@ -269,6 +430,23 @@ REGISTRY: Final[dict[str, PassthroughEntry]] = {
 }
 
 
+def gh_output_flags(
+    *,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+) -> list[str]:
+    """Assemble common `gh` `--json`, `--jq`, and `--template` output formatting flags."""
+    flags: list[str] = []
+    if json_fields:
+        flags.extend(["--json", json_fields])
+    if jq_expr:
+        flags.extend(["--jq", jq_expr])
+    if template:
+        flags.extend(["--template", template])
+    return flags
+
+
 def get_passthrough_entry(tool_path: str) -> PassthroughEntry:
     """Return the registered entry for `tool_path`."""
     return REGISTRY[tool_path]
@@ -284,4 +462,5 @@ __all__ = [
     "PassthroughRunner",
     "ToolMode",
     "get_passthrough_entry",
+    "gh_output_flags",
 ]

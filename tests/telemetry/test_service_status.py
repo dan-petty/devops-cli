@@ -8,8 +8,6 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from devops_cli.commands.cloudflare import app as cloudflare_app
-from devops_cli.commands.gh import app as gh_app
 from devops_cli.commands.status_cmd import app as status_app
 from devops_cli.exceptions.telemetry import ServiceStatusError
 from devops_cli.models.statuspage import (
@@ -270,58 +268,29 @@ def test_render_statuspage_summary(capsys: pytest.CaptureFixture[str]) -> None:
     assert ("GitHub Operational Status" in captured, "Git Operations" in captured) == (True, True)
 
 
-def test_devops_gh_status_cmd(runner: CliRunner) -> None:
-    """Validate devops gh status command output and options."""
-    summary = StatuspageSummary.model_validate(_MOCK_PAYLOAD_OPERATIONAL)
-    with patch("devops_cli.telemetry.service_status.fetch_github_status", return_value=summary):
-        res_table = runner.invoke(gh_app, ["status"])
-        res_json = runner.invoke(gh_app, ["status", "--json"])
-        res_telemetry = runner.invoke(gh_app, ["status", "--emit-telemetry"])
-
-    parsed_json = json.loads(res_json.output)
-
-    assert (
-        res_table.exit_code,
-        "GitHub Operational Status" in res_table.output,
-        res_json.exit_code,
-        parsed_json["page"]["name"],
-        res_telemetry.exit_code,
-        "Emitted GitHub service status metrics to Prometheus." in res_telemetry.output,
-    ) == (
-        0,
-        True,
-        0,
-        "Mock Cloud",
-        0,
-        True,
+def test_devops_status_service_all_emits_both_platform_gauges(
+    runner: CliRunner, web: WebFake, otlp: FakeCollector
+) -> None:
+    """`devops status --service all --emit-telemetry` emits gauges for GitHub and Cloudflare."""
+    from devops_cli.config.constants import (
+        CONST_URL_CLOUDFLARE_STATUS_SUMMARY,
+        CONST_URL_GITHUB_STATUS_SUMMARY,
     )
 
+    web.respond("GET", CONST_URL_GITHUB_STATUS_SUMMARY, 200, _MOCK_PAYLOAD_OPERATIONAL)
+    web.respond("GET", CONST_URL_CLOUDFLARE_STATUS_SUMMARY, 200, _MOCK_PAYLOAD_DEGRADED)
 
-def test_devops_cloudflare_service_status_cmd(runner: CliRunner) -> None:
-    """Validate devops cloudflare service-status command output and options."""
-    summary = StatuspageSummary.model_validate(_MOCK_PAYLOAD_OPERATIONAL)
-    with patch("devops_cli.telemetry.service_status.fetch_cloudflare_status", return_value=summary):
-        res_table = runner.invoke(cloudflare_app, ["service-status"])
-        res_json = runner.invoke(cloudflare_app, ["service-status", "--json"])
-        res_telemetry = runner.invoke(cloudflare_app, ["service-status", "--emit-telemetry"])
+    res = runner.invoke(status_app, ["--service", "all", "--emit-telemetry"])
 
-    parsed_json = json.loads(res_json.output)
-
-    assert (
-        res_table.exit_code,
-        "Cloudflare Operational Status" in res_table.output,
-        res_json.exit_code,
-        parsed_json["page"]["name"],
-        res_telemetry.exit_code,
-        "Emitted Cloudflare service status metrics to Prometheus." in res_telemetry.output,
-    ) == (
-        0,
-        True,
-        0,
-        "Mock Cloud",
-        0,
-        True,
-    )
+    assert res.exit_code == 0
+    assert "Emitted service status metrics to Prometheus." in res.output
+    assert sorted(
+        otlp.points(UPSTREAM_SERVICE_STATUS.name),
+        key=lambda point: point[0]["service"],
+    ) == [
+        ({"service": "cloudflare"}, 2.0),
+        ({"service": "github"}, 0.0),
+    ]
 
 
 def test_devops_status_cmd(runner: CliRunner) -> None:

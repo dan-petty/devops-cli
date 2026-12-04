@@ -9,6 +9,9 @@ from typing import TYPE_CHECKING, Any, Protocol
 import yaml
 from pydantic import BaseModel, Field, field_validator
 
+from devops_cli.config.constants import CONST_GH_CLI
+from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
+from devops_cli.core.passthrough import gh_output_flags
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.validation import ValidationError
 
@@ -324,3 +327,56 @@ def audit_repository_labels(prs: list[dict[str, Any]]) -> list[LabelAuditResult]
         if finding:
             findings.append(finding)
     return findings
+
+
+def label_list_args(
+    *,
+    repo: str | None = None,
+    search: str | None = None,
+    sort: str | None = None,
+    order: str | None = None,
+    limit: int = DEFAULT_GH_REST_PER_PAGE,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+) -> list[str]:
+    """Build CLI arguments for `gh label list` pass-through."""
+    cmd = [CONST_GH_CLI, "label", "list", "--limit", str(limit)]
+    if search:
+        cmd.extend(["--search", search])
+    if sort:
+        cmd.extend(["--sort", sort])
+    if order:
+        cmd.extend(["--order", order])
+    cmd.extend(gh_output_flags(json_fields=json_fields, jq_expr=jq_expr, template=template))
+    if repo:
+        cmd.extend(["--repo", repo])
+    return cmd
+
+
+def plan_label_list(
+    *,
+    repo: str | None = None,
+    search: str | None = None,
+    sort: str | None = None,
+    order: str | None = None,
+    limit: int = DEFAULT_GH_REST_PER_PAGE,
+    json_fields: str | None = None,
+    jq_expr: str | None = None,
+    template: str | None = None,
+) -> list[PlannedRequest]:
+    """Planned request for `devops gh label list`."""
+    from devops_cli.roadmap.request_plan import planned_gh
+
+    target = repo or ":owner/:repo"
+    args = label_list_args(
+        repo=repo,
+        search=search,
+        sort=sort,
+        order=order,
+        limit=limit,
+        json_fields=json_fields,
+        jq_expr=jq_expr,
+        template=template,
+    )
+    return [planned_gh(args[1:], f"repos/{target}/labels")]

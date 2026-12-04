@@ -1,4 +1,4 @@
-"""Tests for dry-run request plans and classifications across 10 Cloudflare commands.
+"""Tests for dry-run request plans and classifications across 9 Cloudflare commands.
 
 Issue #2252: The dry-run rule (#412) states that a dry run makes no external request and
 returns the requests that the real run would make.
@@ -18,7 +18,6 @@ from devops_cli.commands.cloudflare import (
     access_policies,
     access_status,
     access_sync,
-    cloudflare_service_status,
     cloudflare_status,
     dns_delete,
     dns_list,
@@ -33,11 +32,6 @@ runner = CliRunner()
 
 CLOUDFLARE_COMMANDS = [
     ("cloudflare status", cloudflare_status, ["cloudflare", "status", "--dry-run"]),
-    (
-        "cloudflare service-status",
-        cloudflare_service_status,
-        ["cloudflare", "service-status", "--dry-run"],
-    ),
     ("cloudflare dns list", dns_list, ["cloudflare", "dns", "list", "--dry-run"]),
     (
         "cloudflare dns sync",
@@ -147,13 +141,6 @@ def test_cloudflare_json_dry_run_output(refuse_requests: list[str]) -> None:
     assert data_status.get("dry_run") is True
     assert "requests" in data_status
     assert "token" in data_status
-
-    # 2. service-status
-    res_svc = runner.invoke(app, ["cloudflare", "service-status", "--format", "json", "--dry-run"])
-    assert res_svc.exit_code == 0, res_svc.output
-    data_svc = json.loads(res_svc.output)
-    assert data_svc.get("dry_run") is True
-    assert "requests" in data_svc
 
     # 3. dns list
     res_dns_list = runner.invoke(

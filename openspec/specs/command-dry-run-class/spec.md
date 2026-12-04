@@ -484,51 +484,6 @@ Under dry run, each command SHALL make zero external requests, execute zero daem
 - **WHEN** user executes `devops sandbox metrics --dry-run`
 - **THEN** the command prints planned Prometheus metrics endpoint requests and makes zero network calls
 
-### Requirement: cloudflare-request-plans
-Ten commands in `cloudflare` SHALL carry the `request-plan` dry-run class:
-`cloudflare status`, `cloudflare service-status`, `cloudflare dns list`, `cloudflare dns sync`, `cloudflare dns delete`, `cloudflare tunnel routes`, `cloudflare tunnel sync`, `cloudflare access status`, `cloudflare access sync`, and `cloudflare access policies`.
-Under dry run, each command SHALL make zero external HTTP requests, open zero sockets, and output its planned requests.
-
-#### Scenario: Dry run on cloudflare status
-- **WHEN** user executes `devops cloudflare status --dry-run`
-- **THEN** the command prints planned token verification and zone details requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare service-status
-- **WHEN** user executes `devops cloudflare service-status --dry-run`
-- **THEN** the command prints planned statuspage summary requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare dns list
-- **WHEN** user executes `devops cloudflare dns list --dry-run`
-- **THEN** the command prints planned DNS record listing requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare dns sync
-- **WHEN** user executes `devops cloudflare dns sync --dry-run`
-- **THEN** the command prints planned DNS record reconciliation requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare dns delete
-- **WHEN** user executes `devops cloudflare dns delete example.com --dry-run`
-- **THEN** the command prints planned DNS record deletion requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare tunnel routes
-- **WHEN** user executes `devops cloudflare tunnel routes --dry-run`
-- **THEN** the command prints planned tunnel configuration retrieval requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare tunnel sync
-- **WHEN** user executes `devops cloudflare tunnel sync --dry-run`
-- **THEN** the command prints planned tunnel configuration update requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare access status
-- **WHEN** user executes `devops cloudflare access status --dry-run`
-- **THEN** the command prints planned Access application listing requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare access sync
-- **WHEN** user executes `devops cloudflare access sync --domain example.com --allowed-emails user@example.com --dry-run`
-- **THEN** the command prints planned Access application and policy configuration requests and makes zero external calls
-
-#### Scenario: Dry run on cloudflare access policies
-- **WHEN** user executes `devops cloudflare access policies app-123 --dry-run`
-- **THEN** the command prints planned Access policy retrieval requests and makes zero external calls
-
 ### Requirement: valkey-request-plans
 Nine commands in `valkey` SHALL carry the `request-plan` dry-run class:
 `valkey backup`, `valkey cli`, `valkey flush`, `valkey get`, `valkey info`, `valkey keys`, `valkey ping`, `valkey set`, and `valkey stats`.
@@ -1027,3 +982,44 @@ The eight external-request commands in `gh project`, `gh views`, and `gh pages` 
 #### Scenario: Dry run on gh project sync
 - **WHEN** user executes `devops gh project sync --dry-run`
 - **THEN** no external request is made and the planned board, field, and view requests are printed
+
+### Requirement: cloudflare-dry-run-request-plans
+Nine commands in `cloudflare` SHALL carry the `request-plan` dry-run class:
+`cloudflare status`, `cloudflare dns list`, `cloudflare dns sync`, `cloudflare dns delete`, `cloudflare tunnel routes`, `cloudflare tunnel sync`, `cloudflare access status`, `cloudflare access sync`, and `cloudflare access policies`.
+Under dry run, each command SHALL make zero external HTTP requests, open zero sockets, and output its planned requests.
+
+#### Scenario: Dry run on cloudflare status
+- **WHEN** user executes `devops cloudflare status --dry-run`
+- **THEN** the command prints planned token verification and zone details requests and makes zero external calls
+
+#### Scenario: Dry run on cloudflare dns list
+- **WHEN** user executes `devops cloudflare dns list --dry-run`
+- **THEN** the command prints planned DNS record listing requests and makes zero external calls
+
+#### Scenario: Dry run on cloudflare dns sync
+- **WHEN** user executes `devops cloudflare dns sync --dry-run`
+- **THEN** the command prints planned DNS record reconciliation requests and makes zero external calls
+
+#### Scenario: Dry run on cloudflare dns delete
+- **WHEN** user executes `devops cloudflare dns delete example.com --dry-run`
+- **THEN** the command prints planned DNS record deletion requests and makes zero external calls
+
+#### Scenario: Dry run on cloudflare tunnel routes
+- **WHEN** user executes `devops cloudflare tunnel routes --dry-run`
+- **THEN** the command prints planned tunnel configuration retrieval requests and makes zero external calls
+
+#### Scenario: Dry run on cloudflare tunnel sync
+- **WHEN** user executes `devops cloudflare tunnel sync --dry-run`
+- **THEN** the command prints planned tunnel configuration update requests and makes zero external calls
+
+#### Scenario: Dry run on cloudflare access status
+- **WHEN** user executes `devops cloudflare access status --dry-run`
+- **THEN** the command prints planned Access application listing requests and makes zero external calls
+
+#### Scenario: Dry run on cloudflare access sync
+- **WHEN** user executes `devops cloudflare access sync --domain example.com --allowed-emails user@example.com --dry-run`
+- **THEN** the command prints planned Access application lookup and upsert requests and makes zero external calls
+
+#### Scenario: Dry run on cloudflare access policies
+- **WHEN** user executes `devops cloudflare access policies APP_ID --dry-run`
+- **THEN** the command prints planned Access policies listing requests and makes zero external calls
