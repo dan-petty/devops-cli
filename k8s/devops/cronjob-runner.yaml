@@ -208,16 +208,17 @@ spec:
               # The Service replaces this row with a row of `RUNNER_SIZES` (#3193). The storage
               # limit covers every volume below and the log, so a step cannot fill the disk of
               # the node. The storage request is the 4 GiB that a run of #3648 used (#5960). The
-              # memory limit is a burst class (#2806): twice the 4.13 GB that the killed Job had
-              # reached, and below the 15 Gi that the smallest node can allocate.
+              # memory is the 12 to 16 GiB that the owner set (#8488): the request of 12Gi keeps
+              # the pod off a node with less allocatable memory, and the limit of 16Gi is below
+              # the allocatable memory of every node that can hold the request.
               resources:
                 requests:
                   cpu: "2"
-                  memory: 4Gi
+                  memory: 12Gi
                   ephemeral-storage: 4Gi
                 limits:
                   cpu: "2"
-                  memory: 8Gi
+                  memory: 16Gi
                   ephemeral-storage: 17Gi
           containers:
             - name: publish

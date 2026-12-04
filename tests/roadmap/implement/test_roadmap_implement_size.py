@@ -19,7 +19,7 @@ def _gibibytes(quantity: str) -> int:
 def test_the_table_has_one_row_of_4_cpus_and_11gi() -> None:
     """The 4-worker run of Job 8122 is the only row that two complete live runs support, so the
     table has no row for a small plan."""
-    assert [(row.cpu, row.memory) for row in RUNNER_SIZES] == [("4", "11Gi")]
+    assert [(row.cpu, row.memory) for row in RUNNER_SIZES] == [("4", "12Gi")]
 
 
 def test_the_worker_count_of_each_row_is_its_cpu_limit() -> None:
@@ -37,8 +37,8 @@ def test_the_memory_limit_of_each_row_equals_its_memory_request() -> None:
     memory from the other pods of the node (#7422)."""
     assert [row.resources() for row in RUNNER_SIZES] == [
         {
-            "requests": {"cpu": "4", "memory": "11Gi"},
-            "limits": {"cpu": "4", "memory": "11Gi"},
+            "requests": {"cpu": "4", "memory": "12Gi"},
+            "limits": {"cpu": "4", "memory": "12Gi"},
         },
     ]
 

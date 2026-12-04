@@ -3,7 +3,7 @@
 A runner Job runs the checks of the repository, so a Job needs the memory of one test run, and a
 plan of few files does not lead to a smaller run. A measured run of the devops-cli suite with 2
 workers needed 9.7 GiB at 75 % of the suite and still grew, so a row with 2 CPUs and 5Gi is too
-small, and 2 workers need no less memory than 4. Only the row of 4 CPUs and 11Gi has two complete
+small, and 2 workers need no less memory than 4. Only the row of 4 CPUs and 12Gi has two complete
 live runs, so the table holds that row and no other. The CPU of the row is the request, the limit
 and the worker count of `pytest-xdist`, which counts the CPUs of the node and not of the pod
 (#2806). The memory of the row is the request and the limit (#7422). The scheduler places a pod by
@@ -51,14 +51,14 @@ class RunnerSize:
 
 # The peak is the working set of the container `agent` in each of the two complete runs of the
 # checks of devops-cli in the implement Job 8122: 8,389 MiB and 8,342 MiB, which is at most 8.80 GB
-# (74.5 % of 11Gi) (#8213). The peak is at most 80 % of the memory, the room of T1 in
+# (68.3 % of 12Gi) (#8213, #8488). The peak is at most 80 % of the memory, the room of T1 in
 # docs/guidelines/kubernetes.md. A run with 2 workers and 12 GiB reached 9.7 GiB of anonymous and
 # kernel memory at 75 % of the suite and was still growing, so a smaller row has no run that ends.
 # A second row needs its own measurement of a complete run.
 RUNNER_SIZES: Final[tuple[RunnerSize, ...]] = (
     RunnerSize(
         cpu="4",
-        memory="11Gi",
+        memory="12Gi",
         sample="the two complete runs of the checks of the implement Job 8122, 4 workers (#8213)",
         peak_bytes=int(8.80 * _GB),
     ),

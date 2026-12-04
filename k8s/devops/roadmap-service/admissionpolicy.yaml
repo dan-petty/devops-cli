@@ -376,12 +376,13 @@ spec:
         (object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400)))
       message: The Job must set a deadline (activeDeadlineSeconds) of 14400 seconds at most, a stage Job the deadline of 10800 seconds of its template, and a planner run Job the deadline of 120 seconds of its template.
       reason: Forbidden
-    # The row of `RUNNER_SIZES`: CPU 4 with 11Gi (#8213). Each limit equals its
+    # The row of `RUNNER_SIZES`: CPU 4 with 12Gi (#8213, #8488). Each limit equals its
     # request, so the scheduler places the Job on a node that holds its limit (#7422). The worker
     # count of the test runner equals the CPU limit, because `pytest-xdist` counts the CPUs of the
     # node and not of the pod (#2806). On the three
     # containers the row is of `agent`, and `prepare` and `publish` have the small fixed row of
-    # the template. A stage Job has the size of cronjob-stage.yaml. An update that keeps the pod
+    # the template. A stage Job has the size of cronjob-stage.yaml: `agent` has 12Gi requested and
+    # 16Gi at most (#8488). An update that keeps the pod
     # template keeps its size, so a change of the row does not refuse the update of a running Job
     # of the old row, such as the move of its deadline (#8005).
     - expression: >-
@@ -392,8 +393,10 @@ spec:
         has(c.resources.limits.cpu) && has(c.resources.limits.memory) &&
         (variables.stage ?
         (c.resources.requests.cpu == "250m" &&
-        c.resources.requests.memory == ((variables.phases && c.name != "agent") ? "512Mi" : "1Gi") &&
-        c.resources.limits.cpu == "1" && c.resources.limits.memory == "2Gi") :
+        c.resources.requests.memory == (variables.phases ?
+        (c.name == "agent" ? "12Gi" : "512Mi") : "1Gi") &&
+        c.resources.limits.cpu == "1" &&
+        c.resources.limits.memory == ((variables.phases && c.name == "agent") ? "16Gi" : "2Gi")) :
         (variables.planner ?
         (c.resources.requests.cpu == "1" && c.resources.limits.cpu == "1" &&
         c.resources.requests.memory == "2Gi" && c.resources.limits.memory == "2Gi") :
@@ -402,10 +405,10 @@ spec:
         c.resources.limits.cpu == "1" && c.resources.limits.memory == "2Gi") :
         (c.resources.requests.cpu == c.resources.limits.cpu &&
         c.resources.requests.memory == c.resources.limits.memory &&
-        c.resources.limits.cpu == "4" && c.resources.requests.memory == "11Gi" &&
+        c.resources.limits.cpu == "4" && c.resources.requests.memory == "12Gi" &&
         has(c.env) && c.env.exists(e, e.name == "PYTEST_XDIST_AUTO_NUM_WORKERS" &&
         has(e.value) && e.value == c.resources.limits.cpu)))))
-      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be the row of the size table (4 CPU with 11Gi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi. A stage Job requests 250m CPU and 1Gi with limits of 1 CPU and 2Gi, the stage size, and a planner run Job requests and limits 1 CPU and 2Gi.
+      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be the row of the size table (4 CPU with 12Gi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi. A stage Job requests 250m CPU with 12Gi on agent and 512Mi on prepare and publish, with limits of 1 CPU and 16Gi on agent and 2Gi on prepare and publish, the stage size, and a planner run Job requests and limits 1 CPU and 2Gi.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1
