@@ -982,14 +982,16 @@ def _render_finding_badge(status: str) -> str:
 
 def _build_finding_panel_lines(f: Any) -> list[str]:
     """Format rich text lines for an individual finding panel."""
-    persona_title = getattr(f, "persona_title", None) or getattr(f, "persona", "")
-    persona_badge = (
-        f"  |  [bold]Persona:[/bold] [magenta]{escape_text(persona_title)}[/magenta]"
-        if persona_title
+    producer = (
+        getattr(f, "producer", "") or getattr(f, "persona_title", None) or getattr(f, "persona", "")
+    )
+    producer_badge = (
+        f"  |  [bold]Producer:[/bold] [magenta]{escape_text(producer)}[/magenta]"
+        if producer
         else ""
     )
     lines = [
-        f"[bold]Location:[/bold] [cyan]{escape_text(f.location)}[/cyan]{persona_badge}",
+        f"[bold]Location:[/bold] [cyan]{escape_text(f.location)}[/cyan]{producer_badge}",
     ]
     state = getattr(f, "state", None)
     if state:
@@ -1208,7 +1210,7 @@ def list_findings(
         title=f"{noun}s: {session_title}",
         columns=[
             ("#", "right"),
-            ("Persona", "cyan"),
+            ("Producer", "cyan"),
             ("Sev", "bold"),
             ("Conf", "right"),
             "Location",
@@ -2090,7 +2092,7 @@ def corpus_generate(
     )
     files_dir = corpus_dir / CORPUS_FILES_DIR
     print_success(f"Corpus written → [bold]{corpus_dir}[/bold]")
-    print_info(f"Review it:  devops review path {files_dir} --all", prefix=False)
+    print_info(f"Review it:  devops review path {files_dir}", prefix=False)
     print_info(f"Score it:   devops review corpus score {corpus_dir}", prefix=False)
     print_info(f"[dim]{corpus.caveat}[/dim]", prefix=False)
 

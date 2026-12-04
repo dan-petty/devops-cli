@@ -6,8 +6,6 @@ from devops_cli.output.formatters.dispatcher import format_output
 from devops_cli.output.formatters.panels import (
     format_argo_app_status_panel,
     format_finding_panel,
-    render_review_raw,
-    render_review_result,
 )
 from devops_cli.output.formatters.scalars import (
     RECOMMENDATION_COLOR_MAP,
@@ -107,7 +105,5 @@ __all__ = [
     "format_tflint_table",
     "format_timestamp_age",
     "format_yaml",
-    "render_review_raw",
-    "render_review_result",
     "render_table",
 ]

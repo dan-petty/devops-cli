@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
-from pydantic.json_schema import SkipJsonSchema
 
 from devops_cli.ai.text_utils import (
     normalize_unicode_text as normalize_unicode_text,
@@ -495,11 +494,9 @@ def _parse_finding_criteria(raw: Any) -> list[VerificationCriterion]:
     return result
 
 
-# A finding's JSON schema is the reply format a persona agent is shown, so it lists only the
-# fields a reviewer writes. The fields the pipeline owns (verdicts, criteria results, citations,
-# confidence) are `SkipJsonSchema`: still parsed, so saved findings reload, but never asked of a
-# reviewer, which invites it to fill them in. No docstring: pydantic would send it as the
-# schema's description.
+# Fields added by the pipeline (verdicts, criteria results, citations, confidence) stay optional
+# with defaults so model responses and saved findings reload cleanly. No docstring: pydantic would
+# send it as the schema's description.
 class DefectClass(StrEnum):
     """The closed set of defect classes a review groups its findings by (#948).
 
@@ -589,7 +586,7 @@ def assign_category(
 
     A CWE named in the category or, failing that, in the references becomes `CWE-<n>`.
     Otherwise the category's words, then the title's, name a defect class: since #951 the
-    persona writes no category, so the pipeline assigns one. A category already in either form
+    reviewer writes no category, so the pipeline assigns one. A category already in either form
     is kept as it is.
     """
     raw = (category or "").strip() or None
@@ -607,7 +604,7 @@ def assign_category(
 class Finding(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    finding_id: SkipJsonSchema[int | None] = Field(
+    finding_id: int | None = Field(
         default=None,
         validation_alias=AliasChoices("finding_id", "id", "index"),
         description="Structural positional oracle identifier for deterministic verification binding",
@@ -644,49 +641,47 @@ class Finding(BaseModel):
     invalidation_criteria: list[VerificationCriterion] = Field(
         default_factory=list, validation_alias=AliasChoices("invalidation_criteria", "invalidation")
     )
-    criteria_execution_results: SkipJsonSchema[list[CriterionExecutionResult]] = Field(
-        default_factory=list
-    )
-    verified_criteria_matched: SkipJsonSchema[list[str]] = Field(default_factory=list)
-    invalidated_criteria_matched: SkipJsonSchema[list[str]] = Field(default_factory=list)
-    reportable: SkipJsonSchema[bool] = True
-    verified: SkipJsonSchema[bool] = False
+    criteria_execution_results: list[CriterionExecutionResult] = Field(default_factory=list)
+    verified_criteria_matched: list[str] = Field(default_factory=list)
+    invalidated_criteria_matched: list[str] = Field(default_factory=list)
+    reportable: bool = True
+    verified: bool = False
 
-    mitigated: SkipJsonSchema[bool] = False
+    mitigated: bool = False
     # UNVERIFIED | VERIFIED | INVALIDATED | MITIGATED
-    status: SkipJsonSchema[str] = DEFAULT_FINDING_STATUS
-    invalidation_reason: SkipJsonSchema[str | None] = None
-    verified_by: SkipJsonSchema[str | None] = None  # "llm" | "human"
-    verified_at: SkipJsonSchema[str | None] = None
-    confidence_score: SkipJsonSchema[float | None] = None
-    citation_line: SkipJsonSchema[int | None] = Field(
+    status: str = DEFAULT_FINDING_STATUS
+    invalidation_reason: str | None = None
+    verified_by: str | None = None  # "llm" | "human"
+    verified_at: str | None = None
+    confidence_score: float | None = None
+    citation_line: int | None = Field(
         default=None,
         validation_alias=AliasChoices("citation_line", "cited_line", "line", "refutation_line"),
     )
-    mitigating_mechanism: SkipJsonSchema[str | None] = Field(
+    mitigating_mechanism: str | None = Field(
         default=None,
         validation_alias=AliasChoices("mitigating_mechanism", "mechanism", "mitigation"),
     )
-    perimeter_files: SkipJsonSchema[list[str]] = Field(
+    perimeter_files: list[str] = Field(
         default_factory=list,
         validation_alias=AliasChoices("perimeter_files", "perimeter", "perimeters"),
     )
-    regression_test: SkipJsonSchema[str | None] = Field(
+    regression_test: str | None = Field(
         default=None,
         validation_alias=AliasChoices("regression_test", "test", "regression"),
     )
     # `CWE-<n>` or a `DefectClass` value, which validation assigns (#948).
-    category: SkipJsonSchema[str | None] = Field(
+    category: str | None = Field(
         default=None,
         validation_alias=AliasChoices("category", "type", "classification", "defect_class"),
     )
     # The category a reviewer or scanner wrote, when validation replaced it.
-    category_raw: SkipJsonSchema[str | None] = None
-    # The severity the persona or scanner gave, when a verifier or calibration lowered it (sessions
+    category_raw: str | None = None
+    # The severity the reviewer or scanner gave, when a verifier or calibration lowered it (sessions
     # saved before #1150).
-    severity_raw: SkipJsonSchema[str | None] = None
+    severity_raw: str | None = None
     # Why advisory ids left `references`: no dependency this session scanned carries them.
-    reference_note: SkipJsonSchema[str | None] = None
+    reference_note: str | None = None
     observed_value: str | None = Field(
         default=None,
         validation_alias=AliasChoices("observed_value", "observed", "actual_value", "actual"),
@@ -695,8 +690,8 @@ class Finding(BaseModel):
         default=None,
         validation_alias=AliasChoices("expected_value", "expected"),
     )
-    thinking: SkipJsonSchema[str | None] = None
-    properties: SkipJsonSchema[dict[str, Any]] = Field(
+    thinking: str | None = None
+    properties: dict[str, Any] = Field(
         default_factory=dict,
         validation_alias=AliasChoices("properties", "props", "metadata", "meta"),
     )
@@ -1055,14 +1050,14 @@ def derive_recommendation(findings: list[Finding]) -> str:
 # A review's reply. Its JSON schema, like `Finding`'s, holds only what a reviewer writes.
 class ReviewResult(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
-    recommendation: SkipJsonSchema[str] = "REQUEST CHANGES"
+    recommendation: str = "REQUEST CHANGES"
     summary: str = ""
-    thinking: SkipJsonSchema[str | None] = None
-    confidence_score: SkipJsonSchema[float | None] = None
-    external_dependencies: SkipJsonSchema[list[DependencySpec]] = Field(default_factory=list)
-    network_references: SkipJsonSchema[list[NetworkReference]] = Field(default_factory=list)
-    report_markdown: SkipJsonSchema[str | None] = None
-    static_analyzers: SkipJsonSchema[dict[str, str]] = Field(default_factory=dict)
+    thinking: str | None = None
+    confidence_score: float | None = None
+    external_dependencies: list[DependencySpec] = Field(default_factory=list)
+    network_references: list[NetworkReference] = Field(default_factory=list)
+    report_markdown: str | None = None
+    static_analyzers: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("findings", mode="before")
     @classmethod

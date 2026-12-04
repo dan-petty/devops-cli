@@ -10,7 +10,7 @@ candidate given a VERIFIED or MITIGATED verdict moves into findings.json, where 
 history read it. A verdict on a finding in findings.json is recorded on the candidate it reports
 too, and a verdict on a candidate on its copy, so the two files agree. A candidate whose defect
 findings.json already reports under another title, because consolidation merged it or kept
-another persona's report of it, is judged through that finding instead.
+another producer's report of it, is judged through that finding instead.
 
 A verdict holds the session's lock from reading its files to writing them, and when one file
 cannot be written the files it already wrote are put back.

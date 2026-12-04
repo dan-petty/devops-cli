@@ -1,6 +1,6 @@
 """Where a review's time goes: wall time, LLM calls, tokens and serving backends per stage.
 
-A review is a pipeline of stages (payloads, persona review, verification, reranking, report).
+A review is a pipeline of stages (pre-analysis, payloads, group analysis, report).
 Without a breakdown, a change to gateway weights or models could only be judged by total wall
 time, which also moves with the number of candidate findings a run happens to produce. A profile
 records each stage, every LLM call made during it and a digest of the review prompts the session

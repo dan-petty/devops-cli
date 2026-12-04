@@ -253,7 +253,7 @@ _DEPENDENCY_MANIFESTS = frozenset(
 def _sibling_file(loc_path: str, file_paths: list[str]) -> str | None:
     """A reviewed file in the same directory as `loc_path`, a dependency manifest first.
 
-    Lockfiles are left out of the persona review for their size, so no payload carries their
+    Lockfiles are left out of AI review for their size, so no payload carries their
     path; a finding in one attaches to the manifest beside it rather than being dropped.
     """
     parent = Path(loc_path).parent.as_posix()
@@ -303,7 +303,7 @@ def match_static_findings_to_files(
 def _lockfiles_beside(paths: list[Path]) -> list[Path]:
     """Lockfiles in the directories of the reviewed files.
 
-    The persona review leaves lockfiles out for their size, and the scanners saw only reviewed
+    AI review leaves lockfiles out for their size, and the scanners saw only reviewed
     files, so no lockfile ever reached Trivy: a vulnerable or tampered pin went unchecked.
     """
     dirs = {path.parent for path in paths}
@@ -934,7 +934,7 @@ STATIC_ANALYZERS: tuple[tuple[str, str, str], ...] = (
     ("Pluto", BIN_PLUTO, "yaml"),
     ("Trivy", BIN_TRIVY, "container"),
     ("Semgrep", BIN_SEMGREP, "any"),
-    # Gitleaks also reads the files kept off persona pages (#948).
+    # Gitleaks also reads the files kept off AI review payloads (#948).
     ("Gitleaks", BIN_GITLEAKS, "secrets"),
     ("osv-scanner", BIN_OSV_SCANNER, "lockfiles"),
     ("golangci-lint", BIN_GOLANGCI_LINT, "go"),
@@ -1468,7 +1468,7 @@ def _record_coverage_gap(coverage_gaps: dict[str, str], path: str, reason: str) 
 def _scanned_routed_files(
     orchestrator: ReviewPipelineOrchestrator, findings_by_file: dict[str, list[SavedFinding]]
 ) -> list[str]:
-    """The files kept off persona pages in which the secret scan found something."""
+    """The files kept off AI review payloads in which the secret scan found something."""
     return [f for f in orchestrator.secret_scan_files if findings_by_file.get(f)]
 
 
@@ -3023,7 +3023,7 @@ class ReviewPipelineOrchestrator:
             if getattr(self, "threat_intel", False):
                 raw_file_data, net_cache = self._fetch_threat_intel(file_paths)
 
-            # Assemble and persist FileReviewPayload objects; a file kept off persona pages
+            # Assemble and persist FileReviewPayload objects; a file kept off AI review payloads
             # gets one only to carry what the secret scan found in it
             payloads = self._assemble_and_persist_payloads(
                 file_paths=[*file_paths, *_scanned_routed_files(self, static_findings_by_file)],
@@ -3043,7 +3043,7 @@ class ReviewPipelineOrchestrator:
     def scan_routed_files(
         self, stage_flags: ReviewStageFlags | None = None
     ) -> list[FileReviewPayload]:
-        """Secret-scan the files kept off persona pages, with nothing else to review, and give
+        """Secret-scan the files kept off AI review payloads, with nothing else to review, and give
         each with a finding its payload (#948). No model is called."""
         if stage_flags is not None and not stage_flags.static_scan:
             return []
@@ -3256,7 +3256,6 @@ class ReviewPipelineOrchestrator:
         self,
         file_payloads: list[FileReviewPayload],
         stage_flags: ReviewStageFlags | None = None,
-        personas: list[str] | None = None,
     ) -> tuple[dict[str, Any], str]:
         """Generate consolidated findings.json and client-facing Markdown report."""
         if stage_flags is not None and not stage_flags.reporting:

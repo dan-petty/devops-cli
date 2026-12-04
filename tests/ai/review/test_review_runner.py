@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from devops_cli.ai.personas import PERSONAS, Persona
+from devops_cli.ai.personas import Persona
 from devops_cli.ai.review.history import review_subject
 from devops_cli.ai.review.runner import (
     _collect_file_blocks,
@@ -32,11 +32,6 @@ from devops_cli.commands.review import app as review_app
 from devops_cli.config.settings import Settings
 from devops_cli.core.gitignore import reset_indexes
 from devops_cli.core.repo import is_ignored_by_git
-from devops_cli.models.vulnerability import DependencySpec, NetworkReference
-from devops_cli.output import (
-    render_review_raw,
-    render_review_result,
-)
 from devops_cli.review.session import ReviewSessionStore
 from tests.support.fakes.github import (
     pull_request_payload,
@@ -51,51 +46,6 @@ if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
-
-
-def test_rendering_helpers(capsys: pytest.CaptureFixture[str]) -> None:
-    """Verify rendering of structured review results and raw markdown."""
-    persona_def = PERSONAS[Persona.DEVSECOPS]
-    finding = Finding(
-        severity="HIGH",
-        title="Test Vuln",
-        description="Desc",
-        location="src/main.py:10",
-        fix="Fix",
-        status="VERIFIED",
-        verified=True,
-    )
-    dep = DependencySpec(
-        name="requests",
-        version_range="2.25.0",
-        ecosystem="PyPI",
-        severity="HIGH",
-        security_status="VULNERABLE",
-        source_file="pyproject.toml",
-        line_number=10,
-    )
-    net = NetworkReference(
-        target="1.1.1.1",
-        reference_type="ipv4",
-        is_local=False,
-        security_status="Clean",
-        source_file="src/net.py",
-        line_number=5,
-    )
-    res = ReviewResult(
-        persona=Persona.DEVSECOPS,
-        recommendation="REQUEST CHANGES",
-        findings=[finding],
-        external_dependencies=[dep],
-        network_references=[net],
-        summary="Summary of issues",
-        raw_markdown="# Security Review",
-    )
-    render_review_result(persona_def, res)
-    render_review_raw(persona_def, "## Raw review text")
-    captured = capsys.readouterr()
-    assert "Test Vuln" in captured.out
-    assert "Raw review text" in captured.out
 
 
 def test_runner_file_and_repo_helpers(tmp_path: Path, git_fake: GitFake) -> None:
