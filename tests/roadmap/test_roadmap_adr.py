@@ -462,6 +462,10 @@ def _real_adr(number: int) -> Adr:
         (8, ("APScheduler",), True),
         (5, ("github/codeql", "CodeQL"), False),
         (10, ("Fission-AI/OpenSpec", "OpenSpec"), False),
+        (51, ("hynek/stamina", "stamina"), True),
+        (51, ("jd/tenacity", "tenacity"), False),
+        (51, ("agronholm/anyio", "anyio"), False),
+        (51, ("subprocess",), False),
     ],
     ids=[
         "gvisor",
@@ -472,6 +476,10 @@ def _real_adr(number: int) -> Adr:
         "apscheduler",
         "codeql",
         "openspec-chosen",
+        "stamina",
+        "tenacity-chosen",
+        "anyio-side-note",
+        "subprocess-chosen",
     ],
 )
 def test_the_census_rejections_replay(
