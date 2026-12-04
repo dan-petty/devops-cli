@@ -341,11 +341,7 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (2, "GET /repos/{repo}/contents/release-please-config.json?ref=<default branch>"),
     (2, "GET /repos/{repo}/labels"),
     (2, "GET /repos/{template}/releases/latest"),
-    (
-        2,
-        "copier copy --vcs-ref <ref> https://github.com/{template}.git <dir> (a git clone, two "
-        "times: the render, and the render that finds the files of _skip_if_exists)",
-    ),
+    (2, "copier copy --vcs-ref <ref> https://github.com/{template}.git <dir> (a git clone)"),
     (2, "GET /repos/{template}/contents/templates/github-repository.schema.json?ref=<ref>"),
     (3, "GET /repos/{repo}/vulnerability-alerts"),
     (3, "GET /repos/{repo}/private-vulnerability-reporting"),

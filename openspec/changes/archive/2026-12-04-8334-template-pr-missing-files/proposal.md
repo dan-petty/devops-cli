@@ -14,6 +14,7 @@ The onboard round of the Service opened the pull request "ci: add the files of t
 - An open pull request needs a write only when the branch lacks a missing file or holds it with other text, or when the pull request changes a file that is not a missing file. A new commit on the default branch alone gives no write. A compare of the default head with the branch head names the files of the pull request.
 - The fake GitHub of the tests stores the parents of a commit and answers the compare of two commits.
 - `docs/repos/onboard.md` describes the rule. The obsolete requirement about `copier update` after an overwrite and its live test are removed.
+- The second `copier copy` render (`repository_owned`) is removed: row 9 checks each missing file with `path_exists_at`, so a link or a folder at any template path counts as held. This also saves one Copier clone and render for each run.
 
 ## Capabilities
 
@@ -36,4 +37,4 @@ The change fits one pull request.
 
 ## Existing Tool Considered
 
-Copier `copier update` (MIT, https://github.com/copier-org/copier), in use by Renovate: it merges a new tag in 3 ways and keeps local text. The change deletes the overwrite code of row 9 and builds no baseline renderer for the recorded version.
+Copier `copier update` (MIT, https://github.com/copier-org/copier), in use by Renovate: it merges a new tag in 3 ways, keeps local text, and leaves conflict markers where the template changes the same lines as a local change. The change deletes the overwrite code of row 9 and builds no baseline renderer for the recorded version.

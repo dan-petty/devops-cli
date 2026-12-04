@@ -814,6 +814,39 @@ def test_files_that_the_repository_owns_get_no_template_write(
     assert {path: state.commits[state.refs["main"]][path] for path in own} == own
 
 
+def test_a_folder_at_a_template_path_is_held_whatever_the_path(
+    onboard_github: OnboardHarness,
+) -> None:
+    """A path that GitHub holds as a folder or link counts as held for each template file, not
+    only for the files of `_skip_if_exists`: a write would replace it with a regular file."""
+    state = onboard_github.state
+    state.commits["c0"] = {**state.commits["c0"], ".github/CODEOWNERS/own": "* @example-org\n"}
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}), release_type="simple")
+
+    assert _row(report, 9).state is RowState.APPLIED, render_report(report)
+    assert ".github/CODEOWNERS" not in _tree_paths(onboard_github)
+    assert ".github/labels.yml" in _tree_paths(onboard_github)
+
+
+def test_the_files_that_the_repository_lacks_are_read_at_the_default_head(
+    onboard_github: OnboardHarness,
+) -> None:
+    """The read of each file and the base of the tree use one commit: a file that main gains
+    between the two reads must not be written over."""
+    state = onboard_github.state
+    head = state.refs["main"]
+
+    _run(onboard_github, confirm=True, only=frozenset({9}), release_type="simple")
+
+    refs = {
+        request.url.params.get("ref")
+        for request in onboard_github.api.sent
+        if request.method == "GET" and request.url.path.endswith("/contents/.github/CODEOWNERS")
+    }
+    assert refs == {head}
+
+
 def test_a_bot_template_pull_request_requests_the_repository_owner(
     onboard_github: OnboardHarness,
 ) -> None:

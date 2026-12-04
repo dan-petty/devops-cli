@@ -49,8 +49,6 @@ SCHEMA_PATH = "templates/github-repository.schema.json"
 CHECK_NAME = "PR title / Semantic PR title"
 WEBHOOK_URL = "https://webhooks.example.com/github"
 CLIENT_ID = "Iv23example"
-# The `_skip_if_exists` of the template: Copier writes such a file only when the folder lacks it.
-SKIP_IF_EXISTS = frozenset({".github/renovate.json", ".pre-commit-config.yaml", "version.txt"})
 # The prefix of an installation token of a GitHub App.
 _INSTALLATION_TOKEN = "ghs_"
 
@@ -208,12 +206,6 @@ def render_template(argv: tuple[str, ...], *, extra: dict[str, Any] | None = Non
         files["version.txt"] = "0.0.0\n"
     for path, text in files.items():
         target = dest / path
-        if target.exists():
-            # Copier asks a person about each other file that the folder holds, so a render
-            # with no terminal needs `--overwrite`.
-            assert "--overwrite" in argv, f"copier copy over {path} with no --overwrite"
-            if path in SKIP_IF_EXISTS:
-                continue
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
 

@@ -23,6 +23,20 @@ Row 9 SHALL write on `ci/repository-template`, in one commit, every baseline fil
 - **WHEN** the check runs of the head stay `in_progress` past the wait
 - **THEN** row 9 is `waiting`, and rows 10 and 11 send no write
 
+### Requirement: Row 9 keeps a file that the repository owns
+Row 9 SHALL write a template file only when the default branch lacks it, at any path. When the default branch holds it, row 9 SHALL return its path as kept when it differs from the render, and SHALL restore the file of the default branch on an open template pull request that changes or deletes it.
+
+#### Scenario: A repository that holds a version file with other text
+- **WHEN** the default branch holds `version.txt` with `0.2.0`, the render holds `0.0.0`, and `--confirm` runs
+- **THEN** no tree write holds `version.txt`, the default branch keeps `0.2.0` after the merge, and the kept files name `version.txt`
+
+### Requirement: A path that reads as no text is held
+For each template file, row 9 SHALL take the default branch to lack it only when GitHub answers 404 for its path. A link, a folder or a file that reads as no text SHALL count as held. Row 9 SHALL read each file at the head commit of the default branch that it uses as the base of its tree.
+
+#### Scenario: A path that reads as no text
+- **WHEN** the default branch holds a folder at `version.txt` or at `.github/CODEOWNERS` and `--confirm` runs
+- **THEN** no tree write holds that path, and the kept files name it
+
 ### Requirement: The OpenSpec files reach the repository in one pull request
 With `--confirm`, the template pull request of row 9 SHALL carry the OpenSpec files of the template with the other template files. On `ci/repository-template`, row 9 SHALL write the rendered baseline text of each missing template file. A second `--confirm` SHALL create no commit and no second pull request while that pull request is open.
 
@@ -66,4 +80,8 @@ Each commit that row 9 writes to `ci/repository-template` SHALL have the head of
 
 ### Requirement: Clean Copier update after onboarding replaces kept files
 **Reason**: Row 9 no longer writes the rendered text over a file that the repository holds with other text (#8334), so no onboarding leaves a file whose text `copier update` would merge as a stale render.
-**Migration**: Renovate brings each new tag of the template with `copier update`, a 3-way merge that keeps the local text of the repository.
+**Migration**: Renovate brings each new tag of the template with `copier update`, a 3-way merge that keeps the local text of the repository and leaves inline conflict markers where the template changes the same lines.
+
+### Requirement: Copier names the files that the repository owns
+**Reason**: Row 9 holds each path that GitHub answers for (#8334), so no second `copier copy` render finds the files of `_skip_if_exists`.
+**Migration**: None. The baseline holds each rendered file and the run renders one time.

@@ -1,5 +1,4 @@
-"""Checks of `devops repos onboard` with the real program copier: the files that Copier writes only
-when they are absent (#7873)."""
+"""Checks of `devops repos onboard` with the real program copier: the render of the baseline."""
 
 from __future__ import annotations
 
@@ -14,10 +13,11 @@ from tests.support.fakes.github import GitHubApiFake, route_file
 
 
 @pytest.mark.live("copier")
-def test_copier_names_the_files_that_it_writes_only_when_absent(
+def test_the_baseline_holds_each_file_that_copier_renders(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, github_api: GitHubApiFake
 ) -> None:
-    """Copier applies `_skip_if_exists` itself, also a pattern that holds an answer (#7873)."""
+    """The baseline holds each rendered file, also a file of `_skip_if_exists` and a path that
+    holds an answer: the rule that a held file stays is the rule of row 9 (#8334)."""
     source = tmp_path / "template"
     for path, text in {
         "copier.yml": (
@@ -54,8 +54,10 @@ def test_copier_names_the_files_that_it_writes_only_when_absent(
 
     baseline = render_baseline(get_github_session(), "example-org/templates", "app", "v1.0.0", {})
 
-    assert baseline.repository_owned == {"version.txt", "notes/own.md"}
-    assert (baseline.files["version.txt"], baseline.files["README.md"]) == (
-        "0.0.0\n",
-        "# readme\n",
-    )
+    assert {
+        path: baseline.files[path] for path in ("version.txt", "notes/own.md", "README.md")
+    } == {
+        "version.txt": "0.0.0\n",
+        "notes/own.md": "# notes\n",
+        "README.md": "# readme\n",
+    }

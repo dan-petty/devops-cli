@@ -5,7 +5,8 @@ API, in one tree and one commit, opens the draft pull request (AGENTS.md rule 6)
 and reads the checks of its head with `gh pr checks`. A file that the repository holds keeps its
 text, also when it differs from the render: the repository owns it, and the render at the version
 of `.copier-answers.yml` cannot tell a local change from a stale file. Renovate brings each new tag
-of the template with `copier update`, a 3-way merge that keeps local text (#8334). The branch is
+of the template with `copier update`, a 3-way merge that keeps local text and leaves conflict
+markers where the template changes the lines of a local change (#8334). The branch is
 always the default head plus one commit: the commit takes the default head as its parent, and a
 run sends no write while the files of the pull request are the files that the repository lacks. A
 repository that needs no write gives row 10 the checks of the head of its open
@@ -18,7 +19,6 @@ not merge a pull request that adds no file to the default branch.
 
 from __future__ import annotations
 
-from collections.abc import Collection
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
@@ -59,22 +59,18 @@ _READY_MUTATION: Final[str] = (
 
 
 def _file_states(
-    session: GitHubSession,
-    repo: str,
-    files: dict[str, str],
-    ref: str,
-    owned: Collection[str] = (),
+    session: GitHubSession, repo: str, files: dict[str, str], ref: str
 ) -> tuple[list[str], list[str]]:
     """The files that `ref` lacks, and the files that it holds with other text.
 
-    A path of `owned` is lacked only when `ref` holds nothing there: a link, a folder or a file
-    that reads as no text is the repository's own and counts as other text.
+    Only a 404 means that `ref` lacks a path: a link, a folder or a file that reads as no text is
+    the repository's own and counts as other text.
     """
     missing: list[str] = []
     kept: list[str] = []
     for path, text in files.items():
         live = session.client.get_file_at(repo, path, ref)
-        if live is None and not (path in owned and session.client.path_exists_at(repo, path, ref)):
+        if live is None and not session.client.path_exists_at(repo, path, ref):
             missing.append(path)
         elif live != text:
             kept.append(path)
@@ -319,12 +315,14 @@ def template_row(
     """
     name = "Template pull request"
     repo = ctx.repo
+    # One commit for the reads and for the base of the tree: a file that the default branch gains
+    # in between must not be written over.
+    default_head = _branch_sha(session, repo, ctx.default_branch)
     missing, differing = _file_states(
-        session, repo, baseline.files, ctx.default_branch, baseline.repository_owned
+        session, repo, baseline.files, default_head or ctx.default_branch
     )
     baseline = replace(baseline, files={path: baseline.files[path] for path in missing})
     pull = open_pull(session, repo, ctx.options.repo.owner)
-    default_head = _branch_sha(session, repo, ctx.default_branch)
     changes = _template_changes(session, repo, default_head, baseline, missing, pull)
     ctx.template_adds_nothing = not missing
     kept = tuple(differing)

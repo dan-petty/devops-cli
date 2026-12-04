@@ -732,7 +732,7 @@ Row 3 SHALL treat HTTP `403` and `404` responses on `empty_answer=False` toggles
 - **THEN** row 3 is `pending` with change `vulnerability_alerts: true`
 
 ### Requirement: Row 9 keeps a file that the repository owns
-A file that the repository owns is a file that `_skip_if_exists` of the template names. Row 9 SHALL write it only when the default branch lacks it. When the default branch holds it, row 9 SHALL return its path as kept when it differs from the render, and SHALL restore the file of the default branch on an open template pull request that changes or deletes it.
+Row 9 SHALL write a template file only when the default branch lacks it, at any path. When the default branch holds it, row 9 SHALL return its path as kept when it differs from the render, and SHALL restore the file of the default branch on an open template pull request that changes or deletes it.
 
 #### Scenario: A repository that holds a version file with other text
 - **WHEN** the default branch holds `version.txt` with `0.2.0`, the render holds `0.0.0`, and `--confirm` runs
@@ -754,12 +754,12 @@ A file that the repository owns is a file that `_skip_if_exists` of the template
 - **WHEN** the default branch holds `.pre-commit-config.yaml`, `ci/repository-template` lacks it, and `--confirm` runs
 - **THEN** row 9 records `restore .pre-commit-config.yaml`, and the branch holds the file of the default branch
 
-### Requirement: An owned path that reads as no text is held
-For a file that the repository owns, row 9 SHALL take the default branch to lack it only when GitHub answers 404 for its path. A link, a folder or a file that reads as no text SHALL count as held.
+### Requirement: A path that reads as no text is held
+For each template file, row 9 SHALL take the default branch to lack it only when GitHub answers 404 for its path. A link, a folder or a file that reads as no text SHALL count as held. Row 9 SHALL read each file at the head commit of the default branch that it uses as the base of its tree.
 
-#### Scenario: An owned path that reads as no text
-- **WHEN** the default branch holds a folder at `version.txt` and `--confirm` runs
-- **THEN** no tree write holds `version.txt`, and the kept files name it
+#### Scenario: A path that reads as no text
+- **WHEN** the default branch holds a folder at `version.txt` or at `.github/CODEOWNERS` and `--confirm` runs
+- **THEN** no tree write holds that path, and the kept files name it
 
 ### Requirement: Row 9 writes no empty tree
 When the open template pull request needs a repair and the default branch needs no file of it, row 9 SHALL commit the tree of the head of the default branch on `ci/repository-template`, and SHALL send no tree write, because GitHub refuses a tree write with no entry.
@@ -774,13 +774,6 @@ When the default branch needs no file of an open template pull request that row 
 #### Scenario: A pull request that adds no file
 - **WHEN** `--confirm` repairs a template pull request whose files the default branch holds, and its checks pass
 - **THEN** row 11 is `skipped`, and no `gh pr merge` command is started
-
-### Requirement: Copier names the files that the repository owns
-The command SHALL find the files that the repository owns with a second `copier copy` render into a folder that holds each file of the first render with a marker text, and SHALL take each path that keeps the marker. devops-cli SHALL hold no list of these files and SHALL match no pattern of `_skip_if_exists` itself.
-
-#### Scenario: A pattern that holds an answer
-- **WHEN** the program `copier` renders a local template whose `_skip_if_exists` names `version.txt` and `{{ folder }}/*.md`, with `folder` as `notes`
-- **THEN** the owned files of the baseline are `version.txt` and `notes/own.md`
 
 ### Requirement: The template repository gets no template pull request
 Rows 9 and 11 of `github.template_repository` SHALL be `skipped` with a reason that names the template repository, and SHALL send no write and start no `gh pr` command. The command SHALL know the repository under its configured name in any case, and under the name that GitHub gives the configured repository now. While that name cannot be read, the two rows of another repository SHALL be `not readable` and SHALL send no write.
