@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.282.0](https://github.com/dan-petty/devops-cli/compare/v0.281.0...v0.282.0) (2026-12-04)
+
+
+### Features
+
+* **roadmap:** add per-model eval grades and recommendations ([#8393](https://github.com/dan-petty/devops-cli/issues/8393)) ([067041a](https://github.com/dan-petty/devops-cli/commit/067041a122d852c78e0a1e2ba62534dafbcd8461)), closes [#5176](https://github.com/dan-petty/devops-cli/issues/5176)
+
 ## [0.281.0](https://github.com/dan-petty/devops-cli/compare/v0.280.0...v0.281.0) (2026-12-04)
 
 
