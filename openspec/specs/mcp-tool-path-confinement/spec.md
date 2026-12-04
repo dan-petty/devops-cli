@@ -57,10 +57,10 @@ The audit MUST fail when a `NOT_A_FILE_PATH` entry names no published path-like 
 - **THEN** The audit fails and names the stale entry.
 
 ### Requirement: Vault secret paths
-The `vault_get.path` and `vault_sync.path` parameters SHALL be recorded in `NOT_A_FILE_PATH` as Vault secret paths, not filesystem paths.
+The `vault_read.path` and `vault_sync.path` parameters SHALL be recorded in `NOT_A_FILE_PATH` as Vault secret paths, not filesystem paths.
 
 #### Scenario: Vault path exemption
-- **WHEN** The audit reads `vault_get.path` or `vault_sync.path`.
+- **WHEN** The audit reads `vault_read.path` or `vault_sync.path`.
 - **THEN** The audit accepts the parameter only through its `NOT_A_FILE_PATH` reason and not through a filesystem confinement.
 
 ### Requirement: The audit finds a path option by its type

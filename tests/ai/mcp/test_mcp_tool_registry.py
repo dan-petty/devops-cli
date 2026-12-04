@@ -170,8 +170,8 @@ def test_fastmcp_tools_registration() -> None:
         "ai_read",
         "ai_cost_report",
         # HashiCorp Vault
-        "vault_status",
-        "vault_get",
+        "vault_health",
+        "vault_read",
         "vault_sync",
         # GitHub Projects, Pages, Issues & Views
         "gh_views_sync",
@@ -321,20 +321,20 @@ def test_fastmcp_tool_annotations_and_mutating_floor() -> None:
 
 
 def test_the_vault_tools_take_no_address() -> None:
-    """A client must never choose which Vault a tool asks: `vault_get` and `vault_sync`
-    send the user's Vault token there, and `vault_status` sends a request to it."""
+    """A client must never choose which Vault a tool asks: `vault_read` and `vault_sync`
+    send the user's Vault token there, and `vault_health` sends a request to it."""
     import inspect
 
     from devops_cli.ai.mcp import server
 
     parameters = {
         name: set(inspect.signature(getattr(server, name)).parameters)
-        for name in ("vault_get", "vault_sync", "vault_status")
+        for name in ("vault_read", "vault_sync", "vault_health")
     }
     assert (
-        "vault_addr" not in parameters["vault_get"],
+        "vault_addr" not in parameters["vault_read"],
         "vault_addr" not in parameters["vault_sync"],
-        "vault_addr" not in parameters["vault_status"],
+        "vault_addr" not in parameters["vault_health"],
     ) == (True, True, True)
 
 

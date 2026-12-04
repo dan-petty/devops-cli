@@ -285,9 +285,9 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         ),
         "required": frozenset(),
     },
-    ("vault", "status"): {"allowed": frozenset({"dry_run"}), "required": frozenset()},
+    ("vault", "health"): {"allowed": frozenset({"dry_run"}), "required": frozenset()},
     # No `show`: it prints the secret in plain text, and a tool never returns a credential (#3222).
-    ("vault", "get"): {
+    ("vault", "read"): {
         "allowed": frozenset({"path", "key", "dry_run"}),
         "required": frozenset(),
     },

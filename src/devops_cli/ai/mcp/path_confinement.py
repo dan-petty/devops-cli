@@ -90,7 +90,7 @@ NOT_A_FILE_PATH: Final[Mapping[str, Mapping[str, str]]] = {
     "security_intel_network": {
         "target": "The target is a host name or an IP address for threat intelligence, not a file.",
     },
-    "vault_get": {
+    "vault_read": {
         "path": "A Vault secret path selects a secret from Vault, and the server opens no file.",
     },
     "vault_sync": {

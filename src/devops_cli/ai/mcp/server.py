@@ -299,7 +299,7 @@ def get_ai_constellation_resource() -> str:
 def get_vault_resource() -> str:
     """Return live HashiCorp Vault cluster health, sealing, and initialization status."""
     return _run_mcp_cmd(
-        ["uv", "run", "devops", "vault", "status"],
+        ["uv", "run", "devops", "vault", "health"],
         timeout=DEFAULT_MCP_TOOL_FAST_TIMEOUT_SECONDS,
     )
 

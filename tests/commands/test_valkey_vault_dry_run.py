@@ -78,8 +78,8 @@ REQUEST_PLAN_COMMANDS = [
     ("valkey ping", valkey_ping, ["valkey", "ping", "--dry-run"]),
     ("valkey set", valkey_set, ["valkey", "set", "mykey", "myval", "--dry-run"]),
     ("valkey stats", valkey_stats, ["valkey", "stats", "--dry-run"]),
-    ("vault get", vault_get, ["vault", "get", "secret/data/app", "--dry-run"]),
-    ("vault leases", vault_leases, ["vault", "leases", "--revoke", "lease-1", "--dry-run"]),
+    ("vault read", vault_get, ["vault", "read", "secret/data/app", "--dry-run"]),
+    ("vault leases revoke", vault_leases, ["vault", "leases", "revoke", "lease-1", "--dry-run"]),
     (
         "vault login",
         vault_login,
@@ -95,14 +95,14 @@ REQUEST_PLAN_COMMANDS = [
             "--dry-run",
         ],
     ),
-    ("vault logout", vault_logout, ["vault", "logout", "--dry-run"]),
-    ("vault set", vault_set, ["vault", "set", "secret/data/app", "KEY=VAL", "--dry-run"]),
-    ("vault status", vault_status, ["vault", "status", "--dry-run"]),
+    ("vault token revoke-self", vault_logout, ["vault", "token", "revoke-self", "--dry-run"]),
+    ("vault write", vault_set, ["vault", "write", "secret/data/app", "KEY=VAL", "--dry-run"]),
+    ("vault health", vault_status, ["vault", "health", "--dry-run"]),
     ("vault sync", vault_sync, ["vault", "sync", "secret/data/app", "--dry-run"]),
 ]
 
 MARK_ONLY_COMMANDS = [
-    ("vault audit", vault_audit, ["--dry-run", "vault", "audit"]),
+    ("vault audit-log", vault_audit, ["--dry-run", "vault", "audit-log"]),
 ]
 
 

@@ -143,7 +143,7 @@ CONST_CLI_VALUE_COMMANDS: Final[frozenset[str]] = frozenset(
         "tf graph",
         "tf lint",
         "tf output",
-        "vault audit",
+        "vault audit-log",
     }
 )
 

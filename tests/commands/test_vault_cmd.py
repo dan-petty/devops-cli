@@ -14,7 +14,7 @@ from keyring.backends.fail import Keyring as FailKeyring
 from typer.testing import CliRunner
 
 import devops_cli.main  # noqa: F401  # loaded here, not in a test: MCP dispatches through it
-from devops_cli.ai.mcp.server import vault_status
+from devops_cli.ai.mcp.server import vault_health
 from devops_cli.commands.vault import _validate_vault_path, app
 from devops_cli.config.constants import CONST_VAULT_LOGIN_KEYRING_KEY
 from devops_cli.config.os_keyring import (
@@ -128,21 +128,21 @@ def test_validate_vault_path_invalid_characters() -> None:
         _validate_vault_path("secret/myapp;rm -rf /")
 
 
-@pytest.mark.parametrize("command", [["get"], ["set", "KEY=VAL"], ["sync"]])
+@pytest.mark.parametrize("command", [["read"], ["write", "KEY=VAL"], ["sync"]])
 def test_invalid_paths_are_refused(command: list[str]) -> None:
     res = runner.invoke(app, [command[0], "path/../bad", *command[1:]])
     assert (res.exit_code, "traversal" in res.output) == (1, True)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# vault status
+# vault health
 # ─────────────────────────────────────────────────────────────────────────────
 
 
 def test_vault_status_healthy(web: WebFake) -> None:
     health = {"initialized": True, "sealed": False, "version": "1.15.2", "cluster_name": "main"}
     with vault_answers(web, reply(200, health)) as vault:
-        res = runner.invoke(app, ["status", "--addr", "http://example.com:8200"])
+        res = runner.invoke(app, ["health", "--addr", "http://example.com:8200"])
 
     assert res.exit_code == 0
     assert all(text in res.output for text in ("Vault Address", "1.15.2", "Healthy", "Token"))
@@ -152,17 +152,17 @@ def test_vault_status_healthy(web: WebFake) -> None:
 def test_vault_status_degraded_with_error(web: WebFake) -> None:
     refusal = httpx2.ConnectError("Connection refused to cluster port 8200")
     with vault_answers(web, refusal):
-        res = runner.invoke(app, ["status"])
+        res = runner.invoke(app, ["health"])
 
     assert res.exit_code == 0
     assert all(text in res.output for text in ("did not answer", "Sealed", "Degraded"))
 
 
 def test_vault_status_names_the_stored_token(monkeypatch: pytest.MonkeyPatch, web: WebFake) -> None:
-    """After a login, status shows the token comes from the keyring."""
+    """After a login, health shows the token comes from the keyring."""
     store_login(monkeypatch)
     with vault_answers(web, reply(200, {"initialized": True})):
-        res = runner.invoke(app, ["status"])
+        res = runner.invoke(app, ["health"])
     assert (res.exit_code, bool(re.search(r"Token\s+keyring", res.output))) == (0, True)
 
 
@@ -170,11 +170,11 @@ def test_vault_status_names_the_address_a_skipped_token_was_issued_for(
     monkeypatch: pytest.MonkeyPatch,
     web: WebFake,
 ) -> None:
-    """With VAULT_ADDR moved elsewhere, status says the stored token is not used and why."""
+    """With VAULT_ADDR moved elsewhere, health says the stored token is not used and why."""
     store_login(monkeypatch)
     monkeypatch.setenv("VAULT_ADDR", "https://example.com:8201")
     with vault_answers(web, reply(200, {"initialized": True})):
-        res = runner.invoke(app, ["status"])
+        res = runner.invoke(app, ["health"])
     assert res.exit_code == 0
     assert f"none (stored token not used: issued for {VAULT_ADDR})" in res.output
 
@@ -189,7 +189,7 @@ def test_mcp_vault_status_never_sends_a_token(
         monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
 
     with vault_answers(web, reply(200, {"initialized": True})) as vault:
-        vault_status()
+        vault_health()
 
     assert [request.headers.get("x-vault-token") for request in vault.recorded] == [None]
 
@@ -201,19 +201,19 @@ HEALTH_ANSWER = json.dumps(
 
 
 async def _call_status_tool(arguments: dict[str, object]) -> tuple[bool, str]:
-    """Call `vault_status` the way an MCP client does: whether the call failed, and its reply."""
+    """Call `vault_health` the way an MCP client does: whether the call failed, and its reply."""
     from fastmcp import Client
 
     from devops_cli.ai.mcp.server import mcp
 
     async with Client(mcp) as client:
         await client.call_tool("hydrate_tool_domain", {"domain": "vault"})
-        result = await client.call_tool("vault_status", arguments, raise_on_error=False)
+        result = await client.call_tool("vault_health", arguments, raise_on_error=False)
     return bool(result.is_error), "\n".join(getattr(block, "text", "") for block in result.content)
 
 
 class TestStatusToolTakesNoAddressFromTheModel:
-    """The MCP tool `vault_status` reports the configured Vault, never an address that the calling
+    """The MCP tool `vault_health` reports the configured Vault, never an address that the calling
     model gives (#2639)."""
 
     async def test_the_tool_publishes_no_address_parameter(self) -> None:
@@ -227,7 +227,7 @@ class TestStatusToolTakesNoAddressFromTheModel:
             tools = await client.list_tools()
 
         assert [
-            list(tool.input_schema["properties"]) for tool in tools if tool.name == "vault_status"
+            list(tool.input_schema["properties"]) for tool in tools if tool.name == "vault_health"
         ] == [["dry_run"]]
 
     async def test_an_address_argument_is_refused_and_reaches_no_socket(
@@ -299,7 +299,7 @@ def test_the_command_keeps_its_address_option(
     dns.script("example.com", [PUBLIC_ADDRESS])
     recorder = record_connects(monkeypatch, [http_response(200, HEALTH_ANSWER)])
 
-    res = runner.invoke(app, ["status", "--addr", "http://example.com:8201"])
+    res = runner.invoke(app, ["health", "--addr", "http://example.com:8201"])
 
     assert (res.exit_code, [dial for dial in recorder.dialled if dial[0] == PUBLIC_ADDRESS]) == (
         0,
@@ -308,14 +308,14 @@ def test_the_command_keeps_its_address_option(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# vault get
+# vault read
 # ─────────────────────────────────────────────────────────────────────────────
 
 
 def test_vault_get_not_found_names_only_the_sources_checked(web: WebFake) -> None:
     """With no token, the not-found message names the keyring alone and says Vault was skipped."""
     with vault_answers(web) as vault:
-        res = runner.invoke(app, ["get", "secret/data/missing"])
+        res = runner.invoke(app, ["read", "secret/data/missing"])
 
     assert res.exit_code == 1
     assert "checked: keyring; Vault was not consulted: no usable token" in res.output
@@ -326,8 +326,8 @@ def test_vault_get_dict_masked_and_show(monkeypatch: pytest.MonkeyPatch, web: We
     monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
     secret = {"api_key": "supersecret123", "db_password": "mypassword"}
     with vault_answers(web, reply(200, {"data": {"data": secret}})):
-        masked = runner.invoke(app, ["get", "secret/data/myapp"])
-        shown = runner.invoke(app, ["get", "secret/data/myapp", "--show"])
+        masked = runner.invoke(app, ["read", "secret/data/myapp"])
+        shown = runner.invoke(app, ["read", "secret/data/myapp", "--show"])
 
     assert (masked.exit_code, "***REDACTED***" in masked.output) == (0, True)
     assert "supersecret123" not in masked.output
@@ -338,8 +338,8 @@ def test_vault_get_dict_masked_and_show(monkeypatch: pytest.MonkeyPatch, web: We
 def test_vault_get_scalar_masked_and_show(monkeypatch: pytest.MonkeyPatch, web: WebFake) -> None:
     monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
     with vault_answers(web, reply(200, {"data": {"data": {"token": "token_value_xyz"}}})):
-        masked = runner.invoke(app, ["get", "secret/data/myapp", "--key", "token"])
-        shown = runner.invoke(app, ["get", "secret/data/myapp", "--key", "token", "--show"])
+        masked = runner.invoke(app, ["read", "secret/data/myapp", "--key", "token"])
+        shown = runner.invoke(app, ["read", "secret/data/myapp", "--key", "token", "--show"])
 
     assert (masked.exit_code, "***REDACTED***" in masked.output) == (0, True)
     assert (shown.exit_code, "token (from vault): token_value_xyz" in shown.output) == (0, True)
@@ -349,10 +349,10 @@ def test_vault_get_answers_from_vault_with_the_stored_token(
     monkeypatch: pytest.MonkeyPatch,
     web: WebFake,
 ) -> None:
-    """After a login, get reads Vault with the stored token and says Vault answered."""
+    """After a login, read reads Vault with the stored token and says Vault answered."""
     store_login(monkeypatch)
     with vault_answers(web, reply(200, {"data": {"data": {"k": "v"}}})) as vault:
-        res = runner.invoke(app, ["get", "secret/data/app", "--key", "k", "--show"])
+        res = runner.invoke(app, ["read", "secret/data/app", "--key", "k", "--show"])
 
     assert (res.exit_code, "k (from vault): v" in res.output) == (0, True)
     assert vault.recorded[-1].headers["x-vault-token"] == STORED_TOKEN
@@ -367,7 +367,7 @@ def test_vault_get_on_a_rejected_token_exits_without_reading_the_keyring(
     monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
     keyring_store.values["k"] = "cached"
     with vault_answers(web, reply(403)):
-        res = runner.invoke(app, ["get", "secret/data/app", "--key", "k"])
+        res = runner.invoke(app, ["read", "secret/data/app", "--key", "k"])
 
     assert res.exit_code == 1
     assert "Vault rejected the token from the environment (HTTP 403)" in res.output
@@ -382,7 +382,7 @@ def test_vault_get_on_a_404_answers_from_the_keyring_and_says_so(
     monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
     keyring_store.values["k"] = "cached"
     with vault_answers(web, reply(404)):
-        res = runner.invoke(app, ["get", "secret/data/app", "--key", "k", "--show"])
+        res = runner.invoke(app, ["read", "secret/data/app", "--key", "k", "--show"])
 
     assert res.exit_code == 0
     assert "k (from keyring): cached" in res.output
@@ -390,12 +390,12 @@ def test_vault_get_on_a_404_answers_from_the_keyring_and_says_so(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# vault set and vault sync
+# vault write and vault sync
 # ─────────────────────────────────────────────────────────────────────────────
 
 
 def test_vault_set_no_valid_pairs() -> None:
-    res = runner.invoke(app, ["set", "secret/data/myapp", "invalid_no_equal_sign"])
+    res = runner.invoke(app, ["write", "secret/data/myapp", "invalid_no_equal_sign"])
     assert res.exit_code == 1
     assert "No valid KEY=VALUE pairs" in res.output
 
@@ -403,7 +403,7 @@ def test_vault_set_no_valid_pairs() -> None:
 def test_vault_set_success(monkeypatch: pytest.MonkeyPatch, web: WebFake) -> None:
     monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
     with vault_answers(web, reply(200)) as vault:
-        res = runner.invoke(app, ["set", "secret/data/myapp", "KEY1=VAL1", "KEY2=VAL2"])
+        res = runner.invoke(app, ["write", "secret/data/myapp", "KEY1=VAL1", "KEY2=VAL2"])
     assert (res.exit_code, "Successfully stored 2 secret(s)" in res.output) == (0, True)
     assert [(request.method, request.json) for request in vault.recorded] == [
         ("POST", {"data": {"KEY1": "VAL1", "KEY2": "VAL2"}})
@@ -415,22 +415,22 @@ def test_vault_set_failure_reports_the_status(
 ) -> None:
     monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
     with vault_answers(web, reply(500)):
-        res = runner.invoke(app, ["set", "secret/data/myapp", "KEY=VAL"])
+        res = runner.invoke(app, ["write", "secret/data/myapp", "KEY=VAL"])
     assert (res.exit_code, "HTTP 500" in res.output) == (1, True)
 
 
 @pytest.mark.parametrize(
     "command",
     [
-        ["set", "secret/data/app", "KEY=VAL"],
+        ["write", "secret/data/app", "KEY=VAL"],
         ["sync", "secret/data/app"],
-        ["leases", "--revoke", "lease-1"],
+        ["leases", "revoke", "lease-1"],
     ],
 )
 def test_commands_needing_a_token_exit_before_any_request_without_one(
     command: list[str], web: WebFake
 ) -> None:
-    """With no usable token, set, sync and leases --revoke name the token sources and stop."""
+    """With no usable token, write, sync and leases revoke name the token sources and stop."""
     with vault_answers(web) as vault:
         res = runner.invoke(app, command)
 
@@ -485,10 +485,10 @@ def test_vault_sync_of_an_empty_path_exits_1(monkeypatch: pytest.MonkeyPatch, we
 @pytest.mark.parametrize(
     "command",
     [
-        ["get", "secret/data/app", "--dry-run"],
-        ["set", "secret/data/app", "FOO=BAR", "--dry-run"],
+        ["read", "secret/data/app", "--dry-run"],
+        ["write", "secret/data/app", "FOO=BAR", "--dry-run"],
         ["sync", "secret/data/app", "-k", "token", "--dry-run"],
-        ["leases", "--revoke", "lease-1"],
+        ["leases", "revoke", "lease-1"],
     ],
 )
 @pytest.mark.parametrize("token_env", [None, ENV_TOKEN])
@@ -509,14 +509,14 @@ def test_dry_runs_name_the_token_source_and_make_no_request(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# vault leases
+# vault leases revoke
 # ─────────────────────────────────────────────────────────────────────────────
 
 
 def test_leases_revoke_succeeds_with_a_token(monkeypatch: pytest.MonkeyPatch, web: WebFake) -> None:
     monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
     with vault_answers(web, httpx2.Response(204)) as vault:
-        res = runner.invoke(app, ["leases", "--revoke", "lease-1"])
+        res = runner.invoke(app, ["leases", "revoke", "lease-1"])
 
     assert (res.exit_code, "Revoked lease" in res.output) == (0, True)
     assert vault.recorded[-1].headers["x-vault-token"] == ENV_TOKEN
@@ -527,7 +527,7 @@ def test_leases_revoke_refusal_names_the_status(
 ) -> None:
     monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
     with vault_answers(web, reply(400)):
-        res = runner.invoke(app, ["leases", "--revoke", "lease-1"])
+        res = runner.invoke(app, ["leases", "revoke", "lease-1"])
     assert (res.exit_code, "status 400" in res.output) == (1, True)
 
 
@@ -537,17 +537,25 @@ def test_leases_revoke_with_a_rejected_token_names_its_source(
 ) -> None:
     monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
     with vault_answers(web, reply(403)):
-        res = runner.invoke(app, ["leases", "--revoke", "lease-1"])
+        res = runner.invoke(app, ["leases", "revoke", "lease-1"])
     assert res.exit_code == 1
     assert "Vault rejected the token from the environment (HTTP 403)" in res.output
 
 
 def test_leases_without_revoke_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Running vault leases without --revoke fails with a usage error."""
+    """Running vault leases revoke without a lease id fails with a usage error."""
     monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
-    res = runner.invoke(app, ["leases"])
-    assert res.exit_code != 0
-    assert "Missing option '--revoke'" in res.output or "Missing option" in res.output
+    res = runner.invoke(app, ["leases", "revoke"])
+    assert res.exit_code == 2
+    assert "Missing argument" in res.output
+
+
+def test_leases_revoke_flag_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The removed --revoke flag is rejected as an unknown option."""
+    monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
+    res = runner.invoke(app, ["leases", "--revoke", "lease-1"])
+    assert res.exit_code == 2
+    assert "No such option: --revoke" in res.output or "no such option" in res.output.lower()
 
 
 def test_leases_renew_flag_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -653,7 +661,7 @@ def test_login_and_kubernetes_help_name_the_no_store_form() -> None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# vault logout
+# vault token revoke-self
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -671,7 +679,7 @@ def test_logout_revokes_at_the_stored_address_then_deletes(
 ) -> None:
     monkeypatch.setenv("VAULT_ADDR", "https://example.com:9999")
     with vault_answers(web, httpx2.Response(204)) as vault:
-        res = runner.invoke(app, ["logout"])
+        res = runner.invoke(app, ["token", "revoke-self"])
 
     (revoke,) = vault.recorded
     assert res.exit_code == 0
@@ -688,7 +696,7 @@ def test_logout_deletes_the_local_copy_when_vault_is_unreachable(
     web: WebFake,
 ) -> None:
     with vault_answers(web, httpx2.ConnectError("refused")):
-        res = runner.invoke(app, ["logout"])
+        res = runner.invoke(app, ["token", "revoke-self"])
 
     assert (res.exit_code, "did not revoke it" in res.output) == (0, True)
     assert CONST_VAULT_LOGIN_KEYRING_KEY not in stored_entry.values
@@ -697,7 +705,7 @@ def test_logout_deletes_the_local_copy_when_vault_is_unreachable(
 def test_logout_without_a_stored_token_says_so(stored_entry: FakeKeyring, web: WebFake) -> None:
     del stored_entry.values[CONST_VAULT_LOGIN_KEYRING_KEY]
     with vault_answers(web) as vault:
-        res = runner.invoke(app, ["logout"])
+        res = runner.invoke(app, ["token", "revoke-self"])
 
     assert (res.exit_code, "No Vault token is stored" in res.output) == (0, True)
     assert vault.recorded == []
@@ -710,7 +718,7 @@ def test_logout_deletes_a_bare_token_without_sending_it(
     """An entry that names no Vault is never sent anywhere, but it is removed."""
     stored_entry.values[CONST_VAULT_LOGIN_KEYRING_KEY] = "s.bare-token"
     with vault_answers(web) as vault:
-        res = runner.invoke(app, ["logout"])
+        res = runner.invoke(app, ["token", "revoke-self"])
 
     assert (res.exit_code, "did not revoke it" in res.output) == (0, True)
     assert vault.recorded == []
@@ -719,7 +727,7 @@ def test_logout_deletes_a_bare_token_without_sending_it(
 
 def test_logout_dry_run_sends_and_deletes_nothing(stored_entry: FakeKeyring, web: WebFake) -> None:
     with vault_answers(web) as vault:
-        res = runner.invoke(app, ["logout"], env={"DEVOPS_CLI_DRY_RUN": "true"})
+        res = runner.invoke(app, ["token", "revoke-self"], env={"DEVOPS_CLI_DRY_RUN": "true"})
 
     assert (res.exit_code, f"{VAULT_ADDR}/v1/auth/token/revoke-self" in res.output) == (0, True)
     assert vault.recorded == []
@@ -740,7 +748,7 @@ def test_logout_with_an_unreadable_keyring_exits_1(refusal: str, stored_entry: F
     else:
         stored_entry.selected = FailKeyring()
 
-    res = runner.invoke(app, ["logout"])
+    res = runner.invoke(app, ["token", "revoke-self"])
 
     assert (res.exit_code, "Cannot read the stored Vault token" in res.output) == (1, True)
     assert stored_entry.values == {CONST_VAULT_LOGIN_KEYRING_KEY: _record()}

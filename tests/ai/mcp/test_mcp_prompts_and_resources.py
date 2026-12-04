@@ -113,3 +113,12 @@ def test_each_gh_resource_waits_longer_than_a_github_read(mcp_dispatcher: Dispat
     assert dict(zip(uris, (call.timeout for call in mcp_dispatcher.calls), strict=True)) == (
         dict.fromkeys(_GH_RESOURCES, DEFAULT_MCP_TOOL_TIMEOUT_SECONDS)
     )
+
+
+def test_vault_status_resource_runs_vault_health(mcp_dispatcher: DispatcherFake) -> None:
+    """`resource://vault/status` dispatches `devops vault health` (#5234)."""
+    asyncio.run(mcp.read_resource("resource://vault/status"))
+
+    assert [call.argv for call in mcp_dispatcher.calls] == [
+        ("uv", "run", "devops", "vault", "health")
+    ]

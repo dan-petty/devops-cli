@@ -8,7 +8,7 @@ Enterprise HashiCorp Vault secret broker commands
 
 ## Commands
 
-## `devops vault status`
+## `devops vault health`
 
 **Inspect HashiCorp Vault cluster health and initialization status.**
 
@@ -18,7 +18,7 @@ The health endpoint needs no token, and none is sent. The Token row names where 
 other commands would use comes from, and why a stored token is not used for this address.
 
 ```bash
-devops vault status [OPTIONS]
+devops vault health [OPTIONS]
 ```
 
 **Options:**
@@ -30,7 +30,7 @@ devops vault status [OPTIONS]
 
 ---
 
-## `devops vault get`
+## `devops vault read`
 
 **Fetch a secret from Vault, or from the OS keyring when Vault cannot answer.**
 
@@ -40,7 +40,7 @@ The keyring answers only with no usable token, when Vault has no value at the pa
 Vault is unreachable; never after Vault rejects the token. The output names the source.
 
 ```bash
-devops vault get [OPTIONS] <path>
+devops vault read [OPTIONS] <path>
 ```
 
 **Arguments:**
@@ -59,12 +59,12 @@ devops vault get [OPTIONS] <path>
 
 ---
 
-## `devops vault set`
+## `devops vault write`
 
 **Store secret key-value pairs in HashiCorp Vault KV-v2 engine.**
 
 ```bash
-devops vault set [OPTIONS] <path> <key_values>
+devops vault write [OPTIONS] <path> <key_values>
 ```
 
 **Arguments:**
@@ -137,7 +137,37 @@ devops vault login [OPTIONS]
 
 ---
 
-## `devops vault logout`
+## `devops vault audit-log`
+
+**Show which provider satisfied each credential lookup in this session.**
+
+Show which provider satisfied each credential lookup in this session.
+
+The trail records the logical secret name and the answering provider only; secret
+values are never stored or rendered.
+
+```bash
+devops vault audit-log [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--json` | `boolean` | - | Emit the audit trail as JSON |
+
+---
+
+## `devops vault token`
+
+**Manage HashiCorp Vault tokens**
+
+```bash
+devops vault token COMMAND [ARGS]...
+```
+
+### `devops vault token revoke-self`
 
 **Revoke the token `devops vault login` stored, at the Vault that issued it, and delete it.**
 
@@ -148,7 +178,7 @@ now. The local copy is deleted even when the revoke fails, for example because V
 unreachable or the token has expired, and the output says the revoke did not happen.
 
 ```bash
-devops vault logout [OPTIONS]
+devops vault token revoke-self [OPTIONS]
 ```
 
 **Options:**
@@ -161,6 +191,14 @@ devops vault logout [OPTIONS]
 
 ## `devops vault leases`
 
+**Manage HashiCorp Vault dynamic secret leases**
+
+```bash
+devops vault leases COMMAND [ARGS]...
+```
+
+### `devops vault leases revoke`
+
 **Revoke a single Vault dynamic secret lease by id.**
 
 Revoke a single Vault dynamic secret lease by id.
@@ -168,36 +206,19 @@ Revoke a single Vault dynamic secret lease by id.
 Needs a usable token and fails before any request without one.
 
 ```bash
-devops vault leases [OPTIONS]
+devops vault leases revoke [OPTIONS] <lease_id>
 ```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<lease_id>` | `string` | Yes | Lease id to revoke |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--revoke` | `string` | - | Revoke a single lease by id |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
-## `devops vault audit`
-
-**Show which provider satisfied each credential lookup in this session.**
-
-Show which provider satisfied each credential lookup in this session.
-
-The trail records the logical secret name and the answering provider only; secret
-values are never stored or rendered.
-
-```bash
-devops vault audit [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
-| `--json` | `boolean` | - | Emit the audit trail as JSON |
 
 ---

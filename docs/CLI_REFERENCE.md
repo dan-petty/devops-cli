@@ -433,14 +433,14 @@ and draft readiness. |
 |  | `devops test sandbox [OPTIONS] <command>` | Execute test command inside an isolated, disposable Docker container sandbox. |
 |  | `devops test profile-memory [OPTIONS] <target>` | Deterministic async memory and connection pool profiler using tracemalloc. |
 | [**pipeline**](commands/pipeline.md) | `devops pipeline [OPTIONS] <pipeline_path>` | Execute reproducible, containerized developer pipelines with Dagger. |
-| [**vault**](commands/vault.md) | `devops vault status [OPTIONS]` | Inspect HashiCorp Vault cluster health and initialization status. |
-|  | `devops vault get [OPTIONS] <path>` | Fetch a secret from Vault, or from the OS keyring when Vault cannot answer. |
-|  | `devops vault set [OPTIONS] <path> <key_values>` | Store secret key-value pairs in HashiCorp Vault KV-v2 engine. |
+| [**vault**](commands/vault.md) | `devops vault health [OPTIONS]` | Inspect HashiCorp Vault cluster health and initialization status. |
+|  | `devops vault read [OPTIONS] <path>` | Fetch a secret from Vault, or from the OS keyring when Vault cannot answer. |
+|  | `devops vault write [OPTIONS] <path> <key_values>` | Store secret key-value pairs in HashiCorp Vault KV-v2 engine. |
 |  | `devops vault sync [OPTIONS] <path>` | Synchronize secrets from Vault into OS Keyring for offline/local CLI operations. |
 |  | `devops vault login [OPTIONS]` | Authenticate with Vault natively via AppRole or the in-cluster ServiceAccount. |
-|  | `devops vault logout [OPTIONS]` | Revoke the token `devops vault login` stored, at the Vault that issued it, and delete it. |
-|  | `devops vault leases [OPTIONS]` | Revoke a single Vault dynamic secret lease by id. |
-|  | `devops vault audit [OPTIONS]` | Show which provider satisfied each credential lookup in this session. |
+|  | `devops vault audit-log [OPTIONS]` | Show which provider satisfied each credential lookup in this session. |
+|  | `devops vault token COMMAND [ARGS]...` | Manage HashiCorp Vault tokens |
+|  | `devops vault leases COMMAND [ARGS]...` | Manage HashiCorp Vault dynamic secret leases |
 | [**valkey**](commands/valkey.md) | `devops valkey ping [OPTIONS]` | Test connection and measure round-trip latency to the Valkey server. |
 |  | `devops valkey info [OPTIONS]` | Inspect server configuration, memory allocation, and operational metrics. |
 |  | `devops valkey stats [OPTIONS]` | Display quick diagnostic summary of server health, memory, and keys. |

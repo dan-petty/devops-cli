@@ -7030,7 +7030,21 @@
       "type": "object"
     }
   },
-  "vault_get": {
+  "vault_health": {
+    "description": "Inspect HashiCorp Vault cluster health and initialization status.\n\nThe health endpoint needs no token, and none is sent. The Token row names where the token\nother commands would use comes from, and why a stored token is not used for this address.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "vault_read": {
     "description": "Fetch a secret from Vault, or from the OS keyring when Vault cannot answer.\n\nThe keyring answers only with no usable token, when Vault has no value at the path, or when\nVault is unreachable; never after Vault rejects the token. The output names the source.",
     "input_schema": {
       "additionalProperties": false,
@@ -7060,20 +7074,6 @@
       "required": [
         "path"
       ],
-      "type": "object"
-    }
-  },
-  "vault_status": {
-    "description": "Inspect HashiCorp Vault cluster health and initialization status.\n\nThe health endpoint needs no token, and none is sent. The Token row names where the token\nother commands would use comes from, and why a stored token is not used for this address.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "dry_run": {
-          "default": false,
-          "description": "Preview execution plan without mutating external state.",
-          "type": "boolean"
-        }
-      },
       "type": "object"
     }
   },
