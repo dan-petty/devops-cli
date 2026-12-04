@@ -69,12 +69,12 @@ def test_json_gives_one_object_for_each_workflow_and_repository(
         ("refine_judge", None, "too few"),
         ("alternatives", None, "too few"),
         ("intake", "example/app", "60"),
-        ("fix_plan", None, "too few"),
         ("fix_checks", None, "too few"),
         ("fix_conflict", None, "too few"),
         ("retitle", None, "too few"),
         ("review", None, "too few"),
         ("jev", None, "too few"),
+        ("code_review", None, "too few"),
     ]
 
 
@@ -156,11 +156,11 @@ def _bot_pulls(github_api: GitHubApiFake) -> None:
         github_api,
         _plan(1, "type/docs", "verdict/mergeable"),
         _plan(2, "verdict/mergeable", "verdict/issue-changed"),
-        _plan(3, "verdict/fix-plan", "verdict/mergeable"),
+        _plan(3, "verdict/fix-implementation", "verdict/mergeable"),
         _plan(4, "verdict/discard-plan"),
         _plan(5, "verdict/issue-changed"),
         _plan(6, "type/docs"),
-        pull_node(7, "feat(roadmap): Add the part", ("type/feature", "verdict/fix-plan")),
+        pull_node(7, "feat(roadmap): Add the part", ("type/feature", "verdict/discard-plan")),
         pull_node(8, "fix(roadmap): Mend the part", ("verdict/fix-implementation",)),
     )
 
@@ -213,7 +213,9 @@ def test_the_partial_score_setting_weighs_needs_fix(
     )
     clock.move_to(VERDICT_NOW)
     route_grade_replies(github_api)
-    _verdict_replies(github_api, _plan(1, "verdict/mergeable"), _plan(2, "verdict/fix-plan"))
+    _verdict_replies(
+        github_api, _plan(1, "verdict/mergeable"), _plan(2, "verdict/fix-implementation")
+    )
 
     result = cli("roadmap", "eval", "grades", "--json")
 

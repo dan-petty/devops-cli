@@ -16,7 +16,6 @@ import pytest
 
 from devops_cli.roadmap.stage.stage import StagePlan, parse_filters, plan_stage
 from devops_cli.roadmap.stage.stage_change import (
-    STAGE_EVAL_REPLAY,
     ProposalGate,
     StageGroup,
     StageProposal,
@@ -45,7 +44,6 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 
 BUDGET = 6000
 CHANGE = "1-the-job-drops-a-comment"
-FORM_GATE = "src/devops_cli/roadmap/stage/stage_form.py"
 OTHER_SOURCE = "src/devops_cli/other.py"
 READY = "src/devops_cli/widgets/panel_ready.py"
 VERIFY = "src/devops_cli/widgets/panel_verify.py"
@@ -88,11 +86,6 @@ def _behavior(group: StageGroup, title: str, path: str) -> StageGroup:
         test=f"Write `test_{title.lower().replace(' ', '_')}` in `tests/test_sample.py`",
         implementation=f"Rework `{path}` for the step {title}",
     )
-
-
-def _eval_replay(group: StageGroup) -> list[StageGroup]:
-    """A split with a group that changes a trigger path and no task that runs the replay."""
-    return [_light(group), _behavior(group, "Tighten the form check", FORM_GATE)]
 
 
 def _what_changes_first(group: StageGroup) -> dict[str, Any]:
@@ -150,12 +143,6 @@ def _group_files(group: StageGroup) -> list[StageGroup]:
 
 
 CASES = {
-    "eval_replay": SplitCase(
-        {FORM_GATE: SOURCE_TEXT},
-        ProposalGate.EVAL_REPLAY,
-        STAGE_EVAL_REPLAY,
-        split=_eval_replay,
-    ),
     "what_changes": SplitCase(
         {OTHER_SOURCE: SOURCE_TEXT},
         ProposalGate.WHAT_CHANGES,

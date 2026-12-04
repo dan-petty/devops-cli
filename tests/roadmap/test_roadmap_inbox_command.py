@@ -93,7 +93,8 @@ def test_without_repo_the_inbox_reads_each_service_repo(
 
     assert result.exit_code == 0, result.output
     assert roadmap_store_repos == ["example/app", "example/roadmap"]
-    assert MESSAGES.roadmap.inbox_empty.format(repo="example/app") in result.stdout
+    # The first repository lists the digest line of the cluster; the second has nothing.
+    assert "read needs the cluster" in result.stdout
     assert MESSAGES.roadmap.inbox_empty.format(repo="example/roadmap") in result.stdout
 
 
@@ -152,9 +153,33 @@ def test_the_kind_option_keeps_the_lines_of_one_class(
 
     assert result.exit_code == 0, result.output
     assert f"#{split}" in result.stdout
-    assert "Counts by class: split 1." in result.stdout
+    assert "Counts by class: split 1, digest 1." in result.stdout
 
 
 def test_an_unknown_kind_is_a_usage_error(cli: Callable[..., Any]) -> None:
     result = cli("roadmap", "inbox", "--repo", REPO, "--kind", "nope")
     assert (result.exit_code, "Invalid value for '--kind'" in result.output) == (2, True)
+
+
+def test_a_run_with_no_cluster_lists_the_digest_line_that_says_the_read_needs_the_cluster(
+    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore
+) -> None:
+    _seed_labels(roadmap_store)
+
+    result = cli("roadmap", "inbox", "--repo", REPO)
+
+    assert result.exit_code == 0, result.output
+    assert "read needs the cluster" in result.stdout
+    assert "devops argo cd applications get devops" in result.stdout
+
+
+def test_the_dry_run_lists_the_reads_of_the_digest_class_once(
+    cli: Callable[..., Any], config: Callable[..., Any]
+) -> None:
+    config(service={"repos": ["example/app", "example/roadmap"]})
+
+    result = cli("roadmap", "inbox", "--dry-run")
+
+    assert result.exit_code == 0, result.output
+    assert result.output.count("/api/v1/applications/devops") == 1
+    assert result.output.count("<registry>/v2/<image>/manifests/<tag>") == 1

@@ -37,7 +37,6 @@ from devops_cli.roadmap.stores.store import (
     RefineRecordKey,
     StageRecordKey,
 )
-from devops_cli.roadmap.workflow_labels import FIX_PLAN_LABEL
 
 logger = logging.getLogger(__name__)
 
@@ -270,16 +269,14 @@ def has_person_cause(item: Item) -> bool:
     record = item.job_record
     if not item.is_tracker and _has_refine_or_owner_cause(record):
         return True
-    if any(
+    return any(
         record.get(key)
         for key in (
             ImplementRecordKey.STOPPED,
             StageRecordKey.NEEDS_SPLIT,
             StageRecordKey.NEEDS_FIX,
         )
-    ):
-        return True
-    return FIX_PLAN_LABEL in item.labels
+    )
 
 
 def is_stalled(

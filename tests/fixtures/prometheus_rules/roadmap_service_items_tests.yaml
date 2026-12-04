@@ -71,3 +71,25 @@ tests:
             exp_annotations:
               summary: "Item of example/app has been stalled in phase planned"
               description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. Run devops roadmap inbox to see the item (docs/CLUSTER.md, Roadmap service)."
+
+  - name: Two branches of one issue fire RoadmapIssueTwoBranches after 1 hour, one branch stays quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_roadmap_issue_branches{job="roadmap-service", repo="example/app", issue="5026"}'
+        values: '2x90'
+      - series: 'devops_cli_roadmap_issue_branches{job="roadmap-service", repo="example/app", issue="5027"}'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: RoadmapIssueTwoBranches
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: RoadmapIssueTwoBranches
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              issue: "5026"
+            exp_annotations:
+              summary: "Issue #5026 of example/app has 2 branches on origin"
+              description: "Issue 5026 of example/app has held more than one branch on origin for 1 hour. Run git ls-remote --heads origin on the repository and read the two branches. The cleanup row deletes the orphan, rejected and App-only ones (docs/CLUSTER.md, Roadmap service)."

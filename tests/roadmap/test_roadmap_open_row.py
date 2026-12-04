@@ -71,7 +71,7 @@ def test_the_row_follows_stage_needs_a_clone_is_due_on_a_first_run_and_starts_in
     names = [row.name for row in STATUS_LANE_ROWS]
 
     assert (
-        names[names.index("stage") + 1],
+        names[names.index("cleanup") + 1],
         OPEN_ROW.needs_clone,
         OPEN_ROW.first_run_due,
         RoadmapConfig().open.mode,

@@ -25,7 +25,6 @@ from devops_cli.roadmap.run import (
     JobOutcome,
     run_due_jobs,
 )
-from devops_cli.roadmap.stage.stage_verify import Verification
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from tests.support.fakes.github import RunnerSession
 from tests.support.fakes.github_repository import GitHubFake
@@ -37,7 +36,6 @@ from tests.support.fakes.process import ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.llm_stream_fakes import serve_llm
 from tests.support.paths import REPO_ROOT
-from tests.support.roadmap_fix_plan import needs_fix_plan, valid_changes
 from tests.support.roadmap_jobs import due_job_runner
 from tests.support.roadmap_run import (
     NOW,
@@ -48,13 +46,9 @@ from tests.support.roadmap_run import (
     poll_round,
     stamp_successes,
 )
-from tests.support.roadmap_stage import STAGE_REPO
 
 if TYPE_CHECKING:
-    from tests.support.fakes.github import GitHubApiFake
-    from tests.support.fakes.model import ModelFake
-    from tests.support.fakes.openspec import OpenSpecFake
-    from tests.support.roadmap_stage import StageRepo
+    pass
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -73,7 +67,6 @@ def test_the_alternatives_row_follows_refine_and_is_due_every_239_minutes_and_by
         "refine": five_minutes_ago,
         "retitle": five_minutes_ago,
         "stage": five_minutes_ago,
-        "fix_plan": five_minutes_ago,
     }
 
     def ran(batch: dict[tuple[str, str, str], int], **stamps: datetime) -> tuple[str, ...]:
@@ -91,7 +84,7 @@ def test_the_alternatives_row_follows_refine_and_is_due_every_239_minutes_and_by
     hinted = ran({OPENED: 1}, **recent, alternatives=NOW - timedelta(hours=2))
 
     assert (first, too_soon, on_time, hinted) == (
-        ("intake", "retitle", "fix_plan", "refine", "alternatives"),
+        ("intake", "retitle", "refine", "alternatives"),
         (),
         ("alternatives",),
         ("intake",),
@@ -112,8 +105,8 @@ def test_the_dry_run_of_the_cli_lists_the_alternatives_row(
 
     assert (
         result.exit_code,
-        "Due: metrics, implement, plan_drift, watch, stage, open, release_comments, redeliver,"
-        " onboard, incident, github_status, cloudflare_status, intake, retitle, fix_plan, refine,"
+        "Due: metrics, implement, watch, stage, cleanup, open, release_comments, redeliver,"
+        " onboard, incident, github_status, cloudflare_status, intake, retitle, refine,"
         " alternatives\n" in result.output,
     ) == (0, True)
 
@@ -142,7 +135,7 @@ RELEASE_COMMENTS_ROW = next(row for row in STATUS_LANE_ROWS if row.name == "rele
 def test_the_release_comments_row_calls_no_model_needs_no_clone_and_is_due_every_eleven_minutes() -> (
     None
 ):
-    """It follows stage_ready on the status lane, and it is due on a first run (#2917)."""
+    """It runs on the status lane, and it is due on a first run (#2917)."""
     assert (
         RELEASE_COMMENTS_ROW.needs_clone,
         RELEASE_COMMENTS_ROW.first_run_due,
@@ -321,29 +314,6 @@ def test_each_row_runs_in_a_child_span_of_the_round(
     ]
 
 
-def test_the_fix_plan_row_span_carries_its_mode(
-    seeded_store: InMemoryRoadmapStore,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    otlp: FakeCollector,
-) -> None:
-    """The `service.row fix_plan` span records the configured fix-plan mode in `service.mode`
-    (#5415)."""
-    from devops_cli.telemetry import trace_span
-
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_FIX_PLAN_MODE", "plan")
-    fix_plan_row = next(row for row in MODEL_LANE_ROWS if row.name == "fix_plan")
-    table = lane_table((fix_plan_row,))
-
-    with trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}):
-        run_due_jobs(
-            REPO, seeded_store, batch={POLL_KEY: 1}, table=table, data_dir=tmp_path, now=NOW
-        )
-
-    (fix_plan_span,) = [span for span in otlp.spans if span.name == "service.row fix_plan"]
-    assert fix_plan_span.attributes.get("service.mode") == "plan"
-
-
 def test_a_failed_row_span_has_status_error(
     seeded_store: InMemoryRoadmapStore,
     tmp_path: Path,
@@ -457,38 +427,3 @@ def test_the_implement_runner_root_span_carries_the_row(
     assert result.exit_code == 0, result.output
     (root_span,) = [span for span in otlp.spans if span.parent_span_id is None]
     assert root_span.attributes.get("service.row") == "implement"
-
-
-def test_the_fix_plan_job_root_span_carries_the_row(
-    cli: Callable[..., Any],
-    roadmap_store: InMemoryRoadmapStore,
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    github_api: GitHubApiFake,
-    openspec_fake: OpenSpecFake,
-    monkeypatch: pytest.MonkeyPatch,
-    otlp: FakeCollector,
-) -> None:
-    """The `fix-plan` Job sets `service.row="fix_plan"` on the root span of its CLI trace
-    (#5415)."""
-    monkeypatch.delenv("TRACEPARENT", raising=False)
-    valid_changes(openspec_fake)
-    plan = needs_fix_plan(roadmap_store, stage_repo, github_api)
-    model_fake.answer(Verification())
-
-    result = cli(
-        "roadmap",
-        "step",
-        "fix-plan",
-        "--repo",
-        STAGE_REPO,
-        "--source",
-        str(stage_repo.clone),
-        "--confirm",
-        "--item",
-        str(plan.number),
-    )
-
-    assert result.exit_code == 0, result.output
-    (root_span,) = [span for span in otlp.spans if span.parent_span_id is None]
-    assert root_span.attributes.get("service.row") == "fix_plan"

@@ -111,15 +111,6 @@ ROW_TOKEN_PERMISSIONS: Final[Mapping[ServiceRow, Mapping[str, str]]] = MappingPr
         ),
         ServiceRow.FIX_CHECKS: _CODE_WRITE_PERMISSIONS,
         ServiceRow.FIX_CONFLICT: _CODE_WRITE_PERMISSIONS,
-        ServiceRow.FIX_PLAN: MappingProxyType(
-            {
-                "checks": "read",
-                "contents": "write",
-                "issues": "read",
-                "metadata": "read",
-                "pull_requests": "write",
-            }
-        ),
         ServiceRow.INFRA_PLAN: MappingProxyType(
             {
                 "contents": "read",

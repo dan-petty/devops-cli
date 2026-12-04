@@ -5,8 +5,7 @@ writes the body again each run: the issue is a tracking issue of a tool, no work
 seeds the dashboard and the same issue of a person, both in the state that one row takes, and reads
 the numbers that the selection of the row names, taken or left out with a reason. The roadmap is
 the in-memory store, and no model runs. The watch row reads the same listings of Items
-(`store.items`, `store.item`), which the store contract holds, and the plan_drift row reads only
-pull requests.
+(`store.items`, `store.item`), which the store contract holds.
 """
 
 from __future__ import annotations

@@ -28,7 +28,6 @@ from devops_cli.ai.mcp.server import mcp
 from devops_cli.config.constants import CONST_EXIT_FAILURE, CONST_MCP_EXPOSURE_TABLE
 from devops_cli.core.paths import _PATH_PARAM_KEYWORDS, validate_path_parameter
 from devops_cli.exceptions import SandboxValidationError, SecurityError, ValidationError
-from devops_cli.roadmap.stage.stage_run_allowlist import is_path_or_file_param
 
 _MIN_REASON = 30
 
@@ -90,6 +89,22 @@ def _exposed_commands() -> dict[str, Any]:
         "_".join(path).replace("-", "_"): resolve_click_command(path)
         for path, *_ in CONST_MCP_EXPOSURE_TABLE
     }
+
+
+def is_path_or_file_param(parameter: Any) -> bool:
+    """Whether Typer or Click reads `parameter` from a filesystem path."""
+    if hasattr(parameter, "bare_type"):
+        bare = parameter.bare_type()
+        return any(
+            t in bare
+            for t in ("Path", "FileText", "FileBinaryRead", "FileBinaryWrite", "FileTextWrite")
+        )
+    param_type = getattr(parameter, "type", None)
+    if param_type is not None:
+        import click
+
+        return isinstance(param_type, (click.Path, click.File))
+    return False
 
 
 def _typed_as_path(command: Any) -> set[str]:

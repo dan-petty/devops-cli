@@ -1750,32 +1750,6 @@ class RoadmapCommandHelp:
         "Run one step of a roadmap job by hand, the same way the Service runs it. Each step has "
         "one purpose. Details: docs/roadmap/stage.md."
     )
-    step_fix_plan: str = (
-        "Repair one open plan pull request that holds the label verdict/fix-plan: the stage planner "
-        "revises the plan with the open findings of a model review, and a better revision is "
-        "pushed. Without --confirm, print the plan pull request that it selects. Details: "
-        "docs/roadmap/stage.md."
-    )
-    step_fix_plan_item: str = (
-        "Judge the one item that this number names, instead of each Staged item by priority."
-    )
-    step_fix_plan_pull: str = (
-        "Judge the one item whose record holds this plan pull request number in stage.pr."
-    )
-    step_fix_plan_dry_run: str = (
-        "Make no request: print the requests, the git commands and the writes of a run, with "
-        "placeholders."
-    )
-    step_fix_plan_confirm: str = (
-        "Run the attempt: call the models, push a better revision, and write the label, the comment "
-        "and the record. It acts in every mode of roadmap.fix_plan.mode."
-    )
-    step_fix_plan_skip_wait: str = (
-        "Leave out the wait of 6 hours after the last attempt, for the one item that --item or "
-        "--pull names. Needs --confirm. The limits of roadmap.fix_plan.head_attempts on the head "
-        "and roadmap.fix_plan.revisions stay, but a head whose counted attempts ran on an older "
-        "release gets one more attempt. The Service never uses it."
-    )
     step_fix_conflict: str = (
         "Settle merge conflicts on a bot pull request with the default branch (#5019). Tier 1 "
         "settles archive, generated document and lockfile conflicts with no model: it runs "
@@ -1810,6 +1784,15 @@ class RoadmapCommandHelp:
     step_open_body: str = "Body of the pull request."
     step_open_kind: str = "Kind of the pull request (plan or delivery)."
     step_open_dry_run: str = "Make no request to GitHub or git, and write no record key."
+    step_cleanup: str = (
+        "Delete the orphan, rejected and App-only branches of the roadmap and judge the closed plan "
+        "pull requests, with no model call (#5026)."
+    )
+    step_cleanup_confirm: str = (
+        "Delete the branches and write the rejections. Without it, the step prints its plan and "
+        "writes nothing."
+    )
+    step_cleanup_dry_run: str = "Make no request and write nothing."
     step_watch: str = "Watch pull request checks and state until the verdict settles (#5021)."
     step_watch_pull: str = "Number of the pull request to watch."
     step_watch_head: str = "Expected commit SHA of the pull request head."
@@ -1872,107 +1855,10 @@ class RoadmapCommandHelp:
         "other command runs a job's real code on committed cases with a chosen model. Each is on "
         "demand and no part of devops ci."
     )
-    eval_stage: str = (
-        "Score the stage job on its golden set, the plans of 2026-11-01 with their known "
-        "defects. For each case the job plans from the issue text, with the checks it runs in "
-        "a Job. The command prints, for each type of defect that a gate catches, how often "
-        "the first reply of the model avoids it, and a total score. It stores the report as "
-        "JSON under the data directory. The model plans with the read-only toolbox of the job, "
-        "which reads the code of the staging commit; with --no-toolbox it plans with one call "
-        "and no tool. The toolbox is the one of --toolset, or the configured "
-        "roadmap.stage.toolset, and the report names it. "
-        "It calls the model through the gateway, one call per case at least. "
-        "With --replay it calls no model: it runs the recorded plans through the "
-        "gates and exits 1 when a gate stops refusing a known-bad plan or refuses a good plan. "
-        "A live run leaves out a case that holds no commit and names it in the report. "
-        "A change to the stage prompt or to the checks states this score before and after."
-    )
-    eval_stage_form: str = (
-        "The form `compare <toolset>...`: run two or more toolsets over the same cases and print "
-        "one table with the defects, the tool calls, the requests, the tokens, the time and the "
-        "cost of each toolset, and one delta line against the first."
-    )
-    eval_stage_case: str = (
-        "Run only this case, by folder name or issue number. Repeat the option for more cases."
-    )
-    eval_stage_model: str = (
-        "Model for the stage task. Without it, the configured model of the task."
-    )
-    eval_stage_toolset: str = (
-        "The tools of each plan run: base, extended or research. Without it, the setting "
-        "roadmap.stage.toolset. The report names the toolset that the run read."
-    )
     eval_stage_limit: str = "Run at most this many cases, the first ones of the set."
-    eval_stage_runs: str = (
-        "Run each case this many times in the compare form, and report the minimum and the "
-        "maximum of each measured value. Default: 3."
-    )
-    eval_stage_verify: str = (
-        "In the compare form, run the verification pass on the plan of each run and report the "
-        "defects that it finds. Without it, the verification column says `not run`."
-    )
     eval_stage_json: str = "Print the report as JSON in place of the table."
     eval_stage_dry_run: str = (
         "Make no request: list the cases and the model calls that a run makes."
-    )
-    eval_stage_no_toolbox: str = (
-        "Plan each case with one model call and no tool, as the job did before the toolbox. "
-        "Run the same model with and without this option to compare the two scores."
-    )
-    eval_stage_replay: str = (
-        "Make no model call. Run the recorded plans through the gates and report which known "
-        "defects each gate catches."
-    )
-    eval_stage_cases: str = "Folder of the cases. Default: tests/fixtures/roadmap_eval/stage."
-    eval_stage_staged_cases: str = (
-        "In the compare form, the folder of the staged-item replay cases, in the same case format "
-        "as the golden set. Default: tests/fixtures/roadmap_eval/staged."
-    )
-    eval_stage_source: str = (
-        "Repository that holds the staging commits of the cases. Default: this checkout."
-    )
-    eval_verify: str = (
-        "Score the model verification pass of the stage job on the golden set. For each case "
-        "the pass gets the issue, the recorded plan and the start of each file that the plan "
-        "cites, reads the staging commit with the read tools of the planner, and returns "
-        "findings of the nine defect types. The command prints the recall of the labeled defects "
-        "(all, and the blocker and major ones), whether the recall of the blocker and major "
-        "defects reaches the floor, the recall for each type, the findings on the good plans, "
-        "and whether the mean of the blocker and major findings for each good plan passes the "
-        "ceiling. "
-        "It matches each finding to one labeled defect of the same type. It stores the report as "
-        "JSON under the data directory and writes it again when each case ends, so a stopped run "
-        "keeps the cases that ended. It calls the model of the task stage_review through the "
-        "gateway, one agent run per case, with one request for each model reply. It leaves out "
-        "a case that holds no commit and names it in the report. A change of the model or of "
-        "the prompt states this score."
-    )
-    eval_verify_model: str = (
-        "Model for the task stage_review. Without it, the configured model of that task."
-    )
-    eval_verify_resume: str = (
-        "A report of this command. Run only the cases that the report lacks or that failed in it, "
-        "and update the report in place. The model of the run must be the model of the report."
-    )
-    eval_screen: str = (
-        "Score the Jev screen before the verify step against the reviewer alone. For each case "
-        "of the golden set the command asks Jev the questions of the screen about the digest of "
-        "the plan, and reads what stored runs of the reviewer (devops roadmap eval verify) found "
-        "there. It fits the cuts on one fixed half of the cases, scores them on the other half, "
-        "and repeats with the halves swapped. It prints the skipped reviews, the serious defects "
-        "that the cascade loses, the false clears, the cost, and whether the bar of the pilot is "
-        "met. It calls no reviewer. It stores the report as JSON under the data directory."
-    )
-    eval_screen_reviewer: str = (
-        "A report of devops roadmap eval verify with the reviewer alone. Repeat the option to "
-        "merge reports; a later report wins for a case."
-    )
-    eval_screen_from: str = "A report of this command. Fit again from its rows and make no request."
-    eval_screen_reviewer_usd: str = (
-        "The price in USD of one review of the reviewer alone, for the cost line."
-    )
-    eval_screen_write_cuts: str = (
-        "Fit the cuts on all the reviewed cases and write the data file of the screen."
     )
     eval_completeness: str = (
         "Score the Jev completeness check of the draft pull requests on a labelled set. The set "
@@ -1998,7 +1884,7 @@ class RoadmapCommandHelp:
         "and of each success, each version with 10 attempts or more, the attempts in 24 h and in "
         "6 h, and the broken and infrastructure signals. It sends LogQL metric queries to the "
         "instant query endpoint of Loki and changes nothing. The 100 grade needs the first-pass "
-        "counts that only the stage, implement and fix_plan lines hold today. For stage and "
+        "counts that only the stage and implement lines hold today. For stage and "
         "implement it also reads the pull requests of the bot of service.github_app.slug that "
         "changed in the window (updated:>=), with one GraphQL search to GitHub for each 100, and "
         "gives the share of each first verdict label and the verdict score beside p, for the "
@@ -2135,14 +2021,23 @@ class RoadmapCommandHelp:
     retitle_confirm: str = "Write each new title to GitHub, and a comment on the item."
     retitle_dry_run: str = "Make no request: print the requests a run makes, with placeholders."
     resolve: str = (
-        "Find open questions on trusted items, classify them, and record answers and owner-only "
-        "questions. Reads the Key questions section, pending person criteria, judge findings, "
-        "staged handoffs and trusted comments, and stops cleanly after any write."
+        "Find open questions on trusted items, classify them, and answer each one with a verified "
+        "source, or frame it for the owner. Reads the Key questions section, pending person "
+        "criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after "
+        "any write. One agent run for each item reads the checkout at its HEAD with the read-only "
+        "tools of refine. A run stops before a model call that would take its spend above "
+        "roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored gold-set "
+        "score of 52 of 58."
+    )
+    resolve_source: str = (
+        "Checkout of the repository whose HEAD the answer step reads (default: the current "
+        "directory). Its origin must be the target repository."
     )
     resolve_item: str = "Specific issue number to resolve instead of selecting from the queue."
     resolve_limit: str = "Maximum number of eligible items to process in this run."
     resolve_plan: str = (
-        "Read GitHub and classify open questions without writing any comment or record mark."
+        "Read GitHub, classify and answer open questions, and print the answers without writing "
+        "any comment or record mark."
     )
     resolve_dry_run: str = "Make no request: print the requests a run makes, with placeholders."
     implement: str = (
@@ -2194,63 +2089,27 @@ class RoadmapCommandHelp:
     )
     implement_work: str = "Run folder of a phase other than all: state/, work/ and out/."
     stage: str = (
-        "Make Ready items Staged: for each item, push a branch with its OpenSpec change in one commit "
-        "and open a draft plan pull request. The Service marks the draft ready when its checks pass. "
-        "Details: docs/roadmap/stage.md."
+        "Run one phase of the stage Job of one issue: the agent plans an OpenSpec change in a "
+        "clone, and the publish phase checks it and opens a draft plan pull request. The Service "
+        "marks the draft ready when its checks pass. Details: docs/roadmap/stage.md."
     )
     stage_source: str = (
-        "Path to a clone of the repository at its default branch. Without it, the job clones "
-        "the repository into its own model clone, updates it, and uses it."
-    )
-    stage_item: str = (
-        "Stage the one issue this number names, when it is open and Ready, and ignore the filter "
-        "and the limit."
+        "Path to a clone of the repository at its default branch, for the phase prepare. Without "
+        "it, the job clones the repository into its own model clone, updates it, and uses it."
     )
     stage_job_item: str = (
-        "Run as the stage Job of the one issue this number names: keep every rule of a round, "
-        "plan and write that issue alone, and end with the exit code of the Job (0 result, "
-        "1 non-retryable failure, 75 evicted or retryable failure, 143 deadline). Needs --confirm "
-        "and no --item. The pod of a Job from CronJob roadmap-stage runs it. Details: docs/roadmap/stage.md."
+        "The one issue that this number names. The phase ends with the exit code of the Job "
+        "(0 result, 1 non-retryable failure, 75 evicted or retryable failure, 143 deadline). "
+        "The pod of a Job from the Service runs it. Details: docs/roadmap/stage.md."
     )
-    stage_filter: str = (
-        "A label filter in the form family=value, over the families status, priority, type, "
-        "value and effort. Repeat the option: the values of one family are alternatives, and "
-        "the families all apply. The default is the setting roadmap.stage.filter."
-    )
-    stage_limit: str = (
-        "Maximum number of items to stage in this run. The default is the setting "
-        "roadmap.stage.limit."
-    )
-    stage_step_tokens: str = (
-        "Most tokens that the inputs of one implementation step may hold. The default is the "
-        "setting roadmap.stage.step_tokens."
-    )
-    stage_dry_run: str = (
-        "Make no request: print the requests and the git commands that a run makes, with "
-        "placeholders."
-    )
-    stage_plan: str = (
-        "Read GitHub and call the model, make no GitHub write and no git write, and keep each plan "
-        "that passes the checks as one local file: print the changes that --confirm writes. "
-        "--confirm reads that file and asks the model nothing for an item whose input did not "
-        "change. This is the mode when no flag is given."
-    )
-    stage_confirm: str = (
-        "Plan as --plan does, then make the writes in git and on GitHub. A kept plan file of an "
-        "item goes when the item is staged."
-    )
-    stage_why: str = (
-        "Also list the open items that the filter does not name, each with the family it "
-        "misses, under 'Matched no filter'. Without it, the plan does not list them."
-    )
+    stage_confirm: str = "Make the writes in git and on GitHub. The stage Job runs only with it."
     stage_phase: str = (
         "The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, "
         "the writes that need no model, and the clone of the stage agent with the dated scaffold), "
-        "agent (the stock Coder agent, with no store and no GitHub credential), publish (the "
-        "checks, the plan commit, the draft and the record), or all (the stage Job in one process, "
-        "with no run folder)."
+        "agent (the stock Coder agent, with no store and no GitHub credential) or publish (the "
+        "checks, the plan commit, the draft and the record)."
     )
-    stage_work: str = "The run folder of a phase other than all: state/, work/ and out/."
+    stage_work: str = "The run folder of a phase: state/, work/ and out/."
     return_item: str = (
         "Return a leaf item to New with an evidence comment, handing it back to refinement when it "
         "cannot be built as specified or needs a refactor beyond its scope. Refuses trackers "
@@ -2395,8 +2254,8 @@ class RoadmapCommandHelp:
         "reads GitHub, calls no model and writes nothing; details: docs/roadmap/inbox.md."
     )
     inbox_kind: str = (
-        "List only the lines of one class, such as refine, split, alternatives, failed, draft or "
-        "owner. The counts of every class stay complete."
+        "List only the lines of one class, such as refine, split, alternatives, failed, draft, "
+        "digest or owner. The counts of every class stay complete."
     )
     inbox_dry_run: str = (
         "Make no request: print the reads that a run makes, in order, with placeholders."

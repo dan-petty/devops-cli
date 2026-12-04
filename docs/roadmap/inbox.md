@@ -21,10 +21,12 @@ The lines come in this order of classes:
 7. New items that are not trackers and whose refine round put a covering tool to a person, one line for each, class `alternatives`. The line names the tool.
 8. New items that are not trackers and whose refine job failed as often as the limit allows, one line for each, class `failed`. The line names the failed checks, the count of tries and the last error, and asks no question. An item that refine will try again has no line. A body edit makes refine try again.
 9. Ready items whose stage job failed, one line for each, class `stage_retry`. The line names the failure class of the last plan or write, such as `provider` or `limit_reached`. The stage job holds the item for the wait of that class and takes it again when the wait ends, so the line asks nothing of a person. `devops roadmap explain <number>` names the wait. An item in `status/new` keeps the class of its last failure with no line, because the stage job does not take a New item. A staged item clears the class.
-10. Drafts of jobs, class `draft`. A draft of a job is listed when a check of its head commit failed in its latest run, or when it is older than `roadmap.inbox.draft_days`. An older run that a newer run of the same check replaced does not count. A newer draft with no failed check is not listed. A pull request that a runner Job holds is not listed either.
-11. Claims with no activity for 7 days, class `claim`.
-12. Workflow labels of the package and labels of `.github/labels.yml` that the repository lacks or holds with another color or description, class `labels`.
-13. The state of the Planned queue, when the count of Planned items is at `roadmap.stage.planned_limit`, class `queue`. The stage job then plans only items with the priority `P0-Critical` or `P1-High`, and a refine round still takes New items. The line has no number and no age.
+10. Open items that intake flagged as fixed before by an issue closed as completed or a pull request merged in the last 90 days, one line for each, class `duplicate_flag`. The stage job leaves a flagged item out for 7 days. The line comes after that hold, while the item holds no plan. An agent reviews the flag: `devops roadmap explain <number>` says what holds the item. The agent closes the item as completed when the fix delivers it. Else the stage job takes the item, so the line asks nothing of a person.
+11. Drafts of jobs, class `draft`. A draft of a job is listed when a check of its head commit failed in its latest run, or when it is older than `roadmap.inbox.draft_days`. An older run that a newer run of the same check replaced does not count. A newer draft with no failed check is not listed. A pull request that a runner Job holds is not listed either.
+12. Claims with no activity for 7 days, class `claim`.
+13. Workflow labels of the package and labels of `.github/labels.yml` that the repository lacks or holds with another color or description, class `labels`.
+14. The state of the Planned queue, when the count of Planned items is at `roadmap.stage.planned_limit`, class `queue`. The stage job then plans only items with the priority `P0-Critical` or `P1-High`, and a refine round still takes New items. The line has no number and no age.
+15. The image digests that Argo CD has not rolled, class `digest` ([below](#the-image-digest)).
 
 A second list holds open owner questions on items that are not trackers (class `owner`). Each line lists the item number, age, question, and the clear command `gh issue comment <number> --body "<answer>"`. It also holds the other open pull requests of people and agents, class `person`. It marks the drafts.
 
@@ -64,9 +66,13 @@ A run sends these requests for each repository:
 
 `--dry-run` makes no request and lists these reads for each repository.
 
-## The image digest is not read
+## The image digest
 
-The inbox leaves out an image digest that is not rolled yet. It does not read that digest, because the digest is the state of the cluster: the read asks the Argo CD API, and the inbox reads GitHub only. A pod of the Service holds no cluster token, so it cannot read the digest either. The open item #4832 owns that line. To read the digest now, run `devops argo cd applications get devops`.
+The class `digest` lists an image that Argo CD has not rolled. The digest is the state of the cluster, so `devops roadmap inbox` reads it apart from GitHub. It reads the Argo CD Application `devops` through the API of `argocd.url`, with the token of the workstation, and asks the registry of each image that the Application pins as `<image>:<tag>@<digest>` which digest the tag names now. A pin whose tag names another digest is one line. The line names the image, the pinned digest and the digest of the tag, and its step is `devops argo cd applications get devops`. A registry that gives no digest is a line with its cause.
+
+When the cluster read fails, the class holds one line: the read needs the cluster, with the cause. A pod of the Service holds no cluster token and gets no new credential for this line, so there the line says that the read needs the cluster, and the rest of the inbox renders as before. The Service sends the gauge of the counted kinds only, so it makes no cluster read.
+
+The digest is not of one repository. A run lists it once, under the first repository of the run, and `--dry-run` lists its reads once.
 
 ## Where the rules are
 

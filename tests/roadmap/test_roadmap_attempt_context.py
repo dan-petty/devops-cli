@@ -26,7 +26,6 @@ def test_first_pass_table_and_boundary_values() -> None:
     expected_jobs = {
         roadmap_job.STAGE,
         roadmap_job.IMPLEMENT,
-        roadmap_job.FIX_PLAN,
         roadmap_job.REFINE,
         roadmap_job.REFINE_JUDGE,
         roadmap_job.ALTERNATIVES,
@@ -37,6 +36,7 @@ def test_first_pass_table_and_boundary_values() -> None:
     expected_jobs.add(roadmap_job.FIX_CHECKS)
     expected_jobs.add(roadmap_job.FIX_CONFLICT)
     expected_jobs.add(roadmap_job.JEV)
+    expected_jobs.add(roadmap_job.CODE_REVIEW)
 
     assert set(first_pass_table.keys()) == expected_jobs
 
@@ -84,37 +84,6 @@ def test_first_pass_table_and_boundary_values() -> None:
     assert is_fp(roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 1, "extensions": 0}) is False
     assert is_fp(roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 0, "extensions": 1}) is False
     assert is_fp(roadmap_job.IMPLEMENT, "stopped", {"repair_rounds": 0, "extensions": 0}) is False
-
-    # 3. fix_plan: revised or cleared, gate_returns = 0, verify_rounds <= 1, after = 0
-    assert (
-        is_fp(roadmap_job.FIX_PLAN, "revised", {"gate_returns": 0, "verify_rounds": 1, "after": 0})
-        is True
-    )
-    assert (
-        is_fp(roadmap_job.FIX_PLAN, "cleared", {"gate_returns": 0, "verify_rounds": 1, "after": 0})
-        is True
-    )
-    assert (
-        is_fp(roadmap_job.FIX_PLAN, "revised", {"gate_returns": 0, "verify_rounds": 0}) is True
-    )  # omitted after = 0
-    assert (
-        is_fp(roadmap_job.FIX_PLAN, "revised", {"gate_returns": 1, "verify_rounds": 1, "after": 0})
-        is False
-    )
-    assert (
-        is_fp(roadmap_job.FIX_PLAN, "revised", {"gate_returns": 0, "verify_rounds": 2, "after": 0})
-        is False
-    )
-    assert (
-        is_fp(roadmap_job.FIX_PLAN, "revised", {"gate_returns": 0, "verify_rounds": 1, "after": 1})
-        is False
-    )
-    assert (
-        is_fp(
-            roadmap_job.FIX_PLAN, "unchanged", {"gate_returns": 0, "verify_rounds": 1, "after": 0}
-        )
-        is False
-    )
 
     # 4. refine: success with tries = 1
     assert is_fp(roadmap_job.REFINE, "ready", {"tries": 1}) is True
@@ -258,11 +227,6 @@ def test_for_each_job_writes_attempt_with_efficiency_counts(
             {"plan_calls": 1, "gate_returns": 0, "verify_rounds": 1},
         ),
         (roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 0, "extensions": 0}),
-        (
-            roadmap_job.FIX_PLAN,
-            "revised",
-            {"gate_returns": 0, "verify_rounds": 1, "after": 0},
-        ),
         (roadmap_job.REFINE, "ready", {"tries": 1}),
         (roadmap_job.REFINE_JUDGE, "approved", {"round": 1, "findings": 0}),
         (roadmap_job.ALTERNATIVES, "covers", {"returns": 0}),
@@ -305,7 +269,7 @@ def test_model_call_in_job_pod_adds_to_counters_with_row_label(
         lambda instrument, value, labels: emitted_records.append((instrument, value, labels)),
     )
 
-    for job_row in ("stage", "fix_plan", "implement"):
+    for job_row in ("stage", "retitle", "implement"):
         emitted_records.clear()
         with request_scope(repo="owner/repo", row=job_row):
             track_request_spend(

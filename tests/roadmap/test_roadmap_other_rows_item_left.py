@@ -21,9 +21,6 @@ from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.implement import implement_submit
 from devops_cli.roadmap.implement.implement import (
-    ImplementPlan,
-    LeftOut,
-    NeedsFix,
     parse_implement_filters,
     plan_implement,
 )
@@ -40,12 +37,8 @@ from devops_cli.roadmap.refine.refine import (
 from devops_cli.roadmap.retitle import RetitleReply, apply_retitle, plan_retitle
 from devops_cli.roadmap.return_item import apply_return, plan_return
 from devops_cli.roadmap.stage.stage import StageFailure, walk_named
-from devops_cli.roadmap.stage.stage_eval_cases import DefectType
 from devops_cli.roadmap.stage.stage_submit import job_name_of, run_stage_round
-from devops_cli.roadmap.stage.stage_toolbox import ToolboxModel
-from devops_cli.roadmap.stage.stage_verify import FIX_PLAN_LABEL, Verification
 from devops_cli.roadmap.steps import open as open_mod
-from devops_cli.roadmap.steps.fix_plan import FixPlanResult, run_fix_plan
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.listing_snapshot import FileSnapshotStore, IncrementalListing
 from devops_cli.roadmap.stores.store import (
@@ -54,30 +47,20 @@ from devops_cli.roadmap.stores.store import (
     StageRecordKey,
 )
 from devops_cli.roadmap.watch_row import WatchRoundResult, watch_round
-from tests.support.builders import make_stage_proposal
 from tests.support.fakes.github import GitHubApiFake, RunnerSession, github_json
 from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.model import ModelFake
-from tests.support.fakes.openspec import OpenSpecFake
 from tests.support.fakes.process import ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
-from tests.support.roadmap_fix_plan import (
-    REPAIRED_WHY,
-    finding,
-    needs_fix_plan,
-    valid_changes,
-)
 from tests.support.roadmap_implement import merge_plan, seed_staged
 from tests.support.roadmap_intake import FakeModel as FakeIntakeModel
 from tests.support.roadmap_intake import Roadmap as IntakeRoadmap
 from tests.support.roadmap_refine import PLACED, READY
 from tests.support.roadmap_stage import (
-    GONE,
     STAGE_REPO,
     StageRepo,
-    later_review,
     seed_stageable,
 )
 
@@ -152,7 +135,7 @@ def test_implement_row_skips_item_that_left_and_continues(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """`plan_implement`, `_report_ended`, `_note_needs_fix`, and `_submit_selected_targets` skip an
+    """`plan_implement`, `_report_ended`, and `_submit_selected_targets` skip an
     item that left and continue with other items (#7363)."""
     store = InMemoryRoadmapStore(repo=REPO)
     gone = store.seed_issue(
@@ -175,25 +158,14 @@ def test_implement_row_skips_item_that_left_and_continues(
             ItemField.EFFORT: "Low",
         },
     )
-    gone3 = store.seed_issue(
-        "fix(ci): fix plan gone",
-        labels=("priority/p1-high", "type/bug", "approved"),
-        fields={
-            ItemField.STATUS: "Ready",
-            ItemField.PRIORITY: "P1-High",
-            ItemField.EFFORT: "Low",
-        },
-    )
     gone_item = store.item(gone)
     stay_item = store.item(stay)
     gs_item = store.item(gone_submit)
     g2 = store.item(gone2)
-    g3 = store.item(gone3)
     assert gone_item is not None
     assert stay_item is not None
     assert gs_item is not None
     assert g2 is not None
-    assert g3 is not None
     store.set_marks(
         gone_item,
         {
@@ -202,7 +174,6 @@ def test_implement_row_skips_item_that_left_and_continues(
         },
     )
     store.set_marks(g2, {ImplementRecordKey.JOB: "devops-cli-runner-report-gone"})
-    store.set_marks(g3, {ImplementRecordKey.NEEDS_FIX: "99"})
     merge_plan(stage_repo, gone)
     merge_plan(stage_repo, stay)
     merge_plan(stage_repo, gone_submit)
@@ -278,67 +249,21 @@ def test_implement_row_skips_item_that_left_and_continues(
                 planned,
                 None,
             )
-        orig_set_marks = store.set_marks
-
-        def _leave_on_needs_fix(item: Any, marks: Any, **kwargs: Any) -> None:
-            if item.number == gone3 and ImplementRecordKey.NEEDS_FIX in marks:
-                store.leave(gone3)
-            orig_set_marks(item, marks, **kwargs)
-
-        with monkeypatch.context() as m:
-            m.setattr(store, "set_marks", _leave_on_needs_fix)
-            noted = implement_submit._note_needs_fix(
-                store,
-                ImplementPlan(
-                    REPO,
-                    needs_fix=(NeedsFix(g3, 88),),
-                    left_out=(LeftOut(gone3, "done", g3.title),),
-                ),
-            )
-        # Also test clearing `NEEDS_FIX` on an item that leaves during clear.
-        gone_clear = store.seed_issue(
-            "fix(ci): clear fix plan gone",
-            labels=("priority/p1-high", "type/bug", "approved"),
-            fields={ItemField.STATUS: "Ready", ItemField.PRIORITY: "P1-High"},
-        )
-        gc_item = store.item(gone_clear)
-        assert gc_item is not None
-        store.set_marks(gc_item, {ImplementRecordKey.NEEDS_FIX: "77"})
-
-        def _leave_on_clear(item: Any, marks: Any, **kwargs: Any) -> None:
-            if item.number == gone_clear and ImplementRecordKey.NEEDS_FIX in marks:
-                store.leave(gone_clear)
-            orig_set_marks(item, marks, **kwargs)
-
-        with monkeypatch.context() as m:
-            m.setattr(store, "set_marks", _leave_on_clear)
-            cleared = implement_submit._note_needs_fix(
-                store,
-                ImplementPlan(
-                    REPO,
-                    needs_fix=(),
-                    left_out=(LeftOut(gone_clear, "done", gc_item.title),),
-                ),
-            )
-        del cleared
 
     assert (
         plan_named.selected,
         [t.item.number for t in plan.selected],
         reported,
         len(created),
-        noted,
         [
             w
             for w in store._roadmap.job_writes
             if w.number == gone and w.key == ImplementRecordKey.FAILURE.value
         ],
-    ) == ((), [stay], (), 1, (), [])
+    ) == ((), [stay], (), 1, [])
     assert _lines_for(caplog, gone) == [ONE % (gone, REPO)]
     assert _lines_for(caplog, gone2) == [ONE % (gone2, REPO)]
-    assert _lines_for(caplog, gone3) == [ONE % (gone3, REPO)]
     assert _lines_for(caplog, gone_submit) == [ONE % (gone_submit, REPO)]
-    assert _lines_for(caplog, gone_clear) == [ONE % (gone_clear, REPO)]
 
 
 # ── stage row ─────────────────────────────────────────────────────────────────
@@ -949,81 +874,6 @@ def test_retitle_row_skips_item_that_left_and_continues(
     assert _lines_for(caplog, gone_plan) == [ONE % (gone_plan, REPO)]
     assert _lines_for(caplog, gone_apply) == [ONE % (gone_apply, REPO)]
     assert ONE % (gone_skip, REPO) in _lines_for(caplog, gone_skip)
-
-
-# ── fix-plan row ──────────────────────────────────────────────────────────────
-
-
-def test_fix_plan_row_skips_item_that_left_and_completes_next_item(
-    stage_repo: StageRepo,
-    github_api: GitHubApiFake,
-    model_fake: ModelFake,
-    openspec_fake: OpenSpecFake,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """`run_fix_plan` skips an item that left mid-attempt and completes the next candidate (#7363)."""
-    valid_changes(openspec_fake)
-    store = InMemoryRoadmapStore(repo=REPO)
-    plan = needs_fix_plan(store, stage_repo, github_api)
-    stay = plan.number
-    gone = store.seed_issue(
-        "fix(ci): higher priority gone",
-        fields={ItemField.STATUS: "Ready", ItemField.PRIORITY: "P0-Critical"},
-    )
-    gone_item = store.item(gone)
-    assert gone_item is not None
-    gone_branch = f"fix/{gone}-gone"
-    gone_sha = _commit_on_branch(
-        stage_repo, gone_branch, f"openspec/changes/{gone}-gone/tasks.md", "- [ ] 1.1 Fix\n"
-    )
-    store.set_marks(gone_item, {StageRecordKey.PR: "88", StageRecordKey.BRANCH: gone_branch})
-    pull88_payload = {
-        "number": 88,
-        "state": "open",
-        "draft": True,
-        "merged": False,
-        "title": f"docs(spec): plan #{gone}",
-        "body": f"Plans #{gone}.",
-        "head": {"sha": gone_sha, "ref": gone_branch},
-        "base": {"ref": "main", "repo": {"default_branch": "main"}},
-        "labels": [{"name": FIX_PLAN_LABEL}],
-    }
-    github_api.route("GET", f"/repos/{REPO}/pulls/88", github_json(pull88_payload))
-    github_api.route("PATCH", f"/repos/{REPO}/pulls/88", github_json(pull88_payload))
-    orig_set_marks = store.set_marks
-
-    def _leave_on_start(item: Any, marks: Any, **kwargs: Any) -> None:
-        if item.number == gone:
-            store.leave(gone)
-        orig_set_marks(item, marks, **kwargs)
-
-    verifier = ModelFake()
-    verifier.answer(
-        Verification(findings=[finding(DefectType.CRITERION_DROPPED)]), later_review(GONE)
-    )
-    model_fake.answer(make_stage_proposal(why=REPAIRED_WHY))
-
-    with caplog.at_level(logging.WARNING), monkeypatch.context() as m:
-        m.setattr(store, "set_marks", _leave_on_start)
-        run = run_fix_plan(
-            store,
-            repo=REPO,
-            source=stage_repo.clone,
-            confirm=True,
-            now=NOW,
-            verifier=ToolboxModel(verifier),
-        )
-
-    assert (
-        run.target is not None and run.target.item.number,
-        run.attempt is not None and run.attempt.result,
-        any(
-            w.number == gone and w.key == StageRecordKey.FAILED_CLASS.value
-            for w in store._roadmap.job_writes
-        ),
-    ) == (stay, FixPlanResult.CLEARED, False)
-    assert _lines_for(caplog, gone) == [ONE % (gone, REPO)]
 
 
 # ── intake row & GitHubRoadmapStore GraphQL timeline ──────────────────────────

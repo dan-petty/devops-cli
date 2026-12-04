@@ -6,7 +6,7 @@ change (`implement_phases`). This module selects and plans. It makes no write to
 **Staged.** An item is Staged when its record holds a branch and a draft pull request, the branch
 is on `origin`, and the draft is open. The pair is `implement.branch` and `implement.pr` when the
 implement job wrote both, else `stage.branch` and `stage.pr`. A draft that the Service marked
-ready (the row `stage_ready`, #2865) is no longer a draft: its item is Planned once a person has
+ready (the row `watch`, #2865) is no longer a draft: its item is Planned once a person has
 merged the plan.
 
 **Planned.** An item is Planned when the folder `openspec/changes/<issue>-<slug>` is on
@@ -31,8 +31,7 @@ a commit by anyone but the App (a clean merge by a person does not count, #3392)
 the issue, its change fails `openspec validate` or git cannot read it (#8040; a branch whose change
 the job archived is taken, #3645), an issue that the `## Dependencies` section of its proposal
 names is open,
-its pull request is not an open draft or holds the label `verdict/fix-plan` of a plan with an open
-finding (the job takes the item again when the label is gone, #4477), or, for a Planned item, a
+its pull request is not an open draft, or, for a Planned item, a
 branch of `origin` holds the issue, its change is archived, it has no branch name, its change has
 no `tasks.md` on the default branch, or each checkbox of its `tasks.md` is ticked. A run takes at
 most `--limit` items,
@@ -114,7 +113,6 @@ from devops_cli.roadmap.stage.stage import (
     walk_named,
 )
 from devops_cli.roadmap.stage.stage_change import issue_dependencies
-from devops_cli.roadmap.stage.stage_verify import FIX_PLAN_LABEL
 from devops_cli.roadmap.status_sync import job_holds
 from devops_cli.roadmap.step_files import section_text, task_boxes
 from devops_cli.roadmap.stores.store import (
@@ -192,14 +190,6 @@ class ImplementTarget:
         return parse_branch(self.branch) if self.planned else None
 
 
-class NeedsFix(NamedTuple):
-    """An item that the job leaves out while its draft `pull` holds the label `verdict/fix-plan`
-    (#4477)."""
-
-    item: Item
-    pull: int
-
-
 @dataclass(frozen=True)
 class ImplementPlan:
     """What a run does: the items to implement, and the items the filter names that the job leaves
@@ -207,8 +197,7 @@ class ImplementPlan:
     when the plan was asked for them (`--why`). `beyond` holds the numbers of the items that pass
     every rule but come after the limit (`walk_named`). `effort` is the effort of the pass that
     takes the run, and `fallback` is true when that pass is a later value of the set (#3385).
-    `needs_fix` holds the left-out items whose draft holds the label `verdict/fix-plan`. A dry run
-    holds the requests of a run and nothing else."""
+    A dry run holds the requests of a run and nothing else."""
 
     repo: str
     selected: tuple[ImplementTarget, ...] = ()
@@ -220,7 +209,6 @@ class ImplementPlan:
     beyond: tuple[int, ...] = ()
     effort: str = ""
     fallback: bool = False
-    needs_fix: tuple[NeedsFix, ...] = ()
 
 
 class RecordedBranch(NamedTuple):
@@ -336,7 +324,6 @@ class _Judge:
         self._pull_status = pull_status
         self._check_reader = check_reader
         self._bot = load_settings().service.github_app.bot_login
-        self.needs_fix: dict[int, NeedsFix] = {}
 
     def judge(self, item: Item) -> ImplementTarget | str:
         """The target for `item`, or the reason the job leaves it out."""
@@ -504,9 +491,7 @@ class _Judge:
     def _pull_reason(self, item: Item, pull: int, branch: str) -> str | None:
         """Why the job leaves out the draft `pull` of `item`, or None when it takes it. The
         record names the draft by its number: it is the draft of the item only when its head
-        branch is `branch`, the branch of the route (#7347). A draft with the label
-        `verdict/fix-plan` holds a plan with an open finding: the job leaves it out until the
-        label is gone, and keeps the item in `needs_fix`."""
+        branch is `branch`, the branch of the route (#7347)."""
         texts = MESSAGES.roadmap
         try:
             status = self._pull_status(pull)
@@ -521,9 +506,6 @@ class _Judge:
             if status.state == "open" and plan:
                 return texts.implement_left_plan_ready.format(pull=pull)
             return texts.implement_left_pull.format(pull=pull)
-        if FIX_PLAN_LABEL in status.labels:
-            self.needs_fix[item.number] = NeedsFix(item, pull)
-            return texts.implement_left_needs_fix.format(pull=pull, label=FIX_PLAN_LABEL)
         if status.head_sha:
             owner, name = self._repo.split("/", 1)
             reason = _check_reason(self._check_reader(owner, name, status.head_sha))
@@ -671,7 +653,7 @@ def plan_implement(
     )
     if item_number is not None:
         selected, left_out = _named(judge, store, item_number)
-        return ImplementPlan(repo, selected, left_out, needs_fix=tuple(judge.needs_fix.values()))
+        return ImplementPlan(repo, selected, left_out)
     efforts = implement_efforts()
     walked, in_use = _walk_passes(store, effort_passes(filters, efforts), judge, limit, probe)
     explicit = "effort" in filters.families
@@ -683,7 +665,6 @@ def plan_implement(
         beyond=walked.beyond,
         effort=in_use,
         fallback=bool(in_use) and not explicit and in_use != efforts[0],
-        needs_fix=tuple(judge.needs_fix.values()),
     )
 
 
@@ -744,7 +725,6 @@ __all__ = [
     "GIT_OPERATION",
     "ImplementPlan",
     "ImplementTarget",
-    "NeedsFix",
     "RecordedBranch",
     "comment_asks_retry",
     "dry_run_implement",

@@ -1,11 +1,12 @@
 """The stage Job: the stage job of one item in a pod of its own (#5483, #4559).
 
-`devops roadmap stage --job-item <n> --confirm` runs this entry point in the pod of a Job from
-CronJob `roadmap-stage`. A rollout of the Service then does not stop the plan. The Job plans and
-publishes with the code of the Service, `plan_stage` and `StageWriter`, and holds no git write of
-its own. The pod:
+`devops roadmap stage --job-item <n> --confirm --phase <phase> --work <folder>` runs one phase of
+this Job in a pod from CronJob `roadmap-stage` (`stage_job_phases.py`). A rollout of the Service
+then does not stop the plan. This module holds what the three phases share: the check-in, the
+exit codes and the request budget. The pod:
 
-- holds one model call slot (`set_model_call_limit(1)`), as the model tier of the Service serves;
+- sends one model request at a time: the agent phase runs one stock coder with no sub-agents, so
+  no slot (`set_model_call_limit`) is needed, as the one-slot model tier of the Service serves;
 - counts each GitHub request in a budget of its own: `roadmap.stage.github_requests_per_hour` in
   any one hour (`RequestBudget` through `set_request_gate`), until the shared budget (#4563);
 - plans in a time budget: `roadmap.stage.time_budget_seconds`, cut to the deadline of the Job less
@@ -15,10 +16,6 @@ its own. The pod:
 - refuses to run, before a clone or a model call, when it acts as the GitHub App with a token that
   is not limited to its repository (`service.github_app.token_repository`), as the implement
   runner does (#2667). A person who runs it with their own token runs it locally.
-
-The selection is the selection of a round, narrowed to the item: an item with a rejected plan, in
-the wait of its failure class or with a recorded split stays out, with the reason of a round. The
-plan reads and writes the item alone: its rejection, its orphan and its result.
 
 **Check-out and check-in.** Before the Service creates the Job, it writes the check-out on the item:
 `stage.job`, `stage.job_at` and `stage.job_deadline`, with the claim `owner/service`. At its end
@@ -36,8 +33,7 @@ a plan that keeps failing is too large for one Job (owner rule, 2026-11-13). An 
 provider, of GitHub or of the cluster does not count: a split does not help it. On the phases of
 the Job (`stage_job_phases.py`, #6705), `publish` also counts a `ci_infra` end of the agent phase,
 in the marks of its check-in: the agent can cause that end. A `setup` end (a fault of the
-checkout or of its tools before the first model request) counts nothing. `SPLIT_CLASSES` and
-`check_in` stay as they are.
+checkout or of its tools before the first model request) counts nothing.
 
 **The result line.** The actor that writes the check-in of an attempt writes its result line
 (`roadmap/job_result.py`), so each attempt counts once in the job grades (#5556). The Job logs the
@@ -76,8 +72,6 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
-from devops_cli.ai.client.models import AICredentialsError
-from devops_cli.ai.client.network import set_model_call_limit
 from devops_cli.config.constants import (
     CONST_ROADMAP_OWNER_SERVICE,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
@@ -85,11 +79,10 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import acts_as_github_app
-from devops_cli.exceptions import DevOpsCLIError, RoadmapStageError, RoadmapTimeBudgetError
+from devops_cli.exceptions import DevOpsCLIError, RoadmapStageError
 from devops_cli.github.rate_limiter import set_request_gate
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.agent_run import ensure_agent_run_context
-from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of, sigterm_raises
+from devops_cli.roadmap.attempt_kill import AttemptKill
 from devops_cli.roadmap.claim import service_release
 from devops_cli.roadmap.failure import (
     ACTION_BY_CLASS,
@@ -105,21 +98,16 @@ from devops_cli.roadmap.stage.stage import (
     StageApplied,
     StagePlan,
     StageResult,
-    StageWriter,
     emit_stage_results,
     log_stage_attempts,
-    parse_filters,
     plan_defects,
-    plan_stage,
     stage_results,
 )
 from devops_cli.roadmap.stores.store import Item, RoadmapStore, StageRecordKey
-from devops_cli.roadmap.time_budget import TimeBudget
 from devops_cli.server.service import RequestBudget
 
 if TYPE_CHECKING:
-    from devops_cli.ai.client import LLMClient
-    from devops_cli.roadmap.stage.stage_toolbox import ToolboxModel
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -398,8 +386,8 @@ def _clone(repo: str) -> Path:
 
 
 def job_clone(repo: str) -> Path:
-    """The clone of the Job of `repo` that `run_stage_job` makes (`_clone`): `prepare` of the
-    stage Job on its phases reads the round in it (#6705)."""
+    """The clone of the Job of `repo`: `prepare` of the stage Job reads the round in it
+    (#6705)."""
     return _clone(repo)
 
 
@@ -454,77 +442,6 @@ def finish_stage_job(
     return StageJobRun(exit_code, result.value, budget, plan=plan, applied=applied)
 
 
-def run_stage_job(
-    store: RoadmapStore,
-    *,
-    repo: str,
-    item: int,
-    source: Path | str | None = None,
-    model: LLMClient | ToolboxModel | None = None,
-    verifier: ToolboxModel | None = None,
-    now: datetime | None = None,
-) -> StageJobRun:
-    """Plan and publish item `item` of `repo` as one stage Job, as the module says. `source` is a
-    clone to work in; without it, the Job makes a blobless clone. `model` and `verifier` are the
-    models of `plan_stage`. `now` is the time of the records, the time of the system without it.
-
-    Raises `RoadmapStageError` before any clone or request when the token of the App is not
-    limited to `repo`, `AICredentialsError` when credentials are refused, the errors of
-    `plan_stage` that no item explains, and the errors of the check-in.
-    """
-    require_job_token_scope(repo)
-    settings = load_settings().roadmap.stage
-    set_model_call_limit(1)
-    budget = install_request_budget(settings.github_requests_per_hour)
-    known = known_job(store, item, settings.job)
-    seconds = job_time_budget(
-        settings.time_budget_seconds, settings.job_deadline, now or datetime.now(UTC)
-    )
-    if seconds <= 0:
-        return deadline_end(store, repo, item, settings.job, budget, None, now, known=known)
-    time_budget = TimeBudget.start(seconds, BUDGET_SETTING)
-    try:
-        with sigterm_raises(), ensure_agent_run_context("stage", item, 1):
-            clone = Path(source) if source is not None else _clone(repo)
-            writer = StageWriter(store, clone, now=now)
-            plan = plan_stage(
-                store,
-                repo=repo,
-                source=clone,
-                filters=parse_filters(()),
-                item_number=item,
-                model=model,
-                verifier=verifier,
-                now=now,
-                writer=writer,
-                named=False,
-                job=settings.job,
-                time_budget=time_budget,
-            )
-    except AttemptKilled as killed:
-        kill = kill_of(time_budget, killed)
-        if kill is AttemptKill.EVICTED:
-            return StageJobRun(StageJobExit.EVICTED, kill.value, budget, kill=kill)
-        return deadline_end(store, repo, item, settings.job, budget, kill, now, known=known)
-    except RoadmapTimeBudgetError:
-        return deadline_end(store, repo, item, settings.job, budget, None, now, known=known)
-    except AICredentialsError:
-        raise
-    except DevOpsCLIError as exc:
-        return stage_error_end(exc, store, repo, item, settings.job, budget, known=known)
-    return finish_stage_job(
-        store,
-        repo=repo,
-        item=item,
-        job=settings.job,
-        budget=budget,
-        plan=plan,
-        applied=writer.applied(),
-        now=now,
-        known=known,
-    )
-
-
 __all__ = [
     "BUDGET_SETTING",
     "DEADLINE_RESULT",
@@ -543,6 +460,5 @@ __all__ = [
     "known_job",
     "recorded_check_in",
     "require_job_token_scope",
-    "run_stage_job",
     "stage_error_end",
 ]

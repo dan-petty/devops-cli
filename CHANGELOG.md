@@ -2,6 +2,70 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.279.4](https://github.com/dan-petty/devops-cli/compare/v0.279.3...v0.279.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* **agents:** fix the exceptions of the person-to-agent rewrites ([#8322](https://github.com/dan-petty/devops-cli/issues/8322)) ([674d12e](https://github.com/dan-petty/devops-cli/commit/674d12e1012144e92b37732dbc67abecc2fd7171))
+
+## [0.279.3](https://github.com/dan-petty/devops-cli/compare/v0.279.2...v0.279.3) (2026-12-03)
+
+
+### Code Refactoring
+
+* **roadmap:** delete fix_plan, plan_drift and the stage evals ([#8280](https://github.com/dan-petty/devops-cli/issues/8280)) ([136735c](https://github.com/dan-petty/devops-cli/commit/136735c84e498679726a34c367e49bb78f8cc938))
+
+## [0.279.2](https://github.com/dan-petty/devops-cli/compare/v0.279.1...v0.279.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.10.6 ([#8313](https://github.com/dan-petty/devops-cli/issues/8313)) ([fe0aba5](https://github.com/dan-petty/devops-cli/commit/fe0aba5a90e08509ac2590f682a759ae0a595580))
+
+## [0.279.1](https://github.com/dan-petty/devops-cli/compare/v0.279.0...v0.279.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.10.5 ([#8308](https://github.com/dan-petty/devops-cli/issues/8308)) ([52bd1d1](https://github.com/dan-petty/devops-cli/commit/52bd1d1d77ca77da591ff400ee9fa5b94e35f0dc))
+
+## [0.279.0](https://github.com/dan-petty/devops-cli/compare/v0.278.0...v0.279.0) (2026-12-03)
+
+
+### Features
+
+* **roadmap:** intake flags an item that a merged PR already fixed ([#8303](https://github.com/dan-petty/devops-cli/issues/8303)) ([8881941](https://github.com/dan-petty/devops-cli/commit/8881941652419d49686a2a583266468fa3dd7209))
+
+## [0.278.0](https://github.com/dan-petty/devops-cli/compare/v0.277.0...v0.278.0) (2026-12-03)
+
+
+### Features
+
+* **roadmap:** the question resolver answers with verified sources ([#8291](https://github.com/dan-petty/devops-cli/issues/8291)) ([f6a71b4](https://github.com/dan-petty/devops-cli/commit/f6a71b4fe3dcb5f9f7002c197dcfeea27a53fc69)), closes [#4808](https://github.com/dan-petty/devops-cli/issues/4808)
+
+## [0.277.0](https://github.com/dan-petty/devops-cli/compare/v0.276.0...v0.277.0) (2026-12-03)
+
+
+### Features
+
+* **review:** write a job result line for each review session ([#8294](https://github.com/dan-petty/devops-cli/issues/8294)) ([44259ab](https://github.com/dan-petty/devops-cli/commit/44259ab5eb63b172830bb508b9fa733d428a084e))
+* **roadmap:** eval stage compares planner input with guide text ([#8281](https://github.com/dan-petty/devops-cli/issues/8281)) ([95e1ca5](https://github.com/dan-petty/devops-cli/commit/95e1ca514e5808471eac03a6dd4545eedeff5bca))
+* **roadmap:** list the image digest that is not rolled in the inbox ([#8295](https://github.com/dan-petty/devops-cli/issues/8295)) ([cbe5d19](https://github.com/dan-petty/devops-cli/commit/cbe5d19b80f85de1acc9b8f2079c77bc6dd1a469))
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#8288](https://github.com/dan-petty/devops-cli/issues/8288)) ([7cf3824](https://github.com/dan-petty/devops-cli/commit/7cf382458e500d40b8717b1335c6091f96831567))
+* **deps:** Refresh pip-compile outputs ([#8289](https://github.com/dan-petty/devops-cli/issues/8289)) ([b83bdf5](https://github.com/dan-petty/devops-cli/commit/b83bdf50234796fbea1f3476c4dd75e3c63ff9bc))
+* **deps:** update dan-petty/devtools Docker tag to v1.10.4 ([#8287](https://github.com/dan-petty/devops-cli/issues/8287)) ([302f5e7](https://github.com/dan-petty/devops-cli/commit/302f5e7652e1e9d63ae700a7ba46af3d870eb9c9))
+* **security:** drop the kubectl Go stdlib Trivy ignore ([#8292](https://github.com/dan-petty/devops-cli/issues/8292)) ([f9030b1](https://github.com/dan-petty/devops-cli/commit/f9030b1441b6966e96928e2a2179eb6fb3264bbd))
+
+
+### Code Refactoring
+
+* **roadmap:** run the stage cleanup in its own status-lane row ([#8282](https://github.com/dan-petty/devops-cli/issues/8282)) ([6527989](https://github.com/dan-petty/devops-cli/commit/65279899a4dd382e2f64b445bb935dbc08072fc4)), closes [#5026](https://github.com/dan-petty/devops-cli/issues/5026)
+
 ## [0.276.0](https://github.com/dan-petty/devops-cli/compare/v0.275.0...v0.276.0) (2026-12-03)
 
 

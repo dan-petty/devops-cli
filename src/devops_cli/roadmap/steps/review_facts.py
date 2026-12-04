@@ -21,6 +21,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from itertools import takewhile
 from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -34,11 +35,13 @@ from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.github.check_verdict import CheckVerdictSummary, read_check_runs
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.implement.implement_pull import Answer, ChangeFacts, Draft, DraftKind
 from devops_cli.roadmap.pr_verdict import PullKind, pull_kind
+from devops_cli.roadmap.stage.plan_state import plan_comment_of
 from devops_cli.roadmap.stage.stage_change import safe_text
-from devops_cli.roadmap.steps.fix_plan import comment_open_findings, plan_comment
+from devops_cli.roadmap.stage.stage_criteria import acceptance_criteria, one_line
 from devops_cli.roadmap.steps.ready import draft_readiness
 from devops_cli.roadmap.stores.store import (
     GitHubState,
@@ -48,6 +51,7 @@ from devops_cli.roadmap.stores.store import (
     RoadmapStore,
     StageRecordKey,
 )
+from devops_cli.roadmap.trust import trusted_replies
 from devops_cli.security.sanitizer import mask_secrets
 
 if TYPE_CHECKING:
@@ -56,6 +60,8 @@ if TYPE_CHECKING:
 # The most characters of one text of the model in a comment, and the most evidence lines.
 TEXT_CHARS: Final[int] = 600
 EVIDENCE_LINES: Final[int] = 10
+# The most files of the diff that the criterion check reads at the head.
+_CRITERIA_FILES: Final[int] = 40
 # The commits of the base branch that the read of the related work walks back to the merge base.
 _HISTORY_DEPTH: Final[int] = 50
 _PAGE: Final[int] = 100
@@ -109,7 +115,8 @@ class ReviewFacts:
     the item is not the text that the plan came from, `folder` the change folder of the item in the
     diff, `findings` the open findings of the last plan comment, `threads` the place of each
     unresolved review thread, `incomplete` the reason of `draft_readiness` when it refuses, and
-    `ready_by` the login that last marked the pull request ready for review, or None."""
+    `ready_by` the login that last marked the pull request ready for review, or None, and
+    `unmapped` the acceptance criteria of the issue that no file of the diff names (#5521)."""
 
     pull: int
     kind: PullKind
@@ -130,6 +137,7 @@ class ReviewFacts:
     threads: tuple[str, ...] = ()
     incomplete: str | None = None
     ready_by: str | None = None
+    unmapped: tuple[str, ...] = ()
 
 
 class ReplyVerdict(StrEnum):
@@ -343,11 +351,37 @@ def _change_folder(files: Sequence[str], issue: int) -> tuple[str | None, bool]:
     return None, False
 
 
+# One line of the open findings of a plan comment: "- <severity> `<type>` at <place>: <problem>",
+# with ' Evidence: "<quote>"' after the problem when the finding has a quote. A line that a release
+# before #5411 wrote has no severity and reads as a major finding.
+_FINDING_LINE: Final[re.Pattern[str]] = re.compile(
+    r"- (?:(?P<severity>[a-z]+) )?`(?P<type>[a-z_]+)` at .+?: "
+    r'(?P<problem>.+?)(?: Evidence: ".*")?'
+)
+
+
+def open_findings_of(body: str) -> tuple[str, ...]:
+    """The open findings that the plan comment `body` lists first, as `<severity> `<type>`:
+    <problem>`: the lines of the section that `open_findings_section` wrote (#3264). Its first
+    sentence finds the section, so a comment written before the rename of the label still reads.
+    A comment with no such section gives none, and a line of another form is left out."""
+    heading = MESSAGES.roadmap.stage_comment_open_findings.split("{findings}")[0].strip()
+    _, found, rest = body.partition(heading.partition(". ")[0] + ".")
+    if not found:
+        return ()
+    lines = takewhile(
+        lambda line: line.startswith("- "), rest.partition("\n")[2].lstrip("\n").splitlines()
+    )
+    return tuple(
+        safe(f"{match['severity'] or 'major'} `{match['type']}`: {match['problem']}", 300)
+        for line in lines
+        if (match := _FINDING_LINE.fullmatch(line))
+    )
+
+
 def _plan_findings(store: RoadmapStore, item: int, pull: int) -> tuple[str, ...]:
     """The open findings of the last plan comment of the item that names `pull`."""
-    body = plan_comment(store, item, pull)
-    found = comment_open_findings(body) if body else ()
-    return tuple(safe(f"{f.severity.value} `{f.type.value}`: {f.problem}", 300) for f in found)
+    return open_findings_of(plan_comment_of(trusted_replies(store.comments_on(item)), pull))
 
 
 def pull_kind_of(item: Item, pull: int, title: str) -> PullKind:
@@ -391,6 +425,38 @@ def _incomplete(
     return str(readiness.reason) if readiness.answer is Answer.REFUSE else None
 
 
+def _names_criteria(path: str) -> bool:
+    """Whether a file of the diff can name a criterion: a Markdown file of the plan or the specs
+    under `openspec/`, or a Python test under `tests/`."""
+    return (path.startswith("openspec/") and path.endswith(".md")) or (
+        path.startswith("tests/") and path.endswith(".py")
+    )
+
+
+def unmapped_criteria(
+    client: GitHubClient,
+    repo: str,
+    status: PullStatus,
+    item: Item,
+    kind: PullKind,
+    files: Sequence[str],
+) -> tuple[str, ...]:
+    """The acceptance criteria of the issue of a delivery that no file of the diff names, in the
+    order of the issue (#5521). A file names a criterion when its text holds the text of the
+    criterion with white space folded and case ignored. A plan is not checked: the stage job
+    checks its `## Criteria`."""
+    if kind is not PullKind.DELIVERY:
+        return ()
+    criteria = acceptance_criteria(item.body)
+    if not criteria:
+        return ()
+    named = [path for path in files if _names_criteria(path)][:_CRITERIA_FILES]
+    text = one_line(
+        "\n".join(client.get_file_at(repo, path, status.head_sha) or "" for path in named)
+    ).casefold()
+    return tuple(each for each in criteria if one_line(each).casefold() not in text)
+
+
 def read_facts(
     store: RoadmapStore, repo: str, pull: int, status: PullStatus, item: Item
 ) -> ReviewFacts:
@@ -427,6 +493,7 @@ def read_facts(
         threads=graph.threads,
         incomplete=_incomplete(client, repo, status, item, kind, folder),
         ready_by=graph.ready_by,
+        unmapped=unmapped_criteria(client, repo, status, item, kind, files),
     )
 
 

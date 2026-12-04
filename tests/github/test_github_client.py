@@ -999,6 +999,43 @@ def test_a_comment_on_an_issue_returns_the_comment_id(
     assert json.loads(github_api.sent[0].content) == {"body": "Issue comment."}
 
 
+def test_a_review_of_a_pull_request_has_the_comment_event_and_the_head(
+    github_api: GitHubApiFake, pin_github_session: str
+) -> None:
+    """The client has no argument for the event: a review it writes is a COMMENT review, never an
+    approval (#5521)."""
+    github_api.route(
+        "POST", "/repos/octocat/Hello-World/pulls/9/reviews", github_json({"id": 5}, status=201)
+    )
+
+    review_id = _client().review_pull("octocat/Hello-World", 9, "Verdict.", "abc123")
+
+    assert review_id == 5
+    assert github_api.requested == [f"POST {API}/repos/octocat/Hello-World/pulls/9/reviews"]
+    assert json.loads(github_api.sent[0].content) == {
+        "body": "Verdict.",
+        "event": "COMMENT",
+        "commit_id": "abc123",
+    }
+
+
+def test_the_reviews_of_a_pull_request_give_their_body_and_author(
+    github_api: GitHubApiFake, pin_github_session: str
+) -> None:
+    github_api.route(
+        "GET",
+        "/repos/octocat/Hello-World/pulls/9/reviews?per_page=100",
+        github_json([{"id": 5, "body": "Verdict.", "user": {"login": "bot"}}, {"id": 6}]),
+    )
+
+    reviews = _client().list_pull_reviews("octocat/Hello-World", 9)
+
+    assert [(each.id, each.body, each.author) for each in reviews] == [
+        (5, "Verdict.", "bot"),
+        (6, "", ""),
+    ]
+
+
 def test_get_pull_files_returns_paths_and_patches(github_api: GitHubApiFake) -> None:
     from devops_cli.github.client import PullRequestFilePatch
 

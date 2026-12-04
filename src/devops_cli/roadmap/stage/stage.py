@@ -7,8 +7,8 @@ is `docs(spec): plan #<issue> <summary>` (a plan is no fix: #2714) and whose bod
 `Plans #<issue>`. The reply schema holds no limit on the length of the body text: a text over its
 room in the plan form gets a shorter text from one turn of the body rewrite (`pull_retry`), and
 the proposal keeps the full text (#6319). The job never changes the item's Status. The staged
-branch and the draft are the record. The job does not mark the draft ready: the row `stage_ready`
-of the Service does, when the checks of the draft have passed (`stage_ready`).
+branch and the draft are the record. The job does not mark the draft ready: the row `watch`
+of the Service does, when the checks of the draft have passed.
 
 **Selection.** `--filter family=value` is repeatable over the label families `status`,
 `priority`, `type`, `value` and `effort`. The values of one family are alternatives, and the
@@ -74,8 +74,8 @@ than it adds, up to `roadmap.stage.verify_repair_rounds_ceiling` rounds (#3039, 
 review after a repair is a later review: it gets the open findings of the review before it and the
 text that the revision changed, says for each finding whether it still holds, and opens a new
 finding only in the changed text (#5409). No round starts
-after the Service stops (#4925). If the last review has an open finding, the job keeps the draft
-with the label `verdict/fix-plan` and puts the finding first in the comment (#3264). The comment
+after the Service stops (#4925). If the last review has an open finding, the job puts the
+finding first in the comment (#3264) and in the plan-state comment, and sets no label. The comment
 lists every other finding of each round (#3039).
 The review never merges and never marks a draft ready. `plan_item` plans one item with a given client
 and checkout: the golden set of the job runs
@@ -160,6 +160,7 @@ from devops_cli.git.worktree_add import (
     issue_holder,
     read_remote_heads,
     remote_branches,
+    remote_tips,
 )
 from devops_cli.github.client import CreatedPull
 from devops_cli.github.repo_ref import RepoRef
@@ -184,6 +185,7 @@ from devops_cli.roadmap.dependencies import open_blockers, open_dependency
 from devops_cli.roadmap.digest_clears import has_digest_clear
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.implement.record_clear import run_clear_marks
+from devops_cli.roadmap.intake.intake_flag import flag_holds
 from devops_cli.roadmap.item_comments import HeldComment, RequestForm, fit_comments, held_comments
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from devops_cli.roadmap.owner_question import OwnerQuestion, QuestionOption
@@ -207,7 +209,7 @@ from devops_cli.roadmap.pull_form import (
     is_placeholder,
     summary_length,
 )
-from devops_cli.roadmap.pull_labels import add_pull_labels, read_title_labels, remove_pull_labels
+from devops_cli.roadmap.pull_labels import add_pull_labels, read_title_labels
 from devops_cli.roadmap.pull_retry import BODY_TASK, BodyReply
 from devops_cli.roadmap.refine.refine import (
     DependencyGraph,
@@ -365,7 +367,6 @@ from devops_cli.roadmap.stage.stage_toolbox import (
 )
 from devops_cli.roadmap.stage.stage_validate import restore_omitted_scenarios, validate_change
 from devops_cli.roadmap.stage.stage_verify import (
-    FIX_PLAN_LABEL,
     Finding,
     Judgement,
     VerificationInput,
@@ -708,6 +709,7 @@ class _Judge:
                 else [
                     (kind.RECORDED_SPLIT, self._recorded_split),
                     (kind.FAILED_LATELY, self._failed_lately),
+                    (kind.FLAGGED, self._flagged),
                 ]
             ),
             (kind.HELD, self._held),
@@ -845,6 +847,14 @@ class _Judge:
         if restaged_now(item) and read is not None and read.problems:
             return MESSAGES.roadmap.plan_check_failed.format(count=len(read.problems))
         return reason
+
+    def _flagged(self, item: Item) -> str | None:
+        """Intake flagged the item as fixed before (#5509): the job leaves it out for the days of
+        the hold, counted from the flag. A person who names the item overrules the hold."""
+        flag = flag_holds(item, self._now)
+        if flag is None:
+            return None
+        return MESSAGES.roadmap.stage_left_flagged.format(number=flag.number)
 
     def _stage_job(self, item: Item) -> str | None:
         """A stage Job works on the item (#4559): the list of the Jobs of the Service shows one
@@ -1033,8 +1043,8 @@ class StagedChange:
     what the plan runs and the review runs of the toolbox did (#3037, #3039). The trace is empty
     for an item planned with one call and no review. `proposal` is the plan that the files render. `findings` are the points that each model
     review of the plan raised in each repair round (#3153, #3039): the comment lists them.
-    `open_findings` are the findings of the last review that keep the draft with the label
-    `verdict/fix-plan` (#3264); they are a part of `findings`."""
+    `open_findings` are the findings of the last review that keep the draft open (#3264); they
+    are a part of `findings`."""
 
     target: StageTarget
     title: str
@@ -1216,13 +1226,15 @@ class Removal:
     """The staged branch of a closed item that only the session's identity wrote to: the job
     closes its draft pull request and deletes it, or, when `gone`, only clears the record. With
     `orphan`, the item is open and holds the intent mark of the job and no pull request (#4051):
-    the writer finds the draft by its branch."""
+    the writer finds the draft by its branch. `tip` is the commit that the read judged: the delete
+    leases it, so a commit that someone pushed since keeps the branch (#5026)."""
 
     item: Item
     branch: str
     pull: int | None
     gone: bool = False
     orphan: bool = False
+    tip: str = ""
 
     @property
     def number(self) -> int:
@@ -3124,7 +3136,7 @@ def _pull_of(item: Item) -> int | None:
     return int(recorded) if recorded.isdigit() else None
 
 
-def _foreign_commits(source: Path, branch: str) -> int:
+def foreign_commits(source: Path, branch: str) -> int:
     """How many commits `origin/<branch>` holds past the default branch whose author is not the
     identity the clone commits as. A clean merge by a person is not counted (#3392)."""
     own = _git(source, "config", "user.name")
@@ -3139,7 +3151,8 @@ def _reconcile(
     branch is gone or every commit past the default branch is the clone identity's or a clean
     merge by a person, else kept. With `only`, a stage Job judges that item and no other. A
     recorded branch that does not name the item is no staged branch of it (#7347)."""
-    pushed = set(remote_branches(remote_heads))
+    tips = remote_tips(remote_heads)
+    pushed = set(tips)
     removals: list[Removal] = []
     kept: list[KeptBranch] = []
     for item in _items_of(store, only):
@@ -3151,8 +3164,8 @@ def _reconcile(
         pull = _pull_of(item)
         if branch not in pushed:
             removals.append(Removal(item, branch, pull, gone=True))
-        elif (foreign := _foreign_commits(source, branch)) == 0:
-            removals.append(Removal(item, branch, pull))
+        elif (foreign := foreign_commits(source, branch)) == 0:
+            removals.append(Removal(item, branch, pull, tip=tips[branch]))
         else:
             reason = MESSAGES.roadmap.stage_kept_reason.format(count=foreign)
             kept.append(KeptBranch(item.number, branch, reason))
@@ -3167,27 +3180,26 @@ def _orphans(
     *,
     only: int | None = None,
     job: str | None = None,
-    freed: Collection[int] = (),
 ) -> tuple[tuple[Removal, ...], tuple[KeptBranch, ...]]:
     """Judge the orphan of each open item that holds the intent mark `stage.pending` and no
     pull request, when the mark is old enough (#4051). The branch is the one the mark names. It is
     removed when it is gone or every commit past the default branch is the clone identity's, else
     kept. A pushed branch with no mark is never judged. With `only`, a stage Job judges that item
     and no other; the mark of an item that the check-out gives to the Job `job` is judged at any
-    age, because no other run publishes that item (#5483), and so is the mark of an item of
-    `freed`, whose Job ended with no check-in (#4559)."""
-    pushed = set(remote_branches(remote_heads))
+    age, because no other run publishes that item (#5483)."""
+    tips = remote_tips(remote_heads)
+    pushed = set(tips)
     removals: list[Removal] = []
     kept: list[KeptBranch] = []
     for item in _items_of(store, only):
-        mark = orphan_mark(item, now, job=job, freed=item.number in freed)
+        mark = orphan_mark(item, now, job=job)
         if (pending := mark) is None:
             continue
         branch = pending.branch
         if branch not in pushed:
             removals.append(Removal(item, branch, None, gone=True, orphan=True))
-        elif (foreign := _foreign_commits(source, branch)) == 0:
-            removals.append(Removal(item, branch, None, orphan=True))
+        elif (foreign := foreign_commits(source, branch)) == 0:
+            removals.append(Removal(item, branch, None, orphan=True, tip=tips[branch]))
         else:
             reason = MESSAGES.roadmap.stage_kept_reason.format(count=foreign)
             kept.append(KeptBranch(item.number, branch, reason))
@@ -3202,15 +3214,16 @@ def _items_of(store: RoadmapStore, only: int | None) -> list[Item]:
     return [] if found is None else [found]
 
 
-def _own_orphans(removals: Iterable[Removal], job: str | None, *, every: bool = False) -> list[str]:
-    """The branches of the orphans in `removals` whose item the check-out gives to the Job `job`,
-    or of every orphan with `every`. The writer removes them before the plan or the submit, so the
-    selection of the same run does not hold the item by them (#5483, #4559)."""
+def _own_orphans(removals: Iterable[Removal], job: str | None) -> list[str]:
+    """The branches of the orphans in `removals` whose item the check-out gives to the Job `job`.
+    The writer removes them before the plan, so the selection of the same run does not hold the
+    item by them (#5483)."""
     return [
         removal.branch
         for removal in removals
         if removal.orphan
-        and (every or (job is not None and removal.item.job_record.get(StageRecordKey.JOB) == job))
+        and job is not None
+        and removal.item.job_record.get(StageRecordKey.JOB) == job
     ]
 
 
@@ -3250,7 +3263,7 @@ def _rejections(
         branch = closed.item.job_record.get(StageRecordKey.BRANCH) or ""
         delete, tip = None, ""
         if branch in pushed:
-            if (foreign := _foreign_commits(source, branch)) == 0:
+            if (foreign := foreign_commits(source, branch)) == 0:
                 delete, tip = branch, _git(source, "rev-parse", f"origin/{branch}")
             else:
                 reason = MESSAGES.roadmap.stage_kept_reason.format(count=foreign)
@@ -3278,7 +3291,7 @@ def _resumable_branches(
         for branch in pushed:
             parts = parse_branch(branch)
             if parts is not None and parts.issue == item.number:
-                if _foreign_commits(source, branch) == 0:
+                if foreign_commits(source, branch) == 0:
                     resumable.append(branch)
     return resumable
 
@@ -3398,8 +3411,7 @@ def read_stage_round(
     named: bool = True,
     job: str | None = None,
     busy: Mapping[int, str] | None = None,
-    freed: Collection[int] = (),
-    every_orphan: bool = False,
+    cleanup: bool = True,
 ) -> StageRound:
     """The reads of a stage round, with no model call and no write: the plans that a person
     closed with no merge, the staged branches of closed items, the orphans, the items whose body
@@ -3408,20 +3420,27 @@ def read_stage_round(
     holds.
 
     `named`, `item_number`, `job` and `why` are those of `plan_stage`. `busy` names the stage Job
-    of each item that a Job works on, which the selection leaves out. The marks of the items of
-    `freed`, whose stage Job ended with no check-in, are judged at any age. With `every_orphan`,
-    the selection reads the heads without the branch of each orphan that the writer removes, so
-    the item of an orphan is free in the same round: the stage row of the Service (#4559)."""
+    of each item that a Job works on, which the selection leaves out. With `cleanup` false, the
+    round reads no rejection, no closed item and no orphan: the cleanup row of the Service reads
+    them (`steps/cleanup.py`, #5026), and the stage row of the Service plans only. The stage Job
+    keeps `cleanup` true for its own item, whose rejection and orphan the Job judges before it
+    plans (#5483)."""
     inspect_checkout(source, repo)  # refuses a clone whose origin is not `repo`
     heads = read_remote_heads(source)
     planned = read_planned_changes(source, operation=_GIT_OPERATION)
-    rejections = _rejections(store, repo, source, heads, planned, item_number)
-    heads = _heads_after(heads, (found.branch for found in rejections.found))
     only = None if named else item_number
-    removals, kept = _reconcile(store, source, heads, only)
-    orphans, orphans_kept = _orphans(
-        store, source, heads, now or datetime.now(UTC), only=only, job=job, freed=freed
-    )
+    rejections = Rejections()
+    removals: tuple[Removal, ...] = ()
+    kept: tuple[KeptBranch, ...] = ()
+    orphans: tuple[Removal, ...] = ()
+    orphans_kept: tuple[KeptBranch, ...] = ()
+    if cleanup:
+        rejections = _rejections(store, repo, source, heads, planned, item_number)
+        heads = _heads_after(heads, (found.branch for found in rejections.found))
+        removals, kept = _reconcile(store, source, heads, only)
+        orphans, orphans_kept = _orphans(
+            store, source, heads, now or datetime.now(UTC), only=only, job=job
+        )
     resets = tuple(item for item in _items_of(store, only) if item.foreign_record)
     settings = load_settings().roadmap.stage
     with observe_step(repo, _ROW, StepName.SELECT):
@@ -3436,7 +3455,7 @@ def read_stage_round(
             heads=_heads_after(
                 heads,
                 (
-                    *_own_orphans(orphans, job, every=every_orphan),
+                    *_own_orphans(orphans, job),
                     *_resumable_branches(store, source, heads, job=job),
                 ),
             ),
@@ -3463,6 +3482,45 @@ def read_stage_round(
         resets=resets,
     )
     return StageRound(plan, planned, selection.selected)
+
+
+class CleanupRead(NamedTuple):
+    """What the cleanup row reads (#5026): the plan with the removals, the kept branches and the
+    rejections, and the orphans that a live unit holds, which the row leaves alone."""
+
+    plan: StagePlan
+    live: tuple[Removal, ...]
+
+
+def read_cleanup_round(
+    store: RoadmapStore,
+    *,
+    repo: str,
+    source: Path,
+    heads: str,
+    planned: PlannedChanges,
+    now: datetime,
+) -> CleanupRead:
+    """The reads of the cleanup row, with no model call and no write: the plans that a person
+    closed with no merge, the staged branches of closed items, and the orphans. `heads` and
+    `planned` are the reads of the caller. An orphan whose item holds the check-out of a stage Job
+    is live: that Job can publish it, so the plan leaves it out (#5026). The stage Job judges its
+    own orphan at any age."""
+    rejections = _rejections(store, repo, source, heads, planned, None)
+    heads = _heads_after(heads, (found.branch for found in rejections.found))
+    removals, kept = _reconcile(store, source, heads)
+    orphans, orphans_kept = _orphans(store, source, heads, now)
+    live = tuple(o for o in orphans if o.item.job_record.get(StageRecordKey.JOB))
+    plan = StagePlan(
+        repo,
+        _git(source, "rev-parse", f"origin/{planned.default}"),
+        removals=(*removals, *(o for o in orphans if o not in live)),
+        kept=(*kept, *orphans_kept, *rejections.kept),
+        planned=planned,
+        failed=tuple(_write_failure(f.item, f.error) for f in rejections.failures),
+        rejections=rejections.found,
+    )
+    return CleanupRead(plan, live)
 
 
 def plan_stage(
@@ -4083,22 +4141,6 @@ def _label_pull(store: RoadmapStore, pull_number: int, title: str) -> str:
     return ""
 
 
-def _label_needs_fix(store: RoadmapStore, pull: CreatedPull, change: StagedChange) -> str:
-    """Apply `verdict/fix-plan` when `change` has an open finding, and remove it when it has none
-    (#3264). A refused label gives a failure note for the comment; rejected credentials stop the
-    run."""
-    try:
-        if change.open_findings:
-            add_pull_labels(store, pull.number, (FIX_PLAN_LABEL,))
-        elif FIX_PLAN_LABEL in pull.labels:
-            remove_pull_labels(store, pull.number, (FIX_PLAN_LABEL,))
-    except GitHubUnauthenticatedError:
-        raise
-    except GitHubOperationError as exc:
-        return MESSAGES.roadmap.stage_comment_labels_failed.format(pull=pull.number, error=exc)
-    return ""
-
-
 class PlanPush(Protocol):
     """The push of the plan commit of one item: `push_plan`, or the push of `publish` of the stage
     Job on its phases, which checks the new tree before it pushes (#6705)."""
@@ -4184,7 +4226,6 @@ def _stage_one(
         },
     )
     label_note = _label_pull(store, pull.number, change.title)
-    label_note += _label_needs_fix(store, pull, change)
     number = target.item.number
     write_state(store, repo, number, pull.number, plan_state_text(change, pull.number))
     store.comment(
@@ -4280,7 +4321,7 @@ def _remove_staged(store: RoadmapStore, repo: str, source: Path, removal: Remova
         if removal.pull is not None:
             get_github_session().client.close_pull(repo, removal.pull)
         if not kept_orphan:
-            _git(source, "push", "origin", "--delete", removal.branch)
+            _delete_rejected_branch(source, removal.branch, removal.tip)
     cleared = (
         tuple(key for key in STAGE_REMOVAL_KEYS if key is not StageRecordKey.PENDING)
         if kept_orphan
@@ -4355,7 +4396,7 @@ def write_each(
 ) -> None:
     """Run each write. A write that fails adds a `StageFailure` and the next write still runs.
     Rejected GitHub credentials and the stop of the Service stop the run (#2753), and so does
-    each class in `also_stop`. The row `stage_ready` runs its pull requests the same way (#2865).
+    each class in `also_stop`. The row `watch` runs its pull requests the same way (#2865).
     An item that is no issue of the repository now is left out: its write is neither done nor
     failed, and the store dropped its record and logged it (#7337)."""
     stop = (*_STOP_THE_RUN, *also_stop)
@@ -4994,6 +5035,7 @@ def raise_for_failed(failures: Sequence[StageFailure], *, summary: str | None = 
 
 __all__ = [
     "ITEM_ERRORS",
+    "CleanupRead",
     "KeptBranch",
     "LeftOut",
     "OverBudget",
@@ -5017,6 +5059,7 @@ __all__ = [
     "Walk",
     "dry_run_stage",
     "emit_stage_results",
+    "foreign_commits",
     "item_failure",
     "item_left",
     "job_time_decision",
@@ -5030,6 +5073,7 @@ __all__ = [
     "plan_state_text",
     "priority_order",
     "raise_for_failed",
+    "read_cleanup_round",
     "read_stage_round",
     "read_stage_selection",
     "render_stage_plan",

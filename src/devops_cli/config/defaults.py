@@ -1215,31 +1215,23 @@ DEFAULT_ROADMAP_STAGE_FILTER: Final[tuple[str, ...]] = ("status=ready",)
 # How often the stage row is due on its own, besides its first run and its cross-job trigger
 # (#2659).
 DEFAULT_ROADMAP_STAGE_INTERVAL_MINUTES: int = 37
-# How often the fix_plan row is due on its own, besides its first run (#5061). A round takes at
-# most one plan, and an item waits 6 hours between two attempts, so 53 minutes reaches 6 plans in
-# less than 6 hours.
-DEFAULT_ROADMAP_FIX_PLAN_INTERVAL_MINUTES: int = 53
-# The seconds that one call of the step fix-plan may run before it makes no more model calls
-# (#5363). The step checks the budget before each plan run and each review run, so one run that
-# started before the end goes on: the longest run of the attempt on #5350 took 757 s (2026-11-13).
-# A Job of `devops k8s run-job` has the deadline of its CronJob template (7200 s), and the hand-made
-# fix-plan Jobs had 5400 s, so the budget, one more run, the push and the result line end before
-# both. The attempts that repaired a plan took 2387 s to 3016 s (2026-11-12).
-DEFAULT_ROADMAP_FIX_PLAN_TIME_BUDGET_SECONDS: int = 3600
-# The attempts of the step fix-plan on one head of a plan pull request, and the revisions that it
-# pushes to one pull request (#5061). Both are settings (ADR 0048), and a fix unit gets at most 3
-# heads of one pull request by default.
-DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS: int = 2
-DEFAULT_ROADMAP_FIX_PLAN_REVISIONS: int = 3
-# How often the plan_drift row is due on its own, besides its first run (#3968). A round fetches
-# the head of each open plan pull request and runs the plan gates on it, so it is heavier than a
-# stage_ready round.
-DEFAULT_ROADMAP_PLAN_DRIFT_INTERVAL_MINUTES: int = 37
+# The limits of the answer step of `devops roadmap resolve` (#4808): 6 questions an item, 60
+# requests and tool calls and 400,000 tokens for the answer run of one item, and 0.10 USD a run.
+# They are settings (ADR 0048). The USD cap is a hard ceiling: the settings load refuses a value
+# above its default.
+DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS: int = 6
+DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS: int = 60
+DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS: int = 400_000
+DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD: float = 0.10
 # How often the watch row is due on its own, besides its first run (ADR 0049; #5024).
 DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES: int = 3
 # How often the release_comments row is due on its own, besides its first run (#2917). Image
 # Updater checks the registry every two minutes, so a roll is seen within this time plus the sync.
 DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES: int = 11
+# How often the cleanup row is due on its own, besides its first run (#5026). It reads each staged
+# plan pull request that is still open, so it is due more often than the stage row (37) and less
+# often than every tick.
+DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES: int = 11
 # How often the onboard row checks managed repositories for missing project dependencies (#4664).
 DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES: int = 241
 # The tokens that the inputs of one implementation step may hold: the step's instructions, the
@@ -1263,7 +1255,6 @@ DEFAULT_ROADMAP_INTAKE_JEV: JevMode = "off"
 # The mode of a row of ADR 0048: `off` is the stop switch, `plan` writes the plan to the
 # log and nothing to GitHub, and `on` acts. Each new row starts in `plan` (rule 5).
 RowMode = Literal["off", "plan", "on"]
-DEFAULT_ROADMAP_FIX_PLAN_MODE: RowMode = "plan"
 # The mode of the reference step of the alternatives check (#4672): `plan` until #6588.
 DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES: RowMode = "plan"
 # Whether the alternatives check reads the brain digest of an item before its model call (#4682).

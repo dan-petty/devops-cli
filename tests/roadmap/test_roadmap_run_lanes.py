@@ -112,7 +112,6 @@ def test_a_poll_of_the_lanes_of_the_model_rows_when_not_due_reads_no_change_and_
         refine=recent,
         retitle=recent,
         stage=recent,
-        fix_plan=recent,
         alternatives=recent,
     )
     jobs = service_jobs(tmp_path)
@@ -379,9 +378,9 @@ def test_the_implement_row_is_due_on_the_status_lane_by_its_interval_and_by_no_h
 
     fresh = {
         "metrics": NOW - timedelta(minutes=1),
-        "plan_drift": NOW - timedelta(minutes=1),
         "watch": NOW - timedelta(minutes=1),
         "stage": NOW - timedelta(minutes=1),
+        "cleanup": NOW - timedelta(minutes=1),
         "open": NOW - timedelta(minutes=1),
         "release_comments": NOW - timedelta(minutes=1),
         "redeliver": NOW - timedelta(minutes=1),
@@ -399,9 +398,9 @@ def test_the_implement_row_is_due_on_the_status_lane_by_its_interval_and_by_no_h
         (
             "metrics",
             "implement",
-            "plan_drift",
             "watch",
             "stage",
+            "cleanup",
             "open",
             "release_comments",
             "redeliver",
@@ -443,7 +442,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
         )
         assert (triage_round, model_round) == (
             ("intake",),
-            ("retitle", "fix_plan", "refine", "alternatives"),
+            ("retitle", "refine", "alternatives"),
         )
         return JobOutcome()
 
@@ -459,9 +458,9 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
         (
             "metrics",
             "implement",
-            "plan_drift",
             "watch",
             "stage",
+            "cleanup",
             "open",
             "release_comments",
             "redeliver",
@@ -474,13 +473,12 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
             "intake": later.isoformat(),
             "refine": later.isoformat(),
             "retitle": later.isoformat(),
-            "fix_plan": later.isoformat(),
             "alternatives": later.isoformat(),
             "metrics": NOW.isoformat(),
             "implement": NOW.isoformat(),
-            "plan_drift": NOW.isoformat(),
             "watch": NOW.isoformat(),
             "stage": NOW.isoformat(),
+            "cleanup": NOW.isoformat(),
             "open": NOW.isoformat(),
             "release_comments": NOW.isoformat(),
             "redeliver": NOW.isoformat(),

@@ -53,10 +53,6 @@ def _label(name: str, color: LabelColor, description: str) -> LabelSpec:
     return LabelSpec(name=name, color=color.value, description=description)
 
 
-# The label of a plan pull request with an open finding (#3264, #5984).
-FIX_PLAN_LABEL: Final[str] = "verdict/fix-plan"
-
-
 WORKFLOW_LABELS: Final[tuple[LabelSpec, ...]] = (
     _label("type/feature", LabelColor.ADDS_BEHAVIOR, "Type feature: a new function"),
     _label("type/bug", LabelColor.FIXES_DEFECT, "Type bug: the code does not do what it must"),
@@ -131,14 +127,9 @@ WORKFLOW_LABELS: Final[tuple[LabelSpec, ...]] = (
         "Verdict Mergeable: the bot pull request can merge as it is",
     ),
     _label(
-        FIX_PLAN_LABEL,
-        LabelColor.STOPS_WORK,
-        "Verdict Needs fix of a plan: an open finding keeps the plan in draft until a fix",
-    ),
-    _label(
         "verdict/fix-implementation",
         LabelColor.STOPS_WORK,
-        "Verdict Needs fix of a delivery: the code is usable after a fix",
+        "Verdict Needs fix: the plan or the code is usable after a fix",
     ),
     _label(
         "verdict/discard-plan",
@@ -176,7 +167,6 @@ def with_workflow_labels(specs: Iterable[LabelSpec]) -> list[LabelSpec]:
 
 
 __all__ = [
-    "FIX_PLAN_LABEL",
     "WORKFLOW_LABELS",
     "WORKFLOW_TYPE_LABELS",
     "LabelColor",

@@ -255,8 +255,8 @@ class StageRecordKey(StrEnum):
     a stop under another cap is stale. The task groups with their measures in tokens are in the
     plan-state comment of the pull request, and in no record key (#6197). The
     Service records `stage.ready`, the number of the draft pull request that it has seen leave the
-    draft state (#2865), and `stage.needs_fix`, the number of the draft that it told about the
-    label `verdict/fix-plan` (#3264), and `stage.jev`, the head commit that the Jev completeness
+    draft state (#2865), and `stage.needs_fix`, the number of the draft that it left a draft, and
+    `stage.jev`, the head commit that the Jev completeness
     check judged with its outcome, `<sha>:held` or `<sha>:error` (#4308). When the last plan or write of the item failed, the record
     holds the time of the failure and the type of its error (#3493), the step that failed
     (`stage.failed_step`, `plan` or `apply`) and the failure class (`stage.failed_class`, a
@@ -346,28 +346,6 @@ STAGE_REMOVAL_KEYS: Final[tuple[StageRecordKey, ...]] = tuple(
 )
 
 
-class FixPlanRecordKey(StrEnum):
-    """What the step `fix-plan` records in an Item's job record (#5061): `fix_plan.key` is the
-    plan pull request and the head commit of the last attempt, `<pull>:<head>`, and
-    `fix_plan.attempts` counts the attempts on that head. After a push, the key names the new head
-    with 0 attempts. `fix_plan.revisions` counts the revisions that the step pushed to the pull
-    request of the key, `fix_plan.at` holds the time of the last attempt, and `fix_plan.result`
-    its result. `fix_plan.version` holds the release of devops-cli that ran the last counted
-    attempt (#5413). The step writes the key, the count, the time and the release before its first
-    model call. A kill that ends the attempt has a class: `fix_plan.evicted` counts the evicted
-    attempts on the head of the key that did not count, and a deadline kill counts. A plan that the
-    plan reader refuses writes only `fix_plan.at` and `fix_plan.result`, so it uses no attempt
-    (#5213)."""
-
-    KEY = "fix_plan.key"
-    ATTEMPTS = "fix_plan.attempts"
-    REVISIONS = "fix_plan.revisions"
-    AT = "fix_plan.at"
-    RESULT = "fix_plan.result"
-    VERSION = "fix_plan.version"
-    EVICTED = "fix_plan.evicted"
-
-
 class FixChecksRecordKey(StrEnum):
     """What the step `fix-checks` records in an Item's job record (#5023): `fix_checks.key` is
     the head commit and the check name `<head>:<check>`, `fix_checks.rounds` counts the rounds on that
@@ -452,9 +430,7 @@ class ImplementRecordKey(StrEnum):
     it when it records a new Job.
     `implement.spend_counted` holds the tokens of `implement.spend` that the token counter already
     holds (#4200): the Service writes it when it reports a Job, and a retry clears it with the
-    spend. `implement.needs_fix` holds the draft that the Service logged as left out for the label
-    `verdict/fix-plan`, so it logs the item once (#4477); a round that judges the item and does not
-    leave it out for the label clears the mark. `implement.skips` counts the Jobs of the item in a
+    spend. `implement.skips` counts the Jobs of the item in a
     row that ended `skipped`: the Service writes it when it reports such a Job, and clears it at
     the report of a Job with another end (#8001). `implement.left_action` holds the action left
     with the stop (#3648), as a value of `FailureAction`, so a person reads it in
@@ -481,7 +457,6 @@ class ImplementRecordKey(StrEnum):
     DIGEST_CLEAR_COMMENTED_AT = "implement.digest_clear_commented_at"
     CONTINUATIONS = "implement.continuations"
     REPAIR_ROUNDS = "implement.repair_rounds"
-    NEEDS_FIX = "implement.needs_fix"
     SKIPS = "implement.skips"
     TOOLS = "implement.tools"
 
@@ -499,9 +474,13 @@ class IntakeRecordKey(StrEnum):
     observation of Jev for the proposal of the Item (`ShadowObservation`), as compact JSON. It
     holds the time of the proposal and, for each field, the answer of Jev, its probability and the
     answer of the triage model. It holds no text of the issue. Intake writes it in the same write
-    as the Priority, only while `roadmap.intake.jev` is `shadow`."""
+    as the Priority, only while `roadmap.intake.jev` is `shadow`. `intake.duplicate_of` holds the
+    issue or the pull request that fixed the Item before (#5509), with the time of the flag, as
+    compact JSON (`DuplicateFlag` of `intake_flag.py`). Intake writes it in the same write as the
+    Priority."""
 
     JEV_SHADOW = "intake.jev_shadow"
+    DUPLICATE_OF = "intake.duplicate_of"
 
 
 class ConsolidateRecordKey(StrEnum):
@@ -555,6 +534,11 @@ class ResolveRecordKey(StrEnum):
     OWNER_ASKED = "resolve.owner_asked"
     COMMENTED_AT = "resolve.commented_at"
     FAILED_REASON = "resolve.failed_reason"
+    # The hash of the answers of the last answers comment, and when it was posted (#4808).
+    ANSWERS_HASH = "resolve.answers_hash"
+    ANSWERED_AT = "resolve.answered_at"
+    # Whether the item changed its status or closed within 7 days of the answer (#4808).
+    USEFUL = "resolve.useful"
 
 
 JobRecord = dict[
@@ -562,7 +546,6 @@ JobRecord = dict[
     | RefineRecordKey
     | AlternativesRecordKey
     | StageRecordKey
-    | FixPlanRecordKey
     | FixChecksRecordKey
     | ReviewRecordKey
     | ImplementRecordKey
@@ -1014,7 +997,6 @@ _JOB_RECORD_KEYS = frozenset(
         *RefineRecordKey,
         *AlternativesRecordKey,
         *StageRecordKey,
-        *FixPlanRecordKey,
         *ImplementRecordKey,
         *FixChecksRecordKey,
         *ReviewRecordKey,
@@ -1426,11 +1408,24 @@ def select_candidates(issues: Iterable[IssueRecord]) -> list[Candidate]:
 # ── Interface ─────────────────────────────────────────────────────────────────
 
 
+def is_fixed_since(issue: IssueRecord, since: datetime) -> bool:
+    """Whether `issue` is a fix that landed at or after `since`: a pull request that merged, or an
+    issue closed as completed (#5509)."""
+    if issue.pull_request:
+        return issue.merged_at is not None and issue.merged_at >= since
+    return (
+        issue.state is GitHubState.CLOSED
+        and issue.state_reason == CloseReason.COMPLETED
+        and issue.closed_at is not None
+        and issue.closed_at >= since
+    )
+
+
 class IntakeReads(Protocol):
     """What the plan of intake reads from a roadmap, and nothing more (#3744).
 
     `RoadmapStore` has all of these reads. A plan takes this narrower type, so the type checker
-    shows that a plan writes nothing and that a roadmap which answers these five reads, such as
+    shows that a plan writes nothing and that a roadmap which answers these seven reads, such as
     the one of the duplicate evaluation, is enough for it.
     """
 
@@ -1449,6 +1444,13 @@ class IntakeReads(Protocol):
 
     def evidence_holds(self, evidence: Evidence) -> bool:
         """Whether GitHub confirms the evidence."""
+
+    def fixed_before(self, since: datetime) -> list[IssueRecord]:
+        """The issues closed as completed and the pull requests merged at or after `since`,
+        Item or not (#5509)."""
+
+    def pull_paths(self, number: int) -> tuple[str, ...]:
+        """The paths that pull request `number` changed."""
 
 
 @runtime_checkable
@@ -1674,6 +1676,13 @@ class RoadmapStore(Protocol):
         """Whether GitHub confirms the evidence: the advisory exists, the run of this repository
         failed, or the commit exists in this repository."""
 
+    def fixed_before(self, since: datetime) -> list[IssueRecord]:
+        """The issues closed as completed and the pull requests merged at or after `since`,
+        Item or not (#5509)."""
+
+    def pull_paths(self, number: int) -> tuple[str, ...]:
+        """The paths that pull request `number` changed."""
+
     def repository_facts(self, full_name: str) -> RepositoryFacts | None:
         """The facts of the repository `full_name` (`owner/name`), which need not be this one,
         or None when GitHub has no such repository (#2650). A read that cannot complete raises."""
@@ -1758,7 +1767,6 @@ __all__ = [
     "Evidence",
     "EvidenceKind",
     "FixConflictRecordKey",
-    "FixPlanRecordKey",
     "GitHubState",
     "ImplementRecordKey",
     "ImplementResult",

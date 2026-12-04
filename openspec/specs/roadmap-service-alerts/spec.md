@@ -443,3 +443,10 @@ The summary of `RoadmapProviderKeySpendLimit` SHALL name the spend limit and the
 #### Scenario: The text of the alert
 - **WHEN** `promtool test rules` evaluates the alert for `example/app`
 - **THEN** its summary names the spend limit and `example/app`, and its description names the person step and ends with `(docs/CLUSTER.md, Roadmap service)`
+
+### Requirement: An issue with two branches fires an alert
+The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alert `RoadmapIssueTwoBranches`. It SHALL fire when `devops_cli_roadmap_issue_branches` of the job `roadmap-service` is above 1 for 1 hour, with the labels `repo` and `issue`.
+
+#### Scenario: Promtool rule test
+- **WHEN** `uv run devops ci --check --only k8s` runs the promtool rule test with 2 branches of one issue for 1 hour and 1 branch of another issue
+- **THEN** the check passes, the alert fires for the first issue after 1 hour and not before, and it stays quiet for the second

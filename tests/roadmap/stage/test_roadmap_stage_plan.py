@@ -37,6 +37,7 @@ from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.tool import isolated_openspec
 from devops_cli.roadmap.pull_retry import BODY_TASK, BodyReply
+from devops_cli.roadmap.stage import stage_change
 from devops_cli.roadmap.stage.stage import (
     LeftOut,
     StagedChange,
@@ -959,16 +960,23 @@ def test_a_task_that_names_a_message_passes_with_the_message_file() -> None:
     assert not any(MESSAGES_FILE in problem for problem in problems)
 
 
-GATE_EVAL_FILE = "src/devops_cli/roadmap/stage/stage_eval_gates.py"
+GATE_FILE = "src/devops_cli/roadmap/stage/stage_form.py"
 
 
-def test_a_gate_plan_without_a_defect_quote_is_refused() -> None:
+@pytest.fixture
+def gate_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Name `GATE_FILE` as a gate file, so these tests hold the gate rule apart from the rule of
+    the plan check file, which asks for its own test (#3404)."""
+    monkeypatch.setattr(stage_change, "GATE_DEFECT_PATHS", (GATE_FILE,))
+
+
+def test_a_gate_plan_without_a_defect_quote_is_refused(gate_file: None) -> None:
     group = (
         make_stage_proposal()
         .groups[0]
         .model_copy(
             update={
-                "changes": [GATE_EVAL_FILE],
+                "changes": [GATE_FILE],
                 "creates": [],
                 "creates_lines": {},
                 "test": "Write the test that asserts the new check refuses defective text and fails on the base.",
@@ -984,16 +992,16 @@ def test_a_gate_plan_without_a_defect_quote_is_refused() -> None:
 
     assert len(problems) == 1
     assert "Feasibility must quote the defective text" in problems[0]
-    assert GATE_EVAL_FILE in problems[0]
+    assert GATE_FILE in problems[0]
 
 
-def test_a_gate_plan_with_a_defect_quote_and_failing_test_passes() -> None:
+def test_a_gate_plan_with_a_defect_quote_and_failing_test_passes(gate_file: None) -> None:
     group = (
         make_stage_proposal()
         .groups[0]
         .model_copy(
             update={
-                "changes": [GATE_EVAL_FILE],
+                "changes": [GATE_FILE],
                 "creates": [],
                 "creates_lines": {},
                 "test": "Write the test that asserts the check refuses `PLAN_SUMMARY_MAX_CHARS = 47` and fails on the base.",
@@ -1010,13 +1018,13 @@ def test_a_gate_plan_with_a_defect_quote_and_failing_test_passes() -> None:
     assert not any("defective text" in p or "fails on the base" in p for p in problems)
 
 
-def test_a_gate_plan_with_a_defect_quote_and_no_failing_test_is_refused() -> None:
+def test_a_gate_plan_with_a_defect_quote_and_no_failing_test_is_refused(gate_file: None) -> None:
     group = (
         make_stage_proposal()
         .groups[0]
         .model_copy(
             update={
-                "changes": [GATE_EVAL_FILE],
+                "changes": [GATE_FILE],
                 "creates": [],
                 "creates_lines": {},
                 "test": "Write the test that asserts the check refuses `PLAN_SUMMARY_MAX_CHARS = 47`.",
@@ -1032,16 +1040,16 @@ def test_a_gate_plan_with_a_defect_quote_and_no_failing_test_is_refused() -> Non
 
     assert len(problems) == 1
     assert "fails on the base" in problems[0]
-    assert GATE_EVAL_FILE in problems[0]
+    assert GATE_FILE in problems[0]
 
 
-def test_a_gate_plan_that_skips_a_case_without_a_non_goal_is_refused() -> None:
+def test_a_gate_plan_that_skips_a_case_without_a_non_goal_is_refused(gate_file: None) -> None:
     group = (
         make_stage_proposal()
         .groups[0]
         .model_copy(
             update={
-                "changes": [GATE_EVAL_FILE],
+                "changes": [GATE_FILE],
                 "creates": [],
                 "creates_lines": {},
                 "test": (
@@ -1061,13 +1069,13 @@ def test_a_gate_plan_that_skips_a_case_without_a_non_goal_is_refused() -> None:
     assert any("non-goal" in p for p in problems)
 
 
-def test_a_gate_plan_that_skips_a_case_with_a_non_goal_passes() -> None:
+def test_a_gate_plan_that_skips_a_case_with_a_non_goal_passes(gate_file: None) -> None:
     group = (
         make_stage_proposal()
         .groups[0]
         .model_copy(
             update={
-                "changes": [GATE_EVAL_FILE],
+                "changes": [GATE_FILE],
                 "creates": [],
                 "creates_lines": {},
                 "test": (

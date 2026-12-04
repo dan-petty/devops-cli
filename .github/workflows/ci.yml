@@ -131,6 +131,22 @@ jobs:
           sarif_file: .data/scan.sarif
           category: "/devops-scan"
 
+  # The shared lint of the workflow library validates `.github/renovate.json` with
+  # renovate-config-validator in strict mode (#6090). The validator reads no preset, so it needs no
+  # network. The call also runs actionlint and zizmor, which the hooks of `make lint` run too: both
+  # are fast and read the same files, so the repeat costs seconds, and the library keeps one lint
+  # for every repository. The proof of a change to the Renovate config is this job. Renovate
+  # updates the pin of the call with the pins of the other calls to the library.
+  workflows:
+    name: Workflows
+    if: >-
+      github.event_name != 'schedule'
+      && !(startsWith(github.head_ref, 'release-please--')
+      && github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: read
+    uses: dan-petty/github-workflows/.github/workflows/lint.yml@2c3ceca293c83ac8a4692fdbb4a965355696ca7d # v0.8.12
+
   # The test row runs in six shards on six runners (#3050, #7550). On one runner the suite took 355 s
   # to 528 s for the same tests, depending on the speed of the runner that GitHub gave: more than
   # the 300 s of AGENTS.md rule 5, and growing with the suite. Each shard runs a sixth of the

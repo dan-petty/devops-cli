@@ -3975,12 +3975,6 @@ CONST_ROADMAP_VERIFY_RECALL_FLOOR: Final[float] = 0.9
 # on the cases 2166 and 2169 on 2026-11-13). So 2.0 holds the pass of today with that variance and
 # fails a return to the old count. `docs/ROADMAP_WORKFLOW.md` names the ceiling.
 CONST_ROADMAP_VERIFY_GOOD_RETURNING_CEILING: Final[float] = 2.0
-# The estimate of the dry run of `devops roadmap eval stage compare` (#3239): the input and the
-# output tokens of one plan run of the stored golden score. The dry run multiplies each by the
-# cases, the runs and the toolsets, and prices the sum with the AI spend pricing registry. An
-# estimate cuts no run.
-CONST_ROADMAP_STAGE_EVAL_ESTIMATE_INPUT_TOKENS: Final[int] = 40_000
-CONST_ROADMAP_STAGE_EVAL_ESTIMATE_OUTPUT_TOKENS: Final[int] = 6_000
 # `devops roadmap alternatives` (#2650): the block the job keeps in an issue body, the marker of
 # its comment (a comment after the job's last one is a reply), the most searches and fact reads of
 # one item's check, and how long a tool may go without a push or an upload and stay maintained.
@@ -4204,6 +4198,11 @@ CONST_ROADMAP_IMPLEMENT_VERIFY_CHARS: Final[int] = 2000
 CONST_ROADMAP_RUN_STATE_FILENAME: Final[str] = "schedule.json"
 # The Service's intake record beside schedule.json: what intake decided and left (#1360).
 CONST_ROADMAP_INTAKE_RECORD_FILENAME: Final[str] = "intake.json"
+# The window of the fixed-before search of intake (#5509): an issue closed as completed or a pull
+# request merged in the last 90 days is a candidate of the duplicate check.
+CONST_ROADMAP_INTAKE_FIXED_WINDOW_DAYS: Final[int] = 90
+# How long the stage job leaves out an item that intake flagged as fixed before (#5509).
+CONST_ROADMAP_INTAKE_FLAG_HOLD_DAYS: Final[int] = 7
 # The record beside schedule.json of the queue that the last round of each row with a cadence
 # counted, which the next round reads for the backlog rule (#5470).
 CONST_ROADMAP_ROW_QUEUES_FILENAME: Final[str] = "queues.json"
@@ -4277,6 +4276,12 @@ CONST_ROADMAP_RETITLE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
 CONST_ROADMAP_STAGE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "labeled"),
     ("webhook", "issues", "unlabeled"),
+    ("webhook", "issues", "closed"),
+    ("webhook", "pull_request", "closed"),
+)
+# The webhook events that make the cleanup row due (#5026): a closed issue leaves a staged branch,
+# and a closed plan pull request is a rejected plan to judge.
+CONST_ROADMAP_CLEANUP_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "closed"),
     ("webhook", "pull_request", "closed"),
 )
@@ -4420,17 +4425,25 @@ CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS: Final[int] = 600
 CONST_ROADMAP_STAGE_FREE_EVICTIONS: Final[int] = 3
 # The comment marker of `devops roadmap retitle` (#3486).
 CONST_ROADMAP_RETITLE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap retitle -->"
-# The step `fix-plan` (#5061): the marker of its comment and the hours between two attempts of one
-# item. The attempts on one head and the revisions of one pull request are settings
-# (`roadmap.fix_plan.head_attempts` and `revisions`, #5440).
+# The marker of the comments of the step `fix-plan` (#5061). The step is gone (#8039), and its
+# comments stay on the plan pull requests, so a job still reads them as comments of a job.
 CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-plan -->"
-CONST_ROADMAP_FIX_PLAN_WAIT_HOURS: Final[int] = 6
 # The marker of the comment of the step `review` (#5969): one comment for each head that it judges,
 # on the pull request, and one on the issue when it returns the item.
 CONST_ROADMAP_REVIEW_COMMENT_MARKER: Final[str] = "<!-- devops roadmap review -->"
 # The marker of the comment of `devops roadmap resolve` (#4805): one comment holding resolved
 # answers and owner-only escalations for each item round.
 CONST_ROADMAP_RESOLVE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap resolve -->"
+# The gold-set gate of a live `resolve` run (#4808): at least 52 of the 58 gold answers match in
+# class and source, each of the 19 person steps becomes a criterion, and none of the 10 owner
+# questions gets an answer. The score of the last gold-set run is a file of the data directory.
+CONST_ROADMAP_RESOLVE_GOLD_ANSWERS: Final[int] = 58
+CONST_ROADMAP_RESOLVE_GOLD_MIN_MATCHES: Final[int] = 52
+CONST_ROADMAP_RESOLVE_GOLD_P_STEPS: Final[int] = 19
+CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS: Final[int] = 10
+CONST_ROADMAP_RESOLVE_GOLD_SCORE_PATH: Final[str] = "roadmap_eval/resolve/gold_score.json"
+# An answered item is useful when its status changes or it closes within 7 days of the answer.
+CONST_ROADMAP_RESOLVE_USEFUL_DAYS: Final[int] = 7
 
 # The marker and title of the single onboarding issue that the `onboard` Service row maintains in
 # a repository that lacks a project dependency (#4664).
@@ -4477,6 +4490,8 @@ CONST_ROADMAP_LABELS_PATH: Final[str] = ".github/labels.yml"
 CONST_ROADMAP_INBOX_CLAIM_DAYS: Final[int] = 7
 CONST_ROADMAP_RELEASE_BRANCH_PREFIX: Final[str] = "release-please--branches--"
 CONST_ROADMAP_INBOX_LABEL_NAMES: Final[int] = 5
+# The Argo CD Application whose image pins the digest class of the inbox reads (#4832).
+CONST_ROADMAP_INBOX_DIGEST_APPLICATION: Final[str] = "devops"
 CONST_ROADMAP_TYPE_LABEL_PREFIX: Final[str] = "type/"
 CONST_ROADMAP_PRIORITY_LABEL_PREFIX: Final[str] = "priority/"
 CONST_ROADMAP_SCOPE_LABEL_PREFIX: Final[str] = "scope/"

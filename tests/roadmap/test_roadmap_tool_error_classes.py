@@ -28,13 +28,10 @@ from devops_cli.roadmap.job_result import (
 )
 from devops_cli.roadmap.refine.refine_investigation import InvestigationTools, investigate
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
-from devops_cli.roadmap.stage.stage_change import StageProposal
-from devops_cli.roadmap.stage.stage_toolbox import ToolboxClient
 from devops_cli.roadmap.tool_metrics import emit_tool_call, observe_tool_calls, start_run
 from devops_cli.server.json_logs import JsonLogFormatter
 from devops_cli.telemetry.instruments import ROADMAP_TOOL_CALLS_TOTAL
 from devops_cli.telemetry.usage_errors import record_usage_error
-from tests.support.builders import make_stage_proposal
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.loki import LokiFake
 from tests.support.fakes.otlp import FakeCollector
@@ -301,7 +298,7 @@ def test_grade_report_shows_tool_error_rates_and_top_failing_tools_under_80(
     assert "types" in rendered
 
 
-def test_workflow_dispatchers_emit_counter_for_refine_fix_plan_and_stage_agent(
+def test_workflow_dispatchers_emit_counter_for_refine_and_stage_agent(
     tmp_path: Path, otlp: FakeCollector
 ) -> None:
     """Each workflow giving tools to a model emits devops_cli_roadmap_tool_calls_total for its row."""
@@ -318,15 +315,7 @@ def test_workflow_dispatchers_emit_counter_for_refine_fix_plan_and_stage_agent(
         row="refine",
         toolset="refine",
     )
-    # 2. Fix-plan row
-    ToolboxClient(
-        Script(call("list_files", directory="src"), make_stage_proposal()).model(),
-        _InnerClient(),
-        repo,
-        sha,
-        task="fix_plan",
-    ).chat_structured("System.", "{}", StageProposal, max_retries=1)
-    # 3. Stage agent (coder toolset)
+    # 2. Stage agent (coder toolset)
     stage_agent = build_stage_agent(
         ModelScript(tool_call("read_file", path="src/a.py"), say("Done.")).model(),
         repo,
@@ -337,7 +326,7 @@ def test_workflow_dispatchers_emit_counter_for_refine_fix_plan_and_stage_agent(
         log=StageRunLog(),
     )
     stage_agent.run_sync("go")
-    # 4. Alternatives row
+    # 3. Alternatives row
     investigate(
         Script(call("list_files", directory="src"), _Answer(summary="ok")).model(),
         "System.",
@@ -348,7 +337,7 @@ def test_workflow_dispatchers_emit_counter_for_refine_fix_plan_and_stage_agent(
         toolset="alternatives",
     )
 
-    # 5. Fix-checks row
+    # 4. Fix-checks row
     def read_file(path: str) -> str:
         return "ok"
 
@@ -360,7 +349,7 @@ def test_workflow_dispatchers_emit_counter_for_refine_fix_plan_and_stage_agent(
 
     points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
     rows_seen = {attrs["row"] for attrs, val in points if val > 0}
-    assert {"refine", "fix_plan", "stage", "alternatives", "fix_checks"}.issubset(rows_seen)
+    assert {"refine", "stage", "alternatives", "fix_checks"}.issubset(rows_seen)
 
 
 def test_tool_error_classification_helpers_and_edge_cases(

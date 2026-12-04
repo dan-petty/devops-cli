@@ -6,13 +6,12 @@
 
 ## What Changes
 
-- `src/devops_cli/k8s/image_pins.py` gives each built-in namespaced object of a path folder with no kustomization the destination namespace of its Application, with the pinned kpt `set-namespace` function.
-- `tests/k8s/test_image_pins.py` asserts the `kpt fn eval` command, its function config and the documents that the lint sends, and that a destination with no namespace makes no call.
+- `src/devops_cli/k8s/image_pins.py` gives each built-in namespaced object of a path folder with no kustomization the destination namespace of its Application. It runs the `set-namespace` function of the KRM function catalog as a container image, through the KRM function interface: a `ResourceList` on standard input and on standard output.
+- `tests/k8s/test_image_pins.py` asserts the container command, the function config and the items that the lint sends, and the render that the lint writes from the answer of the process double. A destination with no namespace makes no call.
 - `src/devops_cli/commands/k8s/security_audit.py` states the folder case in the help of `devops k8s lint`.
 - `docs/CLI_REFERENCE.md`, `docs/commands/k8s.md` and `docs/MCP_TOOLS.md` hold the help of `devops k8s lint` that `uv run devops docs generate` writes after the help edit, because the same docstring is the description of the MCP tool `k8s_lint`.
 - `tests/ai/mcp/__snapshots__/test_mcp_tool_listing/test_the_tool_listing_matches_the_snapshot.json` holds the new description of the MCP tool `k8s_lint`.
-- `.github/workflows/ci.yml` installs the pinned kpt release binary in the Static Analysis job, before the quality gate step.
-- `tests/gate/k8s_checks/destination_namespace.py` proves the folder namespace, the cluster-scoped kind, the duplicate ids and the NetworkPolicy with the real kpt in the `k8s` row.
+- The change edits no workflow and installs no program. The plan of #8097 named a `kpt` binary in the `Static Analysis` job and cases in `tests/gate/`. #8127 removed `tests/gate/` and the step `Static Analysis Quality Gate`, and the owner rule of 2026-12-02 bars a package install in a workflow, so the amended plan drops both.
 - The change fits one pull request.
 
 ## Capabilities
@@ -23,45 +22,27 @@ None.
 
 ### Modified Capabilities
 
-- `ci-gate-rows`: Static Analysis installs kpt for the k8s row
-- `k8s-lint`: A cluster-scoped kind of a folder path source gets no namespace, A YAML document of a folder path source that is no manifest stays unchanged, A folder path source with duplicate ids and generateName, No destination namespace leaves a folder path source unchanged, A path source render takes the destination namespace of its Application, The lint of the environment tree reads the build of each path source
+- `k8s-lint`: A folder path source sends only its unnamed manifests to the namespace function, No destination namespace makes no function call, The namespace function runs pinned, isolated and checked, A path source render takes the destination namespace of its Application, The lint of the environment tree reads the build of each path source
 
 ## Impact
 
-- Code: `src/devops_cli/k8s/image_pins.py`, `src/devops_cli/commands/k8s/security_audit.py`, `.github/workflows/ci.yml`
+- Code: `src/devops_cli/k8s/image_pins.py`, `src/devops_cli/commands/k8s/security_audit.py`
 - Documents: `docs/CLI_REFERENCE.md`, `docs/commands/k8s.md`, `docs/MCP_TOOLS.md`
-- Tests: `tests/k8s/test_image_pins.py`, `tests/ai/mcp/__snapshots__/test_mcp_tool_listing/test_the_tool_listing_matches_the_snapshot.json`, `tests/gate/k8s_checks/destination_namespace.py`
+- Tests: `tests/k8s/test_image_pins.py`, `tests/ai/mcp/__snapshots__/test_mcp_tool_listing/test_the_tool_listing_matches_the_snapshot.json`
 
 ## Feasibility
 
-- Probe quote: "The path `tests/gate/k8s_checks/destination_namespace.py` is a file of the staging commit." The gate module that this change extends exists at the staged commit.
-- `read_file src/devops_cli/k8s/image_pins.py 490 610` showed `src/devops_cli/k8s/image_pins.py:597:if destination is not None and is_kustomization(folder):`, so a path folder with no kustomization keeps the namespaces that its objects name. This confirms the premise of #7899.
-- The same read showed `src/devops_cli/k8s/image_pins.py:596:rendered = build_manifest_path(folder)`, the join of the YAML files of a folder, and the symbol `src/devops_cli/k8s/image_pins.py:def _destination_namespace`, the read of the destination namespace.
-- The same read showed `src/devops_cli/k8s/image_pins.py:529:return str(destination.get("namespace") or "") or None`, the read of the destination namespace, and `src/devops_cli/k8s/image_pins.py:505:raise ImagePinError(`, the raise of the error that the new step ends in.
-- `read_file src/devops_cli/exceptions/k8s.py 20 60` showed `src/devops_cli/exceptions/k8s.py:43:class ImagePinError(KubernetesError):` and `src/devops_cli/exceptions/k8s.py:47:error_code = "K8S_IMAGE_PIN_ERROR"`, the error type of that raise and its code.
-- `search_code text=class PlannedProcessResult path=src/devops_cli/core/process.py` showed `src/devops_cli/core/process.py:636:class PlannedProcessResult(subprocess.CompletedProcess[str], PlannedRequest):`, the dry-run result of a subprocess call.
-- The same read showed the symbols `src/devops_cli/k8s/image_pins.py:def _render_chart` and `src/devops_cli/k8s/image_pins.py:def _kustomize_stream`, whose pattern of one subprocess call, one return-code check and one typed error the namespace step follows.
-- `read_file src/devops_cli/k8s/template.py 130 180` showed `src/devops_cli/k8s/template.py:147:def is_kustomization(folder: Path) -> bool:` and `src/devops_cli/k8s/template.py:168:return _build_yaml_dir(target)`, the two branches that the new step follows for a folder.
-- `search_code text=set-namespace path=src` and `search_code text=_KPT_BIN path=src` each answered `No match.`, so the repository holds no namespace step and no kpt binary constant, and the plan adds both.
-- `read_file src/devops_cli/commands/k8s/security_audit.py 108 175` showed `src/devops_cli/commands/k8s/security_audit.py:125:chart render and in a Kustomize build of a path source, a namespaced object that names no`, the sentence that the help edit changes.
-- `search_code text=chart render and in a Kustomize build` showed the same sentence in `docs/CLI_REFERENCE.md:124:chart render and in a Kustomize build of a path source, a namespaced object that names no`, in `docs/commands/k8s.md:482:chart render and in a Kustomize build of a path source, a namespaced object that names no` and in `docs/MCP_TOOLS.md:1418:chart render and in a Kustomize build of a path source, a namespaced object that names no`.
-- `read_file src/devops_cli/docs/generator.py 55 75` showed `src/devops_cli/docs/generator.py:66:"MCP_TOOLS.md": "src/devops_cli/ai/mcp/server.py",`, so the generator writes `docs/MCP_TOOLS.md` from the MCP server.
-- `read_file src/devops_cli/config/constants.py 495 525` showed `src/devops_cli/config/constants.py:509:"docs/MCP_TOOLS.md",` in the tuple of the generated class, so the docs row verifies that page too.
-- `read_file tests/ai/mcp/test_mcp_tool_listing.py 1 25` showed the symbol `tests/ai/mcp/test_mcp_tool_listing.py:def test_the_tool_listing_matches_the_snapshot` and its update command, so group 3 updates the snapshot and its own test row proves the listing.
-- `read_file src/devops_cli/commands/ci.py 2555 2580` showed `src/devops_cli/commands/ci.py:2567:Verify (or update with --fix) that documentation is up to date with CLI commands and configuration.`, so the docs row verifies the pages and group 2 writes them with `uv run devops docs generate`.
-- `read_file .github/workflows/ci.yml 60 130` showed `.github/workflows/ci.yml:94:commands: tofu osv-scanner trivy kube-linter kubeconform argo gitleaks` and `.github/workflows/ci.yml:115:- name: Static Analysis Quality Gate`, so the kpt install step goes before the quality gate step of the job that runs the k8s row.
-- `read_file tests/gate/k8s.py 10 30` showed `tests/gate/k8s.py:20:return run_checks("k8s", k8s_checks)`, so the row runs each `check_*` function of the package and a new case needs no registry change.
-- `read_file src/devops_cli/config/defaults.py 405 420` showed `src/devops_cli/config/defaults.py:414:DEFAULT_SUBPROCESS_TIMEOUT_SECONDS: float = 1800.0`, the timeout of 1800 s that the new step passes.
-- `read_file tests/k8s/test_image_pins.py 1 50` showed `tests/k8s/test_image_pins.py:32:from tests.support.fakes.process import`, the process double that the new unit test answers the `kpt fn eval` call with.
-- Programs that the plan introduces: `src/devops_cli/roadmap/runner_tools.py:204` lists `docker` under `NOT_IN_RUNNER` because the runner Job pod has no container engine (`readOnlyRootFilesystem: true`, `capabilities.drop: ALL`, `runAsNonRoot: true`), and neither `RUNNER_TOOLS` nor `NOT_IN_RUNNER` lists `kpt`. The behavior group doubles the `kpt` process edge, and the `k8s` row runs `kpt` on the host of the Static Analysis job, which has a container engine.
-- Failure classes of the namespace step: a missing program, a failed image pull, a rejected document and a non-zero return code. Each ends in the error of `src/devops_cli/exceptions/k8s.py:43:class ImagePinError(KubernetesError):` with the command and its stderr, and a `src/devops_cli/core/process.py:636:class PlannedProcessResult(subprocess.CompletedProcess[str], PlannedRequest):` of a dry run returns the stream unchanged.
-- Precondition of `write_application_renders`: a checkout of the repository for `repository_origin`, unless the caller passes `origin_url`. The gate case passes `origin_url`, and the lint reads the checkout of the tree.
-- Precondition of the `kpt fn eval` call: a network to pull the pinned function image from its public registry, and a client of a container runtime that runs it.
-- First check against the real system: `uv run devops ci --check --only k8s` on a host with kpt and a container engine runs the new cases of `tests/gate/k8s_checks/destination_namespace.py` with the real kpt. Second: `uv run devops k8s lint --k8s-dir <environment tree>` on a tree that holds a folder path source with a NetworkPolicy and a ServiceAccount.
+- The premise holds on `origin/main`. `src/devops_cli/k8s/image_pins.py` builds a path source with `build_manifest_path(folder)` and calls `_kustomize_stream` only when `destination is not None and is_kustomization(folder)`, so a folder with no kustomization keeps the namespaces that its objects name.
+- `git grep -n -i kpt -- src .github docs k8s` finds no line, so the repository holds no `kpt` call and no `kpt` install. `which kpt` finds no program on the devcontainer, and `dan-petty/devtools` holds no issue and no pull request that names `kpt` (`devops gh issue list -R dan-petty/devtools -S kpt --state all` and the same for pull requests answer `[]`). `kptdev/kpt` publishes `kpt_linux_amd64` in release v1.0.1, and no maintained `setup-kpt` action exists (a repository search for `setup-kpt` finds none). So a `kpt` binary can reach the lint only through a new devtools release and a new digest of the devtools image, or through an install step that the owner rule of 2026-12-02 bars.
+- `kpt fn eval` starts the function as a container and talks to it through the KRM function interface, so the lint can start the same image itself. This removes the `kpt` program and keeps the open tool. The image `ghcr.io/kptdev/krm-functions-catalog/set-namespace` pulls with `podman pull`, and its tag `latest` gave the digest `sha256:5360c67eba932dd474eace0dfad4c9e93c6a8e1ca672bcebf905da4f545636b9` on 2026-12-03 (`podman images --digests`).
+- Not verified when this plan was written: the output of the function. The agent session of the plan had no permission to start the image, so the first task of the build runs it once by hand with the `ResourceList` of the design and writes the answer into the pull request. When the answer does not hold the namespace on the ServiceAccount, or holds it on the ClusterRole, the build stops and returns the item.
+- Failure classes of the namespace step: no container engine on `PATH`, a failed image pull, a rejected document, a result of severity `error` and a non-zero return code. Each ends in `ImagePinError` (`src/devops_cli/exceptions/k8s.py`) with the command and its error output, and a `PlannedProcessResult` of a dry run returns the stream unchanged.
+- Programs: `src/devops_cli/roadmap/runner_tools.py` lists `docker` in `NOT_IN_RUNNER` because the runner Job pod cannot run a container engine. No source of the gate runs the folder lint in a Job, so the table needs no new row, and the test that compares the programs of the gate with both tables stays green.
+- First check against the real system: `uv run devops k8s lint --k8s-dir <environment tree>` on a host with an engine, on a tree that holds a folder path source with a ServiceAccount, a NetworkPolicy and a ClusterRole.
 
 ## Existing Tool Considered
 
-kpt `set-namespace` (Apache-2.0, maintained, https://github.com/kptdev/kpt) sets the namespace of the built-in namespaced kinds of a plain YAML folder, skips cluster-scoped kinds through the OpenAPI schema, and transforms each resource alone; the lint supplies the destination namespace of the Application.
+The `set-namespace` function of kpt-functions-catalog (Apache-2.0, maintained, <https://github.com/kptdev/krm-functions-catalog>) sets the namespace of the built-in namespaced kinds of a plain YAML folder, skips cluster-scoped kinds through the OpenAPI schema, and transforms each resource alone. The lint supplies the destination namespace of the Application. The plan runs the function image, not the `kpt` program, because no image of the project, no published action and no allowed workflow step gives the lint the `kpt` program. Cost of the other path, a `kpt` binary in the devtools image: a pull request and a release in `dan-petty/devtools`, a new digest in `.devcontainer/Dockerfile`, and still a container engine for `kpt fn eval`, at about 150,000 agent tokens and 2 days across two repositories. The image path costs one function of about 60 lines in this repository.
 
 ## Dependencies
 

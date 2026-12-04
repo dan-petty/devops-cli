@@ -327,14 +327,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "CONST_ROADMAP_STAGE_VERIFY_FILE_MAX_TOKENS": ("kept", "same reason as the body cap"),
     "CONST_ROADMAP_STAGE_VERIFY_MAX_FILES": ("kept", "same reason as the body cap"),
-    "CONST_ROADMAP_STAGE_EVAL_ESTIMATE_INPUT_TOKENS": (
-        "other",
-        "the input tokens of one plan run, which the dry run of the toolset comparison prices; an estimate cuts no run",
-    ),
-    "CONST_ROADMAP_STAGE_EVAL_ESTIMATE_OUTPUT_TOKENS": (
-        "other",
-        "the output tokens of the same estimate of a plan run; it cuts no run",
-    ),
     "DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS_CEILING": (
         "setting",
         "the most repair rounds of the review, of the setting and of its extension; 5 review runs and 21 plan runs of an item at the defaults before the gate return extension (#5066, #5440)",
@@ -653,6 +645,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_RUN_TRACE_ARGUMENT_CHARS": ("kept", "the argument of a tool call in a trace"),
     "CONST_ROADMAP_INBOX_CLAIM_DAYS": ("other", "the age at which a claim of an item ends"),
     "CONST_ROADMAP_INBOX_LABEL_NAMES": ("kept", "labels of an item in the inbox"),
+    "CONST_ROADMAP_INTAKE_FIXED_WINDOW_DAYS": (
+        "window",
+        "age of a fix that intake compares with a candidate (#5509)",
+    ),
+    "CONST_ROADMAP_INTAKE_FLAG_HOLD_DAYS": (
+        "kept",
+        "how long the stage job leaves out an item that intake flagged as fixed before (#5509)",
+    ),
     "DEFAULT_ROADMAP_INTAKE_SHORTLIST": (
         "kept",
         "candidates the model judges; sized with the embedding model of intake",
@@ -778,7 +778,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_STAGE_INTERVAL_MINUTES": ("other", "a schedule"),
-    "DEFAULT_ROADMAP_PLAN_DRIFT_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_STALL_HOURS": (
         "setting",
@@ -800,6 +799,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "ends in about 6 minutes",
     ),
     "DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES": ("other", "a schedule"),
+    "DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_FIX_CONFLICT_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_FIX_CONFLICT_SOFT_CAP": (
@@ -824,12 +824,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "new (#5969); the cap of the model call of one review, by the owner direction of "
         "2026-11-16 that gives each job a generous limit",
     ),
-    "DEFAULT_ROADMAP_FIX_PLAN_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES": ("other", "a schedule"),
-    "DEFAULT_ROADMAP_FIX_PLAN_TIME_BUDGET_SECONDS": (
-        "setting",
-        "new (#5363); under the deadline of the Job with a margin for one more model run",
-    ),
     "DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS": (
         "setting",
         "new (#5483); the deadline of the stage Job less the margin, above the p99 of a stage round",
@@ -857,19 +852,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_STAGE_JOBS": (
         "setting",
         "new (#4559); one stage Job at a time keeps one model call in flight and one request budget",
-    ),
-    "DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS": (
-        "setting",
-        "the model spend on one head of a plan pull request: a third try of the same input "
-        "seldom gives a better plan; a setting since #5440",
-    ),
-    "CONST_ROADMAP_FIX_PLAN_WAIT_HOURS": (
-        "kept",
-        "the time between two attempts of one plan, so the model lane serves the other rows",
-    ),
-    "DEFAULT_ROADMAP_FIX_PLAN_REVISIONS": (
-        "setting",
-        "the heads that a fix step pushes to one pull request (ADR 0048); a setting since #5440",
     ),
     "CONST_ROADMAP_STAGE_GITHUB_INDEX_MAX_ISSUES": (
         "kept",
@@ -950,6 +932,43 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_INCIDENT_CRITICAL_ALERT_MINUTES": (
         "setting",
         "unsilenced critical Alertmanager alert firing duration trigger (#5477)",
+    ),
+    # ── Resolve answer step (#4808) ───────────────────────────────────────────────────────
+    "DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS": (
+        "setting",
+        "the questions of one item that one run answers; a later question waits for a later run",
+    ),
+    "DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS": (
+        "setting",
+        "the loop guard of the answer run of one item; requests and tool calls",
+    ),
+    "DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS": (
+        "setting",
+        "the tokens of the answer run of one item",
+    ),
+    "DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD": (
+        "setting",
+        "a hard USD ceiling of one run (ADR 0048); the settings load refuses a higher value",
+    ),
+    "CONST_ROADMAP_RESOLVE_GOLD_ANSWERS": (
+        "other",
+        "the size of the gold set that the live-run gate scores; cuts no run",
+    ),
+    "CONST_ROADMAP_RESOLVE_GOLD_MIN_MATCHES": (
+        "other",
+        "the policy bar of the live-run gate: gold answers that must match",
+    ),
+    "CONST_ROADMAP_RESOLVE_GOLD_P_STEPS": (
+        "other",
+        "the person steps of the gold set that must each become a criterion",
+    ),
+    "CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS": (
+        "other",
+        "the owner questions of the gold set that must get no answer",
+    ),
+    "CONST_ROADMAP_RESOLVE_USEFUL_DAYS": (
+        "other",
+        "the window of the useful-share metric after an answer; cuts no run",
     ),
 }
 

@@ -19,8 +19,6 @@ JOB_TASKS = (
     "consolidate",
     "stage",
     "stage_review",
-    "fix_plan",
-    "fix_plan_review",
     "fix_checks",
 )
 BASE_MODEL = "base-model"

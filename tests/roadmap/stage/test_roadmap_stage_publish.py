@@ -27,7 +27,7 @@ from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.stage.stage import StagedChange, StageTarget, plan_body_hash
 from devops_cli.roadmap.stage.stage_change import MeasuredGroup, closing_keyword_in
-from devops_cli.roadmap.stage.stage_job import StageJobExit, recorded_check_in, run_stage_job
+from devops_cli.roadmap.stage.stage_job import StageJobExit, recorded_check_in
 from devops_cli.roadmap.stage.stage_job_phases import (
     clean_text,
     fit_plan_state,
@@ -39,18 +39,13 @@ from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_stage import (
-    STAGE_EMAIL,
-    STAGE_NAME,
     STAGE_REPO,
     VALID_REPORT,
     StageRepo,
-    run_git,
-    seed_stageable,
     validate_args,
 )
 from tests.support.roadmap_stage_phases import (
     PHASE_CHANGE,
-    PHASE_ROOT,
     hand_over,
     plan_files,
     prepare_run,
@@ -58,7 +53,6 @@ from tests.support.roadmap_stage_phases import (
 
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
-    from tests.support.fakes.model import ModelFake
     from tests.support.fakes.openspec import OpenSpecFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -133,79 +127,6 @@ def _record(store: InMemoryRoadmapStore, number: int) -> dict[str, str]:
     item = store.item(number)
     assert item is not None
     return {str(key): value for key, value in item.job_record.items() if value is not None}
-
-
-def _form(
-    store: InMemoryRoadmapStore, repo: StageRepo, api: GitHubApiFake, number: int
-) -> tuple[Any, ...]:
-    """What a form of the stage Job wrote: the pushed tree and commit, the opened draft, the record
-    of the item and the comments of the item and of the draft."""
-    opened = [
-        request for request in api.sent if request.method == "POST" and request.url.path == PULLS
-    ]
-    record = _record(store, number)
-    record.pop("stage.job_result", None)
-    return (
-        repo.origin_git("rev-parse", BRANCH),
-        json.loads(opened[-1].content),
-        record,
-        [comment.body for comment in store.comments_on(number)],
-        [comment.body for comment in store.comments_on(5)],
-    )
-
-
-def test_one_plan_gives_the_same_publish_in_both_forms(
-    gate_repo: StageRepo,
-    github_api: GitHubApiFake,
-    model_fake: ModelFake,
-    git_log: Path,
-    tmp_path: Path,
-) -> None:
-    now = datetime.now(UTC).replace(microsecond=0)
-    # A plan whose group creates no file: the plan files hold no line estimate, so a created
-    # file counts one line in the measure of `publish`.
-    group = make_stage_proposal().groups[0].model_copy(update={"creates": [], "creates_lines": {}})
-    proposal = make_stage_proposal(groups=[group])
-    gate_repo.track({"tests/test_sample.py": "def test_it() -> None: ...\n"})
-    model_fake.answer(proposal)
-    first = InMemoryRoadmapStore(repo=STAGE_REPO)
-    number = seed_stageable(first)
-
-    whole = run_stage_job(first, repo=STAGE_REPO, item=number, source=gate_repo.clone, now=now)
-    assert whole.exit_code is StageJobExit.RESULT
-    expected = _form(first, gate_repo, github_api, number)
-    listed = gate_repo.origin_git("ls-tree", "-r", "--name-only", BRANCH, "--", PHASE_ROOT)
-    rendered = {
-        path: gate_repo.origin_git("show", f"{BRANCH}:{path}") + "\n" for path in listed.split()
-    }
-    gate_repo.origin_git("branch", "-D", BRANCH)
-    clone = tmp_path / "second"
-    run_git(tmp_path, "clone", "-q", str(gate_repo.origin), str(clone))
-    for key, value in (("user.name", STAGE_NAME), ("user.email", STAGE_EMAIL)):
-        run_git(clone, "config", key, value)
-    second = InMemoryRoadmapStore(repo=STAGE_REPO)
-    seed_stageable(second)
-    folders, _ = _prepare_in(second, clone, tmp_path, now)
-    hand_over(
-        folders, rendered, candidate=f"# {proposal.summary}\n\n{proposal.pull_request_body}\n"
-    )
-
-    phased = publish_stage_job(second, folders, repo=STAGE_REPO, item=number, now=now)
-
-    assert phased.exit_code is StageJobExit.RESULT
-    assert _form(second, gate_repo, github_api, number) == expected
-    assert git_log.read_text(encoding="utf-8")
-
-
-def _prepare_in(
-    store: InMemoryRoadmapStore, clone: Path, tmp_path: Path, now: datetime
-) -> tuple[Any, int]:
-    from devops_cli.roadmap.phases.files import RunFolders
-    from devops_cli.roadmap.stage.stage_job_phases import prepare_stage_job
-
-    folders = RunFolders(tmp_path / "run").make()
-    assert prepare_stage_job(store, folders, repo=STAGE_REPO, item=1, source=clone, now=now) is None
-    return folders, 1
 
 
 def test_publish_runs_no_git_command_under_the_work_folder(

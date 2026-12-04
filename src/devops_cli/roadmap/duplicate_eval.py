@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from importlib.resources import files
 from typing import Any
@@ -163,7 +164,7 @@ def _reason(decision: IntakeDecision) -> str:
 @dataclass(frozen=True)
 class SeededRoadmap:
     """The roadmap of one case, read-only: the case's item as an issue of the repository, and
-    the text of its `.github/labels.yml`. It answers the five reads that the plan of intake
+    the text of its `.github/labels.yml`. It answers the seven reads that the plan of intake
     makes (`IntakeReads`) and has no write, so a run cannot change a roadmap. It holds no
     close, no comment and no evidence."""
 
@@ -205,6 +206,14 @@ class SeededRoadmap:
     def evidence_holds(self, evidence: Evidence) -> bool:
         """No evidence holds, so no case can set P0."""
         return False
+
+    def fixed_before(self, since: datetime) -> list[IssueRecord]:
+        """No issue is closed as completed and no pull request is merged."""
+        return []
+
+    def pull_paths(self, number: int) -> tuple[str, ...]:
+        """No pull request changed a path."""
+        return ()
 
 
 def judge_case(case: DuplicateCase, model: IntakeModel, labels: str) -> tuple[Verdict, str]:

@@ -56,9 +56,9 @@ STATUS_PAGE = {
 STATUS_ROW_NAMES = (
     "metrics",
     "implement",
-    "plan_drift",
     "watch",
     "stage",
+    "cleanup",
     "open",
     "release_comments",
     "redeliver",
@@ -67,8 +67,8 @@ STATUS_ROW_NAMES = (
     "github_status",
     "cloudflare_status",
 )
-"""The status lane, in its order: the stage row submits the stage Jobs (#4559), the open row
-follows it (#5974), and the two status reads come last, so a slow status page never delays
+"""The status lane, in its order: the stage row submits the stage Jobs (#4559), the cleanup row
+follows it (#5026), the open row follows that (#5974), and the two status reads come last, so a slow status page never delays
 `implement` (#5024)."""
 
 STATUS_READS = ("github_status", "cloudflare_status")
@@ -164,9 +164,9 @@ def test_source_failed_github_status_read_counts_an_error_for_its_row_only(
         {
             "metrics": (1, 0),
             "implement": (1, 0),
-            "plan_drift": (1, 0),
             "watch": (1, 0),
             "stage": (1, 0),
+            "cleanup": (1, 0),
             "open": (1, 0),
             "release_comments": (1, 0),
             "redeliver": (1, 0),

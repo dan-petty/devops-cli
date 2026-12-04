@@ -8,17 +8,14 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from devops_cli.ai.client.models import StructuredOutputValidationError
-from devops_cli.github.client import CreatedPull
 from devops_cli.roadmap.stage.stage import (
     StagePlan,
-    _label_needs_fix,
     parse_filters,
     plan_stage,
 )
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType, Severity
 from devops_cli.roadmap.stage.stage_toolbox import ToolboxModel
 from devops_cli.roadmap.stage.stage_verify import (
-    FIX_PLAN_LABEL,
     Finding,
     Locator,
     PlanPart,
@@ -391,7 +388,6 @@ def test_an_open_task_order_finding_keeps_the_draft_with_the_label(
     (change,) = plan.ready
     assert (model_fake.call_count, verifier.call_count) == (3, 3)
     assert change.open_findings == (finding,)
-    assert store._roadmap.issues[5].labels == (FIX_PLAN_LABEL,)
     assert (
         json.loads(
             [r for r in github_api.sent if r.method == "POST" and r.url.path == PULLS][-1].content
@@ -652,7 +648,6 @@ def test_a_placeholder_finding_keeps_the_draft_and_applies_the_label(
     state, event = [c.body for c in store.comments_on(1)]
     assert applied.staged == (1,)
     assert change.open_findings == (placeholder,)
-    assert store._roadmap.issues[5].labels == (FIX_PLAN_LABEL,)
     assert (
         json.loads(
             [r for r in github_api.sent if r.method == "POST" and r.url.path == PULLS][-1].content
@@ -668,35 +663,6 @@ def test_a_placeholder_finding_keeps_the_draft_and_applies_the_label(
         False,
         False,
     )
-
-
-def test_a_clean_review_applies_no_needs_fix_label(
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    verifier: ModelFake,
-    github_api: GitHubApiFake,
-) -> None:
-    store = _placeholder_store()
-    github_api.route(
-        "POST",
-        PULLS,
-        github_json({"number": 5, "html_url": "https://example.com/pull/5"}, status=201),
-    )
-    github_api.route(
-        "POST",
-        f"{PULLS}/5/requested_reviewers",
-        github_json({"requested_reviewers": []}),
-    )
-    _seed_pull_5(store)
-    model_fake.answer(make_stage_proposal())
-    verifier.answer(Verification())
-
-    plan = _plan(store, stage_repo, verifier)
-    apply_stage(store, plan, source=stage_repo.clone)
-
-    (change,) = plan.ready
-    assert change.open_findings == ()
-    assert FIX_PLAN_LABEL not in store._roadmap.issues[5].labels
 
 
 def test_a_minor_finding_is_a_point_of_the_comment_and_applies_no_label(
@@ -729,32 +695,9 @@ def test_a_minor_finding_is_a_point_of_the_comment_and_applies_no_label(
     (change,) = plan.ready
     assert (model_fake.call_count, verifier.call_count) == (1, 1)
     assert (change.findings, change.open_findings) == ((minor,), ())
-    assert FIX_PLAN_LABEL not in store._roadmap.issues[5].labels
     (comment, _) = [c.body for c in store.comments_on(1)]
     assert "- minor `spec_delta_wrong` at tasks (1): Problem of spec_delta_wrong." in comment
     assert "They stop no draft" in comment
-
-
-def test_a_clean_round_removes_the_open_finding_label(
-    stage_repo: StageRepo,
-    model_fake: ModelFake,
-    verifier: ModelFake,
-) -> None:
-    store = _placeholder_store()
-    _seed_pull_5(store)
-    store.label_issue(5, FIX_PLAN_LABEL)
-    model_fake.answer(make_stage_proposal())
-    verifier.answer(Verification())
-
-    (change,) = _plan(store, stage_repo, verifier).ready
-    note = _label_needs_fix(
-        store,
-        CreatedPull(number=5, html_url="https://example.com/pull/5", labels=(FIX_PLAN_LABEL,)),
-        change,
-    )
-
-    assert note == ""
-    assert FIX_PLAN_LABEL not in store._roadmap.issues[5].labels
 
 
 def test_the_verifier_reads_the_repository_with_the_tools_and_its_reads_are_traced(

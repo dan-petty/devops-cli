@@ -109,8 +109,8 @@ that the plan is vetted. An agent makes `Plan Check` a required check of the rul
 ([ADR 0043](../adr/0043-required-checks-and-main-ruleset-gate-merges.md)) only after the plan reader
 gives no false alarm on 20 plan pull requests in a row. It adds the check to `required_checks` of
 `devops-cli` in the root `tf/github/dan-petty` of dan-petty/infra, and applies the merged change with
-`devops tf converge` ([Agent Steps](../../SECURITY.md#agent-steps)). Until #8227 lets that command apply a change of the
-required checks, a person applies it.
+`devops tf converge` ([Agent Steps](../../SECURITY.md#agent-steps)). Today that command refuses a change of the
+required checks of another repository, so a person applies it until #8227 ships.
 
 ## Output and exit code
 
@@ -126,15 +126,13 @@ finds none.
 
 ## A new gate gives its result
 
-A plan or a pull request that adds a gate to the stage job gives two results before it merges:
+A plan or a pull request that adds a gate to the stage job gives this result before it merges:
 
 - The refusals of the gate over the merged plans. Run [plan-recheck](plan-recheck.md) in the checkout
   of the branch: `uv run devops roadmap plan-recheck --source . --branch HEAD`. The new gate has its
   own name in `ProposalGate`, so the report lists its refusals under that name, for the branch and
   for the default branch. A person marks each refusal as a hit or as a false refusal. A refusal on a
   merged plan is a case to review, and no tool proves it false.
-- A replay of the defect that the gate cites. `uv run devops roadmap eval stage --replay` shows that
-  the gate catches the defect.
 
 `plan-recheck` judges less than the stage job: it gives the gates no premise probe, no open pull
 request, no recorded search and no plan of another open item, and it measures no group. A gate that

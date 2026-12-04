@@ -31,6 +31,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_FACT_READS,
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_LINKS,
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_SEARCH_RESULTS,
+    CONST_ROADMAP_INBOX_DIGEST_APPLICATION,
     CONST_ROADMAP_LABELS_PATH,
     CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS,
     CONST_URL_GITHUB_API_BASE,
@@ -230,6 +231,11 @@ class StoreRequests:
     def closures(self, subject: str) -> Requests:
         args = gh.closures_args(self.repo, _number(subject))
         return [self.gh(args, "closures", subject=subject)]
+
+    def issue_events(self) -> Requests:
+        """The issue events of the repository, newest first, to the oldest time that a store
+        asks for (#4808)."""
+        return self.listing(gh.repository_issue_events_endpoint(self.repo), "issue_events")
 
     def renames(self, subject: str) -> Requests:
         """The title changes on the timeline of an issue (#3486)."""
@@ -833,7 +839,8 @@ def resolve_requests(
     item: int | None = None,
     limit: int | None = None,
 ) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
-    """What `devops roadmap resolve` reads, in order, and the writes it makes after them (#4805)."""
+    """What `devops roadmap resolve` reads, in order, and the writes it makes after them (#4805):
+    with answered items whose 7 days ended, the issue events and one useful mark each (#4808)."""
     del limit
     store = StoreRequests(repo)
     texts = MESSAGES.roadmap
@@ -844,12 +851,15 @@ def resolve_requests(
         *store.every_issue(),
         *within(store.comments_on(subject), repeat=each_item),
     ]
+    useful = _p("item")
+    reads.extend(within(store.issue_events(), cond["resolve_useful_due"]))
     writes = [
         *within(
             [*store.set_marks(subject), *store.comment(subject)],
             cond["resolve_commented"],
             each_item,
         ),
+        *within(store.set_marks(useful), cond["resolve_useful_due"]),
     ]
     return tuple(reads), tuple(writes)
 
@@ -1096,114 +1106,6 @@ def stage_requests(
             repeat=each_item,
         ),
         *within(store.comment(_p("item")), repeat=each_item),
-    ]
-    return tuple(reads), tuple(writes)
-
-
-def fix_plan_requests(
-    repo: str, *, item: int | None = None
-) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
-    """What `devops roadmap step fix-plan` reads, in order, and the writes `--confirm` adds after
-    them (#5061, #5213). The run reads every issue and the plan pull request of each Staged item
-    until one qualifies. With `--confirm`, the attempt fetches the default branch and the branch of
-    the plan, checks the head and its authors, and reads the change folder at the head before the
-    attempt marks. A plan that the reader refuses gets only `fix_plan.at` and `fix_plan.result`.
-    Else the attempt moves the clone to the default branch, reads the open findings and the advice
-    of the plan-state comment of the pull request (of the last legacy plan comment for an older
-    pull request, #6197), reads the open plans on the default branch when the premise cites a
-    missing path, and calls the review and the planner. The writes are the attempt marks, the
-    marks of a kill of the attempt (#5413), the commit on the default branch, its push with a
-    lease, the title and the body of the pull request, the label, the plan-state comment (an edit
-    or a new comment, #6197), the comment of the attempt and the result marks. `item` changes no
-    request: it names the one item to judge."""
-    del item
-    store = StoreRequests(repo)
-    texts = MESSAGES.roadmap
-    req, cond = texts.fix_plan_requests, texts.fix_plan_request_conditions
-    each = texts.plan_repeat["fix_plan_item"]
-    clone, tree, branch = "<model-clone>", "<worktree>", _p("branch")
-    pull = f"/repos/{repo}/pulls/{_p('pull')}"
-    attempt = cond["attempt"]
-    review = cond["review"]
-
-    def git(key: str, cwd: str, *args: str, when: str = attempt) -> PlannedRequest:
-        return PlannedRequest("git", req[key], argv=("git", "-C", cwd, *args), condition=when)
-
-    reads = [
-        *store.every_issue(),
-        planned_session_read(pull, req["pull_state"], repeat=each),
-        git("fetch", clone, "fetch", "-q", "origin", "main", branch),
-        git("tip", clone, "rev-parse", f"origin/{branch}"),
-        git("identity", clone, "config", "user.name"),
-        git("authors", clone, "log", "origin/main.." + f"origin/{branch}"),
-        git("tree", clone, "ls-tree", "-r", "--name-only", "-z", "<head>"),
-        git("show", clone, "show", f"<head>:openspec/changes/{_p('change')}/<file>"),
-        *within(store.comments_on(_p("item")), cond["marks"]),
-        git("move_clone", clone, "merge", "--ff-only", "-q", "<default head>", when=cond["marks"]),
-        PlannedRequest(
-            "GraphQL read",
-            req["open_pulls"],
-            argv=("POST", f"{CONST_URL_GITHUB_API_BASE}/graphql"),
-            condition=cond["open_pulls"],
-        ),
-        git(
-            "open_plans",
-            clone,
-            "ls-tree",
-            "--name-only",
-            "origin/main",
-            "openspec/changes/",
-            "openspec/changes/archive/",
-            when=cond["open_plans"],
-        ),
-        git(
-            "open_tasks",
-            clone,
-            "show",
-            "origin/main:openspec/changes/<open change>/tasks.md",
-            when=cond["open_plans"],
-        ),
-        PlannedRequest("model", req["model_review"], condition=review),
-        PlannedRequest("model", req["model_repair"], condition=cond["repair"]),
-        PlannedRequest(
-            "process",
-            req["validate"],
-            argv=("openspec", "validate", _p("change"), "--strict"),
-            condition=cond["validate"],
-        ),
-    ]
-    push = cond["push"]
-    writes = [
-        *within(store.set_marks(_p("item")), cond["unreadable"]),
-        *within(store.set_marks(_p("item")), cond["marks"]),
-        *within(store.set_marks(_p("item")), cond["killed"]),
-        git("worktree", clone, "worktree", "add", "--detach", tree, "origin/main", when=push),
-        git("commit", tree, "commit", "-q", "-m", _p("title"), when=push),
-        git("rebase", tree, "rebase", "-q", "origin/main", when=push),
-        git(
-            "push",
-            tree,
-            "push",
-            "-q",
-            f"--force-with-lease=refs/heads/{branch}:<head>",
-            "origin",
-            f"HEAD:refs/heads/{branch}",
-            when=push,
-        ),
-        PlannedRequest(
-            "REST write",
-            req["update_pull"],
-            argv=("PATCH", f"{CONST_URL_GITHUB_API_BASE}{pull}"),
-            condition=cond["update_pull"],
-        ),
-        *within(store.unlabel_issue(_p("pull")), cond["unlabel"]),
-        # The plan-state comment of the pull request, then the comment of the attempt (#6197).
-        *within(
-            store.upsert_comment(_p("item"), edit=cond["state_edit"], new=cond["state_new"]),
-            cond["comment"],
-        ),
-        *within(store.comment(_p("item")), cond["comment"]),
-        *within(store.set_marks(_p("item")), cond["marks"]),
     ]
     return tuple(reads), tuple(writes)
 
@@ -1704,6 +1606,23 @@ def inbox_requests(
     return tuple(reads), ()
 
 
+def digest_requests() -> tuple[PlannedRequest, ...]:
+    """What the digest class of `devops roadmap inbox` reads besides GitHub (#4832): the Argo CD
+    Application of the product, then the registry of each image that it pins to a digest. The
+    run makes them once, for the first repository."""
+    from devops_cli.argo.argo_plans import plan_argocd_apps_status
+
+    return (
+        *plan_argocd_apps_status(CONST_ROADMAP_INBOX_DIGEST_APPLICATION),
+        PlannedRequest(
+            method="GET",
+            target="<registry>/v2/<image>/manifests/<tag>",
+            condition="the Application pins an image to a digest",
+            repeat="for each pinned image",
+        ),
+    )
+
+
 def repair_requests(
     repo: str,
 ) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
@@ -1756,8 +1675,8 @@ __all__ = [
     "alternatives_requests",
     "branches_requests",
     "consolidate_requests",
+    "digest_requests",
     "explain_requests",
-    "fix_plan_requests",
     "implement_requests",
     "inbox_requests",
     "is_page_repeat",

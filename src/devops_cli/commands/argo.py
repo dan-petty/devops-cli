@@ -26,7 +26,7 @@ from devops_cli.argo.helm_records import (
     plan_helm_record_retirement,
     retire_helm_records,
 )
-from devops_cli.argo.image_pins import PinCheck, check_application_pins
+from devops_cli.argo.image_pins import PinCheck, check_application_pins, short_digest
 from devops_cli.argo.sync import build_sync_request_body
 from devops_cli.argo.workflows import await_workflow
 from devops_cli.config.constants import (
@@ -356,14 +356,9 @@ def cd_apps_status(
         raise typer.Exit(1)
 
 
-def _short_digest(digest: str) -> str:
-    algorithm, _, value = digest.partition(":")
-    return f"{algorithm}:{value[:12]}" if value else digest
-
-
 def _pin_check_line(check: PinCheck) -> tuple[bool, str]:
     """The panel line of one pin check, with whether it is in step."""
-    pinned = _short_digest(check.pin.digest)
+    pinned = short_digest(check.pin.digest)
     if check.error is not None:
         text = MESSAGES.output.argo_image_unread.format(
             image=check.pin.image, pinned=pinned, error=check.error
@@ -372,7 +367,7 @@ def _pin_check_line(check: PinCheck) -> tuple[bool, str]:
         text = MESSAGES.output.argo_image_in_step.format(image=check.pin.image, digest=pinned)
     else:
         text = MESSAGES.output.argo_image_moved.format(
-            image=check.pin.image, pinned=pinned, current=_short_digest(check.current or "")
+            image=check.pin.image, pinned=pinned, current=short_digest(check.current or "")
         )
     return check.in_step, text
 

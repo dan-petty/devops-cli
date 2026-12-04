@@ -13,6 +13,7 @@ from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.intake.intake import CandidateResult
 from devops_cli.roadmap.job_result import (
     SUCCESS_RESULTS,
+    CodeReviewResult,
     JevResult,
     RoadmapJob,
     log_job_result,
@@ -20,10 +21,9 @@ from devops_cli.roadmap.job_result import (
 from devops_cli.roadmap.refine.refine import NextStep
 from devops_cli.roadmap.stage.stage import StageResult
 from devops_cli.roadmap.steps.fix_conflict import FixConflictResult
-from devops_cli.roadmap.steps.fix_plan import FixPlanResult
 from devops_cli.roadmap.steps.review import ReviewResult
 from devops_cli.roadmap.stores.store import FixChecksResult, ImplementResult, JudgeVerdict, Verdict
-from tests.support.roadmap_job_result import result_lines
+from tests.support.roadmap_job_result import result_fields, result_lines
 
 RetitleResult: Any = None
 try:
@@ -111,11 +111,11 @@ def test_each_intended_result_is_a_result_of_its_job() -> None:
         RoadmapJob.REFINE_JUDGE: {verdict.value for verdict in JudgeVerdict},
         RoadmapJob.ALTERNATIVES: {verdict.value for verdict in Verdict},
         RoadmapJob.INTAKE: {result.value for result in CandidateResult},
-        RoadmapJob.FIX_PLAN: {result.value for result in FixPlanResult},
         RoadmapJob.FIX_CHECKS: {result.value for result in FixChecksResult},
         RoadmapJob.FIX_CONFLICT: {result.value for result in FixConflictResult},
         RoadmapJob.REVIEW: {result.value for result in ReviewResult},
         RoadmapJob.JEV: {result.value for result in JevResult},
+        RoadmapJob.CODE_REVIEW: {result.value for result in CodeReviewResult},
     }
     if RetitleResult is not None and hasattr(RoadmapJob, "RETITLE"):
         results[RoadmapJob.RETITLE] = {result.value for result in RetitleResult}
@@ -156,28 +156,22 @@ def test_a_refine_wait_on_the_alternatives_verdict_is_a_first_pass(
     ]
 
 
-def test_the_fix_plan_success_results_are_results_of_the_fix_plan_job() -> None:
-    """A fix-plan attempt is a success only when it pushes a repair that its review finds better
-    than the review of the head in the same attempt (#5213)."""
-    assert SUCCESS_RESULTS[RoadmapJob.FIX_PLAN] <= {result.value for result in FixPlanResult}
-
-
 def test_result_line_serializes_per_run_tool_counts_without_arguments(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Fix-plan, refine, and alternatives result lines serialize `tool_calls` by run index and tool name without arguments (#5460)."""
+    """Refine, alternatives and retitle result lines serialize `tool_calls` by run index and tool name without arguments (#5460)."""
     import json
 
     from tests.support.roadmap_job_result import result_fields
 
     with caplog.at_level(logging.INFO):
-        for job in (RoadmapJob.FIX_PLAN, RoadmapJob.REFINE, RoadmapJob.ALTERNATIVES):
+        for job in (RoadmapJob.RETITLE, RoadmapJob.REFINE, RoadmapJob.ALTERNATIVES):
             log_job_result(
                 job,
                 "owner/repo",
                 42,
-                "revised"
-                if job is RoadmapJob.FIX_PLAN
+                "retitled"
+                if job is RoadmapJob.RETITLE
                 else ("ready" if job is RoadmapJob.REFINE else "none"),
                 tool_counts_by_run={1: {"read_file": 2, "grep": 1}, 2: {"read_file": 1}},
             )
@@ -188,3 +182,23 @@ def test_result_line_serializes_per_run_tool_counts_without_arguments(
         parsed = json.loads(fields["tool_calls"])
         assert parsed == {"1": {"grep": 1, "read_file": 2}, "2": {"read_file": 1}}
         assert "SECRET_ARG" not in str(fields)
+
+
+def test_one_chunk_retry_clears_the_first_pass_of_a_code_review_session(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A `code_review` line is a first pass only when `chunk_retries` and `fallbacks` are 0 (#5170)."""
+    with caplog.at_level(logging.INFO):
+        log_job_result(RoadmapJob.CODE_REVIEW, "owner/repo", None, "completed")
+        log_job_result(
+            RoadmapJob.CODE_REVIEW, "owner/repo", None, "completed", counts={"chunk_retries": 1}
+        )
+        log_job_result(
+            RoadmapJob.CODE_REVIEW, "owner/repo", None, "completed", counts={"fallbacks": 1}
+        )
+
+    assert [(line["first_pass"], line["success"]) for line in result_fields(caplog)] == [
+        ("true", "true"),
+        ("false", "true"),
+        ("false", "true"),
+    ]

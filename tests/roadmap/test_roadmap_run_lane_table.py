@@ -45,10 +45,10 @@ def test_a_group_puts_its_rows_into_one_lane_in_the_order_of_the_table() -> None
 
 
 def test_a_lane_may_have_the_name_of_its_own_row() -> None:
-    """A lane named `stage` that holds `stage` and `fix_plan` is the lane of both rows."""
-    lanes = _names(service_lanes({"stage": ["stage", "fix_plan"]}))
+    """A lane named `stage` that holds `stage` and `open` is the lane of both rows."""
+    lanes = _names(service_lanes({"stage": ["stage", "open"]}))
 
-    assert (lanes["stage"], "fix_plan" in lanes) == (["stage", "fix_plan"], False)
+    assert (lanes["stage"], "open" in lanes) == (["stage", "open"], False)
 
 
 @pytest.mark.parametrize(
@@ -157,8 +157,8 @@ def test_routed_lanes_selects_only_lanes_whose_batch_keys_declare_the_key() -> N
     ) == (
         ("intake",),
         ("implement", "stage", "refine"),
-        ("implement", "stage"),
-        ("implement", "stage"),
+        ("implement", "stage", "cleanup"),
+        ("implement", "stage", "cleanup"),
         (),
         ("implement", "stage", "model"),
     )

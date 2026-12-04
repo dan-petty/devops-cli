@@ -1,15 +1,13 @@
 """Roadmap job evaluation, scheduling, checkout management, and execution.
 
-The due table runs the rows that call no model, metrics, implement, plan_drift, watch, stage, open,
+The due table runs the rows that call no model, metrics, implement, watch, stage, open,
 release_comments, onboard, github_status and cloudflare_status, before the rows that call it,
-intake, retitle, fix_plan, refine and alternatives, so a burst of candidates never holds back the
+intake, retitle, refine and alternatives, so a burst of candidates never holds back the
 metrics (#1360), and a slow model never holds back the implement, watch or stage row
 (#2757, #2865, #4559, #5024). The row watch monitors open plan and delivery pull requests,
 batches status queries via GraphQL, and routes lifecycle steps. The row
 stage submits one stage Job for each Ready item (`stage_submit.py`): the Job plans the item. The row
 release_comments comments the version, and the time it runs, on the issues of a release (#2917).
-The row fix_plan runs the step fix-plan in the mode of `roadmap.fix_plan.mode`: it repairs at most
-one stage plan pull request with the label `verdict/fix-plan` in a round (#5061).
 The row open runs the open step in the mode of `roadmap.open.mode` for each pushed delivery branch
 that has no pull request (`open_row.py`, #5974).
 `devops roadmap run` runs the whole table in one round. The Service runs each row in a lane of its
@@ -27,7 +25,7 @@ a first run, and in a round where intake placed a critical fix or a P0 item (#15
 every 37 minutes by default, on a first run, and after a round in which refine set an item Ready
 (#2659): that round stamps `stage_due` in `schedule.json`, and the next round of the lane of
 `stage` submits the Job of the item.
-The rows intake, stage, fix_plan, refine and alternatives read their interval at each round from
+The rows intake, stage, refine and alternatives read their interval at each round from
 `roadmap.<row>.interval_minutes`, and use `roadmap.<row>.backlog_interval_minutes` while the queue
 that their last round counted holds `roadmap.<row>.backlog_threshold` or more items (#5470). Each
 runner counts its queue from the listing that its round reads, and the round keeps it in
@@ -72,11 +70,11 @@ from typing import TYPE_CHECKING, Any
 from pydantic import TypeAdapter
 from pydantic import ValidationError as MalformedRecordError
 
-from devops_cli.ai.client.factory import get_task_model
 from devops_cli.config.constants import (
     CONST_GIT_CLI,
     CONST_GITHUB_CLONE_URL,
     CONST_GITHUB_REQUEST_ROW_IDLE_CHECK,
+    CONST_ROADMAP_CLEANUP_BATCH_KEYS,
     CONST_ROADMAP_INTAKE_BATCH_KEYS,
     CONST_ROADMAP_INTAKE_RECORD_FILENAME,
     CONST_ROADMAP_REDELIVER_LEDGER_FILENAME,
@@ -104,10 +102,10 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
+    DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_INTAKE_LIMIT,
     DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES,
-    DEFAULT_ROADMAP_PLAN_DRIFT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES,
@@ -171,15 +169,12 @@ from devops_cli.roadmap.release_feed import GitHubReleaseFeed, ReleaseInfo
 from devops_cli.roadmap.release_roll import cluster_digests, publishes_release_images
 from devops_cli.roadmap.retitle import apply_retitle, build_retitle_model, plan_retitle
 from devops_cli.roadmap.service_stop import service_stopping, stop_before
-from devops_cli.roadmap.stage.plan_drift import run_plan_drift
 
 # `stage` imports the model client, which imports pydantic_ai too: import it here for the same
 # reason (#2659).
 from devops_cli.roadmap.stage.stage import raise_for_failed
 from devops_cli.roadmap.stage.stage_submit import run_stage_round
-from devops_cli.roadmap.stage.stage_toolbox import ToolboxModel
-from devops_cli.roadmap.stage.stage_verify import FIX_PLAN_LABEL
-from devops_cli.roadmap.steps.fix_plan import run_fix_plan
+from devops_cli.roadmap.steps.cleanup import run_cleanup
 from devops_cli.roadmap.stores.listing_snapshot import (
     IncrementalListing,
     intake_listing,
@@ -929,32 +924,20 @@ def _run_stage_adapter(
     return JobOutcome(missing=result.plan.missing, queue=result.plan.queue)
 
 
-def _run_fix_plan_adapter(
+def _run_cleanup_adapter(
     store: RoadmapStore,
     repo: str = "",
     clone_path: Path | None = None,
+    dry_run: bool = False,
     **_: Any,
 ) -> JobOutcome:
-    """Run the step fix-plan in the mode of `roadmap.fix_plan.mode` (#5061): `off` sends no
-    request, `plan` selects and logs one plan pull request with `verdict/fix-plan` and makes no model
-    call and no write, and `on` runs one attempt on it in the job's clone, with the models of the
-    tasks `fix_plan` and `fix_plan_review` (#5903). A round takes at most one plan. Its queue is the open pull
-    requests with `verdict/fix-plan` in the listing that the selection read, so the count sends no
-    request; the mode `off` reads nothing and gives no queue (#5470)."""
-    mode = load_settings().roadmap.fix_plan.mode
-    if mode == "off":
+    """Delete the orphan, rejected and App-only branches, and judge the closed plan pull requests
+    (`steps/cleanup.py`, #5026). The row calls no model. A dry run sends no request. The row fails,
+    once the other writes are done, for an item whose write failed."""
+    if dry_run:
         return JobOutcome()
-    acts = mode == "on"
-    run_fix_plan(
-        store,
-        repo=repo,
-        source=_job_clone("fix_plan", clone_path),
-        confirm=acts,
-        model=ToolboxModel(get_task_model("fix_plan")) if acts else None,
-        verifier=ToolboxModel(get_task_model("fix_plan_review")) if acts else None,
-        mode=mode,
-    )
-    return JobOutcome(queue=len(store.labelled_pulls(FIX_PLAN_LABEL)))
+    run_cleanup(store, repo=repo, source=_job_clone("cleanup", clone_path))
+    return JobOutcome()
 
 
 def _run_open_adapter(
@@ -997,34 +980,11 @@ def _run_implement_adapter(
     )
     if result.left is not None:
         logger.info(MESSAGES.roadmap.implement_round_left.format(number=result.left))
-    for held in result.needs_fix:
-        logger.info(
-            MESSAGES.roadmap.implement_round_needs_fix.format(
-                number=held.item.number, pull=held.pull, label=FIX_PLAN_LABEL
-            )
-        )
     if result.created and result.effort:
         logger.info(MESSAGES.roadmap.implement_round_effort.format(effort=result.effort))
         if result.fallback:
             logger.info(MESSAGES.roadmap.implement_round_fallback)
     raise_for_failed(result.status_failed, summary=MESSAGES.roadmap.status_sync_failed)
-    return JobOutcome()
-
-
-def _run_plan_drift_adapter(
-    store: RoadmapStore,
-    repo: str = "",
-    clone_path: Path | None = None,
-    **_: Any,
-) -> JobOutcome:
-    """Label, comment or clear each open plan pull request that the default branch broke
-    (#3968). The row calls no model."""
-    result = run_plan_drift(store, repo=repo, source=_job_clone("plan_drift", clone_path))
-    logger.info(
-        MESSAGES.roadmap.plan_drift_round.format(
-            repo=repo, checked=len(result.checked), failing=len(result.failing)
-        )
-    )
     return JobOutcome()
 
 
@@ -1292,13 +1252,6 @@ STATUS_LANE_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
     JobRow(
-        name="plan_drift",
-        interval=timedelta(minutes=DEFAULT_ROADMAP_PLAN_DRIFT_INTERVAL_MINUTES),
-        runner=_run_plan_drift_adapter,
-        needs_clone=True,
-        first_run_due=True,
-    ),
-    JobRow(
         name="watch",
         interval=timedelta(minutes=DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES),
         runner=_run_watch_adapter,
@@ -1309,6 +1262,14 @@ STATUS_LANE_ROWS: tuple[JobRow, ...] = (
         cadence=attrgetter("stage"),
         batch_keys=CONST_ROADMAP_STAGE_BATCH_KEYS,
         runner=_run_stage_adapter,
+        needs_clone=True,
+        first_run_due=True,
+    ),
+    JobRow(
+        name="cleanup",
+        interval=timedelta(minutes=DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES),
+        batch_keys=CONST_ROADMAP_CLEANUP_BATCH_KEYS,
+        runner=_run_cleanup_adapter,
         needs_clone=True,
         first_run_due=True,
     ),
@@ -1360,11 +1321,12 @@ STATUS_LANE_ROWS: tuple[JobRow, ...] = (
 implement Job, which only talks to the Kubernetes API and GitHub, the one that checks plan drift,
 the one that watches open roadmap pull requests with single-query GraphQL batching and routes lifecycle steps (#5024),
 the one that submits the stage Jobs, which talks to the Kubernetes API and GitHub and reads the clone (#4559),
+the one that deletes the orphan, rejected and App-only branches (#5026),
 the one that opens the pull request of a pushed delivery branch that has none (#5974),
 the one that comments a release on its issues, which talks to GitHub, the registry and the Kubernetes API,
 and the two that read the GitHub and the Cloudflare status page, one row each, so a failed read fails its own row (#4052).
 The model runs in the Job, so a model-lane round that is still running never delays the rows (#2757, #2865).
-`watch` follows `implement`, `stage` follows `watch`, and `open` follows `stage`. `release_comments` and the two status reads come last."""
+`watch` follows `implement`, `stage` follows `watch`, `cleanup` follows `stage`, and `open` follows `cleanup`. `release_comments` and the two status reads come last."""
 
 TRIAGE_LANE_ROWS: tuple[JobRow, ...] = (
     JobRow(
@@ -1387,13 +1349,6 @@ MODEL_LANE_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
     JobRow(
-        name="fix_plan",
-        cadence=attrgetter("fix_plan"),
-        runner=_run_fix_plan_adapter,
-        needs_clone=True,
-        first_run_due=True,
-    ),
-    JobRow(
         name="refine",
         cadence=attrgetter("refine"),
         batch_keys=CONST_ROADMAP_REFINE_BATCH_KEYS,
@@ -1410,10 +1365,9 @@ MODEL_LANE_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
 )
-"""The rows that call the model, which answers one call at a time: retitle, fix_plan, refine and
-the daily check for alternative tools (#2652). fix_plan repairs at most one plan pull request with
-`verdict/fix-plan` in a round (#5061). A stage Job plans in a pod of its own, so stage holds no
-place on this lane (#4559)."""
+"""The rows that call the model, which answers one call at a time: retitle, refine and the daily
+check for alternative tools (#2652). A stage Job plans in a pod of its own, so stage holds no place
+on this lane (#4559)."""
 
 DEFAULT_DUE_TABLE: tuple[JobRow, ...] = (*STATUS_LANE_ROWS, *TRIAGE_LANE_ROWS, *MODEL_LANE_ROWS)
 """Every row, the rows that call no model first: what `devops roadmap run` runs in one round. In
@@ -1665,14 +1619,13 @@ def build_stub_table(
     include_alternatives: bool | None = None,
     include_stage: bool | None = None,
     include_implement: bool | None = None,
-    include_plan_drift: bool | None = None,
     include_watch: bool | None = None,
     include_release_comments: bool | None = None,
     include_retitle: bool | None = None,
 ) -> tuple[JobRow, ...]:
     """The due table's rows, in its order, each running `runners`' stub for its job: metrics,
-    implement, plan_drift, watch, stage, open, release_comments, github_status, cloudflare_status,
-    intake, retitle, fix_plan, refine and alternatives.
+    implement, watch, stage, cleanup, open, release_comments, github_status,
+    cloudflare_status, intake, retitle, refine and alternatives.
     Intake is always in; the others are added when asked for or given a stub."""
     r = runners or {}
     add_retitle = include_retitle if include_retitle is not None else ("retitle" in r)
@@ -1680,7 +1633,6 @@ def build_stub_table(
     add_metrics = include_metrics if include_metrics is not None else ("metrics" in r)
     add_stage = include_stage if include_stage is not None else ("stage" in r)
     add_implement = include_implement if include_implement is not None else ("implement" in r)
-    add_plan_drift = include_plan_drift if include_plan_drift is not None else ("plan_drift" in r)
     add_watch = include_watch if include_watch is not None else ("watch" in r)
     add_release_comments = (
         include_release_comments
@@ -1696,15 +1648,14 @@ def build_stub_table(
         "retitle": add_retitle,
         "stage": add_stage,
         "implement": add_implement,
-        "plan_drift": add_plan_drift,
         "watch": add_watch,
         "release_comments": add_release_comments,
         "onboard": "onboard" in r,
         "incident": "incident" in r,
         "github_status": "github_status" in r,
         "cloudflare_status": "cloudflare_status" in r,
-        "fix_plan": "fix_plan" in r,
         "open": "open" in r,
+        "cleanup": "cleanup" in r,
         "redeliver": "redeliver" in r,
         "alternatives": add_alternatives,
     }
@@ -2212,8 +2163,6 @@ def _row_span(repo: str, row_name: str) -> Iterator[None]:
         "service.repo": repo,
         "service.row": row_name,
     }
-    if row_name == "fix_plan":
-        attrs["service.mode"] = load_settings().roadmap.fix_plan.mode
     with trace_span(f"service.row {row_name}", attributes=attrs) as span:
         try:
             yield

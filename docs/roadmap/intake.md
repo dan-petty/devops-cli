@@ -63,6 +63,8 @@ To find the nearest items, intake embeds each item and each candidate. For an it
 
 The model can name a possible duplicate. Intake then places the candidate as usual, and the report and the reason comment name the possible original for an agent to close. An agent closes a duplicate only when a second agent agrees, at most 20 issues in one run ([Agent Steps](../../SECURITY.md#agent-steps)). Intake never closes an issue and never drops a candidate. This holds for a new candidate too: intake files it even when it is a possible duplicate.
 
+The comparison also holds the issues closed as completed and the pull requests merged in the last 90 days, with the same embeddings. When the model names one of them as the same change, intake records the flag `intake.duplicate_of` in the job record, in the same write as the Priority. The flag holds the number of the issue or the pull request and the time. A pull request flags only when it changed a path that the candidate names in its title or body, so a shared theme is no flag. The stage job leaves a flagged item out for 7 days, and `devops roadmap inbox` lists the item after that hold for an agent review of the flag ([inbox](inbox.md)). Intake sends no close request for a flagged item.
+
 A run can stop after it filed a new candidate. The next run finds the open issue that has the same title and body, and places that issue. It files no second issue.
 
 To keep an issue off the roadmap, close it as not planned:

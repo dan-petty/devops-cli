@@ -2,8 +2,8 @@
 
 The fix steps repair a pull request, and the review step says what the pull request needs. It
 gives an open bot pull request exactly one verdict, records it as the verdict label that the grades
-of `devops roadmap eval grades` read (`pr_verdict.py`), posts one comment with the verdict, its
-reason and its evidence, and takes the next action of the verdict.
+of `devops roadmap eval grades` read (`pr_verdict.py`), posts one COMMENT review with the verdict,
+its reason and its evidence (never an approval, #5521), and takes the next action of the verdict.
 
 **Facts first.** `review_facts.read_facts` reads the facts that a program can decide on.
 
@@ -13,15 +13,16 @@ reason and its evidence, and takes the next action of the verdict.
 2. The text of the item changed since the plan (`stage.text_hash`): issue changed.
 3. A merged pull request since the merge base changed the change folder of the item, and it is not
    the plan pull request of the item: issue changed.
-4. A merge conflict: needs fix, by `fix-conflict` (`fix-plan` for a plan).
-5. A failed check that is not of CI infrastructure: needs fix, by `fix-checks` (`fix-plan` for a
-   plan).
+4. A merge conflict: needs fix, by `fix-conflict`.
+5. A failed check that is not of CI infrastructure: needs fix, by `fix-checks`.
 6. Only a failed check of CI infrastructure, a check that runs, or no check run: the step waits,
    with no verdict.
-7. A plan with an open finding, or with the label `verdict/fix-plan`: needs fix, by `fix-plan`.
+7. A plan with an open finding: needs fix, with no due fix.
 8. An unresolved review thread: needs fix.
 9. A pull request that `draft_readiness` refuses (a delivery whose change is not found, not ticked
    or not archived; a plan text that is a placeholder): needs fix.
+10. A delivery with an acceptance criterion of the issue that no file of the diff names (a plan
+    entry or spec under `openspec/`, or a test under `tests/`): needs fix (#5521).
 
 **Model.** When no rule applies, the model of the task `ai.tasks.review` reads the diff, the plan
 and the issue (`review_facts.read_case`), and says whether the diff does what they ask (a
@@ -43,16 +44,15 @@ that text is judged.
 **Writes.** Only with `confirm` in the mode `on`; else the step returns the verdict and the action
 that it would take, and writes nothing. Before the first write the step reads the pull request
 again, and a head that moved writes nothing. The verdict label replaces the other verdict labels
-that only this step writes; `verdict/fix-plan` stays, because the stage job, the row `plan_drift`
-and the step fix-plan also write it. Then:
+that only this step writes. Then:
 
 - Mergeable: a draft is marked ready (`mark_ready` with the judged head). The pipeline is then done
   with the item until a person merges.
-- Needs fix: the label and the due fix stay for the watch row; `verdict/fix-plan` starts the row
-  fix-plan. A pull request that a bot marked ready becomes a draft again (`mark_draft`), because the
-  fix rows take only a draft; one that a person marked ready stays ready. The watch row holds the
-  ready mark while a verdict label other than `verdict/mergeable` is on the pull request.
-- Discard of the model alone: the label and the comment. An agent decides the close, and a second
+- Needs fix: the label and the due fix stay for the watch row. A pull request that a bot marked
+  ready becomes a draft again (`mark_draft`), because the fix rows take only a draft; one that a
+  person marked ready stays ready. The watch row holds the ready mark while a verdict label other
+  than `verdict/mergeable` is on the pull request.
+- Discard of the model alone: the label and the review. An agent decides the close, and a second
   agent checks the choice (#6024, `SECURITY.md` Agent Steps).
 - Discard of a rule: the step checks the shared branch and the withdraw before the first write,
   marks the start (`review.discard`), deletes the branch with a lease on the judged head
@@ -92,7 +92,6 @@ from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from devops_cli.roadmap.pr_verdict import PullKind, Verdict, verdict_label
 from devops_cli.roadmap.pull_labels import add_pull_labels, remove_pull_labels
 from devops_cli.roadmap.return_item import apply_return, plan_return
-from devops_cli.roadmap.stage.stage_verify import FIX_PLAN_LABEL
 from devops_cli.roadmap.status_sync import job_holds
 from devops_cli.roadmap.steps.comment import Target, post
 from devops_cli.roadmap.steps.fix_checks import is_bot_author
@@ -144,11 +143,9 @@ class DueFix(StrEnum):
 
     FIX_CHECKS = "fix-checks"
     FIX_CONFLICT = "fix-conflict"
-    FIX_PLAN = "fix-plan"
 
 
-# The verdict labels that only the review step writes, so it replaces them. `verdict/fix-plan` has
-# other writers and stays.
+# The verdict labels that only the review step writes, so it replaces them.
 OWN_LABELS: Final[frozenset[str]] = frozenset(
     {
         "verdict/mergeable",
@@ -273,12 +270,6 @@ def _changed_issue(facts: ReviewFacts) -> Judgement | None:
     return None
 
 
-def _fix_of(facts: ReviewFacts, delivery_fix: DueFix | None) -> DueFix | None:
-    """The due fix: `fix-plan` for a plan, which revises the plan on the latest base branch, else
-    the fix of the delivery."""
-    return DueFix.FIX_PLAN if facts.kind is PullKind.PLAN else delivery_fix
-
-
 def _failed_checks(checks: CheckVerdictSummary) -> tuple[list[str], list[str]]:
     """The names of the failed checks of CI infrastructure, and of the other failed checks."""
     failed = [c.name for c in checks.items if c.bucket in (CheckBucket.FAIL, CheckBucket.CANCEL)]
@@ -303,7 +294,7 @@ def _check_rules(facts: ReviewFacts) -> Judgement | Waiting | None:
             Verdict.NEEDS_FIX,
             f"{len(failed)} check(s) failed on the head.",
             tuple(f"check `{name}` failed" for name in failed[:EVIDENCE_LINES]),
-            _fix_of(facts, DueFix.FIX_CHECKS),
+            DueFix.FIX_CHECKS,
         )
     if infra:
         return Waiting(f"Only CI infrastructure failed: {', '.join(infra)}.", infra=True)
@@ -313,24 +304,27 @@ def _check_rules(facts: ReviewFacts) -> Judgement | Waiting | None:
 
 
 def _open_work(facts: ReviewFacts) -> Judgement | None:
-    """Rules 7 to 9: open findings of a plan, unresolved threads, and an incomplete pull request."""
-    if facts.kind is PullKind.PLAN and (facts.findings or FIX_PLAN_LABEL in facts.labels):
-        evidence = facts.findings or (f"the pull request holds `{FIX_PLAN_LABEL}`",)
+    """Rules 7 to 10: open findings of a plan, unresolved threads, an incomplete pull request and an
+    acceptance criterion that no file of the diff names."""
+    if facts.kind is PullKind.PLAN and facts.findings:
         return Judgement(
-            Verdict.NEEDS_FIX,
-            "The plan has open findings.",
-            evidence[:EVIDENCE_LINES],
-            DueFix.FIX_PLAN,
+            Verdict.NEEDS_FIX, "The plan has open findings.", facts.findings[:EVIDENCE_LINES]
         )
     if facts.threads:
         return Judgement(
             Verdict.NEEDS_FIX,
             f"{len(facts.threads)} review thread(s) are not resolved.",
             tuple(f"thread at `{place}`" for place in facts.threads[:EVIDENCE_LINES]),
-            _fix_of(facts, None),
         )
     if facts.incomplete:
-        return Judgement(Verdict.NEEDS_FIX, facts.incomplete, (), _fix_of(facts, None))
+        return Judgement(Verdict.NEEDS_FIX, facts.incomplete)
+    if facts.unmapped:
+        return Judgement(
+            Verdict.NEEDS_FIX,
+            f"{len(facts.unmapped)} acceptance criterion(s) of the issue have no plan entry, spec "
+            "requirement or test in the diff.",
+            tuple(f"criterion `{safe(text, 300)}`" for text in facts.unmapped[:EVIDENCE_LINES]),
+        )
     return None
 
 
@@ -344,7 +338,7 @@ def rule_judgement(facts: ReviewFacts) -> Judgement | Waiting | None:
             Verdict.NEEDS_FIX,
             "The pull request has a merge conflict with its base branch.",
             (f"mergeable state `{facts.mergeable_state or 'dirty'}`",),
-            _fix_of(facts, DueFix.FIX_CONFLICT),
+            DueFix.FIX_CONFLICT,
         )
     if checked := _check_rules(facts):
         return checked
@@ -374,7 +368,7 @@ def model_judgement(facts: ReviewFacts, reply: ReviewReply) -> Judgement:
             reason = f"The model asked for a discard with no evidence in the diff: {reason}"
         case ReplyVerdict.NEEDS_FIX:
             pass
-    return Judgement(Verdict.NEEDS_FIX, reason, evidence, _fix_of(facts, None), source="model")
+    return Judgement(Verdict.NEEDS_FIX, reason, evidence, source="model")
 
 
 # ── The call ─────────────────────────────────────────────────────────────────────────────────
@@ -466,9 +460,25 @@ def _comment(call: ReviewCall, key: str, body: str) -> None:
     post(Target(call.repo, call.pull, client=get_github_session().client), keyed, None, text)
 
 
+def _review(call: ReviewCall, body: str) -> None:
+    """Post `body` as one COMMENT review of the judged head, unless a review of this login already
+    holds the marker of the call key: a call that ended after the review and before the record
+    then writes no second review (#5521). The review never approves."""
+    session = get_github_session()
+    client = session.client
+    marker = f"<!-- devops roadmap review: {call.key} -->"
+    held = any(
+        marker in review.body and review.author == session.login
+        for review in client.list_pull_reviews(call.repo, call.pull)
+    )
+    if not held:
+        text = f"{CONST_ROADMAP_REVIEW_COMMENT_MARKER}\n{marker}\n{body}"
+        client.review_pull(call.repo, call.pull, text, call.status.head_sha)
+
+
 def _acts(judgement: Judgement) -> bool:
     """Whether the step carries out the discard itself: only a discard of a rule. A discard of the
-    model alone gets its label and its comment. An agent decides the close, and a second agent
+    model alone gets its label and its review. An agent decides the close, and a second agent
     checks the choice (#6024)."""
     return judgement.verdict in _DISCARDS and judgement.source == "rule"
 
@@ -575,8 +585,8 @@ def _discard(call: ReviewCall, withdraw: Withdraw, verdict: str) -> None:
     the branch with a lease on the judged head, close the pull request, and return the item. A
     failed delete leaves the pull request open for the next call; after the delete, the next call
     ends the discard on the closed pull request. The return comment on the issue holds `verdict`,
-    as the jobs and refine read the comments of the issue only. Then the comment of the step on
-    the pull request, which held the verdict until now, becomes a link to it (#6194)."""
+    as the jobs and refine read the comments of the issue only. Then a comment of the step on
+    the pull request links to it (#6194). The verdict stays in the review of the head (#5521)."""
     head = call.status.head_sha
     call.store.set_marks(call.item, {ReviewRecordKey.DISCARD: f"{call.pull}:{head}"})
     withdraw(call.status.head_ref, head)
@@ -731,7 +741,7 @@ def write_verdict(
     call: ReviewCall, judgement: Judgement, *, withdraw: Withdraw | None = None
 ) -> ReviewReport:
     """Write the verdict of `call`: read the head again, check the discard before the first write,
-    then comment, label, act and record."""
+    then review, label, act and record."""
     now = get_github_session().client.get_pull_status(call.repo, call.pull)
     if now.head_sha != call.status.head_sha or now.state != "open":
         return call.report(
@@ -752,7 +762,7 @@ def write_verdict(
             "The step review needs a withdraw to discard: the delete of the branch."
         )
     verdict = _verdict_text(call, judgement, label)
-    _comment(call, call.status.head_sha, verdict)
+    _review(call, verdict)
     _relabel(call, label)
     if acts and withdraw is not None:
         _discard(call, withdraw, verdict)

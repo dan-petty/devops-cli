@@ -142,11 +142,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_FIX_CONFLICT_SOFT_CAP,
     DEFAULT_ROADMAP_FIX_CONFLICT_TIER1_MODE,
     DEFAULT_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET,
-    DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS,
-    DEFAULT_ROADMAP_FIX_PLAN_INTERVAL_MINUTES,
-    DEFAULT_ROADMAP_FIX_PLAN_MODE,
-    DEFAULT_ROADMAP_FIX_PLAN_REVISIONS,
-    DEFAULT_ROADMAP_FIX_PLAN_TIME_BUDGET_SECONDS,
     DEFAULT_ROADMAP_IMPLEMENT_COMMAND_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_IMPLEMENT_CONTINUATIONS_PER_ITEM,
     DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_CEILING_SECONDS,
@@ -192,6 +187,10 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RESEARCH_ANSWER_EXPIRY_DAYS,
     DEFAULT_ROADMAP_RESEARCH_MAX_CALLS_PER_RUN,
+    DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
+    DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS,
+    DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS,
+    DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD,
     DEFAULT_ROADMAP_REVIEW_INFRA_WAIT_HOURS,
     DEFAULT_ROADMAP_REVIEW_MODE,
     DEFAULT_ROADMAP_REVIEW_ROUNDS,
@@ -1001,19 +1000,11 @@ class AITasksConfig(BaseModel):
     )
     stage: _JobTask = Field(
         default_factory=AITaskOverride,
-        description="The task of the stage job and of `devops roadmap eval stage`: the planner of a change",
+        description="The task of the stage job: the planner of a change",
     )
     stage_review: _JobTask = Field(
         default_factory=AITaskOverride,
-        description="The task of the verification pass of the stage job and of `devops roadmap eval verify`",
-    )
-    fix_plan: _JobTask = Field(
-        default_factory=AITaskOverride,
-        description="The task of the planner of `devops roadmap step fix-plan`",
-    )
-    fix_plan_review: _JobTask = Field(
-        default_factory=AITaskOverride,
-        description="The task of the verification pass of `devops roadmap step fix-plan`",
+        description="The task of the verification pass of the stage job",
     )
     fix_checks: Annotated[
         AIFixChecksTaskOverride, Variable(fields=(*_TASK_VARIABLES, *_TASK_WINDOW_VARIABLES))
@@ -1584,7 +1575,7 @@ class RoadmapStageConfig(RowCadenceConfig):
         default=False,
     )
     jev_completeness: Annotated[bool, Variable()] = Field(
-        description="Whether the stage_ready row asks TypeSafe Jev if a green plan draft delivers each acceptance criterion of its issue, before it marks the draft ready. A criterion in doubt, a weak test score or an error of Jev keeps the draft a draft and posts one note; the check never marks a draft ready, merges or closes",
+        description="Whether the watch row asks TypeSafe Jev if a green plan draft delivers each acceptance criterion of its issue, before it marks the draft ready. A criterion in doubt, a weak test score or an error of Jev keeps the draft a draft and posts one note; the check never marks a draft ready, merges or closes",
         default=False,
     )
     jev_shadow: Annotated[bool, Variable()] = Field(
@@ -2001,39 +1992,6 @@ class RoadmapIntakeConfig(RowCadenceConfig):
     )
 
 
-class RoadmapFixPlanConfig(RowCadenceConfig):
-    """What the step `fix-plan` and its row of the Service do (#5061), and the cadence of that row
-    (#5470)."""
-
-    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
-
-    interval_minutes: Annotated[int, Variable()] = _interval_minutes(
-        DEFAULT_ROADMAP_FIX_PLAN_INTERVAL_MINUTES
-    )
-
-    mode: Annotated[RowMode, Variable()] = Field(
-        description="What the row fix_plan of the Service does with an open plan pull request that holds the label verdict/fix-plan (ADR 0048). `off` sends no request. `plan` selects the pull request and logs it, with no model call and no write. `on` runs the attempt: the stage planner and the verification pass revise the plan, and a better revision is pushed. The command `devops roadmap step fix-plan --confirm` acts in every mode",
-        default=DEFAULT_ROADMAP_FIX_PLAN_MODE,
-    )
-    time_budget_seconds: Annotated[int, Variable()] = Field(
-        description="The most seconds that one call of the step fix-plan may run, counted from its start. The step compares the time with the budget before each plan run and each review run, so a run that started before the end goes on. When the budget is spent, the attempt makes no more model calls, pushes nothing, keeps the label verdict/fix-plan, comments the open findings and the counts, and logs the result line with the result and the class `timeout`. Keep it below the deadline of the Job that runs the command, with a margin for one more model run and the push",
-        default=DEFAULT_ROADMAP_FIX_PLAN_TIME_BUDGET_SECONDS,
-        ge=1,
-    )
-    head_attempts: Annotated[int, Variable()] = Field(
-        description="The most attempts of the step fix-plan on one head of a plan pull request. A plan with this many attempts on its head waits for a new head. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS,
-        ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS,
-    )
-    revisions: Annotated[int, Variable()] = Field(
-        description="The most revisions that the step fix-plan pushes to one plan pull request. A plan with this many revisions gets no other attempt. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_FIX_PLAN_REVISIONS,
-        ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_FIX_PLAN_REVISIONS,
-    )
-
-
 class RoadmapOpenConfig(RowCadenceConfig):
     """What the row open of the Service does (#5974), and the cadence of that row."""
 
@@ -2115,7 +2073,7 @@ class RoadmapReviewConfig(BaseModel):
         default=DEFAULT_ROADMAP_JOB_TOOLSET,
     )
     mode: Annotated[RowMode, Variable()] = Field(
-        description="What the step `devops roadmap step review` does (ADR 0048). `off` sends no request. `plan` reads the facts of the pull request, asks the model when the facts leave the verdict open, logs the verdict and the action, and writes nothing, also with `--confirm`. `on` with `--confirm` writes the verdict label and the comment and takes the next action: mark the draft ready, leave the due fix, or close the pull request and return the item",
+        description="What the step `devops roadmap step review` does (ADR 0048). `off` sends no request. `plan` reads the facts of the pull request, asks the model when the facts leave the verdict open, logs the verdict and the action, and writes nothing, also with `--confirm`. `on` with `--confirm` writes the verdict label and one COMMENT review and takes the next action: mark the draft ready, leave the due fix, or close the pull request and return the item",
         default=DEFAULT_ROADMAP_REVIEW_MODE,
     )
     rounds: Annotated[int, Variable()] = Field(
@@ -2295,6 +2253,37 @@ class RoadmapResearchConfig(BaseModel):
     )
 
 
+class RoadmapResolveConfig(BaseModel):
+    """The limits of the answer step of `devops roadmap resolve` (#4808, ADR 0048)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    max_questions: Annotated[int, Variable()] = Field(
+        description="The most open questions of one item that one run of `devops roadmap resolve` answers, in the order of the item. A later question waits for a later run. The settings load refuses a value above 4 times the default",
+        default=DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
+    )
+    max_tool_calls: Annotated[int, Variable()] = Field(
+        description="The most model requests, and the most tool calls, of the answer run of one item. A run that reaches the limit stops, and the item gets no answer in that run. The settings load refuses a value above 4 times the default",
+        default=DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_RESOLVE_MAX_TOOL_CALLS,
+    )
+    max_tokens: Annotated[int, Variable()] = Field(
+        description="The most tokens of the answer run of one item. A run that reaches the limit stops, and the item gets no answer in that run. The settings load refuses a value above 4 times the default",
+        default=DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_RESOLVE_MAX_TOKENS,
+    )
+    run_cap_usd: Annotated[float, Variable()] = Field(
+        description="The most USD that one run of `devops roadmap resolve` spends on model calls. The run stops before a model call that would take its spend above the cap. It is a hard ceiling (ADR 0048): the settings load refuses a value above the default, so a higher cap is a pull request that gives the spend for each success",
+        default=DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD,
+        gt=0,
+        le=DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD,
+    )
+
+
 class RoadmapPagesHealthConfig(BaseModel):
     """What the step `pages-health` does (#5154)."""
 
@@ -2375,7 +2364,6 @@ class RoadmapConfig(BaseModel):
     incident: RoadmapIncidentConfig = Field(default_factory=RoadmapIncidentConfig)
     intake: RoadmapIntakeConfig = Field(default_factory=RoadmapIntakeConfig)
     metrics: RoadmapMetricsConfig = Field(default_factory=RoadmapMetricsConfig)
-    fix_plan: RoadmapFixPlanConfig = Field(default_factory=RoadmapFixPlanConfig)
     fix_conflict: RoadmapFixConflictConfig = Field(default_factory=RoadmapFixConflictConfig)
     fix_checks: RoadmapFixChecksConfig = Field(default_factory=RoadmapFixChecksConfig)
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)
@@ -2384,6 +2372,7 @@ class RoadmapConfig(BaseModel):
     project_review: RoadmapProjectReviewConfig = Field(default_factory=RoadmapProjectReviewConfig)
     refine: RoadmapRefineConfig = Field(default_factory=RoadmapRefineConfig)
     research: RoadmapResearchConfig = Field(default_factory=RoadmapResearchConfig)
+    resolve: RoadmapResolveConfig = Field(default_factory=RoadmapResolveConfig)
     model_jobs: Annotated[int, Variable()] = Field(
         description="The most model Jobs that run at once in the cluster, for every repository together: the implement, stage and fix-checks Jobs (#5027, ADR 0049). A fix-checks Job that finds no free place is created suspended, and the implement and stage rows leave its place free, so a fix Job goes before a new implement or stage Job. `roadmap.stage.jobs` and the one implement Job of each repository still hold inside this limit",
         default=DEFAULT_ROADMAP_MODEL_JOBS,

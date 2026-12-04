@@ -9,11 +9,14 @@ that dials only what the egress level allows. `resolve_argocd_endpoint` does the
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import httpx2
 
-from devops_cli.argo.credentials import resolve_argocd_server_and_token
+from devops_cli.argo.credentials import argocd_api_request, resolve_argocd_server_and_token
+from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.http.egress import EgressLevel, configured_level
@@ -51,3 +54,25 @@ def resolve_argocd_endpoint(settings: Settings) -> ArgoCDEndpoint:
     if token:
         headers["Authorization"] = f"Bearer {token}"
     return ArgoCDEndpoint(base_url, headers, configured_level(settings.ai))
+
+
+def read_application(settings: Settings, name: str) -> Mapping[str, Any]:
+    """Read the Argo CD Application `name` through the API of `argocd.url` (#4832).
+
+    The read mints or reads the token of the workstation (`resolve_argocd_endpoint`), so it needs
+    the cluster. It raises the error of the endpoint, of the token or of the request, and a failed
+    request raises `httpx2.HTTPError`.
+    """
+    endpoint = resolve_argocd_endpoint(settings)
+    with endpoint.client() as client:
+        response = argocd_api_request(
+            settings,
+            endpoint.headers,
+            lambda sent: client.get(
+                f"{endpoint.base_url}/api/v1/applications/{name}",
+                headers=sent,
+                timeout=DEFAULT_HTTP_TIMEOUT_SECONDS,
+            ),
+        )
+    application: Mapping[str, Any] = response.json()
+    return application

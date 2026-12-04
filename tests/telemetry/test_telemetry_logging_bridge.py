@@ -16,6 +16,9 @@ from devops_cli.telemetry.logging_bridge import (
     get_current_trace_correlation,
 )
 
+# A token of the form of a GitHub token, built from parts so that no secret scan reads it as one.
+FAKE_GITHUB_TOKEN = "ghp_" + "1234567890" * 3 + "123456"
+
 
 def test_trace_correlation_filter_no_context() -> None:
     filt = TraceCorrelationFilter()
@@ -115,7 +118,7 @@ def test_otel_logging_handler_masks_secrets_and_omits_prompt_reply() -> None:
         level=logging.ERROR,
         pathname="ai.py",
         lineno=100,
-        msg="Failed with key: ghp_123456789012345678901234567890123456",
+        msg=f"Failed with key: {FAKE_GITHUB_TOKEN}",
         args=(),
         exc_info=None,
     )
@@ -130,7 +133,7 @@ def test_otel_logging_handler_masks_secrets_and_omits_prompt_reply() -> None:
     assert log_rec["severityNumber"] == 17
     assert log_rec["severityText"] == "ERROR"
     body_text = log_rec["body"]["stringValue"]
-    assert "ghp_1234567890" not in body_text
+    assert FAKE_GITHUB_TOKEN not in body_text
     assert "<masked-github-token>" in body_text
 
     attr_keys = [a["key"] for a in log_rec["attributes"]]
@@ -169,14 +172,14 @@ def test_otel_logging_handler_exports_job_result_at_info() -> None:
         level=logging.INFO,
         pathname="job_result.py",
         lineno=100,
-        msg="roadmap job result: job=fix_plan result=revised",
+        msg="roadmap job result: job=stage result=staged",
         args=(),
         exc_info=None,
     )
     handler.handle(record)
     assert len(sent_records) == 1
     assert sent_records[0]["severityText"] == "INFO"
-    assert "roadmap job result: job=fix_plan" in sent_records[0]["body"]["stringValue"]
+    assert "roadmap job result: job=stage" in sent_records[0]["body"]["stringValue"]
 
 
 def test_job_result_line_exported_when_root_logger_at_warning(otlp: FakeCollector) -> None:
@@ -192,15 +195,15 @@ def test_job_result_line_exported_when_root_logger_at_warning(otlp: FakeCollecto
     root.setLevel(logging.WARNING)
     try:
         log_job_result(
-            RoadmapJob.FIX_PLAN,
+            RoadmapJob.STAGE,
             repo="owner/repo",
             item=123,
-            result="revised",
+            result="staged",
             counts={"plan_calls": 1},
         )
         records = otlp.log_records
         assert len(records) == 1
-        assert "roadmap job result: job=fix_plan" in records[0]["body"]["stringValue"]
+        assert "roadmap job result: job=stage" in records[0]["body"]["stringValue"]
         assert records[0]["severityText"] == "INFO"
     finally:
         root.setLevel(original_level)

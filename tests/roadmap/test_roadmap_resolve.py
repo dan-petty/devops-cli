@@ -30,6 +30,7 @@ from devops_cli.roadmap.resolve import (
     run_resolve,
     select_resolve_candidates,
 )
+from devops_cli.roadmap.resolve_answer import AnswerReply
 from devops_cli.roadmap.stores.comment_repeat import COMMENT_JOBS
 from devops_cli.roadmap.stores.store import (
     Item,
@@ -39,11 +40,40 @@ from devops_cli.roadmap.stores.store import (
     StageRecordKey,
     install_roadmap_store,
 )
+from tests.support.fakes.model import ModelFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import REPO_ROOT
+from tests.support.roadmap_refine import REPO as REFINE_REPO
+from tests.support.roadmap_refine import git_repo  # noqa: F401
 
 REPO = "example/repo"
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+
+
+class _NoAnswers:
+    """An answerer whose run gives no answer, and a challenger that refutes nothing."""
+
+    def answer(self, item: Item, questions: Any) -> AnswerReply | None:
+        return AnswerReply()
+
+    def refutes(self, answer: str, quotes: Any) -> bool:
+        return False
+
+
+class _NoSources:
+    """A reader that finds no source."""
+
+    def file(self, path: str) -> str | None:
+        return None
+
+    def comment(self, url: str) -> str | None:
+        return None
+
+    def command(self, tool: str, arguments: Any) -> str | None:
+        return None
+
+
+_NO_ANSWERS: dict[str, Any] = {"answerer": _NoAnswers(), "reader": _NoSources()}
 
 
 def _seed_trusted_item(
@@ -106,7 +136,11 @@ def test_resolve_dry_run_sends_zero_requests(
     assert calls == []
 
 
-def test_resolve_plan_mode_writes_nothing(cli: Callable[..., Any]) -> None:
+def test_resolve_plan_mode_writes_nothing(
+    cli: Callable[..., Any],
+    git_repo: Path,  # noqa: F811
+    model_fake: ModelFake,
+) -> None:
     store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
     item = _seed_trusted_item(
         store,
@@ -115,8 +149,19 @@ def test_resolve_plan_mode_writes_nothing(cli: Callable[..., Any]) -> None:
     )
     install_roadmap_store(lambda *_, **__: store)
     store.writes.clear()
+    model_fake.answer(AnswerReply())
 
-    result = cli("roadmap", "resolve", "--repo", REPO, "--plan", "--item", str(item.number))
+    result = cli(
+        "roadmap",
+        "resolve",
+        "--repo",
+        REFINE_REPO,
+        "--source",
+        str(git_repo),
+        "--plan",
+        "--item",
+        str(item.number),
+    )
 
     assert result.exit_code == 0
     assert store.writes == []
@@ -503,11 +548,11 @@ def test_resolve_stop_after_each_write_resumes_cleanly() -> None:
     store.fail_on_next_write = True
 
     with pytest.raises(RuntimeError, match="simulated stop after mark write"):
-        run_resolve(store, repo=REPO, item_number=item.number, now=NOW)
+        run_resolve(store, repo=REPO, item_number=item.number, now=NOW, **_NO_ANSWERS)
 
     # Resume with write interruption cleared; should complete cleanly without duplicate comment.
-    result = run_resolve(store, repo=REPO, item_number=item.number, now=NOW)
-    second = run_resolve(store, repo=REPO, item_number=item.number, now=NOW)
+    result = run_resolve(store, repo=REPO, item_number=item.number, now=NOW, **_NO_ANSWERS)
+    second = run_resolve(store, repo=REPO, item_number=item.number, now=NOW, **_NO_ANSWERS)
 
     resolve_comments = [
         c for c in store.comments_on(item.number) if CONST_ROADMAP_RESOLVE_COMMENT_MARKER in c.body
