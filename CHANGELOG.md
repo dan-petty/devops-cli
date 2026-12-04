@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.284.2](https://github.com/dan-petty/devops-cli/compare/v0.284.1...v0.284.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **lint:** select Ruff's swallowed-error and log rules ([#8412](https://github.com/dan-petty/devops-cli/issues/8412)) ([3acaa31](https://github.com/dan-petty/devops-cli/commit/3acaa31278007d04ad96a42f58e16f2c0ba94a89))
+* **roadmap:** reap the orphans that fill the Service pod process limit ([#8414](https://github.com/dan-petty/devops-cli/issues/8414)) ([e1800d1](https://github.com/dan-petty/devops-cli/commit/e1800d1202b3aec443332bfed9d9e1a1491e9f78))
+
 ## [0.284.1](https://github.com/dan-petty/devops-cli/compare/v0.284.0...v0.284.1) (2026-12-04)
 
 
