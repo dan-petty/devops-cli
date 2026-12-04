@@ -590,7 +590,7 @@ k8s/
 │   ├── alerts/
 │   │   └── inbox.yaml        # PrometheusRule of the person causes of the roadmap
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it
-│   │   ├── kustomization.yaml # configMapGenerator: ConfigMap grafana-devops-cli-dashboards in namespace monitoring
+│   │   ├── kustomization.yaml # configMapGenerator: ConfigMaps grafana-devops-cli-dashboards and grafana-devops-cli-dashboards-2 in namespace monitoring
 │   │   ├── devops-cli.json   # devops-cli commands, reviews, RAG, spend and the roadmap Service
 │   │   ├── devops-ai-rag.json # AI and RAG metrics
 │   │   ├── ai-spend.json     # AI spend and LLM usage
