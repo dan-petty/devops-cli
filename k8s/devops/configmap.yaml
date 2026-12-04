@@ -172,19 +172,19 @@ data:
         installation_id: 1
         slug: devops-cli-service
     # The stage job of the Service (docs/CLUSTER.md, Roadmap service): it stages the Ready items
-    # that this filter names, one stage Job for each free slot of `jobs` and `model_jobs`, in
-    # task groups that each fit `step_tokens`. `limit` applies only to a `devops roadmap stage`
+    # that this filter names, one stage Job for each free slot of `jobs` and `model_jobs`.
+    # `limit` applies only to a `devops roadmap stage`
     # run that a person starts. At `planned_limit` open Planned items it plans only items with the priority
     # P0-Critical or P1-High. A repository's ConfigMap changes the filter; an entry is
     # `family=value` over status, priority, type, value or effort.
     roadmap:
-      # The MCP server that the stage and implement jobs call at `<url>/<role>/mcp`. A job adds
-      # the remote tools of its role only when `roadmap.stage.mcp` or `roadmap.implement.mcp` is
-      # true. A stage Job and a runner Job hold no MCP token (#6518), so with the setting alone
-      # the client sends no token and the server answers 401. The change that turns a client on
-      # also adds its key (DEVOPS_CLI_MCP_STAGE_TOKEN or DEVOPS_CLI_MCP_IMPLEMENT_TOKEN of Secret
-      # devops/devops-cli) to the Job template and to the key list of the admission policy
-      # (k8s/README.md, Cluster Secrets). Both are false, so no job calls this URL now.
+      # The MCP server that the implement job can call at `<url>/<role>/mcp`. A job adds
+      # the remote tools of its role only when `roadmap.implement.mcp` is true. A runner Job
+      # holds no MCP token (#6518), so with the setting alone the client sends no token and the
+      # server answers 401. The change that turns the client on also adds its key
+      # (DEVOPS_CLI_MCP_IMPLEMENT_TOKEN of Secret devops/devops-cli) to the Job template and to
+      # the key list of the admission policy (k8s/README.md, Cluster Secrets). It is false, so
+      # no job calls this URL now.
       mcp:
         url: http://mcp-server.devops.svc.cluster.local:8001
       # valkey-roadmap in this namespace (k8s/devops/valkey-roadmap): the store of the shared state
@@ -214,7 +214,6 @@ data:
           - type=security
         limit: 3
         planned_limit: 20
-        step_tokens: 64000
         # The stage Jobs that run at once in the cluster, for every repository together (#4559).
         # Each Job plans one item in a pod of its own, with one model call in flight.
         jobs: 1
@@ -241,7 +240,7 @@ data:
       open:
         mode: plan
       # The watch row starts one fix-checks Job from CronJob devops-cli-runner for a bot pull
-      # request whose check fails with the class test, lint, types or plan check (#5027). `off`
+      # request whose check fails with the class test, lint or types (#5027). `off`
       # starts none, `plan` runs the step without --confirm, so the Job logs the repair that it
       # would make and writes nothing, and `on` repairs the check and pushes. The code starts in
       # `plan`; by the owner direction of 2026-11-16 this cluster runs `on`, with no week in `plan`.

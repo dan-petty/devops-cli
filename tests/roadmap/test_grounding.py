@@ -7,10 +7,10 @@ import pytest
 from devops_cli.github.client import PullRequestFile
 from devops_cli.roadmap.grounding import ChangedFilesRead, plan_blockers, plan_issue
 
-_TITLE = "docs(spec): plan #3183 add plan-check"
-_BODY = "Plans #3183\n\nWhy and what.\n\nChange: `openspec/changes/3183-add-plan-check/`"
+_TITLE = "docs(spec): plan #3183 add plan-title"
+_BODY = "Plans #3183\n\nWhy and what.\n\nChange: `openspec/changes/3183-add-plan-title/`"
 _FOLDER = PullRequestFile(
-    filename="openspec/changes/3183-add-plan-check/proposal.md", status="added"
+    filename="openspec/changes/3183-add-plan-title/proposal.md", status="added"
 )
 
 
@@ -21,13 +21,13 @@ def _blockers(body: str = _BODY, *files: PullRequestFile) -> list[str]:
 
 def test_a_plan_title_names_its_issue() -> None:
     assert plan_issue(_TITLE) == 3183
-    assert plan_issue("docs(openspec): plan #3183 add plan-check") == 3183
+    assert plan_issue("docs(openspec): plan #3183 add plan-title") == 3183
 
 
 @pytest.mark.parametrize(
     "title",
     [
-        "feat(roadmap): add plan-check",
+        "feat(roadmap): add plan-title",
         "docs(spec): archive 3183-x",
         "docs(spec): plan #x y",
         "docs(openspec): archive 3183-x",
@@ -73,7 +73,7 @@ def test_a_plan_that_adds_no_change_folder_has_one_blocker() -> None:
 def test_a_plan_that_changes_a_file_of_the_folder_has_no_blocker() -> None:
     """A correction of a merged plan changes proposal.md and adds no file (#5315)."""
     correction = PullRequestFile(
-        filename="openspec/changes/3183-add-plan-check/proposal.md", status="modified"
+        filename="openspec/changes/3183-add-plan-title/proposal.md", status="modified"
     )
 
     assert _blockers(_BODY, correction) == []
@@ -81,7 +81,7 @@ def test_a_plan_that_changes_a_file_of_the_folder_has_no_blocker() -> None:
 
 def test_a_plan_that_removes_a_file_of_the_folder_has_one_blocker() -> None:
     removed = PullRequestFile(
-        filename="openspec/changes/3183-add-plan-check/proposal.md", status="removed"
+        filename="openspec/changes/3183-add-plan-title/proposal.md", status="removed"
     )
 
     assert len(_blockers(_BODY, removed)) == 1

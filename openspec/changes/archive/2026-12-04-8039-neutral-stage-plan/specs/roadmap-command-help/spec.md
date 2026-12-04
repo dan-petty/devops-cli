@@ -1,0 +1,8 @@
+## MODIFIED Requirements
+
+### Requirement: Roadmap commands are split by kind across dedicated modules
+`src/devops_cli/commands/roadmap.py` SHALL register the job commands defined in `src/devops_cli/commands/roadmap_jobs.py`, the item commands defined in `src/devops_cli/commands/roadmap_items.py`, and the `eval`, `review`, and `step` sub-apps, while both modules SHALL import their shared store, target, exit, mode, and refuse helpers from `src/devops_cli/commands/roadmap_shared.py`.
+
+#### Scenario: Command module ownership and shared helpers
+- **WHEN** a test inspects `devops_cli.commands.roadmap.app.registered_commands` and `devops_cli.commands.roadmap_shared`
+- **THEN** the job callbacks (`intake`, `refine`, `alternatives`, `retitle`, `consolidate`, `stage`, `implement`, `run`, `repair`) have `__module__ == "devops_cli.commands.roadmap_jobs"`, the item callbacks (`claim`, `release`, `return`, `explain`, `follow`, `inbox`, `registries`) have `__module__ == "devops_cli.commands.roadmap_items"`, `_open_store`, `_target`, `_exit_on_failure`, `_one_mode`, and `_refuse` live in `devops_cli.commands.roadmap_shared`, and every registered command and sub-app remains intact

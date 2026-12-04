@@ -628,10 +628,11 @@ def test_class_by_exception_uses_only_classes_of_the_taxonomy_and_each_type_once
     assert {klass for _, klass in failure_module.CLASS_BY_EXCEPTION} <= set(FailureClass)
 
 
-def test_retry_after_has_a_key_for_each_class_of_class_by_exception_and_no_other() -> None:
+def test_retry_after_has_a_key_for_each_class_of_class_by_exception_and_the_stored_class() -> None:
+    """`plan_unreadable` has no exception now (#8039), and records of earlier releases hold it."""
     assert set(failure_module.RETRY_AFTER) == {
         klass for _, klass in failure_module.CLASS_BY_EXCEPTION
-    }
+    } | {FailureClass.PLAN_UNREADABLE}
 
 
 def test_retry_after_gives_each_class_its_wait() -> None:
@@ -648,14 +649,6 @@ def test_retry_after_gives_each_class_its_wait() -> None:
     assert {
         klass: wait.total_seconds() / 3600 for klass, wait in failure_module.RETRY_AFTER.items()
     } == expected
-
-
-def test_class_by_exception_maps_roadmap_plan_read_back_error_to_plan_unreadable() -> None:
-    from devops_cli.exceptions import RoadmapPlanReadBackError
-    from devops_cli.roadmap.failure import failure_class_of
-
-    err = RoadmapPlanReadBackError(["missing task"], failed_items=[1])
-    assert failure_class_of(err) == FailureClass.PLAN_UNREADABLE
 
 
 def test_retry_after_is_a_table_that_no_caller_can_change() -> None:

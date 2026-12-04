@@ -252,3 +252,4 @@ The pull request of #4792 amends the catalogue on 2026-11-12. It adds the point 
 2026-11-29: Superseded by ADR 0044.
 
 2026-12-01: Fact out of date: the registry holds no `implement.extension` point. One agent run replaced the task-group steps and their token budgets, and the series bound is 92 (#8040).
+2026-12-04: Fact out of date: the decision point `stage.verify_screen` is gone, with the model review of a stage plan (#8039).

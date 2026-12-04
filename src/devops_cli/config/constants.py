@@ -3880,8 +3880,7 @@ CONST_ROADMAP_LIMIT_CEILING_FACTOR: Final[int] = 4
 # The plan run of the stage job (#3037): the commits `git_log` lists, the files `repo_map` maps and
 # the characters of each of its lines (40 lines of 180 characters fit one tool answer), and the
 # characters of the answer of `read_spec`, which a whole requirement can pass the limit of the other
-# tools. The tool calls and the model requests of a run are settings (`roadmap.stage.max_tool_calls`
-# and `roadmap.stage.max_requests`, #5440).
+# tools.
 # A new roadmap Job pod can fail its first MCP connection until kube-router programs the network
 # policy of the pod. The client retries a refused connection for this total budget, with this
 # initial delay and this cap between attempts (#4372).
@@ -3911,7 +3910,7 @@ CONST_ROADMAP_STAGE_VIOLATION_TEXT_MAX_CHARS: Final[int] = 200
 # cap that does not grow with the window. A cap is also at most a share of a small window
 # (`_WINDOW_SHARE_CONTEXT` and `_WINDOW_SHARE_BODY` in the stage module). For the planner window of
 # 65,536 tokens, the hook that ends the tools (`CONST_ROADMAP_INVESTIGATION_REPLY_WINDOW_SHARE`)
-# stops them at 49,152 tokens. That window is too small for a run (`CONST_ROADMAP_STAGE_MIN_TOOL_CALLS`). The request with the prompts and the names of the capabilities
+# stops them at 49,152 tokens. The request with the prompts and the names of the capabilities
 # counts about 41,000 tokens at the caps with code, whose quotes and newlines grow in JSON. The
 # reserve is the room that the first request leaves below that limit for the answers of the tools.
 # `read_spec` gives the capabilities on demand. The context cap leaves about 1,000 tokens for a
@@ -3919,7 +3918,6 @@ CONST_ROADMAP_STAGE_VIOLATION_TEXT_MAX_CHARS: Final[int] = 200
 # the limit (#6103).
 CONST_ROADMAP_STAGE_CONTEXT_MAX_TOKENS: Final[int] = 19_456
 CONST_ROADMAP_STAGE_BODY_MAX_TOKENS: Final[int] = 8_192
-CONST_ROADMAP_STAGE_TOOL_RESERVE_TOKENS: Final[int] = 8_192
 # The comments of the item in the first plan request (#6167): they take the room that the body
 # leaves under its cap, and at most this many tokens of the context cap (at most half of it), so
 # the request is no larger than before. The newest comments come whole; the older ones get a line
@@ -3927,11 +3925,6 @@ CONST_ROADMAP_STAGE_TOOL_RESERVE_TOKENS: Final[int] = 8_192
 # #6058 counts 2,018 tokens, and the comments of #3827 count about 11,000 tokens with one report of
 # a job of 6,791 tokens, so the most recent comments of both fit whole.
 CONST_ROADMAP_STAGE_COMMENTS_MAX_TOKENS: Final[int] = 6_144
-# The least tool calls that a plan run makes before the window ends its tools (#3880). A run that
-# the window stops sooner has read almost none of the code, and the model answers with a
-# placeholder text. At the window of 65,536 tokens, the runs made 4 and 6 calls and failed; at
-# 256,000 tokens, a run made 40 calls and staged the item.
-CONST_ROADMAP_STAGE_MIN_TOOL_CALLS: Final[int] = 8
 # The three extra tools of the planner (#3238). `references` names a text of at most 100
 # characters and lists at most 60 files, with the count of matches of each (the count is exact: the
 # search has no cap for a file). `read_issue` shows the first 1500 characters of a body, the trusted
@@ -4370,10 +4363,10 @@ CONST_ROADMAP_INTAKE_REASON_MARKER: Final[str] = "<!-- devops roadmap intake: re
 # The stage job's comment marker (#2654).
 CONST_ROADMAP_STAGE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap stage -->"
 # The hidden key line of the plan-state comment of a plan pull request (#6197): one comment on the
-# issue of the item for each plan pull request, which the stage job and the step fix-plan edit in
+# issue of the item for each plan pull request, which the stage job edits in
 # place. `{pull}` is the number of the pull request.
 CONST_ROADMAP_PLAN_STATE_KEY: Final[str] = "<!-- devops roadmap plan state #{pull} -->"
-# The hidden line of the comment of one stage run or one fix-plan attempt (#6197): the facts of that
+# The hidden line of the comment of one stage run (#6197): the facts of that
 # run only. A reader of the plan comments of a release before #6197 skips such a comment.
 CONST_ROADMAP_PLAN_EVENT_KEY: Final[str] = "<!-- devops roadmap plan event #{pull} -->"
 # The second marker of the stage job's comment that carries the reason of a rejected plan (#3503):
@@ -4399,9 +4392,9 @@ CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS: Final[int] = 1800
 # cache Valkey (#7293). The admission policy `roadmap-service-jobs` admits these keys in
 # `valueFrom` and no other. A container that holds the App key also reads the password of the
 # cache, so the shared tier of the project brain answers in a Job as it does in the Service. The
-# container `agent` of a runner Job holds only the key of the gateway. The MCP clients of the
-# stage and implement jobs are off (`roadmap.stage.mcp`, `roadmap.implement.mcp`), and the MCP
-# server accepts one token for every role, so the pods get no MCP token.
+# container `agent` of a runner Job holds only the key of the gateway. The stage and implement
+# jobs have no MCP client, and the MCP server accepts one token for every role, so the pods get
+# no MCP token.
 CONST_ROADMAP_STAGE_JOB_SECRET_KEYS: Final[tuple[str, ...]] = (
     "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
     "DEVOPS_CLI_AI_API_KEY",
@@ -4419,7 +4412,7 @@ CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS: Final[int] = 600
 CONST_ROADMAP_STAGE_FREE_EVICTIONS: Final[int] = 3
 # The comment marker of `devops roadmap retitle` (#3486).
 CONST_ROADMAP_RETITLE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap retitle -->"
-# The marker of the comments of the step `fix-plan` (#5061). The step is gone (#8039), and its
+# The marker of the comments of a removed step (#5061). The step is gone (#8039), and its
 # comments stay on the plan pull requests, so a job still reads them as comments of a job.
 CONST_ROADMAP_FIX_PLAN_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-plan -->"
 # The marker of the comment of the step `review` (#5969): one comment for each head that it judges,

@@ -107,23 +107,19 @@ The module `failure.py` SHALL hold the tuple `CLASS_BY_EXCEPTION` of (exception 
 
 #### Scenario: A mapped exception
 - **WHEN** a test gives each mapped exception type to `failure_class_of`
-- **THEN** `RoadmapPlanReadBackError` gives `plan_unreadable`, `RoadmapItemChangedError` gives `head_moved`, `StructuredOutputValidationError` gives `parser`, `AIKeySpendLimitError` gives `spend_limit`, `AIClientError` gives `provider`, `RoadmapStageError` gives `plan_defect`, and `GitHubOperationError`, `GitOperationError`, `ToolExecutionError` and `DevOpsCLIError` give `ci_infra`
-
-#### Scenario: A specific type comes before its parent
-- **WHEN** the exception is a `RoadmapPlanReadBackError`
-- **THEN** the class is `plan_unreadable` and not `plan_defect`
+- **THEN** `RoadmapItemChangedError` gives `head_moved`, `StructuredOutputValidationError` gives `parser`, `AIKeySpendLimitError` gives `spend_limit`, `AIClientError` gives `provider`, `RoadmapStageError` gives `plan_defect`, and `GitHubOperationError`, `GitOperationError`, `ToolExecutionError` and `DevOpsCLIError` give `ci_infra`
 
 #### Scenario: A subclass with no entry
 - **WHEN** the exception is a subclass of a mapped type that has no entry of its own
 - **THEN** the class is the class of its parent
 
 ### Requirement: A step has a name
-The module `failure.py` SHALL hold `StepName`, a string enum of the steps that the jobs name: `plan`, `apply`, `investigate`, `place`, and the steps that only the metric `devops_cli_roadmap_step_seconds` names. A failed job SHALL record only a step that it records today. A stored step SHALL stay a string that `StepName` reads. The values SHALL be unique one-word strings.
+The module `failure.py` SHALL hold `StepName`, a string enum of the steps that the jobs name: `plan`, `apply`, `investigate`, `place`, and the steps that only the metric `devops_cli_roadmap_step_seconds` names, such as `select` and `publish`. A failed job SHALL record only a step that it records today. A stored step SHALL stay a string that `StepName` reads. The values SHALL be unique one-word strings.
 
 #### Scenario: The step names
 - **WHEN** a test reads the values of `StepName`
-- **THEN** it finds `plan`, `apply`, `investigate`, `place`, `select`, `gate`, `review` and `publish`, each once, and each one word
-- **AND** only the metric names `select`, `gate`, `review` and `publish`
+- **THEN** it finds `plan`, `apply`, `investigate`, `place`, `select` and `publish`, each once, and each one word
+- **AND** only the metric names `select` and `publish`
 
 #### Scenario: An old record
 - **WHEN** a record of a failed stage item holds the step `plan` written before the new members existed

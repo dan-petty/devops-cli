@@ -20,13 +20,6 @@ How the package loads a task prompt by name from its `ai/tasks/` folder, and the
 - **WHEN** a caller loads `../personas/devsecops/role.md`
 - **THEN** `TaskPromptNotFoundError` is raised and its message names `role.md`
 
-### Requirement: A prompt read with no context keeps its markers
-`load_task_prompt` MUST return the stripped file text without rendering it.
-
-#### Scenario: The call-budget and GitHub prompts keep their markers
-- **WHEN** a test loads `roadmap_stage_tools.md` and `benchmark_embedding_eval_pairs.md`
-- **THEN** the texts hold `{{plan_calls_advised}}` and `${{ github.workflow }}-${{ github.ref }}`
-
 ### Requirement: fill_prompt is removed
 The source MUST NOT hold `fill_prompt` or `PROGRAMS_PLACEHOLDER`.
 
@@ -40,3 +33,10 @@ The change MUST NOT add a template dependency, and Jinja2 stays at version 3.1.6
 #### Scenario: Read the dependency list
 - **WHEN** A test reads the project dependency list.
 - **THEN** Jinja2 3.1.6 is present and no template library is added.
+
+### Requirement: A prompt read with no context keeps its marker text
+`load_task_prompt` MUST return the stripped file text without rendering it.
+
+#### Scenario: The GitHub prompt keeps its markers
+- **WHEN** a test loads `benchmark_embedding_eval_pairs.md`
+- **THEN** the text holds `${{ github.workflow }}-${{ github.ref }}`

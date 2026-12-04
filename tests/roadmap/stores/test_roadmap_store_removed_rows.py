@@ -1,4 +1,4 @@
-"""A record or a comment that the step `fix-plan` wrote is read without an error after the step is
+"""A record or a comment that the removed plan repair step wrote is read without an error after the step is
 gone (#8039): the keys and the marker stay in stored data, and no code reads them."""
 
 from __future__ import annotations

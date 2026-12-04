@@ -222,9 +222,9 @@ tests:
         values: "0+100000x8"
       - series: 'devops_cli_service_fix_checks_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", result="ready"}'
         values: "0+2x8"
-      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="stage.verify_screen", resolver="fallback", band="none", mode="shadow"}'
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="alternatives.reply_fixable", resolver="fallback", band="none", mode="shadow"}'
         values: "0+1x8"
-      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="stage.verify_screen", resolver="rule", band="continue", mode="shadow"}'
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", point="alternatives.reply_fixable", resolver="rule", band="continue", mode="shadow"}'
         values: "0+3x8"
     promql_expr_test:
       - panel: "Outcomes: plan PRs per day by repository"
@@ -257,9 +257,9 @@ tests:
         expr: 'sum by (point, resolver, band) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 3600'
         eval_time: 2h
         exp_samples:
-          - labels: '{band="none", point="stage.verify_screen", resolver="fallback"}'
+          - labels: '{band="none", point="alternatives.reply_fixable", resolver="fallback"}'
             value: 4
-          - labels: '{band="continue", point="stage.verify_screen", resolver="rule"}'
+          - labels: '{band="continue", point="alternatives.reply_fixable", resolver="rule"}'
             value: 12
       - panel: "Decisions: fallback share by point"
         ref_id: A
@@ -267,5 +267,5 @@ tests:
         expr: '(sum by (point) (rate(devops_cli_decision_point_total{job=~"$job",resolver="fallback"}[$__rate_interval])) or sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval])) * 0) / sum by (point) (rate(devops_cli_decision_point_total{job=~"$job"}[$__rate_interval]))'
         eval_time: 2h
         exp_samples:
-          - labels: '{point="stage.verify_screen"}'
+          - labels: '{point="alternatives.reply_fixable"}'
             value: 0.25

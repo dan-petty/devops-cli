@@ -414,14 +414,13 @@ serverFiles:
             annotations:
               summary: 'Issue #{{ $labels.issue }} of {{ $labels.repo }} has {{ printf "%.0f" $value }} branches on origin'
               description: "Issue {{ $labels.issue }} of {{ $labels.repo }} has held more than one branch on origin for 1 hour. Run git ls-remote --heads origin on the repository and read the two branches. The cleanup row deletes the orphan, rejected and App-only ones (docs/CLUSTER.md, Roadmap service)."
-      # The tools of the stage planner that no run called (#3240). Each plan run adds 0 to the call
+      # The tools of the jobs that run a toolset and that no run called (#3240). Each run adds 0 to the call
       # counter for every tool of its toolset, so a tool has a series before a run calls it, and
       # the rule needs no list of tool names. The call count of 7 days sums the outcomes of a tool.
       # A series that is younger than 7 days has no sample before the window, so it stays quiet: a
       # new tool gets 7 days. The runs are the observations of the native histogram of the
       # calls per run, of the same row and toolset. A tool that leaves the toolset keeps its alert
-      # until its series leaves the 7 days. The planner runs in the stage Jobs, whose series have
-      # the job roadmap-stage (#4559).
+      # until its series leaves the 7 days.
       - name: roadmap-service-tools
         rules:
           - alert: RoadmapServiceToolUnused

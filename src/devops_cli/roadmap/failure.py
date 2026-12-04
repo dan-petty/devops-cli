@@ -66,7 +66,6 @@ from devops_cli.exceptions import (
     GitHubOperationError,
     GitOperationError,
     RoadmapItemChangedError,
-    RoadmapPlanReadBackError,
     RoadmapStageError,
     ToolExecutionError,
 )
@@ -97,7 +96,9 @@ class FailureClass(StrEnum):
     LIMIT_REACHED = "limit_reached"
     OUTSIDE_PLAN = "outside_plan"
     GIT_CONFIG = "git_config"
-    PLAN_UNREADABLE = "plan_unreadable"
+    PLAN_UNREADABLE = (
+        "plan_unreadable"  # No code raises it now; records of earlier releases hold it.
+    )
     FORM_CHECK = "form_check"
     SPEND_LIMIT = "spend_limit"
 
@@ -106,9 +107,8 @@ class StepName(StrEnum):
     """The step of a job that failed. The stage job records `plan` and `apply` with the class of
     the failure (#4056), refine records `investigate` (the model call that reads the item), and
     intake records `place` (the write of a candidate to the roadmap) (#4061), and consolidate
-    records `judge` (the proposal and the refutation of one shortlist) (#3740). `select`, `gate` and
-    `review` are labels of the step seconds of the stage job (#4066): a failed gate or review is
-    still recorded with the step `plan`. `publish` is a label of the step seconds of the implement
+    records `judge` (the proposal and the refutation of one shortlist) (#3740). `select` is a
+    label of the step seconds of the stage job (#4066). `publish` is a label of the step seconds of the implement
     job (#4067). A job that records or times a step adds a member here."""
 
     PLAN = "plan"
@@ -116,8 +116,6 @@ class StepName(StrEnum):
     INVESTIGATE = "investigate"
     PLACE = "place"
     SELECT = "select"
-    GATE = "gate"
-    REVIEW = "review"
     PUBLISH = "publish"
     JUDGE = "judge"
     READ = "read"
@@ -181,7 +179,6 @@ CLASS_BY_EXCEPTION: Final[tuple[tuple[type[DevOpsCLIError], FailureClass], ...]]
     (StructuredOutputValidationError, FailureClass.PARSER),
     (AIKeySpendLimitError, FailureClass.SPEND_LIMIT),
     (AIClientError, FailureClass.PROVIDER),
-    (RoadmapPlanReadBackError, FailureClass.PLAN_UNREADABLE),
     (RoadmapStageError, FailureClass.PLAN_DEFECT),
     (GitHubOperationError, FailureClass.CI_INFRA),
     (GitOperationError, FailureClass.CI_INFRA),

@@ -27,7 +27,7 @@ Each `openspec` run of `devops openspec check` SHALL set `XDG_CONFIG_HOME` and `
 - **THEN** every `openspec` run has one `HOME`, which is its `XDG_CONFIG_HOME` and not the home of the person
 
 ### Requirement: The gate runs the OpenSpec that npm installed in the checkout
-`devops openspec check`, `devops openspec regenerate`, `devops openspec archive`, `devops openspec new` and `devops roadmap plan-check` SHALL run `node_modules/.bin/openspec` of the checkout when that file exists, in place of the `openspec` on PATH, and the version error of `regenerate` SHALL name its path. With no such file, they SHALL run the `openspec` on PATH.
+`devops openspec check`, `devops openspec regenerate`, `devops openspec archive`, and `devops openspec new` SHALL run `node_modules/.bin/openspec` of the checkout when that file exists, in place of the `openspec` on PATH, and the version error of `regenerate` SHALL name its path. With no such file, they SHALL run the `openspec` on PATH.
 
 #### Scenario: The project install runs with no openspec on PATH
 - **WHEN** the checkout holds `node_modules/.bin/openspec` and PATH resolves no `openspec`

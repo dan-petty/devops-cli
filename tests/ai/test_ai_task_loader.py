@@ -45,7 +45,6 @@ def _tasks_dir() -> Path:
 def test_a_prompt_keeps_its_markers() -> None:
     """#4633: a prompt keeps its markers, so a caller that fills its own markers, and a benchmark
     prompt with a GitHub expression, keep working."""
-    assert "{{review_calls_advised}}" in load_task_prompt("roadmap_stage_verify_tools.md")
     assert "${{ github.workflow }}-${{ github.ref }}" in load_task_prompt(
         "benchmark_embedding_eval_pairs.md"
     )

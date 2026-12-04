@@ -86,7 +86,7 @@ The rounds of the lane that holds `intake` and the scoped intake of each deliver
 - **THEN** The store of `metrics` loads the snapshot in `listing-metrics`, the store of `intake` the snapshot in `listing`, and the store of `refine` the snapshot in `listing-refine`, each under the shared tier
 
 #### Scenario: A status round with a kept snapshot
-- **WHEN** The lane `stage_ready` ran one round, and a second round is due
+- **WHEN** The lane `status` ran one round, and a second round is due
 - **THEN** The second round sends one listing request, with `since=<watermark>`
 
 #### Scenario: The newer copy of the two tiers

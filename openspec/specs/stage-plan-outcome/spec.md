@@ -12,7 +12,7 @@ A `stage` result line for a staged item SHALL carry `plan=<n>` identifying the o
 
 #### Scenario: Stage job result line names the plan
 
-- **WHEN** `run_stage_job` or `StageWriter` emits a `result=staged` result line after creating or updating plan pull request `5`
+- **WHEN** `StageWriter` emits a `result=staged` result line after creating or updating plan pull request `5`
 - **THEN** the logged result line includes `plan=5`
 
 ### Requirement: Plan outcome classifier and funnel grade stage deterministically

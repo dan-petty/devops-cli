@@ -67,11 +67,11 @@ For each workflow and repository the report SHALL give the counts, `p`, the inte
 - **THEN** `devops docs check` names the page as out of date
 
 ### Requirement: The report reads the result lines of the Service and the Job pods, in both forms
-Each query of `devops roadmap eval grades` SHALL select the containers `service`, `stage`, `fix-plan`, `prepare` and `publish` of `devops`, SHALL count only a line that starts with `roadmap job result:` after the parse, and SHALL parse a JSON line by its `message` field and a plain line as it is. A plain line SHALL NOT make Loki refuse a query. The base of the queries SHALL be one constant, and each query of the dashboard row `Roadmap Job Success` SHALL start with it.
+Each query of `devops roadmap eval grades` SHALL select the containers `service`, `stage`, `prepare` and `publish` of `devops`, SHALL count only a line that starts with `roadmap job result:` after the parse, and SHALL parse a JSON line by its `message` field and a plain line as it is. A plain line SHALL NOT make Loki refuse a query. The base of the queries SHALL be one constant, and each query of the dashboard row `Roadmap Job Success` SHALL start with it.
 
 #### Scenario: A JSON line of the Service and plain lines of two Job pods
-- **WHEN** Loki holds one JSON line of the Service with `job=implement`, one plain line on stderr of a fix-plan Job pod with `job=fix_plan`, and one plain line on stderr of a stage Job pod with `job=stage`
-- **THEN** the report gives 1 attempt to each of `implement`, `fix_plan` and `stage`
+- **WHEN** Loki holds one JSON line of the Service with `job=implement`, and one plain line on stderr of a stage Job pod with `job=stage`
+- **THEN** the report gives 1 attempt to each of `implement` and `stage`
 
 #### Scenario: A line in the log of a runner pod
 - **WHEN** Loki also holds a plain result line in the container `runner` of a Job pod
@@ -82,38 +82,11 @@ Each query of `devops roadmap eval grades` SHALL select the containers `service`
 - **THEN** its query starts with the base of the report
 
 ### Requirement: One workflow label records each verdict of a bot pull request
-The package SHALL declare the workflow labels `verdict/mergeable`, `verdict/fix-plan`, `verdict/fix-implementation`, `verdict/discard-plan`, `verdict/discard-implementation` and `verdict/issue-changed`. A plan pull request SHALL read `verdict/fix-plan` and `verdict/discard-plan`, and a delivery pull request SHALL read `verdict/fix-implementation` and `verdict/discard-implementation`. Both kinds SHALL read `verdict/mergeable` and `verdict/issue-changed`.
+The package SHALL declare the workflow labels `verdict/mergeable`, `verdict/fix-implementation`, `verdict/discard-plan`, `verdict/discard-implementation` and `verdict/issue-changed`. A plan pull request SHALL read `verdict/fix-implementation` and `verdict/discard-plan`, and a delivery pull request SHALL read `verdict/fix-implementation` and `verdict/discard-implementation`. Both kinds SHALL read `verdict/mergeable` and `verdict/issue-changed`.
 
 #### Scenario: The verdict labels of each kind
 - **WHEN** the verdict labels of a plan and of a delivery are read
-- **THEN** the plan reads `verdict/mergeable`, `verdict/fix-plan`, `verdict/discard-plan` and `verdict/issue-changed`, the delivery reads `verdict/mergeable`, `verdict/fix-implementation`, `verdict/discard-implementation` and `verdict/issue-changed`, and each label is a workflow label
-
-### Requirement: The first verdict label scores a bot pull request
-A bot pull request whose title at its first verdict label event starts with `docs(spec): plan #` or `docs(openspec): plan #` SHALL score stage; others SHALL score implement. The search SHALL read `LABELED_EVENT` and `RENAMED_TITLE_EVENT` (`previousTitle`) with `pageInfo.hasNextPage` in one `timelineItems` call and raise `GitHubUnreadError` on overflow. Unlabeled PRs SHALL use the current title, and cross-kind first labels SHALL stay unscored.
-
-#### Scenario: A plan that needs a fix and then can merge
-- **WHEN** the label events of a plan pull request are `type/docs`, `verdict/fix-plan` and `verdict/mergeable`, in this order, and the step fix-plan removed `verdict/fix-plan`
-- **THEN** the verdict of the plan is needs fix
-
-#### Scenario: A delivery with the label of a plan
-- **WHEN** the label events of a delivery pull request are `type/feature`, `verdict/fix-plan` and `verdict/mergeable`
-- **THEN** the delivery is unscored, and the read logs that its first verdict label is a label of the other kind
-
-#### Scenario: The old label
-- **WHEN** the label events of a plan pull request are `plan/needs-fix` and `verdict/mergeable`
-- **THEN** the verdict of the plan is mergeable
-
-#### Scenario: Plan verdict before rename
-- **WHEN** a bot pull request opens with a plan title, gets `verdict/mergeable`, and later renames to a delivery title
-- **THEN** `read_bot_pulls` returns `PullKind.PLAN` with `Verdict.MERGEABLE` and counts it for stage
-
-#### Scenario: Delivery verdict after rename
-- **WHEN** a bot pull request opens with a plan title, renames to a delivery title, and gets `verdict/fix-implementation`
-- **THEN** `read_bot_pulls` returns `PullKind.DELIVERY` with `Verdict.NEEDS_FIX` and counts it for implement
-
-#### Scenario: More than one page of timeline events
-- **WHEN** GitHub returns `timelineItems.pageInfo.hasNextPage` as true on a pull request
-- **THEN** `read_bot_pulls` raises `GitHubUnreadError` naming the pull request number and timeline page limit
+- **THEN** the plan reads `verdict/mergeable`, `verdict/fix-implementation`, `verdict/discard-plan` and `verdict/issue-changed`, the delivery reads `verdict/mergeable`, `verdict/fix-implementation`, `verdict/discard-implementation` and `verdict/issue-changed`, and each label is a workflow label
 
 ### Requirement: eval grades reads the bot pull requests of the window with one search
 `devops roadmap eval grades` SHALL read the pull requests of the bot of `service.github_app.slug` that changed in the window, with their label and rename events, head branch, state, draft flag, and creation time, in one GraphQL search per 100 pull requests (`--repo` scopes the search). When the verdict read raises `GitHubUnreadError`, `grade_report` SHALL record `verdict_error`, keep all Loki rows, and render `verdicts not read: <reason>`.
@@ -129,21 +102,6 @@ A bot pull request whose title at its first verdict label event starts with `doc
 #### Scenario: GitHub verdict read fails while Loki succeeds
 - **WHEN** Loki returns grade rows and the GitHub verdict read raises `GitHubUnreadError`
 - **THEN** `devops roadmap eval grades` prints `verdicts not read: <reason>` and keeps the Loki grade rows
-
-### Requirement: The report gives the verdict score beside the attempt ratio
-For the stage and implement rows the report SHALL give the pull requests, the open and the unscored ones, the count and the share of each verdict over the pull requests with a verdict, the attempt ratio `p`, and the verdict score `(mergeable + w × needs fix) / (mergeable + needs fix + discards)`, where `w` is `roadmap.verdict_partial_score` (default 0.5). Issue changed SHALL stay out of the score.
-
-#### Scenario: The score of stage
-- **WHEN** the plan pull requests of the window have the first verdicts mergeable, mergeable, needs fix, discard plan and issue changed, and one plan has no verdict
-- **THEN** the stage row gives 6 pull requests, 1 open, the share 0.4 of mergeable, and the score 0.625
-
-#### Scenario: A delivery that needs a fix and a delivery with the label of a plan
-- **WHEN** one delivery pull request has the first verdict label `verdict/fix-implementation` and one has `verdict/fix-plan`
-- **THEN** the implement row gives 2 pull requests, 1 unscored, 1 needs fix and the score 0.5
-
-#### Scenario: The partial score setting
-- **WHEN** `roadmap.verdict_partial_score` is 1 and the plan pull requests have the first verdicts mergeable and needs fix
-- **THEN** the stage score is 1.0
 
 ### Requirement: Each wait that refine sets is a success
 The success set of refine (`SUCCESS_RESULTS[RoadmapJob.REFINE]`) SHALL hold each value of `NextStep` that is a wait: `ready`, `person`, `split`, `blocked`, `alternatives` and `edit`. It SHALL NOT hold `retry`, `failed` or `none`. A test SHALL fail when a value of `NextStep` other than `retry`, `failed` and `none` is not in the set.
@@ -243,19 +201,12 @@ The report SHALL NOT split a query when Loki returns HTTP 400 without `maximum n
 - **WHEN** Loki answers HTTP 400 with `parse error`
 - **THEN** `grade_report` sends one query and raises `ServiceRequestError` with status 400
 
-### Requirement: One fix-plan label constant
-Every reader and writer of `verdict/fix-plan` under `src/devops_cli/roadmap` SHALL import `FIX_PLAN_LABEL` from `workflow_labels.py` (re-exported by `stage_verify.py`), with only that single literal declaration in `workflow_labels.py`. A test SHALL verify `VERDICT_LABELS[PullKind.PLAN][FIX_PLAN_LABEL]` equals `Verdict.NEEDS_FIX`.
-
-#### Scenario: Single source and VERDICT_LABELS match
-- **WHEN** a test inspects `FIX_PLAN_LABEL` from `stage_verify.py` and scans `src/devops_cli/roadmap`
-- **THEN** `VERDICT_LABELS[PullKind.PLAN][FIX_PLAN_LABEL]` is `Verdict.NEEDS_FIX` and no other module defines the literal `verdict/fix-plan`
-
 ### Requirement: Six verdict labels in docs
-ADR 0021 Status History and `github_project_management.md` SHALL list all six verdict labels (`verdict/mergeable`, `verdict/fix-plan`, `verdict/discard-plan`, `verdict/issue-changed`, `verdict/fix-implementation`, and `verdict/discard-implementation`), and ADR 0021 Status History SHALL note that `plan/needs-fix` is out of date while preserving the accepted body hash.
+ADR 0021 Status History and `github_project_management.md` SHALL list all five verdict labels (`verdict/mergeable`, `verdict/discard-plan`, `verdict/issue-changed`, `verdict/fix-implementation`, and `verdict/discard-implementation`), and ADR 0021 Status History SHALL note that `plan/needs-fix` is out of date while preserving the accepted body hash.
 
 #### Scenario: Documents match VERDICT_LABELS
 - **WHEN** a test compares every label key in `VERDICT_LABELS` against ADR 0021 Status History and `github_project_management.md`
-- **THEN** all six labels appear in both files and ADR 0021 Status History records that `plan/needs-fix` was replaced
+- **THEN** all five labels appear in both files and ADR 0021 Status History records that `plan/needs-fix` was replaced
 
 ### Requirement: Grades command stops before the request when no Loki URL is set
 `devops roadmap eval grades` MUST stop before a Loki request with an error that names `loki.url` when no `--loki-url` or `loki.url` setting is configured.
@@ -402,3 +353,37 @@ The report SHALL show `frontier candidate, held by the owner` when a frontier ca
 #### Scenario: A frontier candidate on a held model
 - **WHEN** a frontier candidate names the route or model `claude-sonnet-5-5`
 - **THEN** the report shows `frontier candidate, held by the owner` and starts no trial
+
+### Requirement: The first verdict label scores a bot pull request by its kind
+A bot pull request whose title at its first verdict label event starts with `docs(spec): plan #` or `docs(openspec): plan #` SHALL score stage; others SHALL score implement. The search SHALL read `LABELED_EVENT` and `RENAMED_TITLE_EVENT` (`previousTitle`) with `pageInfo.hasNextPage` in one `timelineItems` call and raise `GitHubUnreadError` on overflow. Unlabeled PRs SHALL use the current title, and cross-kind first labels SHALL stay unscored.
+
+#### Scenario: A plan that needs a fix and then can merge
+- **WHEN** the label events of a plan pull request are `type/docs`, `verdict/fix-implementation` and `verdict/mergeable`, in this order, and the step `fix-checks` removed `verdict/fix-implementation`
+- **THEN** the verdict of the plan is needs fix
+
+#### Scenario: The old label
+- **WHEN** the label events of a plan pull request are `plan/needs-fix` and `verdict/mergeable`
+- **THEN** the verdict of the plan is mergeable
+
+#### Scenario: Plan verdict before rename
+- **WHEN** a bot pull request opens with a plan title, gets `verdict/mergeable`, and later renames to a delivery title
+- **THEN** `read_bot_pulls` returns `PullKind.PLAN` with `Verdict.MERGEABLE` and counts it for stage
+
+#### Scenario: Delivery verdict after rename
+- **WHEN** a bot pull request opens with a plan title, renames to a delivery title, and gets `verdict/fix-implementation`
+- **THEN** `read_bot_pulls` returns `PullKind.DELIVERY` with `Verdict.NEEDS_FIX` and counts it for implement
+
+#### Scenario: More than one page of timeline events
+- **WHEN** GitHub returns `timelineItems.pageInfo.hasNextPage` as true on a pull request
+- **THEN** `read_bot_pulls` raises `GitHubUnreadError` naming the pull request number and timeline page limit
+
+### Requirement: The report gives the verdict score and the attempt ratio
+For the stage and implement rows the report SHALL give the pull requests, the open and the unscored ones, the count and the share of each verdict over the pull requests with a verdict, the attempt ratio `p`, and the verdict score `(mergeable + w × needs fix) / (mergeable + needs fix + discards)`, where `w` is `roadmap.verdict_partial_score` (default 0.5). Issue changed SHALL stay out of the score.
+
+#### Scenario: The score of stage
+- **WHEN** the plan pull requests of the window have the first verdicts mergeable, mergeable, needs fix, discard plan and issue changed, and one plan has no verdict
+- **THEN** the stage row gives 6 pull requests, 1 open, the share 0.4 of mergeable, and the score 0.625
+
+#### Scenario: The partial score setting
+- **WHEN** `roadmap.verdict_partial_score` is 1 and the plan pull requests have the first verdicts mergeable and needs fix
+- **THEN** the stage score is 1.0

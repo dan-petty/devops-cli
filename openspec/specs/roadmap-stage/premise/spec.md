@@ -47,28 +47,6 @@ The probes of one item SHALL run at most 10 git commands. When the issue cites m
 - **WHEN** the probe runs for an issue that cites a missing path, a missing identifier and a present path
 - **THEN** every command it ran is `cat-file`, `grep` or `log`, and `git status --porcelain` of the checkout is empty
 
-### Requirement: The prompt asks feasibility to quote the probes
-The prompt of the stage job SHALL tell the model that `probes` holds the result of read-only commands at the staging commit, SHALL ask `feasibility` to quote the lines of `probes` that confirm the premise, and SHALL tell the model that the reply has no key to report a false premise: when the issue cannot be built as written, `feasibility` says so with the evidence and the plan holds no code that compensates for it.
-
-#### Scenario: The prompt names the probes
-- **WHEN** the stage prompt loads
-- **THEN** it names `probes`, asks `feasibility` to quote the probes, and does not name `premise_failed` as a key to set
-
-### Requirement: Feasibility quotes a probe line
-When `probes` is not empty, the stage job SHALL refuse a `feasibility` list that holds no line of `probes` word for word.
-
-#### Scenario: No quoted probe
-- **WHEN** `probes` holds `def f(): pass` and `feasibility` holds `The function exists.`
-- **THEN** `check_proposal` returns a problem that names `feasibility` and the quote rule.
-
-#### Scenario: Exact probe quote
-- **WHEN** `probes` holds `def f(): pass` and `feasibility` holds `The probe shows def f(): pass.`
-- **THEN** `check_proposal` returns no quote problem.
-
-#### Scenario: A job that read no probe is not judged
-- **WHEN** `probes` is empty and `feasibility` holds `The function exists.`
-- **THEN** `check_proposal` returns no quote problem.
-
 ### Requirement: The probe names the files of a cited bare name
 When a cited path is no file at the root of the staging commit and the staged tree holds files with the same name under a folder, the stage probe SHALL name those files and give the existing file as the candidate.
 
@@ -87,20 +65,6 @@ When a cited path is no file at the root of the staging commit and the staged tr
 #### Scenario: Same-name files stay bounded
 - **WHEN** Six files of the staged tree carry the name of the cited path and the root holds none of them.
 - **THEN** The probe names at most five of them, in sorted order.
-
-### Requirement: The stage prompt names a sample file by a bare name
-The stage prompt `src/devops_cli/ai/tasks/roadmap_stage_change.md` SHALL tell the planner to write a sample file that a test writes at run time, and that no group creates, as a bare name with no folder.
-
-#### Scenario: The prompt holds the bare-name rule
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_stage_change.md`
-- **THEN** the text names `test_sample.py` as a bare name and says that a name with a folder is read as a path of the repository
-
-### Requirement: The prompt asks for the preconditions of a called function
-The stage prompt SHALL ask for one `feasibility` line for each called function whose arguments need a checkout, a client or a network.
-
-#### Scenario: The stage prompt loads
-- **WHEN** The stage job loads `src/devops_cli/ai/tasks/roadmap_stage_change.md`.
-- **THEN** The prompt text names a checkout, a client and a network as preconditions to state in `feasibility`.
 
 ### Requirement: A cited class field is probed at the staging commit
 The premise probe SHALL read a cited `Class.field` reference as a class field when the staging

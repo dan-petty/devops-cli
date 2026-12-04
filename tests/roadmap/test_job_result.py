@@ -47,12 +47,12 @@ def test_a_line_holds_the_job_the_item_the_result_its_class_and_counts_in_order(
             12,
             "failed",
             failure=FailureClass.PROVIDER,
-            counts={"plan_calls": 2, "gate_returns": 1, "tokens": 900},
+            counts={"plan_calls": 2, "returns": 1, "tokens": 900},
         )
 
     assert result_lines(caplog) == [
         "roadmap job result: job=stage repo=owner/repo item=#12 result=failed success=false "
-        f"class=provider infra=true first_pass=false plan_calls=2 gate_returns=1 tokens=900 pipeline=1 unit=- version={__version__}"
+        f"class=provider infra=true first_pass=false plan_calls=2 returns=1 tokens=900 pipeline=1 unit=- version={__version__}"
     ]
 
 

@@ -351,3 +351,4 @@ The naming record of #4533 owns the object names, the labels, the Valkey key for
 2026-12-01: Fact out of date: section 8. The implement and fix-checks jobs run one agent, whose only checks in the Job are the hooks of the repository. The scoped checks, tier 1 of `fix-checks`, its scope check and `roadmap.fix_checks.token_budget` are gone (#8040).
 
 2026-12-03: Superseded by ADR 0047, ADR 0048 and ADR 0049.
+2026-12-04: Fact out of date: the rows `fix-plan` and `plan_drift`, the label `verdict/fix-plan` and the job `Plan Check` are gone (#8039).

@@ -9,9 +9,9 @@ tests:
   - name: Fallback share above 20% for 1 hour fires RoadmapServiceDecisionFallbackHigh
     interval: 1m
     input_series:
-      - series: 'devops_cli_decision_point_total{job="roadmap-service", instance="roadmap-service", point="stage.verify_screen", resolver="fallback", band="none", mode="shadow"}'
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", instance="roadmap-service", point="alternatives.reply_fixable", resolver="fallback", band="none", mode="shadow"}'
         values: '0+21x130'
-      - series: 'devops_cli_decision_point_total{job="roadmap-service", instance="roadmap-service", point="stage.verify_screen", resolver="rule", band="continue", mode="shadow"}'
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", instance="roadmap-service", point="alternatives.reply_fixable", resolver="rule", band="continue", mode="shadow"}'
         values: '0+79x130'
     alert_rule_test:
       - eval_time: 120m
@@ -19,17 +19,17 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              point: stage.verify_screen
+              point: alternatives.reply_fixable
             exp_annotations:
-              summary: "Decision point stage.verify_screen fell back in 21% of calls over 1h"
-              description: "More than 20% of decisions for point stage.verify_screen used the fallback resolver for 1 hour. Read decision records in Loki and check ai.decision_model and the cuts file of the point (docs/CLUSTER.md, Roadmap service)."
+              summary: "Decision point alternatives.reply_fixable fell back in 21% of calls over 1h"
+              description: "More than 20% of decisions for point alternatives.reply_fixable used the fallback resolver for 1 hour. Read decision records in Loki and check ai.decision_model and the cuts file of the point (docs/CLUSTER.md, Roadmap service)."
 
   - name: Fallback share of 19% stays quiet
     interval: 1m
     input_series:
-      - series: 'devops_cli_decision_point_total{job="roadmap-service", instance="roadmap-service", point="stage.verify_screen", resolver="fallback", band="none", mode="shadow"}'
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", instance="roadmap-service", point="alternatives.reply_fixable", resolver="fallback", band="none", mode="shadow"}'
         values: '0+19x130'
-      - series: 'devops_cli_decision_point_total{job="roadmap-service", instance="roadmap-service", point="stage.verify_screen", resolver="rule", band="continue", mode="shadow"}'
+      - series: 'devops_cli_decision_point_total{job="roadmap-service", instance="roadmap-service", point="alternatives.reply_fixable", resolver="rule", band="continue", mode="shadow"}'
         values: '0+81x130'
     alert_rule_test:
       - eval_time: 120m

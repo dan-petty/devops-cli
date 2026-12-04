@@ -121,37 +121,6 @@ When the listing of `comments_on`, `label_changes` or `blocked_by` answers 404, 
 - **WHEN** the fake GitHub answers each request below `repos/acme/widgets/issues/7` with the status 404, or with the status 410, and the read of issue 7 with issue 7 of `acme/widgets`
 - **THEN** `comments_on(7)` raises `GitHubNotFoundError` with the error code `GITHUB_NOT_FOUND` for the status 404, and a `GitHubOperationError` whose details hold the status 410 for the status 410
 
-### Requirement: A row leaves out an item that is no issue of the repository
-A row that gets `GitHubNotAnIssueError` for the number of one of its items SHALL leave that item out, SHALL record no failure for it, and SHALL go on with its other items in the same round. This holds for the alternatives round, for each pass that runs its writes through `write_each`, for the planner and for `prepare` of the stage job, and for the plan drift row, which leaves out a plan pull request whose issue is no issue of the repository.
-
-#### Scenario: An alternatives round whose first read of the item is its comments
-- **WHEN** the snapshot of a lane holds the open item 7, whose type is a skip class, and the open item 9, whose type is no skip class, issue 9 is moved to `acme/other` in `GitHubFake`, and the lane runs two rounds of the alternatives check
-- **THEN** the first round checks item 7 and holds no failure, the model gets no request, the fake GitHub holds no request with `POST`, `PATCH` or `DELETE` for issue 9, and the second round selects no item
-
-#### Scenario: Ten items leave the repository at one time
-- **WHEN** the snapshot of a lane holds the open items 1 to 11, five of them of a skip class, the items 1 to 10 are moved to `acme/other` in `GitHubFake`, and the lane runs one round of the alternatives check
-- **THEN** the round raises no error, checks item 11, holds no failure, and the store of the next round lists item 11 only
-
-#### Scenario: The Status passes of the row implement
-- **WHEN** the snapshot of a lane holds the items 6, 7 and 8, each Blocked by a stop of the Service, and the Ready item 9 whose plan is on the default branch, issue 7 is moved to `acme/other` as issue 12 in `GitHubFake`, so its issue route answers with issue 12 and its comments route answers 404, and the lane runs `sync_statuses`, `clear_closed_issues` and `clear_stops`
-- **THEN** the three results hold no failure, the sweep sets the Status of item 9, the stop pass lists the comments of the items 6, 7 and 8, the store lists the items 6, 8 and 9, and the log holds one line that names `#7`, with `acme/other#12`
-
-#### Scenario: A round of the stage planner
-- **WHEN** the listing of a store holds the Ready items 1 and 2, the read of the comments of item 1 and a mark write for item 1 raise `GitHubNotAnIssueError` for number 1, and a round of `devops roadmap stage --confirm` runs
-- **THEN** the round raises no error, stages item 2, reports no failure, and the job record of item 1 holds no `stage.failed_at`, no `stage.failed_error`, no `stage.failed_class` and no `stage.failed_step`
-
-#### Scenario: The item of a stage Job left after its selection
-- **WHEN** `prepare_stage_job` runs for a Ready item, and the read of the comments of that item raises `GitHubNotAnIssueError` for its number
-- **THEN** `prepare_stage_job` ends the run, the job record of the item holds no key that starts with `stage.failed`, and the run folder holds no inputs of the agent
-
-#### Scenario: A write that fails for another number
-- **WHEN** `write_each` runs a write of item 8 that raises `GitHubNotAnIssueError` for number 7
-- **THEN** `write_each` records one failure of item 8 with the error `GitHubNotAnIssueError`
-
-#### Scenario: A plan pull request whose issue left
-- **WHEN** the open plan pull request 7 plans issue 1, and the read of issue 1 raises `GitHubNotFoundError`
-- **THEN** `run_plan_drift` raises no error, checks no pull request, writes no label and no comment, and logs one warning that names pull request 7 and issue 1
-
 ### Requirement: Other readers of one issue number compare the answer
 A reader of `repos/<owner>/<name>/issues/<number>` outside the store SHALL NOT take an answer that names another issue as the issue that it asked for. `GitHubReleaseFeed.closed_issues` SHALL leave out a number whose read answers with another issue or with the status 404, 301 or 410. `GitHubClient.get_issue` SHALL raise `GitHubNotAnIssueError` for an answer that names another issue, for the status 410, and for a 301 that the session does not follow.
 
@@ -192,3 +161,26 @@ For an answer with the requested number and another repository name, `GitHubRoad
 #### Scenario: The issue of an active change folder was transferred
 - **WHEN** the default branch holds the active change folders of the issues 4 and 5, issue 5 is moved to `example/other` in `GitHubFake`, the read of issue 5 answers with the status 301 or with the issue at its new place, and `prepare_stage_job` runs for the Ready item 6
 - **THEN** `prepare_stage_job` returns None, the state file names item 6 and is not ended, the issue listing holds the records of the issues 6 and 4 only, and the log holds one line that names `#5`, with `example/other#9` when the answer is the issue at its new place
+
+### Requirement: A row leaves out an item that left the repository
+A row that gets `GitHubNotAnIssueError` for the number of one of its items SHALL leave that item out, SHALL record no failure for it, and SHALL go on with its other items in the same round. This holds for the alternatives round, for each pass that runs its writes through `write_each`, and for `prepare` of the stage job.
+
+#### Scenario: An alternatives round whose first read of the item is its comments
+- **WHEN** the snapshot of a lane holds the open item 7, whose type is a skip class, and the open item 9, whose type is no skip class, issue 9 is moved to `acme/other` in `GitHubFake`, and the lane runs two rounds of the alternatives check
+- **THEN** the first round checks item 7 and holds no failure, the model gets no request, the fake GitHub holds no request with `POST`, `PATCH` or `DELETE` for issue 9, and the second round selects no item
+
+#### Scenario: Ten items leave the repository at one time
+- **WHEN** the snapshot of a lane holds the open items 1 to 11, five of them of a skip class, the items 1 to 10 are moved to `acme/other` in `GitHubFake`, and the lane runs one round of the alternatives check
+- **THEN** the round raises no error, checks item 11, holds no failure, and the store of the next round lists item 11 only
+
+#### Scenario: The Status passes of the row implement
+- **WHEN** the snapshot of a lane holds the items 6, 7 and 8, each Blocked by a stop of the Service, and the Ready item 9 whose plan is on the default branch, issue 7 is moved to `acme/other` as issue 12 in `GitHubFake`, so its issue route answers with issue 12 and its comments route answers 404, and the lane runs `sync_statuses`, `clear_closed_issues` and `clear_stops`
+- **THEN** the three results hold no failure, the sweep sets the Status of item 9, the stop pass lists the comments of the items 6, 7 and 8, the store lists the items 6, 8 and 9, and the log holds one line that names `#7`, with `acme/other#12`
+
+#### Scenario: The item of a stage Job left after its selection
+- **WHEN** `prepare_stage_job` runs for a Ready item, and the read of the comments of that item raises `GitHubNotAnIssueError` for its number
+- **THEN** `prepare_stage_job` ends the run, the job record of the item holds no key that starts with `stage.failed`, and the run folder holds no inputs of the agent
+
+#### Scenario: A write that fails for another number
+- **WHEN** `write_each` runs a write of item 8 that raises `GitHubNotAnIssueError` for number 7
+- **THEN** `write_each` records one failure of item 8 with the error `GitHubNotAnIssueError`

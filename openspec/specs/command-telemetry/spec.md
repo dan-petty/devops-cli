@@ -334,7 +334,7 @@ The `devops_cli_ai_tokens_total` metric SHALL emit a `type="cache_read"` series 
 `log_job_result` SHALL serialize non-empty per-run tool call counts (`tool_calls={...}`) keyed by run index and tool name without tool arguments.
 
 #### Scenario: Job result line with per-run tool counts
-- **WHEN** `fix-plan`, `refine`, or `alternatives` logs a result line with tool counts across multiple runs
+- **WHEN** `fix-checks`, `refine`, or `alternatives` logs a result line with tool counts across multiple runs
 - **THEN** the logged result line holds compact JSON counts keyed by run index and tool name and no tool arguments
 
 ### Requirement: Agent group help is plain and complete

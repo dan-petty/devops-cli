@@ -197,7 +197,7 @@ def test_the_index_label_skips_every_hidden_line_and_shows_the_text() -> None:
 
 
 def test_a_plan_state_comment_reads_as_made_at_its_last_edit() -> None:
-    """The stage job and the step fix-plan edit the plan-state comment in place, so the jobs read
+    """The stage job edits the plan-state comment in place, so the jobs read
     it as a recent comment: it comes after a comment made before its last edit, at that time.
     Another edited comment keeps its place and its time."""
     edited = _START + timedelta(hours=5)

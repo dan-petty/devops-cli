@@ -48,13 +48,6 @@ The retitle row SHALL leave out an item that left the repository with one log li
 - **WHEN** the retitle row runs with `tests/support/fakes/roadmap_store.py` where one item left the repository and one other item remains
 - **THEN** the round succeeds, writes one log line for the item that left, writes no failure class and no failure mark, and completes the other item
 
-### Requirement: Fix-plan row skips an item that left
-The fix-plan row SHALL leave out an item that left the repository with one log line, no failure class and no failure mark, and SHALL continue with its other items.
-
-#### Scenario: Fix-plan round with one item that left
-- **WHEN** the fix-plan row runs with `tests/support/fakes/roadmap_store.py` where one item left the repository and one other item remains
-- **THEN** the round succeeds, writes one log line for the item that left, writes no failure class and no failure mark, and completes the other item
-
 ### Requirement: Intake read drops a record that is no issue
 The intake read SHALL drop the record of a number that is no issue, SHALL write one log line, and SHALL continue with its other records.
 

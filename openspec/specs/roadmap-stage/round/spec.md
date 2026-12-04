@@ -25,7 +25,7 @@ For each item the job SHALL make the branch `<type>/<issue>-<slug>`, where the t
 - **THEN** the job deletes the pushed branch from `origin`, and the item fails with the refusal
 
 ### Requirement: A staged item gets a draft pull request
-The job SHALL open a draft pull request whose title is `docs(spec): plan #<issue> <summary>` and whose body starts with `Plans #<issue>` and holds no closing keyword. The part of the title after the colon SHALL have at most 60 characters, and the job SHALL NOT cut it: the schema keeps a summary short enough for an issue number of up to 6 digits, and a longer number stops that item with an error. The job SHALL NOT mark the pull request ready: the row `stage_ready` of the Service does.
+The job SHALL open a draft pull request whose title is `docs(spec): plan #<issue> <summary>` and whose body starts with `Plans #<issue>` and holds no closing keyword. The part of the title after the colon SHALL have at most 60 characters, and the job SHALL NOT cut it: the schema keeps a summary short enough for an issue number of up to 6 digits, and a longer number stops that item with an error. The job SHALL NOT mark the pull request ready: the row `watch` of the Service does.
 
 #### Scenario: The draft opens
 - **WHEN** the job stages a Ready bug
@@ -133,7 +133,7 @@ A stage round, whether the Service or the command runs it, SHALL add 1 to `devop
 
 #### Scenario: A staged item carries its repository
 - **WHEN** A stage round counts a staged item for repository `owner/repo`.
-- **THEN** The series `devops_cli_roadmap_stage_total{repo="owner/repo",result="staged"}` increases by one and no `devops_cli_roadmap_pipeline_plans_total` series exists.
+- **THEN** The series `devops_cli_roadmap_stage_total{repo="owner/repo",result="staged"}` increases by one.
 
 ### Requirement: A round reads the plans on the default branch once
 A round SHALL fetch the default branch and read the tree of `origin/<default branch>` with one `git ls-tree` of `openspec/changes/` and `openspec/changes/archive/`, before it selects an item. A read that fails SHALL fail the run with the reason of git and stage no item.
@@ -350,17 +350,6 @@ When the stage job records a failure in the job record of an item, it SHALL writ
 #### Scenario: The request count
 - **WHEN** a round records a failure
 - **THEN** the round writes the four keys with the one write that it made before
-
-### Requirement: The stop of an ahead clone names the commit that it kept
-When the clone's HEAD differs from the staged commit after the fast-forward merge, `_move_clone` SHALL raise `GitOperationError`, and the `stage_clone_ahead` message SHALL name the staged commit, the short hash of the clone's HEAD and the subject of its commit. A clone that is behind the staged commit SHALL reach it with no error.
-
-#### Scenario: A clone ahead of the staged commit
-- **WHEN** the clone's HEAD holds a local commit that the staged commit does not, and `git merge --ff-only` reports it up to date
-- **THEN** `_move_clone` raises `GitOperationError` with the staged commit, the short hash and the subject of the local commit, and the clone keeps its HEAD
-
-#### Scenario: A clone behind the staged commit
-- **WHEN** the clone's HEAD is an ancestor of the staged commit
-- **THEN** `git rev-parse HEAD` in the clone returns the staged commit, and `_move_clone` returns with no error
 
 ### Requirement: The stage job replaces a draft pull request in place
 The stage job SHALL push the new plan commit to the branch of the draft pull request that it replaces, with a lease on the commit it recorded, and SHALL set the title and body of that draft. It SHALL open no second pull request, and it SHALL name the replaced draft in the comment of the item.

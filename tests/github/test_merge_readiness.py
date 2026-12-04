@@ -984,8 +984,8 @@ def test_readiness_runs_every_gh_command_through_the_given_runner(
     assert (len(sent), len(github.gh.calls)) == (4, 4)
 
 
-_PLAN_TITLE = "docs(spec): plan #3183 add plan-check"
-_PLAN_FOLDER = {"filename": "openspec/changes/3183-add-plan-check/proposal.md", "status": "added"}
+_PLAN_TITLE = "docs(spec): plan #3183 add plan-title"
+_PLAN_FOLDER = {"filename": "openspec/changes/3183-add-plan-title/proposal.md", "status": "added"}
 
 
 def test_a_valid_plan_pull_request_is_ready_and_reads_no_closing_issue(

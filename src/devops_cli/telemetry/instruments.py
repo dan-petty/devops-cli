@@ -510,7 +510,7 @@ ROADMAP_TOOL_ANSWER_CHARS = Instrument(
     "devops_cli_roadmap_tool_answer_chars",
     InstrumentKind.HISTOGRAM,
     "{char}",
-    "Characters in the answer of each tool call of the roadmap planner and verifier, after the "
+    "Characters in the answer of each tool call of the roadmap agents that run tools, after the "
     "cut of the tool, by tool, row and toolset. The text of a refusal counts. A call that got no answer "
     "adds no observation",
 )
@@ -518,7 +518,7 @@ ROADMAP_TOOL_CALLS_PER_RUN = Instrument(
     "devops_cli_roadmap_tool_calls_per_run",
     InstrumentKind.HISTOGRAM,
     "{call}",
-    "Tool calls of each run of the roadmap planner and verifier, by row and toolset. A run that "
+    "Tool calls of each run of the roadmap agents that run tools, by row and toolset. A run that "
     "raised "
     "because a model call failed adds no observation",
 )
@@ -526,7 +526,7 @@ ROADMAP_TOOL_LIMIT_HITS_TOTAL = Instrument(
     "devops_cli_roadmap_tool_limit_hits_total",
     InstrumentKind.COUNTER,
     "1",
-    "Runs of the roadmap planner and verifier whose tools ended on a limit, by row, toolset and "
+    "Runs of the roadmap agents that run tools whose tools ended on a limit, by row, toolset and "
     "limit. "
     "The limit calls means fewer tool calls were left than a turn needs. The limit requests "
     "means one model request was left. The limit window means the messages filled the context "
@@ -536,7 +536,7 @@ ROADMAP_TOOL_CUTS_TOTAL = Instrument(
     "devops_cli_roadmap_tool_cuts_total",
     InstrumentKind.COUNTER,
     "1",
-    "Tool answers that a cap of the roadmap planner or verifier cut, one count for each answer "
+    "Tool answers that a cap of a roadmap agent that runs tools cut, one count for each answer "
     "that lost text, by tool, row, toolset and cap: lines for CONST_ROADMAP_REFINE_TOOL_MAX_LINES, "
     "chars for CONST_ROADMAP_REFINE_TOOL_MAX_CHARS, spec for "
     "CONST_ROADMAP_STAGE_SPEC_MAX_CHARS, log for CONST_ROADMAP_STAGE_LOG_MAX_COUNT, and map for "
@@ -663,13 +663,11 @@ ROADMAP_STEP_SECONDS = Instrument(
     "s",
     "Seconds that one step of a roadmap job took, one sample for each call of the step, by repo, "
     "row, step and result: ok or error. The labels are those of devops_cli_roadmap_row_seconds "
-    "with a step. The stage row sends select, plan, gate, review and apply. The implement row "
+    "with a step. The stage row sends select and apply. The implement row "
     "sends publish with the same labels (#4067): the push of the branch and the draft. A stop "
-    "pushes nothing and adds no sample. A refused reply adds a second plan sample and a "
-    "second gate sample, so a sample is one call and not one item. A gate that finds a problem "
-    "has the result ok. A job with no review model adds no review sample. One repository adds at "
-    "most 10 series for the stage row (5 steps and 2 results) and 2 series for the implement row "
-    "(1 step and 2 results): 12 series. The histogram buckets add none",
+    "pushes nothing and adds no sample. One repository adds at most 4 series for the stage row "
+    "(2 steps and 2 results) and 2 series for the implement row (1 step and 2 results): 6 "
+    "series. The histogram buckets add none",
 )
 ROADMAP_INTAKE_CANDIDATES_TOTAL = Instrument(
     "devops_cli_roadmap_intake_candidates_total",

@@ -200,25 +200,14 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET,
     DEFAULT_ROADMAP_SKIP_AUTHORS,
     DEFAULT_ROADMAP_STAGE_FILTER,
-    DEFAULT_ROADMAP_STAGE_GATE_RETURN_EXTENSIONS,
-    DEFAULT_ROADMAP_STAGE_GATE_RETURNS,
     DEFAULT_ROADMAP_STAGE_GITHUB_REQUESTS_PER_HOUR,
     DEFAULT_ROADMAP_STAGE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_STAGE_JOBS,
     DEFAULT_ROADMAP_STAGE_LIMIT,
-    DEFAULT_ROADMAP_STAGE_MAX_REQUESTS,
-    DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS,
-    DEFAULT_ROADMAP_STAGE_PLAN_CALLS_ADVISED,
-    DEFAULT_ROADMAP_STAGE_PLAN_CALLS_NOTICE,
     DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT,
     DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT,
-    DEFAULT_ROADMAP_STAGE_REVIEW_CALLS_ADVISED,
-    DEFAULT_ROADMAP_STAGE_REVIEW_CALLS_NOTICE,
     DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
     DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS,
-    DEFAULT_ROADMAP_STAGE_TOOLSET,
-    DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS,
-    DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS_CEILING,
     DEFAULT_ROADMAP_STALL_HOURS,
     DEFAULT_ROADMAP_VERDICT_PARTIAL_SCORE,
     DEFAULT_RUNS_DATA_DIR,
@@ -247,7 +236,6 @@ from devops_cli.config.defaults import (
     JobToolset,
     RowMode,
     SearchProviderName,
-    StageToolset,
 )
 from devops_cli.config.env import (
     ENV_OTEL_EXPORTER_OTLP_ENDPOINT,
@@ -1005,10 +993,6 @@ class AITasksConfig(BaseModel):
         default_factory=AITaskOverride,
         description="The task of the stage job: the planner of a change",
     )
-    stage_review: _JobTask = Field(
-        default_factory=AITaskOverride,
-        description="The task of the verification pass of the stage job",
-    )
     fix_checks: Annotated[
         AIFixChecksTaskOverride, Variable(fields=(*_TASK_VARIABLES, *_TASK_WINDOW_VARIABLES))
     ] = Field(
@@ -1498,91 +1482,19 @@ class RoadmapStageConfig(RowCadenceConfig):
         default=DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT,
         ge=1,
     )
-    gate_returns: Annotated[int, Variable()] = Field(
-        description="How many times a plan run sends a reply that the stage checks refuse back to the planner with its problem, for the first reply and for the revision of each repair round. A reply that the checks refuse at the last return gets one more return when no finding of the reply before stays and no finding has a code that no saved return fixed, at most `gate_return_extensions` times for each item; a reply that is refused after that ends the item with the class plan_defect. Each return is one more plan run, so the settings load refuses a value above 4 times the default. After the Service stops, no return starts",
-        default=DEFAULT_ROADMAP_STAGE_GATE_RETURNS,
-        ge=0,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_GATE_RETURNS,
-    )
-    gate_return_extensions: Annotated[int, Variable()] = Field(
-        description="The most extra returns past `gate_returns` that one item gets, each for a reply that the checks refuse at the last return while its findings go down. Each extra return is one more plan run. 0 gives no extra return. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_STAGE_GATE_RETURN_EXTENSIONS,
-        ge=0,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_GATE_RETURN_EXTENSIONS,
-    )
-    verify_repair_rounds: Annotated[int, Variable()] = Field(
-        description="How many times the model review of a stage plan sends the plan back to the planner while the review has an open finding. After the last of these rounds, one more round follows while the last review marks more earlier findings `gone` than it opens new findings. No item gets more repair rounds than `verify_repair_rounds_ceiling`, so the value must not be above it. After the Service stops, no round starts",
-        default=DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS,
-        ge=0,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS_CEILING,
-    )
-    verify_repair_rounds_ceiling: Annotated[int, Variable()] = Field(
-        description="The most repair rounds of the model review of one stage plan: the rounds of `verify_repair_rounds` and the rounds that follow them while a review fixes more earlier findings than it adds. Each round is one more plan run and one more review run. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS_CEILING,
-        ge=0,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS_CEILING,
-    )
     plan_defect_limit: Annotated[int, Variable()] = Field(
         description="How many failures of one item on the same body the stage job counts before it asks for a split: the `plan_defect` failures of a plan, and the ends of a stage Job with the class `timeout` or `plan_defect`, and a `ci_infra` end of the agent phase that `publish` of a stage Job on its phases reads. An outage of the provider, of GitHub or of the cluster does not count. The failure that reaches this count returns the item to New with one comment that lists the problems of the last plan, or that asks refine to split the item after the last Job. The settings load refuses a value above 4 times the default",
         default=DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT,
         ge=1,
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT,
     )
-    max_requests: Annotated[int, Variable()] = Field(
-        description="The most model requests of one plan run or review run of the stage job with the tools: the loop guard of the run. A run that reaches it fails the item. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_STAGE_MAX_REQUESTS,
-        ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_MAX_REQUESTS,
-    )
-    max_tool_calls: Annotated[int, Variable()] = Field(
-        description="The most tool calls of one plan run or review run of the stage job: the loop guard of the run. A run that passes it fails the item. It must not be below `plan_calls_notice` and `review_calls_notice`. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS,
-        ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS,
-    )
-    plan_calls_advised: Annotated[int, Variable()] = Field(
-        description="The tool calls that the prompt of a plan run says a plan needs. It must not be above `plan_calls_notice`. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_STAGE_PLAN_CALLS_ADVISED,
-        ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_PLAN_CALLS_ADVISED,
-    )
-    plan_calls_notice: Annotated[int, Variable()] = Field(
-        description="The tool call of a plan run from which each tool answer ends with a notice to give the plan, with the tools still on. It must not be above `max_tool_calls`. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_STAGE_PLAN_CALLS_NOTICE,
-        ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_PLAN_CALLS_NOTICE,
-    )
-    review_calls_advised: Annotated[int, Variable()] = Field(
-        description="The tool calls that the prompt of a review run says a review needs. It must not be above `review_calls_notice`. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_STAGE_REVIEW_CALLS_ADVISED,
-        ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_REVIEW_CALLS_ADVISED,
-    )
-    review_calls_notice: Annotated[int, Variable()] = Field(
-        description="The tool call of a review run from which each tool answer ends with a notice to give the findings, with the tools still on. It must not be above `max_tool_calls`. The settings load refuses a value above 4 times the default",
-        default=DEFAULT_ROADMAP_STAGE_REVIEW_CALLS_NOTICE,
-        ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_REVIEW_CALLS_NOTICE,
-    )
     step_tokens: Annotated[int, Variable()] = Field(
-        description="The most tokens that the inputs of one implementation step may hold: the step's instructions, the AGENTS.md of the repository and the documents it routes the group to, the item, the change folder and the packed files of one task group; `devops roadmap stage` splits a task group over it",
+        description="No code reads this setting now. The step planner of the stage job is deleted. The setting stays until the ConfigMap `devops-cli-config` in the cluster holds no `step_tokens` key, and then a later change deletes it",
         default=DEFAULT_ROADMAP_STAGE_STEP_TOKENS,
         ge=1000,
     )
-    toolset: Annotated[StageToolset, Variable()] = Field(
-        description="The tools of a plan run of the stage job: `base` is the nine read-only tools that read the staged commit, `extended` adds `references`, `read_issue` and `find_issues`, and `research` adds `search_web`. The GitHub tools read issues and pull requests of the repository on GitHub, with the token of the Service and no other permission",
-        default=DEFAULT_ROADMAP_STAGE_TOOLSET,
-    )
-    mcp: Annotated[bool, Variable()] = Field(
-        description="Whether the stage job adds the remote tools of its role from the MCP server",
-        default=False,
-    )
     jev_completeness: Annotated[bool, Variable()] = Field(
         description="Whether the watch row asks TypeSafe Jev if a green plan draft delivers each acceptance criterion of its issue, before it marks the draft ready. A criterion in doubt, a weak test score or an error of Jev keeps the draft a draft and posts one note; the check never marks a draft ready, merges or closes",
-        default=False,
-    )
-    jev_shadow: Annotated[bool, Variable()] = Field(
-        description="No code reads this setting now. The legacy stage planner made one shadow Jev routing call for each item, and it is deleted (#8039). The setting goes in the cleanup of the stage settings",
         default=False,
     )
     jobs: Annotated[int, Variable()] = Field(
@@ -1611,27 +1523,6 @@ class RoadmapStageConfig(RowCadenceConfig):
     )
 
     _check_filter = field_validator("filter")(_check_filter_entries)
-
-    @model_validator(mode="after")
-    def _limits_nest(self) -> RoadmapStageConfig:
-        """Each inner limit is not above its outer limit (#5440): the repair rounds of the setting
-        are not above their ceiling, the advice of a run is not above its notice, and a notice is
-        not above the tool calls of a run. The error names both settings."""
-        _check_nested(
-            (self.verify_repair_rounds, "verify_repair_rounds"),
-            (self.verify_repair_rounds_ceiling, "verify_repair_rounds_ceiling"),
-        )
-        _check_nested(
-            (self.plan_calls_advised, "plan_calls_advised"),
-            (self.plan_calls_notice, "plan_calls_notice"),
-        )
-        _check_nested(
-            (self.review_calls_advised, "review_calls_advised"),
-            (self.review_calls_notice, "review_calls_notice"),
-        )
-        for notice in ("plan_calls_notice", "review_calls_notice"):
-            _check_nested((getattr(self, notice), notice), (self.max_tool_calls, "max_tool_calls"))
-        return self
 
 
 class RoadmapImplementConfig(BaseModel):

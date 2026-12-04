@@ -5,25 +5,6 @@ The step `devops roadmap step review` gives each open bot pull request one verdi
 
 ## Requirements
 
-### Requirement: The facts decide the verdict before a model
-The step SHALL read the facts first: the check runs of the head, the merge state, the labels, the item and its record, the files of the diff, the merged related pull requests since the merge base, the review threads and the open findings of a plan. A closed item, a changed issue text or merged work on the change folder SHALL give issue changed. A conflict, a failed check, an open finding, a thread or an incomplete change SHALL give needs fix.
-
-#### Scenario: An issue text edit after the plan is issue changed
-- **WHEN** the hash of the issue text is not the recorded `stage.text_hash`
-- **THEN** the verdict is issue changed and the model gets no request
-
-#### Scenario: A failed check leaves fix-checks
-- **WHEN** a check that is not of CI infrastructure failed on the head of a delivery
-- **THEN** the verdict is needs fix with the due fix `fix-checks`, the evidence names the check, and the model gets no request
-
-#### Scenario: A plan that needs a fix leaves fix-plan
-- **WHEN** a plan has a conflict, a failed check, an open finding or the label `verdict/fix-plan`
-- **THEN** the verdict is needs fix with the due fix `fix-plan`
-
-#### Scenario: Checks that run give no verdict
-- **WHEN** a check still runs, the head reports no check run, or only CI infrastructure failed
-- **THEN** the step returns `wait` and writes nothing
-
 ### Requirement: The model decides only what the facts leave open
 When no rule applies, the step SHALL ask the model of the task `ai.tasks.review`, whose code default is DeepSeek, whether the diff does what the plan and the issue ask. The step SHALL keep only evidence that names a file of the diff, and a discard with no such evidence SHALL become needs fix. A request over `roadmap.review.token_budget` SHALL send nothing and fail with the class `limit_reached`.
 
@@ -122,8 +103,8 @@ The step SHALL send no request in the mode `off`, and SHALL write nothing withou
 - **THEN** the step judges the pull request
 
 #### Scenario: A new fact on a judged head gives a new verdict
-- **WHEN** a plan that has the verdict mergeable on its head gets the label `verdict/fix-plan`
-- **THEN** the step gives needs fix with `fix-plan` and asks no model again
+- **WHEN** a plan that has the verdict mergeable on its head gets the label `verdict/fix-implementation`
+- **THEN** the step gives needs fix with `fix-checks` and asks no model again
 
 ### Requirement: A discard of a rule follows an order that a later call repairs
 A discard of a rule SHALL check the shared branch and the withdraw before the first write, then record its start, delete the branch with a lease on the judged head, close the pull request, and return the item. A call on the closed pull request with that record SHALL end the discard. A branch that holds the work of the plan and of its delivery SHALL be left for an agent, whose choice a second agent checks.
@@ -176,3 +157,22 @@ The step SHALL post its verdict as one pull request review with the event `COMME
 #### Scenario: A repeated head posts no second review
 - **WHEN** the reviews of the pull request hold a review of the session login with the marker of the judged head and issue text
 - **THEN** the step posts no second review
+
+### Requirement: The facts of a pull request decide the verdict before a model
+The step SHALL read the facts first: the check runs of the head, the merge state, the labels, the item and its record, the files of the diff, the merged related pull requests since the merge base, the review threads and the open findings of a plan. A closed item, a changed issue text or merged work on the change folder SHALL give issue changed. A conflict, a failed check, an open finding, a thread or an incomplete change SHALL give needs fix.
+
+#### Scenario: An issue text edit after the plan is issue changed
+- **WHEN** the hash of the issue text is not the recorded `stage.text_hash`
+- **THEN** the verdict is issue changed and the model gets no request
+
+#### Scenario: A failed check leaves fix-checks
+- **WHEN** a check that is not of CI infrastructure failed on the head of a delivery
+- **THEN** the verdict is needs fix with the due fix `fix-checks`, the evidence names the check, and the model gets no request
+
+#### Scenario: A plan that needs a fix leaves fix-checks
+- **WHEN** a plan has a conflict, a failed check or the label `verdict/fix-implementation`
+- **THEN** the verdict is needs fix with the due fix `fix-checks`
+
+#### Scenario: Checks that run give no verdict
+- **WHEN** a check still runs, the head reports no check run, or only CI infrastructure failed
+- **THEN** the step returns `wait` and writes nothing

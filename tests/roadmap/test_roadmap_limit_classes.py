@@ -209,21 +209,9 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "a policy value: the review of options of SECURITY.md (Agent Steps) compares 2 or more",
     ),
     # ── Stage ─────────────────────────────────────────────────────────────────────────────
-    "DEFAULT_ROADMAP_STAGE_MAX_TOOL_CALLS": (
-        "setting",
-        "was 30; the loop guard of a run, which the window ends first; a setting since #5440",
-    ),
-    "DEFAULT_ROADMAP_STAGE_MAX_REQUESTS": (
-        "setting",
-        "was 40; the loop guard of a run, which the window ends first; a setting since #5440",
-    ),
     "CONST_ROADMAP_LIMIT_CEILING_FACTOR": (
         "other",
         "the ceiling of each setting that ends an attempt, as a factor of its default (#5440); it bounds a setting, no run is cut by it",
-    ),
-    "DEFAULT_ROADMAP_STAGE_GATE_RETURN_EXTENSIONS": (
-        "setting",
-        "the extra returns of one item past `roadmap.stage.gate_returns` while the rule sees progress; 22 plan runs of an item at the defaults (#4851, #5440)",
     ),
     "CONST_ROADMAP_STAGE_LOG_MAX_COUNT": ("raised", "was 20; commits of one `git_log` answer"),
     "CONST_ROADMAP_STAGE_MAP_MAX_FILES": ("raised", "was 20; files of one `repo_map` answer"),
@@ -244,30 +232,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "window",
         "comments of the item in the first plan request, out of the room of the body and the "
         "context; the older ones go to an index and `read_comment` reads them, so none is lost",
-    ),
-    "CONST_ROADMAP_STAGE_TOOL_RESERVE_TOKENS": (
-        "window",
-        "room that the first plan request leaves below the limit of the tools for their answers",
-    ),
-    "DEFAULT_ROADMAP_STAGE_PLAN_CALLS_ADVISED": (
-        "setting",
-        "the calls that the prompt of a plan run names; the notice follows 10 calls later; a setting since #5440",
-    ),
-    "DEFAULT_ROADMAP_STAGE_PLAN_CALLS_NOTICE": (
-        "setting",
-        "the call from which each answer of a plan run tells the model to give the plan; a setting since #5440",
-    ),
-    "DEFAULT_ROADMAP_STAGE_REVIEW_CALLS_ADVISED": (
-        "setting",
-        "the calls that the prompt of a review run names; the notice follows 20 calls later; a setting since #5440",
-    ),
-    "DEFAULT_ROADMAP_STAGE_REVIEW_CALLS_NOTICE": (
-        "setting",
-        "the call from which each answer of a review run tells the model to give its findings; a setting since #5440",
-    ),
-    "CONST_ROADMAP_STAGE_MIN_TOOL_CALLS": (
-        "window",
-        "least tool calls before the window ends the tools of a plan run; fewer fails the item",
     ),
     "CONST_ROADMAP_STAGE_REFERENCE_NAME_MAX_CHARS": (
         "kept",
@@ -316,10 +280,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "CONST_ROADMAP_STAGE_VERIFY_FILE_MAX_TOKENS": ("kept", "same reason as the body cap"),
     "CONST_ROADMAP_STAGE_VERIFY_MAX_FILES": ("kept", "same reason as the body cap"),
-    "DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS_CEILING": (
-        "setting",
-        "the most repair rounds of the review, of the setting and of its extension; 5 review runs and 21 plan runs of an item at the defaults before the gate return extension (#5066, #5440)",
-    ),
     "CONST_ROADMAP_STAGE_ORPHAN_AGE_SECONDS": (
         "kept",
         "the age of a pending mark before the stage job judges it; a younger mark can belong to a run that still pushes",
@@ -370,14 +330,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "DEFAULT_ROADMAP_STAGE_STEP_TOKENS": ("window", "was 40,000; half of the implement window"),
     "DEFAULT_ROADMAP_STAGE_LIMIT": ("setting", "items of one stage round; already a setting"),
-    "DEFAULT_ROADMAP_STAGE_GATE_RETURNS": (
-        "setting",
-        "returns of one refused reply to the planner; the owner tunes it toward 80% stage success (#4802)",
-    ),
-    "DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS": (
-        "setting",
-        "planner calls that repair one plan that the review returns; one more round follows while a review fixes more findings than it adds (#5066, #5409)",
-    ),
     "DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT": (
         "setting",
         "open Planned items at which the stage job plans only P0 and P1 items; already a setting",
