@@ -205,16 +205,20 @@ spec:
           # repository then parsed and wrote the whole issue listing for itself, and
           # the malloc arena of each lane thread kept the freed memory (#8211): the
           # lanes of a repository share one parsed listing now. #4125 is the open
-          # 6-hour flat check. Revisit the limit when the working set is flat.
+          # 6-hour flat check. The working set still grew (#8480, #8213, #7899) and the
+          # kernel killed the container 16 times in 7 days at 3Gi, so the limit is 6Gi
+          # (#8491). The request is 1536Mi, so the scheduler counts a share of the
+          # working set. The limit is still a stopgap: tune it down only after a quiet
+          # period with no OOM kill, and not in the same change.
           # The CPU limit is 2: the container reached 1.00 core at a limit of 1 (#4991). The event
           # loop uses one core, so the raise is for the bursts of subprocesses and native threads.
           resources:
             requests:
               cpu: 100m
-              memory: 768Mi
+              memory: 1536Mi
             limits:
               cpu: "2"
-              memory: 3Gi
+              memory: 6Gi
       volumes:
         - name: tmp
           emptyDir: {}
